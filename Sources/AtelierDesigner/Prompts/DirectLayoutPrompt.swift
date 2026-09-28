@@ -55,7 +55,7 @@ public enum DirectLayoutPrompt {
             PromptSection(id: "requirements", title: "Requirements", body: requirements(brief)),
             PromptSection(
                 id: "rules", title: "Design rules",
-                body: RuleDigest.text(for: brief.roomType, catalog: .standard, constants: .standard)),
+                body: RuleDigest.text(catalog: .standard, constants: .standard)),
             PromptSection(
                 id: "furniture", title: "Typical furniture sizes",
                 body: FurnitureTable.text(kinds: FurnitureKind.allCases.filter { $0 != .other })),

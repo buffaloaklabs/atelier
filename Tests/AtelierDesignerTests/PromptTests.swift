@@ -154,17 +154,17 @@ struct PromptTests {
         constants.coffeeTableGapIdeal = 0.43...0.47
         constants.doorApproachDepth = 0.83
         constants.minimumPassageWidth = 0.67
-        let text = RuleDigest.text(for: .livingRoom, catalog: .standard, constants: constants)
+        let text = RuleDigest.text(catalog: .standard, constants: constants)
         #expect(text.contains("0.43–0.47 m"))
         #expect(text.contains("0.83 m"))
         #expect(text.contains("0.67 m"))
-        let standard = RuleDigest.text(for: .livingRoom, catalog: .standard, constants: .standard)
+        let standard = RuleDigest.text(catalog: .standard, constants: .standard)
         #expect(standard.contains("0.41–0.46 m"))
         #expect(standard.contains("0.76 m"))
     }
 
     @Test func digestListsHardRulesFirstThenSoftRulesByWeight() {
-        let text = RuleDigest.text(for: .livingRoom, catalog: .standard, constants: .standard)
+        let text = RuleDigest.text(catalog: .standard, constants: .standard)
         let ruleLines = text.split(separator: "\n").filter { $0.hasPrefix("- ") }
         let ids = ruleLines.map { line in String(line.dropFirst(2).prefix { $0 != " " }) }
         let rules = RuleCatalog.standard.rules
@@ -178,19 +178,17 @@ struct PromptTests {
     }
 
     @Test func digestIncludesEveryRuleInTheCatalog() {
-        // Core scores every rule whatever the room type, so every room's prompt lists every rule.
-        for type in RoomType.allCases {
-            let text = RuleDigest.text(for: type, catalog: .standard, constants: .standard)
-            let listed = text.split(separator: "\n").filter { $0.hasPrefix("- ") }
-            #expect(listed.count == RuleCatalog.standard.rules.count, "\(type)")
-            for rule in RuleCatalog.standard.rules {
-                #expect(text.contains("- \(rule.id.rawValue) "), "\(type): \(rule.id)")
-            }
+        // Core scores every rule whatever the room type, so the digest lists every rule.
+        let text = RuleDigest.text(catalog: .standard, constants: .standard)
+        let listed = text.split(separator: "\n").filter { $0.hasPrefix("- ") }
+        #expect(listed.count == RuleCatalog.standard.rules.count)
+        for rule in RuleCatalog.standard.rules {
+            #expect(text.contains("- \(rule.id.rawValue) "), "\(rule.id)")
         }
     }
 
     @Test func digestDescribesRugSizingAsTheRuleMeasuresIt() throws {
-        let text = RuleDigest.text(for: .livingRoom, catalog: .standard, constants: .standard)
+        let text = RuleDigest.text(catalog: .standard, constants: .standard)
         let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("- rugSizing ") })
         #expect(line.contains("the nearest wall or fixed feature that blocks the floor"))
         #expect(!line.contains("built-in"))
@@ -200,7 +198,7 @@ struct PromptTests {
     }
 
     @Test func digestDescribesEveryStandardRule() {
-        let text = RuleDigest.text(for: .other, catalog: .standard, constants: .standard)
+        let text = RuleDigest.text(catalog: .standard, constants: .standard)
         for rule in RuleCatalog.standard.rules {
             #expect(text.contains("- \(rule.id.rawValue) "), "\(rule.id)")
         }
@@ -277,7 +275,7 @@ struct PromptTests {
             cursor = range.upperBound
         }
         #expect(prompt.contains(RoomDescriber.describe(room)))
-        #expect(prompt.contains(RuleDigest.text(for: .livingRoom, catalog: .standard, constants: .standard)))
+        #expect(prompt.contains(RuleDigest.text(catalog: .standard, constants: .standard)))
         #expect(prompt.contains(brief().text))
         #expect(prompt.contains("media, conversation"))
     }

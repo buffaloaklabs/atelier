@@ -7,9 +7,9 @@ import Foundation
 /// code. A rule this file does not know is described by its name and rationale.
 public enum RuleDigest {
     /// Hard rules first, then soft rules by weight (heaviest first, catalog order within a weight), one line each, with
-    /// thresholds in meters, degrees or percentages. Every rule in `catalog` is listed whatever `roomType` is, since
-    /// Core scores every rule in every room; `roomType` is kept for room-specific wording later.
-    public static func text(for roomType: RoomType, catalog: RuleCatalog, constants: RuleConstants) -> String {
+    /// thresholds in meters, degrees or percentages. Every rule in `catalog` is listed, since Core scores every rule in
+    /// every room whatever its type.
+    public static func text(catalog: RuleCatalog, constants: RuleConstants) -> String {
         let rules = catalog.rules
         let hard = rules.filter { $0.severity == .hard }
         let soft = rules.enumerated().filter { $0.element.severity != .hard }
