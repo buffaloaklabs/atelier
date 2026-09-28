@@ -297,17 +297,31 @@ struct PlanSceneBuilderTests {
         #expect(scene.leaders(for: "plant-1").count == 1)
     }
 
-    /// Every fixture room and layout, each layout with its report.
-    static let everyFixture: [(String, String?)] = {
-        fixtureCatalog.rooms().flatMap { room in
-            [(room, nil)] + fixtureCatalog.layouts(forRoom: room).map { (room, $0) }
+    /// Every fixture room and layout, each layout drawn with its report. Built once and shared, since evaluating
+    /// every layout is the slow part.
+    static let everyFixtureScene: [(name: String, hasLayout: Bool, scene: PlanScene)] = {
+        fixtureCatalog.rooms().flatMap { room -> [(String, Bool, PlanScene)] in
+            guard let validRoom = try? fixtureCatalog.room(room) else { return [] }
+            let bare = (
+                room, false, PlanSceneBuilder.build(room: validRoom, layout: nil, report: nil, options: PlanOptions())
+            )
+            return [bare]
+                + fixtureCatalog.layouts(forRoom: room).compactMap { variant -> (String, Bool, PlanScene)? in
+                    guard let layout = try? fixtureCatalog.layout(room: room, variant: variant) else { return nil }
+                    let report = RuleCatalog.standard.evaluate(room: validRoom, layout: layout)
+                    let scene = PlanSceneBuilder.build(
+                        room: validRoom, layout: layout, report: report, options: PlanOptions())
+                    return ("\(room)/\(variant)", true, scene)
+                }
         }
     }()
 
     @Test func everyFixtureLabelIsPlacedCleanly() throws {
-        for (room, variant) in Self.everyFixture {
-            let scene = try fixtureScene(room, variant, withReport: variant != nil)
-            #expect(scene.unplacedLabels.isEmpty, "\(room)/\(variant ?? "room"): \(scene.unplacedLabels)")
+        #expect(
+            Self.everyFixtureScene.count
+                == fixtureCatalog.rooms().reduce(0) { $0 + 1 + fixtureCatalog.layouts(forRoom: $1).count })
+        for (name, _, scene) in Self.everyFixtureScene {
+            #expect(scene.unplacedLabels.isEmpty, "\(name): \(scene.unplacedLabels)")
         }
     }
 
@@ -349,15 +363,14 @@ struct PlanSceneBuilderTests {
                 }.filter { $0.length >= minimumLength }
             }
         }
-        for (room, variant) in Self.everyFixture where variant != nil {
-            let scene = try fixtureScene(room, variant, withReport: true)
+        for (name, hasLayout, scene) in Self.everyFixtureScene where hasLayout {
             let dimensions = segments(scene, .dimension, minimumLength: 20)
             for leader in segments(scene, .label, minimumLength: 1) {
                 for dimension in dimensions {
                     let parallel = abs(leader.direction.cross(dimension.direction)) < 0.35
                     #expect(
                         !(parallel && leader.distance(to: dimension) < 15),
-                        "\(room)/\(variant ?? ""): a leader runs along a dimension line")
+                        "\(name): a leader runs along a dimension line")
                 }
             }
         }

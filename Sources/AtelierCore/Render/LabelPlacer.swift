@@ -8,6 +8,16 @@ struct LabelPlacer {
         /// The ID of the thing this is, so its own label may cover it.
         var owner: String?
         var weight: Double
+        /// The shape's bounding box, to skip the exact test for shapes nowhere near.
+        let bounds: PlanScene.Rect
+
+        init(shape: ConvexShape, owner: String?, weight: Double) {
+            self.shape = shape
+            self.owner = owner
+            self.weight = weight
+            let box = shape.boundingBox
+            self.bounds = PlanScene.Rect(minX: box.min.x, minY: box.min.z, maxX: box.max.x, maxY: box.max.z)
+        }
     }
 
     struct Candidate {
@@ -53,10 +63,12 @@ struct LabelPlacer {
     /// The summed weight of the obstacles the box covers, other than `owner`'s own. With `hardOnly`, only obstacles
     /// of weight 100 (items and features) count.
     func penalty(for box: PlanScene.Rect, ignoring owner: String?, hardOnly: Bool = false) -> Double {
-        let shape = box.expanded(by: 1).shape
+        let padded = box.expanded(by: 1)
+        let shape = padded.shape
         return obstacles.reduce(0) { total, obstacle in
             guard obstacle.owner == nil || obstacle.owner != owner else { return total }
             guard !hardOnly || obstacle.weight >= 100 else { return total }
+            guard obstacle.bounds.intersects(padded) else { return total }
             return obstacle.shape.overlaps(shape) ? total + obstacle.weight : total
         }
     }
@@ -83,6 +95,9 @@ struct LabelPlacer {
     }
 
     static func crosses(_ segment: Segment, _ rect: PlanScene.Rect) -> Bool {
+        guard max(segment.a.x, segment.b.x) >= rect.minX, min(segment.a.x, segment.b.x) <= rect.maxX,
+            max(segment.a.z, segment.b.z) >= rect.minY, min(segment.a.z, segment.b.z) <= rect.maxY
+        else { return false }
         let inside = { (point: Vec2) in
             point.x > rect.minX && point.x < rect.maxX && point.z > rect.minY && point.z < rect.maxY
         }

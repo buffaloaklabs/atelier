@@ -977,7 +977,11 @@ private struct SceneBuilder {
                 for other in placer.leaders where other.a.distance(to: center) > 1 && other.intersects(leader) {
                     candidate.cost += 60
                 }
-                for obstacle in placer.obstacles where obstacle.weight >= 100 && obstacle.owner != subject {
+                let leaderBounds = PlanScene.Rect(
+                    minX: min(leader.a.x, leader.b.x), minY: min(leader.a.z, leader.b.z),
+                    maxX: max(leader.a.x, leader.b.x) + 0.01, maxY: max(leader.a.z, leader.b.z) + 0.01)
+                for obstacle in placer.obstacles
+                where obstacle.weight >= 100 && obstacle.owner != subject && obstacle.bounds.intersects(leaderBounds) {
                     if !obstacle.shape.contains(center), SceneBuilder.crosses(leader, obstacle.shape) {
                         candidate.cost += 60
                     }
