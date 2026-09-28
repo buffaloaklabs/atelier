@@ -66,23 +66,11 @@
 <polygon class="floor" points="150,150 150,577 485,577 485,150"/>
 <polygon class="rug" data-id="rug-1" points="424,507.5 424,212.5 211,212.5 211,507.5"/>
 <polygon class="item" data-id="dining-table-1" points="362.5,440 362.5,280 272.5,280 272.5,440"/>
-<polyline class="itemFront" data-id="dining-table-1" points="362.5,440 362.5,280"/>
-<polygon class="itemFront" data-id="dining-table-1" points="362.5,360 348.5,348.8 348.5,371.2"/>
 <polygon class="item" data-id="dining-chair-1" points="272,345.5 272,300.5 220,300.5 220,345.5"/>
-<polyline class="itemFront" data-id="dining-chair-1" points="272,345.5 272,300.5"/>
-<polygon class="itemFront" data-id="dining-chair-1" points="272,323 258,311.8 258,334.2"/>
 <polygon class="item" data-id="dining-chair-2" points="272,419.5 272,374.5 220,374.5 220,419.5"/>
-<polyline class="itemFront" data-id="dining-chair-2" points="272,419.5 272,374.5"/>
-<polygon class="itemFront" data-id="dining-chair-2" points="272,397 258,385.8 258,408.2"/>
 <polygon class="item" data-id="dining-chair-3" points="363,300.5 363,345.5 415,345.5 415,300.5"/>
-<polyline class="itemFront" data-id="dining-chair-3" points="363,300.5 363,345.5"/>
-<polygon class="itemFront" data-id="dining-chair-3" points="363,323 377,334.2 377,311.8"/>
 <polygon class="item" data-id="dining-chair-4" points="363,374.5 363,419.5 415,419.5 415,374.5"/>
-<polyline class="itemFront" data-id="dining-chair-4" points="363,374.5 363,419.5"/>
-<polygon class="itemFront" data-id="dining-chair-4" points="363,397 377,408.2 377,385.8"/>
 <polygon class="item" data-id="sideboard-1" points="195,565 195,445 150,445 150,565"/>
-<polyline class="itemFront" data-id="sideboard-1" points="195,565 195,445"/>
-<polygon class="itemFront" data-id="sideboard-1" points="195,505 181,493.8 181,516.2"/>
 <polygon class="item" data-id="plant-1" points="435,530 475,530 475,490 435,490"/>
 <polygon class="feature" data-id="built-in-1" points="408,537 228,537 228,577 408,577"/>
 <polyline class="itemFront" data-id="built-in-1" points="408,537 228,537"/>
@@ -90,6 +78,18 @@
 <circle class="raisedItem" data-id="ceiling-light-1" cx="317.5" cy="360" r="30"/>
 <polyline class="raisedItem" data-id="ceiling-light-1" points="296.29,338.79 338.71,381.21"/>
 <polyline class="raisedItem" data-id="ceiling-light-1" points="296.29,381.21 338.71,338.79"/>
+<polyline class="itemFront" data-id="dining-table-1" points="362.5,440 362.5,280"/>
+<polygon class="itemFront" data-id="dining-table-1" points="362.5,360 348.5,348.8 348.5,371.2"/>
+<polyline class="itemFront" data-id="dining-chair-1" points="272,345.5 272,300.5"/>
+<polygon class="itemFront" data-id="dining-chair-1" points="272,323 258,311.8 258,334.2"/>
+<polyline class="itemFront" data-id="dining-chair-2" points="272,419.5 272,374.5"/>
+<polygon class="itemFront" data-id="dining-chair-2" points="272,397 258,385.8 258,408.2"/>
+<polyline class="itemFront" data-id="dining-chair-3" points="363,300.5 363,345.5"/>
+<polygon class="itemFront" data-id="dining-chair-3" points="363,323 377,334.2 377,311.8"/>
+<polyline class="itemFront" data-id="dining-chair-4" points="363,374.5 363,419.5"/>
+<polygon class="itemFront" data-id="dining-chair-4" points="363,397 377,408.2 377,385.8"/>
+<polyline class="itemFront" data-id="sideboard-1" points="195,565 195,445"/>
+<polygon class="itemFront" data-id="sideboard-1" points="195,505 181,493.8 181,516.2"/>
 <polyline class="wall" points="285,150 150,150 150,200"/>
 <polyline class="wall" points="150,300 150,577 485,577 485,427"/>
 <polyline class="wall" points="485,307 485,150 385,150"/>

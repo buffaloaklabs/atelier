@@ -83,6 +83,8 @@ private struct SceneBuilder {
     var layers = Layers()
     /// Subjects whose labels had to be placed without a clean spot.
     var unplacedLabels: [String] = []
+    /// Where each leader so far starts from (its item's center) and which way its label lies.
+    var leaderOrigins: [(center: Vec2, direction: Vec2)] = []
 
     static let labelSize = 10.0
     static let smallestLabelSize = 8.0
@@ -97,6 +99,8 @@ private struct SceneBuilder {
         var rugs: [PlanScene.Element] = []
         var items: [PlanScene.Element] = []
         var raisedItems: [PlanScene.Element] = []
+        /// Floor items' front markers, above surface items and ceiling-light symbols so nothing covers them.
+        var fronts: [PlanScene.Element] = []
         var walls: [PlanScene.Element] = []
         /// Wall-mounted items, drawn above the walls so the wall stroke does not hide them.
         var wallItems: [PlanScene.Element] = []
@@ -108,7 +112,8 @@ private struct SceneBuilder {
         var text: [PlanScene.Element] = []
 
         var all: [PlanScene.Element] {
-            floor + clearances + rugs + items + features + raisedItems + walls + wallItems + walkways + violations
+            floor + clearances + rugs + items + features + raisedItems + fronts + walls + wallItems + walkways
+                + violations
                 + dimensions
                 + furniture + leaders + text
         }
@@ -577,22 +582,25 @@ private struct SceneBuilder {
                 style = item.mount == .floor ? .item : .raisedItem
             }
             var elements: [PlanScene.Element]
+            var front: [PlanScene.Element] = []
             if item.kind == .ceilingLight {
                 elements = ceilingLightSymbol(item)
             } else {
                 elements = [PlanScene.Element(.polygon(corners.map(point)), style: style, subject: item.id)]
             }
             if SceneBuilder.hasFront(item.kind) {
-                elements += frontMarker(of: box, subject: item.id)
+                front = frontMarker(of: box, subject: item.id)
             }
             switch style {
-            case .rug: layers.rugs += elements
-            case .item: layers.items += elements
+            case .rug: layers.rugs += elements + front
+            case .item:
+                layers.items += elements
+                layers.fronts += front
             default:
                 if item.mount == .wall {
-                    layers.wallItems += elements
+                    layers.wallItems += elements + front
                 } else {
-                    layers.raisedItems += elements
+                    layers.raisedItems += elements + front
                 }
             }
             if item.kind != .rug {
@@ -825,7 +833,7 @@ private struct SceneBuilder {
             pending.append(item)
         }
         for item in layout.items where pending.contains(where: { $0.id == item.id }) {
-            placeLeader([item.id], subject: item.id, box: drawnBox(of: item))
+            placeLeader([item.id], subject: item.id, box: drawnBox(of: item), isCircle: item.kind == .ceilingLight)
         }
     }
 
@@ -908,25 +916,39 @@ private struct SceneBuilder {
 
     /// Puts the label beside `box` and joins it to the box's center with a leader line. Tries ever larger gaps, then
     /// smaller type; a label with no clean spot is placed at the best one found and listed in `unplacedLabels`.
-    mutating func placeLeader(_ lines: [String], subject: String, box: OrientedBox) {
+    ///
+    /// When another leader already starts from this item's center (a ceiling light over a coffee table), this one
+    /// starts elsewhere in its own footprint, on the far side from the other label (on the circle, for a ceiling
+    /// light), and prefers the opposite side for its label.
+    mutating func placeLeader(_ lines: [String], subject: String, box: OrientedBox, isCircle: Bool = false) {
         let center = px(box.center)
+        var anchor = center
+        var avoid: Vec2?
+        if let shared = leaderOrigins.first(where: { $0.center.distance(to: center) < 3 }) {
+            avoid = shared.direction
+            let reach = isCircle ? min(box.width, box.depth) / 2 : min(box.width, box.depth) * 0.3
+            anchor = center - shared.direction * (reach * scale)
+        }
         var fallback: LabelPlacer.Candidate?
         for size in SceneBuilder.labelSizes {
-            let (candidates, unfiltered) = leaderCandidates(lines, subject: subject, box: box, size: size)
+            let (candidates, unfiltered) = leaderCandidates(
+                lines, subject: subject, box: box, size: size, from: anchor, avoiding: avoid)
             fallback = fallback ?? candidates.min { $0.cost < $1.cost } ?? unfiltered.first
             if let chosen = placer.choose(candidates, owner: subject) {
-                addLeader(chosen, subject: subject, from: center)
+                addLeader(chosen, subject: subject, from: anchor, center: center)
                 return
             }
         }
         guard let fallback else { return }
         unplacedLabels.append(subject)
-        addLeader(fallback, subject: subject, from: center)
+        addLeader(fallback, subject: subject, from: anchor, center: center)
     }
 
-    mutating func addLeader(_ chosen: LabelPlacer.Candidate, subject: String, from center: Vec2) {
+    mutating func addLeader(_ chosen: LabelPlacer.Candidate, subject: String, from anchor: Vec2, center origin: Vec2) {
         placer.claim(chosen.box)
+        let center = anchor
         let end = SceneBuilder.nearestPoint(on: chosen.box, to: center)
+        leaderOrigins.append((origin, (Vec2(x: chosen.box.center.x, z: chosen.box.center.y) - center).normalized))
         // Labels placed later keep off this leader.
         placer.leaders.append(Segment(a: center, b: end))
         layers.leaders.append(
@@ -949,9 +971,12 @@ private struct SceneBuilder {
         _ lines: [String],
         subject: String,
         box: OrientedBox,
-        size: Double
+        size: Double,
+        from anchor: Vec2,
+        avoiding sharedDirection: Vec2?
     ) -> (usable: [LabelPlacer.Candidate], unfiltered: [LabelPlacer.Candidate]) {
-        let center = px(box.center)
+        let center = anchor
+        let middle = px(box.center)
         let own = ConvexShape(vertices: box.corners.map(px))
         let estimate = PlanScene.textBox(lines: lines, at: point(center), anchor: .middle, fontSize: size)
         let halfWidth = (estimate.maxX - estimate.minX) / 2
@@ -971,10 +996,11 @@ private struct SceneBuilder {
                 let extent = abs(direction.x) * halfWidth + abs(direction.z) * halfHeight
                 let reach =
                     (abs(direction.dot(box.right)) * box.width + abs(direction.dot(box.forward)) * box.depth) / 2
-                let position = center + direction * (reach * scale + gap * scale + extent)
+                let position = middle + direction * (reach * scale + gap * scale + extent)
                 var candidate = LabelPlacer.Candidate(
                     lines: lines, position: point(position), anchor: .middle, fontSize: size,
                     cost: gap * 100 + Double(step % 2) * 3)
+                if let sharedDirection, direction.dot(sharedDirection) > 0 { candidate.cost += 50 }
                 unfiltered.append(candidate)
                 let labelBox = candidate.box
                 guard !own.overlaps(labelBox.expanded(by: 1).shape) else { continue }

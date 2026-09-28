@@ -63,17 +63,9 @@
 <rect class="background" x="0" y="0" width="605" height="635"/>
 <polygon class="floor" points="150,150 150,485 455,485 455,150"/>
 <polygon class="item" data-id="desk-1" points="220,375 220,235 150,235 150,375"/>
-<polyline class="itemFront" data-id="desk-1" points="220,375 220,235"/>
-<polygon class="itemFront" data-id="desk-1" points="220,305 206,293.8 206,316.2"/>
 <polygon class="item" data-id="desk-chair-1" points="225,275 225,335 285,335 285,275"/>
-<polyline class="itemFront" data-id="desk-chair-1" points="225,275 225,335"/>
-<polygon class="itemFront" data-id="desk-chair-1" points="225,305 239,316.2 239,293.8"/>
 <polygon class="item" data-id="bookshelf-1" points="420,250 420,340 455,340 455,250"/>
-<polyline class="itemFront" data-id="bookshelf-1" points="420,250 420,340"/>
-<polygon class="itemFront" data-id="bookshelf-1" points="420,295 432.25,304.8 432.25,285.2"/>
 <polygon class="item" data-id="armchair-1" points="370,360 370,440 450,440 450,360"/>
-<polyline class="itemFront" data-id="armchair-1" points="370,360 370,440"/>
-<polygon class="itemFront" data-id="armchair-1" points="370,400 384,411.2 384,388.8"/>
 <polygon class="item" data-id="floor-lamp-1" points="420,450 420,480 450,480 450,450"/>
 <polygon class="feature" data-id="radiator-1" points="350,473 250,473 250,485 350,485"/>
 <polyline class="itemFront" data-id="radiator-1" points="350,473 250,473"/>
@@ -82,6 +74,14 @@
 <circle class="raisedItem" data-id="ceiling-light-1" cx="302.5" cy="317.5" r="25"/>
 <polyline class="raisedItem" data-id="ceiling-light-1" points="284.82,299.82 320.18,335.18"/>
 <polyline class="raisedItem" data-id="ceiling-light-1" points="284.82,335.18 320.18,299.82"/>
+<polyline class="itemFront" data-id="desk-1" points="220,375 220,235"/>
+<polygon class="itemFront" data-id="desk-1" points="220,305 206,293.8 206,316.2"/>
+<polyline class="itemFront" data-id="desk-chair-1" points="225,275 225,335"/>
+<polygon class="itemFront" data-id="desk-chair-1" points="225,305 239,316.2 239,293.8"/>
+<polyline class="itemFront" data-id="bookshelf-1" points="420,250 420,340"/>
+<polygon class="itemFront" data-id="bookshelf-1" points="420,295 432.25,304.8 432.25,285.2"/>
+<polyline class="itemFront" data-id="armchair-1" points="370,360 370,440"/>
+<polygon class="itemFront" data-id="armchair-1" points="370,400 384,411.2 384,388.8"/>
 <polyline class="wall" points="354,150 150,150 150,485 240,485"/>
 <polyline class="wall" points="360,485 455,485 455,150 435,150"/>
 <polyline class="opening" data-id="door-1" points="435,147 435,153"/>

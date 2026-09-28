@@ -64,22 +64,22 @@
 <polygon class="floor" points="150,150 150,546 516,546 516,150"/>
 <polygon class="rug" data-id="rug-1" points="210,470 410,470 410,226 210,226"/>
 <polygon class="item" data-id="bed-1" points="353,424 353,272 150,272 150,424"/>
-<polyline class="itemFront" data-id="bed-1" points="353,424 353,272"/>
-<polygon class="itemFront" data-id="bed-1" points="353,348 339,336.8 339,359.2"/>
 <polygon class="item" data-id="nightstand-1" points="190,270 190,220 150,220 150,270"/>
-<polyline class="itemFront" data-id="nightstand-1" points="190,270 190,220"/>
-<polygon class="itemFront" data-id="nightstand-1" points="190,245 176,233.8 176,256.2"/>
 <polygon class="item" data-id="nightstand-2" points="190,476 190,426 150,426 150,476"/>
-<polyline class="itemFront" data-id="nightstand-2" points="190,476 190,426"/>
-<polygon class="itemFront" data-id="nightstand-2" points="190,451 176,439.8 176,462.2"/>
 <polygon class="item" data-id="dresser-1" points="466,240 466,360 516,360 516,240"/>
-<polyline class="itemFront" data-id="dresser-1" points="466,240 466,360"/>
-<polygon class="itemFront" data-id="dresser-1" points="466,300 480,311.2 480,288.8"/>
 <polygon class="raisedItem" data-id="table-lamp-1" points="185,260 185,230 155,230 155,260"/>
 <polygon class="raisedItem" data-id="table-lamp-2" points="185,466 185,436 155,436 155,466"/>
 <circle class="raisedItem" data-id="ceiling-light-1" cx="333" cy="348" r="25"/>
 <polyline class="raisedItem" data-id="ceiling-light-1" points="315.32,330.32 350.68,365.68"/>
 <polyline class="raisedItem" data-id="ceiling-light-1" points="315.32,365.68 350.68,330.32"/>
+<polyline class="itemFront" data-id="bed-1" points="353,424 353,272"/>
+<polygon class="itemFront" data-id="bed-1" points="353,348 339,336.8 339,359.2"/>
+<polyline class="itemFront" data-id="nightstand-1" points="190,270 190,220"/>
+<polygon class="itemFront" data-id="nightstand-1" points="190,245 176,233.8 176,256.2"/>
+<polyline class="itemFront" data-id="nightstand-2" points="190,476 190,426"/>
+<polygon class="itemFront" data-id="nightstand-2" points="190,451 176,439.8 176,462.2"/>
+<polyline class="itemFront" data-id="dresser-1" points="466,240 466,360"/>
+<polygon class="itemFront" data-id="dresser-1" points="466,300 480,311.2 480,288.8"/>
 <polyline class="wall" points="415,150 150,150 150,546 273,546"/>
 <polyline class="wall" points="393,546 516,546 516,516"/>
 <polyline class="wall" points="516,364 516,150 496,150"/>
@@ -130,10 +130,10 @@
 <circle class="label" data-id="nightstand-1" cx="170" cy="245" r="1.8"/>
 <polyline class="label" data-id="nightstand-2" points="170,451 186.33,490.98"/>
 <circle class="label" data-id="nightstand-2" cx="170" cy="451" r="1.8"/>
-<polyline class="label" data-id="table-lamp-1" points="170,245 178.83,212.52"/>
-<circle class="label" data-id="table-lamp-1" cx="170" cy="245" r="1.8"/>
-<polyline class="label" data-id="table-lamp-2" points="170,451 193,451"/>
-<circle class="label" data-id="table-lamp-2" cx="170" cy="451" r="1.8"/>
+<polyline class="label" data-id="table-lamp-1" points="161,245 178.83,212.52"/>
+<circle class="label" data-id="table-lamp-1" cx="161" cy="245" r="1.8"/>
+<polyline class="label" data-id="table-lamp-2" points="163.64,444.64 193,445"/>
+<circle class="label" data-id="table-lamp-2" cx="163.64" cy="444.64" r="1.8"/>
 <polyline class="label" data-id="art-1" points="155,348 189.08,387.23"/>
 <circle class="label" data-id="art-1" cx="155" cy="348" r="1.8"/>
 <polyline class="label" data-id="ceiling-light-1" points="333,348 366,348"/>

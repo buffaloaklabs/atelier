@@ -165,6 +165,39 @@ struct PlanSceneBuilderTests {
         #expect(scene.leaders(for: "tv-1").count == 1)
     }
 
+    @Test func frontMarkersAreDrawnAboveCeilingLights() throws {
+        let scene = try fixtureScene("living-dining-open", "good")
+        let light = try #require(
+            scene.elements.firstIndex { element in
+                guard element.subject == "ceiling-light-1", case .circle = element.shape else { return false }
+                return true
+            })
+        let marker = try #require(
+            scene.elements.firstIndex { $0.style == .itemFront && $0.subject == "coffee-table-1" })
+        #expect(marker > light)
+    }
+
+    @Test func twoItemsSharingACenterGetDistinctLeadersOnOppositeSides() throws {
+        // The open plan's ceiling light hangs over the coffee table's center.
+        let scene = try fixtureScene("living-dining-open", "good")
+        func leader(_ subject: String) throws -> (start: PlanScene.Point, end: PlanScene.Point) {
+            let element = try #require(scene.leaders(for: subject).first)
+            guard case .polyline(let points) = element.shape, let start = points.first, let end = points.last else {
+                throw CancellationError()
+            }
+            return (start, end)
+        }
+        let table = try leader("coffee-table-1")
+        let light = try leader("ceiling-light-1")
+        let apart = hypot(table.start.x - light.start.x, table.start.y - light.start.y)
+        #expect(apart > 5, "leaders start \(apart) px apart")
+        let tableLabel = try #require(scene.labels(for: "coffee-table-1").first).box.center
+        let lightLabel = try #require(scene.labels(for: "ceiling-light-1").first).box.center
+        let tableDirection = Vec2(x: tableLabel.x - table.start.x, z: tableLabel.y - table.start.y).normalized
+        let lightDirection = Vec2(x: lightLabel.x - light.start.x, z: lightLabel.y - light.start.y).normalized
+        #expect(tableDirection.dot(lightDirection) < 0, "labels on opposite sides")
+    }
+
     @Test func wallMountedTVIsDrawnAboveTheFireplace() throws {
         let scene = try fixtureScene("living-l-shaped", "tv-over-fireplace")
         let fireplace = try #require(
