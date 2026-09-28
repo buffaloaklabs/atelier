@@ -93,6 +93,33 @@ struct ReportTests {
         #expect(html.components(separatedBy: "<tr class=\"summary-row\"").count - 1 == 2)
     }
 
+    @Test func reportShowsConversionIssuesAndUnusableAnswers() {
+        var converted = outcome("living-rect--a", model: "claude-code:claude-opus-5-5")
+        converted.droppedItems = 1
+        converted.record.issues = [
+            ValidationIssue(
+                path: "/items/3/kind", problem: "is 'hovercraft', not a known furniture kind; the item was dropped"),
+            ValidationIssue(
+                path: "/zones/1/focalID", problem: "names unknown item '<b>tv</b>'; the focal point was cleared"),
+        ]
+        var prose = outcome("living-rect--b", model: "pcc", answer: "could not decode a layout")
+        prose.record.rawJSON = "Sure! <b>Sofa</b> by the window."
+        let outcomes = [converted, prose]
+        let html = HTMLReport.render(
+            run: run(), summaries: EvalMetrics.summarize(outcomes), outcomes: outcomes, plans: [:])
+        #expect(html.contains("1 item dropped"))
+        #expect(html.contains("/items/3/kind: is &#39;hovercraft&#39;"))
+        #expect(html.contains("names unknown item &#39;&lt;b&gt;tv&lt;/b&gt;&#39;"))
+        #expect(html.contains("The answer was unusable: could not decode a layout"))
+        #expect(
+            html.contains(
+                "<details class=\"raw\"><summary>The model's answer</summary><pre>Sure! &lt;b&gt;Sofa&lt;/b&gt; by the window.</pre></details>"
+            ))
+        #expect(html.contains(".card, .card * { overflow-wrap: anywhere; }"))
+        // Plans draw in the renderer's light theme whatever the page's theme is.
+        #expect(html.contains("img.plan { color-scheme: light; background: #ffffff; }"))
+    }
+
     @Test func reportMakesNoNetworkReferences() {
         let outcomes = [outcome("living-rect--a", model: "pcc")]
         let svg = #"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect/></svg>"#

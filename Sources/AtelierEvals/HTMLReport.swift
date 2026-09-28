@@ -135,7 +135,16 @@ public enum HTMLReport {
         if !reasons.isEmpty {
             html += "<ul class=\"reasons\">" + reasons.map { "<li>\(escape($0))</li>" }.joined() + "</ul>\n"
         }
+        if outcome.record.failure?.kind == .answer {
+            html += "<details class=\"raw\"><summary>The model's answer</summary><pre>"
+            html += escape(outcome.record.rawJSON.isEmpty ? "(empty)" : outcome.record.rawJSON) + "</pre></details>\n"
+        }
         html += facts(outcome)
+        if !outcome.record.issues.isEmpty {
+            html += "<details class=\"issues\"><summary>Conversion issues</summary><ul>"
+            html += outcome.record.issues.map { "<li>\(escape("\($0.path): \($0.problem)"))</li>" }.joined()
+            html += "</ul></details>\n"
+        }
         if let report = outcome.report {
             let hard = report.findings.filter { $0.severity == .hard && $0.status == .fail }
             if !hard.isEmpty {
@@ -294,10 +303,15 @@ public enum HTMLReport {
         .badge { font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
         .badge.pass { color: var(--pass); background: var(--pass-bg); }
         .badge.fail { color: var(--fail); background: var(--fail-bg); }
+        .card, .card * { overflow-wrap: anywhere; }
+        img.plan { color-scheme: light; background: #ffffff; }
         .plan { display: block; width: 100%; height: auto; margin: 10px 0; border-radius: 8px;
           background: var(--plan-bg); border: 1px solid var(--border); }
         .placeholder { padding: 48px 12px; text-align: center; color: var(--muted); background: var(--bg); }
         .reasons { color: var(--fail); }
+        details { margin: 0.25rem 0; } summary { cursor: pointer; color: var(--muted); }
+        pre { white-space: pre-wrap; font-size: 0.8rem; background: var(--bg); padding: 8px; border-radius: 6px;
+          max-height: 16rem; overflow: auto; }
         .rating { border: 0; padding: 0; margin: 12px 0 4px; display: flex; gap: 6px; align-items: center; }
         .rating legend { float: left; margin-right: 6px; color: var(--muted); }
         .rating input { position: absolute; opacity: 0; }
