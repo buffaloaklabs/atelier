@@ -221,7 +221,7 @@
       "yawDegrees" : 0
     }
   ],
-  "name" : "Bed facing the bay",
+  "name" : "Bed on the right wall, facing the closet",
   "provenance" : {
     "createdAt" : "2026-09-28T12:00:00.000Z",
     "path" : "handAuthored"

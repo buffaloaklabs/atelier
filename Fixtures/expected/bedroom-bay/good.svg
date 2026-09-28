@@ -170,7 +170,7 @@
 <circle class="label" data-id="floor-lamp-1" cx="175" cy="555" r="1.8"/>
 <polyline class="label" data-id="ceiling-light-1" points="350,380 317,380"/>
 <circle class="label" data-id="ceiling-light-1" cx="350" cy="380" r="1.8"/>
-<text class="label" x="25" y="29.55" font-size="13" font-weight="bold">Bedroom with a bay window — Bed facing the bay</text>
+<text class="label" x="25" y="29.55" font-size="13" font-weight="bold">Bedroom with a bay window — Bed on the right wall, facing the closet</text>
 <text class="label" x="25" y="45.85" font-size="11">VALID · soft score 1.00</text>
 <text class="scaleBar" x="25" y="745.15" font-size="9" text-anchor="middle">0</text>
 <text class="scaleBar" x="85.96" y="745.15" font-size="9" text-anchor="middle">2′</text>
