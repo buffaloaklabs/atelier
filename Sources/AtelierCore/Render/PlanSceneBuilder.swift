@@ -564,7 +564,12 @@ private struct SceneBuilder {
             } else {
                 style = item.mount == .floor ? .item : .raisedItem
             }
-            var elements = [PlanScene.Element(.polygon(corners.map(point)), style: style, subject: item.id)]
+            var elements: [PlanScene.Element]
+            if item.kind == .ceilingLight {
+                elements = ceilingLightSymbol(item)
+            } else {
+                elements = [PlanScene.Element(.polygon(corners.map(point)), style: style, subject: item.id)]
+            }
             if SceneBuilder.hasFront(item.kind) {
                 elements += frontMarker(of: item.footprint, subject: item.id)
             }
@@ -578,6 +583,26 @@ private struct SceneBuilder {
                     LabelPlacer.Obstacle(shape: ConvexShape(vertices: corners), owner: item.id, weight: 100))
             }
         }
+    }
+
+    /// A ceiling light: the lighting-plan symbol, a circle as wide as the fixture with a cross through it.
+    func ceilingLightSymbol(_ item: PlacedItem) -> [PlanScene.Element] {
+        let center = scenePoint(item.position)
+        let radius = min(item.size.width, item.size.depth) / 2 * scale
+        let arm = radius * 0.7071
+        return [
+            PlanScene.Element(.circle(center: center, radius: radius), style: .raisedItem, subject: item.id),
+            PlanScene.Element(
+                .polyline([
+                    PlanScene.Point(x: center.x - arm, y: center.y - arm),
+                    PlanScene.Point(x: center.x + arm, y: center.y + arm),
+                ]), style: .raisedItem, subject: item.id),
+            PlanScene.Element(
+                .polyline([
+                    PlanScene.Point(x: center.x - arm, y: center.y + arm),
+                    PlanScene.Point(x: center.x + arm, y: center.y - arm),
+                ]), style: .raisedItem, subject: item.id),
+        ]
     }
 
     /// Kinds whose facing matters; round or flat things have no front marker.
@@ -736,7 +761,8 @@ private struct SceneBuilder {
         var pending: [PlacedItem] = []
         for item in ordered {
             let short = min(item.size.width, item.size.depth)
-            if short >= SceneBuilder.minimumInsideLabelSide,
+            // A ceiling light's symbol would be hidden by its own label, so it always gets a leader.
+            if short >= SceneBuilder.minimumInsideLabelSide, item.kind != .ceilingLight,
                 placeInside(SceneBuilder.lineVariants(item.id), subject: item.id, box: item.footprint)
             {
                 continue

@@ -94,7 +94,9 @@
 <polygon class="raisedItem" data-id="art-1" points="154,408 154,288 150,288 150,408"/>
 <polyline class="itemFront" data-id="art-1" points="154,408 154,288"/>
 <polygon class="itemFront" data-id="art-1" points="154,348 152.6,346.88 152.6,349.12"/>
-<polygon class="raisedItem" data-id="ceiling-light-1" points="308,373 358,373 358,323 308,323"/>
+<circle class="raisedItem" data-id="ceiling-light-1" cx="333" cy="348" r="25"/>
+<polyline class="raisedItem" data-id="ceiling-light-1" points="315.32,330.32 350.68,365.68"/>
+<polyline class="raisedItem" data-id="ceiling-light-1" points="315.32,365.68 350.68,330.32"/>
 <polyline class="wall" points="415,150 150,150 150,546 273,546"/>
 <polyline class="wall" points="393,546 516,546 516,516"/>
 <polyline class="wall" points="516,364 516,150 496,150"/>

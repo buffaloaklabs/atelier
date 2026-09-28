@@ -101,7 +101,9 @@
 <polygon class="feature" data-id="built-in-1" points="408,537 228,537 228,577 408,577"/>
 <polyline class="itemFront" data-id="built-in-1" points="408,537 228,537"/>
 <polygon class="itemFront" data-id="built-in-1" points="318,537 306.8,551 329.2,551"/>
-<polygon class="raisedItem" data-id="ceiling-light-1" points="287.5,390 347.5,390 347.5,330 287.5,330"/>
+<circle class="raisedItem" data-id="ceiling-light-1" cx="317.5" cy="360" r="30"/>
+<polyline class="raisedItem" data-id="ceiling-light-1" points="296.29,338.79 338.71,381.21"/>
+<polyline class="raisedItem" data-id="ceiling-light-1" points="296.29,381.21 338.71,338.79"/>
 <polyline class="wall" points="285,150 150,150 150,200"/>
 <polyline class="wall" points="150,300 150,577 485,577 485,427"/>
 <polyline class="wall" points="485,307 485,150 385,150"/>

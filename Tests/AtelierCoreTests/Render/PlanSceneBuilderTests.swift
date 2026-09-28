@@ -116,6 +116,33 @@ struct PlanSceneBuilderTests {
                 == ["clearance zone", "walkway"])
     }
 
+    @Test func ceilingLightIsACircledCross() throws {
+        let scene = try fixtureScene("living-rect", "good")
+        let light = scene.elements.filter { $0.subject == "ceiling-light-1" }
+        #expect(
+            !light.contains { element in
+                if case .polygon = element.shape { return true }
+                return false
+            })
+        let circles = light.compactMap { element -> (PlanScene.Point, Double)? in
+            guard case .circle(let center, let radius) = element.shape, element.style == .raisedItem else { return nil }
+            return (center, radius)
+        }
+        #expect(circles.count == 1)
+        if let (center, radius) = circles.first {
+            // At (2.135, 2.44), 0.5 m across.
+            #expect(isClose(center.x, 150 + 213.5, within: 0.01) && isClose(center.y, 150 + 244, within: 0.01))
+            #expect(isClose(radius, 25, within: 0.01))
+        }
+        let cross = light.filter { element in
+            guard element.style == .raisedItem, case .polyline(let points) = element.shape else { return false }
+            return points.count == 2
+        }
+        #expect(cross.count == 2)
+        #expect(scene.labels(for: "ceiling-light-1").count == 1)
+        #expect(scene.leaders(for: "ceiling-light-1").count == 1)
+    }
+
     @Test func wallMountedTVIsDrawnAboveTheFireplace() throws {
         let scene = try fixtureScene("living-l-shaped", "tv-over-fireplace")
         let fireplace = try #require(

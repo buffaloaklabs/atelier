@@ -126,8 +126,12 @@
 <polygon class="raisedItem" data-id="tv-1" points="287.5,178.5 412.5,178.5 412.5,171.5 287.5,171.5"/>
 <polyline class="itemFront" data-id="tv-1" points="287.5,178.5 412.5,178.5"/>
 <polygon class="itemFront" data-id="tv-1" points="350,178.5 351.96,176.05 348.04,176.05"/>
-<polygon class="raisedItem" data-id="ceiling-light-1" points="325,365 375,365 375,315 325,315"/>
-<polygon class="raisedItem" data-id="ceiling-light-2" points="715,420 775,420 775,360 715,360"/>
+<circle class="raisedItem" data-id="ceiling-light-1" cx="350" cy="340" r="25"/>
+<polyline class="raisedItem" data-id="ceiling-light-1" points="332.32,322.32 367.68,357.68"/>
+<polyline class="raisedItem" data-id="ceiling-light-1" points="332.32,357.68 367.68,322.32"/>
+<circle class="raisedItem" data-id="ceiling-light-2" cx="745" cy="390" r="30"/>
+<polyline class="raisedItem" data-id="ceiling-light-2" points="723.79,368.79 766.21,411.21"/>
+<polyline class="raisedItem" data-id="ceiling-light-2" points="723.79,411.21 766.21,368.79"/>
 <polyline class="wall" points="769,150 150,150 150,300"/>
 <polyline class="wall" points="150,420 150,600 250,600"/>
 <polyline class="wall" points="430,600 600,600"/>

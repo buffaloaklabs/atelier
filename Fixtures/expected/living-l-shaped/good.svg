@@ -93,7 +93,9 @@
 <polyline class="itemFront" data-id="fireplace-1" points="525,600 375,600"/>
 <polygon class="itemFront" data-id="fireplace-1" points="450,600 438.8,614 461.2,614"/>
 <polygon class="raisedItem" data-id="table-lamp-1" points="580,425 610,425 610,395 580,395"/>
-<polygon class="raisedItem" data-id="ceiling-light-1" points="425,435 475,435 475,385 425,385"/>
+<circle class="raisedItem" data-id="ceiling-light-1" cx="450" cy="410" r="25"/>
+<polyline class="raisedItem" data-id="ceiling-light-1" points="432.32,392.32 467.68,427.68"/>
+<polyline class="raisedItem" data-id="ceiling-light-1" points="432.32,427.68 467.68,392.32"/>
 <polyline class="wall" points="369,150 150,150 150,650 750,650 750,570"/>
 <polyline class="wall" points="750,450 750,350 500,350 500,150 460,150"/>
 <polyline class="opening" data-id="door-1" points="460,147 460,153"/>
