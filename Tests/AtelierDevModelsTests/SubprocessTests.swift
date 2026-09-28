@@ -5,6 +5,12 @@
     @testable import AtelierDevModels
 
     @Suite(.serialized) struct SubprocessTests {
+        @Test func defaultTimeoutOutlastsALongReasoningCall() {
+            // Sonnet 5 took 514 s on a direct-layout call in the smoke run; a timeout counts the call and then retries it.
+            #expect(SystemSubprocess.defaultTimeout == .seconds(1200))
+            #expect(SystemSubprocess().timeout == SystemSubprocess.defaultTimeout)
+        }
+
         @Test func systemSubprocessPassesArgumentsUntouchedThroughTheLoginShell() async throws {
             let output = try await SystemSubprocess().run(
                 executable: "/usr/bin/printf", arguments: ["%s|", "a b", "", "$HOME", "*"], stdin: Data(),

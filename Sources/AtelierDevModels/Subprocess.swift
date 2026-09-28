@@ -43,11 +43,15 @@
         /// The shell that runs each command; tests point it at a missing file to make launches fail.
         let shell: URL
 
-        public init(timeout: Duration = .seconds(600)) {
+        /// 20 minutes: a direct-layout call with long reasoning has taken over 8 (Sonnet 5, 514 s), and a call that
+        /// times out is counted and then retried.
+        public static let defaultTimeout: Duration = .seconds(1200)
+
+        public init(timeout: Duration = SystemSubprocess.defaultTimeout) {
             self.init(timeout: timeout, shell: URL(filePath: "/bin/zsh"))
         }
 
-        init(timeout: Duration = .seconds(600), shell: URL) {
+        init(timeout: Duration = SystemSubprocess.defaultTimeout, shell: URL) {
             self.timeout = timeout
             self.shell = shell
         }
