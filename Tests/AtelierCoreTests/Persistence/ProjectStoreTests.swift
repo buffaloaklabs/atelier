@@ -20,7 +20,7 @@ struct ProjectStoreTests {
         let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
 
         let contents = try FileManager.default.contentsOfDirectory(atPath: package.path).sorted()
-        #expect(contents == ["captures", "designs", "history.jsonl", "project.json", "room.json"])
+        #expect(contents == [".lock", "captures", "designs", "history.jsonl", "project.json", "room.json"])
         #expect(
             try FileManager.default.contentsOfDirectory(atPath: package.appendingPathComponent("designs").path)
                 == ["main.json"])

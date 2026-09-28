@@ -135,9 +135,20 @@ struct ProjectStoreSafetyTests {
             try store.save(layout: elsewhere, variant: "main")
         }
 
+        // `save` refuses what `layout(variant:)` would refuse, and writes nothing.
+        let before = try Data(contentsOf: package.appendingPathComponent("designs/main.json"))
         var broken = Samples.layout
         broken.items[0].size.width = -1
-        try store.save(layout: broken, variant: "main")
+        let refusal = try #require(throws: ProjectStoreError.self) { try store.save(layout: broken, variant: "main") }
+        guard case .invalid(let refusedFile, _) = refusal else {
+            Issue.record("expected .invalid, got \(refusal)")
+            return
+        }
+        #expect(refusedFile == "designs/main.json")
+        #expect(try Data(contentsOf: package.appendingPathComponent("designs/main.json")) == before)
+
+        // A bad file on disk is refused when read.
+        try ContractCoding.encoder.encode(broken).write(to: package.appendingPathComponent("designs/main.json"))
         let error = try #require(throws: ProjectStoreError.self) { try store.layout(variant: "main") }
         guard case .invalid(let file, _) = error else {
             Issue.record("expected .invalid, got \(error)")
@@ -149,7 +160,7 @@ struct ProjectStoreSafetyTests {
     @Test(arguments: [
         ("Salon d'été", "designs/salon-d-ete.json"),
         ("Ωμέγα", "designs/omega.json"),
-        ("日本", "designs/ri-ben.json"),
+        ("Гостиная", "designs/gostinaa.json"),
     ])
     func nonASCIINamesAreTransliterated(_ name: String, _ file: String) throws {
         let (directory, package) = try scratch()
@@ -173,5 +184,134 @@ struct ProjectStoreSafetyTests {
         #expect(first.file != second.file)
         #expect(second.file.hasSuffix("-2.json"))
         #expect(try store.manifest().variants.count == 3)
+    }
+
+    // MARK: Symlinks, interrupted writes and concurrent creation
+
+    @Test func aSymlinkedHistoryIsRefusedAndItsTargetUntouched() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let outside = directory.appendingPathComponent("outside.jsonl")
+        try Data("untouched\n".utf8).write(to: outside)
+        let history = package.appendingPathComponent("history.jsonl")
+        try FileManager.default.removeItem(at: history)
+        try FileManager.default.createSymbolicLink(at: history, withDestinationURL: outside)
+        #expect(throws: ProjectStoreError.self) {
+            try store.append(
+                HistoryEntry(
+                    timestamp: Date(timeIntervalSince1970: 1_790_000_000), variant: "main",
+                    operation: .lock(itemID: "a"), actor: .user))
+        }
+        #expect(throws: ProjectStoreError.self) { try store.history() }
+        #expect(try String(contentsOf: outside, encoding: .utf8) == "untouched\n")
+    }
+
+    @Test func aSymlinkedLockIsRefused() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let outside = directory.appendingPathComponent("outside.lock")
+        try Data().write(to: outside)
+        try? FileManager.default.removeItem(at: package.appendingPathComponent(".lock"))
+        try FileManager.default.createSymbolicLink(
+            at: package.appendingPathComponent(".lock"), withDestinationURL: outside)
+        #expect(throws: ProjectStoreError.self) { try store.setActiveVariant("main") }
+    }
+
+    @Test func aSymlinkedDesignsDirectoryIsRefusedAndItsTargetUntouched() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let layout = try store.layout(variant: "main")
+        let outside = directory.appendingPathComponent("elsewhere")
+        let designs = package.appendingPathComponent("designs")
+        try FileManager.default.moveItem(at: designs, to: outside)
+        try FileManager.default.createSymbolicLink(at: designs, withDestinationURL: outside)
+        let before = try FileManager.default.contentsOfDirectory(atPath: outside.path).sorted()
+        let original = try Data(contentsOf: outside.appendingPathComponent("main.json"))
+
+        #expect(throws: ProjectStoreError.unsafeVariantFile(variant: "main", file: "designs/main.json")) {
+            try store.save(layout: layout, variant: "main")
+        }
+        #expect(throws: ProjectStoreError.self) { try store.addVariant(named: "Other", copying: nil) }
+        #expect(throws: ProjectStoreError.self) { try store.layout(variant: "main") }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: outside.path).sorted() == before)
+        #expect(try Data(contentsOf: outside.appendingPathComponent("main.json")) == original)
+    }
+
+    @Test func aSymlinkedCapturesDirectoryStopsCreate() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outside = directory.appendingPathComponent("elsewhere")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: package.appendingPathComponent("captures"), withDestinationURL: outside)
+        #expect(throws: ProjectStoreError.self) {
+            try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        }
+    }
+
+    @Test func aTrailingFragmentIsSkippedAndReported() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let entry = HistoryEntry(
+            timestamp: Date(timeIntervalSince1970: 1_790_000_000), variant: "main", operation: .unlock(itemID: "a"),
+            actor: .user)
+        try store.append(entry)
+        let url = package.appendingPathComponent("history.jsonl")
+        let whole = try Data(contentsOf: url)
+        try (whole + Data("{\"schemaVersion\":1,\"time".utf8)).write(to: url)
+
+        let read = try store.readHistory()
+        #expect(read.entries == [entry])
+        #expect(read.droppedFragment)
+        #expect(try store.history() == [entry])
+
+        // The next append starts a fresh line after cutting the fragment away.
+        try store.append(entry)
+        let after = try store.readHistory()
+        #expect(after.entries == [entry, entry])
+        #expect(!after.droppedFragment)
+    }
+
+    @Test func aBrokenLineInTheMiddleIsStillAnError() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        try Data("{not json}\n".utf8).write(to: package.appendingPathComponent("history.jsonl"))
+        #expect(throws: ProjectStoreError.self) { try store.history() }
+    }
+
+    @Test func createFinishesOnlyWhatThisStoreWrote() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: package, withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: package.appendingPathComponent("notes.txt"))
+        #expect(throws: ProjectStoreError.alreadyExists(path: package.path)) {
+            try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        }
+        #expect(try String(contentsOf: package.appendingPathComponent("notes.txt"), encoding: .utf8) == "mine")
+
+        let empty = directory.appendingPathComponent("Empty.atelier")
+        try FileManager.default.createDirectory(at: empty, withIntermediateDirectories: true)
+        #expect(try ProjectStore.create(at: empty, name: "Empty", room: Samples.room).manifest().name == "Empty")
+    }
+
+    @Test func concurrentCreatesHaveOneWinner() async throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let outcomes = await withTaskGroup(of: Bool.self) { group in
+            for index in 0..<8 {
+                group.addTask {
+                    (try? ProjectStore.create(at: package, name: "Project \(index)", room: Samples.room)) != nil
+                }
+            }
+            return await group.reduce(into: [Bool]()) { $0.append($1) }
+        }
+        #expect(outcomes.filter { $0 }.count == 1)
+        #expect(try ProjectStore(url: package).manifest().variants.count == 1)
     }
 }

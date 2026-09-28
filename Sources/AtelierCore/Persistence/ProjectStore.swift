@@ -35,37 +35,97 @@ public struct ProjectStore: Sendable {
     }
 
     /// Creates the package directory at `url` with the room, one empty variant named `main` (active), an empty
-    /// history and an empty `captures/`. The manifest is written last, so a package without one is an interrupted
-    /// create, which this finishes; a package with one is refused.
+    /// history and an empty `captures/`. The manifest is written last, under the manifest lock, so a directory without
+    /// one is an interrupted create, which this finishes when the directory holds nothing but files this store writes.
+    /// Anything else at `url`, including a finished project, is refused with `alreadyExists`; of two concurrent
+    /// creates, exactly one succeeds.
     public static func create(at url: URL, name: String, room: Room) throws(ProjectStoreError) -> ProjectStore {
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
-            let hasManifest = FileManager.default.fileExists(atPath: url.appendingPathComponent(manifestFile).path)
-            guard isDirectory.boolValue, !hasManifest else { throw .alreadyExists(path: url.path) }
+            guard isDirectory.boolValue, holdsOnlyStoreFiles(url) else { throw .alreadyExists(path: url.path) }
+        } else {
+            do {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            } catch {
+                throw .unwritable(path: url.path, reason: error.localizedDescription)
+            }
         }
         let store = ProjectStore(url: url)
-        let now = ProjectStore.now()
-        let file = "\(designsDirectory)/\(firstVariant).json"
-        do {
-            for directory in [designsDirectory, capturesDirectory] {
-                try FileManager.default.createDirectory(
-                    at: url.appendingPathComponent(directory), withIntermediateDirectories: true)
+        try store.withManifestLock { () throws(ProjectStoreError) in
+            // Checked again under the lock: another create may have finished meanwhile.
+            guard !FileManager.default.fileExists(atPath: store.path(manifestFile)), holdsOnlyStoreFiles(url) else {
+                throw .alreadyExists(path: url.path)
             }
-        } catch {
-            throw .unwritable(path: url.path, reason: error.localizedDescription)
+            for directory in [designsDirectory, capturesDirectory] {
+                try store.realDirectory(directory, creating: true)
+            }
+            let now = ProjectStore.now()
+            let file = "\(designsDirectory)/\(firstVariant).json"
+            let layout = Layout(
+                id: "\(room.id)-\(firstVariant)", roomID: room.id, name: firstVariant, items: [], zones: [],
+                provenance: LayoutProvenance(path: .handAuthored, createdAt: now))
+            try store.write(room, to: roomFile)
+            try store.write(layout, to: file)
+            try store.writeAtomically(Data(), to: historyFile)
+            try store.write(
+                ProjectManifest(
+                    id: UUID().uuidString.lowercased(), name: name, createdAt: now, modifiedAt: now,
+                    activeVariant: firstVariant,
+                    variants: [VariantInfo(name: firstVariant, file: file, createdAt: now)]),
+                to: manifestFile)
         }
-        let layout = Layout(
-            id: "\(room.id)-\(firstVariant)", roomID: room.id, name: firstVariant, items: [], zones: [],
-            provenance: LayoutProvenance(path: .handAuthored, createdAt: now))
-        try store.write(room, to: roomFile)
-        try store.write(layout, to: file)
-        try store.writeAtomically(Data(), to: historyFile)
-        try store.write(
-            ProjectManifest(
-                id: UUID().uuidString.lowercased(), name: name, createdAt: now, modifiedAt: now,
-                activeVariant: firstVariant, variants: [VariantInfo(name: firstVariant, file: file, createdAt: now)]),
-            to: manifestFile)
         return store
+    }
+
+    /// Whether `url` holds only what an interrupted `create` leaves: `room.json`, `history.jsonl`, `.lock`, and real
+    /// directories `designs/` (holding at most `main.json`) and `captures/` (empty), plus this store's hidden
+    /// temporary files.
+    static func holdsOnlyStoreFiles(_ url: URL) -> Bool {
+        func entries(_ directory: URL) -> [String]? {
+            try? FileManager.default.contentsOfDirectory(atPath: directory.path)
+        }
+        func isTemporary(_ name: String) -> Bool { name.hasPrefix(".") && name.hasSuffix(".tmp") }
+        func isRealDirectory(_ name: String) -> Bool {
+            let attributes = try? FileManager.default.attributesOfItem(atPath: url.appendingPathComponent(name).path)
+            return attributes?[.type] as? FileAttributeType == .typeDirectory
+        }
+        guard let top = entries(url) else { return false }
+        for name in top where !isTemporary(name) {
+            switch name {
+            case roomFile, historyFile, lockFile: continue
+            case designsDirectory:
+                guard isRealDirectory(name),
+                    entries(url.appendingPathComponent(name))?.allSatisfy({
+                        $0 == "\(firstVariant).json" || isTemporary($0)
+                    })
+                        == true
+                else { return false }
+            case capturesDirectory:
+                guard isRealDirectory(name), entries(url.appendingPathComponent(name))?.isEmpty == true else {
+                    return false
+                }
+            default: return false
+            }
+        }
+        return true
+    }
+
+    /// Makes sure `name` inside the package is a real directory, not a symbolic link or a file, creating it when
+    /// asked and missing.
+    func realDirectory(_ name: String, creating: Bool = false) throws(ProjectStoreError) {
+        let target = url.appendingPathComponent(name)
+        if let attributes = try? FileManager.default.attributesOfItem(atPath: target.path) {
+            guard attributes[.type] as? FileAttributeType == .typeDirectory else {
+                throw .unsafePath(path: target.path)
+            }
+            return
+        }
+        guard creating else { throw .missingFile(file: name, project: url.path) }
+        do {
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+        } catch {
+            throw .unwritable(path: target.path, reason: error.localizedDescription)
+        }
     }
 
     /// The manifest, with every variant's file checked to be a safe path under `designs/`.
@@ -102,10 +162,11 @@ public struct ProjectStore: Sendable {
     }
 
     /// Writes `layout` as the variant named `variant`, adding the variant when the project has none of that name.
-    /// Refuses a layout for another room.
+    /// Refuses a layout for another room, and one that fails validation, so nothing is stored that
+    /// `layout(variant:)` would refuse.
     public func save(layout: Layout, variant: String) throws(ProjectStoreError) {
-        let roomID = try room().id
-        guard layout.roomID == roomID else { throw .wrongRoom(layoutRoom: layout.roomID, projectRoom: roomID) }
+        let room = try room()
+        guard layout.roomID == room.id else { throw .wrongRoom(layoutRoom: layout.roomID, projectRoom: room.id) }
         try withManifestLock { () throws(ProjectStoreError) in
             var manifest = try manifest()
             let info: VariantInfo
@@ -116,7 +177,14 @@ public struct ProjectStore: Sendable {
                     name: variant, file: fileName(for: variant, in: manifest), createdAt: ProjectStore.now())
                 manifest.variants.append(info)
             }
-            try write(layout, to: checkedFile(info))
+            let file = try checkedFile(info)
+            let valid: Layout
+            do {
+                valid = try layout.validated(in: room)
+            } catch {
+                throw .invalid(file: file, reason: String(describing: error))
+            }
+            try write(valid, to: file)
             manifest.modifiedAt = ProjectStore.now()
             try write(manifest, to: ProjectStore.manifestFile)
         }
@@ -158,7 +226,9 @@ public struct ProjectStore: Sendable {
         }
     }
 
-    /// Adds `entry` as the last line of `history.jsonl`, in one appending write.
+    /// Adds `entry` as the last line of `history.jsonl`: one appending write, under an exclusive `flock` on the
+    /// history file, which is never followed through a symbolic link. A fragment left by an interrupted append is cut
+    /// away first. A write that fails part way is undone by truncating the file back to its size before, and throws.
     public func append(_ entry: HistoryEntry) throws(ProjectStoreError) {
         var line: Data
         do {
@@ -168,29 +238,95 @@ public struct ProjectStore: Sendable {
         }
         line.append(UInt8(ascii: "\n"))
         let target = path(ProjectStore.historyFile)
-        let descriptor = open(target, O_WRONLY | O_APPEND | O_CREAT, 0o644)
-        guard descriptor >= 0 else { throw .unwritable(path: target, reason: String(cString: strerror(errno))) }
+        func failure(_ code: Int32) -> ProjectStoreError {
+            .unwritable(path: target, reason: String(cString: strerror(code)))
+        }
+        let descriptor = open(target, O_RDWR | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else { throw failure(errno) }
         defer { close(descriptor) }
-        let written = line.withUnsafeBytes { posixWrite(descriptor, $0.baseAddress, $0.count) }
-        guard written == line.count else {
-            throw .unwritable(path: target, reason: written < 0 ? String(cString: strerror(errno)) : "short write")
+        try ProjectStore.lock(descriptor, path: target)
+        defer { flock(descriptor, LOCK_UN) }
+
+        var size = try ProjectStore.size(of: descriptor, path: target)
+        if size > 0, let end = ProjectStore.lastCompleteLineEnd(descriptor, size: size), end < size {
+            guard ftruncate(descriptor, end) == 0 else { throw failure(errno) }
+            size = end
         }
-        guard fsync(descriptor) == 0 else {
-            throw .unwritable(path: target, reason: String(cString: strerror(errno)))
+        var written = 0
+        while written < line.count {
+            let result = line.withUnsafeBytes { posixWrite(descriptor, $0.baseAddress! + written, $0.count - written) }
+            if result < 0 && errno == EINTR { continue }
+            guard result > 0 else {
+                let code = result < 0 ? errno : EIO
+                _ = ftruncate(descriptor, size)
+                throw failure(code)
+            }
+            if result < line.count - written {
+                // A short write: undo it rather than leave half a line for the next append to follow.
+                _ = ftruncate(descriptor, size)
+                throw .unwritable(path: target, reason: "short write")
+            }
+            written += result
         }
+        guard fsync(descriptor) == 0 else { throw failure(errno) }
     }
 
-    /// Every entry of `history.jsonl`, oldest first.
+    /// Every entry of `history.jsonl`, oldest first. A final line without its newline (an interrupted append) is
+    /// skipped; `readHistory()` says whether one was.
     public func history() throws(ProjectStoreError) -> [HistoryEntry] {
-        let data = try contents(of: ProjectStore.historyFile)
+        try readHistory().entries
+    }
+
+    /// The history's entries, and whether a trailing fragment without a newline was dropped. A malformed line
+    /// anywhere else is an error. The file is never followed through a symbolic link.
+    public func readHistory() throws(ProjectStoreError) -> (entries: [HistoryEntry], droppedFragment: Bool) {
+        let target = path(ProjectStore.historyFile)
+        let descriptor = open(target, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+        guard descriptor >= 0 else {
+            let code = errno
+            if code == ENOENT { throw .missingFile(file: ProjectStore.historyFile, project: url.path) }
+            throw .unreadable(file: ProjectStore.historyFile, reason: String(cString: strerror(code)))
+        }
+        let data = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true).readDataToEndOfFile()
+        var lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+        var dropped = false
+        if let last = lines.last {
+            if !last.isEmpty { dropped = true }
+            lines.removeLast()
+        }
         var entries: [HistoryEntry] = []
-        for (index, line) in data.split(separator: UInt8(ascii: "\n")).enumerated() {
+        for (index, line) in lines.enumerated() where !line.isEmpty {
             let name = "\(ProjectStore.historyFile) line \(index + 1)"
             entries.append(
                 try decode(
                     HistoryEntry.self, from: Data(line), file: name, supported: HistoryEntry.currentSchemaVersion))
         }
-        return entries
+        return (entries, dropped)
+    }
+
+    /// The offset just past the last newline in the file, or 0 when it has none.
+    private static func lastCompleteLineEnd(_ descriptor: Int32, size: off_t) -> off_t? {
+        var buffer = [UInt8](repeating: 0, count: Int(size))
+        let read = buffer.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress, Int(size), 0) }
+        guard read == Int(size) else { return nil }
+        guard let newline = buffer.lastIndex(of: UInt8(ascii: "\n")) else { return 0 }
+        return off_t(newline + 1)
+    }
+
+    private static func size(of descriptor: Int32, path: String) throws(ProjectStoreError) -> off_t {
+        var status = stat()
+        guard fstat(descriptor, &status) == 0 else {
+            throw .unwritable(path: path, reason: String(cString: strerror(errno)))
+        }
+        return status.st_size
+    }
+
+    /// An exclusive `flock`, retried when a signal interrupts it.
+    private static func lock(_ descriptor: Int32, path: String) throws(ProjectStoreError) {
+        while flock(descriptor, LOCK_EX) != 0 {
+            let code = errno
+            guard code == EINTR else { throw .unwritable(path: path, reason: String(cString: strerror(code))) }
+        }
     }
 
     // MARK: File names
@@ -246,7 +382,13 @@ public struct ProjectStore: Sendable {
         guard ProjectStore.isSafeVariantFile(info.file) else {
             throw .unsafeVariantFile(variant: info.name, file: info.file)
         }
-        let designs = url.appendingPathComponent(ProjectStore.designsDirectory).resolvingSymlinksInPath().path
+        // `designs` must be a real directory, and the file must resolve into the package's own `designs`.
+        let designsAttributes = try? FileManager.default.attributesOfItem(
+            atPath: url.appendingPathComponent(ProjectStore.designsDirectory).path)
+        guard designsAttributes?[.type] as? FileAttributeType == .typeDirectory else {
+            throw .unsafeVariantFile(variant: info.name, file: info.file)
+        }
+        let designs = url.resolvingSymlinksInPath().appendingPathComponent(ProjectStore.designsDirectory).path
         let resolved = url.appendingPathComponent(info.file).resolvingSymlinksInPath()
         guard resolved.deletingLastPathComponent().path == designs else {
             throw .unsafeVariantFile(variant: info.name, file: info.file)
@@ -301,25 +443,35 @@ public struct ProjectStore: Sendable {
     }
 
     /// Writes `data` to a hidden temporary file beside `file`, flushes it, renames it over `file`, and flushes the
-    /// directory so the rename survives a crash.
+    /// directory so the rename survives a crash. A failure reports the `errno` of the call that failed.
     private func writeAtomically(_ data: Data, to file: String) throws(ProjectStoreError) {
         let target = url.appendingPathComponent(file)
         let directory = target.deletingLastPathComponent()
         let temporary = directory.appendingPathComponent(".\(target.lastPathComponent).\(UUID().uuidString).tmp")
-        func failure(_ reason: String? = nil) -> ProjectStoreError {
-            .unwritable(path: target.path, reason: reason ?? String(cString: strerror(errno)))
+        func failure(_ code: Int32) -> ProjectStoreError {
+            .unwritable(path: target.path, reason: String(cString: strerror(code)))
         }
-        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
-        guard descriptor >= 0 else { throw failure() }
-        let written = data.withUnsafeBytes { data.isEmpty ? 0 : posixWrite(descriptor, $0.baseAddress, $0.count) }
-        let synced = fsync(descriptor) == 0
+        let descriptor = open(temporary.path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else { throw failure(errno) }
+        var problem: ProjectStoreError?
+        var written = 0
+        while problem == nil && written < data.count {
+            let result = data.withUnsafeBytes { posixWrite(descriptor, $0.baseAddress! + written, $0.count - written) }
+            if result < 0 && errno == EINTR { continue }
+            if result <= 0 {
+                problem = result < 0 ? failure(errno) : .unwritable(path: target.path, reason: "short write")
+            } else {
+                written += result
+            }
+        }
+        if problem == nil, fsync(descriptor) != 0 { problem = failure(errno) }
         close(descriptor)
-        guard written == data.count, synced, rename(temporary.path, target.path) == 0 else {
-            let error = failure(written == data.count ? nil : "short write")
+        if problem == nil, rename(temporary.path, target.path) != 0 { problem = failure(errno) }
+        if let problem {
             try? FileManager.default.removeItem(at: temporary)
-            throw error
+            throw problem
         }
-        let directoryDescriptor = open(directory.path, O_RDONLY)
+        let directoryDescriptor = open(directory.path, O_RDONLY | O_CLOEXEC)
         if directoryDescriptor >= 0 {
             fsync(directoryDescriptor)
             close(directoryDescriptor)
@@ -331,12 +483,10 @@ public struct ProjectStore: Sendable {
         _ body: () throws(ProjectStoreError) -> Result
     ) throws(ProjectStoreError) -> Result {
         let lockPath = path(ProjectStore.lockFile)
-        let descriptor = open(lockPath, O_RDWR | O_CREAT, 0o644)
+        let descriptor = open(lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o644)
         guard descriptor >= 0 else { throw .unwritable(path: lockPath, reason: String(cString: strerror(errno))) }
         defer { close(descriptor) }
-        guard flock(descriptor, LOCK_EX) == 0 else {
-            throw .unwritable(path: lockPath, reason: String(cString: strerror(errno)))
-        }
+        try ProjectStore.lock(descriptor, path: lockPath)
         defer { flock(descriptor, LOCK_UN) }
         return try body()
     }
@@ -376,6 +526,8 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     /// A file decodes but fails contract validation.
     case invalid(file: String, reason: String)
     case wrongRoom(layoutRoom: String, projectRoom: String)
+    /// A path inside the package that must be a real directory is a symbolic link or a file.
+    case unsafePath(path: String)
 
     public var description: String {
         switch self {
@@ -397,6 +549,8 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
             "Variant '\(variant)' names the file '\(file)', which is not a designs/<name>.json file inside the project."
         case .invalid(let file, let reason):
             "\(file) is invalid, \(reason)"
+        case .unsafePath(let path):
+            "\(path) is a symbolic link or not a directory; the project store only writes inside its own package."
         case .wrongRoom(let layoutRoom, let projectRoom):
             "The layout is for room '\(layoutRoom)', but this project's room is '\(projectRoom)'."
         }
