@@ -14,7 +14,7 @@
     ],
     "roomType" : "bedroom",
     "schemaVersion" : 1,
-    "text" : "I love the bay window and want a cozy reading chair in it or right next to it, with a floor lamp for evenings. Otherwise it's a regular bedroom: a queen bed, two nightstands and a dresser."
+    "text" : "I love the bay window and want a cozy reading chair close to it, with a floor lamp for evenings, as long as nothing blocks the light or the view. Otherwise it's a regular bedroom: a queen bed, two nightstands and a dresser."
   },
   "id" : "bedroom-bay--bay-window-reading",
   "minimumSoftScore" : 0.7,
