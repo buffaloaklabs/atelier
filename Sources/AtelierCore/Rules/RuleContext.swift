@@ -335,14 +335,31 @@ public struct RuleContext: Sendable {
         guard zone.vertices.count >= 3, zone.area > 1e-9 else {
             return GrownZone(cells: [], members: [], partial: [], credit: CreditCache { _ in 0 })
         }
+        let allEdges = zone.edges
+        // `zone.contains(_:)`, without building the edge list on every call: on the boundary (within 1e-9, seams
+        // included) or inside by parity.
+        @Sendable func inZone(_ point: Vec2) -> Bool {
+            var inside = false
+            for edge in allEdges {
+                if edge.distance(to: point) <= 1e-9 { return true }
+                if (edge.a.z > point.z) != (edge.b.z > point.z) {
+                    let crossing = edge.a.x + (point.z - edge.a.z) / (edge.b.z - edge.a.z) * (edge.b.x - edge.a.x)
+                    if point.x < crossing { inside.toggle() }
+                }
+            }
+            return inside
+        }
         // An edge with the zone on neither side is a seam.
-        let edges = zone.edges.filter { edge in
+        let edges = allEdges.filter { edge in
             guard edge.length > 1e-9 else { return false }
             let normal = Vec2(x: -edge.direction.z, z: edge.direction.x) * 1e-4
-            return zone.contains(edge.midpoint + normal) != zone.contains(edge.midpoint - normal)
+            return inZone(edge.midpoint + normal) != inZone(edge.midpoint - normal)
         }
         @Sendable func distanceToZone(_ point: Vec2) -> Double {
-            zone.contains(point) ? 0 : edges.map { $0.distance(to: point) }.min() ?? .infinity
+            if inZone(point) { return 0 }
+            var nearest = Double.infinity
+            for edge in edges { nearest = min(nearest, edge.distance(to: point)) }
+            return nearest
         }
         /// The point where the line from `point` to the nearest point of the zone crosses the reach boundary.
         @Sendable func ontoReach(_ point: Vec2) -> Vec2? {
@@ -375,7 +392,7 @@ public struct RuleContext: Sendable {
             let square = ConvexShape(vertices: corners)
             let sides = square.edges
             let touches =
-                corners.contains { zone.contains($0) } || zone.vertices.contains { square.contains($0) }
+                corners.contains { inZone($0) } || zone.vertices.contains { square.contains($0) }
                 || edges.contains { edge in sides.contains { $0.distance(to: edge) <= reach + 1e-9 } }
             guard touches, let index = field.index(of: center) else { return false }
             partial.insert(index)
@@ -389,18 +406,30 @@ public struct RuleContext: Sendable {
                 center + Vec2(x: half, z: -half),
             ]
             let sides = polygonEdges(corners)
+            // A credit is only ever used as `min(x, credit)`, where x is at most the cell's refined clearance, or,
+            // for an entry's own cell, the exact clearance at a point of it; past that bound more samples change
+            // nothing.
+            let enough = max(field.width(ofCell: index) / 2, field.clearance(at: center) + half * 2.squareRoot() + 1e-9)
+            // Clearance changes by at most the distance moved, so a point can beat `best` only if the center's
+            // clearance plus its distance from the center does; others are skipped without changing the maximum.
+            let atCenter = field.clearance(at: center)
             var best = -1.0
+            func consider(_ point: Vec2) {
+                guard atCenter + point.distance(to: center) + 1e-12 > best else { return }
+                best = max(best, field.exactClearance(at: point))
+            }
             for u in stride(from: -half, through: half + 1e-9, by: half / 2) {
                 for v in stride(from: -half, through: half + 1e-9, by: half / 2) {
                     let sample = center + Vec2(x: u, z: v)
                     if distanceToZone(sample) <= reach + 1e-9 {
-                        best = max(best, field.exactClearance(at: sample))
+                        consider(sample)
                     } else if let onReach = ontoReach(sample), abs(onReach.x - center.x) <= half + 1e-9,
                         abs(onReach.z - center.z) <= half + 1e-9
                     {
                         // Clearance often grows away from the zone, so the best point is on the reach boundary.
-                        best = max(best, field.exactClearance(at: onReach))
+                        consider(onReach)
                     }
+                    if best >= enough { return best }
                 }
             }
             if best < 0 {
@@ -430,9 +459,9 @@ public struct RuleContext: Sendable {
         // run outside the grown zone through the rest of the cell.
         let best = field.bottleneck(
             from: arrivals.map { ($0.cell, min(field.width(ofCell: $0.cell) / 2, $0.value)) },
-            within: zone.cells,
+            to: target, within: zone.cells,
             cellLimit: { zone.partial.contains($0) ? zone.credit.value($0) : .infinity })
-        return 2 * (best[target] ?? 0)
+        return 2 * best
     }
 }
 

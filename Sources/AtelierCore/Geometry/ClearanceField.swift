@@ -208,11 +208,14 @@ public struct ClearanceField: Sendable {
     }
 
     /// `bottleneck(from:allowed:)` over `cells` only, keyed by cell index; cheaper when `cells` is a small region.
-    /// `cellLimit`, when given, lowers the clearance a cell is charged below its refined value.
+    /// The largest smallest clearance over routes from any seed to `target`, moving only through `cells`; the search
+    /// stops once `target` is settled. `cellLimit`, when given, lowers the clearance a cell is charged below its
+    /// refined value.
     func bottleneck(
-        from seeds: [(index: Int, value: Double)], within cells: [Int], cellLimit: ((Int) -> Double)? = nil
-    ) -> [Int: Double] {
-        guard let first = cells.first else { return [:] }
+        from seeds: [(index: Int, value: Double)], to target: Int, within cells: [Int],
+        cellLimit: ((Int) -> Double)? = nil
+    ) -> Double {
+        guard let first = cells.first else { return 0 }
         var low = (column: first % columns, row: first / columns)
         var high = low
         for cell in cells {
@@ -223,25 +226,25 @@ public struct ClearanceField: Sendable {
         func local(_ index: Int) -> Int { (index / columns - low.row) * width + index % columns - low.column }
         var member = Array(repeating: false, count: width * (high.row - low.row + 1))
         for cell in cells { member[local(cell)] = true }
-        var best = Array(repeating: 0.0, count: member.count)
         let inside = { (index: Int) -> Bool in
             let column = index % self.columns
             let row = index / self.columns
             return column >= low.column && column <= high.column && row >= low.row && row <= high.row
                 && member[local(index)]
         }
+        guard inside(target) else { return 0 }
+        var best = Array(repeating: 0.0, count: member.count)
         search(
-            from: seeds, allowed: inside, cellLimit: cellLimit, read: { best[local($0)] },
+            from: seeds, allowed: inside, cellLimit: cellLimit, stopAt: target, read: { best[local($0)] },
             write: { best[local($0)] = $1 })
-        var result: [Int: Double] = [:]
-        for cell in cells { result[cell] = best[local(cell)] }
-        return result
+        return best[local(target)]
     }
 
     private func search(
         from seeds: [(index: Int, value: Double)],
         allowed: ((Int) -> Bool)?,
         cellLimit: ((Int) -> Double)? = nil,
+        stopAt target: Int? = nil,
         read: (Int) -> Double,
         write: (Int, Double) -> Void
     ) {
@@ -250,9 +253,14 @@ public struct ClearanceField: Sendable {
             write(seed.index, seed.value)
             heap.push(seed.value, seed.index)
         }
-        caps.withLock { cache in
+        // Read the cached crossings as they were when this search began (a copy-on-write reference, not a copy), keep
+        // what this search computes to the side, and merge it at the end, so other searches are not held up.
+        var cache = CapLookup(shared: caps.snapshot())
+        do {
             while let (value, index) = heap.pop() {
                 guard value >= read(index) else { continue }
+                // Popped with the largest value still waiting, the target's value is final.
+                if index == target { break }
                 let row = index / columns
                 let column = index % columns
                 for deltaRow in -1...1 {
@@ -265,8 +273,15 @@ public struct ClearanceField: Sendable {
                         var candidate = min(value, refined[next])
                         if let cellLimit, candidate > read(next) { candidate = min(candidate, cellLimit(next)) }
                         guard candidate > read(next) else { continue }
-                        candidate = min(
-                            candidate, crossing(column, row, nextColumn, nextRow, cache: &cache))
+                        // Clearance changes by at most the distance moved, so the crossing is at least the larger
+                        // center clearance less the distance to it (half a diagonal to a corner, which bounds an
+                        // edge's estimate too). Below that the crossing cannot lower the candidate; skip it.
+                        let diagonal = nextColumn != column && nextRow != row
+                        let floor = max(exact[index], exact[next]) - cellSize * (diagonal ? 0.7072 : 0.21)
+                        if candidate > floor {
+                            candidate = min(
+                                candidate, crossing(column, row, nextColumn, nextRow, cache: &cache))
+                        }
                         guard candidate > read(next) else { continue }
                         write(next, candidate)
                         heap.push(candidate, next)
@@ -274,10 +289,11 @@ public struct ClearanceField: Sendable {
                 }
             }
         }
+        caps.merge(cache.added)
     }
 
     /// The clearance a route has where it passes from one cell to a neighbor.
-    private func crossing(_ column: Int, _ row: Int, _ nextColumn: Int, _ nextRow: Int, cache: inout CapStorage)
+    private func crossing(_ column: Int, _ row: Int, _ nextColumn: Int, _ nextRow: Int, cache: inout CapLookup)
         -> Double
     {
         let cornerColumn = max(column, nextColumn)
@@ -288,30 +304,30 @@ public struct ClearanceField: Sendable {
         if column != nextColumn {
             // A vertical edge at x = cornerColumn, from row to row + 1.
             let key = row * (columns + 1) + cornerColumn
-            if let cached = cache.vertical[key] { return cached }
+            if let cached = cache.value(.vertical, key) { return cached }
             let a = corner(cornerColumn, row, cache: &cache)
             let b = corner(cornerColumn, row + 1, cache: &cache)
             let middle = exactClearance(at: point(column: Double(cornerColumn), row: Double(row) + 0.5))
             let value = min((a + b + cellSize) / 2, middle + cellSize / 2)
-            cache.vertical[key] = value
+            cache.set(.vertical, key, value)
             return value
         }
         // A horizontal edge at z = cornerRow, from column to column + 1.
         let key = cornerRow * columns + column
-        if let cached = cache.horizontal[key] { return cached }
+        if let cached = cache.value(.horizontal, key) { return cached }
         let a = corner(column, cornerRow, cache: &cache)
         let b = corner(column + 1, cornerRow, cache: &cache)
         let middle = exactClearance(at: point(column: Double(column) + 0.5, row: Double(cornerRow)))
         let value = min((a + b + cellSize) / 2, middle + cellSize / 2)
-        cache.horizontal[key] = value
+        cache.set(.horizontal, key, value)
         return value
     }
 
-    private func corner(_ column: Int, _ row: Int, cache: inout CapStorage) -> Double {
+    private func corner(_ column: Int, _ row: Int, cache: inout CapLookup) -> Double {
         let key = row * (columns + 1) + column
-        if let cached = cache.corners[key] { return cached }
+        if let cached = cache.value(.corner, key) { return cached }
         let value = exactClearance(at: point(column: Double(column), row: Double(row)))
-        cache.corners[key] = value
+        cache.set(.corner, key, value)
         return value
     }
 
@@ -492,7 +508,8 @@ private struct CapStorage {
     var horizontal: [Double?]
 }
 
-/// The cache behind `ClearanceField`'s crossings. A search holds its lock for its whole run.
+/// The cache behind `ClearanceField`'s crossings. A search works on a snapshot and merges it back, taking the lock only
+/// for those two moments.
 private final class CapCache: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: CapStorage
@@ -504,10 +521,53 @@ private final class CapCache: @unchecked Sendable {
             horizontal: Array(repeating: nil, count: columns * (rows + 1)))
     }
 
-    func withLock<Result>(_ body: (inout CapStorage) -> Result) -> Result {
-        lock.lock()
-        defer { lock.unlock() }
-        return body(&storage)
+    func snapshot() -> CapStorage {
+        lock.withLock { storage }
+    }
+
+    /// Adds the crossings a search computed.
+    func merge(_ added: [CapLookup.Key: Double]) {
+        guard !added.isEmpty else { return }
+        lock.withLock {
+            for (key, value) in added {
+                switch key.kind {
+                case .corner: storage.corners[key.index] = value
+                case .vertical: storage.vertical[key.index] = value
+                case .horizontal: storage.horizontal[key.index] = value
+                }
+            }
+        }
+    }
+}
+
+/// One search's view of the crossings: the shared values as of its start, and what it has computed since.
+private struct CapLookup {
+    enum Kind: Hashable {
+        case corner
+        case vertical
+        case horizontal
+    }
+
+    struct Key: Hashable {
+        var kind: Kind
+        var index: Int
+    }
+
+    let shared: CapStorage
+    var added: [Key: Double] = [:]
+
+    func value(_ kind: Kind, _ index: Int) -> Double? {
+        let stored: Double?
+        switch kind {
+        case .corner: stored = shared.corners[index]
+        case .vertical: stored = shared.vertical[index]
+        case .horizontal: stored = shared.horizontal[index]
+        }
+        return stored ?? added[Key(kind: kind, index: index)]
+    }
+
+    mutating func set(_ kind: Kind, _ index: Int, _ value: Double) {
+        added[Key(kind: kind, index: index)] = value
     }
 }
 
