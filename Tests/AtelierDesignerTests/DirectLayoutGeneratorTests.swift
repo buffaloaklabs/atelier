@@ -192,11 +192,8 @@ struct DirectLayoutGeneratorTests {
         }
     }
 
-    typealias GenerationError = LanguageModelSession.GenerationError
-
     /// Every case of every error type the framework throws, with the kind the ruling assigns it.
     static let classifications: [(String, any Error, GenerationRecord.Failure.Kind)] = {
-        let context = GenerationError.Context(debugDescription: "context")
         return [
             ("ParsingError", GeneratedContent.ParsingError(rawContent: "{", debugDescription: "bad"), .answer),
             (
@@ -258,6 +255,19 @@ struct DirectLayoutGeneratorTests {
                 "SystemLanguageModel.Error.assetsUnavailable",
                 SystemLanguageModel.Error.assetsUnavailable(.init(debugDescription: "")), .transport
             ),
+        ] + deprecatedClassifications() + [
+            ("CancellationError", CancellationError(), .transport),
+            ("an unknown error", Boom(), .transport),
+        ]
+    }()
+
+    /// Every case of the deprecated `LanguageModelSession.GenerationError`. The classifier still matches the type, since
+    /// models built for macOS 26 throw it, so this one function ignores the deprecation warnings its cases raise.
+    @diagnose(DeprecatedDeclaration, as: ignored)
+    static func deprecatedClassifications() -> [(String, any Error, GenerationRecord.Failure.Kind)] {
+        typealias GenerationError = LanguageModelSession.GenerationError
+        let context = GenerationError.Context(debugDescription: "context")
+        return [
             ("GenerationError.exceededContextWindowSize", GenerationError.exceededContextWindowSize(context), .setup),
             ("GenerationError.assetsUnavailable", GenerationError.assetsUnavailable(context), .transport),
             ("GenerationError.guardrailViolation", GenerationError.guardrailViolation(context), .answer),
@@ -273,10 +283,8 @@ struct DirectLayoutGeneratorTests {
                 "GenerationError.refusal",
                 GenerationError.refusal(.init(transcriptEntries: []), context), .answer
             ),
-            ("CancellationError", CancellationError(), .transport),
-            ("an unknown error", Boom(), .transport),
         ]
-    }()
+    }
 
     @Test func everyFrameworkErrorCaseHasItsRuledKind() {
         for (name, error, kind) in Self.classifications {

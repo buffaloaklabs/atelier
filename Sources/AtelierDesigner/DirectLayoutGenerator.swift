@@ -153,10 +153,8 @@ public struct DirectLayoutGenerator: Sendable {
             case .assetsUnavailable: return failure(.transport)
             @unknown default: return failure(.transport)
             }
-        case let deprecated as LanguageModelSession.GenerationError:
-            return failure(kind(of: deprecated))
         default:
-            return failure(.transport)
+            return failure(deprecatedKind(of: error) ?? .transport)
         }
     }
 
@@ -171,13 +169,19 @@ public struct DirectLayoutGenerator: Sendable {
         }
     }
 
-    /// The deprecated error type, which models built for macOS 26 still throw.
-    private static func kind(of error: LanguageModelSession.GenerationError) -> GenerationRecord.Failure.Kind {
+    /// The kind of an error of the deprecated `LanguageModelSession.GenerationError`, or nil for any other error.
+    ///
+    /// macOS 27 deprecates the type in favor of `LanguageModelError`, but models built against the macOS 26 SDK, and any
+    /// executor that still throws it, keep throwing it, so it is still matched case by case. Matching a deprecated type
+    /// is deliberate here, so this one function ignores the deprecation warnings.
+    @diagnose(DeprecatedDeclaration, as: ignored)
+    private static func deprecatedKind(of error: any Error) -> GenerationRecord.Failure.Kind? {
+        guard let error = error as? LanguageModelSession.GenerationError else { return nil }
         switch error {
-        case .decodingFailure, .refusal, .guardrailViolation: .answer
-        case .exceededContextWindowSize, .unsupportedGuide, .unsupportedLanguageOrLocale: .setup
-        case .rateLimited, .concurrentRequests, .assetsUnavailable: .transport
-        @unknown default: .transport
+        case .decodingFailure, .refusal, .guardrailViolation: return .answer
+        case .exceededContextWindowSize, .unsupportedGuide, .unsupportedLanguageOrLocale: return .setup
+        case .rateLimited, .concurrentRequests, .assetsUnavailable: return .transport
+        @unknown default: return .transport
         }
     }
 
