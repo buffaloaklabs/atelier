@@ -454,8 +454,11 @@ private struct ObstacleIndex: Sendable {
             }
             return false
         }
+        // The ring that reaches the bucket farthest from the point's own bucket, which may lie outside the grid when
+        // the point is outside the obstacles' bounding box; past it every bucket has been visited.
+        let lastRing = max(column, columns - 1 - column, row, rows - 1 - row)
         var ring = 0
-        while ring <= columns + rows {
+        while ring <= lastRing {
             // Every bucket in this ring is at least (ring - 1) buckets from the point.
             if Double(ring - 1) * bucketSize >= nearest { break }
             if ring == 0 {

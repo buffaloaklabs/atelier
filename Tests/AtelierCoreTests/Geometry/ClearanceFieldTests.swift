@@ -169,4 +169,71 @@ struct ClearanceFieldTests {
             from: center - direction * 1.2, to: center + direction * 1.2, snapRadius: 0)
         #expect(abs(measured - 0.62) <= 0.025, "measured \(measured)")
     }
+
+    // MARK: Obstacle index (review round 3, finding 1)
+
+    @Test func clearanceFarFromTheOnlyObstacleIsExact() {
+        // A 7 × 6 m room with one ottoman near the left wall: the point is outside the obstacles' bounding box.
+        let field = ClearanceField(outline: rectangle(width: 7, depth: 6), obstacles: [box(0.8, 2.8, 1.2, 3.2)])
+        #expect(isClose(field.exactClearance(at: Vec2(x: 3.8, z: 3.0)), 2.60, within: 0.001))
+        #expect(isClose(field.largestEmptyDisc().radius, 2.875, within: 0.03))
+    }
+
+    /// 200 seeded layouts in four parallel chunks of 50, each checked at 500 points.
+    @Test(arguments: 0..<4)
+    func indexedClearanceMatchesBruteForce(chunk: Int) {
+        var random = SeededRandom(seed: 20_260_928 + UInt64(chunk))
+        var checked = 0
+        for _ in 0..<50 {
+            let width = random.next(in: 3...10)
+            let depth = random.next(in: 3...10)
+            let outline = rectangle(width: width, depth: depth)
+            let obstacles = (0..<Int(random.next(in: 1...12.999))).map { _ in
+                OrientedBox(
+                    center: Vec2(x: random.next(in: 0.2...(width - 0.2)), z: random.next(in: 0.2...(depth - 0.2))),
+                    width: random.next(in: 0.1...1.5), depth: random.next(in: 0.1...1.5),
+                    yawDegrees: random.next(in: 0...359)
+                ).shape
+            }
+            let field = ClearanceField(outline: outline, obstacles: obstacles, cellSize: 0.25)
+            for _ in 0..<500 {
+                let point = Vec2(
+                    x: random.next(in: 0.001...(width - 0.001)), z: random.next(in: 0.001...(depth - 0.001)))
+                var brute = outline.edges.map { $0.distance(to: point) }.min() ?? 0
+                for obstacle in obstacles {
+                    brute =
+                        obstacle.contains(point)
+                        ? 0 : min(brute, obstacle.edges.map { $0.distance(to: point) }.min() ?? brute)
+                }
+                if abs(field.exactClearance(at: point) - brute) > 1e-9 {
+                    Issue.record(
+                        "\(point) in a \(width) × \(depth) room: \(field.exactClearance(at: point)) vs \(brute)")
+                    return
+                }
+                checked += 1
+            }
+        }
+        #expect(checked == 25_000)
+    }
+}
+
+/// A small deterministic generator (SplitMix64) so the property test's layouts are the same on every run.
+struct SeededRandom {
+    private var state: UInt64
+
+    init(seed: UInt64) {
+        state = seed
+    }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+        return value ^ (value >> 31)
+    }
+
+    mutating func next(in range: ClosedRange<Double>) -> Double {
+        range.lowerBound + Double(next() >> 11) / Double(1 << 53) * (range.upperBound - range.lowerBound)
+    }
 }
