@@ -266,10 +266,11 @@
                 {"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"{\\"color\\":\\"red\\"}"}}
 
                 """.utf8)
+            // An answer without `turn.completed` is a truncated stream, which a retry may complete.
             #expect {
                 try CodexLanguageModel.parse(output: unfinished)
             } throws: { error in
-                guard case CLIModelError.unparseable = error else { return false }
+                guard case CLIModelError.truncated = error else { return false }
                 return true
             }
             let interrupted = Data(
@@ -286,16 +287,104 @@
             }
         }
 
-        @Test func cliErrorsClassifyUnusableOutputAsTheModelsAnswer() {
-            let prose = CLIModelError.unparseable("Here is a layout: the sofa goes by the window.")
-            #expect(prose.failureKind == .answer)
-            #expect(prose.rawAnswer == "Here is a layout: the sofa goes by the window.")
-            for error in [
-                CLIModelError.launch("no such file"), .failed(status: 1, stderr: "rate limited"), .unsupported("tools"),
-                .timedOut(.seconds(600)),
-            ] {
-                #expect(error.failureKind == .transport, "\(error)")
-                #expect(error.rawAnswer == nil, "\(error)")
+        /// The error `parse` throws for `output`.
+        private func claudeError(_ lines: String, schemaRequested: Bool = true) -> CLIModelError? {
+            do {
+                _ = try ClaudeCodeLanguageModel.parse(output: Data(lines.utf8), schemaRequested: schemaRequested)
+                return nil
+            } catch {
+                return error as? CLIModelError
+            }
+        }
+
+        @Test func claudeResultErrorsAreClassifiedBySubtypeAndMessage() throws {
+            let cases: [(String, GenerationRecord.Failure.Kind)] = [
+                // Structured-output retries exhausted: the model could not produce valid output.
+                (
+                    #"{"type":"result","subtype":"error_max_structured_output_retries","is_error":true,"result":"Failed to provide valid structured output after 5 attempts"}"#,
+                    .answer
+                ),
+                (
+                    #"{"type":"result","subtype":"error_max_turns","is_error":true,"result":"Reached maximum number of turns (1)"}"#,
+                    .answer
+                ),
+                // The prompt does not fit: sending it again cannot help.
+                (#"{"type":"result","subtype":"success","is_error":true,"result":"Prompt is too long"}"#, .setup),
+                (
+                    #"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"API Error: 529 overloaded"}"#,
+                    .transport
+                ),
+                (
+                    #"{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1790000000"}"#,
+                    .transport
+                ),
+                (
+                    #"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Something else went wrong"}"#,
+                    .transport
+                ),
+            ]
+            for (line, kind) in cases {
+                let error = try #require(claudeError(line), "\(line)")
+                #expect(error.failureKind == kind, "\(line)")
+                #expect(error.rawAnswer == nil, "\(line)")
+            }
+        }
+
+        @Test func claudeOutputWithNoResultEventIsATruncatedStream() throws {
+            let error = try #require(claudeError(#"{"type":"system","subtype":"init"}"#))
+            guard case .truncated = error else {
+                Issue.record("\(error)")
+                return
+            }
+            #expect(error.failureKind == .transport)
+        }
+
+        @Test func claudeProseWhenASchemaWasRequestedIsTheModelsAnswer() throws {
+            let error = try #require(
+                claudeError(
+                    #"{"type":"result","subtype":"success","is_error":false,"result":"Blue is a primary color."}"#))
+            #expect(error.failureKind == .answer)
+            #expect(error.rawAnswer == "Blue is a primary color.")
+        }
+
+        @Test func codexFailuresAreClassifiedByMessage() throws {
+            let cases: [(String, GenerationRecord.Failure.Kind)] = [
+                (#"{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}"#, .transport),
+                (
+                    #"{"type":"turn.failed","error":{"message":"Your input exceeds the context window of this model."}}"#,
+                    .setup
+                ),
+                (#"{"type":"error","message":"stream disconnected before completion"}"#, .transport),
+                // Output that simply stops, with no answer and no error, is a truncated stream.
+                (#"{"type":"turn.started"}"#, .transport),
+            ]
+            for (line, kind) in cases {
+                #expect {
+                    try CodexLanguageModel.parse(output: Data(line.utf8))
+                } throws: { error in
+                    (error as? CLIModelError)?.failureKind == kind
+                }
+            }
+        }
+
+        @Test func cliErrorsClassifyThemselves() {
+            #expect(CLIModelError.launch("no such file").failureKind == .setup)
+            #expect(CLIModelError.unsupported("tools").failureKind == .setup)
+            #expect(CLIModelError.failed(status: 1, stderr: "boom").failureKind == .transport)
+            #expect(CLIModelError.timedOut(.seconds(600)).failureKind == .transport)
+            #expect(CLIModelError.truncated("…").failureKind == .transport)
+            #expect(CLIModelError.unparseable("prose").failureKind == .answer)
+            #expect(CLIModelError.unparseable("prose").rawAnswer == "prose")
+        }
+
+        @Test func aCommandTheShellCannotFindIsALaunchFailure() {
+            for status: Int32 in [126, 127] {
+                #expect {
+                    try checkedOutput(SubprocessOutput(stdout: Data(), stderr: Data("not found".utf8), status: status))
+                } throws: { error in
+                    guard case CLIModelError.launch = error else { return false }
+                    return true
+                }
             }
         }
 

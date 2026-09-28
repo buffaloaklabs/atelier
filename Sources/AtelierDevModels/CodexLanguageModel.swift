@@ -104,7 +104,7 @@
                 case "turn.completed":
                     usage = event["usage"] as? [String: Any] ?? [:]
                 case "turn.failed":
-                    throw CLIModelError.failed(status: 0, stderr: "\(event)")
+                    throw reported(event)
                 case "error":
                     lastError = event
                 default:
@@ -112,14 +112,22 @@
                 }
             }
             guard let text, let usage else {
-                if let lastError { throw CLIModelError.failed(status: 0, stderr: "\(lastError)") }
-                throw CLIModelError.unparseable(String(decoding: output, as: UTF8.self))
+                if let lastError { throw reported(lastError) }
+                throw CLIModelError.truncated(String(decoding: output, as: UTF8.self))
             }
             return CLIResult(
                 text: text, inputTokens: usage["input_tokens"] as? Int ?? 0,
                 cachedInputTokens: usage["cached_input_tokens"] as? Int ?? 0,
                 outputTokens: usage["output_tokens"] as? Int ?? 0,
                 reasoningTokens: usage["reasoning_output_tokens"] as? Int ?? 0)
+        }
+
+        /// A `turn.failed` or `error` event as an error, classified by its message.
+        private static func reported(_ event: [String: Any]) -> CLIModelError {
+            let message =
+                (event["error"] as? [String: Any])?["message"] as? String ?? event["message"] as? String ?? "\(event)"
+            return .reported(
+                kind: CLIModelError.classify(subtype: nil, message: message), subtype: nil, message: message)
         }
 
         /// The `codex` to run.

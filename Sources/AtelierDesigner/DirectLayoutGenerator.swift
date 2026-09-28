@@ -94,6 +94,11 @@ public struct DirectLayoutGenerator: Sendable {
             for: room, brief: brief,
             provenance: LayoutProvenance(path: .direct, model: modelName, createdAt: startedAt))
         record.issues = converted.issues
+        guard converted.layout.items.contains(where: { $0.placedBy != .user }) else {
+            record.failure = GenerationRecord.Failure(
+                kind: .answer, message: "The answer placed no items of its own that could be used.")
+            return GeneratedLayout(layout: nil, report: nil, record: record, droppedItemIDs: converted.droppedItemIDs)
+        }
         let layout: Layout
         do {
             layout = try converted.layout.validated(in: room)
@@ -107,28 +112,53 @@ public struct DirectLayoutGenerator: Sendable {
             layout: layout, report: report, record: record, droppedItemIDs: converted.droppedItemIDs)
     }
 
-    /// How a failed call is classified, and the raw answer the error carries, if any.
-    ///
-    /// An answer that is not JSON or does not decode, a refusal and a guardrail violation are `answer` failures; an
-    /// error that conforms to `GenerationFailureClassifying` says its own kind; everything else, cancellation
-    /// included, is a `transport` failure.
+    /// How a failed call is classified (see `GenerationRecord.Failure.Kind`), and the raw answer the error carries, if
+    /// any. Every case of `LanguageModelError`, `PrivateCloudComputeLanguageModel.Error` and the deprecated
+    /// `LanguageModelSession.GenerationError` is handled by name; an error conforming to `GenerationFailureClassifying`
+    /// says its own kind; anything else, cancellation included, is `transport`.
     static func failure(for error: any Error) -> (GenerationRecord.Failure, raw: String?) {
         let message = String(describing: error)
-        if let parsing = error as? GeneratedContent.ParsingError {
-            return (GenerationRecord.Failure(kind: .answer, message: message), parsing.rawContent)
+        func failure(_ kind: GenerationRecord.Failure.Kind, raw: String? = nil) -> (GenerationRecord.Failure, String?) {
+            (GenerationRecord.Failure(kind: kind, message: message), raw)
         }
-        if let classified = error as? any GenerationFailureClassifying {
-            return (GenerationRecord.Failure(kind: classified.failureKind, message: message), classified.rawAnswer)
-        }
-        if let generation = error as? LanguageModelSession.GenerationError {
-            switch generation {
-            case .decodingFailure, .refusal, .guardrailViolation:
-                return (GenerationRecord.Failure(kind: .answer, message: message), nil)
-            default:
-                break
+        switch error {
+        case let parsing as GeneratedContent.ParsingError:
+            return failure(.answer, raw: parsing.rawContent)
+        case let classified as any GenerationFailureClassifying:
+            return failure(classified.failureKind, raw: classified.rawAnswer)
+        case let current as LanguageModelError:
+            return failure(kind(of: current))
+        case let privateCloud as PrivateCloudComputeLanguageModel.Error:
+            switch privateCloud {
+            case .networkFailure, .quotaLimitReached, .serviceUnavailable: return failure(.transport)
+            @unknown default: return failure(.transport)
             }
+        case let deprecated as LanguageModelSession.GenerationError:
+            return failure(kind(of: deprecated))
+        default:
+            return failure(.transport)
         }
-        return (GenerationRecord.Failure(kind: .transport, message: message), nil)
+    }
+
+    private static func kind(of error: LanguageModelError) -> GenerationRecord.Failure.Kind {
+        switch error {
+        case .refusal, .guardrailViolation: .answer
+        case .contextSizeExceeded, .unsupportedCapability, .unsupportedTranscriptContent, .unsupportedGenerationGuide,
+            .unsupportedLanguageOrLocale:
+            .setup
+        case .rateLimited, .timeout: .transport
+        @unknown default: .transport
+        }
+    }
+
+    /// The deprecated error type, which models built for macOS 26 still throw.
+    private static func kind(of error: LanguageModelSession.GenerationError) -> GenerationRecord.Failure.Kind {
+        switch error {
+        case .decodingFailure, .refusal, .guardrailViolation: .answer
+        case .exceededContextWindowSize, .unsupportedGuide, .unsupportedLanguageOrLocale: .setup
+        case .rateLimited, .concurrentRequests, .assetsUnavailable: .transport
+        @unknown default: .transport
+        }
     }
 
     /// The text of the session's last response, which holds an answer that arrived but did not decode.

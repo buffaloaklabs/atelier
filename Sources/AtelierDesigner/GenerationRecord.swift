@@ -52,12 +52,18 @@ extension GenerationRecord {
     /// Why a call produced no layout.
     public struct Failure: Codable, Sendable, Equatable {
         public enum Kind: String, Codable, Sendable {
-            /// The call did not complete: a launch failure, a non-zero exit, a rate limit, a timeout, cancellation or
-            /// the network. Trying again may succeed.
-            case transport
-            /// The model answered, but the answer is unusable: it is not JSON, does not decode to a layout, or makes
-            /// a layout that fails validation. This is the model's result.
+            /// The model's result: its output is not JSON or does not decode, makes a layout that fails validation or
+            /// that places no items of its own, or is a refusal or guardrail violation. Never retried; counts against
+            /// the model.
             case answer
+            /// The harness or the request is at fault and the failure will recur: the context is too small, a guide,
+            /// language or capability is unsupported, the model cannot be made, the room cannot be loaded, or the CLI
+            /// cannot be launched. Never retried; does not count against the model.
+            case setup
+            /// The call did not complete and may on a retry: a non-zero exit, a timeout, cancellation, a rate or quota
+            /// limit, the network, the service, concurrent requests, missing assets, or a truncated CLI stream.
+            /// Retried once per case and model in a run.
+            case transport
         }
 
         public var kind: Kind

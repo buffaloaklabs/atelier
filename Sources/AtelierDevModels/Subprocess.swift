@@ -257,11 +257,13 @@
     }
 
     /// The output of a finished CLI call, or the error it exited with.
+    /// Exit 126 and 127 are the shell saying it could not run or find the command: a launch failure, not a failed call.
     func checkedOutput(_ output: SubprocessOutput) throws -> Data {
         guard output.status == 0 else {
             let detail =
                 String(decoding: output.stderr, as: UTF8.self)
                 + String(decoding: output.stdout.suffix(1500), as: UTF8.self)
+            if output.status == 126 || output.status == 127 { throw CLIModelError.launch(detail) }
             throw CLIModelError.failed(status: output.status, stderr: detail)
         }
         return output.stdout

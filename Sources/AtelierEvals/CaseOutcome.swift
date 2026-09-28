@@ -105,6 +105,11 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         record.failure?.kind == .transport
     }
 
+    /// Whether the harness or the request was at fault (a `setup` failure), which does not count against the model.
+    public var setupFailed: Bool {
+        record.failure?.kind == .setup
+    }
+
     /// The most attempts a case and model get in one run directory: the first, and one retry after a transport
     /// failure.
     public static let maximumAttempts = 2

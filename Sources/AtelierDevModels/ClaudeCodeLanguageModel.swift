@@ -81,17 +81,20 @@
         /// error rather than prose passed off as the answer.
         public static func parse(output: Data, schemaRequested: Bool = false) throws -> CLIResult {
             guard let event = jsonEvents(in: output).first(where: { $0["type"] as? String == "result" }) else {
-                throw CLIModelError.unparseable(String(decoding: output, as: UTF8.self))
+                throw CLIModelError.truncated(String(decoding: output, as: UTF8.self))
             }
             if event["is_error"] as? Bool == true {
-                throw CLIModelError.failed(status: 0, stderr: "\(event["result"] ?? event)")
+                let subtype = event["subtype"] as? String
+                let message = event["result"] as? String ?? "\(event)"
+                throw CLIModelError.reported(
+                    kind: CLIModelError.classify(subtype: subtype, message: message), subtype: subtype,
+                    message: message)
             }
             let text: String
             if let structured = event["structured_output"] {
                 text = String(decoding: try JSONSerialization.data(withJSONObject: structured), as: UTF8.self)
             } else if schemaRequested {
-                throw CLIModelError.unparseable(
-                    "a schema was requested but the result has no structured output: \(event["result"] ?? event)")
+                throw CLIModelError.unparseable(event["result"] as? String ?? "\(event)")
             } else {
                 text = event["result"] as? String ?? ""
             }

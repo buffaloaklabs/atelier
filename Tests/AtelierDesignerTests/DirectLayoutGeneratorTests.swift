@@ -174,6 +174,126 @@ struct DirectLayoutGeneratorTests {
         }
     }
 
+    @Test func currentModelErrorsAreClassifiedThroughASession() async {
+        let cases: [(any Error, GenerationRecord.Failure.Kind)] = [
+            (LanguageModelError.refusal(.init(explanation: "No.", debugDescription: "refused")), .answer),
+            (
+                LanguageModelError.contextSizeExceeded(
+                    .init(contextSize: 32_768, tokenCount: 40_000, debugDescription: "too long")),
+                .setup
+            ),
+            (LanguageModelError.rateLimited(.init(resetDate: nil, debugDescription: "slow down")), .transport),
+        ]
+        for (error, kind) in cases {
+            let record = await DirectLayoutGenerator(
+                modelName: "s", model: ScriptedLanguageModel([.failure(error)]), attachPlanImage: false
+            ).generate(room: room, brief: brief).record
+            #expect(record.failure?.kind == kind, "\(error)")
+        }
+    }
+
+    typealias GenerationError = LanguageModelSession.GenerationError
+
+    /// Every case of every error type the framework throws, with the kind the ruling assigns it.
+    static let classifications: [(String, any Error, GenerationRecord.Failure.Kind)] = {
+        let context = GenerationError.Context(debugDescription: "context")
+        return [
+            ("ParsingError", GeneratedContent.ParsingError(rawContent: "{", debugDescription: "bad"), .answer),
+            (
+                "LanguageModelError.contextSizeExceeded",
+                LanguageModelError.contextSizeExceeded(.init(contextSize: 1, tokenCount: 2, debugDescription: "")),
+                .setup
+            ),
+            (
+                "LanguageModelError.rateLimited",
+                LanguageModelError.rateLimited(.init(resetDate: nil, debugDescription: "")), .transport
+            ),
+            (
+                "LanguageModelError.guardrailViolation",
+                LanguageModelError.guardrailViolation(.init(debugDescription: "")), .answer
+            ),
+            (
+                "LanguageModelError.refusal",
+                LanguageModelError.refusal(.init(explanation: "", debugDescription: "")), .answer
+            ),
+            (
+                "LanguageModelError.unsupportedCapability",
+                LanguageModelError.unsupportedCapability(.init(capability: .vision, debugDescription: "")), .setup
+            ),
+            (
+                "LanguageModelError.unsupportedTranscriptContent",
+                LanguageModelError.unsupportedTranscriptContent(.init(unsupportedContent: [], debugDescription: "")),
+                .setup
+            ),
+            (
+                "LanguageModelError.unsupportedGenerationGuide",
+                LanguageModelError.unsupportedGenerationGuide(.init(schemaName: nil, debugDescription: "")), .setup
+            ),
+            (
+                "LanguageModelError.unsupportedLanguageOrLocale",
+                LanguageModelError.unsupportedLanguageOrLocale(.init(languageCode: "xx", debugDescription: "")), .setup
+            ),
+            ("LanguageModelError.timeout", LanguageModelError.timeout(.init(debugDescription: "")), .transport),
+            (
+                "PrivateCloudComputeLanguageModel.Error.networkFailure",
+                PrivateCloudComputeLanguageModel.Error.networkFailure(.init(debugDescription: "")), .transport
+            ),
+            (
+                "PrivateCloudComputeLanguageModel.Error.quotaLimitReached",
+                PrivateCloudComputeLanguageModel.Error.quotaLimitReached(.init(debugDescription: "")), .transport
+            ),
+            (
+                "PrivateCloudComputeLanguageModel.Error.serviceUnavailable",
+                PrivateCloudComputeLanguageModel.Error.serviceUnavailable(.init(debugDescription: "")), .transport
+            ),
+            ("GenerationError.exceededContextWindowSize", GenerationError.exceededContextWindowSize(context), .setup),
+            ("GenerationError.assetsUnavailable", GenerationError.assetsUnavailable(context), .transport),
+            ("GenerationError.guardrailViolation", GenerationError.guardrailViolation(context), .answer),
+            ("GenerationError.unsupportedGuide", GenerationError.unsupportedGuide(context), .setup),
+            (
+                "GenerationError.unsupportedLanguageOrLocale", GenerationError.unsupportedLanguageOrLocale(context),
+                .setup
+            ),
+            ("GenerationError.decodingFailure", GenerationError.decodingFailure(context), .answer),
+            ("GenerationError.rateLimited", GenerationError.rateLimited(context), .transport),
+            ("GenerationError.concurrentRequests", GenerationError.concurrentRequests(context), .transport),
+            (
+                "GenerationError.refusal",
+                GenerationError.refusal(.init(transcriptEntries: []), context), .answer
+            ),
+            ("CancellationError", CancellationError(), .transport),
+            ("an unknown error", Boom(), .transport),
+        ]
+    }()
+
+    @Test func everyFrameworkErrorCaseHasItsRuledKind() {
+        for (name, error, kind) in Self.classifications {
+            #expect(DirectLayoutGenerator.failure(for: error).0.kind == kind, "\(name)")
+        }
+    }
+
+    @Test func answerWithNoItemsOfItsOwnIsAnAnswerFailure() async throws {
+        let empty =
+            #"{"zones": [], "items": [], "styleName": "", "palette": [], "materials": [], "lightingNotes": [], "rationale": ""}"#
+        let dropped = ScriptedProposals.livingRect.replacingOccurrences(
+            of: #""kind": "(sofa|tvStand|tv|coffeeTable|rug)""#, with: #""kind": "hovercraft""#,
+            options: .regularExpression)
+        let sofa = PlacedItem(
+            id: "sofa-kept", kind: .sofa, name: "Kept sofa", size: ItemSize(width: 2.2, depth: 0.95, height: 0.85),
+            position: Vec2(x: 1.8, z: 4.405), yawDegrees: 180, locked: true, placedBy: .user)
+        var keeping = brief
+        keeping.keptItems = [sofa]
+        for reply in [empty, dropped] {
+            let generated = await DirectLayoutGenerator(
+                modelName: "s", model: ScriptedLanguageModel(responses: [reply]), attachPlanImage: false
+            ).generate(room: room, brief: keeping)
+            #expect(generated.layout == nil)
+            #expect(generated.record.failure?.kind == .answer)
+            #expect(generated.record.failure?.message.contains("no items") == true)
+            #expect(generated.record.rawJSON.contains("\"items\""))
+        }
+    }
+
     /// A plan-image provider that takes a while, to show latency covers only the model call.
     private struct SlowPlanImages: PlanImageProviding {
         func png(room: Room, layout: Layout?) -> Data? {

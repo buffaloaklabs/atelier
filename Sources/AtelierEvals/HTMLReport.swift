@@ -189,6 +189,7 @@ public enum HTMLReport {
             switch failure.kind {
             case .transport: return ["The call failed (attempt \(outcome.attempt)): \(failure.message)"]
             case .answer: return ["The answer was unusable: \(failure.message)"]
+            case .setup: return ["The call could not be made as set up: \(failure.message)"]
             }
         }
         var reasons: [String] = []

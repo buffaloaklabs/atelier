@@ -49,10 +49,16 @@
     }
 
     public enum CLIModelError: Error, CustomStringConvertible {
+        /// The CLI could not be started, or the shell could not find or run it (exit 126 or 127).
         case launch(String)
-        /// The CLI exited non-zero, or exited zero but reported an error in its output (status 0).
+        /// The CLI exited non-zero.
         case failed(status: Int32, stderr: String)
+        /// The output ended without the result it should end with.
+        case truncated(String)
+        /// A result arrived without the structured output the request's schema asked for; the text is the result.
         case unparseable(String)
+        /// The CLI reported an error in its result, classified by `classify(subtype:message:)`.
+        case reported(kind: GenerationRecord.Failure.Kind, subtype: String?, message: String)
         case unsupported(String)
         case timedOut(Duration)
 
@@ -60,22 +66,42 @@
             switch self {
             case .launch(let message): "could not launch CLI: \(message)"
             case .failed(let status, let stderr): "CLI exited \(status): \(stderr.suffix(800))"
-            case .unparseable(let output): "could not find a result in CLI output: \(output.suffix(800))"
+            case .truncated(let output): "CLI output ended without a result: \(output.suffix(800))"
+            case .unparseable(let text):
+                "a schema was requested but the result has no structured output: \(text.suffix(800))"
+            case .reported(_, let subtype, let message):
+                "CLI reported an error\(subtype.map { " (\($0))" } ?? ""): \(message.suffix(800))"
             case .unsupported(let what): "not supported by CLI-backed models: \(what)"
             case .timedOut(let limit): "CLI did not finish within \(limit)"
             }
         }
+
+        /// The kind of an error a CLI reports in its output, from the Claude result `subtype` when there is one and
+        /// the message: structured-output retries or turns exhausted are the model's answer; a prompt that does not
+        /// fit is setup; everything else, rate and usage limits included, is transport.
+        static func classify(subtype: String?, message: String) -> GenerationRecord.Failure.Kind {
+            let text = message.lowercased()
+            if subtype == "error_max_structured_output_retries" || subtype == "error_max_turns" { return .answer }
+            let tooLong = [
+                "prompt is too long", "context window", "context length", "maximum context", "too many tokens",
+            ]
+            if tooLong.contains(where: text.contains) { return .setup }
+            return .transport
+        }
     }
 
     extension CLIModelError: GenerationFailureClassifying {
-        /// Output with no usable result is the model's answer; every other error is a failed call.
         public var failureKind: GenerationRecord.Failure.Kind {
-            if case .unparseable = self { return .answer }
-            return .transport
+            switch self {
+            case .launch, .unsupported: .setup
+            case .failed, .truncated, .timedOut: .transport
+            case .unparseable: .answer
+            case .reported(let kind, _, _): kind
+            }
         }
 
         public var rawAnswer: String? {
-            if case .unparseable(let output) = self { return output }
+            if case .unparseable(let text) = self { return text }
             return nil
         }
     }

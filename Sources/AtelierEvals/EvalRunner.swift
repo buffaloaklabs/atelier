@@ -80,7 +80,7 @@ public struct EvalRunner: Sendable {
     /// billing starts; the calls in flight finish and are stored, and the status is `stoppedAtBudget`. A call that
     /// fails, a model that cannot be made and a room that cannot be loaded each become an outcome with
     /// `record.failure` set, and the run goes on. The status is `completedWithErrors` when any case and model ends with
-    /// a transport failure or an outcome could not be stored.
+    /// a transport or setup failure or an outcome could not be stored.
     ///
     /// Cancelling the calling task stops the run: no new call is reserved or started, the calls in flight finish and
     /// are stored, cases that never started get no outcome, and the status is `cancelled`. A reservation made just as
@@ -198,7 +198,9 @@ public struct EvalRunner: Sendable {
             models.flatMap { model in
                 cases.map { CaseOutcome.key(caseID: $0.id, model: model.name, path: "direct") }
             })
-        let failedCalls = store.outcomes().contains { keys.contains($0.key) && $0.transportFailed }
+        let failedCalls = store.outcomes().contains {
+            keys.contains($0.key) && ($0.transportFailed || $0.setupFailed)
+        }
         let status: RunStatus =
             if cancelled {
                 .cancelled
@@ -231,11 +233,12 @@ public struct EvalRunner: Sendable {
         return Finished(modelIndex: work.modelIndex, outcome: outcome, layout: generated.layout, svg: svg)
     }
 
-    /// The outcome of a case that could not be run: its model could not be made or its room could not be loaded.
+    /// The outcome of a case that could not be run: its model could not be made or its room could not be loaded. It is a
+    /// `setup` failure, so no call was made and none is counted.
     private func failure(_ work: Work, descriptor: ModelDescriptor, error: any Error) -> Finished {
         let record = GenerationRecord(
             model: descriptor.name, path: "direct", startedAt: Date(), latencySeconds: 0,
-            failure: GenerationRecord.Failure(kind: .transport, message: String(describing: error)))
+            failure: GenerationRecord.Failure(kind: .setup, message: String(describing: error)))
         let outcome = CaseOutcome(
             evalCase: work.evalCase, generated: GeneratedLayout(layout: nil, report: nil, record: record),
             attempt: work.attempt)
