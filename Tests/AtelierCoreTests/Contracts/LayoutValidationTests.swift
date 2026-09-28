@@ -43,6 +43,27 @@ struct LayoutValidationTests {
         #expect(found.contains { $0.path == "/items/0/zoneID" && $0.problem.contains("unknown zone 'reading'") })
     }
 
+    @Test func aZoneCannotFaceOneOfItsOwnSeats() {
+        let zone = Zone(id: "conversation", purpose: .conversation, focalPoint: .item(id: "sofa-1"))
+        let sofa = makeItem(id: "sofa-1", kind: .sofa, width: 2.0, depth: 0.9, zoneID: "conversation")
+        let found = issues(makeLayout(items: [sofa], zones: [zone]))
+        #expect(found.map(\.path) == ["/zones/0/focalPoint"], "\(found)")
+        #expect(found.first?.problem.contains("cannot face itself") == true)
+    }
+
+    @Test func aZoneMayFaceASeatOfAnotherZoneOrItsOwnBed() throws {
+        let zones = [
+            Zone(id: "reading", purpose: .reading, focalPoint: .item(id: "sofa-1")),
+            Zone(id: "conversation", purpose: .conversation),
+            Zone(id: "sleeping", purpose: .sleeping, focalPoint: .item(id: "bed-1")),
+        ]
+        let items = [
+            makeItem(id: "sofa-1", kind: .sofa, width: 2.0, depth: 0.9, zoneID: "conversation"),
+            makeItem(id: "bed-1", kind: .bed, width: 1.5, depth: 2.0, zoneID: "sleeping"),
+        ]
+        _ = try makeLayout(items: items, zones: zones).validated(in: room)
+    }
+
     @Test func focalPointNamingAMissingItemIsRejected() {
         let zone = Zone(id: "media", purpose: .media, focalPoint: .item(id: "tv-9"))
         let found = issues(makeLayout(zones: [zone]))

@@ -289,7 +289,8 @@ extension Layout {
     /// This layout checked against `room` (which must already be validated). A valid layout comes back unchanged.
     ///
     /// Reports duplicate IDs, sizes that are not greater than zero, non-finite numbers, a yaw outside [0, 360), zone
-    /// IDs and focal points that name nothing, a layout made for another room, and malformed palette colors. An empty
+    /// IDs and focal points that name nothing, a zone whose focal point is one of its own seats, a layout made for
+    /// another room, and malformed palette colors. An empty
     /// layout is valid. Use `Angle.normalized(_:)` on a model's yaw before building the layout.
     public func validated(in room: Room) throws(ValidationError) -> Layout {
         var issues = IssueList()
@@ -326,6 +327,13 @@ extension Layout {
         for (index, zone) in zones.enumerated() {
             if let focalPoint = zone.focalPoint {
                 issues.checkReference(focalPoint, at: "/zones/\(index)/focalPoint", room: room, itemIDs: itemIDs)
+            }
+            // A seat faces the focal point of its zone, so it cannot be that focal point itself.
+            if case .item(let id) = zone.focalPoint,
+                items.contains(where: { $0.id == id && $0.zoneID == zone.id && $0.kind.isSeating })
+            {
+                issues.add(
+                    "/zones/\(index)/focalPoint", "names '\(id)', a seat of this zone; a seat cannot face itself")
             }
         }
 
