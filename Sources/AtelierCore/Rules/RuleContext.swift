@@ -29,7 +29,8 @@ import Foundation
 /// A measured width is twice the smallest clearance a route is charged (see `ClearanceField`). The spec's "plus half a
 /// cell" is not added: the refined clearance already corrects the sampling error (exactly for walls parallel to an
 /// axis), and adding half a cell on top would read a 0.60 m gap as 0.625 m. Measured widths are within ± half a cell
-/// (2.5 cm) of the true width in every case tested; the worst found was 2.0 cm narrow, for a corridor at 45°.
+/// (2.5 cm) of the true width in every case tried; the worst found were 1.7 cm wide (a gap between two obstacle corners
+/// at 45°) and 1.8 cm narrow (a corridor at 30°), and corridors along the axes measure exactly.
 public struct RuleContext: Sendable {
     public let room: Room
     public let layout: Layout

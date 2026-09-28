@@ -22,9 +22,10 @@ import Foundation
 /// `(corner + corner + cellSize) / 2` and `midpoint + cellSize / 2`, both valid because clearance changes by at most
 /// the distance moved). Corner and edge clearances are computed on first use and cached.
 ///
-/// Accuracy, demonstrated by sweeps: a straight corridor measures exactly when its walls are parallel to an axis and
-/// up to 2.0 cm narrow at 45°; a gap between two obstacle corners measures between 1.0 cm narrow and 1.7 cm wide at
-/// random offsets. Measured widths are within ± `cellSize / 2` of the true width in every case tested. An obstacle
+/// Accuracy, demonstrated by sweeps over 100 to 144 grid phases per case (two independent sweeps): measured widths
+/// are within ± `cellSize / 2` (2.5 cm) of the true width in every case tried. The worst found were 1.7 cm wide, for a
+/// gap between two obstacle corners at 45°, and 1.8 cm narrow, for a straight corridor at 30°; a corridor whose walls
+/// are parallel to an axis measures exactly. An obstacle
 /// thinner than a cell is never crossed by a route wider than about two cells, far below any walking requirement.
 public struct ClearanceField: Sendable {
     /// The corner of cell (0, 0) with the smallest x and z.
