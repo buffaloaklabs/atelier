@@ -53,7 +53,11 @@ let package = Package(
         ),
         .testTarget(
             name: "AtelierEvalsTests",
-            dependencies: ["AtelierEvals", "AtelierDesignerTestSupport"]
+            dependencies: [
+                "AtelierEvals", "AtelierDesignerTestSupport",
+                // For the end-to-end test of a CLI-backed model whose binary is missing; macOS only.
+                .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
+            ]
         ),
         .testTarget(
             name: "AtelierDevModelsTests",

@@ -259,6 +259,30 @@ struct EvalRunnerTests {
         #expect(try store.runInfo().status == .cancelled)
     }
 
+    /// A failure that says no model call was made, as a CLI that cannot be launched does.
+    private struct NotLaunched: GenerationFailureClassifying {
+        var failureKind: GenerationRecord.Failure.Kind { .setup }
+        var rawAnswer: String? { nil }
+        var precedesModelCall: Bool { true }
+    }
+
+    @Test func failuresBeforeAnyModelCallAreReleasedNotCounted() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "phantom")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let model = ScriptedLanguageModel { request in
+            request.prompt.contains("FAIL") ? .failure(NotLaunched()) : .text(ScriptedProposals.livingRect)
+        }
+        _ = await runner(
+            cases: [livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "FAIL")],
+            models: [descriptor("m", model: model)], store: store, ledger: ledger
+        ).run { _ in }
+        #expect(model.requests.count == 2)
+        #expect(try await ledger.subscriptionCallsUsed == 1)
+        #expect(store.outcomes().first { $0.caseID == "living-rect--b" }?.record.failure?.beforeModelCall == true)
+    }
+
     @Test func runnerStopsAtBudget() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

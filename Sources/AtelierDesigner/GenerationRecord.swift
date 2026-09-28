@@ -68,10 +68,29 @@ extension GenerationRecord {
 
         public var kind: Kind
         public var message: String
+        /// Whether the failure is known to have come before any request reached the model, such as a CLI that could
+        /// not be launched. Such a call is released from the budget, not counted.
+        public var beforeModelCall: Bool
 
-        public init(kind: Kind, message: String) {
+        public init(kind: Kind, message: String, beforeModelCall: Bool = false) {
             self.kind = kind
             self.message = message
+            self.beforeModelCall = beforeModelCall
+        }
+
+        private enum CodingKeys: String, CodingKey {
+            case kind
+            case message
+            case beforeModelCall
+        }
+
+        /// A failure recorded before `beforeModelCall` existed reads as one that may have reached the model.
+        public init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            self.init(
+                kind: try container.decode(Kind.self, forKey: .kind),
+                message: try container.decode(String.self, forKey: .message),
+                beforeModelCall: try container.decodeIfPresent(Bool.self, forKey: .beforeModelCall) ?? false)
         }
     }
 }
@@ -82,6 +101,12 @@ public protocol GenerationFailureClassifying: Error {
     var failureKind: GenerationRecord.Failure.Kind { get }
     /// The model's answer as it arrived, when the error carries one.
     var rawAnswer: String? { get }
+    /// Whether the error is known to come before any request reached the model.
+    var precedesModelCall: Bool { get }
+}
+
+extension GenerationFailureClassifying {
+    public var precedesModelCall: Bool { false }
 }
 
 /// A generator's result: the layout and its rule report when the call succeeded, and the record either way.

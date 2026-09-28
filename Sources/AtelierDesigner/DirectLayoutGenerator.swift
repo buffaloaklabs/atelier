@@ -125,7 +125,11 @@ public struct DirectLayoutGenerator: Sendable {
         case let parsing as GeneratedContent.ParsingError:
             return failure(.answer, raw: parsing.rawContent)
         case let classified as any GenerationFailureClassifying:
-            return failure(classified.failureKind, raw: classified.rawAnswer)
+            return (
+                GenerationRecord.Failure(
+                    kind: classified.failureKind, message: message, beforeModelCall: classified.precedesModelCall),
+                classified.rawAnswer
+            )
         case let current as LanguageModelError:
             return failure(kind(of: current))
         case let privateCloud as PrivateCloudComputeLanguageModel.Error:

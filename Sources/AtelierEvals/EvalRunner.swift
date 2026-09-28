@@ -224,7 +224,12 @@ public struct EvalRunner: Sendable {
         reservation: BudgetLedger.Reservation
     ) async -> Finished {
         let generated = await generator.generate(room: room, brief: work.evalCase.brief)
-        await ledger.settle(reservation, succeeded: generated.record.failure?.kind != .transport)
+        if generated.record.failure?.beforeModelCall == true {
+            // No request reached the model, so nothing was spent.
+            await ledger.release(reservation)
+        } else {
+            await ledger.settle(reservation, succeeded: generated.record.failure?.kind != .transport)
+        }
         let outcome = CaseOutcome(evalCase: work.evalCase, generated: generated, attempt: work.attempt)
         var svg: String?
         if let layout = generated.layout, let report = generated.report, let planSVG {

@@ -104,5 +104,13 @@
             if case .unparseable(let text) = self { return text }
             return nil
         }
+
+        /// A CLI that could not be launched, or a request it cannot take, never reached the model.
+        public var precedesModelCall: Bool {
+            switch self {
+            case .launch, .unsupported: true
+            default: false
+            }
+        }
     }
 #endif
