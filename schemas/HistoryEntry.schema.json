@@ -1,0 +1,410 @@
+{
+  "$defs" : {
+    "AlternativeScope" : {
+      "oneOf" : [
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "id" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "item"
+            }
+          },
+          "required" : [
+            "id",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "id" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "zone"
+            }
+          },
+          "required" : [
+            "id",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "type" : {
+              "const" : "room"
+            }
+          },
+          "required" : [
+            "type"
+          ],
+          "type" : "object"
+        }
+      ]
+    },
+    "EditOperation" : {
+      "oneOf" : [
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "itemID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "position" : {
+              "$ref" : "#/$defs/Vec2"
+            },
+            "type" : {
+              "const" : "move"
+            }
+          },
+          "required" : [
+            "itemID",
+            "position",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "itemID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "rotate"
+            },
+            "yawDegrees" : {
+              "description" : "Degrees counterclockwise as seen from above, in [0, 360).",
+              "exclusiveMaximum" : 360,
+              "minimum" : 0,
+              "type" : "number"
+            }
+          },
+          "required" : [
+            "itemID",
+            "type",
+            "yawDegrees"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "constraint" : {
+              "type" : "string"
+            },
+            "itemID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "swap"
+            }
+          },
+          "required" : [
+            "constraint",
+            "itemID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "item" : {
+              "$ref" : "#/$defs/ItemIntent"
+            },
+            "type" : {
+              "const" : "add"
+            }
+          },
+          "required" : [
+            "item",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "itemID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "remove"
+            }
+          },
+          "required" : [
+            "itemID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "instruction" : {
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "restyle"
+            }
+          },
+          "required" : [
+            "instruction",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "purpose" : {
+              "enum" : [
+                "conversation",
+                "media",
+                "sleeping",
+                "work",
+                "dining",
+                "reading",
+                "storage",
+                "entry"
+              ],
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "changeZoneIntent"
+            },
+            "zoneID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "purpose",
+            "type",
+            "zoneID"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "itemID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "lock"
+            }
+          },
+          "required" : [
+            "itemID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "itemID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "unlock"
+            }
+          },
+          "required" : [
+            "itemID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "scope" : {
+              "$ref" : "#/$defs/AlternativeScope"
+            },
+            "type" : {
+              "const" : "tryAlternative"
+            }
+          },
+          "required" : [
+            "scope",
+            "type"
+          ],
+          "type" : "object"
+        }
+      ]
+    },
+    "ItemIntent" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "depthRange" : {
+          "$ref" : "#/$defs/LengthRange"
+        },
+        "heightRange" : {
+          "$ref" : "#/$defs/LengthRange"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "isAnchor" : {
+          "type" : "boolean"
+        },
+        "kind" : {
+          "enum" : [
+            "sofa",
+            "loveseat",
+            "sectional",
+            "armchair",
+            "ottoman",
+            "bench",
+            "coffeeTable",
+            "sideTable",
+            "consoleTable",
+            "tvStand",
+            "tv",
+            "bookshelf",
+            "rug",
+            "floorLamp",
+            "tableLamp",
+            "ceilingLight",
+            "plant",
+            "bed",
+            "nightstand",
+            "dresser",
+            "wardrobe",
+            "desk",
+            "deskChair",
+            "diningTable",
+            "diningChair",
+            "sideboard",
+            "wallArt",
+            "mirror",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "mount" : {
+          "enum" : [
+            "floor",
+            "wall",
+            "surface"
+          ],
+          "type" : "string"
+        },
+        "required" : {
+          "type" : "boolean"
+        },
+        "widthRange" : {
+          "$ref" : "#/$defs/LengthRange"
+        },
+        "zoneID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "depthRange",
+        "heightRange",
+        "id",
+        "isAnchor",
+        "kind",
+        "mount",
+        "required",
+        "widthRange",
+        "zoneID"
+      ],
+      "type" : "object"
+    },
+    "LengthRange" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "max" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "min" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "max",
+        "min"
+      ],
+      "type" : "object"
+    },
+    "Vec2" : {
+      "additionalProperties" : false,
+      "description" : "A point on the floor plane in meters: +x points right and +z points down the page.",
+      "properties" : {
+        "x" : {
+          "description" : "Meters.",
+          "type" : "number"
+        },
+        "z" : {
+          "description" : "Meters.",
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "x",
+        "z"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "One line of history.jsonl in a <Name>.atelier project package: one applied edit.",
+  "properties" : {
+    "actor" : {
+      "enum" : [
+        "user",
+        "designer",
+        "solver"
+      ],
+      "type" : "string"
+    },
+    "operation" : {
+      "$ref" : "#/$defs/EditOperation"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    },
+    "timestamp" : {
+      "description" : "ISO 8601 date and time.",
+      "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "type" : "string"
+    },
+    "variant" : {
+      "type" : "string"
+    }
+  },
+  "required" : [
+    "actor",
+    "operation",
+    "schemaVersion",
+    "timestamp",
+    "variant"
+  ],
+  "type" : "object"
+}

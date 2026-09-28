@@ -13,13 +13,13 @@ struct SchemaCommandTests {
         var output = ""
         var errors = ""
         try command.run(output: &output, errors: &errors)
-        #expect(output == "Wrote 5 schemas to \(directory.path)\n")
+        #expect(output == "Wrote 6 schemas to \(directory.path)\n")
         #expect(errors.isEmpty)
         let written = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
         #expect(
             written == [
-                "DesignIntent.schema.json", "EditOperation.schema.json", "Layout.schema.json",
-                "ProjectManifest.schema.json", "Room.schema.json",
+                "DesignIntent.schema.json", "EditOperation.schema.json", "HistoryEntry.schema.json",
+                "Layout.schema.json", "ProjectManifest.schema.json", "Room.schema.json",
             ])
     }
 

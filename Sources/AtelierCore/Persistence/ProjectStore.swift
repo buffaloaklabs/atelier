@@ -19,6 +19,8 @@ import Foundation
 public struct ProjectStore: Sendable {
     /// The package directory, such as `…/Living.atelier`.
     public let url: URL
+    /// The system calls behind a history append and read, replaceable so tests can make them fail.
+    let posix: POSIXCalls
 
     static let manifestFile = "project.json"
     static let roomFile = "room.json"
@@ -31,7 +33,12 @@ public struct ProjectStore: Sendable {
     static let maximumStemLength = 80
 
     public init(url: URL) {
+        self.init(url: url, posix: .system)
+    }
+
+    init(url: URL, posix: POSIXCalls) {
         self.url = url
+        self.posix = posix
     }
 
     /// Creates the package directory at `url` with the room, one empty variant named `main` (active), an empty
@@ -228,7 +235,9 @@ public struct ProjectStore: Sendable {
 
     /// Adds `entry` as the last line of `history.jsonl`: one appending write, under an exclusive `flock` on the
     /// history file, which is never followed through a symbolic link. A fragment left by an interrupted append is cut
-    /// away first. A write that fails part way is undone by truncating the file back to its size before, and throws.
+    /// away first; when the end of the last complete line cannot be read, nothing is written and this throws. A write
+    /// that fails part way, or whose flush to disk fails, is undone by truncating the file back to its size before,
+    /// and throws, so a retry never records the entry twice.
     public func append(_ entry: HistoryEntry) throws(ProjectStoreError) {
         var line: Data
         do {
@@ -248,18 +257,21 @@ public struct ProjectStore: Sendable {
         defer { flock(descriptor, LOCK_UN) }
 
         var size = try ProjectStore.size(of: descriptor, path: target)
-        if size > 0, let end = ProjectStore.lastCompleteLineEnd(descriptor, size: size), end < size {
-            guard ftruncate(descriptor, end) == 0 else { throw failure(errno) }
-            size = end
+        if size > 0 {
+            let end = try lastCompleteLineEnd(descriptor, size: size, path: target)
+            if end < size {
+                guard ftruncate(descriptor, end) == 0 else { throw failure(errno) }
+                size = end
+            }
         }
         var written = 0
         while written < line.count {
-            let result = line.withUnsafeBytes { posixWrite(descriptor, $0.baseAddress! + written, $0.count - written) }
-            if result < 0 && errno == EINTR { continue }
+            let result = line.withUnsafeBytes { posix.write(descriptor, $0.baseAddress! + written, $0.count - written) }
+            let code = errno
+            if result < 0 && code == EINTR { continue }
             guard result > 0 else {
-                let code = result < 0 ? errno : EIO
                 _ = ftruncate(descriptor, size)
-                throw failure(code)
+                throw failure(result < 0 ? code : EIO)
             }
             if result < line.count - written {
                 // A short write: undo it rather than leave half a line for the next append to follow.
@@ -268,7 +280,12 @@ public struct ProjectStore: Sendable {
             }
             written += result
         }
-        guard fsync(descriptor) == 0 else { throw failure(errno) }
+        guard posix.fsync(descriptor) == 0 else {
+            // The line may not be on disk; take it back so a retry does not record the entry twice.
+            let code = errno
+            _ = ftruncate(descriptor, size)
+            throw failure(code)
+        }
     }
 
     /// Every entry of `history.jsonl`, oldest first. A final line without its newline (an interrupted append) is
@@ -278,16 +295,37 @@ public struct ProjectStore: Sendable {
     }
 
     /// The history's entries, and whether a trailing fragment without a newline was dropped. A malformed line
-    /// anywhere else is an error. The file is never followed through a symbolic link.
+    /// anywhere else is an error, and so is a `history.jsonl` that is not a regular file or cannot be read. The file is
+    /// never followed through a symbolic link.
     public func readHistory() throws(ProjectStoreError) -> (entries: [HistoryEntry], droppedFragment: Bool) {
         let target = path(ProjectStore.historyFile)
+        func failure(_ code: Int32) -> ProjectStoreError {
+            .unreadable(file: ProjectStore.historyFile, reason: String(cString: strerror(code)))
+        }
         let descriptor = open(target, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard descriptor >= 0 else {
             let code = errno
             if code == ENOENT { throw .missingFile(file: ProjectStore.historyFile, project: url.path) }
-            throw .unreadable(file: ProjectStore.historyFile, reason: String(cString: strerror(code)))
+            throw failure(code)
         }
-        let data = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true).readDataToEndOfFile()
+        defer { close(descriptor) }
+        var status = stat()
+        guard fstat(descriptor, &status) == 0 else { throw failure(errno) }
+        guard (status.st_mode & S_IFMT) == S_IFREG else {
+            throw .unreadable(file: ProjectStore.historyFile, reason: "it is not a regular file")
+        }
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        while true {
+            let count = buffer.withUnsafeMutableBytes {
+                posix.pread(descriptor, $0.baseAddress, $0.count, off_t(data.count))
+            }
+            let code = errno
+            if count < 0 && code == EINTR { continue }
+            guard count >= 0 else { throw failure(code) }
+            if count == 0 { break }
+            data.append(contentsOf: buffer[0..<count])
+        }
         var lines = data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
         var dropped = false
         if let last = lines.last {
@@ -304,13 +342,31 @@ public struct ProjectStore: Sendable {
         return (entries, dropped)
     }
 
-    /// The offset just past the last newline in the file, or 0 when it has none.
-    private static func lastCompleteLineEnd(_ descriptor: Int32, size: off_t) -> off_t? {
-        var buffer = [UInt8](repeating: 0, count: Int(size))
-        let read = buffer.withUnsafeMutableBytes { pread(descriptor, $0.baseAddress, Int(size), 0) }
-        guard read == Int(size) else { return nil }
-        guard let newline = buffer.lastIndex(of: UInt8(ascii: "\n")) else { return 0 }
-        return off_t(newline + 1)
+    /// The offset just past the last newline in the file's first `size` bytes, or 0 when it has none. Reads the last
+    /// byte first, and scans backward only when it is not a newline. A read that fails, or returns fewer bytes than
+    /// asked, throws: an append must know where the last complete line ends. Reads interrupted by a signal are retried.
+    private func lastCompleteLineEnd(_ descriptor: Int32, size: off_t, path: String) throws(ProjectStoreError)
+        -> off_t
+    {
+        let newline = UInt8(ascii: "\n")
+        let chunk = off_t(4096)
+        var end = size
+        while end > 0 {
+            let start = max(0, end - (end == size ? 1 : chunk))
+            let count = Int(end - start)
+            var buffer = [UInt8](repeating: 0, count: count)
+            var read: Int
+            repeat {
+                read = buffer.withUnsafeMutableBytes { posix.pread(descriptor, $0.baseAddress, count, start) }
+            } while read < 0 && errno == EINTR
+            guard read == count else {
+                let reason = read < 0 ? String(cString: strerror(errno)) : "short read (\(read) of \(count) bytes)"
+                throw .unwritable(path: path, reason: "could not find the end of the last line: \(reason)")
+            }
+            if let index = buffer.lastIndex(of: newline) { return start + off_t(index) + 1 }
+            end = start
+        }
+        return 0
     }
 
     private static func size(of descriptor: Int32, path: String) throws(ProjectStoreError) -> off_t {
@@ -511,6 +567,20 @@ public struct ProjectStore: Sendable {
 /// POSIX `write(2)`, which `ProjectStore.write(_:to:)` would otherwise shadow.
 private func posixWrite(_ descriptor: Int32, _ bytes: UnsafeRawPointer?, _ count: Int) -> Int {
     write(descriptor, bytes, count)
+}
+
+/// The system calls behind a history append and read. `system` is the real thing; tests put in calls that write
+/// short, are interrupted or fail, to reach the branches a real disk seldom takes. A replacement sets `errno` when it
+/// returns -1, as the real call does.
+struct POSIXCalls: Sendable {
+    var write: @Sendable (Int32, UnsafeRawPointer?, Int) -> Int
+    var pread: @Sendable (Int32, UnsafeMutableRawPointer?, Int, off_t) -> Int
+    var fsync: @Sendable (Int32) -> Int32
+
+    static let system = POSIXCalls(
+        write: { posixWrite($0, $1, $2) },
+        pread: { descriptor, buffer, count, offset in Foundation.pread(descriptor, buffer, count, offset) },
+        fsync: { Foundation.fsync($0) })
 }
 
 public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertible {

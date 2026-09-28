@@ -9,6 +9,7 @@ public enum ContractSchemas {
         (DesignIntent.schemaName, DesignIntent.jsonSchema),
         (EditOperation.schemaName, EditOperation.jsonSchema),
         (ProjectManifest.schemaName, ProjectManifest.jsonSchema),
+        (HistoryEntry.schemaName, HistoryEntry.jsonSchema),
     ]
 
     /// Every schema-described type by name, for resolving `ref`s.
@@ -18,7 +19,7 @@ public enum ContractSchemas {
             CaptureProvenance.self, Room.self, ItemSize.self, PlacedItem.self, FocalPoint.self, Zone.self,
             LayoutProvenance.self, NamedColor.self, Palette.self, LightingLayers.self, StyleDirection.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
-            AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self,
+            AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HistoryEntry.self,
         ]
         return types.reduce(into: [:]) { $0[$1.schemaName] = $1.jsonSchema }
     }()
@@ -431,5 +432,20 @@ extension ProjectManifest: SchemaDescribed {
                 "variants": .array(items: VariantInfo.reference, minItems: nil),
             ],
             description: "project.json in a <Name>.atelier project package.")
+    }
+}
+
+extension HistoryEntry: SchemaDescribed {
+    public static let schemaName = "HistoryEntry"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "schemaVersion": .schemaVersion,
+                "timestamp": .date,
+                "variant": .text,
+                "operation": EditOperation.reference,
+                "actor": .cases(of: Actor.self),
+            ],
+            description: "One line of history.jsonl in a <Name>.atelier project package: one applied edit.")
     }
 }

@@ -34,7 +34,7 @@ Spikes/                   Earlier throwaway experiments (Private Cloud Compute p
 
 ## Contracts
 
-Spec section 5 defines them, and `Sources/AtelierCore/Contracts/` holds them: `Room` (`Wall`, `Opening`, `DoorSwing`, `FixedFeature`, `CaptureProvenance`), `Layout` (`PlacedItem`, `Zone`, `FocalPoint`, `StyleDirection`, `LayoutProvenance`), `DesignIntent` (`ZoneIntent`, `ItemIntent`, `Relationship`), `EditOperation` and `ProjectManifest`. Every contract is `Codable`, `Sendable` and `Equatable`. `Room`, `Layout`, `DesignIntent` and `ProjectManifest` carry `schemaVersion` at the top level.
+Spec section 5 defines them, and `Sources/AtelierCore/Contracts/` holds them: `Room` (`Wall`, `Opening`, `DoorSwing`, `FixedFeature`, `CaptureProvenance`), `Layout` (`PlacedItem`, `Zone`, `FocalPoint`, `StyleDirection`, `LayoutProvenance`), `DesignIntent` (`ZoneIntent`, `ItemIntent`, `Relationship`), `EditOperation` and `ProjectManifest`. Every contract is `Codable`, `Sendable` and `Equatable`. `Room`, `Layout`, `DesignIntent`, `ProjectManifest` and `HistoryEntry` (each line of `history.jsonl`) carry `schemaVersion` at the top level, and each has a schema in `schemas/`.
 
 - Read and write contract JSON only through `ContractCoding.encoder` and `.decoder` (sorted keys, pretty-printed, ISO 8601 dates written in UTC with milliseconds and read with or without fractional seconds).
 - Enums with associated values (`FocalPoint`, `Relationship`, `EditOperation`, `AlternativeScope`) encode as `{"type": "<case>", …fields}`.
