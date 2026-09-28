@@ -121,7 +121,7 @@ public struct DirectLayoutGenerator: Sendable {
     /// any. Every case of `LanguageModelError`, `PrivateCloudComputeLanguageModel.Error`, `LanguageModelSession.Error`,
     /// `SystemLanguageModel.Error` and the deprecated `LanguageModelSession.GenerationError` is handled by name; an error conforming to `GenerationFailureClassifying`
     /// says its own kind; anything else, cancellation included, is `transport`.
-    static func failure(for error: any Error) -> (GenerationRecord.Failure, raw: String?) {
+    public static func failure(for error: any Error) -> (GenerationRecord.Failure, raw: String?) {
         let message = String(describing: error)
         func failure(_ kind: GenerationRecord.Failure.Kind, raw: String? = nil) -> (GenerationRecord.Failure, String?) {
             (GenerationRecord.Failure(kind: kind, message: message), raw)

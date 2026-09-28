@@ -1,0 +1,156 @@
+import ArgumentParser
+import AtelierCore
+import AtelierDesigner
+import AtelierEvals
+import Foundation
+
+#if os(macOS)
+    import AtelierDevModels
+#endif
+
+/// Where an async command writes, a line at a time, from any task.
+public struct Console: Sendable {
+    let writeOutput: @Sendable (String) -> Void
+    let writeError: @Sendable (String) -> Void
+
+    public init(output: @escaping @Sendable (String) -> Void, errors: @escaping @Sendable (String) -> Void) {
+        writeOutput = output
+        writeError = errors
+    }
+
+    /// Standard output and standard error.
+    public static let standard = Console(
+        output: { FileHandle.standardOutput.write(Data(($0 + "\n").utf8)) },
+        errors: { FileHandle.standardError.write(Data(($0 + "\n").utf8)) })
+
+    func output(_ line: String) { writeOutput(line) }
+    func error(_ line: String) { writeError(line) }
+}
+
+/// What the model-facing commands read from outside the process: its environment variables, and how a model name
+/// becomes a model. Tests replace it with `CommandEnvironment.$current.withValue(_:operation:)`, so a command runs
+/// against a scripted model in a temporary data directory.
+///
+/// Variables: `ATELIER_DATA_DIR` (default `~/Library/Application Support/Atelier`), `ATELIER_EVAL_CALL_CAP` (the
+/// subscription call cap; default 100), `ATELIER_FIXTURES_DIR` (default: found by walking up from the current
+/// directory) and `ATELIER_EVALS_DIR` (default: `Evals/` beside the fixtures).
+public struct CommandEnvironment: Sendable {
+    public var variables: [String: String]
+    /// The model names `atelier models list` shows.
+    public var knownModels: [String]
+    public var resolveModel: @Sendable (String) throws -> ModelDescriptor
+
+    public init(
+        variables: [String: String],
+        knownModels: [String],
+        resolveModel: @escaping @Sendable (String) throws -> ModelDescriptor
+    ) {
+        self.variables = variables
+        self.knownModels = knownModels
+        self.resolveModel = resolveModel
+    }
+
+    /// The process's environment and `ModelRegistry`.
+    public static let live: CommandEnvironment = {
+        #if os(macOS)
+            CommandEnvironment(
+                variables: ProcessInfo.processInfo.environment, knownModels: ModelRegistry.knownNames,
+                resolveModel: { name in try ModelRegistry.descriptor(named: name) })
+        #else
+            CommandEnvironment(
+                variables: ProcessInfo.processInfo.environment, knownModels: [],
+                resolveModel: { _ in throw ArgumentParser.ValidationError("Models run only on macOS.") })
+        #endif
+    }()
+
+    @TaskLocal public static var current: CommandEnvironment = .live
+
+    /// The subscription call cap when a command has no `--cap`.
+    public static let defaultCap = 100
+
+    /// Where eval runs, the ledger and summaries go.
+    var dataDirectory: URL {
+        if let path = variables["ATELIER_DATA_DIR"], !path.isEmpty { return URL(fileURLWithPath: path) }
+        let support =
+            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support")
+        return support.appending(path: "Atelier")
+    }
+
+    /// The ledger every model command counts its calls in, capped at `option` when given, else at
+    /// `ATELIER_EVAL_CALL_CAP`, else at `defaultCap`.
+    func ledger(cap option: Int?) throws -> BudgetLedger {
+        let cap: Int
+        if let option {
+            cap = option
+        } else if let text = variables["ATELIER_EVAL_CALL_CAP"], !text.isEmpty {
+            guard let value = Int(text), value >= 0 else {
+                throw ArgumentParser.ValidationError("ATELIER_EVAL_CALL_CAP must be a whole number, not '\(text)'.")
+            }
+            cap = value
+        } else {
+            cap = Self.defaultCap
+        }
+        return BudgetLedger(url: dataDirectory.appending(path: "evals/ledger.json"), cap: cap)
+    }
+
+    /// The fixtures directory: `ATELIER_FIXTURES_DIR`, else found from the current directory.
+    var fixturesRoot: URL? {
+        variables["ATELIER_FIXTURES_DIR"].flatMap { $0.isEmpty ? nil : URL(fileURLWithPath: $0) }
+    }
+
+    func fixtures() throws -> FixtureCatalog {
+        if let fixturesRoot { return FixtureCatalog(root: fixturesRoot) }
+        do {
+            return try FixtureCatalog()
+        } catch {
+            throw ArgumentParser.ValidationError(error.description)
+        }
+    }
+
+    /// The evals directory, holding `cases/` and `reference/`.
+    func evalsDirectory(fixtures: FixtureCatalog) -> URL {
+        if let path = variables["ATELIER_EVALS_DIR"], !path.isEmpty { return URL(fileURLWithPath: path) }
+        return fixtures.root.deletingLastPathComponent().appending(path: "Evals")
+    }
+
+    /// The descriptor for `name`, or a usage error that says what is wrong with it.
+    func descriptor(_ name: String) throws -> ModelDescriptor {
+        do {
+            return try resolveModel(name)
+        } catch {
+            throw ArgumentParser.ValidationError(String(describing: error))
+        }
+    }
+}
+
+/// Cancels work when the process receives a signal.
+public enum Interrupt {
+    /// Runs `work` in a task and cancels that task when the process receives `signalNumber` (SIGINT, Ctrl-C, by
+    /// default), calling `onSignal` first. While `work` runs the signal's default action is off, so the process does
+    /// not die; the previous action is restored afterwards. Cancelling `work` cancels its child tasks, and a CLI-backed
+    /// model call terminates its child process when cancelled (`SystemSubprocess`).
+    public static func cancellingOnSignal<Value: Sendable>(
+        _ signalNumber: Int32 = SIGINT,
+        onSignal: @escaping @Sendable () -> Void = {},
+        _ work: @escaping @Sendable () async throws -> Value
+    ) async throws -> Value {
+        let task = Task { try await work() }
+        let previous = signal(signalNumber, SIG_IGN)
+        let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .global())
+        source.setEventHandler {
+            onSignal()
+            task.cancel()
+        }
+        source.resume()
+        defer {
+            source.cancel()
+            signal(signalNumber, previous)
+        }
+        return try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            task.cancel()
+        }
+    }
+}

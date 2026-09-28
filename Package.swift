@@ -39,13 +39,15 @@ let package = Package(
         .target(
             name: "AtelierCLIKit",
             dependencies: [
-                "AtelierCore", "AtelierEvals",
+                "AtelierCore", "AtelierDesigner", "AtelierEvals",
+                // The CLI-backed models and the registry; macOS only.
+                .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
         .executableTarget(name: "atelier", dependencies: ["AtelierCLIKit"]),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
-        .testTarget(name: "AtelierCLIKitTests", dependencies: ["AtelierCLIKit"]),
+        .testTarget(name: "AtelierCLIKitTests", dependencies: ["AtelierCLIKit", "AtelierDesignerTestSupport"]),
         .testTarget(
             name: "AtelierDesignerTests",
             dependencies: ["AtelierDesigner", "AtelierDesignerTestSupport"],

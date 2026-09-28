@@ -56,9 +56,9 @@ public actor BudgetLedger {
         }
     }
 
-    public let url: URL
+    nonisolated public let url: URL
     /// The most subscription calls ever allowed, or nil for no cap.
-    public let cap: Int?
+    nonisolated public let cap: Int?
 
     public init(url: URL, cap: Int?) {
         self.url = url

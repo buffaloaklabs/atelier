@@ -55,11 +55,14 @@ struct CheckCommandTests {
 
     @Test func usageErrorExitsTwo() async {
         // Through the real entry point, in a child process.
-        await #expect(processExitsWith: .exitCode(2)) { AtelierCommand.main(["check", "living-rect"]) }
+        await #expect(processExitsWith: .exitCode(2)) { await AtelierCommand.start(["check", "living-rect"]) }
         await #expect(processExitsWith: .exitCode(2)) {
-            AtelierCommand.main(["render", "living-rect", "--output", "a.jpg"])
+            await AtelierCommand.start(["render", "living-rect", "--output", "a.jpg"])
         }
-        await #expect(processExitsWith: .success) { AtelierCommand.main(["--help"]) }
+        await #expect(processExitsWith: .exitCode(2)) {
+            await AtelierCommand.start(["eval", "run", "--models", "no-such-model"])
+        }
+        await #expect(processExitsWith: .success) { await AtelierCommand.start(["--help"]) }
         #expect(AtelierCommand.exitStatus(for: ExitCode(1)) == 1)
     }
 

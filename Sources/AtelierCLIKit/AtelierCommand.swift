@@ -2,7 +2,7 @@ import ArgumentParser
 import Foundation
 
 /// The root `atelier` command. Subcommands are registered here as they arrive.
-public struct AtelierCommand: ParsableCommand {
+public struct AtelierCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "atelier",
         abstract: "Design room layouts checked by deterministic design rules.",
@@ -13,23 +13,28 @@ public struct AtelierCommand: ParsableCommand {
             FixturesCommand.self,
             RulesCommand.self,
             CaptureCommand.self,
+            ModelsCommand.self,
+            DesignCommand.self,
+            EvalCommand.self,
         ]
     )
 
     public init() {}
 
-    /// Runs the command line, like `ParsableCommand.main()`, except that a usage error exits 2 rather than
-    /// ArgumentParser's 64, so every command exits 2 on a usage or load error.
-    public static func main() {
-        main(nil)
-    }
-
-    /// Runs `arguments` (the process's own when `nil`) as `main()` does. Declared here so that it, not
-    /// `ParsableCommand.main(_:)`, is what a call with arguments reaches.
-    public static func main(_ arguments: [String]?) {
+    /// Runs the command line (the process's arguments when `arguments` is nil), like `ParsableCommand.main()`, awaiting
+    /// an async subcommand, except that a usage error exits 2 rather than ArgumentParser's 64, so every command exits 2
+    /// on a usage or load error.
+    ///
+    /// It has its own name because ArgumentParser's `main()` and `main(_:)` would win overload resolution at a call
+    /// site and refuse an async root.
+    public static func start(_ arguments: [String]? = nil) async {
         do {
             var command = try parseAsRoot(arguments)
-            try command.run()
+            if var asyncCommand = command as? any AsyncParsableCommand {
+                try await asyncCommand.run()
+            } else {
+                try command.run()
+            }
         } catch {
             // A command's own `ExitCode` has already said what went wrong.
             guard !(error is ExitCode), exitStatus(for: error) == 2 else { exit(withError: error) }

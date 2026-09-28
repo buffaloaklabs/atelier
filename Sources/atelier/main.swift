@@ -1,3 +1,3 @@
 import AtelierCLIKit
 
-AtelierCommand.main()
+await AtelierCommand.start()

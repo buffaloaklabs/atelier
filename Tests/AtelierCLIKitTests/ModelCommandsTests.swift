@@ -1,0 +1,196 @@
+import ArgumentParser
+import AtelierCore
+import AtelierDesigner
+import AtelierDesignerTestSupport
+import AtelierEvals
+import Foundation
+import Synchronization
+import Testing
+
+@testable import AtelierCLIKit
+
+/// Text a command wrote, collected from any task.
+final class CapturedConsole: Sendable {
+    private let output = Mutex("")
+    private let errors = Mutex("")
+
+    var console: Console {
+        Console(
+            output: { [self] line in self.output.withLock { $0 += line + "\n" } },
+            errors: { [self] line in self.errors.withLock { $0 += line + "\n" } })
+    }
+
+    var outputText: String { output.withLock { $0 } }
+    var errorText: String { errors.withLock { $0 } }
+}
+
+/// The commands that call models, run against a `ScriptedLanguageModel` through a registry override, in a temporary
+/// data directory.
+struct ModelCommandsTests {
+    /// An environment whose data directory is `data`, whose fixtures are the repo's, and whose models are all
+    /// `model`, billed to a subscription.
+    private func environment(
+        data: URL,
+        model: ScriptedLanguageModel = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) },
+        cap: Int? = nil
+    ) -> CommandEnvironment {
+        var variables = [
+            "ATELIER_DATA_DIR": data.path, "ATELIER_FIXTURES_DIR": fixturesRoot.path,
+            "ATELIER_EVALS_DIR": fixturesRoot.deletingLastPathComponent().appendingPathComponent("Evals").path,
+        ]
+        if let cap { variables["ATELIER_EVAL_CALL_CAP"] = "\(cap)" }
+        return CommandEnvironment(
+            variables: variables, knownModels: ["scripted:one"],
+            resolveModel: { name in
+                ModelDescriptor(name: name, billing: .subscription, concurrency: 2) { model }
+            })
+    }
+
+    private func ledgerCount(_ data: URL) throws -> Int {
+        let url = data.appendingPathComponent("evals/ledger.json")
+        let object = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+        return object?["subscriptionCalls"] as? Int ?? -1
+    }
+
+    @Test func modelsListPrintsBillingAndConcurrency() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let captured = CapturedConsole()
+        try await CommandEnvironment.$current.withValue(environment(data: data)) {
+            try await ModelsCommand.List.parse([]).run(console: captured.console)
+        }
+        let line = try #require(captured.outputText.split(separator: "\n").first { $0.hasPrefix("scripted:one") })
+        #expect(line.contains("subscription"))
+        #expect(line.contains("concurrency 2"))
+
+        #if os(macOS)
+            // The real registry lists the bake-off's models with their billing.
+            let real = CapturedConsole()
+            try await ModelsCommand.List.parse([]).run(console: real.console)
+            let opus = try #require(
+                real.outputText.split(separator: "\n").first { $0.hasPrefix("claude-code:claude-opus-5-5") })
+            #expect(opus.contains("subscription"))
+            #expect(real.outputText.contains("pcc"))
+        #endif
+    }
+
+    @Test func modelsProbeMakesOneCountedCall() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let model = ScriptedLanguageModel([
+            .text(#"{"color":"Blue"}"#, usage: ScriptedUsage(inputTokens: 40, outputTokens: 7))
+        ])
+        let captured = CapturedConsole()
+        try await CommandEnvironment.$current.withValue(environment(data: data, model: model)) {
+            try await ModelsCommand.Probe.parse(["scripted:one"]).run(console: captured.console)
+        }
+        #expect(captured.outputText.contains("Blue"), "\(captured.outputText)")
+        #expect(captured.outputText.contains("40 in"))
+        #expect(captured.outputText.contains("7 out"))
+        #expect(try ledgerCount(data) == 1)
+    }
+
+    @Test func designCommandWritesLayoutAndPrintsReport() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let layoutURL = data.appendingPathComponent("out/layout.json")
+        let planURL = data.appendingPathComponent("out/plan.svg")
+        let captured = CapturedConsole()
+        try await CommandEnvironment.$current.withValue(environment(data: data)) {
+            try await DesignCommand.parse([
+                "living-rect", "--brief", "A place to watch movies.", "--model", "scripted:one", "--output",
+                layoutURL.path, "--plan", planURL.path, "--no-image",
+            ]).run(console: captured.console)
+        }
+        let layout = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: layoutURL))
+        #expect(!layout.items.isEmpty)
+        let svg = try String(contentsOf: planURL, encoding: .utf8)
+        #expect(svg.contains(SVGPlanWriter.rootClass))
+        #expect(captured.outputText.contains("VALID") || captured.outputText.contains("INVALID"))
+        #expect(captured.outputText.contains("soft score"))
+        #expect(try ledgerCount(data) == 1)
+    }
+
+    @Test func evalRunWritesResultsAndReport() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let captured = CapturedConsole()
+        let status = try await CommandEnvironment.$current.withValue(environment(data: data)) {
+            try await EvalCommand.Run.parse([
+                "--cases", "living-rect--*", "--models", "scripted:one", "--name", "smoke", "--no-image",
+            ]).execute(console: captured.console)
+        }
+        #expect(status == .completed, "\(captured.errorText)")
+        let runs = try FileManager.default.contentsOfDirectory(atPath: data.appendingPathComponent("evals").path)
+            .filter { $0.hasSuffix("-smoke") }
+        let run = data.appendingPathComponent("evals/\(try #require(runs.first))")
+        let results = try String(contentsOf: run.appendingPathComponent("results.jsonl"), encoding: .utf8)
+        #expect(results.split(separator: "\n").count == 2)
+        let report = try String(contentsOf: run.appendingPathComponent("report.html"), encoding: .utf8)
+        #expect(report.contains("scripted:one"))
+        #expect(captured.outputText.contains(run.path))
+        #expect(try ledgerCount(data) == 2)
+    }
+
+    @Test func evalRunExitsThreeAtBudget() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let captured = CapturedConsole()
+        let command = try EvalCommand.Run.parse([
+            "--cases", "living-rect--*", "--models", "scripted:one", "--name", "capped", "--no-image",
+        ])
+        let status = try await CommandEnvironment.$current.withValue(environment(data: data, cap: 1)) {
+            try await command.execute(console: captured.console)
+        }
+        #expect(status == .stoppedAtBudget)
+        #expect(EvalCommand.Run.exitCode(for: status) == ExitCode(3))
+        #expect(EvalCommand.Run.exitCode(for: .completedWithErrors) == ExitCode(4))
+        #expect(EvalCommand.Run.exitCode(for: .completed) == .success)
+        #expect(try ledgerCount(data) == 1)
+        // `--cap` wins over the environment.
+        let second = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: second) }
+        let capped = try await CommandEnvironment.$current.withValue(environment(data: second, cap: 50)) {
+            try await EvalCommand.Run.parse([
+                "--cases", "living-rect--*", "--models", "scripted:one", "--cap", "0", "--no-image",
+            ]).execute(console: CapturedConsole().console)
+        }
+        #expect(capped == .stoppedAtBudget)
+    }
+
+    @Test func recordManualCountsACallMadeByHand() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let captured = CapturedConsole()
+        try await CommandEnvironment.$current.withValue(environment(data: data, cap: 1)) {
+            for _ in 0..<2 {
+                try await EvalCommand.RecordManual.parse([
+                    "--model", "scripted:one", "--note", "probe of the CLI by hand", "--date", "2026-09-28T04:30:00Z",
+                ]).run(console: captured.console)
+            }
+        }
+        // Counted even past the cap.
+        #expect(try ledgerCount(data) == 2)
+        #expect(captured.outputText.contains("2 subscription calls"))
+    }
+
+    @Test func interruptCancelsTheWork() async throws {
+        // The signal arrives from another task while the work sleeps. SIGUSR1 stands in for SIGINT, so a stray
+        // signal after the handler is removed cannot stop the test run.
+        let clock = ContinuousClock()
+        let start = clock.now
+        do {
+            try await Interrupt.cancellingOnSignal(SIGUSR1) {
+                Task.detached {
+                    try? await Task.sleep(for: .milliseconds(200))
+                    kill(getpid(), SIGUSR1)
+                }
+                try await Task.sleep(for: .seconds(30))
+            }
+            Issue.record("the work was not cancelled")
+        } catch {
+            #expect(error is CancellationError)
+        }
+        #expect(clock.now - start < .seconds(10))
+    }
+}
