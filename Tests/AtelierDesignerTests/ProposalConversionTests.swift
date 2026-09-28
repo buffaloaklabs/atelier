@@ -1,0 +1,281 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierDesigner
+
+struct ProposalConversionTests {
+    private let room: Room
+    private let brief = DesignBrief(
+        text: "A living room for two.", roomType: .livingRoom, requiredZones: [.conversation], requiredKinds: [.sofa],
+        keptItems: [])
+    private let provenance = LayoutProvenance(
+        path: .direct, model: "scripted", createdAt: Date(timeIntervalSince1970: 1_790_000_000))
+
+    init() throws {
+        room = try FixtureCatalog(root: fixturesRoot).room("living-rect")
+    }
+
+    private func item(
+        _ id: String,
+        kind: String = "sofa",
+        width: Double = 2.0,
+        depth: Double = 0.9,
+        height: Double = 0.8,
+        x: Double = 2.1,
+        z: Double = 4.3,
+        yaw: Double = 180,
+        elevation: Double = 0,
+        mount: String = "floor",
+        zoneID: String = "zone-conversation"
+    ) -> ProposedItem {
+        ProposedItem(
+            id: id, kind: kind, name: "Item \(id)", width: width, depth: depth, height: height, x: x, z: z,
+            yawDegrees: yaw, elevation: elevation, mount: mount, zoneID: zoneID, rationale: "Because.")
+    }
+
+    private func proposal(items: [ProposedItem], zones: [ProposedZone]? = nil) -> LayoutProposal {
+        LayoutProposal(
+            zones: zones ?? [
+                ProposedZone(
+                    id: "zone-conversation", purpose: "conversation", focalKind: "wallPoint", focalID: "wall-1",
+                    focalOffset: 2.4)
+            ],
+            items: items,
+            styleName: "Warm minimal",
+            palette: [
+                ProposedColor(role: "dominant", name: "Oat", hex: "#E8DCC8"),
+                ProposedColor(role: "secondary", name: "Walnut", hex: "#5C4033"),
+                ProposedColor(role: "accent", name: "Rust", hex: "#B7410E"),
+            ],
+            materials: ["oak", "linen"],
+            lightingNotes: ["Ceiling pendant", "Reading lamp by the sofa", "Picture light over the art"],
+            rationale: "A sofa facing the window wall.")
+    }
+
+    private func convert(_ proposal: LayoutProposal, brief: DesignBrief? = nil) -> ConvertedLayout {
+        proposal.converted(for: room, brief: brief ?? self.brief, provenance: provenance)
+    }
+
+    @Test func proposalWithValidItemsConvertsToLayout() throws {
+        let result = convert(
+            proposal(items: [
+                item("sofa-1"),
+                item("table-1", kind: "coffeeTable", width: 1.1, depth: 0.6, height: 0.43, z: 3.4),
+            ]))
+        #expect(result.issues == [])
+        #expect(result.droppedItemIDs == [])
+        let layout = result.layout
+        #expect(layout.roomID == room.id)
+        #expect(layout.provenance == provenance)
+        #expect(layout.items.map(\.id) == ["sofa-1", "table-1"])
+        let sofa = try #require(layout.item("sofa-1"))
+        #expect(sofa.kind == .sofa)
+        #expect(sofa.size == ItemSize(width: 2.0, depth: 0.9, height: 0.8))
+        #expect(sofa.position == Vec2(x: 2.1, z: 4.3))
+        #expect(sofa.yawDegrees == 180)
+        #expect(sofa.mount == .floor)
+        #expect(sofa.placedBy == .designer)
+        #expect(!sofa.locked)
+        #expect(sofa.zoneID == "zone-conversation")
+        #expect(sofa.rationale == "Because.")
+        #expect(
+            layout.zones == [
+                Zone(
+                    id: "zone-conversation", purpose: .conversation,
+                    focalPoint: .wallPoint(wallID: "wall-1", offset: 2.4))
+            ])
+        let style = try #require(layout.style)
+        #expect(style.name == "Warm minimal")
+        #expect(style.palette.accent == NamedColor(name: "Rust", hex: "#B7410E"))
+        #expect(style.materials == ["oak", "linen"])
+        #expect(style.lightingLayers.task == "Reading lamp by the sofa")
+        #expect(layout.rationale == "A sofa facing the window wall.")
+        _ = try layout.validated(in: room)
+    }
+
+    @Test func itemWithUnknownKindIsDroppedAndTheRestKept() throws {
+        let result = convert(proposal(items: [item("hover-1", kind: "hovercraft"), item("sofa-1")]))
+        #expect(result.layout.items.map(\.id) == ["sofa-1"])
+        #expect(result.droppedItemIDs == ["hover-1"])
+        #expect(result.issues.map(\.path) == ["/items/0/kind"])
+        #expect(result.issues.first?.problem.contains("hovercraft") == true)
+        _ = try result.layout.validated(in: room)
+    }
+
+    @Test func itemWithImpossibleSizeIsDropped() throws {
+        let result = convert(
+            proposal(items: [
+                item("negative", width: -1), item("huge", depth: 9), item("tiny", height: 0.001), item("sofa-1"),
+            ]))
+        #expect(result.layout.items.map(\.id) == ["sofa-1"])
+        #expect(result.droppedItemIDs == ["negative", "huge", "tiny"])
+        #expect(result.issues.map(\.path) == ["/items/0/width", "/items/1/depth", "/items/2/height"])
+    }
+
+    @Test func thinKindsKeepTheirTypicalThinness() throws {
+        let result = convert(
+            proposal(items: [
+                item("rug-1", kind: "rug", width: 2.4, depth: 1.7, height: 0.01, z: 3.5),
+                item(
+                    "art-1", kind: "wallArt", width: 0.9, depth: 0.03, height: 0.6, x: 0.02, z: 2.4, yaw: 90,
+                    elevation: 1.3, mount: "wall"),
+            ]))
+        #expect(result.issues == [])
+        #expect(result.layout.items.map(\.id) == ["rug-1", "art-1"])
+    }
+
+    @Test func itemWithNonFiniteNumbersIsDropped() throws {
+        let result = convert(
+            proposal(items: [
+                item("nan-x", x: .nan), item("inf-yaw", yaw: .infinity), item("nan-elevation", elevation: .nan),
+                item("sofa-1"),
+            ]))
+        #expect(result.layout.items.map(\.id) == ["sofa-1"])
+        #expect(result.droppedItemIDs == ["nan-x", "inf-yaw", "nan-elevation"])
+        #expect(result.issues.map(\.path) == ["/items/0/x", "/items/1/yawDegrees", "/items/2/elevation"])
+    }
+
+    @Test func itemWithNegativeElevationOrUnknownMountIsDropped() throws {
+        let result = convert(
+            proposal(items: [item("sunken", elevation: -0.2), item("floating", mount: "ceiling"), item("sofa-1")]))
+        #expect(result.layout.items.map(\.id) == ["sofa-1"])
+        #expect(result.issues.map(\.path) == ["/items/0/elevation", "/items/1/mount"])
+    }
+
+    @Test func yawIsNormalized() throws {
+        let result = convert(proposal(items: [item("a", yaw: -90), item("b", yaw: 720), item("c", yaw: 360)]))
+        #expect(result.issues == [])
+        #expect(result.layout.items.map(\.yawDegrees) == [270, 0, 0])
+    }
+
+    @Test func duplicateItemIDsGetANumericSuffix() throws {
+        let result = convert(proposal(items: [item("chair"), item("chair"), item("chair"), item("chair-2")]))
+        // The first item with an ID keeps it, and a suffix never takes an ID another proposed item uses.
+        #expect(result.layout.items.map(\.id) == ["chair", "chair-3", "chair-4", "chair-2"])
+        #expect(result.droppedItemIDs == [])
+        #expect(result.issues.map(\.path) == ["/items/1/id", "/items/2/id"])
+        _ = try result.layout.validated(in: room)
+    }
+
+    @Test func emptyItemIDIsReplaced() throws {
+        let result = convert(proposal(items: [item(""), item("sofa-1")]))
+        #expect(result.layout.items.map(\.id) == ["sofa-2", "sofa-1"])
+        #expect(result.issues.map(\.path) == ["/items/0/id"])
+    }
+
+    @Test func danglingZoneIDIsClearedWithAnIssue() throws {
+        let result = convert(
+            proposal(items: [
+                item("sofa-1", zoneID: "zone-ghost"),
+                item("lamp-1", kind: "floorLamp", width: 0.4, depth: 0.4, height: 1.6, z: 4.5, zoneID: "none"),
+            ]))
+        #expect(result.layout.items.map(\.zoneID) == [nil, nil])
+        #expect(result.issues.map(\.path) == ["/items/0/zoneID"])
+        #expect(result.issues.first?.problem.contains("zone-ghost") == true)
+        _ = try result.layout.validated(in: room)
+    }
+
+    @Test func zonesWithUnknownPurposeOrDuplicateIDAreDropped() throws {
+        let result = convert(
+            proposal(
+                items: [item("sofa-1")],
+                zones: [
+                    ProposedZone(
+                        id: "zone-conversation", purpose: "conversation", focalKind: "none", focalID: "", focalOffset: 0
+                    ),
+                    ProposedZone(id: "zone-party", purpose: "ballroom", focalKind: "none", focalID: "", focalOffset: 0),
+                    ProposedZone(
+                        id: "zone-conversation", purpose: "media", focalKind: "none", focalID: "", focalOffset: 0),
+                ]))
+        #expect(result.layout.zones == [Zone(id: "zone-conversation", purpose: .conversation, focalPoint: nil)])
+        #expect(result.issues.map(\.path) == ["/zones/1/purpose", "/zones/2/id"])
+    }
+
+    @Test func focalPointsThatNameNothingAreCleared() throws {
+        let result = convert(
+            proposal(
+                items: [
+                    item("sofa-1", zoneID: "zone-a"),
+                    item("tv-1", kind: "tv", width: 1.2, depth: 0.06, height: 0.7, z: 0.2, yaw: 0, zoneID: "zone-a"),
+                ],
+                zones: [
+                    ProposedZone(id: "zone-a", purpose: "media", focalKind: "item", focalID: "tv-1", focalOffset: 0),
+                    ProposedZone(
+                        id: "zone-b", purpose: "conversation", focalKind: "item", focalID: "tv-9", focalOffset: 0),
+                    ProposedZone(
+                        id: "zone-c", purpose: "reading", focalKind: "opening", focalID: "window-1", focalOffset: 0),
+                    ProposedZone(
+                        id: "zone-d", purpose: "reading", focalKind: "feature", focalID: "fireplace-1", focalOffset: 0),
+                    ProposedZone(
+                        id: "zone-e", purpose: "reading", focalKind: "wallPoint", focalID: "wall-2", focalOffset: 99),
+                    ProposedZone(
+                        id: "zone-f", purpose: "reading", focalKind: "vortex", focalID: "wall-2", focalOffset: 1),
+                ]))
+        #expect(
+            result.layout.zones.map(\.focalPoint) == [.item(id: "tv-1"), nil, .opening(id: "window-1"), nil, nil, nil])
+        #expect(
+            result.issues.map(\.path) == [
+                "/zones/1/focalID", "/zones/3/focalID", "/zones/4/focalOffset", "/zones/5/focalKind",
+            ])
+        _ = try result.layout.validated(in: room)
+    }
+
+    @Test func keptItemsAreInsertedLockedAndUnmoved() throws {
+        let kept = PlacedItem(
+            id: "armchair-kept", kind: .armchair, name: "Grandmother's armchair",
+            size: ItemSize(width: 0.8, depth: 0.85, height: 0.95), position: Vec2(x: 0.6, z: 1.2), yawDegrees: 90,
+            locked: true, placedBy: .user)
+        var brief = self.brief
+        brief.keptItems = [kept]
+        let result = convert(
+            proposal(items: [
+                item("sofa-1"),
+                item("armchair-kept", kind: "armchair", width: 0.8, depth: 0.85, height: 0.95, x: 3.0, z: 1.0),
+            ]),
+            brief: brief)
+        #expect(result.layout.items.map(\.id) == ["armchair-kept", "sofa-1"])
+        #expect(result.layout.item("armchair-kept") == kept)
+        #expect(result.droppedItemIDs == ["armchair-kept"])
+        #expect(result.issues.map(\.path) == ["/items/1/id"])
+        _ = try result.layout.validated(in: room)
+    }
+
+    @Test func keptItemZoneThatTheProposalLacksIsCleared() throws {
+        var brief = self.brief
+        brief.keptItems = [
+            PlacedItem(
+                id: "desk-kept", kind: .desk, name: "Desk", size: ItemSize(width: 1.2, depth: 0.6, height: 0.75),
+                position: Vec2(x: 0.4, z: 2.4), yawDegrees: 90, locked: true, placedBy: .user, zoneID: "zone-work")
+        ]
+        let result = convert(proposal(items: [item("sofa-1")]), brief: brief)
+        #expect(result.layout.item("desk-kept")?.zoneID == nil)
+        #expect(result.layout.item("desk-kept")?.position == Vec2(x: 0.4, z: 2.4))
+        #expect(result.issues.map(\.path) == ["/keptItems/0/zoneID"])
+        _ = try result.layout.validated(in: room)
+    }
+
+    @Test func incompletePaletteLeavesTheStyleOut() throws {
+        var partial = proposal(items: [item("sofa-1")])
+        partial.palette.removeLast()
+        let result = convert(partial)
+        #expect(result.layout.style == nil)
+        #expect(result.issues.map(\.path) == ["/palette"])
+    }
+
+    @Test func styleWithABadColorIsLeftOutWithAnIssue() throws {
+        var bad = proposal(items: [item("sofa-1")])
+        bad.palette[1].hex = "brown"
+        let result = convert(bad)
+        #expect(result.layout.style == nil)
+        #expect(result.issues.map(\.path) == ["/palette/1/hex"])
+        #expect(result.layout.items.count == 1)
+    }
+}
+
+/// The repo's `Fixtures/` directory, found from this source file's location.
+let fixturesRoot = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .deletingLastPathComponent()
+    .appendingPathComponent("Fixtures")

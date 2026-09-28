@@ -11,6 +11,7 @@ let package = Package(
     ],
     products: [
         .library(name: "AtelierCore", targets: ["AtelierCore"]),
+        .library(name: "AtelierDesigner", targets: ["AtelierDesigner"]),
         .library(name: "AtelierCLIKit", targets: ["AtelierCLIKit"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
@@ -19,6 +20,8 @@ let package = Package(
     ],
     targets: [
         .target(name: "AtelierCore"),
+        .target(name: "AtelierDesigner", dependencies: ["AtelierCore"]),
+        .target(name: "AtelierDesignerTestSupport", dependencies: ["AtelierDesigner"]),
         .target(
             name: "AtelierCLIKit",
             dependencies: [
@@ -29,6 +32,10 @@ let package = Package(
         .executableTarget(name: "atelier", dependencies: ["AtelierCLIKit"]),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
         .testTarget(name: "AtelierCLIKitTests", dependencies: ["AtelierCLIKit"]),
+        .testTarget(
+            name: "AtelierDesignerTests",
+            dependencies: ["AtelierDesigner", "AtelierDesignerTestSupport"]
+        ),
     ],
     swiftLanguageModes: [.v6]
 )

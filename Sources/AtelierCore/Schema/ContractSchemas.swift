@@ -11,6 +11,7 @@ public enum ContractSchemas {
         (ProjectManifest.schemaName, ProjectManifest.jsonSchema),
         (GroundTruth.schemaName, GroundTruth.jsonSchema),
         (HistoryEntry.schemaName, HistoryEntry.jsonSchema),
+        (DesignBrief.schemaName, DesignBrief.jsonSchema),
     ]
 
     /// Every schema-described type by name, for resolving `ref`s.
@@ -21,6 +22,7 @@ public enum ContractSchemas {
             LayoutProvenance.self, NamedColor.self, Palette.self, LightingLayers.self, StyleDirection.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HistoryEntry.self,
+            DesignBrief.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -421,6 +423,24 @@ extension EditOperation: SchemaDescribed {
             .tagged(Tag.unlock.rawValue, ["itemID": .identifier]),
             .tagged(Tag.tryAlternative.rawValue, ["scope": AlternativeScope.reference]),
         ])
+    }
+}
+
+// MARK: - Design brief
+
+extension DesignBrief: SchemaDescribed {
+    public static let schemaName = "DesignBrief"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "schemaVersion": .schemaVersion,
+                "text": .text,
+                "roomType": .cases(of: RoomType.self),
+                "requiredZones": .array(items: .cases(of: ZonePurpose.self), minItems: nil),
+                "requiredKinds": .array(items: .cases(of: FurnitureKind.self), minItems: nil),
+                "keptItems": .array(items: PlacedItem.reference, minItems: nil),
+            ],
+            description: "What the user asked for: the brief a designer works from and an eval case checks against.")
     }
 }
 

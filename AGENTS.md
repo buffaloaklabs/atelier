@@ -18,6 +18,8 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Render/                 `PlanScene`, `PlanSceneBuilder`, `SVGPlanWriter`, `CGPlanRasterizer`, the themes
   Persistence/            `ProjectStore`: the `.atelier` project package
   Fixtures/               `FixtureCatalog`, which finds fixtures by name
+Sources/AtelierDesigner/  Model-facing `@Generable` wire types, their validating conversion, prompt conventions
+Sources/AtelierDesignerTestSupport/  `ScriptedLanguageModel`, the model every unit test uses instead of a real one
 Sources/AtelierCLIKit/    ArgumentParser commands; `AtelierCommand` is the root
 Sources/atelier/          Three-line executable that runs `AtelierCommand`
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
