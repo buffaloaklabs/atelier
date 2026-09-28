@@ -13,7 +13,7 @@ struct SchemaCommandTests {
         var output = ""
         var errors = ""
         try command.run(output: &output, errors: &errors)
-        #expect(output == "Wrote 7 schemas to \(directory.path)\n")
+        #expect(output == "Wrote \(ContractSchemas.all.count) schemas to \(directory.path)\n")
         #expect(errors.isEmpty)
         let written = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
         #expect(
