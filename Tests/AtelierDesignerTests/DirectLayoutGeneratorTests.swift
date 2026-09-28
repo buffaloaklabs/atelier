@@ -106,7 +106,7 @@ struct DirectLayoutGeneratorTests {
     @Test func attachesImageOnlyWhenModelHasVision() async throws {
         let sofa = PlacedItem(
             id: "sofa-kept", kind: .sofa, name: "Kept sofa", size: ItemSize(width: 2.2, depth: 0.95, height: 0.85),
-            position: Vec2(x: 1.8, z: 4.405), yawDegrees: 180, locked: true, placedBy: .user)
+            position: Vec2(x: 1.8, z: 4.405), yawDegrees: 180, locked: true, placedBy: .user, zoneID: "zone-media")
         var keeping = brief
         keeping.keptItems = [sofa]
 
@@ -119,6 +119,8 @@ struct DirectLayoutGeneratorTests {
         let drawn = images.requests.withLock { $0 }
         #expect(drawn.count == 1)
         #expect(drawn.first??.items.map(\.id) == ["sofa-kept"])
+        // The drawn layout has no zones, so the kept item's zone is cleared; the generated layout keeps it.
+        #expect(drawn.first??.items.first?.zoneID == nil)
 
         let blind = ScriptedLanguageModel(
             responses: [livingRectProposalJSON], capabilities: LanguageModelCapabilities([.guidedGeneration]))
@@ -196,6 +198,17 @@ struct DirectLayoutGeneratorTests {
         let decoded = try ContractCoding.decoder.decode(GenerationRecord.self, from: data)
         #expect(try ContractCoding.encoder.encode(decoded) == data)
         #expect(decoded.rawJSON == record.rawJSON)
+    }
+
+    @Test func generatorFromADescriptorTakesItsName() async throws {
+        let model = ScriptedLanguageModel(responses: [livingRectProposalJSON])
+        let descriptor = ModelDescriptor(name: "scripted:described", billing: .none, concurrency: 1) { model }
+        let generator = try DirectLayoutGenerator(descriptor: descriptor, attachPlanImage: false)
+        #expect(await generator.generate(room: room, brief: brief).record.model == "scripted:described")
+
+        struct Unavailable: Error {}
+        let broken = ModelDescriptor(name: "broken", billing: .none, concurrency: 1) { throw Unavailable() }
+        #expect(throws: Unavailable.self) { try DirectLayoutGenerator(descriptor: broken) }
     }
 
     @Test func provisionalRolesArePlaceholders() {

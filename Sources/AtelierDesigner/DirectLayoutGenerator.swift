@@ -36,6 +36,18 @@ public struct DirectLayoutGenerator: Sendable {
         self.planImages = planImages
     }
 
+    /// A generator for the model `descriptor` makes, named by the descriptor. Throws what making the model throws.
+    public init(
+        descriptor: ModelDescriptor,
+        reasoning: ContextOptions.ReasoningLevel? = nil,
+        attachPlanImage: Bool = true,
+        planImages: (any PlanImageProviding)? = nil
+    ) throws {
+        self.init(
+            modelName: descriptor.name, model: try descriptor.make(), reasoning: reasoning,
+            attachPlanImage: attachPlanImage, planImages: planImages)
+    }
+
     /// One layout for `brief` in `room`, which must already be validated. Never throws: a failed call, an answer that
     /// does not decode, or a layout that fails validation yields `layout == nil` and `record.error` set.
     ///

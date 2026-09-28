@@ -1,7 +1,6 @@
 import AtelierCore
 import AtelierDesigner
 import Foundation
-import FoundationModels
 
 /// Draws a layout's plan with its rule report as SVG for the eval report. The plan renderer provides the real one;
 /// tests use fakes.
@@ -89,8 +88,12 @@ public struct EvalRunner: Sendable {
             }
             .map { Work(evalCase: $0, modelIndex: index) }
         }
-        let made = models.indices.map { index -> Result<any LanguageModel, any Error>? in
-            queues[index].isEmpty ? nil : Result { try models[index].make() }
+        let generators = models.indices.map { index -> Result<DirectLayoutGenerator, any Error>? in
+            guard !queues[index].isEmpty else { return nil }
+            return Result {
+                try DirectLayoutGenerator(
+                    descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages)
+            }
         }
         var rooms: [String: Result<Room, any Error>] = [:]
         for evalCase in cases where rooms[evalCase.room] == nil {
@@ -119,10 +122,10 @@ public struct EvalRunner: Sendable {
                     let descriptor = models[index]
                     while inFlight[index] < max(1, descriptor.concurrency), !queues[index].isEmpty {
                         let work = queues[index].removeFirst()
-                        let model: any LanguageModel
+                        let generator: DirectLayoutGenerator
                         let room: Room
                         do {
-                            model = try made[index]!.get()
+                            generator = try generators[index]!.get()
                             room = try rooms[work.evalCase.room]!.get()
                         } catch {
                             keep(failure(work, descriptor: descriptor, error: error))
@@ -144,8 +147,7 @@ public struct EvalRunner: Sendable {
                         }
                         inFlight[index] += 1
                         group.addTask {
-                            await perform(
-                                work, model: model, room: room, name: descriptor.name, reservation: reservation)
+                            await perform(work, generator: generator, room: room, reservation: reservation)
                         }
                     }
                 }
@@ -164,13 +166,10 @@ public struct EvalRunner: Sendable {
 
     private func perform(
         _ work: Work,
-        model: any LanguageModel,
+        generator: DirectLayoutGenerator,
         room: Room,
-        name: String,
         reservation: BudgetLedger.Reservation
     ) async -> Finished {
-        let generator = DirectLayoutGenerator(
-            modelName: name, model: model, attachPlanImage: attachPlanImage, planImages: planImages)
         let generated = await generator.generate(room: room, brief: work.evalCase.brief)
         await ledger.settle(reservation, succeeded: generated.record.error == nil)
         let outcome = CaseOutcome(evalCase: work.evalCase, generated: generated)
