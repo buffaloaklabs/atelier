@@ -76,4 +76,15 @@ struct RenderCommandTests {
         let svg = try String(contentsOf: url, encoding: .utf8)
         #expect(svg.contains("data-id=\"desk-1\""))
     }
+
+    @Test func allClearancesDrawsPassingWalkways() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let failing = directory.appendingPathComponent("failing.svg")
+        let all = directory.appendingPathComponent("all.svg")
+        _ = try render(["living-rect", "good", "--report", "--output", failing.path])
+        _ = try render(["living-rect", "good", "--report", "--all-clearances", "--output", all.path])
+        #expect(!(try String(contentsOf: failing, encoding: .utf8)).contains("class=\"walkway\""))
+        #expect(try String(contentsOf: all, encoding: .utf8).contains("class=\"walkway\""))
+    }
 }

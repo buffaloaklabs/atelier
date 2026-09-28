@@ -115,8 +115,6 @@
 </style>
 <rect class="background" x="0" y="0" width="635" height="727"/>
 <polygon class="floor" points="150,150 150,577 485,577 485,150"/>
-<polygon class="clearance" points="226,200 150,200 150,300 226,300"/>
-<polygon class="clearance" points="385,150 285,150 285,226 385,226"/>
 <polygon class="rug" data-id="rug-1" points="424,507.5 424,212.5 211,212.5 211,507.5"/>
 <polygon class="item" data-id="dining-table-1" points="362.5,440 362.5,280 272.5,280 272.5,440"/>
 <polyline class="itemFront" data-id="dining-table-1" points="362.5,440 362.5,280"/>
@@ -153,8 +151,6 @@
 <polyline class="window" data-id="window-1" points="488,427 488,307"/>
 <polyline class="window" data-id="window-1" points="485,427 485,307"/>
 <polyline class="window" data-id="window-1" points="482,427 482,307"/>
-<polyline class="walkway" points="177.5,247.5 332.5,177.5"/>
-<polyline class="walkway" points="177.5,247.5 187.5,322.5"/>
 <polyline class="dimension" data-id="wall-1" points="135,150 135,577"/>
 <polyline class="dimension" data-id="wall-1" points="141,150 129,150"/>
 <polyline class="dimension" data-id="wall-1" points="141,577 129,577"/>

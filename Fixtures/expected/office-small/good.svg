@@ -115,9 +115,6 @@
 </style>
 <rect class="background" x="0" y="0" width="605" height="635"/>
 <polygon class="floor" points="150,150 150,485 455,485 455,150"/>
-<polygon class="clearance" points="435,150 354,150 354.69,160.57 356.76,170.96 360.17,181 364.85,190.5 370.74,199.31 377.72,207.28 385.69,214.26 394.5,220.15 404,224.83 414.04,228.24 424.43,230.31 435,231"/>
-<polygon class="clearance" points="435,150 354,150 354,226 435,226"/>
-<polygon class="clearance" points="311,375 311,235 220,235 220,375"/>
 <polygon class="item" data-id="desk-1" points="220,375 220,235 150,235 150,375"/>
 <polyline class="itemFront" data-id="desk-1" points="220,375 220,235"/>
 <polygon class="itemFront" data-id="desk-1" points="220,305 206,293.8 206,316.2"/>
@@ -147,8 +144,6 @@
 <polyline class="window" data-id="window-1" points="240,488 360,488"/>
 <polyline class="window" data-id="window-1" points="240,485 360,485"/>
 <polyline class="window" data-id="window-1" points="240,482 360,482"/>
-<polyline class="walkway" points="392.5,177.5 317.5,302.5"/>
-<polyline class="walkway" points="392.5,177.5 327.5,387.5 337.5,397.5"/>
 <polyline class="dimension" data-id="wall-1" points="135,150 135,485"/>
 <polyline class="dimension" data-id="wall-1" points="141,150 129,150"/>
 <polyline class="dimension" data-id="wall-1" points="141,485 129,485"/>

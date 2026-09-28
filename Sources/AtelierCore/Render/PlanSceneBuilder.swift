@@ -10,8 +10,17 @@ public struct PlanOptions: Sendable, Equatable {
         case dark
     }
 
-    /// Draw a report's clearance zones and walkways. Violations are drawn whenever the report has failures.
-    public var showClearances: Bool
+    /// Which of a report's clearance zones and walkways to draw.
+    public enum ClearanceDisplay: String, Sendable, CaseIterable {
+        case none
+        /// Those of findings that did not pass.
+        case failing
+        case all
+    }
+
+    /// Which of a report's clearance zones and walkways to draw. Violations are drawn whenever the report has
+    /// failures, whatever this says.
+    public var showClearances: ClearanceDisplay
     /// Draw a dimension line along every wall and put its length in feet and inches under the wall's ID.
     public var showDimensions: Bool
     public var showWallIDs: Bool
@@ -22,7 +31,7 @@ public struct PlanOptions: Sendable, Equatable {
     public var theme: Theme
 
     public init(
-        showClearances: Bool = true,
+        showClearances: ClearanceDisplay = .failing,
         showDimensions: Bool = true,
         showWallIDs: Bool = true,
         pixelsPerMeter: Double = 100,
@@ -132,6 +141,7 @@ private struct SceneBuilder {
         addFurniture()
         addWalls()
         addOverlays()
+        addLegend()
         addFeatures()
         addItems()
         addOpeningLabels()
@@ -358,10 +368,10 @@ private struct SceneBuilder {
                 let style: PlanScene.StyleClass
                 switch overlay.kind {
                 case .clearance:
-                    guard options.showClearances else { continue }
+                    guard showsClearance(of: finding) else { continue }
                     style = .clearance
                 case .walkway:
-                    guard options.showClearances else { continue }
+                    guard showsClearance(of: finding) else { continue }
                     style = .walkway
                 case .measurement:
                     guard failing else { continue }
@@ -398,6 +408,39 @@ private struct SceneBuilder {
             guard let item = layout?.item(id) else { continue }
             layers.violations.append(
                 PlanScene.Element(.polygon(item.footprint.corners.map(scenePoint)), style: .violation, subject: id))
+        }
+    }
+
+    func showsClearance(of finding: RuleFinding) -> Bool {
+        switch options.showClearances {
+        case .none: false
+        case .failing: finding.status != .pass
+        case .all: true
+        }
+    }
+
+    /// One swatch and name per kind of overlay drawn, in a row along the bottom between the scale bar and the axis
+    /// marker.
+    mutating func addLegend() {
+        let entries: [(style: PlanScene.StyleClass, name: String, drawn: Bool)] = [
+            (.clearance, "clearance zone", !layers.clearances.isEmpty),
+            (.walkway, "walkway", !layers.walkways.isEmpty),
+            (.violation, "violation", !layers.violations.isEmpty),
+        ]
+        var x = 1.75 * scale
+        let y = bounds.height - 0.37 * scale
+        for entry in entries where entry.drawn {
+            let swatch = [
+                PlanScene.Point(x: x, y: y - 5), PlanScene.Point(x: x + 16, y: y - 5),
+                PlanScene.Point(x: x + 16, y: y + 5), PlanScene.Point(x: x, y: y + 5),
+            ]
+            let shape: PlanScene.Shape =
+                entry.style == .walkway
+                ? .polyline([PlanScene.Point(x: x, y: y), PlanScene.Point(x: x + 16, y: y)]) : .polygon(swatch)
+            layers.furniture.append(PlanScene.Element(shape, style: entry.style))
+            let position = PlanScene.Point(x: x + 21, y: y)
+            addFixedText([entry.name], at: position, anchor: .start, size: 9, bold: false)
+            x = PlanScene.textBox(lines: [entry.name], at: position, anchor: .start, fontSize: 9).maxX + 14
         }
     }
 

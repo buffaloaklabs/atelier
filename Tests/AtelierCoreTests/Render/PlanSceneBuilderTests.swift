@@ -74,11 +74,46 @@ struct PlanSceneBuilderTests {
 
         let good = try fixtureScene("living-rect", "good", withReport: true)
         #expect(good.elements(style: .violation).isEmpty)
-        #expect(!good.elements(style: .clearance).isEmpty)
 
         let unchecked = try fixtureScene("living-rect", "chair-in-door-swing")
         #expect(unchecked.elements(style: .violation).isEmpty)
         #expect(unchecked.elements(style: .clearance).isEmpty)
+    }
+
+    @Test func clearancesAndWalkwaysFollowTheOption() throws {
+        // By default only findings that did not pass show their clearances and walkways.
+        let good = try fixtureScene("living-rect", "good", withReport: true)
+        #expect(good.elements(style: .clearance).isEmpty)
+        #expect(good.elements(style: .walkway).isEmpty)
+        let everything = try fixtureScene(
+            "living-rect", "good", withReport: true, options: PlanOptions(showClearances: .all))
+        #expect(!everything.elements(style: .clearance).isEmpty)
+        #expect(!everything.elements(style: .walkway).isEmpty)
+        let nothing = try fixtureScene(
+            "living-rect", "chair-in-door-swing", withReport: true, options: PlanOptions(showClearances: .none))
+        #expect(nothing.elements(style: .clearance).isEmpty)
+        #expect(!nothing.elements(style: .violation).isEmpty)
+
+        let narrow = try fixtureScene("living-rect", "walkway-20-inches", withReport: true)
+        #expect(!narrow.elements(style: .walkway).isEmpty)
+        let swing = try fixtureScene("living-rect", "chair-in-door-swing", withReport: true)
+        #expect(!swing.elements(style: .clearance).isEmpty)
+    }
+
+    @Test func legendNamesEachOverlayKindDrawn() throws {
+        func legend(_ scene: PlanScene) -> [String] {
+            scene.allText.filter { ["clearance zone", "walkway", "violation"].contains($0) }
+        }
+        #expect(try legend(fixtureScene("living-rect", "good", withReport: true)).isEmpty)
+        #expect(try legend(fixtureScene("living-rect", "chair-in-door-swing")).isEmpty)
+        #expect(
+            try legend(fixtureScene("living-rect", "chair-in-door-swing", withReport: true))
+                == ["clearance zone", "violation"])
+        #expect(try legend(fixtureScene("living-rect", "walkway-20-inches", withReport: true)).contains("walkway"))
+        #expect(
+            try legend(
+                fixtureScene("living-rect", "good", withReport: true, options: PlanOptions(showClearances: .all)))
+                == ["clearance zone", "walkway"])
     }
 
     @Test func wallMountedTVIsDrawnAboveTheFireplace() throws {

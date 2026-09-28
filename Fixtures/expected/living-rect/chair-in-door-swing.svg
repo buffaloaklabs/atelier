@@ -116,7 +116,6 @@
 <rect class="background" x="0" y="0" width="727" height="788"/>
 <polygon class="floor" points="150,150 150,638 577,638 577,150"/>
 <polygon class="clearance" points="547,150 456,150 456.78,161.88 459.1,173.55 462.93,184.82 468.19,195.5 474.8,205.4 482.65,214.35 491.6,222.2 501.5,228.81 512.18,234.07 523.45,237.9 535.12,240.22 547,241"/>
-<polygon class="clearance" points="547,150 456,150 456,226 547,226"/>
 <polygon class="rug" data-id="rug-1" points="200,570 510,570 510,350 200,350"/>
 <polygon class="item" data-id="tv-stand-1" points="240,195 420,195 420,150 240,150"/>
 <polyline class="itemFront" data-id="tv-stand-1" points="240,195 420,195"/>
@@ -163,8 +162,6 @@
 <polyline class="window" data-id="window-2" points="580,458 580,358"/>
 <polyline class="window" data-id="window-2" points="577,458 577,358"/>
 <polyline class="window" data-id="window-2" points="574,458 574,358"/>
-<polyline class="walkway" points="502.5,177.5 462.5,212.5 422.5,502.5 417.5,512.5"/>
-<polyline class="walkway" points="502.5,177.5 422.5,227.5 277.5,242.5"/>
 <polyline class="violation" points="330,543 491.5,270"/>
 <polygon class="violation" points="200,570 510,570 510,350 200,350"/>
 <polygon class="violation" data-id="armchair-1" points="491.5,227.5 491.5,312.5 576.5,312.5 576.5,227.5"/>
@@ -189,6 +186,8 @@
 <polygon class="axis" points="672,718 664,722 664,714"/>
 <polyline class="axis" points="632,718 632,758"/>
 <polygon class="axis" points="632,758 628,750 636,750"/>
+<polygon class="clearance" points="175,746 191,746 191,756 175,756"/>
+<polygon class="violation" points="275.43,746 291.43,746 291.43,756 275.43,756"/>
 <polyline class="label" data-id="tv-stand-1" points="330,172.5 330,203"/>
 <circle class="label" data-id="tv-stand-1" cx="330" cy="172.5" r="1.8"/>
 <polyline class="label" data-id="tv-1" points="330,175 377.23,225.58"/>
@@ -210,6 +209,8 @@
 <text class="scaleBar" x="146.92" font-size="9" text-anchor="middle"><tspan x="146.92" y="743.15">4′</tspan></text>
 <text class="axis" x="677" font-size="11" text-anchor="start" font-weight="bold"><tspan x="677" y="721.85">+x</tspan></text>
 <text class="axis" x="632" font-size="11" text-anchor="middle" font-weight="bold"><tspan x="632" y="772.85">+z</tspan></text>
+<text class="label" x="196" font-size="9" text-anchor="start"><tspan x="196" y="754.15">clearance zone</tspan></text>
+<text class="label" x="296.43" font-size="9" text-anchor="start"><tspan x="296.43" y="754.15">violation</tspan></text>
 <text class="label" data-id="door-1" x="501.5" font-size="10" text-anchor="middle"><tspan x="501.5" y="117.5">DOOR door-1</tspan></text>
 <text class="label" data-id="window-1" x="120" font-size="10" text-anchor="end"><tspan x="120" y="363.5">WINDOW window-1</tspan></text>
 <text class="label" data-id="window-2" x="607" font-size="10" text-anchor="start"><tspan x="607" y="411.5">WINDOW window-2</tspan></text>
