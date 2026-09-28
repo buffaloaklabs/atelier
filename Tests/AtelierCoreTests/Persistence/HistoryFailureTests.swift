@@ -21,21 +21,25 @@ struct HistoryFailureTests {
         return (directory, store, package.appendingPathComponent("history.jsonl"))
     }
 
-    /// The system calls with `write`, `pread` or `fsync` replaced for the first `times` calls of each replaced one.
+    /// The system calls with `write`, `pread`, `fsync` or `ftruncate` replaced for the first `times` calls of each
+    /// replaced one.
     private func calls(
         write: (@Sendable (Int32, UnsafeRawPointer?, Int) -> Int)? = nil,
         pread: (@Sendable (Int32, UnsafeMutableRawPointer?, Int, off_t) -> Int)? = nil,
         fsync: (@Sendable (Int32) -> Int32)? = nil,
+        ftruncate: (@Sendable (Int32, off_t) -> Int32)? = nil,
         times: Int = 1
     ) -> POSIXCalls {
         let writes = Countdown(times)
         let reads = Countdown(times)
         let flushes = Countdown(times)
+        let truncations = Countdown(times)
         let system = POSIXCalls.system
         return POSIXCalls(
             write: { write != nil && writes.take() ? write!($0, $1, $2) : system.write($0, $1, $2) },
             pread: { pread != nil && reads.take() ? pread!($0, $1, $2, $3) : system.pread($0, $1, $2, $3) },
-            fsync: { fsync != nil && flushes.take() ? fsync!($0) : system.fsync($0) })
+            fsync: { fsync != nil && flushes.take() ? fsync!($0) : system.fsync($0) },
+            ftruncate: { ftruncate != nil && truncations.take() ? ftruncate!($0, $1) : system.ftruncate($0, $1) })
     }
 
     @Test func aShortWriteIsUndoneAndThrows() throws {
@@ -78,6 +82,34 @@ struct HistoryFailureTests {
         #expect(try Data(contentsOf: history) == before)
         // The retry records the entry once.
         try failing.append(entry)
+        #expect(try store.history() == [entry, entry])
+    }
+
+    /// The re-review's N4: when the flush fails and so does the truncate that should take the line back, the line
+    /// stays in the file, so the error says the entry may have been recorded rather than inviting a blind retry.
+    @Test func aFailedFlushThatCannotBeTakenBackSaysTheEntryMayBeRecorded() throws {
+        let (directory, store, history) = try project()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let stuck = ProjectStore(
+            url: store.url,
+            posix: calls(
+                fsync: { _ in
+                    errno = EIO
+                    return -1
+                },
+                ftruncate: { _, _ in
+                    errno = EROFS
+                    return -1
+                }))
+        let error = try #require(throws: ProjectStoreError.self) { try stuck.append(entry) }
+        guard case .appendUnconfirmed(let path, let reason) = error else {
+            Issue.record("expected appendUnconfirmed, got \(error)")
+            return
+        }
+        #expect(path == history.path)
+        #expect(reason.contains(String(cString: strerror(EIO))))
+        #expect(error.description.contains("may have been recorded"), "\(error.description)")
+        // The line is in the file; a caller that reads the history first sees it.
         #expect(try store.history() == [entry, entry])
     }
 

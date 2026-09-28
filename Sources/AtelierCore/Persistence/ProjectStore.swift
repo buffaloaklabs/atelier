@@ -281,9 +281,16 @@ public struct ProjectStore: Sendable {
             written += result
         }
         guard posix.fsync(descriptor) == 0 else {
-            // The line may not be on disk; take it back so a retry does not record the entry twice.
+            // The line may not be on disk; take it back so a retry does not record the entry twice. When it cannot be
+            // taken back, it may be recorded after all, and the error says so.
             let code = errno
-            _ = ftruncate(descriptor, size)
+            guard posix.ftruncate(descriptor, size) == 0 else {
+                let truncation = errno
+                throw .appendUnconfirmed(
+                    path: target,
+                    reason: "\(String(cString: strerror(code))), and the line could not be taken back: "
+                        + String(cString: strerror(truncation)))
+            }
             throw failure(code)
         }
     }
@@ -576,11 +583,13 @@ struct POSIXCalls: Sendable {
     var write: @Sendable (Int32, UnsafeRawPointer?, Int) -> Int
     var pread: @Sendable (Int32, UnsafeMutableRawPointer?, Int, off_t) -> Int
     var fsync: @Sendable (Int32) -> Int32
+    var ftruncate: @Sendable (Int32, off_t) -> Int32
 
     static let system = POSIXCalls(
         write: { posixWrite($0, $1, $2) },
         pread: { descriptor, buffer, count, offset in Foundation.pread(descriptor, buffer, count, offset) },
-        fsync: { Foundation.fsync($0) })
+        fsync: { Foundation.fsync($0) },
+        ftruncate: { Foundation.ftruncate($0, $1) })
 }
 
 public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertible {
@@ -588,6 +597,9 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     case missingFile(file: String, project: String)
     case unreadable(file: String, reason: String)
     case unwritable(path: String, reason: String)
+    /// A history line was written but could not be flushed to disk, nor taken back: the entry may be recorded, so read
+    /// the history before appending it again.
+    case appendUnconfirmed(path: String, reason: String)
     case newerSchemaVersion(file: String, found: Int, supported: Int)
     case unknownVariant(name: String)
     case variantExists(name: String)
@@ -609,6 +621,9 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
             "\(file) could not be read: \(reason)"
         case .unwritable(let path, let reason):
             "\(path) could not be written: \(reason)"
+        case .appendUnconfirmed(let path, let reason):
+            "\(path) could not be flushed: \(reason). The entry may have been recorded; read the history before "
+                + "appending it again."
         case .newerSchemaVersion(let file, let found, let supported):
             "\(file) has schema version \(found), newer than version \(supported) that this build reads; update Atelier."
         case .unknownVariant(let name):
