@@ -135,6 +135,14 @@ public struct EvalRunStore: Sendable {
         try Data(svg.utf8).write(to: planURL, options: .atomic)
     }
 
+    /// Writes `report.html` from the run's `run.json`, its outcomes and its plans.
+    public func writeReport() throws {
+        let outcomes = outcomes()
+        let html = HTMLReport.render(
+            run: try runInfo(), summaries: EvalMetrics.summarize(outcomes), outcomes: outcomes, plans: plans())
+        try Data(html.utf8).write(to: reportURL, options: .atomic)
+    }
+
     /// Every stored plan's SVG text, keyed by its outcome's `fileStem`.
     public func plans() -> [String: String] {
         var plans: [String: String] = [:]

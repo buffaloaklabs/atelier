@@ -1,0 +1,245 @@
+import AtelierCore
+import AtelierDesigner
+import Foundation
+import Testing
+
+@testable import AtelierEvals
+
+struct ReportTests {
+    private let started = Date(timeIntervalSince1970: 1_790_000_000)
+
+    private func outcome(
+        _ caseID: String,
+        model: String,
+        passed: Bool = true,
+        softScore: Double = 0.85,
+        rationale: String? = "Sofa faces the TV.",
+        findings: [RuleFinding] = [],
+        summaries: [RuleSummary] = [],
+        error: String? = nil
+    ) -> CaseOutcome {
+        let generated = error == nil
+        return CaseOutcome(
+            caseID: caseID, model: model, path: "direct", generated: generated, hardValid: generated,
+            hardFailuresByRule: [:], softScore: generated ? softScore : nil, requiredZonesCovered: generated,
+            requiredKindsPresent: generated, missingZones: [], missingKinds: passed ? [] : ["rug"], droppedItems: 0,
+            meetsThreshold: generated, passed: passed && generated,
+            record: GenerationRecord(
+                model: model, path: "direct", startedAt: started, latencySeconds: 12.5, inputTokens: 900,
+                outputTokens: 300, error: error),
+            report: generated
+                ? RuleReport(
+                    findings: findings, isValid: true, hardFailureCount: 0, softScore: softScore, summaries: summaries)
+                : nil,
+            rationale: generated ? rationale : nil)
+    }
+
+    private func run(cases: [String] = ["living-rect--a", "living-rect--b"]) -> RunInfo {
+        RunInfo(
+            name: "20260921-141320-test", startedAt: started, models: ["claude-code:claude-opus-5-5", "pcc"],
+            cases: cases.map { livingRectCase($0) }, attachPlanImage: true, status: .completed)
+    }
+
+    // MARK: HTML report
+
+    @Test func reportEscapesModelSuppliedText() {
+        let hostile = "<script>alert('owned')</script> & \"quoted\""
+        let finding = RuleFinding(
+            ruleID: "alignment", status: .fail, severity: .soft(weight: 1), itemIDs: ["x"], score: 0,
+            message: "\(hostile) is turned 12° from wall-1.")
+        let summary = RuleSummary(
+            ruleID: "alignment", name: "Aligned to the walls", severity: .soft(weight: 1), status: .fail, score: 0,
+            findingCount: 1, failureCount: 1)
+        let outcomes = [
+            outcome(
+                "living-rect--a", model: "claude-code:claude-opus-5-5", rationale: hostile, findings: [finding],
+                summaries: [summary]),
+            outcome("living-rect--b", model: "pcc", error: "CLI said \(hostile)"),
+        ]
+        var info = run()
+        info.cases[0].brief.text = "Brief with \(hostile)"
+        let html = HTMLReport.render(
+            run: info, summaries: EvalMetrics.summarize(outcomes), outcomes: outcomes, plans: [:])
+        #expect(!html.contains("<script>alert"))
+        #expect(!html.contains("\"quoted\""))
+        #expect(html.contains("&lt;script&gt;alert(&#39;owned&#39;)&lt;/script&gt; &amp; &quot;quoted&quot;"))
+        #expect(html.components(separatedBy: "<script").count == 2, "only the report's own script")
+    }
+
+    @Test func reportContainsOneCardPerOutcome() {
+        let outcomes = [
+            outcome("living-rect--a", model: "claude-code:claude-opus-5-5"),
+            outcome("living-rect--a", model: "pcc", passed: false),
+            outcome("living-rect--b", model: "claude-code:claude-opus-5-5"),
+            outcome("living-rect--b", model: "pcc", error: "timed out"),
+        ]
+        let plans = [outcomes[0].fileStem: #"<svg xmlns="http://www.w3.org/2000/svg"><rect/></svg>"#]
+        let html = HTMLReport.render(
+            run: run(), summaries: EvalMetrics.summarize(outcomes), outcomes: outcomes, plans: plans)
+        #expect(html.components(separatedBy: "<article class=\"card").count - 1 == 4)
+        #expect(html.components(separatedBy: "<section class=\"case\"").count - 1 == 2)
+        #expect(html.components(separatedBy: "<input type=\"radio\"").count - 1 == 4 * 5)
+        #expect(html.components(separatedBy: "<textarea").count - 1 == 4)
+        #expect(html.contains("data:image/svg+xml;base64,"))
+        #expect(html.contains("Plan unavailable"))
+        #expect(html.contains("Export ratings"))
+        #expect(html.contains("ratings.json"))
+        #expect(html.contains("localStorage"))
+        #expect(html.contains("prefers-color-scheme: dark"))
+        // One summary row per model.
+        #expect(html.components(separatedBy: "<tr class=\"summary-row\"").count - 1 == 2)
+    }
+
+    @Test func reportMakesNoNetworkReferences() {
+        let outcomes = [outcome("living-rect--a", model: "pcc")]
+        let svg = #"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><rect/></svg>"#
+        let html = HTMLReport.render(
+            run: run(cases: ["living-rect--a"]), summaries: EvalMetrics.summarize(outcomes), outcomes: outcomes,
+            plans: [outcomes[0].fileStem: svg])
+        let namespaces = ["http://www.w3.org/2000/svg", "http://www.w3.org/1999/xlink"]
+        var stripped = html
+        for namespace in namespaces { stripped = stripped.replacingOccurrences(of: namespace, with: "") }
+        #expect(!stripped.contains("http://"))
+        #expect(!stripped.contains("https://"))
+        #expect(!stripped.contains("<link"))
+        #expect(!stripped.contains("src=\"//"))
+        #expect(!stripped.contains("@import"))
+    }
+
+    @Test func reportListsTheCostliestSoftRules() {
+        let summaries = [
+            ("alignment", 1.0, 0.9), ("rugSizing", 2.0, 0.0), ("balance", 1.0, 1.0),
+            ("primaryWalkway", 3.0, 0.5), ("deadZone", 1.0, 0.2), ("wallAnchoring", 2.0, 0.6),
+            ("furnitureScale", 2.0, 0.95),
+        ]
+        .map { id, weight, score in
+            RuleSummary(
+                ruleID: RuleID(rawValue: id), name: "Rule \(id)", severity: .soft(weight: weight),
+                status: score > 0 ? .pass : .fail, score: score, findingCount: 1, failureCount: score > 0 ? 0 : 1)
+        }
+        let outcomes = [outcome("living-rect--a", model: "pcc", summaries: summaries)]
+        let html = HTMLReport.render(
+            run: run(cases: ["living-rect--a"]), summaries: EvalMetrics.summarize(outcomes), outcomes: outcomes,
+            plans: [:])
+        // Cost is weight × (1 − score): rugSizing 2.0, primaryWalkway 1.5, deadZone 0.8, wallAnchoring 0.8,
+        // furnitureScale 0.1; alignment (0.1) ties furnitureScale but comes later, and balance costs nothing.
+        let order = ["Rule rugSizing", "Rule primaryWalkway", "Rule deadZone", "Rule wallAnchoring"]
+        let positions = order.map { html.range(of: $0)?.lowerBound }
+        #expect(positions.allSatisfy { $0 != nil })
+        #expect(positions.compactMap { $0 } == positions.compactMap { $0 }.sorted())
+        #expect(!html.contains("Rule balance"))
+    }
+
+    @Test func runnerWritesTheReport() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "report")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        _ = await EvalRunner(
+            cases: [livingRectCase("living-rect--a")], models: [descriptor("m", model: scriptedModel())],
+            fixtures: fixtures, store: store, ledger: ledger, attachPlanImage: false, planSVG: FakePlanSVG()
+        ).run { _ in }
+        let html = try String(contentsOf: store.reportURL, encoding: .utf8)
+        #expect(html.contains("living-rect--a"))
+        #expect(html.contains("data:image/svg+xml;base64,"))
+    }
+
+    // MARK: Ratings
+
+    @Test func ratingsRoundTripThroughImport() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = EvalRunStore(root: directory)
+        try store.append(outcome("living-rect--a", model: "pcc"))
+        try store.append(outcome("living-rect--b", model: "pcc"))
+
+        // The shape the report's export button writes.
+        let exported = Data(
+            """
+            [
+              {"caseID": "living-rect--a", "model": "pcc", "path": "direct", "stars": 4,
+               "notes": "Good flow; the rug is small.", "ratedAt": "2026-09-28T21:04:05.120Z"},
+              {"caseID": "living-rect--b", "model": "pcc", "path": "direct", "stars": 0,
+               "notes": "Not sure yet.", "ratedAt": "2026-09-28T21:05:00.000Z"}
+            ]
+            """.utf8)
+        let download = directory.appending(path: "download.json")
+        try exported.write(to: download)
+        try Ratings.import(from: download, into: store)
+        var ratings = try Ratings.load(from: store)
+        #expect(ratings.map(\.stars) == [4, 0])
+        #expect(ratings.first?.notes == "Good flow; the rug is small.")
+
+        // A later export replaces an earlier rating of the same layout and keeps the rest.
+        try Data(
+            """
+            [{"caseID": "living-rect--a", "model": "pcc", "path": "direct", "stars": 5, "notes": "On reflection, great.",
+              "ratedAt": "2026-09-29T08:00:00Z"}]
+            """.utf8
+        ).write(to: download)
+        try Ratings.import(from: download, into: store)
+        ratings = try Ratings.load(from: store)
+        #expect(ratings.count == 2)
+        #expect(ratings.first { $0.caseID == "living-rect--a" }?.stars == 5)
+    }
+
+    @Test func ratingsForUnknownLayoutsOrOutOfRangeStarsAreRejected() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = EvalRunStore(root: directory)
+        try store.append(outcome("living-rect--a", model: "pcc"))
+        let download = directory.appending(path: "download.json")
+        for bad in [
+            #"[{"caseID": "living-rect--z", "model": "pcc", "path": "direct", "stars": 3, "notes": "", "ratedAt": "2026-09-28T21:04:05Z"}]"#,
+            #"[{"caseID": "living-rect--a", "model": "pcc", "path": "direct", "stars": 6, "notes": "", "ratedAt": "2026-09-28T21:04:05Z"}]"#,
+        ] {
+            try Data(bad.utf8).write(to: download)
+            #expect(throws: RatingsError.self) { try Ratings.import(from: download, into: store) }
+        }
+        #expect(!FileManager.default.fileExists(atPath: store.ratingsURL.path))
+    }
+
+    // MARK: Comparison and summary
+
+    @Test func comparisonFindsFlippedCases() {
+        let before = [
+            outcome("c1", model: "m", passed: true, softScore: 0.80),
+            outcome("c2", model: "m", passed: false, softScore: 0.60),
+            outcome("c3", model: "m", passed: true, softScore: 0.90),
+            outcome("c1", model: "gone", passed: true),
+        ]
+        let after = [
+            outcome("c1", model: "m", passed: false, softScore: 0.70),
+            outcome("c2", model: "m", passed: true, softScore: 0.80),
+            outcome("c3", model: "m", passed: true, softScore: 0.90),
+            outcome("c1", model: "new", passed: true),
+        ]
+        let report = RunComparison.compare(before, after)
+        let m = report.models.first { $0.model == "m" }
+        #expect(m?.nowPassing == ["c2"])
+        #expect(m?.nowFailing == ["c1"])
+        #expect(m?.passRateBefore == 2.0 / 3)
+        #expect(m?.passRateAfter == 2.0 / 3)
+        #expect(report.models.map(\.model) == ["gone", "m", "new"])
+        #expect(report.models.first { $0.model == "gone" }?.passRateAfter == nil)
+        let markdown = report.markdown
+        #expect(markdown.contains("| m | direct |"))
+        #expect(markdown.contains("now passing: c2"))
+        #expect(markdown.contains("now failing: c1"))
+    }
+
+    @Test func summaryMarkdownHasOneRowPerModel() {
+        let outcomes = [
+            outcome("living-rect--a", model: "claude-code:claude-opus-5-5"),
+            outcome("living-rect--b", model: "claude-code:claude-opus-5-5", passed: false),
+            outcome("living-rect--a", model: "pcc"),
+            outcome("living-rect--b", model: "pcc", error: "boom"),
+        ]
+        let markdown = EvalSummaryDocument.markdown(run: run(), summaries: EvalMetrics.summarize(outcomes))
+        let rows = markdown.split(separator: "\n").filter { $0.hasPrefix("| ") && !$0.hasPrefix("| Model") }
+        #expect(rows.count == 2)
+        #expect(rows.contains { $0.hasPrefix("| claude-code:claude-opus-5-5 | direct | 2 | 50% |") })
+        #expect(rows.contains { $0.hasPrefix("| pcc | direct | 2 | 50% |") })
+        #expect(markdown.hasPrefix("# Eval run 20260921-141320-test"))
+    }
+}

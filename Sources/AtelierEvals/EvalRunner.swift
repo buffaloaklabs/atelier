@@ -74,7 +74,7 @@ public struct EvalRunner: Sendable {
     /// billing starts; the calls in flight finish and are stored, and the status is `stoppedAtBudget`. A call that
     /// fails, a model that cannot be made and a room that cannot be loaded each become an outcome with
     /// `record.error` set, and the run goes on. Layouts are scored inside the child tasks, off the caller's actor,
-    /// once each.
+    /// once each. At the end, `report.html` is written from every outcome the store holds.
     public func run(progress: @Sendable (CaseOutcome) -> Void) async -> RunStatus {
         let done = Set(store.outcomes().filter { !$0.callFailed }.map(\.key))
         let previous = try? store.runInfo()
@@ -158,6 +158,7 @@ public struct EvalRunner: Sendable {
         let status: RunStatus = stoppedAtBudget ? .stoppedAtBudget : failedCalls ? .completedWithErrors : .completed
         info.status = status
         try? store.writeRunInfo(info)
+        try? store.writeReport()
         return status
     }
 

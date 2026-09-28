@@ -1,0 +1,358 @@
+import AtelierCore
+import Foundation
+
+/// The run's `report.html`, which the owner reads and rates layouts in (spec section 9).
+///
+/// One self-contained file that works from a `file://` URL: inline CSS and script, no network requests, light and
+/// dark themes. Every string that came from a model (names, rationales, rule messages that quote item names, errors)
+/// is HTML-escaped. Plans are embedded as `data:` images rather than inline SVG, so nothing inside a plan can run as
+/// script whatever text it carries.
+public enum HTMLReport {
+    /// The report for `run`: the summary table, then one section per case with one card per outcome. `plans` holds
+    /// each plan's SVG keyed by its outcome's `fileStem`; a card whose plan is missing says the plan is unavailable.
+    public static func render(
+        run: RunInfo,
+        summaries: [ModelSummary],
+        outcomes: [CaseOutcome],
+        plans: [String: String]
+    ) -> String {
+        var html = """
+            <!doctype html>
+            <html lang="en">
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Eval run \(escape(run.name))</title>
+            <style>\(style)</style>
+            </head>
+            <body data-run="\(escape(run.name))">
+            <header class="bar">
+            <div><h1>Eval run \(escape(run.name))</h1>
+            <p class="muted">\(escape(runLine(run)))</p></div>
+            <div class="actions"><span id="rated" class="muted"></span>
+            <button id="export" type="button">Export ratings</button></div>
+            </header>
+            <main>
+            <section><h2>Models</h2>
+            \(summaryTable(summaries))
+            </section>
+
+            """
+        let byCase = Dictionary(grouping: outcomes, by: \.caseID)
+        var caseIDs = run.cases.map(\.id).filter { byCase[$0] != nil }
+        caseIDs += byCase.keys.filter { !caseIDs.contains($0) }.sorted()
+        let order = Dictionary(uniqueKeysWithValues: run.models.enumerated().map { ($0.element, $0.offset) })
+        var index = 0
+        for caseID in caseIDs {
+            let evalCase = run.cases.first { $0.id == caseID }
+            html += caseHeader(caseID, evalCase)
+            let cards = (byCase[caseID] ?? []).sorted {
+                (order[$0.model] ?? Int.max, $0.model, $0.path) < (order[$1.model] ?? Int.max, $1.model, $1.path)
+            }
+            for outcome in cards {
+                html += card(
+                    outcome, index: index, minimumSoftScore: evalCase?.minimumSoftScore, plan: plans[outcome.fileStem])
+                index += 1
+            }
+            html += "</div>\n</section>\n"
+        }
+        html += "</main>\n<script>\(script)</script>\n</body>\n</html>\n"
+        return html
+    }
+
+    // MARK: Parts
+
+    private static func runLine(_ run: RunInfo) -> String {
+        let status = run.status.map { " Status: \(words($0))." } ?? ""
+        return "Started \(run.startedAt.formatted(.iso8601)). \(run.cases.count) cases, \(run.models.count) models; "
+            + "plan image \(run.attachPlanImage ? "attached" : "not attached").\(status)"
+    }
+
+    private static func words(_ status: RunStatus) -> String {
+        switch status {
+        case .completed: "completed"
+        case .stoppedAtBudget: "stopped at the budget cap"
+        case .completedWithErrors: "completed with errors"
+        }
+    }
+
+    private static func summaryTable(_ summaries: [ModelSummary]) -> String {
+        var rows = """
+            <div class="table-wrap"><table>
+            <thead><tr><th>Model</th><th>Path</th><th>Cases</th><th>Passed</th><th>Hard-valid</th><th>Coverage</th>\
+            <th>Mean soft score</th><th>Median latency</th><th>Mean tokens in / out</th><th>Errors</th>\
+            <th>Hard failures</th></tr></thead>
+            <tbody>
+
+            """
+        for summary in summaries {
+            let failures = summary.hardFailuresByRule.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
+                .map { "\($0.key) ×\($0.value)" }.joined(separator: ", ")
+            rows += "<tr class=\"summary-row\"><td>\(escape(summary.model))</td><td>\(escape(summary.path))</td>"
+            rows += "<td>\(summary.cases)</td><td>\(summary.passed) (\(percent(summary.passRate)))</td>"
+            rows += "<td>\(percent(summary.hardValidRate))</td><td>\(percent(summary.coverageRate))</td>"
+            rows += "<td>\(summary.meanSoftScore.map { String(format: "%.2f", $0) } ?? "—")</td>"
+            rows += "<td>\(summary.medianLatencySeconds.map { String(format: "%.1f s", $0) } ?? "—")</td>"
+            rows += "<td>\(Int(summary.meanInputTokens.rounded())) / \(Int(summary.meanOutputTokens.rounded()))</td>"
+            rows += "<td>\(summary.errors)</td><td>\(failures.isEmpty ? "—" : escape(failures))</td></tr>\n"
+        }
+        return rows + "</tbody></table></div>"
+    }
+
+    private static func caseHeader(_ caseID: String, _ evalCase: EvalCase?) -> String {
+        var html =
+            "<section class=\"case\" id=\"\(escape(caseID))\">\n<div class=\"prose\"><h2>\(escape(caseID))</h2>\n"
+        if let evalCase {
+            let brief = evalCase.brief
+            html += "<p class=\"brief\">\(escape(brief.text))</p>\n<p class=\"muted\">Room \(escape(evalCase.room)). "
+            html += "Zones: \(escape(brief.requiredZones.map(\.rawValue).joined(separator: ", "))). "
+            html += "Kinds: \(escape(brief.requiredKinds.map(\.rawValue).joined(separator: ", "))). "
+            if !brief.keptItems.isEmpty {
+                html += "Keeps: \(escape(brief.keptItems.map(\.name).joined(separator: ", "))). "
+            }
+            html += "Minimum soft score \(String(format: "%.2f", evalCase.minimumSoftScore)).</p>\n"
+        }
+        return html + "</div>\n<div class=\"grid\">\n"
+    }
+
+    private static func card(_ outcome: CaseOutcome, index: Int, minimumSoftScore: Double?, plan: String?) -> String {
+        let verdict = outcome.passed ? "pass" : "fail"
+        var html = """
+            <article class="card \(verdict)" data-case="\(escape(outcome.caseID))" \
+            data-model="\(escape(outcome.model))" data-path="\(escape(outcome.path))">
+            <header><h3>\(escape(outcome.model))</h3><span class="badge \(verdict)">\(verdict.uppercased())</span></header>
+
+            """
+        if let plan {
+            let data = Data(plan.utf8).base64EncodedString()
+            html += "<img class=\"plan\" alt=\"Plan of \(escape(outcome.caseID)) by \(escape(outcome.model))\" "
+            html += "src=\"data:image/svg+xml;base64,\(data)\">\n"
+        } else {
+            html += "<div class=\"plan placeholder\">Plan unavailable: no plan was drawn for this layout.</div>\n"
+        }
+        let reasons = reasons(for: outcome, minimumSoftScore: minimumSoftScore)
+        if !reasons.isEmpty {
+            html += "<ul class=\"reasons\">" + reasons.map { "<li>\(escape($0))</li>" }.joined() + "</ul>\n"
+        }
+        html += facts(outcome)
+        if let report = outcome.report {
+            let hard = report.findings.filter { $0.severity == .hard && $0.status == .fail }
+            if !hard.isEmpty {
+                html += "<h4>Hard failures</h4><ul>"
+                html += hard.map { "<li><b>\(escape($0.ruleID.rawValue))</b>: \(escape($0.message))</li>" }.joined()
+                html += "</ul>\n"
+            }
+            let costly = costliestSoftRules(report)
+            if !costly.isEmpty {
+                html += "<h4>Soft rules that cost the most</h4><ul>"
+                for (summary, finding) in costly {
+                    let score = String(format: "%.2f", summary.score ?? 0)
+                    let weight = String(format: "%g", summary.severity.weight ?? 0)
+                    html += "<li><b>\(escape(summary.name))</b> \(score) (weight \(weight))"
+                    if let finding { html += ": \(escape(finding.message))" }
+                    html += "</li>"
+                }
+                html += "</ul>\n"
+            }
+        }
+        if let rationale = outcome.rationale {
+            html += "<h4>Rationale</h4><p>\(escape(rationale))</p>\n"
+        }
+        if outcome.generated {
+            html +=
+                "<p class=\"muted\"><a href=\"layouts/\(escape(outcome.fileStem)).layout.json\">Layout JSON</a></p>\n"
+        }
+        html += "<fieldset class=\"rating\"><legend>Rating</legend>"
+        for stars in 1...5 {
+            html +=
+                "<label><input type=\"radio\" name=\"rating-\(index)\" value=\"\(stars)\"><span>\(stars)</span></label>"
+        }
+        html += "</fieldset>\n<label class=\"notes\">Notes<textarea rows=\"3\"></textarea></label>\n</article>\n"
+        return html
+    }
+
+    /// Why the outcome failed, one check per line; empty when it passed.
+    private static func reasons(for outcome: CaseOutcome, minimumSoftScore: Double?) -> [String] {
+        guard !outcome.passed else { return [] }
+        guard outcome.generated else { return ["No layout: \(outcome.record.error ?? "the call failed")"] }
+        var reasons: [String] = []
+        if !outcome.hardValid {
+            let failures = outcome.hardFailuresByRule.sorted { $0.key < $1.key }.map { "\($0.key) ×\($0.value)" }
+            reasons.append("Hard rules failed: \(failures.joined(separator: ", "))")
+        }
+        if !outcome.missingZones.isEmpty {
+            reasons.append("Missing zones: \(outcome.missingZones.joined(separator: ", "))")
+        }
+        if !outcome.missingKinds.isEmpty {
+            reasons.append("Missing kinds: \(outcome.missingKinds.joined(separator: ", "))")
+        }
+        if !outcome.meetsThreshold, let score = outcome.softScore {
+            let minimum = minimumSoftScore.map { String(format: " below the minimum %.2f", $0) } ?? " below the minimum"
+            reasons.append("Soft score \(String(format: "%.2f", score))\(minimum)")
+        }
+        return reasons
+    }
+
+    private static func facts(_ outcome: CaseOutcome) -> String {
+        var facts: [String] = []
+        if let score = outcome.softScore { facts.append("Soft score \(String(format: "%.2f", score))") }
+        let record = outcome.record
+        facts.append(String(format: "%.1f s", record.latencySeconds))
+        if record.inputTokens > 0 || record.outputTokens > 0 {
+            facts.append("\(record.inputTokens) in / \(record.outputTokens) out tokens")
+        }
+        if outcome.droppedItems > 0 { facts.append(count(outcome.droppedItems, "item") + " dropped") }
+        if !record.issues.isEmpty { facts.append(count(record.issues.count, "conversion issue")) }
+        return "<p class=\"facts muted\">\(escape(facts.joined(separator: " · ")))</p>\n"
+    }
+
+    /// Up to five soft rules, most costly first, where a rule's cost is its weight times (1 − its score), each with
+    /// its lowest-scoring finding. Rules that cost nothing are left out; ties keep catalog order.
+    static func costliestSoftRules(_ report: RuleReport) -> [(RuleSummary, RuleFinding?)] {
+        let costs = report.summaries.enumerated().compactMap { index, summary -> (Int, Double, RuleSummary)? in
+            guard let weight = summary.severity.weight, let score = summary.score else { return nil }
+            let cost = weight * (1 - score)
+            return cost > 1e-9 ? (index, cost, summary) : nil
+        }
+        return costs.sorted { ($1.1, $0.0) < ($0.1, $1.0) }.prefix(5).map { _, _, summary in
+            let worst = report.findings.filter { $0.ruleID == summary.ruleID && $0.status != .notApplicable }
+                .min { ($0.score ?? 1) < ($1.score ?? 1) }
+            return (summary, worst)
+        }
+    }
+
+    // MARK: Text
+
+    /// `text` safe inside HTML text and double- or single-quoted attributes.
+    static func escape(_ text: String) -> String {
+        var escaped = ""
+        escaped.reserveCapacity(text.count)
+        for character in text {
+            switch character {
+            case "&": escaped += "&amp;"
+            case "<": escaped += "&lt;"
+            case ">": escaped += "&gt;"
+            case "\"": escaped += "&quot;"
+            case "'": escaped += "&#39;"
+            default: escaped.append(character)
+            }
+        }
+        return escaped
+    }
+
+    private static func percent(_ value: Double) -> String {
+        String(format: "%.0f%%", value * 100)
+    }
+
+    /// `1 item`, `2 items`.
+    private static func count(_ value: Int, _ noun: String) -> String {
+        "\(value) \(noun)\(value == 1 ? "" : "s")"
+    }
+
+    // MARK: Style and script
+
+    private static let style = """
+        :root { color-scheme: light dark; --bg: #f7f6f3; --surface: #ffffff; --text: #1f1d1a; --muted: #6b665f;
+          --border: #e3dfd8; --pass: #1d6b3a; --pass-bg: #dcf2e3; --fail: #a4262c; --fail-bg: #fbe3e3;
+          --accent: #3b5bdb; --plan-bg: #ffffff; }
+        @media (prefers-color-scheme: dark) { :root { --bg: #171614; --surface: #222120; --text: #eeebe6;
+          --muted: #a39e96; --border: #3a3733; --pass: #7ad39a; --pass-bg: #1b3a26; --fail: #f19a9e;
+          --fail-bg: #45191c; --accent: #9db0ff; --plan-bg: #f4f2ee; } }
+        * { box-sizing: border-box; }
+        body { margin: 0; background: var(--bg); color: var(--text); line-height: 1.5;
+          font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif; }
+        main { max-width: 1440px; margin: 0 auto; padding: 0 16px 48px; }
+        .prose { max-width: 72ch; }
+        .muted { color: var(--muted); }
+        h1 { font-size: 1.25rem; margin: 0; } h2 { font-size: 1.15rem; margin: 2rem 0 0.25rem; }
+        h3 { font-size: 1rem; margin: 0; overflow-wrap: anywhere; } h4 { font-size: 0.9rem; margin: 0.75rem 0 0.25rem; }
+        .bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 8px 16px;
+          justify-content: space-between; align-items: center; padding: 12px 16px; background: var(--surface);
+          border-bottom: 1px solid var(--border); }
+        .bar p { margin: 0; font-size: 0.85rem; }
+        .actions { display: flex; gap: 12px; align-items: center; }
+        button { font: inherit; padding: 6px 14px; border-radius: 8px; border: 1px solid var(--accent);
+          background: var(--accent); color: var(--surface); cursor: pointer; }
+        .table-wrap { overflow-x: auto; max-width: 100%; }
+        table { border-collapse: collapse; font-size: 0.85rem; min-width: 100%; }
+        th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+        .brief { font-size: 1rem; margin: 0.25rem 0; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px;
+          margin-top: 12px; }
+        .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 14px;
+          min-width: 0; font-size: 0.9rem; }
+        .card.fail { border-left: 4px solid var(--fail); } .card.pass { border-left: 4px solid var(--pass); }
+        .card header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+        .card ul { margin: 0.25rem 0; padding-left: 1.2rem; } .card p { margin: 0.25rem 0; }
+        .badge { font-size: 0.75rem; font-weight: 600; padding: 2px 8px; border-radius: 999px; }
+        .badge.pass { color: var(--pass); background: var(--pass-bg); }
+        .badge.fail { color: var(--fail); background: var(--fail-bg); }
+        .plan { display: block; width: 100%; height: auto; margin: 10px 0; border-radius: 8px;
+          background: var(--plan-bg); border: 1px solid var(--border); }
+        .placeholder { padding: 48px 12px; text-align: center; color: var(--muted); background: var(--bg); }
+        .reasons { color: var(--fail); }
+        .rating { border: 0; padding: 0; margin: 12px 0 4px; display: flex; gap: 6px; align-items: center; }
+        .rating legend { float: left; margin-right: 6px; color: var(--muted); }
+        .rating input { position: absolute; opacity: 0; }
+        .rating span { display: inline-block; min-width: 32px; padding: 4px 0; text-align: center; border-radius: 6px;
+          border: 1px solid var(--border); cursor: pointer; }
+        .rating input:checked + span { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+        .rating input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+        .notes { display: block; color: var(--muted); }
+        textarea { display: block; width: 100%; margin-top: 4px; font: inherit; color: var(--text);
+          background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px; }
+        a { color: var(--accent); }
+        """
+
+    private static let script = """
+        (function () {
+          var key = "atelier-ratings:" + document.body.dataset.run;
+          var saved = {};
+          try { saved = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (error) { saved = {}; }
+          var cards = Array.prototype.slice.call(document.querySelectorAll("article.card"));
+          function id(card) { return [card.dataset.case, card.dataset.model, card.dataset.path].join("|"); }
+          function persist() {
+            try { localStorage.setItem(key, JSON.stringify(saved)); } catch (error) { }
+            var rated = cards.filter(function (card) { var entry = saved[id(card)]; return entry && entry.stars > 0; });
+            document.getElementById("rated").textContent = rated.length + " of " + cards.length + " rated";
+          }
+          function record(card, change) {
+            var entry = Object.assign({ stars: 0, notes: "" }, saved[id(card)], change);
+            entry.ratedAt = new Date().toISOString();
+            saved[id(card)] = entry;
+            persist();
+          }
+          cards.forEach(function (card) {
+            var entry = saved[id(card)];
+            var notes = card.querySelector("textarea");
+            if (entry) {
+              var radio = card.querySelector('input[type="radio"][value="' + entry.stars + '"]');
+              if (radio) { radio.checked = true; }
+              notes.value = entry.notes || "";
+            }
+            card.addEventListener("change", function (event) {
+              if (event.target.type === "radio") { record(card, { stars: Number(event.target.value) }); }
+            });
+            notes.addEventListener("input", function () { record(card, { notes: notes.value }); });
+          });
+          document.getElementById("export").addEventListener("click", function () {
+            var ratings = [];
+            cards.forEach(function (card) {
+              var entry = saved[id(card)];
+              if (!entry || (!entry.stars && !entry.notes)) { return; }
+              ratings.push({ caseID: card.dataset.case, model: card.dataset.model, path: card.dataset.path,
+                stars: entry.stars || 0, notes: entry.notes || "", ratedAt: entry.ratedAt });
+            });
+            var blob = new Blob([JSON.stringify(ratings, null, 2)], { type: "application/json" });
+            var link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = "ratings.json";
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+          });
+          persist();
+        })();
+        """
+}
