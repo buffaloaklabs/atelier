@@ -258,6 +258,33 @@
             }
         }
 
+        @Test func codexParseRequiresTurnCompletedEvenWithAnAnswer() throws {
+            let unfinished = Data(
+                """
+                {"type":"turn.started"}
+                {"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"{\\"color\\":\\"red\\"}"}}
+
+                """.utf8)
+            #expect {
+                try CodexLanguageModel.parse(output: unfinished)
+            } throws: { error in
+                guard case CLIModelError.unparseable = error else { return false }
+                return true
+            }
+            let interrupted = Data(
+                """
+                {"type":"turn.started"}
+                {"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"{\\"color\\":\\"red\\"}"}}
+                {"type":"error","message":"stream disconnected before completion"}
+
+                """.utf8)
+            #expect {
+                try CodexLanguageModel.parse(output: interrupted)
+            } throws: { error in
+                "\(error)".contains("stream disconnected")
+            }
+        }
+
         @Test func codexParseSurfacesTurnFailed() throws {
             let output = Data(
                 """

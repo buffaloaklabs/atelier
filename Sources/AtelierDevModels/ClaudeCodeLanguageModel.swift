@@ -117,10 +117,14 @@
         /// Claude Code session (`CLAUDECODE`, `CLAUDE_CODE_*`).
         static func environment(base: [String: String]) -> [String: String] {
             base.filter { name, _ in
-                !["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE"].contains(name)
-                    && !name.hasPrefix("CLAUDE_CODE_")
+                !removedVariables.contains(name) && !removedVariablePrefixes.contains { name.hasPrefix($0) }
             }
         }
+
+        /// The variables `environment(base:)` removes by name.
+        static let removedVariables = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE"]
+        /// The prefixes of the variables `environment(base:)` removes.
+        static let removedVariablePrefixes = ["CLAUDE_CODE_"]
 
         func run(_ request: CLIRequest) async throws -> CLIResult {
             let scratch = try CLIGeneration.makeScratchDirectory(prefix: "atelier-claude")

@@ -86,6 +86,59 @@
             #expect(kill(child, 0) == -1)
         }
 
+        /// The number of file descriptors this process has open.
+        private func openDescriptorCount() throws -> Int {
+            try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count
+        }
+
+        @Test func failedLaunchesReleaseTheirPipes() async throws {
+            let runner = SystemSubprocess(shell: URL(filePath: "/nonexistent/atelier-shell"))
+            // Warm up, so descriptors Foundation opens once for its own use are not counted as a leak.
+            _ = try? await runner.run(
+                executable: "/usr/bin/true", arguments: [], stdin: Data(), workingDirectory: nil, environment: [:])
+            let before = try openDescriptorCount()
+            for _ in 0..<50 {
+                await #expect(throws: CLIModelError.self) {
+                    _ = try await runner.run(
+                        executable: "/usr/bin/true", arguments: [], stdin: Data(), workingDirectory: nil,
+                        environment: [:])
+                }
+            }
+            // A leak costs six descriptors a launch (300 here); the margin absorbs tests running in parallel.
+            #expect(try openDescriptorCount() - before < 40)
+        }
+
+        @Test func scriptUnsetsEveryRemovedVariableBeforeExec() throws {
+            let script = SystemSubprocess.script
+            let exec = try #require(script.range(of: "exec "))
+            for name in ClaudeCodeLanguageModel.removedVariables + CodexLanguageModel.removedVariables {
+                let unset = try #require(script.range(of: "unset \(name)"), "\(name)")
+                #expect(unset.upperBound <= exec.lowerBound, "\(name)")
+            }
+            for prefix in ClaudeCodeLanguageModel.removedVariablePrefixes {
+                let unset = try #require(script.range(of: "unset -m '\(prefix)*'"), "\(prefix)")
+                #expect(unset.upperBound <= exec.lowerBound, "\(prefix)")
+            }
+        }
+
+        @Test func loginShellChildDoesNotSeeAPIKeys() async throws {
+            var environment = ProcessInfo.processInfo.environment
+            environment["ANTHROPIC_API_KEY"] = "sk-ant-test"
+            environment["OPENAI_API_KEY"] = "sk-openai-test"
+            environment["CLAUDE_CODE_ENTRYPOINT"] = "cli"
+            environment["ATELIER_TEST_MARKER"] = "kept"
+            let output = try await SystemSubprocess().run(
+                executable: "/usr/bin/env", arguments: [], stdin: Data(), workingDirectory: nil,
+                environment: environment)
+            let names = String(decoding: output.stdout, as: UTF8.self).split(separator: "\n")
+                .map { $0.split(separator: "=", maxSplits: 1).first.map(String.init) ?? "" }
+            #expect(output.status == 0)
+            #expect(names.contains("ATELIER_TEST_MARKER"))
+            #expect(!names.contains("ANTHROPIC_API_KEY"))
+            #expect(!names.contains("OPENAI_API_KEY"))
+            #expect(!names.contains("CLAUDE_CODE_ENTRYPOINT"))
+        }
+
         @Test func systemSubprocessTimesOut() async throws {
             let clock = ContinuousClock()
             let start = clock.now

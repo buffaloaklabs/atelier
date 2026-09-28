@@ -29,7 +29,8 @@
     }
 
     /// Runs commands through a login shell, so a bare name resolves on the user's PATH even when this process was
-    /// launched from the GUI and did not inherit it.
+    /// launched from the GUI and did not inherit it. The shell unsets the API-key variables before it runs the command
+    /// (see `script`), so a startup file cannot put them back.
     ///
     /// No call blocks a thread of Swift's cooperative pool: output is read by dispatch-source handlers, stdin is
     /// written on a dispatch queue, and exit is observed through the process's termination handler. Cancelling the
@@ -39,10 +40,28 @@
     /// pipes open.
     public struct SystemSubprocess: SubprocessRunning {
         public var timeout: Duration
+        /// The shell that runs each command; tests point it at a missing file to make launches fail.
+        let shell: URL
 
         public init(timeout: Duration = .seconds(600)) {
-            self.timeout = timeout
+            self.init(timeout: timeout, shell: URL(filePath: "/bin/zsh"))
         }
+
+        init(timeout: Duration = .seconds(600), shell: URL) {
+            self.timeout = timeout
+            self.shell = shell
+        }
+
+        /// The `-c` script. It first unsets every variable the CLI-backed models keep out of the child's environment,
+        /// because the login shell's startup files run after the environment is set and could export them again. Then
+        /// `exec "$0" "$@"` runs the tool with its arguments passed through untouched by the shell.
+        static let script: String = {
+            let names = ClaudeCodeLanguageModel.removedVariables + CodexLanguageModel.removedVariables
+            let unsets =
+                names.map { "unset \($0)" }
+                + ClaudeCodeLanguageModel.removedVariablePrefixes.map { "unset -m '\($0)*'" }
+            return (unsets + [#"exec "$0" "$@""#]).joined(separator: "; ")
+        }()
 
         public func run(
             executable: String,
@@ -52,9 +71,8 @@
             environment: [String: String]
         ) async throws -> SubprocessOutput {
             let process = Process()
-            process.executableURL = URL(filePath: "/bin/zsh")
-            // `exec "$0" "$@"` runs the tool with its arguments passed through untouched by the shell.
-            process.arguments = ["--login", "-c", #"exec "$0" "$@""#, executable] + arguments
+            process.executableURL = shell
+            process.arguments = ["--login", "-c", Self.script, executable] + arguments
             process.currentDirectoryURL = workingDirectory
             process.environment = environment
             let call = RunningProcess(process: process, stdin: stdin, timeout: timeout)
@@ -208,12 +226,25 @@
                 return state.continuation
             }
             clearHandlers()
+            releaseAfterFailedLaunch()
             continuation?.resume(throwing: error)
         }
 
         private func clearHandlers() {
             output.fileHandleForReading.readabilityHandler = nil
             errors.fileHandleForReading.readabilityHandler = nil
+        }
+
+        /// Releases everything a launch that failed set up. The termination handler retains `self` and never fires
+        /// when the child did not launch, so it is cleared here, and the pipes, which no child holds, are closed.
+        private func releaseAfterFailedLaunch() {
+            process.terminationHandler = nil
+            for handle in [
+                input.fileHandleForReading, input.fileHandleForWriting, output.fileHandleForReading,
+                output.fileHandleForWriting, errors.fileHandleForReading, errors.fileHandleForWriting,
+            ] {
+                try? handle.close()
+            }
         }
     }
 

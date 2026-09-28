@@ -131,10 +131,13 @@
         /// (`OPENAI_API_KEY`, `CODEX_API_KEY`), and with the Node version nodenv needs to find `codex` unless `base`
         /// already names one.
         static func environment(base: [String: String]) -> [String: String] {
-            var environment = base.filter { name, _ in !["OPENAI_API_KEY", "CODEX_API_KEY"].contains(name) }
+            var environment = base.filter { name, _ in !removedVariables.contains(name) }
             if environment["NODENV_VERSION"] == nil { environment["NODENV_VERSION"] = "22.18.0" }
             return environment
         }
+
+        /// The variables `environment(base:)` removes.
+        static let removedVariables = ["OPENAI_API_KEY", "CODEX_API_KEY"]
 
         func run(_ request: CLIRequest) async throws -> CLIResult {
             let scratch = try CLIGeneration.makeScratchDirectory(prefix: "atelier-codex")
