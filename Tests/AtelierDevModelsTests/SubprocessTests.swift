@@ -104,8 +104,14 @@
                         environment: [:])
                 }
             }
-            // A leak costs six descriptors a launch (300 here); the margin absorbs tests running in parallel.
-            #expect(try openDescriptorCount() - before < 40)
+            // A leak costs six descriptors a launch (300 here) and never goes away. Tests running in parallel open
+            // descriptors too, but only for a while, so wait up to five seconds for the count to settle.
+            var growth = try openDescriptorCount() - before
+            for _ in 0..<100 where growth >= 40 {
+                try await Task.sleep(for: .milliseconds(50))
+                growth = try openDescriptorCount() - before
+            }
+            #expect(growth < 40)
         }
 
         @Test func scriptUnsetsEveryRemovedVariableBeforeExec() throws {
