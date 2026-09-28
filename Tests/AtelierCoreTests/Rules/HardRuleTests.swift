@@ -357,12 +357,36 @@ struct HardRuleTests {
         #expect(finding.message.contains("the room has no door or passage"), "\(finding.message)")
         #expect(!report.isValid)
 
-        // With nothing to reach there is nothing to judge.
-        let plant = makeItem(
-            id: "plant-1", kind: .plant, size: ItemSize(width: 0.4, depth: 0.4, height: 1.0),
-            position: Vec2(x: 0.5, z: 0.5))
-        let decor = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: [plant], roomID: room.id))
-        #expect(decor.findings("passageConnectivity").map(\.status) == [.notApplicable])
+        // Every layout in such a room is invalid until an entry is added, one with nothing to reach included (ruling
+        // of 2026-09-28): a coffee table and a plant have no access point, and the finding names no item.
+        let decor = [
+            makeItem(
+                id: "coffee-table-1", kind: .coffeeTable, size: ItemSize(width: 1.2, depth: 0.6, height: 0.45),
+                position: Vec2(x: 2, z: 2)),
+            makeItem(
+                id: "plant-1", kind: .plant, size: ItemSize(width: 0.4, depth: 0.4, height: 1.0),
+                position: Vec2(x: 0.5, z: 0.5)),
+        ]
+        let decorReport = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: decor, roomID: room.id))
+        let decorFinding = try #require(decorReport.findings("passageConnectivity").first)
+        #expect(decorReport.findings("passageConnectivity").count == 1)
+        #expect(decorFinding.status == .fail)
+        #expect(decorFinding.itemIDs.isEmpty)
+        #expect(decorFinding.message.contains("the room has no door or passage"), "\(decorFinding.message)")
+        #expect(!decorReport.isValid)
+
+        // In a room with a door, a layout with nothing to reach is still not judged.
+        let doored = try makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0)],
+            openings: [
+                Opening(
+                    id: "door-1", kind: .door, wallID: "wall-4", offset: 1, width: 0.81, sillHeight: 0, height: 2.03,
+                    swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
+            ]
+        ).validated()
+        let doorReport = RuleCatalog.standard.evaluate(
+            room: doored, layout: makeLayout(items: decor, roomID: doored.id))
+        #expect(doorReport.findings("passageConnectivity").map(\.status) == [.notApplicable])
     }
 
     @Test func narrowWalkwayFailsPassageConnectivityAtTheSofa() throws {

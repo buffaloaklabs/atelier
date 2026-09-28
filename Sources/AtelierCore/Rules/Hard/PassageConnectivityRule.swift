@@ -4,8 +4,9 @@ import Foundation
 /// access point is reachable through a gap of at least 0.35 m inside that zone (spec section 6, "Reaching an item";
 /// see `RuleContext`). One finding per access point.
 ///
-/// A room with no door or passage fails with one finding that says so, since nothing can be reached; a layout with
-/// nothing to reach is not judged.
+/// A room with no door or passage fails with one finding that says so, whatever the layout holds, since nothing can be
+/// reached and a capture that missed the door should be noticed (ruling of 2026-09-28). In a room with an entry, a
+/// layout with nothing to reach is not judged.
 ///
 /// A failing finding measures the first entry that does not reach the item: the widest walkway into the grown use
 /// zone when the walkway does not arrive, or else the widest last step inside the zone. Its overlays are the use zone,
@@ -24,13 +25,14 @@ public struct PassageConnectivityRule: DesignRule {
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let constants = context.constants
         let walkway = constants.minimumPassageWidth
-        guard !context.accessPoints.isEmpty else { return [notApplicable("No item has an access point.")] }
         guard !context.entries.isEmpty else {
-            // Reachability cannot be checked, and a capture that missed the door should be noticed.
+            // Reachability cannot be checked, and a capture that missed the door should be noticed. The finding names
+            // the items that have an access point, if any.
             var itemIDs: [String] = []
             for point in context.accessPoints where !itemIDs.contains(point.itemID) { itemIDs.append(point.itemID) }
             return [finding(.fail, "Nothing can be reached: the room has no door or passage.", itemIDs: itemIDs)]
         }
+        guard !context.accessPoints.isEmpty else { return [notApplicable("No item has an access point.")] }
         return context.accessPoints.map { point in
             let name = context.layout.item(point.itemID)?.name ?? point.itemID
             let reaches = context.entries.map { (entry: $0, reach: context.reach(from: $0, to: point)) }
