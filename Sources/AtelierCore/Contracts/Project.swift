@@ -47,3 +47,25 @@ public struct VariantInfo: Codable, Sendable, Equatable {
         self.note = note
     }
 }
+
+/// One applied edit, as a line of a project's `history.jsonl`.
+public struct HistoryEntry: Codable, Sendable, Equatable {
+    public enum Actor: String, Codable, Sendable, CaseIterable {
+        case user
+        case designer
+        case solver
+    }
+
+    public var timestamp: Date
+    /// The `name` of the variant the edit was applied to.
+    public var variant: String
+    public var operation: EditOperation
+    public var actor: Actor
+
+    public init(timestamp: Date, variant: String, operation: EditOperation, actor: Actor) {
+        self.timestamp = timestamp
+        self.variant = variant
+        self.operation = operation
+        self.actor = actor
+    }
+}
