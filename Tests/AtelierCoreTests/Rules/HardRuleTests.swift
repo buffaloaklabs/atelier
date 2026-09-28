@@ -351,34 +351,96 @@ struct HardRuleTests {
         }
     }
 
-    @Test(arguments: [(1.0, false), (0.2, true)])
-    func dresserBehindANarrowGapIsReachedOnlyWhenTheGapIsNearItsFront(gapStart: Double, reached: Bool) throws {
-        // A dresser against the bottom wall faces the door; a barrier across the room leaves a 0.51 m gap starting
-        // `gapStart` from the dresser's front and 0.3 m deep.
+    @Test(arguments: [(0.40, true), (0.48, false)], [0.0, 0.017, 0.033])
+    func dresserBehindANarrowGapIsReachedOnlyWhenTheGapIsNearItsFront(
+        gapDistance: (Double, Bool), phase: Double
+    ) throws {
+        // A dresser against the bottom wall faces the door; a barrier 0.3 m deep across the room leaves a 0.51 m gap
+        // whose near face is `distance` from the dresser's front. The walkway must come within 0.905 m of the front
+        // (0.6 m zone + 0.305 m), and at the gap's far mouth its center needs 0.167 m more to clear the gap's corners,
+        // so the boundary is 0.905 − 0.3 − 0.167 = 0.438 m. Everything is shifted by `phase` against the grid.
+        let (distance, reached) = gapDistance
         let room = try openRoom()
-        let front = 4 - 0.5
-        let near = front - gapStart
+        let front = 4 - 0.5 - phase
+        let near = front - distance
+        let left = 1.745 + phase
         let items = [
             makeItem(
                 id: "dresser-1", kind: .dresser, size: ItemSize(width: 1.2, depth: 0.5, height: 0.8),
-                position: Vec2(x: 2, z: 3.75), yawDegrees: 180),
-            block("block-1", 0, near - 0.3, 1.745, near), block("block-2", 2.255, near - 0.3, 4, near),
+                position: Vec2(x: 2 + phase, z: 3.75 - phase), yawDegrees: 180),
+            block("block-1", 0, near - 0.3, left, near), block("block-2", left + 0.51, near - 0.3, 4, near),
         ]
         let dresser = try #require(connectivity(room, items).first { $0.itemIDs == ["dresser-1"] })
         #expect((dresser.status == .pass) == reached, "\(dresser.message)")
     }
 
-    @Test(arguments: [(0.40, true), (0.25, false)])
-    func queenBedSideNearAWallIsReachedFromFortyCentimeters(side: Double, reached: Bool) throws {
+    @Test(arguments: [(0.40, true), (0.38, true), (0.36, true), (0.34, false), (0.25, false)])
+    func queenBedSideNearAWallIsReachedFromThirtySixCentimeters(side: Double, reached: Bool) throws {
         let room = try fixtureCatalog.room("bedroom-rect")
-        let bed = makeItem(
-            id: "bed-1", kind: .bed, size: ItemSize(width: 1.52, depth: 2.03, height: 1.0),
-            position: Vec2(x: 1.015, z: side + 0.76), yawDegrees: 90)
-        let report = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: [bed], roomID: room.id))
-        let sides = report.findings("passageConnectivity").filter { $0.itemIDs == ["bed-1"] }
-        #expect(sides.allSatisfy { $0.status == .pass } == reached, "\(sides.map(\.message))")
-        if reached {
-            #expect(report.findings("bedSideAccess").first?.score == 0)
+        let door = try #require(room.opening("door-1"))
+        var widths: [Double] = []
+        // The head from 0 to 4 cm off the wall, against the grid's phase.
+        for headGap in [0.0, 0.01, 0.02, 0.03, 0.035, 0.04] {
+            let bed = makeItem(
+                id: "bed-1", kind: .bed, size: ItemSize(width: 1.52, depth: 2.03, height: 1.0),
+                position: Vec2(x: 1.015 + headGap, z: side + 0.76), yawDegrees: 90)
+            let layout = makeLayout(items: [bed], roomID: room.id)
+            let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+            let sides = report.findings("passageConnectivity").filter { $0.itemIDs == ["bed-1"] }
+            #expect(sides.allSatisfy { $0.status == .pass } == reached, "\(headGap): \(sides.map(\.message))")
+            if reached {
+                #expect(report.findings("bedSideAccess").first?.score == 0)
+            }
+            // The wall side is the bed's right side (local +x points up the page at yaw 90).
+            let context = RuleContext(room: room, layout: layout)
+            let wallSide = try #require(context.accessPoints.first { $0.side == .right })
+            widths.append(context.reach(from: door, to: wallSide).walkwayWidth)
+        }
+        let spread = (widths.max() ?? 0) - (widths.min() ?? 0)
+        #expect(spread <= 0.03, "walkway widths \(widths)")
+    }
+
+    @Test func narrowDoorwayLimitsEveryWalkwayThroughIt() throws {
+        // A 0.70 m door and a 1.2 m passage into an empty room.
+        let room = try makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0)],
+            openings: [
+                Opening(
+                    id: "door-1", kind: .door, wallID: "wall-4", offset: 1.65, width: 0.70, sillHeight: 0,
+                    height: 2.03, swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward)),
+                Opening(
+                    id: "passage-1", kind: .passage, wallID: "wall-2", offset: 1.4, width: 1.2, sillHeight: 0,
+                    height: 2.1),
+            ]
+        ).validated()
+        let findings = PrimaryWalkwayRule().evaluate(RuleContext(room: room, layout: makeLayout(roomID: room.id)))
+        let width = try #require(findings.first?.measurements.first?.value)
+        #expect(abs(width - 0.70) <= 0.03, "measured \(width)")
+    }
+
+    @Test func grownZoneAcrossTheNotchHoldsOnlyCellsNearTheZone() throws {
+        // A thin use zone crossing the notch diagonally, so the room cuts it into two pieces.
+        let room = try fixtureCatalog.room("living-l-shaped")
+        let context = RuleContext(room: room, layout: makeLayout(roomID: room.id))
+        let zone = OrientedBox(center: Vec2(x: 3.7, z: 2.0), width: 0.2, depth: 1.4, yawDegrees: 135)
+        let point = AccessPoint(itemID: "probe", side: .front, position: zone.center, useZone: zone)
+        let inside = context.outline.clipped(to: zone.shape)
+        #expect(inside.area > 0.01)
+        // Every cell of the grown zone must lie within 0.305 m (plus the cell's half-diagonal) of the zone's part
+        // inside the room, sampled densely.
+        var samples: [Vec2] = []
+        for u in stride(from: -0.7, through: 0.7, by: 0.01) {
+            for v in stride(from: -0.1, through: 0.1, by: 0.01) {
+                let sample = zone.center + zone.forward * u + zone.right * v
+                if context.outline.contains(sample) { samples.append(sample) }
+            }
+        }
+        let cells = context.grownZoneCells(of: point)
+        #expect(!cells.isEmpty)
+        let reach = 0.305 + 0.05 * 0.5 * 2.squareRoot() + 0.01
+        for cell in cells {
+            let center = context.field.center(of: cell)
+            #expect(samples.contains { $0.distance(to: center) <= reach }, "\(center)")
         }
     }
 

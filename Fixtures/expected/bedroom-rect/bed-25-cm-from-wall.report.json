@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.7364,
+  "softScore" : 0.6888,
   "summaries" : [
     {"failures":0,"findings":5,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -10,7 +10,7 @@
     {"failures":0,"findings":2,"ruleID":"doorApproachClear","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"fireplaceClear","status":"notApplicable"},
     {"failures":1,"findings":3,"ruleID":"passageConnectivity","status":"fail"},
-    {"failures":0,"findings":2,"ruleID":"primaryWalkway","score":1,"status":"pass"},
+    {"failures":0,"findings":2,"ruleID":"primaryWalkway","score":0.6667,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"coffeeTableGap","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"conversationDistance","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"tvViewingDistance","status":"notApplicable"},
@@ -33,7 +33,7 @@
   "findings" : [
     {"message":"No fixed feature blocks the floor.","ruleID":"fixedFeatureClear","status":"notApplicable"},
     {"message":"No fireplace.","ruleID":"fireplaceClear","status":"notApplicable"},
-    {"itemIDs":["bed-1"],"measurements":[{"acceptable":{"min":0.35},"name":"widest step to the access point","unit":"meters","value":0.2}],"message":"Queen bed (right) cannot be reached from door-1: a walkway arrives, but the last step to it is 0′ 8″ wide, under 1′ 2″.","openingIDs":["door-1"],"ruleID":"passageConnectivity","status":"fail"},
+    {"itemIDs":["bed-1"],"measurements":[{"acceptable":{"min":0.61},"name":"widest path from door-1","unit":"meters","value":0.5987}],"message":"Queen bed (right) cannot be reached from door-1: the widest walkway to it from door-1 is 1′ 11½″, under 2′ 0″.","openingIDs":["door-1"],"ruleID":"passageConnectivity","status":"fail"},
     {"message":"No coffee table in front of a sofa.","ruleID":"coffeeTableGap","status":"notApplicable"},
     {"message":"No seats face each other in a conversation or media zone.","ruleID":"conversationDistance","status":"notApplicable"},
     {"message":"No TV with a seat in its zone.","ruleID":"tvViewingDistance","status":"notApplicable"},

@@ -10,25 +10,26 @@ import Foundation
 /// Routes run on a `ClearanceField` of the room with floor-occupying footprints and floor-blocking features as
 /// obstacles. It is built once, on first use, and every route from one entry comes from one bottleneck search, cached.
 ///
-/// - **Entries.** A route starts at the widest cell within half a walkway (0.305 m) of the doorway's center: the
-///   person stands in the doorway and steps in. The wall across every door and passage opening is left out of the
-///   field for every route, not only for routes from that entry; a route can gain at most the doorway's own clearance
-///   by passing another entry, and cells outside the room still have none.
+/// - **Entries.** A route starts on the wall line at the opening's center, where the clearance is half the opening's
+///   width, so a narrow doorway limits every route through it. The wall across every door and passage opening is left
+///   out of the field for every route, not only for routes from that entry; a route can gain at most the doorway's own
+///   clearance by passing another entry, and cells outside the room still have none.
 /// - **Stage one.** An item's use zone is the rectangle along its accessed edge, as long as the edge and
-///   `accessZoneDepth` deep, clipped to the room; its grown form is every cell whose center lies within half a walkway
-///   of it. The walkway from the entry arrives when it reaches a cell of the grown zone with a measured width of at
-///   least `minimumPassageWidth`.
+///   `accessZoneDepth` deep, clipped to the room. Its grown form is every cell any part of whose square lies within
+///   half a walkway of it, credited with the best clearance in the part within reach (see `grownZone(for:)`). The
+///   walkway arrives when it reaches such a cell with a measured width of at least `minimumPassageWidth`. Arrival and
+///   the reported width do not depend on where the item sits against the grid: a queen bed with 0.36 m beside a wall
+///   reads 0.617 m at every offset, and the 0.438 m boundary for a dresser behind a 0.51 m gap reads 0.435–0.440 m.
 /// - **Stage two.** From the arrival cells to the access point, the route may narrow to `sidleWidth`, but only through
 ///   cells of the grown zone. The access point is snapped to the widest cell of the grown zone within half the
 ///   sidle width of it.
 ///
 /// ## Widths
 ///
-/// A measured width is twice the smallest refined clearance along the route (see `ClearanceField`). The spec's
-/// "plus half a cell" is not added: the refined clearance already corrects the sampling error (exactly for walls
-/// parallel to an axis), and adding half a cell on top would read a 0.60 m gap as 0.625 m. Without the refinement the
-/// spec's estimate would read a 0.62 m corridor as 0.605 m at some offsets, failing the 0.61 m walkway. Measured widths
-/// are within ± half a cell (2.5 cm) of the true width.
+/// A measured width is twice the smallest clearance a route is charged (see `ClearanceField`). The spec's "plus half a
+/// cell" is not added: the refined clearance already corrects the sampling error (exactly for walls parallel to an
+/// axis), and adding half a cell on top would read a 0.60 m gap as 0.625 m. Measured widths are within ± half a cell
+/// (2.5 cm) of the true width in every case tested; the worst found was 2.0 cm narrow, for a corridor at 45°.
 public struct RuleContext: Sendable {
     public let room: Room
     public let layout: Layout
@@ -220,11 +221,16 @@ public struct RuleContext: Sendable {
     /// of `sidleWidth` (see "Reaching an item").
     public func reach(from entry: Opening, to accessPoint: AccessPoint, walkway: Double? = nil) -> Reach {
         let walkway = walkway ?? constants.minimumPassageWidth
+        let key = "\(entry.id)|\(accessPoint.itemID)/\(accessPoint.side.rawValue)|\(walkway)"
+        return paths.reach(for: key) { computeReach(from: entry, to: accessPoint, walkway: walkway) }
+    }
+
+    private func computeReach(from entry: Opening, to accessPoint: AccessPoint, walkway: Double) -> Reach {
         guard let widths = widths(from: entry) else { return Reach(walkwayWidth: 0, stepWidth: nil, isReached: false) }
         let zone = grownZone(of: accessPoint)
-        let field = self.field
-        let widest = zone.cells.map { 2 * widths[$0] }.max() ?? 0
-        let arrivals = zone.cells.filter { 2 * widths[$0] >= walkway - 1e-9 }
+        let credited = zone.cells.map { (cell: $0, width: 2 * min(widths[$0], zone.caps[$0] ?? .infinity)) }
+        let widest = credited.map(\.width).max() ?? 0
+        let arrivals = credited.filter { $0.width >= walkway - 1e-9 }.map(\.cell)
         guard !arrivals.isEmpty else { return Reach(walkwayWidth: widest, stepWidth: nil, isReached: false) }
         let step = stepWidth(from: arrivals, to: accessPoint, in: zone, field: field)
         return Reach(walkwayWidth: widest, stepWidth: step, isReached: step >= constants.sidleWidth - 1e-9)
@@ -251,7 +257,7 @@ public struct RuleContext: Sendable {
     /// The measured width of the widest walkway joining two entries, or `nil` when none does.
     public func widestPath(from entry: Opening, to other: Opening) -> Double? {
         guard let widths = widths(from: entry), let target = seed(of: other) else { return nil }
-        let width = 2 * widths[target]
+        let width = min(2 * widths[target.cell], 2 * target.value)
         return width > 0 ? width : nil
     }
 
@@ -265,21 +271,22 @@ public struct RuleContext: Sendable {
     /// The route a walkway `width` wide takes from `entry` to where it arrives at `accessPoint`'s grown use zone (the
     /// arrival cell nearest the access point), as the points where it turns; `nil` when it does not arrive.
     public func walkway(from entry: Opening, to accessPoint: AccessPoint, width: Double) -> [Vec2]? {
-        guard let widths = widths(from: entry), let start = seed(of: entry) else { return nil }
+        guard let widths = widths(from: entry), let start = seed(of: entry)?.cell else { return nil }
         let zone = grownZone(of: accessPoint)
         let field = self.field
         guard
-            let arrival = zone.cells.filter({ 2 * widths[$0] >= width - 1e-9 }).min(by: {
-                field.center(of: $0).distance(to: accessPoint.position)
-                    < field.center(of: $1).distance(to: accessPoint.position)
-            })
+            let arrival = zone.cells.filter({ 2 * min(widths[$0], zone.caps[$0] ?? .infinity) >= width - 1e-9 }).min(
+                by: {
+                    field.center(of: $0).distance(to: accessPoint.position)
+                        < field.center(of: $1).distance(to: accessPoint.position)
+                })
         else { return nil }
         return field.route(from: start, to: arrival, minimumWidth: width)
     }
 
     /// The route a walkway `width` wide takes from one entry to another, or `nil`.
     public func walkway(from entry: Opening, to other: Opening, width: Double) -> [Vec2]? {
-        guard let start = seed(of: entry), let end = seed(of: other) else { return nil }
+        guard let start = seed(of: entry)?.cell, let end = seed(of: other)?.cell else { return nil }
         return field.route(from: start, to: end, minimumWidth: width)
     }
 
@@ -290,34 +297,112 @@ public struct RuleContext: Sendable {
 
     // MARK: - Path internals
 
-    /// The cell a route from `entry` starts at: the widest cell within half a walkway of the doorway's center.
-    private func seed(of entry: Opening) -> Int? {
-        guard let doorway = entry.segment(in: room)?.midpoint else { return nil }
-        return field.snap(doorway, within: constants.minimumPassageWidth / 2)
+    /// Where a route from `entry` starts: the cell just inside the opening's center on the wall line, where the
+    /// clearance is half the opening's width, so a narrow doorway limits every route through it.
+    private func seed(of entry: Opening) -> (cell: Int, value: Double)? {
+        guard let span = entry.segment(in: room), let inward = entry.inwardNormal(in: room),
+            let cell = field.index(of: span.midpoint + inward * (field.cellSize / 2))
+        else { return nil }
+        return (cell, min(entry.width / 2, field.width(ofCell: cell) / 2))
     }
 
     /// For every cell, half the width of the widest route to it from `entry`; cached per entry.
     private func widths(from entry: Opening) -> [Double]? {
         paths.widths(for: entry.id) {
-            seed(of: entry).map { field.bottleneck(from: [($0, field.width(ofCell: $0) / 2)]) }
+            seed(of: entry).map { field.bottleneck(from: [($0.cell, $0.value)]) }
         }
     }
 
-    /// The cells of an access point's use zone, clipped to the room and grown by half a walkway; cached.
+    /// An access point's grown use zone (see `grownZone(for:)`); cached.
     private func grownZone(of accessPoint: AccessPoint) -> GrownZone {
-        paths.zone(for: "\(accessPoint.itemID)/\(accessPoint.side.rawValue)") { computeGrownZone(of: accessPoint) }
+        paths.zone(for: "\(accessPoint.itemID)/\(accessPoint.side.rawValue)") { grownZone(for: accessPoint) }
     }
 
-    private func computeGrownZone(of accessPoint: AccessPoint) -> GrownZone {
+    /// The cells of `accessPoint`'s grown use zone; see `grownZone(for:)`.
+    func grownZoneCells(of accessPoint: AccessPoint) -> [Int] {
+        grownZone(of: accessPoint).cells
+    }
+
+    /// The cells any part of whose square lies within half a walkway of the access point's use zone clipped to the
+    /// room, each with the best clearance a person can have in the part of the cell within that reach.
+    ///
+    /// A cell wholly within reach keeps its refined clearance. A cell only partly within reach is credited with the
+    /// best exact clearance among points of its square within reach: samples every quarter cell, the projections of
+    /// the samples beyond reach onto the reach boundary (where the best point often lies), or the point of the square
+    /// nearest the zone when none of those is in the square. This keeps the arrival test and the reported
+    /// walkway width from depending on where the item sits against the grid. A clipped zone that the room cuts into
+    /// pieces comes back joined by zero-width seams; those are not part of the zone and are ignored.
+    private func grownZone(for accessPoint: AccessPoint) -> GrownZone {
         let reach = constants.minimumPassageWidth / 2
         let zone = outline.clipped(to: accessPoint.useZone.shape)
-        let bounds = BoundingBox(enclosing: zone.vertices)
-        let grown = BoundingBox(
-            min: bounds.min - Vec2(x: reach, z: reach), max: bounds.max + Vec2(x: reach, z: reach))
-        let cells = field.cells(in: grown) { center in
-            zone.vertices.count >= 3 && (zone.contains(center) || zone.distanceToBoundary(from: center) <= reach + 1e-9)
+        guard zone.vertices.count >= 3, zone.area > 1e-9 else { return GrownZone(cells: [], members: [], caps: [:]) }
+        // An edge with the zone on neither side is a seam.
+        let edges = zone.edges.filter { edge in
+            guard edge.length > 1e-9 else { return false }
+            let normal = Vec2(x: -edge.direction.z, z: edge.direction.x) * 1e-4
+            return zone.contains(edge.midpoint + normal) != zone.contains(edge.midpoint - normal)
         }
-        return GrownZone(cells: cells, members: Set(cells))
+        func distanceToZone(_ point: Vec2) -> Double {
+            zone.contains(point) ? 0 : edges.map { $0.distance(to: point) }.min() ?? .infinity
+        }
+        /// The point where the line from `point` to the nearest point of the zone crosses the reach boundary.
+        func ontoReach(_ point: Vec2) -> Vec2? {
+            guard
+                let nearest = edges.map({ $0.closestPoint(to: point) }).min(by: {
+                    $0.distance(to: point) < $1.distance(to: point)
+                })
+            else { return nil }
+            let distance = nearest.distance(to: point)
+            guard distance > reach else { return nil }
+            return nearest + (point - nearest) * (reach / distance)
+        }
+        let field = self.field
+        let half = field.cellSize / 2
+        let bounds = BoundingBox(enclosing: zone.vertices)
+        let margin = reach + half
+        let grown = BoundingBox(
+            min: bounds.min - Vec2(x: margin, z: margin), max: bounds.max + Vec2(x: margin, z: margin))
+        var caps: [Int: Double] = [:]
+        let cells = field.cells(in: grown) { center in
+            let corners = [
+                center + Vec2(x: -half, z: -half), center + Vec2(x: -half, z: half), center + Vec2(x: half, z: half),
+                center + Vec2(x: half, z: -half),
+            ]
+            if corners.allSatisfy({ distanceToZone($0) <= reach + 1e-9 }) { return true }
+            let square = ConvexShape(vertices: corners)
+            let sides = square.edges
+            let touches =
+                corners.contains { zone.contains($0) } || zone.vertices.contains { square.contains($0) }
+                || edges.contains { edge in sides.contains { $0.distance(to: edge) <= reach + 1e-9 } }
+            guard touches, let index = field.index(of: center) else { return false }
+            var best = -1.0
+            for u in stride(from: -half, through: half + 1e-9, by: half / 2) {
+                for v in stride(from: -half, through: half + 1e-9, by: half / 2) {
+                    let sample = center + Vec2(x: u, z: v)
+                    if distanceToZone(sample) <= reach + 1e-9 {
+                        best = max(best, field.exactClearance(at: sample))
+                    } else if let onReach = ontoReach(sample), abs(onReach.x - center.x) <= half + 1e-9,
+                        abs(onReach.z - center.z) <= half + 1e-9
+                    {
+                        // Clearance often grows away from the zone, so the best point is on the reach boundary.
+                        best = max(best, field.exactClearance(at: onReach))
+                    }
+                }
+            }
+            if best < 0 {
+                // Only a sliver of the square is within reach: judge it at the point nearest the zone.
+                let nearest = edges.flatMap { edge in sides.map { side in (side, edge) } }
+                    .min { $0.0.distance(to: $0.1) < $1.0.distance(to: $1.1) }
+                let point =
+                    nearest.map { side, edge in
+                        [side.a, side.b].min { edge.distance(to: $0) < edge.distance(to: $1) } ?? center
+                    } ?? center
+                best = field.exactClearance(at: point)
+            }
+            caps[index] = best
+            return true
+        }
+        return GrownZone(cells: cells, members: Set(cells), caps: caps)
     }
 
     /// The measured width of the widest route inside `zone` from the arrival cells to the access point.
@@ -329,14 +414,17 @@ public struct RuleContext: Sendable {
                 accessPoint.position, within: constants.sidleWidth / 2, allowed: zone.members.contains)
         else { return 0 }
         let best = field.bottleneck(
-            from: arrivals.map { ($0, field.width(ofCell: $0) / 2) }, allowed: zone.members.contains)
-        return 2 * best[target]
+            from: arrivals.map { ($0, min(field.width(ofCell: $0) / 2, zone.caps[$0] ?? .infinity)) },
+            within: zone.cells)
+        return 2 * (best[target] ?? 0)
     }
 }
 
 private struct GrownZone {
     var cells: [Int]
     var members: Set<Int>
+    /// For cells only partly within reach, the best clearance in the part that is.
+    var caps: [Int: Double]
 }
 
 /// The clearance field and each entry's bottleneck search, computed once per context on first use. Rules may run on
@@ -347,6 +435,7 @@ private final class PathCache: @unchecked Sendable {
     private var builtField: ClearanceField?
     private var widthsByEntry: [String: [Double]?] = [:]
     private var zones: [String: GrownZone] = [:]
+    private var reaches: [String: RuleContext.Reach] = [:]
 
     init(build: @escaping @Sendable () -> ClearanceField) {
         self.build = build
@@ -359,6 +448,13 @@ private final class PathCache: @unchecked Sendable {
             builtField = field
             return field
         }
+    }
+
+    func reach(for key: String, compute: () -> RuleContext.Reach) -> RuleContext.Reach {
+        if let cached = lock.withLock({ reaches[key] }) { return cached }
+        let value = compute()
+        lock.withLock { reaches[key] = value }
+        return value
     }
 
     func zone(for key: String, compute: () -> GrownZone) -> GrownZone {

@@ -57,7 +57,8 @@ struct ReportFormatterTests {
     }
 
     @Test func goodLayoutSaysNothingIsLost() throws {
-        let (room, layout, report) = try fixture("office-small", "good")
+        // `living-rect/good` scores 1.0; `office-small/good` loses a little to its 0.81 m door.
+        let (room, layout, report) = try fixture("living-rect", "good")
         let text = ReportFormatter.text(report, room: room, layout: layout, verbose: false)
         #expect(text.contains("Every hard rule passes."))
         #expect(text.contains("No soft rule lost score."))

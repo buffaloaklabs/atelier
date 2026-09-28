@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.9995,
+  "softScore" : 0.9519,
   "summaries" : [
     {"failures":0,"findings":6,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -10,7 +10,7 @@
     {"failures":0,"findings":2,"ruleID":"doorApproachClear","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"fireplaceClear","status":"notApplicable"},
     {"failures":0,"findings":3,"ruleID":"passageConnectivity","status":"pass"},
-    {"failures":0,"findings":2,"ruleID":"primaryWalkway","score":1,"status":"pass"},
+    {"failures":0,"findings":2,"ruleID":"primaryWalkway","score":0.6667,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"coffeeTableGap","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"conversationDistance","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"tvViewingDistance","status":"notApplicable"},
