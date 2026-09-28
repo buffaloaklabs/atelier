@@ -12,12 +12,17 @@ public protocol PlanSVGProviding: Sendable {
 public enum EvalRunError: Error, Equatable, CustomStringConvertible {
     /// The run directory was started with a different value of a setting that shapes every call.
     case settingDiffers(setting: String, recorded: String, requested: String)
+    /// A case has the id of one the run recorded, but different content: its outcomes would mix two cases.
+    case caseDiffers(id: String, parts: [String])
 
     public var description: String {
         switch self {
         case .settingDiffers(let setting, let recorded, let requested):
             "This run was started with \(setting) = \(recorded), but the rerun asks for \(setting) = \(requested). "
                 + "Rerun with \(setting) = \(recorded), or start a new run."
+        case .caseDiffers(let id, let parts):
+            "Case \(id) differs from the one this run recorded (\(parts.joined(separator: ", "))). Restore it, give the "
+                + "changed case a new id, or start a new run."
         }
     }
 }
@@ -101,14 +106,27 @@ public struct EvalRunner: Sendable {
     /// the task was cancelled is released, not counted. Layouts are scored inside the child tasks, off the caller's actor,
     /// once each. At the end, `report.html` is written from every outcome the store holds.
     ///
-    /// A rerun must use the settings `run.json` records (`attachPlanImage`); a different value throws
-    /// `EvalRunError.settingDiffers` before anything is run or recorded.
+    /// A rerun must use the settings `run.json` records (`attachPlanImage`) and, for every case id it records, the same
+    /// room, brief and thresholds; otherwise `EvalRunError.settingDiffers` or `.caseDiffers` is thrown before anything
+    /// is run or recorded.
     public func run(progress: @Sendable (CaseOutcome) -> Void) async throws(EvalRunError) -> RunStatus {
         let latest = Dictionary(store.outcomes().map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
         let previous = try? store.runInfo()
         if let previous, previous.attachPlanImage != attachPlanImage {
             throw .settingDiffers(
                 setting: "attachPlanImage", recorded: "\(previous.attachPlanImage)", requested: "\(attachPlanImage)")
+        }
+        // `run.json` records every case in full, so a rerun's case is compared with the recorded one field by field.
+        for evalCase in cases {
+            guard let recorded = previous?.cases.first(where: { $0.id == evalCase.id }), recorded != evalCase else {
+                continue
+            }
+            let parts = [
+                ("schemaVersion", recorded.schemaVersion != evalCase.schemaVersion),
+                ("room", recorded.room != evalCase.room), ("brief", recorded.brief != evalCase.brief),
+                ("minimumSoftScore", recorded.minimumSoftScore != evalCase.minimumSoftScore),
+            ]
+            throw .caseDiffers(id: evalCase.id, parts: parts.filter(\.1).map(\.0))
         }
         // A rerun may bring other models or cases; the run's record keeps everything it has run.
         var mergedCases = previous?.cases ?? []

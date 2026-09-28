@@ -111,6 +111,37 @@ struct EvalRunnerTests {
         #expect(try await ledger.subscriptionCallsUsed == 1)
     }
 
+    @Test func rerunWithAChangedCaseIsRefused() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "changed-case")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let original = livingRectCase("living-rect--a")
+        _ = try await runner(
+            cases: [original], models: [descriptor("m", model: scriptedModel())], store: store, ledger: ledger
+        ).run { _ in }
+        var changed = original
+        changed.brief.text = "A different brief."
+        changed.minimumSoftScore = 0.9
+        let model = scriptedModel()
+        await #expect {
+            _ = try await runner(
+                cases: [changed], models: [descriptor("m", model: model)], store: store, ledger: ledger
+            )
+            .run { _ in }
+        } throws: { error in
+            guard case EvalRunError.caseDiffers(let id, let parts) = error else { return false }
+            return id == "living-rect--a" && parts == ["brief", "minimumSoftScore"]
+                && "\(error)".contains("living-rect--a")
+        }
+        #expect(model.requests.isEmpty)
+        #expect(try store.runInfo().cases == [original])
+
+        // The same case, unchanged, reruns.
+        _ = try await runner(cases: [original], models: [descriptor("m", model: model)], store: store, ledger: ledger)
+            .run { _ in }
+    }
+
     @Test func runnerRecordsFailureAndContinues() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
