@@ -21,13 +21,17 @@ struct Generation<T: Sendable>: Sendable {
 enum Contender: String, CaseIterable, Sendable {
     case pccDefault = "pcc-default"
     case pccDeep = "pcc-deep"
-    case opus = "claude-opus-5-5"
-    case sonnet = "claude-sonnet-5"
+    case opus = "claude-api-opus-5-5"
+    case sonnet = "claude-api-sonnet-5"
+    case claudeCodeOpus = "claude-code-opus-5-5"
+    case claudeCodeSonnet = "claude-code-sonnet-5"
+    case codexAstra = "codex-gpt-6-astra"
 
     var concurrency: Int {
         switch self {
         case .pccDefault, .pccDeep: 2
         case .opus, .sonnet: 4
+        case .claudeCodeOpus, .claudeCodeSonnet, .codexAstra: 3
         }
     }
 
@@ -40,6 +44,9 @@ enum Contender: String, CaseIterable, Sendable {
         case .pccDefault, .pccDeep: PrivateCloudComputeLanguageModel()
         case .opus: ClaudeLanguageModel(name: .opus5_5, auth: .apiKey(anthropicKey), timeout: 180)
         case .sonnet: ClaudeLanguageModel(name: .sonnet5, auth: .apiKey(anthropicKey), timeout: 180)
+        case .claudeCodeOpus: ClaudeCodeLanguageModel(model: "claude-opus-5-5")
+        case .claudeCodeSonnet: ClaudeCodeLanguageModel(model: "claude-sonnet-5")
+        case .codexAstra: CodexLanguageModel(model: "gpt-6-astra")
         }
     }
 
