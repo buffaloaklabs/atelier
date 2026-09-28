@@ -228,9 +228,8 @@ public struct RuleContext: Sendable {
     private func computeReach(from entry: Opening, to accessPoint: AccessPoint, walkway: Double) -> Reach {
         guard let widths = widths(from: entry) else { return Reach(walkwayWidth: 0, stepWidth: nil, isReached: false) }
         let zone = grownZone(of: accessPoint)
-        let credited = zone.cells.map { (cell: $0, width: 2 * min(widths[$0], zone.caps[$0] ?? .infinity)) }
-        let widest = credited.map(\.width).max() ?? 0
-        let arrivals = credited.filter { $0.width >= walkway - 1e-9 }.map(\.cell)
+        let widest = 2 * zone.widest(widths)
+        let arrivals = walkway.isFinite ? zone.arrivals(widths, atLeast: walkway / 2) : []
         guard !arrivals.isEmpty else { return Reach(walkwayWidth: widest, stepWidth: nil, isReached: false) }
         let step = stepWidth(from: arrivals, to: accessPoint, in: zone, field: field)
         return Reach(walkwayWidth: widest, stepWidth: step, isReached: step >= constants.sidleWidth - 1e-9)
@@ -275,11 +274,10 @@ public struct RuleContext: Sendable {
         let zone = grownZone(of: accessPoint)
         let field = self.field
         guard
-            let arrival = zone.cells.filter({ 2 * min(widths[$0], zone.caps[$0] ?? .infinity) >= width - 1e-9 }).min(
-                by: {
-                    field.center(of: $0).distance(to: accessPoint.position)
-                        < field.center(of: $1).distance(to: accessPoint.position)
-                })
+            let arrival = zone.arrivals(widths, atLeast: width / 2).map(\.cell).min(by: {
+                field.center(of: $0).distance(to: accessPoint.position)
+                    < field.center(of: $1).distance(to: accessPoint.position)
+            })
         else { return nil }
         return field.route(from: start, to: arrival, minimumWidth: width)
     }
@@ -335,18 +333,20 @@ public struct RuleContext: Sendable {
     private func grownZone(for accessPoint: AccessPoint) -> GrownZone {
         let reach = constants.minimumPassageWidth / 2
         let zone = outline.clipped(to: accessPoint.useZone.shape)
-        guard zone.vertices.count >= 3, zone.area > 1e-9 else { return GrownZone(cells: [], members: [], caps: [:]) }
+        guard zone.vertices.count >= 3, zone.area > 1e-9 else {
+            return GrownZone(cells: [], members: [], partial: [], credit: CreditCache { _ in 0 })
+        }
         // An edge with the zone on neither side is a seam.
         let edges = zone.edges.filter { edge in
             guard edge.length > 1e-9 else { return false }
             let normal = Vec2(x: -edge.direction.z, z: edge.direction.x) * 1e-4
             return zone.contains(edge.midpoint + normal) != zone.contains(edge.midpoint - normal)
         }
-        func distanceToZone(_ point: Vec2) -> Double {
+        @Sendable func distanceToZone(_ point: Vec2) -> Double {
             zone.contains(point) ? 0 : edges.map { $0.distance(to: point) }.min() ?? .infinity
         }
         /// The point where the line from `point` to the nearest point of the zone crosses the reach boundary.
-        func ontoReach(_ point: Vec2) -> Vec2? {
+        @Sendable func ontoReach(_ point: Vec2) -> Vec2? {
             guard
                 let nearest = edges.map({ $0.closestPoint(to: point) }).min(by: {
                     $0.distance(to: point) < $1.distance(to: point)
@@ -362,12 +362,16 @@ public struct RuleContext: Sendable {
         let margin = reach + half
         let grown = BoundingBox(
             min: bounds.min - Vec2(x: margin, z: margin), max: bounds.max + Vec2(x: margin, z: margin))
-        var caps: [Int: Double] = [:]
+        var partial: Set<Int> = []
         let cells = field.cells(in: grown) { center in
             let corners = [
                 center + Vec2(x: -half, z: -half), center + Vec2(x: -half, z: half), center + Vec2(x: half, z: half),
                 center + Vec2(x: half, z: -half),
             ]
+            // Most cells are settled by their center: wholly within reach, or wholly beyond it.
+            let fromCenter = distanceToZone(center)
+            if fromCenter > reach + half * 2.squareRoot() + 1e-9 { return false }
+            if fromCenter + half * 2.squareRoot() <= reach + 1e-9 { return true }
             if corners.allSatisfy({ distanceToZone($0) <= reach + 1e-9 }) { return true }
             let square = ConvexShape(vertices: corners)
             let sides = square.edges
@@ -375,6 +379,17 @@ public struct RuleContext: Sendable {
                 corners.contains { zone.contains($0) } || zone.vertices.contains { square.contains($0) }
                 || edges.contains { edge in sides.contains { $0.distance(to: edge) <= reach + 1e-9 } }
             guard touches, let index = field.index(of: center) else { return false }
+            partial.insert(index)
+            return true
+        }
+        // The credit of a partly reached cell, computed only when a search needs it.
+        let credit: @Sendable (Int) -> Double = { index in
+            let center = field.center(of: index)
+            let corners = [
+                center + Vec2(x: -half, z: -half), center + Vec2(x: -half, z: half), center + Vec2(x: half, z: half),
+                center + Vec2(x: half, z: -half),
+            ]
+            let sides = polygonEdges(corners)
             var best = -1.0
             for u in stride(from: -half, through: half + 1e-9, by: half / 2) {
                 for v in stride(from: -half, through: half + 1e-9, by: half / 2) {
@@ -399,14 +414,16 @@ public struct RuleContext: Sendable {
                     } ?? center
                 best = field.exactClearance(at: point)
             }
-            caps[index] = best
-            return true
+            return best
         }
-        return GrownZone(cells: cells, members: Set(cells), caps: caps)
+        return GrownZone(cells: cells, members: Set(cells), partial: partial, credit: CreditCache(credit))
     }
 
     /// The measured width of the widest route inside `zone` from the arrival cells to the access point.
-    private func stepWidth(from arrivals: [Int], to accessPoint: AccessPoint, in zone: GrownZone, field: ClearanceField)
+    private func stepWidth(
+        from arrivals: [(cell: Int, value: Double)], to accessPoint: AccessPoint, in zone: GrownZone,
+        field: ClearanceField
+    )
         -> Double
     {
         guard
@@ -414,17 +431,62 @@ public struct RuleContext: Sendable {
                 accessPoint.position, within: constants.sidleWidth / 2, allowed: zone.members.contains)
         else { return 0 }
         let best = field.bottleneck(
-            from: arrivals.map { ($0, min(field.width(ofCell: $0) / 2, zone.caps[$0] ?? .infinity)) },
+            from: arrivals.map { ($0.cell, min(field.width(ofCell: $0.cell) / 2, $0.value)) },
             within: zone.cells)
         return 2 * (best[target] ?? 0)
     }
 }
 
-private struct GrownZone {
+private struct GrownZone: Sendable {
     var cells: [Int]
     var members: Set<Int>
-    /// For cells only partly within reach, the best clearance in the part that is.
-    var caps: [Int: Double]
+    /// The cells only partly within reach.
+    var partial: Set<Int>
+    /// For a partly reached cell, the best clearance in the part within reach; computed on first use.
+    var credit: CreditCache
+
+    /// Half the width a route arriving at `cell` with `routeHalfWidth` is credited with.
+    func credited(_ cell: Int, routeHalfWidth: Double) -> Double {
+        partial.contains(cell) ? min(routeHalfWidth, credit.value(cell)) : routeHalfWidth
+    }
+
+    /// The widest credited arrival among `cells`, visiting them from the widest route down and computing a partial
+    /// cell's credit only while it could still raise the answer.
+    func widest(_ halfWidths: [Double]) -> Double {
+        var best = 0.0
+        for cell in cells.sorted(by: { halfWidths[$0] > halfWidths[$1] }) {
+            guard halfWidths[cell] > best else { break }
+            best = max(best, credited(cell, routeHalfWidth: halfWidths[cell]))
+        }
+        return best
+    }
+
+    /// The cells a route of at least `halfWidth` arrives at, with their credited half widths.
+    func arrivals(_ halfWidths: [Double], atLeast halfWidth: Double) -> [(cell: Int, value: Double)] {
+        cells.compactMap { cell in
+            guard halfWidths[cell] >= halfWidth - 1e-9 else { return nil }
+            let value = credited(cell, routeHalfWidth: halfWidths[cell])
+            return value >= halfWidth - 1e-9 ? (cell, value) : nil
+        }
+    }
+}
+
+/// Partial cells' credits, computed once each. Rules may run on any thread, so access is locked.
+private final class CreditCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private let compute: @Sendable (Int) -> Double
+    private var values: [Int: Double] = [:]
+
+    init(_ compute: @escaping @Sendable (Int) -> Double) {
+        self.compute = compute
+    }
+
+    func value(_ cell: Int) -> Double {
+        if let cached = lock.withLock({ values[cell] }) { return cached }
+        let value = compute(cell)
+        lock.withLock { values[cell] = value }
+        return value
+    }
 }
 
 /// The clearance field and each entry's bottleneck search, computed once per context on first use. Rules may run on

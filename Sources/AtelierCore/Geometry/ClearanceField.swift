@@ -38,7 +38,7 @@ public struct ClearanceField: Sendable {
     private let refined: [Double]
     private let outline: Polygon
     private let walls: [Segment]
-    private let boxes: [Obstacle]
+    private let boxes: ObstacleIndex
     /// The clearances at grid corners and across shared cell edges, computed on first use.
     private let caps: CapCache
 
@@ -55,7 +55,7 @@ public struct ClearanceField: Sendable {
         self.rows = rows
 
         let walls = wallSegments(of: outline, without: openings)
-        let boxes = obstacles.map { Obstacle(shape: $0, bounds: $0.boundingBox, edges: $0.edges) }
+        let boxes = ObstacleIndex(obstacles.map { Obstacle(shape: $0, bounds: $0.boundingBox, edges: $0.edges) })
         self.outline = outline
         self.walls = walls
         self.boxes = boxes
@@ -380,19 +380,98 @@ private struct Obstacle: Sendable {
 }
 
 /// The exact distance from `point` to the nearest wall or obstacle; 0 outside the outline or inside an obstacle.
-private func geometricClearance(at point: Vec2, outline: Polygon, walls: [Segment], boxes: [Obstacle]) -> Double {
-    guard outline.contains(point) else { return 0 }
+private func geometricClearance(at point: Vec2, outline: Polygon, walls: [Segment], boxes: ObstacleIndex) -> Double {
+    // Parity alone: a point on the outline is 0 away from a wall, so either answer is right for it.
+    var inside = false
+    let vertices = outline.vertices
+    var previous = vertices[vertices.count - 1]
+    for vertex in vertices {
+        if (vertex.z > point.z) != (previous.z > point.z)
+            && point.x < vertex.x + (point.z - vertex.z) / (previous.z - vertex.z) * (previous.x - vertex.x)
+        {
+            inside.toggle()
+        }
+        previous = vertex
+    }
+    guard inside else { return 0 }
     var nearest = Double.infinity
     for wall in walls {
         nearest = min(nearest, wall.distance(to: point))
     }
-    for box in boxes where distance(from: point, to: box.bounds) < nearest {
-        if box.shape.contains(point) { return 0 }
-        for edge in box.edges {
-            nearest = min(nearest, edge.distance(to: point))
+    return boxes.nearest(to: point, within: nearest)
+}
+
+/// Obstacles bucketed on a 0.5 m grid, so a clearance query looks only at obstacles near the point.
+private struct ObstacleIndex: Sendable {
+    private let obstacles: [Obstacle]
+    private let origin: Vec2
+    private let bucketSize = 0.5
+    private let columns: Int
+    private let rows: Int
+    private let buckets: [[Int]]
+
+    init(_ obstacles: [Obstacle]) {
+        self.obstacles = obstacles
+        let bounds = BoundingBox(enclosing: obstacles.flatMap { [$0.bounds.min, $0.bounds.max] })
+        origin = bounds.min
+        columns = max(1, Int((bounds.width / bucketSize).rounded(.up)) + 1)
+        rows = max(1, Int((bounds.depth / bucketSize).rounded(.up)) + 1)
+        var buckets = Array(repeating: [Int](), count: columns * rows)
+        for (index, obstacle) in obstacles.enumerated() {
+            let low = (
+                Int((obstacle.bounds.min.x - origin.x) / bucketSize),
+                Int((obstacle.bounds.min.z - origin.z) / bucketSize)
+            )
+            let high = (
+                Int((obstacle.bounds.max.x - origin.x) / bucketSize),
+                Int((obstacle.bounds.max.z - origin.z) / bucketSize)
+            )
+            for row in max(0, low.1)...min(rows - 1, high.1) {
+                for column in max(0, low.0)...min(columns - 1, high.0) {
+                    buckets[row * columns + column].append(index)
+                }
+            }
         }
+        self.buckets = buckets
     }
-    return nearest.isFinite ? nearest : 0
+
+    /// The distance from `point` to the nearest obstacle, or `limit` when none is nearer; 0 inside one.
+    func nearest(to point: Vec2, within limit: Double) -> Double {
+        guard !obstacles.isEmpty else { return limit.isFinite ? limit : 0 }
+        var nearest = limit
+        let column = Int(((point.x - origin.x) / bucketSize).rounded(.down))
+        let row = Int(((point.z - origin.z) / bucketSize).rounded(.down))
+        func visit(_ nextColumn: Int, _ nextRow: Int) -> Bool {
+            guard nextRow >= 0, nextRow < rows, nextColumn >= 0, nextColumn < columns else { return false }
+            // An obstacle in several buckets is checked again, but its bounds reject it cheaply.
+            for index in buckets[nextRow * columns + nextColumn] {
+                let obstacle = obstacles[index]
+                guard distance(from: point, to: obstacle.bounds) < nearest else { continue }
+                if obstacle.shape.contains(point) { return true }
+                for edge in obstacle.edges {
+                    nearest = min(nearest, edge.distance(to: point))
+                }
+            }
+            return false
+        }
+        var ring = 0
+        while ring <= columns + rows {
+            // Every bucket in this ring is at least (ring - 1) buckets from the point.
+            if Double(ring - 1) * bucketSize >= nearest { break }
+            if ring == 0 {
+                if visit(column, row) { return 0 }
+            } else {
+                for offset in -ring...ring {
+                    if visit(column + offset, row - ring) || visit(column + offset, row + ring) { return 0 }
+                }
+                for offset in (-ring + 1)...(ring - 1) {
+                    if visit(column - ring, row + offset) || visit(column + ring, row + offset) { return 0 }
+                }
+            }
+            ring += 1
+        }
+        return nearest.isFinite ? nearest : 0
+    }
 }
 
 /// Corner and edge clearances, filled in as searches need them.
