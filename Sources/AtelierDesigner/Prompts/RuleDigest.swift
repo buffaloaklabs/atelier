@@ -45,7 +45,8 @@ public enum RuleDigest {
     private static let sentences: [String: @Sendable (RuleConstants) -> String] = [
         // Hard rules.
         "containment": { c in
-            "every floor item's footprint, rugs included, lies inside the room outline (at most "
+            "the footprint of every item that stands or lies on the floor (floor items and rugs) lies inside the room "
+                + "outline (at most "
                 + "\(M.meters(c.containmentTolerance)) outside). A wall-mounted item hangs flat on a wall: its back "
                 + "within \(M.meters(c.wallMountTolerance)) of the wall, facing straight out of it within "
                 + "\(M.degrees(c.wallMountAngleTolerance)). Surface items, such as a table lamp or a ceiling light, are "
@@ -152,8 +153,8 @@ public enum RuleDigest {
             "a bookshelf, dresser, TV stand, sideboard, console table or bed has its back ideally "
                 + "\(M.meters(c.anchoredBackGapIdeal)) and acceptably \(M.meters(c.anchoredBackGapAcceptable)) from "
                 + "the wall behind it (a console table may back onto another piece instead). A sofa, loveseat or "
-                + "sectional has \(M.meters(c.sofaAgainstWall)) behind it to the nearest wall or item, or leaves a "
-                + "walkway behind it ideally \(M.meters(c.sofaWalkwayBehindIdeal)) and acceptably "
+                + "sectional has \(M.meters(c.sofaAgainstWall)) behind it to the nearest wall or item, or leaves clear "
+                + "floor behind it to walk through, ideally \(M.meters(c.sofaWalkwayBehindIdeal)) and acceptably "
                 + "\(M.meters(c.sofaWalkwayBehindAcceptable)) deep; a gap in between fails."
         },
         "windowBlocking": { c in
@@ -171,7 +172,8 @@ public enum RuleDigest {
                 + "ideally \(M.meters(c.nightstandGapIdeal)) and acceptably \(M.meters(c.nightstandGapAcceptable))."
         },
         "alignment": { c in
-            "every floor item except plants and floor lamps is parallel or perpendicular to its nearest wall, ideally "
+            "every item that stands or lies on the floor (floor items and rugs), except plants and floor lamps, is "
+                + "parallel or perpendicular to its nearest wall, ideally "
                 + "within \(M.degrees(c.alignmentIdeal.upperBound)) and acceptably within "
                 + "\(M.degrees(c.alignmentAcceptable.upperBound))."
         },
@@ -181,7 +183,8 @@ public enum RuleDigest {
                 + "the room's bounding box."
         },
         "deadZone": { c in
-            "the largest empty circle touching no item (rugs included), wall or primary walkway covers ideally "
+            "the largest empty circle touching no item (rugs included), no wall and none of the routes "
+                + "primaryWalkway measures (each taken as \(M.meters(c.minimumPassageWidth)) wide) covers ideally "
                 + "\(M.percent(c.deadZoneIdeal)) and acceptably \(M.percent(c.deadZoneAcceptable)) of the floor."
         },
         "deskGlare": { c in

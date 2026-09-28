@@ -9,7 +9,8 @@ public enum Conventions {
         +z, so yaw 0 faces +z (down the page), yaw 90 faces +x (right), yaw 180 faces -z (up the page) and yaw 270 \
         faces -x (left).
         - width runs along the item's local x (its left to right), depth along its local z (back to front), height \
-        straight up. elevation is the height of the item's bottom above the floor: 0 for floor items.
+        straight up. elevation is the height of the item's bottom above the floor: 0 for items that stand or lie on \
+        the floor.
         - Walls, doors, windows and fixed features are referred to by their IDs, never by compass direction.
         """
 }

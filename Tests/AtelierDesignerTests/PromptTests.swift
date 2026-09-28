@@ -314,6 +314,26 @@ struct PromptTests {
         #expect(prompt.contains("media, conversation"))
     }
 
+    @Test func floorItemMeansOneThingThroughoutThePrompt() throws {
+        // "Floor item" is mount floor and not a rug; where rugs are meant too, the prompt says so in other words.
+        let room = try catalog.room("living-rect")
+        let (instructions, prompt) = DirectLayoutPrompt.build(room: room, brief: brief())
+        let text = instructions + "\n" + prompt
+        #expect(instructions.contains("0 for items that stand or lie on the floor"))
+        #expect(!text.contains("0 for floor items"))
+        #expect(!text.contains("floor item's footprint, rugs included"))
+        let lines = prompt.split(separator: "\n")
+        let containment = try #require(lines.first { $0.hasPrefix("- containment ") })
+        #expect(containment.contains("every item that stands or lies on the floor (floor items and rugs)"))
+        let alignment = try #require(lines.first { $0.hasPrefix("- alignment ") })
+        #expect(alignment.contains("every item that stands or lies on the floor (floor items and rugs)"))
+        // "Walkway" names only the routes the primaryWalkway rule measures.
+        let anchoring = try #require(lines.first { $0.hasPrefix("- wallAnchoring ") })
+        #expect(!anchoring.contains("walkway"))
+        let deadZone = try #require(lines.first { $0.hasPrefix("- deadZone ") })
+        #expect(deadZone.contains("the routes primaryWalkway measures"))
+    }
+
     @Test func goldenPromptMatches() throws {
         let caseURL = repositoryRoot.appending(path: "Evals/cases/living-rect--family-movie-nights.case.json")
         struct CaseFile: Decodable {
