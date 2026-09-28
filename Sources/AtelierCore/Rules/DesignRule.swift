@@ -92,7 +92,7 @@ extension DesignRule {
         itemIDs: [String] = [],
         openingIDs: [String] = [],
         featureIDs: [String] = [],
-        measurements: [Measurement] = [],
+        measurements: [RuleMeasurement] = [],
         score: Double? = nil,
         overlays: [Overlay] = []
     ) -> RuleFinding {

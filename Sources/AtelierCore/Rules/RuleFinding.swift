@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Values are rounded to 0.1 mm (or 0.0001 degree or ratio) so reports are stable and readable. A one-sided range uses
 /// `.infinity` for its open end; JSON leaves that end out (`{"min": 0.61}`).
-public struct Measurement: Codable, Sendable, Equatable {
+public struct RuleMeasurement: Codable, Sendable, Equatable {
     public enum Unit: String, Codable, Sendable {
         case meters
         case degrees
@@ -176,7 +176,7 @@ public struct RuleFinding: Codable, Sendable, Equatable {
     public var itemIDs: [String]
     public var openingIDs: [String]
     public var featureIDs: [String]
-    public var measurements: [Measurement]
+    public var measurements: [RuleMeasurement]
     /// In 0…1 for an applicable soft finding; `nil` for hard and not-applicable findings.
     public var score: Double?
     public var message: String
@@ -189,7 +189,7 @@ public struct RuleFinding: Codable, Sendable, Equatable {
         itemIDs: [String] = [],
         openingIDs: [String] = [],
         featureIDs: [String] = [],
-        measurements: [Measurement] = [],
+        measurements: [RuleMeasurement] = [],
         score: Double? = nil,
         message: String,
         overlays: [Overlay] = []
@@ -217,7 +217,7 @@ public struct RuleFinding: Codable, Sendable, Equatable {
     }
 }
 
-/// `value` rounded to four decimals. Measurements never pass a non-finite value here (see `Measurement.isMeasured`);
+/// `value` rounded to four decimals. Measurements never pass a non-finite value here (see `RuleMeasurement.isMeasured`);
 /// for coordinates and scores, infinities clamp to ±1,000,000 and NaN becomes 0 so every report encodes as JSON.
 func roundedForReport(_ value: Double) -> Double {
     guard !value.isNaN else { return 0 }

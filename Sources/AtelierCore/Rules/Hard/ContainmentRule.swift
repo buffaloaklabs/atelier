@@ -23,7 +23,7 @@ public struct ContainmentRule: DesignRule {
                 let shape = item.footprint.shape
                 let outside = depthOutside(shape, of: context.outline)
                 let inside = context.outline.contains(shape, tolerance: tolerance)
-                let measurement = Measurement(
+                let measurement = RuleMeasurement(
                     name: "distance outside the room", value: outside, unit: .meters, acceptable: 0...tolerance)
                 findings.append(
                     inside
@@ -53,7 +53,7 @@ public struct ContainmentRule: DesignRule {
         }
         let nearest = gaps.min { $0.gap < $1.gap }
         let gap = nearest?.gap ?? .infinity
-        let measurement = Measurement(
+        let measurement = RuleMeasurement(
             name: "gap between its back and the wall", value: gap, unit: .meters,
             acceptable: 0...context.constants.wallMountTolerance)
         if let nearest, gap <= context.constants.wallMountTolerance {

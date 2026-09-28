@@ -20,7 +20,7 @@ public struct BalanceRule: DesignRule {
         let roomCenter = context.outline.centroid
         let bounds = context.outline.boundingBox
         let diagonal = (bounds.width * bounds.width + bounds.depth * bounds.depth).squareRoot()
-        let measurement = Measurement(
+        let measurement = RuleMeasurement(
             name: "offset of the furniture's center", value: center.distance(to: roomCenter) / diagonal, unit: .ratio,
             ideal: context.constants.balanceIdeal, acceptable: context.constants.balanceAcceptable)
         return [

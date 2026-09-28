@@ -31,7 +31,7 @@ public struct WindowBlockingRule: DesignRule {
                 false, "\(names) rises \(feetAndInches(tallest - window.sillHeight)) above the sill of \(window.id).",
                 itemIDs: blocking.map(\.id), openingIDs: [window.id],
                 measurements: [
-                    Measurement(
+                    RuleMeasurement(
                         name: "height over the sill", value: tallest - window.sillHeight, unit: .meters,
                         acceptable: -Double.infinity...constants.windowSillAllowance)
                 ],

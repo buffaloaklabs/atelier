@@ -38,7 +38,7 @@ public struct DoorApproachClearRule: DesignRule {
                 "\(names) stands \(feetAndInches(nearest)) in front of \(opening.id); keep \(feetAndInches(depth)) clear.",
                 itemIDs: hits.map(\.item.id), openingIDs: [opening.id],
                 measurements: [
-                    Measurement(
+                    RuleMeasurement(
                         name: "clear depth in front of \(opening.id)", value: nearest, unit: .meters,
                         acceptable: depth...Double.infinity)
                 ],

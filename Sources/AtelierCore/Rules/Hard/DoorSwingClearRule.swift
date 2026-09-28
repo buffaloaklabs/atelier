@@ -33,7 +33,7 @@ public struct DoorSwingClearRule: DesignRule {
                 .fail, "\(names) is in the swing of \(opening.id).", itemIDs: hits.map(\.item.id),
                 openingIDs: [opening.id],
                 measurements: [
-                    Measurement(name: "reach into the swing", value: deepest, unit: .meters, acceptable: 0...0)
+                    RuleMeasurement(name: "reach into the swing", value: deepest, unit: .meters, acceptable: 0...0)
                 ],
                 overlays: clearance + hits.map { Overlay(.shape($0.item.footprint.shape), kind: .violation) })
         }

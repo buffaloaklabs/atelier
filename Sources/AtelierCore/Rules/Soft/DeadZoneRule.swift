@@ -32,7 +32,7 @@ public struct DeadZoneRule: DesignRule {
             }
         }
         let disc = context.field.largestEmptyDisc(additionalObstacles: obstacles)
-        let measurement = Measurement(
+        let measurement = RuleMeasurement(
             name: "largest empty circle", value: Double.pi * disc.radius * disc.radius / context.outline.area,
             unit: .ratio, ideal: constants.deadZoneIdeal, acceptable: constants.deadZoneAcceptable)
         let circle = ConvexShape(
@@ -41,7 +41,7 @@ public struct DeadZoneRule: DesignRule {
             scored(
                 "The largest open circle, \(feetAndInches(disc.radius * 2)) across, covers "
                     + "\(String(format: "%.0f", measurement.value * 100))% of the floor.",
-                measurements: [measurement, Measurement(name: "radius", value: disc.radius, unit: .meters)],
+                measurements: [measurement, RuleMeasurement(name: "radius", value: disc.radius, unit: .meters)],
                 overlays: disc.radius > 0 ? [Overlay(.shape(circle), kind: .measurement)] : [])
         ]
     }

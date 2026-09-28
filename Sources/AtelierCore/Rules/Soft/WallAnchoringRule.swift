@@ -27,7 +27,7 @@ public struct WallAnchoringRule: DesignRule {
                 let gap = context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: [item.id])
                 let againstWall =
                     gap <= (constants.sofaAgainstWall.upperBound + constants.sofaWalkwayBehindAcceptable.lowerBound) / 2
-                let measurement = Measurement(
+                let measurement = RuleMeasurement(
                     name: "clear space behind", value: gap, unit: .meters,
                     ideal: againstWall ? constants.sofaAgainstWall : constants.sofaWalkwayBehindIdeal,
                     acceptable: againstWall ? constants.sofaAgainstWall : constants.sofaWalkwayBehindAcceptable)
@@ -40,7 +40,7 @@ public struct WallAnchoringRule: DesignRule {
             if item.kind == .consoleTable {
                 gap = min(gap, context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: [item.id]))
             }
-            let measurement = Measurement(
+            let measurement = RuleMeasurement(
                 name: "gap behind it", value: gap, unit: .meters, ideal: constants.anchoredBackGapIdeal,
                 acceptable: constants.anchoredBackGapAcceptable)
             return scored(

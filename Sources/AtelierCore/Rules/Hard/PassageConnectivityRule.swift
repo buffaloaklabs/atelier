@@ -31,17 +31,17 @@ public struct PassageConnectivityRule: DesignRule {
                     openingIDs: context.entries.map(\.id))
             }
             let from = unreachable.map(\.entry.id).joined(separator: ", ")
-            let measurement: Measurement
+            let measurement: RuleMeasurement
             let detail: String
             if let step = first.reach.stepWidth {
-                measurement = Measurement(
+                measurement = RuleMeasurement(
                     name: "widest step to the access point", value: step, unit: .meters,
                     acceptable: constants.sidleWidth...Double.infinity)
                 detail =
                     "a walkway arrives, but the last step to it is \(feetAndInches(step)) wide, under "
                     + "\(feetAndInches(constants.sidleWidth))"
             } else {
-                measurement = Measurement(
+                measurement = RuleMeasurement(
                     name: "widest path from \(first.entry.id)", value: first.reach.walkwayWidth, unit: .meters,
                     acceptable: walkway...Double.infinity)
                 detail =

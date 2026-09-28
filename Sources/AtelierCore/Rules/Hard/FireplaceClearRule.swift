@@ -38,7 +38,7 @@ public struct FireplaceClearRule: DesignRule {
                 "\(names) is \(feetAndInches(nearest)) from \(fireplace.id); keep \(feetAndInches(clearance)) clear.",
                 itemIDs: hits.map(\.item.id), featureIDs: [fireplace.id],
                 measurements: [
-                    Measurement(
+                    RuleMeasurement(
                         name: "distance from the fireplace", value: nearest, unit: .meters,
                         acceptable: clearance...Double.infinity)
                 ],

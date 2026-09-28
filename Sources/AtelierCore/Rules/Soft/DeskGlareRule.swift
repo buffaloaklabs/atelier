@@ -24,7 +24,7 @@ public struct DeskGlareRule: DesignRule {
                 return (window, acos(min(abs(direction.dot(forward)), 1)) * 180 / .pi)
             }
             guard let worst = angles.min(by: { $0.angle < $1.angle }) else { return nil }
-            let measurement = Measurement(
+            let measurement = RuleMeasurement(
                 name: "angle to \(worst.window.id) off the desk's axis", value: worst.angle, unit: .degrees,
                 acceptable: constants.deskGlareAngle...90)
             let passed = worst.angle > constants.deskGlareAngle

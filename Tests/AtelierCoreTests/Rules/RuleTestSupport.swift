@@ -89,7 +89,7 @@ func goldenText(_ report: RuleReport) throws -> String {
         var openingIDs: [String]?
         var featureIDs: [String]?
         var message: String
-        var measurements: [AtelierCore.Measurement]?
+        var measurements: [RuleMeasurement]?
     }
     let summaries = try report.summaries.map { summary in
         try line(

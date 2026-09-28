@@ -29,7 +29,7 @@ public struct ConversationDistanceRule: DesignRule {
                     let across = b.frontEdge.midpoint - a.frontEdge.midpoint
                     guard a.forward.dot(across) > 0, b.forward.dot(-across) > 0 else { continue }
                     let distance = a.frontEdge.midpoint.distance(to: b.frontEdge.midpoint)
-                    let measurement = Measurement(
+                    let measurement = RuleMeasurement(
                         name: "distance between front edges", value: distance, unit: .meters,
                         ideal: constants.conversationDistanceIdeal, acceptable: constants.conversationDistanceAcceptable
                     )

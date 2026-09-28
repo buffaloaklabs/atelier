@@ -24,7 +24,7 @@ public struct PrimaryWalkwayRule: DesignRule {
         for (index, first) in context.entries.enumerated() {
             for second in context.entries[(index + 1)...] {
                 let widest = context.widestPath(from: first, to: second)
-                let measurement = Measurement(
+                let measurement = RuleMeasurement(
                     name: "widest path between \(first.id) and \(second.id)", value: widest ?? 0, unit: .meters,
                     ideal: constants.primaryWalkwayIdeal, acceptable: constants.primaryWalkwayAcceptable)
                 let route = widest.flatMap {
@@ -41,7 +41,7 @@ public struct PrimaryWalkwayRule: DesignRule {
             for zone in context.layout.zones {
                 guard let target = context.mainItem(of: zone), let best = context.bestAccess(to: zone, from: main)
                 else { continue }
-                let measurement = Measurement(
+                let measurement = RuleMeasurement(
                     name: "widest path from \(main.id)", value: best.width, unit: .meters,
                     ideal: constants.primaryWalkwayIdeal, acceptable: constants.primaryWalkwayAcceptable)
                 let route =

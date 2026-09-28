@@ -16,7 +16,7 @@ public struct AlignmentRule: DesignRule {
             $0.mount == .floor && $0.kind != .plant && $0.kind != .floorLamp
         }.compactMap { item -> RuleFinding? in
             guard let nearest = context.nearestWall(to: item) else { return nil }
-            let measurement = Measurement(
+            let measurement = RuleMeasurement(
                 name: "turn from its nearest wall", value: nearest.angleDegrees, unit: .degrees,
                 ideal: constants.alignmentIdeal, acceptable: constants.alignmentAcceptable)
             return scored(

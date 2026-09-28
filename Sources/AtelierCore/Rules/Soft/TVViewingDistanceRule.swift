@@ -19,7 +19,7 @@ public struct TVViewingDistanceRule: DesignRule {
             let front = seat.footprint.frontEdge.midpoint
             let distance = front.distance(to: screen)
             let diagonal = tv.size.width / constants.tvWidthPerDiagonal
-            let ratio = Measurement(
+            let ratio = RuleMeasurement(
                 name: "distance in screen diagonals", value: distance / diagonal, unit: .ratio,
                 ideal: constants.tvViewingIdeal, acceptable: constants.tvViewingAcceptable)
             let inches = Int((diagonal / Length.metersPerInch).rounded())
@@ -27,7 +27,7 @@ public struct TVViewingDistanceRule: DesignRule {
                 "\(seat.name) is \(feetAndInches(distance)) from the \(inches)-inch screen: \(ratio.described) "
                     + "diagonals.",
                 itemIDs: [seat.id, tv.id],
-                measurements: [ratio, Measurement(name: "distance to the screen", value: distance, unit: .meters)],
+                measurements: [ratio, RuleMeasurement(name: "distance to the screen", value: distance, unit: .meters)],
                 overlays: [Overlay(.segment(Segment(a: front, b: screen)), kind: .measurement)])
         }
         return findings.isEmpty ? [notApplicable("No TV with a seat in its zone.")] : findings

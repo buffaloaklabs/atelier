@@ -25,7 +25,7 @@ public struct DiningClearanceRule: DesignRule {
                 (box.rightEdge, box.right),
             ]
             let clear = sides.map { context.clearDistance(from: $0.0, direction: $0.1, ignoring: ignoring) }.min() ?? 0
-            let measurement = Measurement(
+            let measurement = RuleMeasurement(
                 name: "clear around the table", value: clear, unit: .meters, ideal: constants.diningClearanceIdeal,
                 acceptable: constants.diningClearanceAcceptable)
             return scored(

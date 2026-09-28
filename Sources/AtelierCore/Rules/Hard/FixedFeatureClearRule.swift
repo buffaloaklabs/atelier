@@ -26,7 +26,7 @@ public struct FixedFeatureClearRule: DesignRule {
             return finding(
                 .fail, "\(names) stands on \(feature.id) (\(feature.kind.rawValue)).",
                 itemIDs: hits.map(\.item.id), featureIDs: [feature.id],
-                measurements: [Measurement(name: "overlap", value: deepest, unit: .meters, acceptable: 0...0)],
+                measurements: [RuleMeasurement(name: "overlap", value: deepest, unit: .meters, acceptable: 0...0)],
                 overlays: [Overlay(.shape(shape), kind: .clearance)]
                     + hits.map { Overlay(.shape($0.item.footprint.shape), kind: .violation) })
         }

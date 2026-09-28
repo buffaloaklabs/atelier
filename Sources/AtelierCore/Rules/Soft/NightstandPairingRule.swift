@@ -27,17 +27,17 @@ public struct NightstandPairingRule: DesignRule {
             }
             guard !own.isEmpty else { return nil }
             let headLimit = box.depth * constants.nightstandHeadShare
-            let measurements = own.flatMap { nightstand -> [Measurement] in
+            let measurements = own.flatMap { nightstand -> [RuleMeasurement] in
                 let offset = nightstand.position - box.backEdge.midpoint
                 return [
-                    Measurement(
+                    RuleMeasurement(
                         name: "gap between \(nightstand.id) and the bed",
                         value: nightstand.footprint.shape.distance(to: box.shape), unit: .meters,
                         ideal: constants.nightstandGapIdeal, acceptable: constants.nightstandGapAcceptable),
-                    Measurement(
+                    RuleMeasurement(
                         name: "distance of \(nightstand.id) from the head", value: offset.dot(box.forward),
                         unit: .meters, ideal: 0...headLimit, acceptable: 0...headLimit),
-                    Measurement(
+                    RuleMeasurement(
                         name: "reach of \(nightstand.id) past the bed's side",
                         value: abs(offset.dot(box.right)) - box.width / 2, unit: .meters,
                         ideal: 0...Double.infinity, acceptable: 0...Double.infinity),

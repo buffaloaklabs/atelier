@@ -20,7 +20,7 @@ public struct BedSideAccessRule: DesignRule {
         return beds.map { bed in
             let box = bed.footprint
             let sides = context.accessPoints.filter { $0.itemID == bed.id }.map(\.side).sorted()
-            var measurements = sides.compactMap { side -> Measurement? in
+            var measurements = sides.compactMap { side -> RuleMeasurement? in
                 let footHalf: Segment
                 let direction: Vec2
                 switch side {
@@ -33,13 +33,13 @@ public struct BedSideAccessRule: DesignRule {
                 case .front, .back:
                     return nil
                 }
-                return Measurement(
+                return RuleMeasurement(
                     name: "clear beside the \(side.rawValue) side",
                     value: context.clearDistance(from: footHalf, direction: direction, ignoring: [bed.id]),
                     unit: .meters, ideal: constants.bedSideIdeal, acceptable: constants.bedSideAcceptable)
             }
             measurements.append(
-                Measurement(
+                RuleMeasurement(
                     name: "clear at the foot",
                     value: context.clearDistance(from: box.frontEdge, direction: box.forward, ignoring: [bed.id]),
                     unit: .meters, ideal: constants.bedFootIdeal, acceptable: constants.bedFootAcceptable))

@@ -68,7 +68,7 @@ public enum ReportFormatter {
     }
 
     /// `name: value; ideal …; acceptable …`, lengths in feet and inches with meters in parentheses.
-    static func describe(_ measurement: AtelierCore.Measurement) -> String {
+    static func describe(_ measurement: RuleMeasurement) -> String {
         var parts = ["\(measurement.name): \(value(measurement.value, measurement.unit))"]
         if let ideal = measurement.ideal {
             parts.append("ideal \(range(ideal, measurement.unit))")
@@ -79,7 +79,7 @@ public enum ReportFormatter {
         return parts.joined(separator: "; ")
     }
 
-    static func value(_ value: Double, _ unit: AtelierCore.Measurement.Unit) -> String {
+    static func value(_ value: Double, _ unit: RuleMeasurement.Unit) -> String {
         switch unit {
         case .meters: "\(Length.feetAndInches(value)) (\(String(format: "%.2f", value)) m)"
         case .degrees: "\(number(value))°"
@@ -87,7 +87,7 @@ public enum ReportFormatter {
         }
     }
 
-    static func range(_ range: ClosedRange<Double>, _ unit: AtelierCore.Measurement.Unit) -> String {
+    static func range(_ range: ClosedRange<Double>, _ unit: RuleMeasurement.Unit) -> String {
         let low = range.lowerBound.isFinite ? range.lowerBound : nil
         let high = range.upperBound.isFinite ? range.upperBound : nil
         switch (low, high) {

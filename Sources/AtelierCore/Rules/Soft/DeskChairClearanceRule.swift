@@ -19,7 +19,7 @@ public struct DeskChairClearanceRule: DesignRule {
             let chair = AccessPoint.chair(at: desk, among: context.layout.items)
             let ignoring = Set([desk.id] + (chair.map { [$0.id] } ?? []))
             let clear = context.clearDistance(from: box.frontEdge, direction: box.forward, ignoring: ignoring)
-            let measurement = Measurement(
+            let measurement = RuleMeasurement(
                 name: "clear behind the chair side", value: clear, unit: .meters,
                 ideal: constants.deskChairClearanceIdeal, acceptable: constants.deskChairClearanceAcceptable)
             return scored(

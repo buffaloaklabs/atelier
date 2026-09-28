@@ -25,13 +25,13 @@ public struct LightingLayersRule: DesignRule {
             return [notApplicable("No furniture or seats to light.")]
         }
         let lamps = items.filter { $0.kind == .floorLamp || $0.kind == .tableLamp }
-        var measurements: [Measurement] = []
+        var measurements: [RuleMeasurement] = []
         var unlit: [PlacedItem] = []
         for seat in seats {
             let nearest = lamps.map { $0.footprint.shape.distance(to: seat.footprint.shape) }.min()
             if let nearest {
                 measurements.append(
-                    Measurement(
+                    RuleMeasurement(
                         name: "distance from \(seat.id) to the nearest lamp", value: nearest, unit: .meters,
                         acceptable: 0...constants.lampReach))
             }

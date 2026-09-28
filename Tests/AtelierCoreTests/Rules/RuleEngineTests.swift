@@ -120,7 +120,7 @@ struct RuleEngineTests {
         let value: Double
 
         func evaluate(_ context: RuleContext) -> [RuleFinding] {
-            let measurement = Measurement(
+            let measurement = RuleMeasurement(
                 name: "gap from the sofa", value: value, unit: .meters, ideal: 0.4...0.5, acceptable: 0.3...0.6)
             return severity == .hard
                 ? [finding(.pass, "Measured.", measurements: [measurement])]
@@ -147,7 +147,7 @@ struct RuleEngineTests {
     }
 
     @Test func finiteMeasurementIsMeasured() {
-        #expect(Measurement(name: "gap", value: 0.4, unit: .meters).isMeasured)
+        #expect(RuleMeasurement(name: "gap", value: 0.4, unit: .meters).isMeasured)
     }
 
     @Test func reportIsDeterministic() throws {
@@ -172,12 +172,12 @@ struct RuleEngineTests {
     }
 
     @Test func oneSidedRangesEncodeWithoutInfinity() throws {
-        let measurement = Measurement(
+        let measurement = RuleMeasurement(
             name: "clear width", value: 0.5, unit: .meters, ideal: 0.91...Double.infinity,
             acceptable: 0.61...Double.infinity)
         let data = try ContractCoding.encoder.encode(measurement)
         #expect(!String(decoding: data, as: UTF8.self).contains("inf"))
-        #expect(try ContractCoding.decoder.decode(Measurement.self, from: data) == measurement)
+        #expect(try ContractCoding.decoder.decode(RuleMeasurement.self, from: data) == measurement)
     }
 
     @Test func constantsQuoteTheSpecThresholds() {

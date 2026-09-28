@@ -27,7 +27,7 @@ extension DesignRule {
         itemIDs: [String] = [],
         openingIDs: [String] = [],
         featureIDs: [String] = [],
-        measurements: [Measurement],
+        measurements: [RuleMeasurement],
         overlays: [Overlay] = []
     ) -> RuleFinding {
         let score =
@@ -47,7 +47,7 @@ extension DesignRule {
         itemIDs: [String] = [],
         openingIDs: [String] = [],
         featureIDs: [String] = [],
-        measurements: [Measurement] = [],
+        measurements: [RuleMeasurement] = [],
         overlays: [Overlay] = []
     ) -> RuleFinding {
         finding(
@@ -56,7 +56,7 @@ extension DesignRule {
     }
 }
 
-extension Measurement {
+extension RuleMeasurement {
     /// The measurement for a person: the value, and the ideal range when there is one, in feet and inches for
     /// lengths, such as "1′ 5″ (ideal 1′ 4″ to 1′ 6″)".
     var described: String {

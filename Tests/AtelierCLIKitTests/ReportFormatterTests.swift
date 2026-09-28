@@ -17,7 +17,7 @@ struct ReportFormatterTests {
         let finding = RuleFinding(
             ruleID: "primaryWalkway", status: .fail, severity: .soft(weight: 3),
             measurements: [
-                AtelierCore.Measurement(
+                RuleMeasurement(
                     name: "widest path", value: 0.51, unit: .meters, ideal: 0.91...(.infinity),
                     acceptable: 0.61...(.infinity))
             ], score: 0, message: "Too narrow.")

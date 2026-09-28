@@ -27,10 +27,10 @@ public struct SeatingFacesFocalRule: DesignRule {
             let front = box.frontEdge.midpoint
             let toFocal = focal - front
             let angle = acos(min(max(toFocal.normalized.dot(box.forward), -1), 1)) * 180 / .pi
-            let angleMeasurement = Measurement(
+            let angleMeasurement = RuleMeasurement(
                 name: "angle to the focal point", value: angle, unit: .degrees,
                 ideal: constants.seatingFacingAngleIdeal, acceptable: constants.seatingFacingAngleAcceptable)
-            let offsetMeasurement = Measurement(
+            let offsetMeasurement = RuleMeasurement(
                 name: "sideways offset from the focal point", value: abs(toFocal.dot(box.right)), unit: .meters,
                 ideal: constants.seatingOffsetIdeal, acceptable: constants.seatingOffsetAcceptable)
             return scored(

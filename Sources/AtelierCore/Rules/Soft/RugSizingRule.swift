@@ -34,7 +34,7 @@ public struct RugSizingRule: DesignRule {
         return findings.isEmpty ? [notApplicable("No rug under a table, bed or seating.")] : findings
     }
 
-    private func score(_ measurement: Measurement) -> Double {
+    private func score(_ measurement: RuleMeasurement) -> Double {
         guard let ideal = measurement.ideal, let acceptable = measurement.acceptable else { return 1 }
         return SoftScore.score(measurement.value, ideal: ideal, acceptable: acceptable)
     }
@@ -44,7 +44,7 @@ public struct RugSizingRule: DesignRule {
         of rug: PlacedItem,
         shape: ConvexShape,
         in context: RuleContext
-    ) -> (subjects: [String], measurements: [Measurement])? {
+    ) -> (subjects: [String], measurements: [RuleMeasurement])? {
         let constants = context.constants
         let items = context.layout.items.filter { $0.mount == .floor && $0.id != rug.id }
         if let table = items.first(where: { $0.kind == .diningTable && shape.contains($0.position) }) {
@@ -60,7 +60,7 @@ public struct RugSizingRule: DesignRule {
             return (
                 [table.id],
                 [
-                    Measurement(
+                    RuleMeasurement(
                         name: "past \(table.id) on every side", value: past, unit: .meters,
                         ideal: constants.rugPastDiningTableIdeal, acceptable: constants.rugPastDiningTableAcceptable)
                 ]
@@ -76,7 +76,7 @@ public struct RugSizingRule: DesignRule {
             return (
                 [bed.id],
                 [
-                    Measurement(
+                    RuleMeasurement(
                         name: "past the sides of \(bed.id)", value: past, unit: .meters,
                         ideal: constants.rugPastBedIdeal, acceptable: constants.rugPastBedAcceptable)
                 ]
@@ -89,12 +89,12 @@ public struct RugSizingRule: DesignRule {
             seats = items.filter { $0.kind.isLoungeSeat && shape.overlaps($0.footprint.shape) }
         }
         guard !seats.isEmpty else { return nil }
-        var measurements: [Measurement] = []
+        var measurements: [RuleMeasurement] = []
         for seat in seats {
             let box = seat.footprint
             let under = [box.frontEdge.a, box.frontEdge.b].map { extent(of: shape, from: $0, along: -box.forward) }
             measurements.append(
-                Measurement(
+                RuleMeasurement(
                     name: "under the front of \(seat.id)", value: under.min() ?? 0, unit: .meters,
                     ideal: constants.rugUnderSeatIdeal, acceptable: constants.rugUnderSeatAcceptable))
             guard seat.kind.isSofa else { continue }
@@ -102,7 +102,7 @@ public struct RugSizingRule: DesignRule {
                 ("left", box.frontEdge.a, -box.right), ("right", box.frontEdge.b, box.right),
             ] {
                 measurements.append(
-                    Measurement(
+                    RuleMeasurement(
                         name: "past the \(end) end of \(seat.id)",
                         value: extent(of: shape, from: corner, along: direction),
                         unit: .meters, ideal: constants.rugPastSofaIdeal, acceptable: constants.rugPastSofaAcceptable))
@@ -112,7 +112,7 @@ public struct RugSizingRule: DesignRule {
     }
 
     /// The bare floor from each side of the rug to the nearest wall or floor-blocking feature.
-    private func border(of rug: PlacedItem, in context: RuleContext) -> [Measurement] {
+    private func border(of rug: PlacedItem, in context: RuleContext) -> [RuleMeasurement] {
         let constants = context.constants
         let box = rug.footprint
         let gaps = [
@@ -121,13 +121,13 @@ public struct RugSizingRule: DesignRule {
         ].map { context.wallDistance(from: $0.0, direction: $0.1, includingFeatures: true) }
         guard let nearest = gaps.min(), let farthest = gaps.max() else { return [] }
         var measurements = [
-            Measurement(
+            RuleMeasurement(
                 name: "bare floor to the nearest wall", value: nearest, unit: .meters, ideal: constants.rugBorderIdeal,
                 acceptable: constants.rugBorderAcceptable)
         ]
         if farthest <= constants.roomRugReach {
             measurements.append(
-                Measurement(
+                RuleMeasurement(
                     name: "widest bare-floor border", value: farthest, unit: .meters,
                     ideal: constants.roomRugBorderIdeal, acceptable: constants.roomRugBorderAcceptable))
         }

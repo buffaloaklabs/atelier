@@ -18,7 +18,7 @@ public struct CoffeeTableGapRule: DesignRule {
                 let box = sofa.footprint
                 let front = box.frontEdge.midpoint
                 let gap = table.footprint.corners.map { ($0 - front).dot(box.forward) }.min() ?? 0
-                let measurement = Measurement(
+                let measurement = RuleMeasurement(
                     name: "gap from the sofa", value: gap, unit: .meters, ideal: constants.coffeeTableGapIdeal,
                     acceptable: constants.coffeeTableGapAcceptable)
                 return scored(

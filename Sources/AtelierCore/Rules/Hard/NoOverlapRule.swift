@@ -25,7 +25,9 @@ public struct NoOverlapRule: DesignRule {
                     finding(
                         .fail, "\(first.name) and \(second.name) overlap by \(feetAndInches(depth)).",
                         itemIDs: [first.id, second.id],
-                        measurements: [Measurement(name: "overlap", value: depth, unit: .meters, acceptable: 0...0)],
+                        measurements: [
+                            RuleMeasurement(name: "overlap", value: depth, unit: .meters, acceptable: 0...0)
+                        ],
                         overlays: [Overlay(.shape(a), kind: .violation), Overlay(.shape(b), kind: .violation)]))
             }
         }
