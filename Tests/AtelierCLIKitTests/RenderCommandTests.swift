@@ -87,4 +87,15 @@ struct RenderCommandTests {
         #expect(!(try String(contentsOf: failing, encoding: .utf8)).contains("class=\"walkway\""))
         #expect(try String(contentsOf: all, encoding: .utf8).contains("class=\"walkway\""))
     }
+
+    @Test func noTicksLeavesOutTheRulers() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let with = directory.appendingPathComponent("with.svg")
+        let without = directory.appendingPathComponent("without.svg")
+        _ = try render(["office-small", "--output", with.path])
+        _ = try render(["office-small", "--no-ticks", "--output", without.path])
+        #expect(try String(contentsOf: with, encoding: .utf8).contains("class=\"ruler\""))
+        #expect(!(try String(contentsOf: without, encoding: .utf8)).contains("class=\"ruler\""))
+    }
 }

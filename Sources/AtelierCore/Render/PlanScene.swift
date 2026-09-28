@@ -87,6 +87,9 @@ public struct PlanScene: Sendable, Equatable {
         case violation
         case axis
         case scaleBar
+        /// Coordinate ticks in meters along the top and left of the room, and the origin marker: light, so they
+        /// never compete with the wall dimensions.
+        case ruler
     }
 
     public enum TextAnchor: String, Sendable {

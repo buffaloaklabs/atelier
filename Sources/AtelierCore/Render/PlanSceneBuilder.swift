@@ -24,6 +24,9 @@ public struct PlanOptions: Sendable, Equatable {
     /// Draw a dimension line along every wall and put its length in feet and inches under the wall's ID.
     public var showDimensions: Bool
     public var showWallIDs: Bool
+    /// Rulers in meters along the top and left of the room, a tick every 0.5 m and a number every 1 m, and a marker
+    /// at the origin (0, 0) when it is on the canvas.
+    public var showCoordinateTicks: Bool
     public var pixelsPerMeter: Double
     /// Meters of canvas on every side of the room's outline, which holds the wall and opening labels, the title, the
     /// scale bar and the axis marker.
@@ -34,6 +37,7 @@ public struct PlanOptions: Sendable, Equatable {
         showClearances: ClearanceDisplay = .failing,
         showDimensions: Bool = true,
         showWallIDs: Bool = true,
+        showCoordinateTicks: Bool = true,
         pixelsPerMeter: Double = 100,
         margin: Double = 1.5,
         theme: Theme = .automatic
@@ -41,6 +45,7 @@ public struct PlanOptions: Sendable, Equatable {
         self.showClearances = showClearances
         self.showDimensions = showDimensions
         self.showWallIDs = showWallIDs
+        self.showCoordinateTicks = showCoordinateTicks
         self.pixelsPerMeter = pixelsPerMeter
         self.margin = margin
         self.theme = theme
@@ -139,6 +144,7 @@ private struct SceneBuilder {
         placer.barriers += polygonEdges(outline)
 
         addFurniture()
+        if options.showCoordinateTicks { addCoordinateTicks() }
         addWalls()
         addOverlays()
         addLegend()
@@ -157,14 +163,14 @@ private struct SceneBuilder {
         let left = 0.25 * scale
         var title = room.name
         if let layout { title += " — \(layout.name)" }
-        addFixedText([title], at: PlanScene.Point(x: left, y: 0.3 * scale), anchor: .start, size: 13, bold: true)
+        addFixedText([title], at: PlanScene.Point(x: left, y: 0.25 * scale), anchor: .start, size: 13, bold: true)
         if let report {
             let failing = orderedUnique(
                 report.findings.filter { $0.severity == .hard && $0.status == .fail }.map(\.ruleID.rawValue))
             var status = report.isValid ? "VALID" : "INVALID, fails \(failing.joined(separator: ", "))"
             status += String(format: " · soft score %.2f", report.softScore)
             addFixedText(
-                [status], at: PlanScene.Point(x: left, y: 0.3 * scale + 18), anchor: .start, size: 11, bold: false,
+                [status], at: PlanScene.Point(x: left, y: 0.25 * scale + 17), anchor: .start, size: 11, bold: false,
                 style: report.isValid ? .label : .violation)
         }
 
@@ -189,6 +195,17 @@ private struct SceneBuilder {
                 bold: false, style: .scaleBar)
         }
 
+        // One meter under the feet.
+        let meterY = barY + barHeight + 7
+        let meter = [
+            PlanScene.Point(x: left, y: meterY), PlanScene.Point(x: left + scale, y: meterY),
+            PlanScene.Point(x: left + scale, y: meterY + 4), PlanScene.Point(x: left, y: meterY + 4),
+        ]
+        layers.furniture.append(PlanScene.Element(.polygon(meter), style: .scaleBar))
+        addFixedText(
+            ["1 m"], at: PlanScene.Point(x: left + scale + 5, y: meterY + 2), anchor: .start, size: 9, bold: false,
+            style: .scaleBar)
+
         // Axis marker: +x to the right and +z down the page, bottom right.
         let length = 0.4 * scale
         let axisOrigin = PlanScene.Point(
@@ -208,6 +225,86 @@ private struct SceneBuilder {
         addFixedText(
             ["+z"], at: PlanScene.Point(x: zTip.x, y: zTip.y + 11), anchor: .middle, size: 11, bold: true,
             style: .axis)
+    }
+
+    /// Rulers in room meters along the top and the left of the room's bounding box, and a marker at the room origin.
+    mutating func addCoordinateTicks() {
+        let box = room.outlinePolygon.boundingBox
+        let topY = 0.66 * scale
+        let leftX = 0.18 * scale
+        let startX = px(Vec2(x: box.min.x, z: box.min.z)).x
+        let endX = px(Vec2(x: box.max.x, z: box.min.z)).x
+        let startY = px(box.min).z
+        let endY = px(Vec2(x: box.min.x, z: box.max.z)).z
+        layers.furniture.append(
+            PlanScene.Element(
+                .polyline([PlanScene.Point(x: startX, y: topY), PlanScene.Point(x: endX, y: topY)]), style: .ruler))
+        layers.furniture.append(
+            PlanScene.Element(
+                .polyline([PlanScene.Point(x: leftX, y: startY), PlanScene.Point(x: leftX, y: endY)]), style: .ruler))
+        placer.barriers.append(Segment(a: Vec2(x: startX, z: topY), b: Vec2(x: endX, z: topY)))
+        placer.barriers.append(Segment(a: Vec2(x: leftX, z: startY), b: Vec2(x: leftX, z: endY)))
+
+        for (low, high, horizontal) in [(box.min.x, box.max.x, true), (box.min.z, box.max.z, false)] {
+            var value = (low * 2).rounded(.up) / 2
+            while value <= high + 1e-9 {
+                let whole = abs(value - value.rounded()) < 1e-9
+                let length = whole ? 7.0 : 4.0
+                if horizontal {
+                    let x = px(Vec2(x: value, z: box.min.z)).x
+                    layers.furniture.append(
+                        PlanScene.Element(
+                            .polyline([PlanScene.Point(x: x, y: topY), PlanScene.Point(x: x, y: topY + length)]),
+                            style: .ruler))
+                    if whole {
+                        addFixedText(
+                            [SceneBuilder.meters(value)], at: PlanScene.Point(x: x, y: topY - 8), anchor: .middle,
+                            size: 8, bold: false, style: .ruler)
+                    }
+                } else {
+                    let y = px(Vec2(x: box.min.x, z: value)).z
+                    layers.furniture.append(
+                        PlanScene.Element(
+                            .polyline([PlanScene.Point(x: leftX, y: y), PlanScene.Point(x: leftX + length, y: y)]),
+                            style: .ruler))
+                    if whole {
+                        addFixedText(
+                            [SceneBuilder.meters(value)], at: PlanScene.Point(x: leftX - 4, y: y), anchor: .end,
+                            size: 8, bold: false, style: .ruler)
+                    }
+                }
+                value += 0.5
+            }
+        }
+        addFixedText(
+            ["x (m)"], at: PlanScene.Point(x: endX + 8, y: topY), anchor: .start, size: 8, bold: false, style: .ruler)
+        addFixedText(
+            ["z (m)"], at: PlanScene.Point(x: leftX, y: endY + 10), anchor: .middle, size: 8, bold: false,
+            style: .ruler)
+
+        // The origin, where it is on the canvas: a small circled cross.
+        let origin = px(.zero)
+        guard origin.x >= 0, origin.z >= 0, origin.x <= bounds.width, origin.z <= bounds.height else { return }
+        let center = point(origin)
+        let arm = 7.0
+        layers.furniture.append(PlanScene.Element(.circle(center: center, radius: 4), style: .ruler))
+        layers.furniture.append(
+            PlanScene.Element(
+                .polyline([
+                    PlanScene.Point(x: center.x - arm, y: center.y), PlanScene.Point(x: center.x + arm, y: center.y),
+                ]),
+                style: .ruler))
+        layers.furniture.append(
+            PlanScene.Element(
+                .polyline([
+                    PlanScene.Point(x: center.x, y: center.y - arm), PlanScene.Point(x: center.x, y: center.y + arm),
+                ]),
+                style: .ruler))
+    }
+
+    /// A whole number of meters, as the rulers print it.
+    static func meters(_ value: Double) -> String {
+        String(Int(value.rounded()))
     }
 
     mutating func addFixedText(

@@ -27,6 +27,9 @@ public struct RenderCommand: ParsableCommand {
     @Flag(inversion: .prefixedNo, help: "Draw wall dimensions in feet and inches.")
     var dimensions = true
 
+    @Flag(inversion: .prefixedNo, help: "Draw rulers in meters along the top and left of the room.")
+    var ticks = true
+
     @Option(help: "PNG pixels per plan pixel; the plan has 100 pixels per meter.")
     var scale = 2.0
 
@@ -36,7 +39,7 @@ public struct RenderCommand: ParsableCommand {
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case room, layout, output, report, allClearances, dimensions, scale
+        case room, layout, output, report, allClearances, dimensions, ticks, scale
     }
 
     public func validate() throws {
@@ -76,7 +79,8 @@ public struct RenderCommand: ParsableCommand {
         let ruleReport = report ? loadedLayout.map { RuleCatalog.standard.evaluate(room: loadedRoom, layout: $0) } : nil
         let scene = PlanSceneBuilder.build(
             room: loadedRoom, layout: loadedLayout, report: ruleReport,
-            options: PlanOptions(showClearances: allClearances ? .all : .failing, showDimensions: dimensions)
+            options: PlanOptions(
+                showClearances: allClearances ? .all : .failing, showDimensions: dimensions, showCoordinateTicks: ticks)
         )
 
         let url = URL(fileURLWithPath: output)

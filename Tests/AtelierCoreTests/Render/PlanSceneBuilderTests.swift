@@ -147,14 +147,76 @@ struct PlanSceneBuilderTests {
         #expect(scene.labels(for: "wall-1").first?.lines == ["wall-1", "16′ 0″"])
         #expect(scene.labels(for: "wall-2").first?.lines == ["wall-2", "14′ 0″"])
         #expect(!scene.elements(style: .dimension).isEmpty)
-        let text = scene.allText.joined(separator: "\n")
-        #expect(!text.contains(" m"))
+        // Labels are in feet and inches; only the rulers and the scale bar speak meters.
+        let labels = scene.texts(style: .label).flatMap(\.lines).joined(separator: "\n")
+        #expect(!labels.contains(" m"))
 
         var options = PlanOptions()
         options.showDimensions = false
         let bare = try fixtureScene("living-rect", nil, options: options)
         #expect(bare.labels(for: "wall-1").first?.lines == ["wall-1"])
         #expect(bare.elements(style: .dimension).isEmpty)
+    }
+
+    /// The ruler numbers above the room (`top`) and left of it, each with its position, in drawing order.
+    private func rulerNumbers(_ scene: PlanScene, roomOrigin: PlanScene.Point) -> (
+        top: [(value: String, x: Double)], left: [(value: String, y: Double)]
+    ) {
+        var top: [(String, Double)] = []
+        var left: [(String, Double)] = []
+        for element in scene.elements where element.style == .ruler {
+            guard case .text(let lines, let position, _, _, _) = element.shape, let value = lines.first,
+                Int(value) != nil
+            else { continue }
+            if position.y < roomOrigin.y && position.x >= roomOrigin.x - 1 { top.append((value, position.x)) }
+            if position.x < roomOrigin.x && position.y >= roomOrigin.y - 1 { left.append((value, position.y)) }
+        }
+        return (top, left)
+    }
+
+    @Test func coordinateTicksAreInMetersFromTheRoomOrigin() throws {
+        let scene = try fixtureScene("living-rect", nil)
+        let origin = PlanScene.Point(x: 150, y: 150)  // 1.5 m margin at 100 per meter
+        let (top, left) = rulerNumbers(scene, roomOrigin: origin)
+        #expect(top.map(\.value) == ["0", "1", "2", "3", "4"])
+        #expect(left.map(\.value) == ["0", "1", "2", "3", "4"])
+        for (index, number) in top.enumerated() {
+            #expect(isClose(number.x, origin.x + Double(index) * 100, within: 0.01))
+        }
+        for (index, number) in left.enumerated() {
+            #expect(isClose(number.y, origin.y + Double(index) * 100, within: 0.01))
+        }
+        // Ticks every half meter: 9 along 4.27 m, 10 along 4.88 m, the two ruler lines, and the origin marker's cross.
+        let lines = scene.elements.filter { element in
+            guard element.style == .ruler, case .polyline = element.shape else { return false }
+            return true
+        }
+        #expect(lines.count == 9 + 10 + 2 + 2)
+        let text = scene.allText
+        #expect(text.contains("x (m)") && text.contains("z (m)"))
+        let marker = scene.elements.contains { element in
+            guard element.style == .ruler, case .circle(let center, _) = element.shape else { return false }
+            return isClose(center.x, origin.x, within: 0.01) && isClose(center.y, origin.y, within: 0.01)
+        }
+        #expect(marker)
+        #expect(text.contains("1 m"))
+    }
+
+    @Test func ticksFollowARoomAwayFromTheOriginAndCanBeTurnedOff() throws {
+        let shifted = makeRoom(outline: rectangle(width: 3, depth: 2).vertices.map { $0 + Vec2(x: 10, z: 20) })
+        let scene = PlanSceneBuilder.build(room: shifted, layout: nil, report: nil, options: PlanOptions())
+        let (top, left) = rulerNumbers(scene, roomOrigin: PlanScene.Point(x: 150, y: 150))
+        #expect(top.map(\.value) == ["10", "11", "12", "13"])
+        #expect(left.map(\.value) == ["20", "21", "22"])
+        #expect(
+            !scene.elements.contains { element in
+                guard element.style == .ruler, case .circle = element.shape else { return false }
+                return true
+            })
+
+        let off = PlanSceneBuilder.build(
+            room: shifted, layout: nil, report: nil, options: PlanOptions(showCoordinateTicks: false))
+        #expect(off.elements(style: .ruler).isEmpty)
     }
 
     @Test func scaleBarAndAxisMarkerAreDrawn() throws {

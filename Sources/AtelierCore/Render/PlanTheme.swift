@@ -66,6 +66,7 @@ struct PlanTheme: Sendable {
                 stroke: Color(0xD62828), lineWidth: 2.5, fill: Color(0xD62828, alpha: 0.22), text: Color(0xB91C1C)),
             .axis: Style(stroke: Color(0x333A44), lineWidth: 1.5, fill: Color(0x333A44), text: Color(0x333A44)),
             .scaleBar: Style(stroke: Color(0x333A44), lineWidth: 1, fill: Color(0x333A44), text: Color(0x333A44)),
+            .ruler: Style(stroke: Color(0xA3AAB4), lineWidth: 0.8, text: Color(0x7D8590)),
         ])
 
     static let dark = PlanTheme(
@@ -91,5 +92,6 @@ struct PlanTheme: Sendable {
                 stroke: Color(0xFF5A5A), lineWidth: 2.5, fill: Color(0xFF5A5A, alpha: 0.25), text: Color(0xFF7B7B)),
             .axis: Style(stroke: Color(0xD5DAE0), lineWidth: 1.5, fill: Color(0xD5DAE0), text: Color(0xD5DAE0)),
             .scaleBar: Style(stroke: Color(0xD5DAE0), lineWidth: 1, fill: Color(0xD5DAE0), text: Color(0xD5DAE0)),
+            .ruler: Style(stroke: Color(0x5E6772), lineWidth: 0.8, text: Color(0x939CA7)),
         ])
 }
