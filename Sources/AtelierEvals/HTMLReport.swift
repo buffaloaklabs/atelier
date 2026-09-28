@@ -73,6 +73,7 @@ public enum HTMLReport {
         case .completed: "completed"
         case .stoppedAtBudget: "stopped at the budget cap"
         case .completedWithErrors: "completed with errors"
+        case .cancelled: "cancelled"
         }
     }
 

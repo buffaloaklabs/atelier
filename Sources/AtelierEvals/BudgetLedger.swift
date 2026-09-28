@@ -93,6 +93,14 @@ public actor BudgetLedger {
         }
     }
 
+    /// Removes a reservation whose call never started, such as one made just as the run was cancelled, so it is not
+    /// counted. A call that started must be settled instead.
+    public func release(_ reservation: Reservation) {
+        try? update { file in
+            file.entries.removeAll { $0.id == reservation.id }
+        }
+    }
+
     /// Counts a call made outside the runner, such as a manual probe of a CLI. It is counted even past the cap.
     public func recordManual(model: String, billing: Billing, note: String, at date: Date = Date()) throws {
         try update { file in

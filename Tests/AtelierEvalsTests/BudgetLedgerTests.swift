@@ -79,6 +79,17 @@ struct BudgetLedgerTests {
         #expect(entries.map(\.outcome) == [.failed, .inFlight])
     }
 
+    @Test func releasedReservationIsNotCounted() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: 1)
+        let unused = try await ledger.reserve(model: "m", billing: .subscription)
+        await ledger.release(unused)
+        #expect(await ledger.subscriptionCallsUsed == 0)
+        #expect(await ledger.entries.isEmpty)
+        _ = try await ledger.reserve(model: "m", billing: .subscription)
+    }
+
     @Test func privateCloudComputeCallsAreNotCapped() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

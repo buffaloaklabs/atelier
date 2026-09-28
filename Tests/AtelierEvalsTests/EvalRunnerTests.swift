@@ -205,6 +205,40 @@ struct EvalRunnerTests {
         #expect(await ledger.subscriptionCallsUsed == 3)
     }
 
+    @Test(arguments: [1, 3])
+    func cancellingARunSpendsOnlyTheCallsThatStarted(concurrency: Int) async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "cancel")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let model = ScriptedLanguageModel { _ in
+            try? await Task.sleep(for: .milliseconds(30))
+            return .text(ScriptedProposals.livingRect)
+        }
+        let cases = (1...10).map { livingRectCase("living-rect--\($0)") }
+        let seen = Mutex(0)
+        let status = await runner(
+            cases: cases, models: [descriptor("m", model: model, concurrency: concurrency)], store: store,
+            ledger: ledger
+        ).run { _ in
+            // `progress` runs on the run's own task: cancel it after the second outcome.
+            if seen.withLock({ count in
+                count += 1
+                return count == 2
+            }) {
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }
+        #expect(status == .cancelled)
+        let started = model.requests.count
+        #expect(started >= 2 && started <= 1 + concurrency, "\(started) calls started")
+        #expect(await ledger.subscriptionCallsUsed == started)
+        #expect(await ledger.entries.allSatisfy { $0.outcome == .succeeded })
+        // Calls in flight finished and were stored; cases that never started have no outcome.
+        #expect(store.outcomes().count == started)
+        #expect(try store.runInfo().status == .cancelled)
+    }
+
     @Test func runnerStopsAtBudget() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

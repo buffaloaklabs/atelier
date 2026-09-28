@@ -16,6 +16,8 @@ public enum RunStatus: String, Codable, Sendable {
     case stoppedAtBudget
     /// Every case was run, but some calls failed; a rerun retries them.
     case completedWithErrors
+    /// The run's task was cancelled: the calls in flight finished and were stored, and no other call started.
+    case cancelled
 }
 
 /// Runs every case against every model on the direct path, scores each layout, and stores the outcomes (spec
@@ -78,7 +80,11 @@ public struct EvalRunner: Sendable {
     /// billing starts; the calls in flight finish and are stored, and the status is `stoppedAtBudget`. A call that
     /// fails, a model that cannot be made and a room that cannot be loaded each become an outcome with
     /// `record.failure` set, and the run goes on. The status is `completedWithErrors` when any case and model ends with
-    /// a transport failure or an outcome could not be stored. Layouts are scored inside the child tasks, off the caller's actor,
+    /// a transport failure or an outcome could not be stored.
+    ///
+    /// Cancelling the calling task stops the run: no new call is reserved or started, the calls in flight finish and
+    /// are stored, cases that never started get no outcome, and the status is `cancelled`. A reservation made just as
+    /// the task was cancelled is released, not counted. Layouts are scored inside the child tasks, off the caller's actor,
     /// once each. At the end, `report.html` is written from every outcome the store holds.
     public func run(progress: @Sendable (CaseOutcome) -> Void) async -> RunStatus {
         let latest = Dictionary(store.outcomes().map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
@@ -109,6 +115,7 @@ public struct EvalRunner: Sendable {
 
         var inFlight = Array(repeating: 0, count: models.count)
         var stoppedAtBudget = false
+        var cancelled = false
         var storeFailed = false
         func keep(_ finished: Finished) {
             do {
@@ -124,6 +131,10 @@ public struct EvalRunner: Sendable {
 
         await withTaskGroup(of: Finished.self) { group in
             while true {
+                if Task.isCancelled && !cancelled {
+                    cancelled = true
+                    for index in queues.indices { queues[index].removeAll() }
+                }
                 for index in models.indices {
                     let descriptor = models[index]
                     while inFlight[index] < max(1, descriptor.concurrency), !queues[index].isEmpty {
@@ -151,9 +162,18 @@ public struct EvalRunner: Sendable {
                             }
                             continue
                         }
+                        if Task.isCancelled {
+                            await ledger.release(reservation)
+                            queues[index].insert(work, at: 0)
+                            break
+                        }
                         inFlight[index] += 1
                         group.addTask {
-                            await perform(work, generator: generator, room: room, reservation: reservation)
+                            // An unstructured task does not inherit cancellation, so a call that started finishes
+                            // and its outcome is stored even when the run is cancelled.
+                            await Task {
+                                await perform(work, generator: generator, room: room, reservation: reservation)
+                            }.value
                         }
                     }
                 }
@@ -169,7 +189,15 @@ public struct EvalRunner: Sendable {
             })
         let failedCalls = store.outcomes().contains { keys.contains($0.key) && $0.transportFailed }
         let status: RunStatus =
-            stoppedAtBudget ? .stoppedAtBudget : failedCalls || storeFailed ? .completedWithErrors : .completed
+            if cancelled {
+                .cancelled
+            } else if stoppedAtBudget {
+                .stoppedAtBudget
+            } else if failedCalls || storeFailed {
+                .completedWithErrors
+            } else {
+                .completed
+            }
         info.status = status
         try? store.writeRunInfo(info)
         try? store.writeReport()
