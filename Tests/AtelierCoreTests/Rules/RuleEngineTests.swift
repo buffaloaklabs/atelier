@@ -94,6 +94,45 @@ struct RuleEngineTests {
         #expect(isClose(report.softScore, 1.0 / 6, within: 1e-4))
     }
 
+    /// A rule whose one measurement comes out as `value`.
+    private struct Measuring: DesignRule {
+        let id: RuleID = "measuring"
+        let name = "Measuring"
+        let severity: Severity
+        let rationale = "Test rule."
+        let value: Double
+
+        func evaluate(_ context: RuleContext) -> [RuleFinding] {
+            let measurement = Measurement(
+                name: "gap from the sofa", value: value, unit: .meters, ideal: 0.4...0.5, acceptable: 0.3...0.6)
+            return severity == .hard
+                ? [finding(.pass, "Measured.", measurements: [measurement])]
+                : [scored("Measured.", measurements: [measurement])]
+        }
+    }
+
+    @Test(arguments: [Double.nan, .infinity, -.infinity])
+    func nonFiniteMeasurementFailsItsFindingAndIsNamed(value: Double) throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        for severity in [Severity.hard, .soft(weight: 1)] {
+            let report = RuleCatalog(rules: [Measuring(severity: severity, value: value)])
+                .evaluate(room: room, layout: layout)
+            let finding = try #require(report.findings.first)
+            #expect(finding.status == .fail)
+            #expect(finding.message.contains("gap from the sofa"))
+            #expect(finding.score == (severity == .hard ? nil : 0))
+            let measurement = try #require(finding.measurements.first)
+            #expect(!measurement.isMeasured)
+            let data = try ContractCoding.encoder.encode(report)
+            #expect(try ContractCoding.decoder.decode(RuleReport.self, from: data) == report)
+        }
+    }
+
+    @Test func finiteMeasurementIsMeasured() {
+        #expect(Measurement(name: "gap", value: 0.4, unit: .meters).isMeasured)
+    }
+
     @Test func reportIsDeterministic() throws {
         let room = try fixtureCatalog.room("living-rect")
         let layout = try fixtureCatalog.layout(room: "living-rect", variant: "walkway-20-inches")

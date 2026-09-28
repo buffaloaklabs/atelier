@@ -17,6 +17,9 @@ public struct Measurement: Codable, Sendable, Equatable {
     public var unit: Unit
     public var ideal: ClosedRange<Double>?
     public var acceptable: ClosedRange<Double>?
+    /// Whether the value came out finite. A NaN or infinite value is stored as 0 with this `false`, and the finding
+    /// holding it fails (see `RuleFinding.init`). JSON carries `"unmeasured": true` only in that case.
+    public var isMeasured: Bool
 
     public init(
         name: String,
@@ -26,7 +29,8 @@ public struct Measurement: Codable, Sendable, Equatable {
         acceptable: ClosedRange<Double>? = nil
     ) {
         self.name = name
-        self.value = roundedForReport(value)
+        self.isMeasured = value.isFinite
+        self.value = value.isFinite ? roundedForReport(value) : 0
         self.unit = unit
         self.ideal = ideal
         self.acceptable = acceptable
@@ -38,6 +42,7 @@ public struct Measurement: Codable, Sendable, Equatable {
         case unit
         case ideal
         case acceptable
+        case unmeasured
     }
 
     public init(from decoder: any Decoder) throws {
@@ -47,6 +52,7 @@ public struct Measurement: Codable, Sendable, Equatable {
         self.unit = try container.decode(Unit.self, forKey: .unit)
         self.ideal = try container.decodeIfPresent(Bounds.self, forKey: .ideal)?.range
         self.acceptable = try container.decodeIfPresent(Bounds.self, forKey: .acceptable)?.range
+        self.isMeasured = !(try container.decodeIfPresent(Bool.self, forKey: .unmeasured) ?? false)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -56,6 +62,7 @@ public struct Measurement: Codable, Sendable, Equatable {
         try container.encode(unit, forKey: .unit)
         try container.encodeIfPresent(ideal.map(Bounds.init), forKey: .ideal)
         try container.encodeIfPresent(acceptable.map(Bounds.init), forKey: .acceptable)
+        if !isMeasured { try container.encode(true, forKey: .unmeasured) }
     }
 
     /// A range as JSON: `min` and `max`, each left out when unbounded.
@@ -187,6 +194,16 @@ public struct RuleFinding: Codable, Sendable, Equatable {
         message: String,
         overlays: [Overlay] = []
     ) {
+        // A measurement that came out non-finite fails the finding and is never scored.
+        let unmeasured = measurements.filter { !$0.isMeasured }.map(\.name)
+        var status = status
+        var score = score
+        var message = message
+        if !unmeasured.isEmpty && status != .notApplicable {
+            status = .fail
+            score = severity == .hard ? nil : 0
+            message += " Could not measure \(unmeasured.joined(separator: ", "))."
+        }
         self.ruleID = ruleID
         self.status = status
         self.severity = severity
@@ -200,7 +217,8 @@ public struct RuleFinding: Codable, Sendable, Equatable {
     }
 }
 
-/// `value` rounded to four decimals, with infinities clamped to ±1,000,000 so every report encodes as JSON.
+/// `value` rounded to four decimals. Measurements never pass a non-finite value here (see `Measurement.isMeasured`);
+/// for coordinates and scores, infinities clamp to ±1,000,000 and NaN becomes 0 so every report encodes as JSON.
 func roundedForReport(_ value: Double) -> Double {
     guard !value.isNaN else { return 0 }
     let clamped = min(max(value, -1_000_000), 1_000_000)

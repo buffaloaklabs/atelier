@@ -1305,10 +1305,11 @@
           },
           "name" : "clear space behind",
           "unit" : "meters",
-          "value" : 1000000
+          "unmeasured" : true,
+          "value" : 0
         }
       ],
-      "message" : "Three-seat sofa has 3280839′ 10½″ (ideal at least 3′ 0″) behind it.",
+      "message" : "Three-seat sofa has 0′ 0″ (ideal at least 3′ 0″) behind it. Could not measure clear space behind.",
       "openingIDs" : [
 
       ],
@@ -1316,12 +1317,12 @@
 
       ],
       "ruleID" : "wallAnchoring",
-      "score" : 1,
+      "score" : 0,
       "severity" : {
         "type" : "soft",
         "weight" : 2
       },
-      "status" : "pass"
+      "status" : "fail"
     },
     {
       "featureIDs" : [
@@ -2005,7 +2006,7 @@
   ],
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.9402,
+  "softScore" : 0.8761,
   "summaries" : [
     {
       "failureCount" : 1,
@@ -2196,16 +2197,16 @@
       "status" : "pass"
     },
     {
-      "failureCount" : 0,
+      "failureCount" : 1,
       "findingCount" : 3,
       "name" : "Anchored to the wall",
       "ruleID" : "wallAnchoring",
-      "score" : 1,
+      "score" : 0.1667,
       "severity" : {
         "type" : "soft",
         "weight" : 2
       },
-      "status" : "pass"
+      "status" : "fail"
     },
     {
       "failureCount" : 0,
