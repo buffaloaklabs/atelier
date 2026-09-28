@@ -250,7 +250,7 @@ private struct Conversion {
             name: proposed.name.isEmpty ? kind.rawValue : proposed.name,
             size: ItemSize(width: proposed.width, depth: proposed.depth, height: proposed.height),
             position: Vec2(x: proposed.x, z: proposed.z),
-            yawDegrees: normalizedYaw(proposed.yawDegrees),
+            yawDegrees: Angle.normalized(proposed.yawDegrees),
             elevation: proposed.elevation,
             mount: mount,
             locked: false,
@@ -300,15 +300,6 @@ private struct Conversion {
 /// Whether `value` can be a contract ID: non-empty with no whitespace.
 private func isIdentifier(_ value: String) -> Bool {
     !value.isEmpty && !value.contains { $0.isWhitespace }
-}
-
-/// An angle in degrees moved into [0, 360). Core validation reports out-of-range yaw rather than fixing it, so the
-/// conversion normalizes what a model returns before it becomes a contract value.
-private func normalizedYaw(_ degrees: Double) -> Double {
-    var result = degrees.truncatingRemainder(dividingBy: 360)
-    if result < 0 { result += 360 }
-    if result >= 360 { result -= 360 }
-    return result == 0 ? 0 : result
 }
 
 private func format(_ meters: Double) -> String {
