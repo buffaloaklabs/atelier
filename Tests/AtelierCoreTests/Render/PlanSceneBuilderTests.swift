@@ -290,6 +290,75 @@ struct PlanSceneBuilderTests {
         #expect(text.contains("1 m"))
     }
 
+    @Test(arguments: [0.4, 1.5, 2.2])
+    func rulersKeepTheirPlaceOutsideTheRoomWhateverTheMargin(_ margin: Double) throws {
+        let room = try fixtureCatalog.room("office-small")
+        let scene = PlanSceneBuilder.build(room: room, layout: nil, report: nil, options: PlanOptions(margin: margin))
+        let outline = try #require(scene.elements.first { $0.style == .floor })
+        guard case .polygon(let points) = outline.shape else { return }
+        let roomLeft = points.map(\.x).min() ?? 0
+        let roomTop = points.map(\.y).min() ?? 0
+        let rulers = scene.elements.filter { $0.style == .ruler }
+        #expect(!rulers.isEmpty)
+        for element in rulers {
+            let xs: [Double]
+            let ys: [Double]
+            switch element.shape {
+            case .polyline(let line): (xs, ys) = (line.map(\.x), line.map(\.y))
+            case .circle(let center, _): continue  // the origin marker sits on the room's corner
+            case .text(let lines, let position, let anchor, let size, _):
+                let box = PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: size)
+                (xs, ys) = ([box.minX, box.maxX], [box.minY, box.maxY])
+            default: continue
+            }
+            // Every ruler mark lies above the room or left of it, and on the canvas.
+            #expect(ys.allSatisfy { $0 <= roomTop + 0.01 } || xs.allSatisfy { $0 <= roomLeft + 0.01 })
+            #expect(xs.allSatisfy { $0 >= 0 && $0 <= scene.bounds.width })
+            #expect(ys.allSatisfy { $0 >= 0 && $0 <= scene.bounds.height })
+        }
+        // The top ruler sits the same distance above the room at any margin.
+        let top = try #require(
+            rulers.compactMap { element -> Double? in
+                guard case .polyline(let line) = element.shape, line.count > 2 else { return nil }
+                let xs = line.map(\.x)
+                let ys = line.map(\.y)
+                // The top ruler runs across the page; the left one down it.
+                guard (xs.max()! - xs.min()!) > (ys.max()! - ys.min()!) else { return nil }
+                return line.map(\.y).min()
+            }.first)
+        #expect(isClose(roomTop - top, 84, within: 0.01))
+    }
+
+    @Test func legendMovesBelowTheScaleBarWhenTheRowIsTooNarrow() throws {
+        func layout(_ pixelsPerMeter: Double) throws -> (
+            legend: [PlanScene.Rect], fixed: [PlanScene.Rect], height: Double
+        ) {
+            let room = try fixtureCatalog.room("living-rect")
+            let layout = try fixtureCatalog.layout(room: "living-rect", variant: "walkway-20-inches")
+            let scene = PlanSceneBuilder.build(
+                room: room, layout: layout, report: try fixtureReport("living-rect", "walkway-20-inches"),
+                options: PlanOptions(pixelsPerMeter: pixelsPerMeter))
+            let legend = scene.texts(style: .label).filter {
+                ["clearance zone", "walkway", "violation"].contains($0.lines[0])
+            }
+            .map(\.box)
+            let fixed = scene.texts(style: .scaleBar).map(\.box) + scene.texts(style: .axis).map(\.box)
+            return (legend, fixed, scene.bounds.height)
+        }
+        for pixelsPerMeter in [100.0, 40.0] {
+            let (legend, fixed, height) = try layout(pixelsPerMeter)
+            #expect(!legend.isEmpty)
+            for entry in legend {
+                #expect(!fixed.contains { $0.intersects(entry.expanded(by: 2)) }, "at \(pixelsPerMeter) per meter")
+                #expect(entry.maxY <= height)
+            }
+        }
+        // At 40 per meter the row is too narrow, so the legend sits below the scale bar and axis marker.
+        let (legend, fixed, _) = try layout(40)
+        let lowest = fixed.map(\.maxY).max() ?? 0
+        #expect(legend.allSatisfy { $0.minY >= lowest })
+    }
+
     @Test func ticksFollowARoomAwayFromTheOriginAndCanBeTurnedOff() throws {
         let shifted = makeRoom(outline: rectangle(width: 3, depth: 2).vertices.map { $0 + Vec2(x: 10, z: 20) })
         let scene = PlanSceneBuilder.build(room: shifted, layout: nil, report: nil, options: PlanOptions())

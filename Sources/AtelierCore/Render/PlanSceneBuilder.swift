@@ -77,10 +77,16 @@ private struct SceneBuilder {
     let options: PlanOptions
     let origin: Vec2
     let scale: Double
-    let bounds: PlanScene.Size
+    /// The margin actually used: `options.margin`, but at least `minimumMarginWithTicks` when rulers are drawn, so
+    /// the rulers always sit outside the room and on the canvas.
+    let margin: Double
+    var bounds: PlanScene.Size
 
     var placer: LabelPlacer
     var layers = Layers()
+    /// What the scale bar and the axis marker cover, so the legend can be laid out against them.
+    var scaleBarArea = PlanScene.Rect(minX: 0, minY: 0, maxX: 0, maxY: 0)
+    var axisArea = PlanScene.Rect(minX: 0, minY: 0, maxX: 0, maxY: 0)
     /// Subjects whose labels had to be placed without a clean spot.
     var unplacedLabels: [String] = []
     /// Where each leader so far starts from (its item's center) and which way its label lies.
@@ -91,6 +97,10 @@ private struct SceneBuilder {
     /// The label sizes to try, largest first, before placing a label where it overlaps.
     static let labelSizes = [10.0, 9.0, 8.0]
     static let minimumInsideLabelSide = 0.5
+    static let minimumMarginWithTicks = 1.5
+    /// How far the top ruler sits above the room, and the left ruler left of it: beyond the wall labels.
+    static let topRulerOffset = 0.84
+    static let leftRulerOffset = 1.32
 
     struct Layers {
         var floor: [PlanScene.Element] = []
@@ -127,9 +137,12 @@ private struct SceneBuilder {
         let box = room.outlinePolygon.boundingBox
         self.origin = box.min
         self.scale = options.pixelsPerMeter
+        let margin =
+            options.showCoordinateTicks ? max(options.margin, SceneBuilder.minimumMarginWithTicks) : options.margin
+        self.margin = margin
         self.bounds = PlanScene.Size(
-            width: (box.width + 2 * options.margin) * options.pixelsPerMeter,
-            height: (box.depth + 2 * options.margin) * options.pixelsPerMeter)
+            width: (box.width + 2 * margin) * options.pixelsPerMeter,
+            height: (box.depth + 2 * margin) * options.pixelsPerMeter)
         self.placer = LabelPlacer(
             canvas: PlanScene.Rect(minX: 0, minY: 0, maxX: bounds.width, maxY: bounds.height))
     }
@@ -138,7 +151,7 @@ private struct SceneBuilder {
 
     /// A room point in scene units, as a `Vec2` so geometry helpers apply.
     func px(_ point: Vec2) -> Vec2 {
-        Vec2(x: (point.x - origin.x + options.margin) * scale, z: (point.z - origin.z + options.margin) * scale)
+        Vec2(x: (point.x - origin.x + margin) * scale, z: (point.z - origin.z + margin) * scale)
     }
 
     func point(_ scenePoint: Vec2) -> PlanScene.Point {
@@ -218,9 +231,11 @@ private struct SceneBuilder {
             PlanScene.Point(x: left + scale, y: meterY + 4), PlanScene.Point(x: left, y: meterY + 4),
         ]
         layers.furniture.append(PlanScene.Element(.polygon(meter), style: .scaleBar))
-        addFixedText(
-            ["1 m"], at: PlanScene.Point(x: left + scale + 5, y: meterY + 2), anchor: .start, size: 9, bold: false,
-            style: .scaleBar)
+        let meterLabel = PlanScene.Point(x: left + scale + 5, y: meterY + 2)
+        addFixedText(["1 m"], at: meterLabel, anchor: .start, size: 9, bold: false, style: .scaleBar)
+        let meterLabelBox = PlanScene.textBox(lines: ["1 m"], at: meterLabel, anchor: .start, fontSize: 9)
+        scaleBarArea = PlanScene.Rect(
+            minX: left - 6, minY: barY - 14, maxX: max(left + 4 * foot + 6, meterLabelBox.maxX), maxY: meterY + 4)
 
         // Axis marker: +x to the right and +z down the page, bottom right.
         let length = 0.4 * scale
@@ -238,16 +253,21 @@ private struct SceneBuilder {
         }
         addFixedText(
             ["+x"], at: PlanScene.Point(x: xTip.x + 5, y: xTip.y), anchor: .start, size: 11, bold: true, style: .axis)
-        addFixedText(
-            ["+z"], at: PlanScene.Point(x: zTip.x, y: zTip.y + 11), anchor: .middle, size: 11, bold: true,
-            style: .axis)
+        let zLabel = PlanScene.Point(x: zTip.x, y: zTip.y + 11)
+        addFixedText(["+z"], at: zLabel, anchor: .middle, size: 11, bold: true, style: .axis)
+        let xLabelBox = PlanScene.textBox(
+            lines: ["+x"], at: PlanScene.Point(x: xTip.x + 5, y: xTip.y), anchor: .start, fontSize: 11)
+        let zLabelBox = PlanScene.textBox(lines: ["+z"], at: zLabel, anchor: .middle, fontSize: 11)
+        axisArea = PlanScene.Rect(
+            minX: min(axisOrigin.x - 4, zLabelBox.minX), minY: min(axisOrigin.y - 5, xLabelBox.minY),
+            maxX: xLabelBox.maxX, maxY: zLabelBox.maxY)
     }
 
     /// Rulers in room meters along the top and the left of the room's bounding box, and a marker at the room origin.
     mutating func addCoordinateTicks() {
         let box = room.outlinePolygon.boundingBox
-        let topY = 0.66 * scale
-        let leftX = 0.18 * scale
+        let topY = px(box.min).z - SceneBuilder.topRulerOffset * scale
+        let leftX = px(box.min).x - SceneBuilder.leftRulerOffset * scale
         let startX = px(Vec2(x: box.min.x, z: box.min.z)).x
         let endX = px(Vec2(x: box.max.x, z: box.min.z)).x
         let startY = px(box.min).z
@@ -530,28 +550,41 @@ private struct SceneBuilder {
         }
     }
 
-    /// One swatch and name per kind of overlay drawn, in a row along the bottom between the scale bar and the axis
-    /// marker.
+    /// One swatch and name per kind of overlay drawn. The legend goes in the row between the scale bar and the axis
+    /// marker when it fits there clear of both; otherwise the canvas grows and it goes in a row below them.
     mutating func addLegend() {
-        let entries: [(style: PlanScene.StyleClass, name: String, drawn: Bool)] = [
-            (.clearance, "clearance zone", !layers.clearances.isEmpty),
-            (.walkway, "walkway", !layers.walkways.isEmpty),
-            (.violation, "violation", !layers.violations.isEmpty),
-        ]
-        var x = 1.75 * scale
-        let y = bounds.height - 0.37 * scale
-        for entry in entries where entry.drawn {
-            let swatch = [
-                PlanScene.Point(x: x, y: y - 5), PlanScene.Point(x: x + 16, y: y - 5),
-                PlanScene.Point(x: x + 16, y: y + 5), PlanScene.Point(x: x, y: y + 5),
+        let entries = [
+            (style: PlanScene.StyleClass.clearance, name: "clearance zone", drawn: !layers.clearances.isEmpty),
+            (style: .walkway, name: "walkway", drawn: !layers.walkways.isEmpty),
+            (style: .violation, name: "violation", drawn: !layers.violations.isEmpty),
+        ].filter(\.drawn)
+        guard !entries.isEmpty else { return }
+        let swatch = 16.0
+        let gap = 14.0
+        let widths = entries.map { entry in
+            swatch + 5 + PlanScene.estimatedWidth(entry.name, fontSize: 9)
+        }
+        let total = widths.reduce(0, +) + gap * Double(entries.count - 1)
+        var x = scaleBarArea.maxX + gap
+        var y = scaleBarArea.center.y
+        let row = PlanScene.Rect(minX: x, minY: y - 7, maxX: x + total, maxY: y + 7)
+        if row.intersects(axisArea.expanded(by: gap / 2)) || row.maxX > bounds.width - 4 {
+            x = scaleBarArea.minX + 6
+            y = max(scaleBarArea.maxY, axisArea.maxY) + 14
+            bounds.height = max(bounds.height, y + 14)
+        }
+        for (entry, width) in zip(entries, widths) {
+            let box = [
+                PlanScene.Point(x: x, y: y - 5), PlanScene.Point(x: x + swatch, y: y - 5),
+                PlanScene.Point(x: x + swatch, y: y + 5), PlanScene.Point(x: x, y: y + 5),
             ]
             let shape: PlanScene.Shape =
                 entry.style == .walkway
-                ? .polyline([PlanScene.Point(x: x, y: y), PlanScene.Point(x: x + 16, y: y)]) : .polygon(swatch)
+                ? .polyline([PlanScene.Point(x: x, y: y), PlanScene.Point(x: x + swatch, y: y)]) : .polygon(box)
             layers.furniture.append(PlanScene.Element(shape, style: entry.style))
-            let position = PlanScene.Point(x: x + 21, y: y)
-            addFixedText([entry.name], at: position, anchor: .start, size: 9, bold: false)
-            x = PlanScene.textBox(lines: [entry.name], at: position, anchor: .start, fontSize: 9).maxX + 14
+            addFixedText(
+                [entry.name], at: PlanScene.Point(x: x + swatch + 5, y: y), anchor: .start, size: 9, bold: false)
+            x += width + gap
         }
     }
 
