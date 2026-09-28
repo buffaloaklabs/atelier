@@ -2,8 +2,15 @@ import Foundation
 
 /// A square-cell grid over a room's floor, marking which cells a person could stand in.
 ///
-/// A cell is judged by its center: it starts free when its center is inside the outline, and `block(_:)` blocks every
-/// cell whose center is inside the shape. Everything outside the grid counts as blocked.
+/// A cell starts free when its center is inside the outline. `block(_:)` is conservative: it blocks every cell whose
+/// square overlaps the shape's interior, so any obstacle, however thin, blocks at least the cells it overlaps.
+/// Everything outside the grid counts as blocked.
+///
+/// Accuracy: every measurement is good to about ± one cell (5 cm by default). An obstacle can claim up to one cell
+/// more than it covers on each side, the outline can lose or gain half a cell at each wall, and clearances are measured
+/// between cell centers and cell edges. A gap between two obstacles therefore reads between its true width and one
+/// cell less, never more, so a rule that asks for a clear width errs toward failing. Thresholds that sit within a cell
+/// of a measured width are not reliable at this resolution.
 public struct OccupancyGrid: Sendable {
     /// The corner of cell (0, 0) with the smallest x and z.
     public let origin: Vec2
@@ -12,7 +19,9 @@ public struct OccupancyGrid: Sendable {
     public let rows: Int
     private var blocked: [Bool]
 
+    /// A grid over `outline`'s bounding box. `cellSize` must be positive and finite.
     public init(outline: Polygon, cellSize: Double = 0.05) {
+        precondition(cellSize > 0 && cellSize.isFinite, "OccupancyGrid cell size must be positive, not \(cellSize).")
         let bounds = outline.boundingBox
         self.origin = bounds.min
         self.cellSize = cellSize
@@ -34,14 +43,15 @@ public struct OccupancyGrid: Sendable {
         self.blocked = blocked
     }
 
-    /// Blocks every cell whose center lies inside `shape` (boundary included).
+    /// Blocks every cell whose square overlaps the interior of `shape`. A shape that only touches a cell's edge does
+    /// not block it.
     public mutating func block(_ shape: ConvexShape) {
         let bounds = shape.boundingBox
         let low = cell(containing: bounds.min, clamped: true)
         let high = cell(containing: bounds.max, clamped: true)
         guard let low, let high else { return }
         for row in low.row...high.row {
-            for column in low.column...high.column where shape.contains(center(column: column, row: row)) {
+            for column in low.column...high.column where shape.overlaps(square(column: column, row: row)) {
                 blocked[row * columns + column] = true
             }
         }
@@ -59,11 +69,11 @@ public struct OccupancyGrid: Sendable {
         return !blocked[cell.row * columns + cell.column]
     }
 
-    /// Every free cell connected (through shared edges) to the free cell at `point`, or to a free cell within one
-    /// cell of it when the point's own cell is blocked.
+    /// Every free cell connected (through shared edges) to the cell at `point`. When that cell is blocked, the fill
+    /// starts from each free cell among its eight neighbors instead.
     public func reachable(from point: Vec2) -> ReachableSet {
         var visited = Array(repeating: false, count: blocked.count)
-        var queue = neighborhood(of: point).filter { !blocked[$0] }
+        var queue = seeds(at: point)
         for index in queue { visited[index] = true }
         var head = 0
         while head < queue.count {
@@ -109,10 +119,42 @@ public struct OccupancyGrid: Sendable {
         return (center(column: bestIndex % columns, row: bestIndex / columns), clearance[bestIndex])
     }
 
+    /// The center of the free cell nearest to `point` whose center is within `radius` of it, or `nil` when there is
+    /// none. A free cell containing `point` is returned first.
+    public func nearestFreeCell(to point: Vec2, within radius: Double) -> Vec2? {
+        guard point.isFinite, radius >= 0 else { return nil }
+        if isFree(point), let own = cell(containing: point, clamped: false) {
+            return center(column: own.column, row: own.row)
+        }
+        let reach = Int((radius / cellSize).rounded(.up)) + 1
+        let column = Int(((point.x - origin.x) / cellSize).rounded(.down))
+        let row = Int(((point.z - origin.z) / cellSize).rounded(.down))
+        var best: (center: Vec2, distance: Double)?
+        for nextRow in stride(from: max(0, row - reach), through: min(rows - 1, row + reach), by: 1) {
+            for nextColumn in stride(from: max(0, column - reach), through: min(columns - 1, column + reach), by: 1)
+            where !blocked[nextRow * columns + nextColumn] {
+                let candidate = center(column: nextColumn, row: nextRow)
+                let distance = candidate.distance(to: point)
+                if distance <= radius + 1e-9 && distance < (best?.distance ?? .infinity) {
+                    best = (candidate, distance)
+                }
+            }
+        }
+        return best?.center
+    }
+
     // MARK: - Cells
 
     func center(column: Int, row: Int) -> Vec2 {
         Vec2(x: origin.x + (Double(column) + 0.5) * cellSize, z: origin.z + (Double(row) + 0.5) * cellSize)
+    }
+
+    private func square(column: Int, row: Int) -> ConvexShape {
+        let low = Vec2(x: origin.x + Double(column) * cellSize, z: origin.z + Double(row) * cellSize)
+        return ConvexShape(vertices: [
+            low, Vec2(x: low.x, z: low.z + cellSize), Vec2(x: low.x + cellSize, z: low.z + cellSize),
+            Vec2(x: low.x + cellSize, z: low.z),
+        ])
     }
 
     private func cell(containing point: Vec2, clamped: Bool) -> (column: Int, row: Int)? {
@@ -128,8 +170,18 @@ public struct OccupancyGrid: Sendable {
         return (column, row)
     }
 
+    /// Where a flood fill from `point` starts: the point's own cell when it is free, otherwise its free neighbors.
+    fileprivate func seeds(at point: Vec2) -> [Int] {
+        let block = neighborhood(of: point)
+        if let own = cell(containing: point, clamped: false) {
+            let index = own.row * columns + own.column
+            if !blocked[index] { return [index] }
+        }
+        return block.filter { !blocked[$0] }
+    }
+
     /// The indices of in-grid cells within one cell (the 3 × 3 block) of `point`, its own cell first.
-    fileprivate func neighborhood(of point: Vec2) -> [Int] {
+    private func neighborhood(of point: Vec2) -> [Int] {
         guard point.isFinite else { return [] }
         let column = Int(((point.x - origin.x) / cellSize).rounded(.down))
         let row = Int(((point.z - origin.z) / cellSize).rounded(.down))
@@ -230,9 +282,9 @@ public struct ReachableSet: Sendable {
         self.cells = cells
     }
 
-    /// Whether any cell within one cell of `point` was reached.
+    /// Whether the cell at `point` was reached, or, when that cell is blocked, any of its free neighbors.
     public func contains(_ point: Vec2) -> Bool {
-        grid.neighborhood(of: point).contains { cells[$0] }
+        grid.seeds(at: point).contains { cells[$0] }
     }
 
     public var isEmpty: Bool {

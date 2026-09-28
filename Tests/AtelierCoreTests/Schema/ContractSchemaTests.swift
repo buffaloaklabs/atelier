@@ -111,6 +111,39 @@ struct ContractSchemaTests {
         #expect(Set(found.map(\.path)) == ["/items/1/size/height", "/provenance/createdAt"])
     }
 
+    /// The sample layout with item 0's `size.width` and `yawDegrees` replaced, checked against the schema.
+    private func issues(width: Double, yawDegrees: Double) throws -> [ValidationIssue] {
+        var object = try layoutObject()
+        var items = try #require(object["items"] as? [[String: Any]])
+        var size = try #require(items[0]["size"] as? [String: Any])
+        size["width"] = width
+        items[0]["size"] = size
+        items[0]["yawDegrees"] = yawDegrees
+        object["items"] = items
+        return try issues(layoutObject: object)
+    }
+
+    @Test func sizesMustBeStrictlyPositive() throws {
+        #expect(try issues(width: 0, yawDegrees: 0).map(\.path) == ["/items/0/size/width"])
+        #expect(try issues(width: 0.001, yawDegrees: 0) == [])
+    }
+
+    @Test func yawMustBeBelow360() throws {
+        #expect(try issues(width: 1, yawDegrees: 360).map(\.path) == ["/items/0/yawDegrees"])
+        #expect(try issues(width: 1, yawDegrees: -90).map(\.path) == ["/items/0/yawDegrees"])
+        #expect(try issues(width: 1, yawDegrees: 359.9) == [])
+    }
+
+    @Test func exclusiveBoundsAreWrittenAsExclusiveKeywords() throws {
+        let schema = JSONSchema.number(
+            minimum: nil, maximum: nil, exclusiveMinimum: 0, exclusiveMaximum: 360, description: nil)
+        let object = try #require(
+            try JSONSerialization.jsonObject(with: schema.encoded(definitions: [:])) as? [String: Any])
+        #expect(object["exclusiveMinimum"] as? Double == 0)
+        #expect(object["exclusiveMaximum"] as? Double == 360)
+        #expect(object["minimum"] == nil && object["maximum"] == nil)
+    }
+
     @Test func unknownEditOperationTypeIsRejected() {
         let data = Data(#"{"type": "teleport", "itemID": "sofa-1"}"#.utf8)
         let found = JSONSchemaValidator.validate(data, against: EditOperation.jsonSchema, definitions: definitions)

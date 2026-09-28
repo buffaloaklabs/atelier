@@ -70,12 +70,24 @@ struct LayoutValidationTests {
         #expect(found.contains { $0.path == "/items/1/yawDegrees" && $0.problem.contains("not finite") })
     }
 
-    @Test func yawIsNormalizedIntoZeroTo360() throws {
+    @Test func yawOutsideZeroTo360IsReported() {
         let items = [
             makeItem(id: "a", yawDegrees: -90), makeItem(id: "b", yawDegrees: 360), makeItem(id: "c", yawDegrees: 725),
+            makeItem(id: "d", yawDegrees: 359.5),
         ]
-        let valid = try makeLayout(items: items).validated(in: room)
-        #expect(valid.items.map(\.yawDegrees) == [270, 0, 5])
+        let found = issues(makeLayout(items: items))
+        #expect(found.map(\.path) == ["/items/0/yawDegrees", "/items/1/yawDegrees", "/items/2/yawDegrees"])
+        #expect(found.allSatisfy { $0.problem.contains("[0, 360)") })
+    }
+
+    @Test func validationLeavesAValidLayoutUnchanged() throws {
+        let layout = makeLayout(items: [makeItem(id: "a", yawDegrees: 270)])
+        #expect(try layout.validated(in: room) == layout)
+    }
+
+    @Test func angleNormalizationIsForModelOutput() {
+        #expect([-90, 360, 725, 0, 359.5].map(Angle.normalized) == [270, 0, 5, 0, 359.5])
+        #expect(Angle.normalized(-0.0).sign == .plus)
     }
 
     @Test func layoutForAnotherRoomIsRejected() {

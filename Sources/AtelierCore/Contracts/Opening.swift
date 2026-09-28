@@ -45,26 +45,27 @@ public struct Opening: Codable, Sendable, Equatable {
         kind == .door || kind == .closetDoor
     }
 
-    /// The opening's span along its wall, from the end nearer the wall's `start` to the far end.
-    ///
-    /// The room must be validated, so that `wallID` names one of its walls.
-    public func segment(in room: Room) -> Segment {
-        let wall = requireWall(in: room)
+    /// The opening's span along its wall, from the end nearer the wall's `start` to the far end, or `nil` when
+    /// `wallID` names no wall of `room` (validation reports that).
+    public func segment(in room: Room) -> Segment? {
+        guard let wall = room.wall(wallID) else { return nil }
         let start = wall.segment.point(at: offset)
         return Segment(a: start, b: start + wall.segment.direction * width)
     }
 
-    /// The unit normal of the opening's wall that points into the room.
-    public func inwardNormal(in room: Room) -> Vec2 {
-        requireWall(in: room).inwardNormal
+    /// The unit normal of the opening's wall that points into the room, or `nil` when `wallID` names no wall.
+    public func inwardNormal(in room: Room) -> Vec2? {
+        room.wall(wallID)?.inwardNormal
     }
 
-    /// The sectors a hinged, inward-swinging door sweeps across the floor, one per possible hinge.
+    /// The sectors a hinged, inward-swinging door sweeps across the floor, one per possible hinge, or `nil` when
+    /// `wallID` names no wall.
     ///
     /// An annotated hinged inward door yields one sector hinged at the annotated end; a door without an annotation is
     /// treated as swinging inward from either hinge and yields both. Windows, passages, and doors that swing outward,
     /// slide, pocket or fold yield none.
-    public func swingSectors(in room: Room) -> [Sector] {
+    public func swingSectors(in room: Room) -> [Sector]? {
+        guard let span = segment(in: room), let inward = inwardNormal(in: room) else { return nil }
         guard isDoor else { return [] }
         let hinges: [DoorSwing.Hinge]
         if let swing {
@@ -73,8 +74,6 @@ public struct Opening: Codable, Sendable, Equatable {
         } else {
             hinges = [.nearStart, .nearEnd]
         }
-        let span = segment(in: room)
-        let inward = inwardNormal(in: room)
         return hinges.map { hinge in
             let hingePoint = hinge == .nearStart ? span.a : span.b
             let closedDirection = hinge == .nearStart ? span.direction : -span.direction
@@ -85,24 +84,18 @@ public struct Opening: Codable, Sendable, Equatable {
         }
     }
 
-    /// The rectangle `depth` meters deep on the room side of the opening, across its full width. It is not clipped to
-    /// the room outline.
-    public func approachZone(in room: Room, depth: Double) -> ConvexShape {
-        let span = segment(in: room)
-        let inward = inwardNormal(in: room) * depth
+    /// The rectangle `depth` meters deep on the room side of the opening, across its full width, or `nil` when
+    /// `wallID` names no wall. It is not clipped to the room outline.
+    public func approachZone(in room: Room, depth: Double) -> ConvexShape? {
+        guard let span = segment(in: room), let normal = inwardNormal(in: room) else { return nil }
+        let inward = normal * depth
         return ConvexShape(vertices: [span.a, span.b, span.b + inward, span.a + inward])
     }
 
-    /// The point 0.3 m inside the room from the opening's center.
-    public func interiorPoint(in room: Room) -> Vec2 {
-        segment(in: room).midpoint + inwardNormal(in: room) * 0.3
-    }
-
-    private func requireWall(in room: Room) -> Wall {
-        guard let wall = room.wall(wallID) else {
-            preconditionFailure("Opening '\(id)' names unknown wall '\(wallID)'; validate the room first.")
-        }
-        return wall
+    /// The point 0.3 m inside the room from the opening's center, or `nil` when `wallID` names no wall.
+    public func interiorPoint(in room: Room) -> Vec2? {
+        guard let span = segment(in: room), let normal = inwardNormal(in: room) else { return nil }
+        return span.midpoint + normal * 0.3
     }
 }
 

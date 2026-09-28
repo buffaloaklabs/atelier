@@ -207,7 +207,7 @@
         },
         "yawDegrees" : {
           "description" : "Degrees counterclockwise as seen from above, in [0, 360).",
-          "maximum" : 360,
+          "exclusiveMaximum" : 360,
           "minimum" : 0,
           "type" : "number"
         }

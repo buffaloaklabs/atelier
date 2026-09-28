@@ -58,6 +58,49 @@ struct OccupancyGridTests {
         #expect(isClose(disc.center.z, 1.5, within: 0.05))
     }
 
+    @Test func floodFillDoesNotJumpABarrierOneCellThick() {
+        // A 2 × 2 room cut by a diagonal barrier of single cells, one per row: the cells with column + row == 39.
+        var grid = OccupancyGrid(outline: rectangle(width: 2, depth: 2))
+        for column in 0..<40 {
+            let center = grid.center(column: column, row: 39 - column)
+            grid.block(OrientedBox(center: center, width: 0.01, depth: 0.01, yawDegrees: 0).shape)
+        }
+        let nearSide = grid.center(column: 10, row: 28)
+        let farSide = grid.center(column: 20, row: 25)
+        #expect(grid.isFree(nearSide) && grid.isFree(farSide))
+        #expect(!grid.reachable(from: nearSide).contains(farSide))
+        #expect(!grid.reachable(from: farSide).contains(nearSide))
+    }
+
+    @Test func pointOnABlockedCellSeedsFromItsFreeNeighbors() {
+        var grid = OccupancyGrid(outline: rectangle(width: 2, depth: 2))
+        grid.block(OrientedBox(center: Vec2(x: 1.025, z: 1.025), width: 0.01, depth: 0.01, yawDegrees: 0).shape)
+        #expect(!grid.isFree(Vec2(x: 1.025, z: 1.025)))
+        #expect(grid.reachable(from: Vec2(x: 1.025, z: 1.025)).contains(Vec2(x: 0.2, z: 0.2)))
+    }
+
+    @Test func obstacleThinnerThanACellStillDisconnectsTheRoom() {
+        // 3 cm wide, between the cell centers at x 2.025 and 2.075, running the full depth of the room.
+        var grid = OccupancyGrid(outline: rectangle(width: 4, depth: 4))
+        grid.block(OrientedBox(center: Vec2(x: 2.045, z: 2), width: 0.03, depth: 4, yawDegrees: 0).shape)
+        #expect(!grid.reachable(from: Vec2(x: 1, z: 2)).contains(Vec2(x: 3, z: 2)))
+    }
+
+    @Test func obstacleBlocksOnlyTheCellsItOverlaps() {
+        // Exactly one cell wide and aligned to the cell edges: its neighbors stay free.
+        var grid = OccupancyGrid(outline: rectangle(width: 4, depth: 4))
+        grid.block(OrientedBox(center: Vec2(x: 2.025, z: 2), width: 0.05, depth: 1, yawDegrees: 0).shape)
+        #expect(!grid.isFree(Vec2(x: 2.025, z: 2)))
+        #expect(grid.isFree(Vec2(x: 1.975, z: 2)))
+        #expect(grid.isFree(Vec2(x: 2.075, z: 2)))
+    }
+
+    @Test func nonPositiveCellSizeStops() async {
+        await #expect(processExitsWith: .failure) {
+            _ = OccupancyGrid(outline: rectangle(width: 4, depth: 4), cellSize: 0)
+        }
+    }
+
     @Test func erosionKeepsCellsFarFromWalls() {
         let eroded = OccupancyGrid(outline: rectangle(width: 4, depth: 3)).eroded(by: 0.3)
         #expect(eroded.isFree(Vec2(x: 2, z: 1.5)))

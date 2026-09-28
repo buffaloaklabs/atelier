@@ -5,7 +5,11 @@ public indirect enum JSONSchema: Sendable, Equatable {
     case object(properties: [String: JSONSchema], required: [String], additionalProperties: Bool, description: String?)
     case array(items: JSONSchema, minItems: Int?)
     case string(enum: [String]?, pattern: String?, description: String?)
-    case number(minimum: Double?, maximum: Double?, description: String?)
+    /// A number within the given bounds. `minimum` and `maximum` are inclusive; `exclusiveMinimum` and
+    /// `exclusiveMaximum` exclude the bound itself.
+    case number(
+        minimum: Double?, maximum: Double?, exclusiveMinimum: Double? = nil, exclusiveMaximum: Double? = nil,
+        description: String?)
     case integer
     case boolean
     /// Exactly one of the alternatives matches.
@@ -80,10 +84,12 @@ public indirect enum JSONSchema: Sendable, Equatable {
             if let pattern { object["pattern"] = .string(pattern) }
             if let description { object["description"] = .string(description) }
             return object
-        case .number(let minimum, let maximum, let description):
+        case .number(let minimum, let maximum, let exclusiveMinimum, let exclusiveMaximum, let description):
             var object: [String: JSONValue] = ["type": .string("number")]
             if let minimum { object["minimum"] = .number(minimum) }
             if let maximum { object["maximum"] = .number(maximum) }
+            if let exclusiveMinimum { object["exclusiveMinimum"] = .number(exclusiveMinimum) }
+            if let exclusiveMaximum { object["exclusiveMaximum"] = .number(exclusiveMaximum) }
             if let description { object["description"] = .string(description) }
             return object
         case .integer:

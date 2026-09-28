@@ -73,10 +73,12 @@ extension JSONSchema {
         enum: nil, pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
         description: "ISO 8601 date and time.")
     static let meters = JSONSchema.number(minimum: nil, maximum: nil, description: "Meters.")
-    static let positiveMeters = JSONSchema.number(minimum: 0, maximum: nil, description: "Meters, greater than zero.")
+    static let positiveMeters = JSONSchema.number(
+        minimum: nil, maximum: nil, exclusiveMinimum: 0, description: "Meters, greater than zero.")
     static let nonNegativeMeters = JSONSchema.number(minimum: 0, maximum: nil, description: "Meters, zero or more.")
     static let yaw = JSONSchema.number(
-        minimum: 0, maximum: 360, description: "Degrees counterclockwise as seen from above, in [0, 360).")
+        minimum: 0, maximum: nil, exclusiveMaximum: 360,
+        description: "Degrees counterclockwise as seen from above, in [0, 360).")
     static let schemaVersion = JSONSchema.integer
 }
 

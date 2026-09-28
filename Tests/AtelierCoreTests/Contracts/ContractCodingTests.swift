@@ -67,9 +67,32 @@ struct ContractCodingTests {
 
     @Test func encoderSortsKeysAndWritesISO8601Dates() throws {
         let text = String(decoding: try ContractCoding.encoder.encode(Samples.provenance), as: UTF8.self)
-        #expect(text.contains(#""capturedAt" : "2026-09-21T14:13:20Z""#))
+        #expect(text.contains(#""capturedAt" : "2026-09-21T14:13:20.000Z""#))
         let keys = ["capturedAt", "notes", "source"].map { text.range(of: "\"\($0)\"")!.lowerBound }
         #expect(keys == keys.sorted())
+    }
+
+    @Test func datesRoundTripToTheMillisecond() throws {
+        let provenance = CaptureProvenance(
+            source: .handAuthored, capturedAt: Date(timeIntervalSince1970: 1_790_000_000.123), notes: nil)
+        let text = String(decoding: try ContractCoding.encoder.encode(provenance), as: UTF8.self)
+        #expect(text.contains(#""capturedAt" : "2026-09-21T14:13:20.123Z""#))
+        let decoded = try roundTrip(provenance)
+        #expect(abs(decoded.capturedAt.timeIntervalSince(provenance.capturedAt)) < 0.0005)
+        #expect(try roundTrip(decoded) == decoded)
+    }
+
+    @Test func decoderAcceptsDatesWithAndWithoutFractionalSeconds() throws {
+        for (text, expected) in [
+            ("2026-09-21T14:13:20Z", 1_790_000_000.0), ("2026-09-21T14:13:20.5Z", 1_790_000_000.5),
+            ("2026-09-21T16:13:20.250+02:00", 1_790_000_000.25),
+        ] {
+            let json = Data(#"{"source": "handAuthored", "capturedAt": "\#(text)"}"#.utf8)
+            let decoded = try ContractCoding.decoder.decode(CaptureProvenance.self, from: json)
+            #expect(abs(decoded.capturedAt.timeIntervalSince1970 - expected) < 0.0005, "\(text)")
+        }
+        let bad = Data(#"{"source": "handAuthored", "capturedAt": "yesterday"}"#.utf8)
+        #expect(throws: DecodingError.self) { try ContractCoding.decoder.decode(CaptureProvenance.self, from: bad) }
     }
 
     @Test func topLevelFilesCarrySchemaVersion() throws {

@@ -43,6 +43,16 @@ struct PolygonTests {
         #expect(!lShapedOutline.contains(through.shape, tolerance: 0.01))
     }
 
+    @Test func toleranceIsEuclideanAtARightAngleCorner() {
+        let room = rectangle(width: 4, depth: 4)
+        // 9 mm through each of the two walls meeting at (0, 0): the corner is 12.7 mm outside the room.
+        let intoCorner = OrientedBox(center: Vec2(x: 0.491, z: 0.491), width: 1, depth: 1, yawDegrees: 0)
+        #expect(!room.contains(intoCorner.shape, tolerance: 0.01))
+        // 9 mm through one wall only.
+        let againstWall = OrientedBox(center: Vec2(x: 0.491, z: 0.6), width: 1, depth: 1, yawDegrees: 0)
+        #expect(room.contains(againstWall.shape, tolerance: 0.01))
+    }
+
     @Test func areaOfLShapeIsOuterMinusNotch() {
         #expect(isClose(lShapedOutline.area, 6.0 * 5.0 - 2.5 * 2.0))
     }

@@ -24,21 +24,27 @@ public struct SchemaCommand: ParsableCommand {
     }
 
     public func run() throws {
+        var output = StandardOutput()
+        var errors = StandardError()
+        try run(output: &output, errors: &errors)
+    }
+
+    /// Runs the command, writing its report to `output` and problems to `errors`.
+    func run(output standardOutput: inout some TextOutputStream, errors: inout some TextOutputStream) throws {
         if let output {
             let directory = URL(fileURLWithPath: output)
             try SchemaCommand.write(to: directory)
-            print("Wrote \(ContractSchemas.all.count) schemas to \(directory.path)")
+            print("Wrote \(ContractSchemas.all.count) schemas to \(directory.path)", to: &standardOutput)
         } else if let check {
             let differences = try SchemaCommand.differences(in: URL(fileURLWithPath: check))
             guard differences.isEmpty else {
-                var standardError = StandardError()
-                print("Schemas in \(check) are not current; run `just schema`:", to: &standardError)
+                print("Schemas in \(check) are not current; run `just schema`:", to: &errors)
                 for difference in differences {
-                    print("  \(difference)", to: &standardError)
+                    print("  \(difference)", to: &errors)
                 }
                 throw ExitCode.failure
             }
-            print("Schemas in \(check) are current.")
+            print("Schemas in \(check) are current.", to: &standardOutput)
         }
     }
 
@@ -71,6 +77,13 @@ public struct SchemaCommand: ParsableCommand {
             differences.append("\(name) (not generated)")
         }
         return differences.sorted()
+    }
+}
+
+/// Standard output as a `TextOutputStream`, for `print(_:to:)`.
+struct StandardOutput: TextOutputStream {
+    mutating func write(_ string: String) {
+        FileHandle.standardOutput.write(Data(string.utf8))
     }
 }
 

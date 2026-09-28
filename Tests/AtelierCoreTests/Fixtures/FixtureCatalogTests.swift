@@ -20,6 +20,8 @@ struct FixtureCatalogTests {
             #expect(room.id == name)
             #expect(room.outlinePolygon.isCounterclockwiseFromAbove)
             #expect(try room.validated() == room)
+            let raw = try ContractCoding.decoder.decode(Room.self, from: Data(contentsOf: catalog.roomURL(name)))
+            #expect(raw == room, "\(name) is not stored in its validated form")
         }
     }
 

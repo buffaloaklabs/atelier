@@ -25,7 +25,7 @@ struct RoomValidationTests {
     @Test func clockwiseOutlineIsNormalized() throws {
         let clockwise = Array(square.reversed())
         let room = makeRoom(outline: clockwise, openings: [door(on: "wall-2", offset: 0.5)])
-        let doorSpanBefore = room.openings[0].segment(in: room)
+        let doorSpanBefore = try #require(room.openings[0].segment(in: room))
 
         let valid = try room.validated()
         #expect(valid.outlinePolygon.isCounterclockwiseFromAbove)
@@ -33,7 +33,7 @@ struct RoomValidationTests {
         for (wall, edge) in zip(valid.walls, valid.outlinePolygon.edges) {
             #expect(wall.start == edge.a && wall.end == edge.b)
         }
-        let doorSpanAfter = valid.openings[0].segment(in: valid)
+        let doorSpanAfter = try #require(valid.openings[0].segment(in: valid))
         #expect(Set([doorSpanAfter.a, doorSpanAfter.b]).count == 2)
         #expect(
             isClose(doorSpanAfter.midpoint, doorSpanBefore.midpoint)
@@ -132,6 +132,15 @@ struct RoomValidationTests {
             blocksFloor: true)
         let found = issues(makeRoom(outline: square, fixedFeatures: [feature]))
         #expect(found.contains { $0.path == "/fixedFeatures/0/footprint" && $0.problem.contains("outside") })
+    }
+
+    @Test func featureYawOutsideZeroTo360IsReported() {
+        let feature = FixedFeature(
+            id: "column-1", kind: .column,
+            footprint: OrientedBox(center: Vec2(x: 2, z: 2), width: 0.4, depth: 0.4, yawDegrees: 360), height: 2.44,
+            blocksFloor: true)
+        let found = issues(makeRoom(outline: square, fixedFeatures: [feature]))
+        #expect(found.map(\.path) == ["/fixedFeatures/0/footprint/yawDegrees"])
     }
 
     @Test func everyIssueIsReportedNotOnlyTheFirst() {

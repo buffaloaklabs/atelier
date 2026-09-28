@@ -72,7 +72,7 @@
         },
         "height" : {
           "description" : "Meters, greater than zero.",
-          "minimum" : 0,
+          "exclusiveMinimum" : 0,
           "type" : "number"
         },
         "id" : {
@@ -107,7 +107,7 @@
       "properties" : {
         "height" : {
           "description" : "Meters, greater than zero.",
-          "minimum" : 0,
+          "exclusiveMinimum" : 0,
           "type" : "number"
         },
         "id" : {
@@ -142,7 +142,7 @@
         },
         "width" : {
           "description" : "Meters, greater than zero.",
-          "minimum" : 0,
+          "exclusiveMinimum" : 0,
           "type" : "number"
         }
       },
@@ -166,17 +166,17 @@
         },
         "depth" : {
           "description" : "Meters, greater than zero.",
-          "minimum" : 0,
+          "exclusiveMinimum" : 0,
           "type" : "number"
         },
         "width" : {
           "description" : "Meters, greater than zero.",
-          "minimum" : 0,
+          "exclusiveMinimum" : 0,
           "type" : "number"
         },
         "yawDegrees" : {
           "description" : "Degrees counterclockwise as seen from above, in [0, 360).",
-          "maximum" : 360,
+          "exclusiveMaximum" : 360,
           "minimum" : 0,
           "type" : "number"
         }
@@ -216,7 +216,7 @@
         },
         "height" : {
           "description" : "Meters, greater than zero.",
-          "minimum" : 0,
+          "exclusiveMinimum" : 0,
           "type" : "number"
         },
         "id" : {
@@ -242,7 +242,7 @@
   "properties" : {
     "ceilingHeight" : {
       "description" : "Meters, greater than zero.",
-      "minimum" : 0,
+      "exclusiveMinimum" : 0,
       "type" : "number"
     },
     "fixedFeatures" : {

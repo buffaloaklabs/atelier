@@ -107,10 +107,14 @@ public struct Polygon: Codable, Sendable, Hashable {
 
     /// Whether `shape` lies inside the polygon, allowing it to poke through the boundary by up to `tolerance` meters.
     ///
-    /// Works for non-convex polygons: the shape, shrunk inward by `tolerance`, must have every vertex inside, no
-    /// polygon edge crossing its edges, and no polygon vertex strictly inside it. A shape too small to shrink is
-    /// judged by its centroid.
+    /// The tolerance is Euclidean: every vertex of the shape must be inside the polygon or within `tolerance` of its
+    /// boundary, so a corner pushed into a corner of the room is measured by its true distance, not per wall. Works for
+    /// non-convex polygons: the shape, shrunk inward by `tolerance`, must also have every vertex inside, no polygon
+    /// edge crossing its edges, and no polygon vertex strictly inside it, which catches a shape spanning a notch. A
+    /// shape too small to shrink is judged by its vertices and centroid.
     public func contains(_ shape: ConvexShape, tolerance: Double) -> Bool {
+        let verticesClose = shape.vertices.allSatisfy { contains($0) || distanceToBoundary(from: $0) <= tolerance }
+        guard verticesClose else { return false }
         guard let core = shape.shrunk(by: tolerance) else {
             return contains(shape.centroid)
         }

@@ -65,10 +65,16 @@ public enum JSONSchemaValidator {
                 add("is '\(text)', which does not match \(pattern)")
             }
 
-        case .number(let minimum, let maximum, _):
+        case .number(let minimum, let maximum, let exclusiveMinimum, let exclusiveMaximum, _):
             guard case .number(let number) = value else { return add("must be a number, not \(value.kindName)") }
             if let minimum, number < minimum { add("is \(number), less than the minimum \(minimum)") }
             if let maximum, number > maximum { add("is \(number), more than the maximum \(maximum)") }
+            if let exclusiveMinimum, number <= exclusiveMinimum {
+                add("is \(number); it must be greater than \(exclusiveMinimum)")
+            }
+            if let exclusiveMaximum, number >= exclusiveMaximum {
+                add("is \(number); it must be less than \(exclusiveMaximum)")
+            }
 
         case .integer:
             guard case .number(let number) = value, number.rounded() == number else {

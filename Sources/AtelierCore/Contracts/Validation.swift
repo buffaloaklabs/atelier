@@ -239,12 +239,11 @@ extension Room {
             }
             ok = issues.checkFootprint(feature.footprint, at: "\(path)/footprint") && ok
             ok = issues.checkPositive(feature.height, at: "\(path)/height") && ok
-            var normalized = feature
-            normalized.footprint.yawDegrees = normalizedDegrees(feature.footprint.yawDegrees)
-            if ok, let polygon, !polygon.contains(normalized.footprint.shape, tolerance: geometryTolerance) {
+            ok = issues.checkYaw(feature.footprint.yawDegrees, at: "\(path)/footprint/yawDegrees") && ok
+            if ok, let polygon, !polygon.contains(feature.footprint.shape, tolerance: geometryTolerance) {
                 issues.add("\(path)/footprint", "lies outside the room outline")
             }
-            result.append(normalized)
+            result.append(feature)
         }
         return result
     }
@@ -264,11 +263,11 @@ private struct WallPlacement {
 // MARK: - Layout
 
 extension Layout {
-    /// This layout checked against `room` (which must already be validated), with every yaw normalized into
-    /// [0, 360).
+    /// This layout checked against `room` (which must already be validated). A valid layout comes back unchanged.
     ///
-    /// Reports duplicate IDs, sizes that are not greater than zero, non-finite numbers, zone IDs and focal points that
-    /// name nothing, a layout made for another room, and malformed palette colors. An empty layout is valid.
+    /// Reports duplicate IDs, sizes that are not greater than zero, non-finite numbers, a yaw outside [0, 360), zone
+    /// IDs and focal points that name nothing, a layout made for another room, and malformed palette colors. An empty
+    /// layout is valid. Use `Angle.normalized(_:)` on a model's yaw before building the layout.
     public func validated(in room: Room) throws(ValidationError) -> Layout {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: Layout.currentSchemaVersion)
@@ -285,7 +284,6 @@ extension Layout {
         }
 
         var itemIDs = Set<String>()
-        var normalizedItems: [PlacedItem] = []
         for (index, item) in items.enumerated() {
             let path = "/items/\(index)"
             if issues.checkID(item.id, at: "\(path)/id") && !itemIDs.insert(item.id).inserted {
@@ -295,14 +293,11 @@ extension Layout {
             issues.checkPositive(item.size.depth, at: "\(path)/size/depth")
             issues.checkPositive(item.size.height, at: "\(path)/size/height")
             issues.checkFinite(item.position, at: "\(path)/position")
-            issues.checkFinite(item.yawDegrees, at: "\(path)/yawDegrees")
+            issues.checkYaw(item.yawDegrees, at: "\(path)/yawDegrees")
             issues.checkNonNegative(item.elevation, at: "\(path)/elevation")
             if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
                 issues.add("\(path)/zoneID", "names unknown zone '\(zoneID)'")
             }
-            var normalized = item
-            normalized.yawDegrees = normalizedDegrees(item.yawDegrees)
-            normalizedItems.append(normalized)
         }
 
         for (index, zone) in zones.enumerated() {
@@ -321,22 +316,11 @@ extension Layout {
         }
 
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
-        var layout = self
-        layout.items = normalizedItems
-        return layout
+        return self
     }
 }
 
 // MARK: - Helpers
-
-/// An angle in degrees moved into [0, 360).
-func normalizedDegrees(_ degrees: Double) -> Double {
-    guard degrees.isFinite else { return degrees }
-    var result = degrees.truncatingRemainder(dividingBy: 360)
-    if result < 0 { result += 360 }
-    if result >= 360 { result -= 360 }
-    return result == 0 ? 0 : result
-}
 
 private func meters(_ value: Double) -> String {
     String(format: "%.2f m", value)
@@ -399,6 +383,17 @@ struct IssueList {
         return true
     }
 
+    /// Checks that a yaw is finite and in [0, 360), the range contract files store.
+    @discardableResult
+    mutating func checkYaw(_ degrees: Double, at path: String) -> Bool {
+        guard checkFinite(degrees, at: path) else { return false }
+        guard degrees >= 0 && degrees < 360 else {
+            add(path, "is \(degrees); yaw must be in [0, 360)")
+            return false
+        }
+        return true
+    }
+
     @discardableResult
     mutating func checkNonNegative(_ value: Double, at path: String) -> Bool {
         guard checkFinite(value, at: path) else { return false }
@@ -414,7 +409,6 @@ struct IssueList {
         var ok = checkFinite(box.center, at: "\(path)/center")
         ok = checkPositive(box.width, at: "\(path)/width") && ok
         ok = checkPositive(box.depth, at: "\(path)/depth") && ok
-        ok = checkFinite(box.yawDegrees, at: "\(path)/yawDegrees") && ok
         return ok
     }
 

@@ -15,8 +15,12 @@ struct SchemaCommandTests {
     @Test func outputWritesOneFilePerContract() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
-        var command = try SchemaCommand.parse(["--output", directory.path])
-        try command.run()
+        let command = try SchemaCommand.parse(["--output", directory.path])
+        var output = ""
+        var errors = ""
+        try command.run(output: &output, errors: &errors)
+        #expect(output == "Wrote 5 schemas to \(directory.path)\n")
+        #expect(errors.isEmpty)
         let written = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
         #expect(
             written == [
@@ -30,8 +34,12 @@ struct SchemaCommandTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         try SchemaCommand.write(to: directory)
         #expect(try SchemaCommand.differences(in: directory) == [])
-        var command = try SchemaCommand.parse(["--check", directory.path])
-        try command.run()
+        let command = try SchemaCommand.parse(["--check", directory.path])
+        var output = ""
+        var errors = ""
+        try command.run(output: &output, errors: &errors)
+        #expect(output == "Schemas in \(directory.path) are current.\n")
+        #expect(errors.isEmpty)
     }
 
     @Test func checkFailsAndNamesTheFilesThatDiffer() throws {
@@ -46,8 +54,12 @@ struct SchemaCommandTests {
             try SchemaCommand.differences(in: directory) == [
                 "Layout.schema.json (missing)", "Room.schema.json (differs)", "Stale.schema.json (not generated)",
             ])
-        var command = try SchemaCommand.parse(["--check", directory.path])
-        #expect(throws: ExitCode.failure) { try command.run() }
+        let command = try SchemaCommand.parse(["--check", directory.path])
+        var output = ""
+        var errors = ""
+        #expect(throws: ExitCode.failure) { try command.run(output: &output, errors: &errors) }
+        #expect(output.isEmpty)
+        #expect(errors.contains("Room.schema.json (differs)"))
     }
 
     @Test func outputAndCheckAreMutuallyExclusive() {
