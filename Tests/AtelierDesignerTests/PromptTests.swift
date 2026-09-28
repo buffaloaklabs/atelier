@@ -130,6 +130,19 @@ struct PromptTests {
         }
     }
 
+    @Test func keepClearDefinesFloorItemsAndExemptsRugs() throws {
+        let text = RoomDescriber.describe(try catalog.room("living-l-shaped"))
+        let heading = try #require(text.split(separator: "\n").first { $0.hasPrefix("Keep clear.") })
+        #expect(heading.contains("A floor item is one with mount floor that is not a rug"))
+        #expect(heading.contains("Rugs are exempt from all three"))
+        #expect(heading.contains("no floor item standing in a window's area"))
+        // The definition comes before its first use.
+        let definition = try #require(heading.range(of: "A floor item is"))
+        let firstUse = try #require(
+            heading.range(of: "floor item", options: [], range: heading.startIndex..<heading.endIndex))
+        #expect(definition.lowerBound <= firstUse.lowerBound)
+    }
+
     @Test func unannotatedDoorHasTwoSwings() throws {
         var room = try catalog.room("living-rect")
         let index = try #require(room.openings.firstIndex { $0.kind == .door })

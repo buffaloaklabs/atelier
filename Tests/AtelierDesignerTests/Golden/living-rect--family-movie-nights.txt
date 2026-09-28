@@ -28,7 +28,7 @@ Openings. Offsets run along each wall from its start; head is the top of the ope
 Fixed features (nothing may be placed on one that blocks the floor):
 - none
 
-Keep clear. The hard rules keep every floor item off each door's swing, off each approach and off a fireplace's clearance (a rug may lie before a fireplace). The soft rule windowBlocking keeps anything standing in a window's area from rising more than 0.10 m above its sill. Corners are (x, z), in order around each area:
+Keep clear. A floor item is one with mount floor that is not a rug. The hard rules keep every floor item off each door's swing, off each approach and off a fireplace's clearance. Rugs are exempt from all three. The soft rule windowBlocking wants no floor item standing in a window's area to rise more than 0.10 m above its sill. Corners are (x, z), in order around each area:
 - door-1 swing, hinged at (3.97, 0.00), radius 0.91 m, sweeping from yaw 270° (closed) to yaw 0° (open); the quarter circle lies inside the square (3.97, 0.00), (3.06, 0.00), (3.06, 0.91), (3.97, 0.91)
 - door-1 approach, 0.76 m deep: (3.97, 0.00), (3.06, 0.00), (3.06, 0.76), (3.97, 0.76)
 - window-1 (sill 0.76 m; nothing here taller than 0.86 m), 0.30 m deep: (0.30, 1.50), (0.00, 1.50), (0.00, 2.70), (0.30, 2.70)

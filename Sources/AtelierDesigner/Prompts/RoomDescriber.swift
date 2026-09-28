@@ -30,10 +30,12 @@ public enum RoomDescriber {
         lines += room.fixedFeatures.isEmpty ? ["- none"] : room.fixedFeatures.map(featureLine)
         lines += [
             "",
-            "Keep clear. The hard rules keep every floor item off each door's swing, off each approach and off a "
-                + "fireplace's clearance (a rug may lie before a fireplace). The soft rule windowBlocking keeps anything "
-                + "standing in a window's area from rising more than \(PromptFormat.meters(constants.windowSillAllowance)) "
-                + "above its sill. Corners are (x, z), in order around each area:",
+            "Keep clear. A floor item is one with mount floor that is not a rug. The hard rules keep every floor "
+                + "item off each door's swing, off each approach and off a fireplace's clearance. Rugs are exempt from "
+                + "all three. The soft rule windowBlocking wants no floor item standing in a window's area to rise more "
+                + "than "
+                + "\(PromptFormat.meters(constants.windowSillAllowance)) above its sill. Corners are (x, z), in order "
+                + "around each area:",
         ]
         lines += keepClear(room, constants: constants)
         return lines.joined(separator: "\n")
