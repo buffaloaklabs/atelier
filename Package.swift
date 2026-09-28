@@ -39,7 +39,7 @@ let package = Package(
         .target(
             name: "AtelierCLIKit",
             dependencies: [
-                "AtelierCore",
+                "AtelierCore", "AtelierEvals",
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),

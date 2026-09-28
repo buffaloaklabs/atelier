@@ -93,7 +93,7 @@ docs/m1-capture-runbook.md  The owner's steps for the M1 capture spike: tape, bo
 | `just check` | Everything that must pass before a commit: lint, tests, schema currency, fixtures. |
 | `just schema` | Regenerate `schemas/` (`swift run atelier schema --output schemas`). |
 | `just schema-check` | Fail if `schemas/` is stale (`swift run atelier schema --check schemas`). |
-| `just fixtures` | Load, schema-check, validate and evaluate every fixture (`swift run atelier fixtures`). |
+| `just fixtures` | Load, schema-check, validate and evaluate every fixture, and check that every eval case loads and its reference layout passes it (`swift run atelier fixtures`). |
 | `just render-all` | Draw every fixture room and layout to `build/plans/` as SVG and PNG. |
 | `swift run atelier check <room> <layout>` | Print a layout's rule report; exit 0 valid, 1 invalid, 2 on a usage or load error. |
 | `swift run atelier render <room> [<layout>] --output <file.svg\|file.png> [--report]` | Draw a plan. |

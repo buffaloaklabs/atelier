@@ -1,5 +1,6 @@
 import ArgumentParser
 import AtelierCore
+import AtelierEvals
 import Foundation
 import Synchronization
 
@@ -7,16 +8,23 @@ import Synchronization
 public struct FixturesCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "fixtures",
-        abstract: "Load, validate and evaluate every fixture room and layout.",
+        abstract: "Load, validate and evaluate every fixture room and layout, and every eval case.",
         discussion: """
             Prints one line per fixture. A layout that breaks a design rule on purpose is fine; the command exits 1 \
             when a file fails to load, breaks its JSON Schema or fails contract validation, and when the directory is \
-            missing or holds no fixtures.
+            missing or holds no fixtures. Every eval case must load and its reference layout must pass it.
             """
     )
 
     @Option(help: "The fixtures directory, holding rooms/ and layouts/. Defaults to the repo's Fixtures/.")
     var root: String?
+
+    @Option(
+        help: """
+            The evals directory, holding cases/ and reference/. Defaults to the repo's Evals/ when --root is not \
+            given.
+            """)
+    var evals: String?
 
     public init() {}
 
@@ -104,6 +112,12 @@ public struct FixturesCommand: ParsableCommand {
                 }
             }
         }
+        let evalsDirectory =
+            evals.map { URL(fileURLWithPath: $0) }
+            ?? (root == nil ? catalog.root.deletingLastPathComponent().appendingPathComponent("Evals") : nil)
+        if let evalsDirectory {
+            checkEvals(in: evalsDirectory, catalog: catalog, total: &total, output: &output, fail: fail)
+        }
         let layoutsDirectory = catalog.root.appendingPathComponent("layouts")
         let layoutRooms = (try? FileManager.default.contentsOfDirectory(atPath: layoutsDirectory.path)) ?? []
         for directory in layoutRooms.sorted() where !directory.hasPrefix(".") && !rooms.contains(directory) {
@@ -117,6 +131,43 @@ public struct FixturesCommand: ParsableCommand {
         }
         print(failed == 0 ? "\(total) fixtures, all valid." : "\(total) fixtures, \(failed) failed.", to: &output)
         if failed > 0 { throw ExitCode.failure }
+    }
+
+    /// Loads every eval case in `directory/cases` (`EvalSuite.load` checks each against its room and its kept items)
+    /// and checks that each case's reference layout in `directory/reference` passes it.
+    private func checkEvals(
+        in directory: URL,
+        catalog: FixtureCatalog,
+        total: inout Int,
+        output: inout some TextOutputStream,
+        fail: (String, String, String) -> Void
+    ) {
+        let cases: [EvalCase]
+        do {
+            cases = try EvalSuite.load(from: directory.appendingPathComponent("cases"), fixtures: catalog)
+        } catch {
+            total += 1
+            fail("case  ", directory.appendingPathComponent("cases").path, String(describing: error))
+            return
+        }
+        let references = directory.appendingPathComponent("reference")
+        for evalCase in cases {
+            total += 1
+            do {
+                let room = try catalog.room(evalCase.room)
+                let layout = try EvalReference.load(for: evalCase, from: references, room: room)
+                let problems = EvalReference.problems(with: layout, for: evalCase, in: room)
+                guard problems.isEmpty else {
+                    fail("case  ", evalCase.id, problems.joined(separator: "; "))
+                    continue
+                }
+                let score = EvalReference.outcome(of: layout, for: evalCase, in: room).softScore ?? 0
+                print(
+                    "ok  case    \(evalCase.id)  reference passes \(String(format: "%.2f", score))", to: &output)
+            } catch {
+                fail("case  ", evalCase.id, "its reference layout did not load: \(error)")
+            }
+        }
     }
 
     /// `VALID 1.00`, or `INVALID 0.77 doorSwingClear` naming the hard rules that fail.

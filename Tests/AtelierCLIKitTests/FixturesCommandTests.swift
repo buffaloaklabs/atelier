@@ -28,6 +28,43 @@ struct FixturesCommandTests {
         #expect(lines.last == "\(expected) fixtures, all valid.")
     }
 
+    @Test func evalCasesAndTheirReferenceLayoutsAreChecked() throws {
+        let evals = fixturesRoot.deletingLastPathComponent().appendingPathComponent("Evals")
+        let command = try FixturesCommand.parse(["--root", fixturesRoot.path, "--evals", evals.path])
+        var output = ""
+        var errors = ""
+        try command.run(output: &output, errors: &errors)
+        #expect(errors.isEmpty, "\(errors)")
+        let cases = output.split(separator: "\n").filter { $0.hasPrefix("ok  case    ") }
+        #expect(cases.count == 16)
+        #expect(cases.contains { $0.hasPrefix("ok  case    living-rect--family-movie-nights  reference passes ") })
+    }
+
+    @Test func aReferenceThatDoesNotPassFailsTheCommand() throws {
+        let evals = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: evals) }
+        let source = fixturesRoot.deletingLastPathComponent().appendingPathComponent("Evals")
+        let id = "living-rect--family-movie-nights"
+        try FileManager.default.createDirectory(
+            at: evals.appendingPathComponent("cases"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: evals.appendingPathComponent("reference"), withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: source.appendingPathComponent("cases/\(id).case.json"),
+            to: evals.appendingPathComponent("cases/\(id).case.json"))
+        // A reference with no items passes nothing the case requires.
+        var layout = try ContractCoding.decoder.decode(
+            Layout.self, from: Data(contentsOf: source.appendingPathComponent("reference/\(id).layout.json")))
+        layout.items.removeAll { $0.kind == .rug }
+        try ContractCoding.encoder.encode(layout).write(to: evals.appendingPathComponent("reference/\(id).layout.json"))
+
+        let command = try FixturesCommand.parse(["--root", fixturesRoot.path, "--evals", evals.path])
+        var output = ""
+        var errors = ""
+        #expect(throws: ExitCode.failure) { try command.run(output: &output, errors: &errors) }
+        #expect(errors.contains("FAIL case    \(id): no item of kind rug"), "\(errors)")
+    }
+
     @Test func aBrokenFileFailsTheCommand() throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
