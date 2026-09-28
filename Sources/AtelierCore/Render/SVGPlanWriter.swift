@@ -29,7 +29,7 @@ public enum SVGPlanWriter {
                 return nil
             })
         lines.append("<style>")
-        lines += structureRules(classes)
+        lines += structureRules()
         switch scene.theme {
         case .automatic:
             lines += colorRules(PlanTheme.light, classes, textClasses)
@@ -50,28 +50,19 @@ public enum SVGPlanWriter {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// Rules that do not depend on the theme: line widths, dashes, and which shapes are filled.
-    static func structureRules(_ classes: [PlanScene.StyleClass]) -> [String] {
+    /// Rules that do not depend on the theme: which shapes are filled, and how lines join.
+    static func structureRules() -> [String] {
         let root = ".\(rootClass)"
-        var rules = [
+        return [
             "\(root) polyline,\(root) path{fill:none;stroke-linejoin:round}",
             "\(root) polygon,\(root) circle{fill:none;stroke-linejoin:round}",
-            "\(root) text{stroke-width:\(number(PlanTheme.haloWidth))px;stroke-linejoin:round;paint-order:stroke;"
-                + "stroke-dasharray:none}",
+            "\(root) text{stroke-linejoin:round}",
         ]
-        for styleClass in classes {
-            let style = PlanTheme.light.style(styleClass)
-            var rule = "\(root) .\(styleClass.rawValue){stroke-width:\(number(style.lineWidth))px"
-            if !style.dash.isEmpty {
-                rule += ";stroke-dasharray:\(style.dash.map(number).joined(separator: " "))"
-            }
-            rules.append(rule + "}")
-        }
-        return rules
     }
 
-    /// One theme's colors: strokes, the fills of filled classes, and text with a halo in the background color.
-    /// `text.<class>` outranks `.<class>`, so text takes the halo rather than the class's stroke.
+    /// One theme's rules: each class's stroke, line width and dashes, the fills of filled classes, and text with a
+    /// halo in the background color. The halo lives in `.atelier-plan text.<class>`, which outranks
+    /// `.atelier-plan .<class>`, so text keeps its halo width rather than the class's line width.
     static func colorRules(
         _ theme: PlanTheme,
         _ classes: [PlanScene.StyleClass],
@@ -83,12 +74,19 @@ public enum SVGPlanWriter {
         for styleClass in classes {
             let style = theme.style(styleClass)
             let name = styleClass.rawValue
-            rules.append("\(root) .\(name){stroke:\(style.stroke?.css ?? "none")}")
+            var stroke =
+                "\(root) .\(name){stroke:\(style.stroke?.css ?? "none");stroke-width:\(number(style.lineWidth))px"
+            if !style.dash.isEmpty {
+                stroke += ";stroke-dasharray:\(style.dash.map(number).joined(separator: " "))"
+            }
+            rules.append(stroke + "}")
             if let fill = style.fill {
                 rules.append("\(root) polygon.\(name),\(root) circle.\(name){fill:\(fill.css)}")
             }
             if textClasses.contains(styleClass), let text = style.text ?? style.stroke {
-                rules.append("\(root) text.\(name){fill:\(text.css);stroke:\(background)}")
+                rules.append(
+                    "\(root) text.\(name){fill:\(text.css);stroke:\(background);"
+                        + "stroke-width:\(number(PlanTheme.haloWidth))px;stroke-dasharray:none;paint-order:stroke}")
             }
         }
         return rules

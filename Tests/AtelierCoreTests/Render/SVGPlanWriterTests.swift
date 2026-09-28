@@ -89,6 +89,39 @@ struct SVGPlanWriterTests {
         #expect(try selectors(dark).allSatisfy { $0.hasPrefix(".atelier-plan") })
     }
 
+    /// Every rule of the stylesheet as (selector list, declarations), `@media` wrappers aside.
+    private func rules(_ svg: String) throws -> [(selector: String, body: String)] {
+        let start = try #require(svg.range(of: "<style>"))
+        let end = try #require(svg.range(of: "</style>"))
+        return svg[start.upperBound..<end.lowerBound].split(separator: "}").compactMap { block in
+            guard let brace = block.lastIndex(of: "{") else { return nil }
+            let head = block[..<brace].components(separatedBy: "{").last ?? ""
+            return (head.trimmingCharacters(in: .whitespacesAndNewlines), String(block[block.index(after: brace)...]))
+        }
+    }
+
+    @Test func everyTextRuleCarriesTheHaloInBothThemes() throws {
+        let svg = try fixtureSVG("living-rect", "chair-in-door-swing")
+        let textRules = try rules(svg).filter { $0.selector.contains(" text.") }
+        let classes = Set(textRules.map(\.selector))
+        #expect(textRules.count == 2 * classes.count, "one text rule per class in each theme")
+        #expect(!textRules.isEmpty)
+        for rule in textRules {
+            #expect(rule.body.contains("stroke-width:3px"), "\(rule.selector)")
+            #expect(rule.body.contains("paint-order:stroke"), "\(rule.selector)")
+            #expect(rule.body.contains("stroke-dasharray:none"), "\(rule.selector)")
+        }
+    }
+
+    @Test func eachThemeUsesItsOwnLineWidths() {
+        var heavy = PlanTheme.dark
+        heavy.styles[.wall]?.lineWidth = 9
+        let lightRules = SVGPlanWriter.colorRules(PlanTheme.light, [.wall], [])
+        let heavyRules = SVGPlanWriter.colorRules(heavy, [.wall], [])
+        #expect(lightRules.contains { $0.contains(".wall{") && $0.contains("stroke-width:6px") })
+        #expect(heavyRules.contains { $0.contains(".wall{") && $0.contains("stroke-width:9px") })
+    }
+
     @Test func textIsEscaped() {
         let scene = PlanScene(
             bounds: PlanScene.Size(width: 10, height: 10),

@@ -2,76 +2,62 @@
 <style>
 .atelier-plan polyline,.atelier-plan path{fill:none;stroke-linejoin:round}
 .atelier-plan polygon,.atelier-plan circle{fill:none;stroke-linejoin:round}
-.atelier-plan text{stroke-width:3px;stroke-linejoin:round;paint-order:stroke;stroke-dasharray:none}
-.atelier-plan .floor{stroke-width:1px}
-.atelier-plan .wall{stroke-width:6px}
-.atelier-plan .opening{stroke-width:2px}
-.atelier-plan .doorSwing{stroke-width:1px;stroke-dasharray:4 3}
-.atelier-plan .window{stroke-width:1.5px}
-.atelier-plan .feature{stroke-width:1.5px}
-.atelier-plan .item{stroke-width:1.5px}
-.atelier-plan .raisedItem{stroke-width:1.2px;stroke-dasharray:5 3}
-.atelier-plan .itemFront{stroke-width:3px}
-.atelier-plan .label{stroke-width:0.8px}
-.atelier-plan .dimension{stroke-width:0.8px}
-.atelier-plan .axis{stroke-width:1.5px}
-.atelier-plan .scaleBar{stroke-width:1px}
-.atelier-plan .ruler{stroke-width:0.8px}
+.atelier-plan text{stroke-linejoin:round}
 .atelier-plan .background{fill:#ffffff}
-.atelier-plan .floor{stroke:none}
+.atelier-plan .floor{stroke:none;stroke-width:1px}
 .atelier-plan polygon.floor,.atelier-plan circle.floor{fill:#f6f3ec}
-.atelier-plan .wall{stroke:#1c1c1c}
-.atelier-plan .opening{stroke:#1c1c1c}
-.atelier-plan .doorSwing{stroke:#5f6670}
-.atelier-plan .window{stroke:#1f6fb2}
-.atelier-plan .feature{stroke:#6b5b45}
+.atelier-plan .wall{stroke:#1c1c1c;stroke-width:6px}
+.atelier-plan .opening{stroke:#1c1c1c;stroke-width:2px}
+.atelier-plan .doorSwing{stroke:#5f6670;stroke-width:1px;stroke-dasharray:4 3}
+.atelier-plan .window{stroke:#1f6fb2;stroke-width:1.5px}
+.atelier-plan .feature{stroke:#6b5b45;stroke-width:1.5px}
 .atelier-plan polygon.feature,.atelier-plan circle.feature{fill:#d8cfbf}
-.atelier-plan .item{stroke:#2f3b4a}
+.atelier-plan .item{stroke:#2f3b4a;stroke-width:1.5px}
 .atelier-plan polygon.item,.atelier-plan circle.item{fill:#e4ecf4}
-.atelier-plan .raisedItem{stroke:#2f3b4a}
+.atelier-plan .raisedItem{stroke:#2f3b4a;stroke-width:1.2px;stroke-dasharray:5 3}
 .atelier-plan polygon.raisedItem,.atelier-plan circle.raisedItem{fill:rgba(201,214,227,0.55)}
-.atelier-plan .itemFront{stroke:#2f3b4a}
+.atelier-plan .itemFront{stroke:#2f3b4a;stroke-width:3px}
 .atelier-plan polygon.itemFront,.atelier-plan circle.itemFront{fill:#2f3b4a}
-.atelier-plan .label{stroke:#4a5563}
+.atelier-plan .label{stroke:#4a5563;stroke-width:0.8px}
 .atelier-plan polygon.label,.atelier-plan circle.label{fill:#4a5563}
-.atelier-plan text.label{fill:#111827;stroke:#ffffff}
-.atelier-plan .dimension{stroke:#7a828c}
-.atelier-plan .axis{stroke:#333a44}
+.atelier-plan text.label{fill:#111827;stroke:#ffffff;stroke-width:3px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .dimension{stroke:#7a828c;stroke-width:0.8px}
+.atelier-plan .axis{stroke:#333a44;stroke-width:1.5px}
 .atelier-plan polygon.axis,.atelier-plan circle.axis{fill:#333a44}
-.atelier-plan text.axis{fill:#333a44;stroke:#ffffff}
-.atelier-plan .scaleBar{stroke:#333a44}
+.atelier-plan text.axis{fill:#333a44;stroke:#ffffff;stroke-width:3px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .scaleBar{stroke:#333a44;stroke-width:1px}
 .atelier-plan polygon.scaleBar,.atelier-plan circle.scaleBar{fill:#333a44}
-.atelier-plan text.scaleBar{fill:#333a44;stroke:#ffffff}
-.atelier-plan .ruler{stroke:#a3aab4}
-.atelier-plan text.ruler{fill:#7d8590;stroke:#ffffff}
+.atelier-plan text.scaleBar{fill:#333a44;stroke:#ffffff;stroke-width:3px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .ruler{stroke:#a3aab4;stroke-width:0.8px}
+.atelier-plan text.ruler{fill:#7d8590;stroke:#ffffff;stroke-width:3px;stroke-dasharray:none;paint-order:stroke}
 @media (prefers-color-scheme: dark) {
 .atelier-plan .background{fill:#15181d}
-.atelier-plan .floor{stroke:none}
+.atelier-plan .floor{stroke:none;stroke-width:1px}
 .atelier-plan polygon.floor,.atelier-plan circle.floor{fill:#21262e}
-.atelier-plan .wall{stroke:#e8eaed}
-.atelier-plan .opening{stroke:#e8eaed}
-.atelier-plan .doorSwing{stroke:#9aa3ae}
-.atelier-plan .window{stroke:#6cb4f0}
-.atelier-plan .feature{stroke:#c2b294}
+.atelier-plan .wall{stroke:#e8eaed;stroke-width:6px}
+.atelier-plan .opening{stroke:#e8eaed;stroke-width:2px}
+.atelier-plan .doorSwing{stroke:#9aa3ae;stroke-width:1px;stroke-dasharray:4 3}
+.atelier-plan .window{stroke:#6cb4f0;stroke-width:1.5px}
+.atelier-plan .feature{stroke:#c2b294;stroke-width:1.5px}
 .atelier-plan polygon.feature,.atelier-plan circle.feature{fill:#4a4336}
-.atelier-plan .item{stroke:#c5d0dc}
+.atelier-plan .item{stroke:#c5d0dc;stroke-width:1.5px}
 .atelier-plan polygon.item,.atelier-plan circle.item{fill:#2c3746}
-.atelier-plan .raisedItem{stroke:#c5d0dc}
+.atelier-plan .raisedItem{stroke:#c5d0dc;stroke-width:1.2px;stroke-dasharray:5 3}
 .atelier-plan polygon.raisedItem,.atelier-plan circle.raisedItem{fill:rgba(58,74,94,0.55)}
-.atelier-plan .itemFront{stroke:#c5d0dc}
+.atelier-plan .itemFront{stroke:#c5d0dc;stroke-width:3px}
 .atelier-plan polygon.itemFront,.atelier-plan circle.itemFront{fill:#c5d0dc}
-.atelier-plan .label{stroke:#aab3bf}
+.atelier-plan .label{stroke:#aab3bf;stroke-width:0.8px}
 .atelier-plan polygon.label,.atelier-plan circle.label{fill:#aab3bf}
-.atelier-plan text.label{fill:#f1f3f5;stroke:#15181d}
-.atelier-plan .dimension{stroke:#8a939e}
-.atelier-plan .axis{stroke:#d5dae0}
+.atelier-plan text.label{fill:#f1f3f5;stroke:#15181d;stroke-width:3px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .dimension{stroke:#8a939e;stroke-width:0.8px}
+.atelier-plan .axis{stroke:#d5dae0;stroke-width:1.5px}
 .atelier-plan polygon.axis,.atelier-plan circle.axis{fill:#d5dae0}
-.atelier-plan text.axis{fill:#d5dae0;stroke:#15181d}
-.atelier-plan .scaleBar{stroke:#d5dae0}
+.atelier-plan text.axis{fill:#d5dae0;stroke:#15181d;stroke-width:3px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .scaleBar{stroke:#d5dae0;stroke-width:1px}
 .atelier-plan polygon.scaleBar,.atelier-plan circle.scaleBar{fill:#d5dae0}
-.atelier-plan text.scaleBar{fill:#d5dae0;stroke:#15181d}
-.atelier-plan .ruler{stroke:#5e6772}
-.atelier-plan text.ruler{fill:#939ca7;stroke:#15181d}
+.atelier-plan text.scaleBar{fill:#d5dae0;stroke:#15181d;stroke-width:3px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .ruler{stroke:#5e6772;stroke-width:0.8px}
+.atelier-plan text.ruler{fill:#939ca7;stroke:#15181d;stroke-width:3px;stroke-dasharray:none;paint-order:stroke}
 }
 </style>
 <rect class="background" x="0" y="0" width="605" height="635"/>
