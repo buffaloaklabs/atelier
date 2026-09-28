@@ -1,0 +1,220 @@
+{
+  "id" : "reference-living-l-shaped--fireplace-gathering",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "sofa-1",
+      "kind" : "sofa",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Three-seat sofa",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.525,
+        "z" : 3.0
+      },
+      "size" : {
+        "depth" : 0.95,
+        "height" : 0.85,
+        "width" : 2.2
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0,
+      "id" : "armchair-1",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Armchair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.325,
+        "z" : 2.405
+      },
+      "size" : {
+        "depth" : 0.85,
+        "height" : 0.9,
+        "width" : 0.75
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0,
+      "id" : "armchair-2",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Armchair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.325,
+        "z" : 3.175
+      },
+      "size" : {
+        "depth" : 0.85,
+        "height" : 0.9,
+        "width" : 0.75
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0,
+      "id" : "side-table-1",
+      "kind" : "sideTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Side table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 4.45,
+        "z" : 2.6
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.6,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0.6,
+      "id" : "table-lamp-1",
+      "kind" : "tableLamp",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Table lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 4.45,
+        "z" : 2.6
+      },
+      "size" : {
+        "depth" : 0.3,
+        "height" : 0.55,
+        "width" : 0.3
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0,
+      "id" : "bookshelf-1",
+      "kind" : "bookshelf",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Bookshelf",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.175,
+        "z" : 1.2
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1.9,
+        "width" : 1
+      },
+      "yawDegrees" : 90
+    },
+    {
+      "elevation" : 0,
+      "id" : "plant-1",
+      "kind" : "plant",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Rubber plant",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.35,
+        "z" : 4.65
+      },
+      "size" : {
+        "depth" : 0.4,
+        "height" : 1.2,
+        "width" : 0.4
+      },
+      "yawDegrees" : 0
+    },
+    {
+      "elevation" : 2.29,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Ceiling fixture",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3,
+        "z" : 2.6
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.15,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0
+    },
+    {
+      "elevation" : 0,
+      "id" : "coffee-table-1",
+      "kind" : "coffeeTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Oak coffee table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.73,
+        "z" : 2.95
+      },
+      "size" : {
+        "depth" : 0.6,
+        "height" : 0.43,
+        "width" : 1.2
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0,
+      "id" : "rug-1",
+      "kind" : "rug",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Wool rug",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.95,
+        "z" : 3.0
+      },
+      "size" : {
+        "depth" : 2.4,
+        "height" : 0.01,
+        "width" : 2.2
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "conversation"
+    }
+  ],
+  "name" : "Reference layout",
+  "provenance" : {
+    "createdAt" : "2026-09-28T12:00:00.000Z",
+    "path" : "handAuthored"
+  },
+  "rationale" : "The sofa and two armchairs face each other across the coffee table, square to the fireplace so everyone sees the fire and each other, with the hearth kept clear and a rug pulling the group together.",
+  "roomID" : "living-l-shaped",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "coffee-table-1",
+        "type" : "item"
+      },
+      "id" : "conversation",
+      "purpose" : "conversation"
+    }
+  ]
+}

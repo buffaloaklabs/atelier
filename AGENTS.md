@@ -27,6 +27,7 @@ Sources/atelier/          Three-line executable that runs `AtelierCommand`
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Evals/cases/              Sixteen eval cases, `<room>--<slug>.case.json`: a fixture room, a brief and a minimum soft score
+Evals/reference/          A hand-authored layout per eval case that passes it, `<case>.layout.json`; `EvalReferenceTests` checks all 16
 Fixtures/rooms/           Eight made-up rooms, `<name>.room.json`
 Fixtures/layouts/         Made-up layouts, `<room>/<variant>.layout.json`: `good` ones and deliberately broken ones
 Fixtures/expected/        Golden rule reports, `<room>/<variant>.report.json`, and golden plans, `<room>/<variant>.svg`

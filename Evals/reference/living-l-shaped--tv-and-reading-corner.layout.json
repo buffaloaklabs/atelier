@@ -1,0 +1,205 @@
+{
+  "id" : "reference-living-l-shaped--tv-and-reading-corner",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "plant-1",
+      "kind" : "plant",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Rubber plant",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.35,
+        "z" : 4.65
+      },
+      "size" : {
+        "depth" : 0.4,
+        "height" : 1.2,
+        "width" : 0.4
+      },
+      "yawDegrees" : 0
+    },
+    {
+      "elevation" : 2.29,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Ceiling fixture",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3,
+        "z" : 2.6
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.15,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0
+    },
+    {
+      "elevation" : 0,
+      "id" : "tv-stand-1",
+      "kind" : "tvStand",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Media console",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.225,
+        "z" : 1.85
+      },
+      "size" : {
+        "depth" : 0.45,
+        "height" : 0.55,
+        "width" : 1.6
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0.55,
+      "id" : "tv-1",
+      "kind" : "tv",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "TV",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.25,
+        "z" : 1.85
+      },
+      "size" : {
+        "depth" : 0.07,
+        "height" : 0.65,
+        "width" : 1.1
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "sofa-1",
+      "kind" : "sofa",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Three-seat sofa",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.0,
+        "z" : 1.85
+      },
+      "size" : {
+        "depth" : 0.9,
+        "height" : 0.85,
+        "width" : 1.8
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "coffee-table-1",
+      "kind" : "coffeeTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Coffee table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.82,
+        "z" : 1.85
+      },
+      "size" : {
+        "depth" : 0.6,
+        "height" : 0.43,
+        "width" : 1.1
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "armchair-1",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Reading chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 5.2,
+        "z" : 4.6
+      },
+      "size" : {
+        "depth" : 0.75,
+        "height" : 0.9,
+        "width" : 0.75
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "reading"
+    },
+    {
+      "elevation" : 0,
+      "id" : "floor-lamp-1",
+      "kind" : "floorLamp",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Reading lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 5.75,
+        "z" : 4.75
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1.6,
+        "width" : 0.35
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "reading"
+    },
+    {
+      "elevation" : 0,
+      "id" : "bookshelf-1",
+      "kind" : "bookshelf",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Bookshelf",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 5.0,
+        "z" : 2.175
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1.9,
+        "width" : 1.0
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "reading"
+    }
+  ],
+  "name" : "Reference layout",
+  "provenance" : {
+    "createdAt" : "2026-09-28T12:00:00.000Z",
+    "path" : "handAuthored"
+  },
+  "rationale" : "The TV area fills the upper arm of the L: the console on the left wall and the sofa facing it across a coffee table. The reading corner sits in the lower right, clear of the hearth and the passage, with a lamp beside the chair and the bookshelf on the short wall nearby.",
+  "roomID" : "living-l-shaped",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "tv-1",
+        "type" : "item"
+      },
+      "id" : "media",
+      "purpose" : "media"
+    },
+    {
+      "id" : "reading",
+      "purpose" : "reading"
+    }
+  ]
+}

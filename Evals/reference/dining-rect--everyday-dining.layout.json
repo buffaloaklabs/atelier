@@ -1,0 +1,197 @@
+{
+  "id" : "reference-dining-rect--everyday-dining",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "dining-table-1",
+      "kind" : "diningTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.675,
+        "z" : 2.1
+      },
+      "size" : {
+        "depth" : 0.9,
+        "height" : 0.75,
+        "width" : 1.6
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-1",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.96,
+        "z" : 1.73
+      },
+      "size" : {
+        "depth" : 0.52,
+        "height" : 0.9,
+        "width" : 0.45
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-2",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.96,
+        "z" : 2.47
+      },
+      "size" : {
+        "depth" : 0.52,
+        "height" : 0.9,
+        "width" : 0.45
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-3",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.39,
+        "z" : 1.73
+      },
+      "size" : {
+        "depth" : 0.52,
+        "height" : 0.9,
+        "width" : 0.45
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-4",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.39,
+        "z" : 2.47
+      },
+      "size" : {
+        "depth" : 0.52,
+        "height" : 0.9,
+        "width" : 0.45
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "rug-1",
+      "kind" : "rug",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining rug",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.675,
+        "z" : 2.1
+      },
+      "size" : {
+        "depth" : 2.13,
+        "height" : 0.01,
+        "width" : 2.95
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "sideboard-1",
+      "kind" : "sideboard",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Sideboard",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.225,
+        "z" : 3.55
+      },
+      "size" : {
+        "depth" : 0.45,
+        "height" : 0.8,
+        "width" : 1.2
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "plant-1",
+      "kind" : "plant",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Olive tree",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.05,
+        "z" : 3.6
+      },
+      "size" : {
+        "depth" : 0.4,
+        "height" : 1.4,
+        "width" : 0.4
+      },
+      "yawDegrees" : 0
+    },
+    {
+      "elevation" : 1.84,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Pendant over the table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.675,
+        "z" : 2.1
+      },
+      "size" : {
+        "depth" : 0.6,
+        "height" : 0.6,
+        "width" : 0.6
+      },
+      "yawDegrees" : 0
+    }
+  ],
+  "name" : "Reference layout",
+  "provenance" : {
+    "createdAt" : "2026-09-28T12:00:00.000Z",
+    "path" : "handAuthored"
+  },
+  "rationale" : "Table centered between the passages and the built-in buffet, with room to pull every chair out.",
+  "roomID" : "dining-rect",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "id" : "dining",
+      "purpose" : "dining"
+    }
+  ]
+}
