@@ -84,11 +84,15 @@
                 throw CLIModelError.truncated(String(decoding: output, as: UTF8.self))
             }
             if event["is_error"] as? Bool == true {
+                // A `success` result that is an error carries `result` and, for an API error, `api_error_status`; an
+                // `error_*` result carries `errors` and no `result`.
                 let subtype = event["subtype"] as? String
-                let message = event["result"] as? String ?? "\(event)"
+                let errors = (event["errors"] as? [String])?.joined(separator: "; ")
+                let message = event["result"] as? String ?? errors ?? "\(event)"
+                let status = event["api_error_status"] as? Int
                 throw CLIModelError.reported(
-                    kind: CLIModelError.classify(subtype: subtype, message: message), subtype: subtype,
-                    message: message)
+                    kind: CLIModelError.classify(subtype: subtype, message: message, apiStatus: status),
+                    subtype: subtype, message: status.map { "API status \($0): \(message)" } ?? message)
             }
             let text: String
             if let structured = event["structured_output"] {

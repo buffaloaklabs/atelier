@@ -269,11 +269,11 @@
         let events = jsonEvents(in: output.stdout)
         if events.contains(where: { terminalEvents.contains($0["type"] as? String ?? "") }) { return output.stdout }
         guard output.status == 0 else {
-            let detail =
-                String(decoding: output.stderr, as: UTF8.self)
-                + String(decoding: output.stdout.suffix(1500), as: UTF8.self)
+            let stderr = String(decoding: output.stderr, as: UTF8.self)
+            let detail = stderr + String(decoding: output.stdout.suffix(1500), as: UTF8.self)
             if (output.status == 126 || output.status == 127) && events.isEmpty { throw CLIModelError.launch(detail) }
-            if CLIModelError.classify(subtype: nil, message: detail) == .setup {
+            // Only stderr is read for setup wording: stdout can hold the model's own text.
+            if CLIModelError.classify(subtype: nil, message: stderr) == .setup {
                 throw CLIModelError.reported(kind: .setup, subtype: nil, message: detail)
             }
             throw CLIModelError.failed(status: output.status, stderr: detail)

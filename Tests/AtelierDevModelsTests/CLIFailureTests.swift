@@ -50,11 +50,12 @@
                     .setup
                 ),
                 (
-                    #"{"type":"result","subtype":"success","is_error":true,"result":"API Error: 404 {\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: claude-nonexistent\"}}"}"#,
+                    #"{"type":"result","subtype":"success","is_error":true,"api_error_status":404,"result":"API Error: 404 {\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: claude-nonexistent\"}}"}"#,
                     .setup
                 ),
+                // An `error_*` result carries `errors` and no `result`.
                 (
-                    #"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"API Error: 529 overloaded"}"#,
+                    #"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["API Error: 529 overloaded"]}"#,
                     .transport
                 ),
             ]
@@ -65,6 +66,50 @@
                     Issue.record("expected a reported error, got \(error)")
                     continue
                 }
+            }
+        }
+
+        @Test func claudeAPIErrorStatusDecidesTheKind() async throws {
+            let cases: [(Int, GenerationRecord.Failure.Kind)] = [
+                (401, .setup), (403, .setup), (404, .setup), (429, .transport), (500, .transport), (529, .transport),
+            ]
+            for (status, kind) in cases {
+                let result =
+                    #"{"type":"result","subtype":"success","is_error":true,"api_error_status":"# + "\(status)"
+                    + #","result":"API Error: something went wrong"}"#
+                let error = try #require(await claudeFailure(claudeInit + "\n" + result + "\n", status: 1))
+                #expect(error.failureKind == kind, "\(status)")
+            }
+        }
+
+        @Test func claudeErrorsArrayIsReadForTheMessage() async throws {
+            let result =
+                #"{"type":"result","subtype":"error_during_execution","is_error":true,"errors":["Prompt is too long"]}"#
+            let error = try #require(await claudeFailure(claudeInit + "\n" + result + "\n", status: 1))
+            #expect(error.failureKind == .setup)
+            #expect(error.description.contains("Prompt is too long"))
+        }
+
+        @Test func setupWordsInTheModelsOwnTextAreNotSetup() async throws {
+            // stdout holds the model's text; only stderr and error-carrying events are read for setup wording.
+            let chatter =
+                #"{"type":"assistant","message":{"content":[{"type":"text","text":"You are not logged in to the "#
+                + #"model: claude-x may not exist or you may not have access"}]}}"#
+            let error = try #require(
+                await claudeFailure(claudeInit + "\n" + chatter + "\n", stderr: "killed", status: 1))
+            #expect(error.failureKind == .transport)
+            let codexChatter =
+                #"{"type":"item.completed","item":{"type":"agent_message","text":"Not logged in? Invalid API key"}}"#
+            let codex = try #require(await codexFailure(codexChatter + "\n", stderr: "killed", status: 1))
+            #expect(codex.failureKind == .transport)
+        }
+
+        @Test func broadWordsAloneAreNotSetup() {
+            for message in [
+                "Unauthorized", "The file does not exist", "unknown model output", "invalid model response",
+                "403 Forbidden", "stream closed: too many tokens in flight",
+            ] {
+                #expect(CLIModelError.classify(subtype: nil, message: message) == .transport, "\(message)")
             }
         }
 

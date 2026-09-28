@@ -76,30 +76,38 @@
             }
         }
 
-        /// The kind of an error a CLI reports, from the Claude result `subtype` when there is one and the message:
-        /// structured-output retries or turns exhausted are the model's answer; a prompt that does not fit, a missing
-        /// or rejected login and an unknown model will recur and are setup; everything else, rate and usage limits
-        /// and overloads included, is transport.
+        /// The kind of an error a CLI reports. Call it only with text from stderr or from an event that carries an
+        /// error, never with the model's own text.
         ///
-        /// The subtypes come from Claude Code's documented result subtypes. The message phrases are assumed from the
-        /// CLIs' documented and commonly reported wording, not seen in a recorded failure; the first real runs should
-        /// confirm them (see `setupPhrases`).
-        static func classify(subtype: String?, message: String) -> GenerationRecord.Failure.Kind {
+        /// Structured-output retries or turns exhausted (Claude result `subtype`) are the model's answer. An API
+        /// status, when the CLI reports one, decides next: 401, 403 and 404 (credential, permission, unknown model)
+        /// will recur and are setup; 429 and 5xx are transport. Otherwise an exact setup phrase makes it setup, and
+        /// anything else, rate and usage limits and overloads included, is transport: under a capped budget a wrong
+        /// setup loses a data point for the whole run directory, and a wrong transport costs one call.
+        ///
+        /// The phrases are the CLIs' and APIs' known wordings; `CLIFailureTests` records the ones seen in real calls.
+        static func classify(subtype: String?, message: String, apiStatus: Int? = nil) -> GenerationRecord.Failure.Kind
+        {
             if subtype == "error_max_structured_output_retries" || subtype == "error_max_turns" { return .answer }
+            if let apiStatus {
+                if [401, 403, 404].contains(apiStatus) { return .setup }
+                if apiStatus == 429 || apiStatus >= 500 { return .transport }
+            }
             let text = message.lowercased()
             return setupPhrases.contains(where: text.contains) ? .setup : .transport
         }
 
-        /// Lowercased phrases that mark a failure that will recur. Assumed wording, to be confirmed by real runs.
+        /// Lowercased exact phrases that mark a failure that will recur. Words that also occur in unrelated errors
+        /// ("unauthorized", "does not exist", "unknown model") are not enough on their own.
         static let setupPhrases = [
             // The prompt does not fit the model's context.
-            "prompt is too long", "context window", "context length", "maximum context", "too many tokens",
+            "prompt is too long", "exceeds the context window", "context_length_exceeded", "maximum context length",
             // No login, or a rejected one.
             "not logged in", "please run /login", "invalid api key", "authentication_error", "401 unauthorized",
-            "unauthorized", "oauth token has expired", "permission_error", "403 forbidden",
+            "oauth token has expired", "permission_error", "claude_code_version_too_old",
             // A model that does not exist or is not available to this account.
-            "not_found_error", "model_not_found", "does not exist", "unknown model", "invalid model",
-            "may not exist or you may not have access",
+            "not_found_error", "model_not_found", "may not exist or you may not have access",
+            "does not exist or you do not have access",
         ]
     }
 
