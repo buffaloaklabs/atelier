@@ -12,6 +12,16 @@ public struct RuleConstants: Sendable, Equatable {
     /// `containment`.
     public var containmentTolerance = 0.01
 
+    /// The angle under which a sweep runs along a barrier rather than into it: 5°. A barrier that a moving edge touches
+    /// or has crossed by at most `containmentTolerance` stops the sweep at once only when the sweep moves into it at
+    /// more than this angle; below it the barrier is beside the edge and does not stop it. An item turned a fraction of
+    /// a degree against the wall it touches meets that wall at nearly 90° and reads as touching it, while a wall
+    /// running along a moving edge never does. 5° lies above `alignmentIdeal`'s 3°, so every item that `alignment`
+    /// reads as square to a wall has that wall beside the edges that run along it, and it caps what a sweep reads
+    /// against a barrier it starts within tolerance of at `containmentTolerance / sin 5°`, 0.11 m. Source:
+    /// interpretation (ruling of 2026-09-28, final re-review, defect N1).
+    public var contactGrazingAngle = 5.0
+
     /// How far a wall-mounted item's back may sit from its wall: 0.05 m (about 2″), room for a mounting bracket.
     /// Source: interpretation of spec section 6, `containment` ("wall-mounted items sit on a wall").
     public var wallMountTolerance = 0.05

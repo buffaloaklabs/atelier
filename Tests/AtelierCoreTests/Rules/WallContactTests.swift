@@ -46,19 +46,52 @@ struct WallContactTests {
         "furnitureScale",
     ]
 
-    /// `piece` facing up the page (yaw 180) against `wall`, `depth` meters into it.
-    private func layout(_ piece: Piece, against wall: Wall, depth: Double, in room: Room) -> Layout {
-        let halfWidth = piece.size.width / 2
-        let halfDepth = piece.size.depth / 2
-        let position: Vec2
-        switch wall {
-        case .behind: position = Vec2(x: 2.5, z: 4 - halfDepth + depth)
-        case .side: position = Vec2(x: halfWidth - depth, z: 4 - halfDepth)
+    /// Expects `report` to agree with `reference`: `containment` passes, validity is the same, the scores of `rules`
+    /// are within 0.01, and no finding says it could not measure.
+    private func expectJudgedAlike(
+        _ report: RuleReport, _ reference: RuleReport, rules: Set<RuleID>, _ label: String,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) throws {
+        #expect(report.failures("containment").isEmpty, "\(label)", sourceLocation: sourceLocation)
+        #expect(
+            report.isValid == reference.isValid, "\(label): \(report.failures("passageConnectivity").map(\.message))",
+            sourceLocation: sourceLocation)
+        for summary in reference.summaries where rules.contains(summary.ruleID) {
+            let other = try #require(report.summary(summary.ruleID), sourceLocation: sourceLocation)
+            switch (summary.score, other.score) {
+            case (nil, nil):
+                break
+            case (let a?, let b?):
+                #expect(
+                    abs(a - b) <= 0.01, "\(summary.ruleID), \(label): \(a), then \(b)", sourceLocation: sourceLocation)
+            default:
+                Issue.record(
+                    "\(summary.ruleID), \(label): \(String(describing: summary.score)), then \(String(describing: other.score))",
+                    sourceLocation: sourceLocation)
+            }
         }
-        let item = PlacedItem(
+        let unmeasured = report.findings.filter { $0.message.contains("Could not measure") }
+        #expect(unmeasured.isEmpty, "\(label): \(unmeasured.map(\.message))", sourceLocation: sourceLocation)
+    }
+
+    /// The yaws of the re-review's poses: square to the walls, and turned 0.1°, 0.3° and 0.5° either way.
+    static let turns = [180.0, 179.9, 180.1, 179.7, 180.3, 179.5, 180.5]
+
+    /// `piece` facing up the page, turned to `yaw`, against `wall` with its deepest corner `depth` meters into it. In
+    /// the `.side` case its back also touches the bottom wall.
+    private func layout(_ piece: Piece, against wall: Wall, depth: Double, yaw: Double = 180, in room: Room)
+        -> Layout
+    {
+        var item = PlacedItem(
             id: "\(piece.kind.rawValue)-1", kind: piece.kind, name: piece.kind.rawValue, size: piece.size,
-            position: position, yawDegrees: 180, elevation: 0, mount: .floor, locked: false, placedBy: .designer,
+            position: .zero, yawDegrees: yaw, elevation: 0, mount: .floor, locked: false, placedBy: .designer,
             zoneID: nil, rationale: nil)
+        let corners = item.footprint.corners
+        let maxZ = corners.map(\.z).max() ?? 0
+        switch wall {
+        case .behind: item.position = Vec2(x: 2.5, z: 4 + depth - maxZ)
+        case .side: item.position = Vec2(x: -depth - (corners.map(\.x).min() ?? 0), z: 4 - maxZ)
+        }
         return makeLayout(items: [item], roomID: room.id)
     }
 
@@ -70,24 +103,263 @@ struct WallContactTests {
         for depth in [0.005, 0.009] {
             let report = RuleCatalog.standard.evaluate(
                 room: room, layout: layout(piece, against: wall, depth: depth, in: room))
-            #expect(report.failures("containment").isEmpty, "\(depth) m into the wall")
-            #expect(report.isValid == flush.isValid, "\(depth) m: \(report.failures("passageConnectivity"))")
-            for summary in flush.summaries where Self.wallRules.contains(summary.ruleID) {
-                let other = try #require(report.summary(summary.ruleID))
-                switch (summary.score, other.score) {
-                case (nil, nil):
-                    break
-                case (let a?, let b?):
-                    #expect(abs(a - b) <= 0.01, "\(summary.ruleID) at \(depth) m: \(a) flush, \(b)")
-                default:
-                    Issue.record(
-                        "\(summary.ruleID) at \(depth) m: \(String(describing: summary.score)) flush, \(String(describing: other.score))"
-                    )
-                }
-            }
-            let unmeasured = report.findings.filter { $0.message.contains("Could not measure") }
-            #expect(unmeasured.isEmpty, "\(depth) m: \(unmeasured.map(\.message))")
+            try expectJudgedAlike(report, flush, rules: Self.wallRules, "\(depth) m into the wall")
         }
+    }
+
+    /// Finding 1 of the re-review (its defect N1): an item turned a fraction of a degree against the wall it touches
+    /// reads as touching it, and the wall beside its other edges never does.
+    @Test(arguments: pieces, Wall.allCases)
+    func anItemTurnedAFractionOfADegreeIsJudgedAsSquare(piece: Piece, wall: Wall) throws {
+        let room = try room()
+        let square = RuleCatalog.standard.evaluate(
+            room: room, layout: layout(piece, against: wall, depth: 0, in: room))
+        #expect(square.isValid, "\(square.findings.filter { $0.status == .fail }.map(\.message))")
+        for yaw in Self.turns.dropFirst() {
+            for depth in [0, 0.005] {
+                let report = RuleCatalog.standard.evaluate(
+                    room: room, layout: layout(piece, against: wall, depth: depth, yaw: yaw, in: room))
+                try expectJudgedAlike(report, square, rules: Self.wallRules, "yaw \(yaw), \(depth) m into the wall")
+            }
+        }
+    }
+
+    /// The re-review's N1, scenario 1: a twin bed with its head on the bottom wall and its side 0.25 m from the left
+    /// wall. At every yaw, with the head clear of the wall, touching it or 5 mm into it, the bed is reached from its
+    /// open side and the layout is valid.
+    @Test(arguments: [0.005, 0.002, 0, -0.005], turns)
+    func aNarrowBedBesideAWallIsReachedFromItsOpenSide(headGap: Double, yaw: Double) throws {
+        let room = try room()
+        var bed = makeItem(
+            id: "bed", kind: .bed, size: ItemSize(width: 1.0, depth: 2.0, height: 0.6), position: .zero,
+            yawDegrees: yaw)
+        let corners = bed.footprint.corners
+        bed.position = Vec2(
+            x: 0.25 - (corners.map(\.x).min() ?? 0), z: 4 - headGap - (corners.map(\.z).max() ?? 0))
+        let layout = makeLayout(items: [bed], roomID: room.id)
+        let context = RuleContext(room: room, layout: layout)
+        let box = bed.footprint
+        // Facing up the page, the bed's `right` points to −x, toward the left wall; its left side is the open one.
+        let open = context.clearDistance(from: box.leftEdge, direction: -box.right, ignoring: ["bed"])
+        let walled = context.clearDistance(from: box.rightEdge, direction: box.right, ignoring: ["bed"])
+        #expect(open > 3.7, "open side at yaw \(yaw), head gap \(headGap)")
+        #expect(isClose(walled, 0.25, within: 1e-4), "wall side at yaw \(yaw), head gap \(headGap)")
+        #expect(context.accessPoints.map(\.side) == [.left])
+        let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+        #expect(report.isValid, "\(report.failures("passageConnectivity").map(\.message))")
+    }
+
+    /// The re-review's N1, scenario 2: a sofa standing 0.40 m off the wall behind it, its side 5 mm clear of the left
+    /// wall. The wall beside its back edge does not stop the sweep behind it.
+    @Test(arguments: [180.0, 179.8, 180.2])
+    func aSofaOffItsWallBesideASideWallReadsTheGapBehindIt(yaw: Double) throws {
+        let room = try room()
+        var sofa = makeItem(
+            id: "sofa", kind: .sofa, size: ItemSize(width: 2.1, depth: 0.95, height: 0.85), position: .zero,
+            yawDegrees: yaw)
+        let corners = sofa.footprint.corners
+        sofa.position = Vec2(x: 0.005 - (corners.map(\.x).min() ?? 0), z: 3.125)
+        let layout = makeLayout(items: [sofa], roomID: room.id)
+        let context = RuleContext(room: room, layout: layout)
+        let box = sofa.footprint
+        let gap = 4 - (box.corners.map(\.z).max() ?? 0)
+        let behind = context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: ["sofa"])
+        // The corner nearest the wall reaches it after the gap over the cosine of the turn: 2.4 µm more at 0.2°.
+        #expect(isClose(behind, gap, within: 1e-5), "\(behind) behind, true gap \(gap)")
+        #expect(gap > 0.39)
+        let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+        #expect(report.summary("wallAnchoring")?.status == .fail)
+        #expect(report.findings("wallAnchoring").allSatisfy { $0.score == 0 })
+    }
+
+    /// The converging twin of N1: a desk and its chair 4 mm clear of the left wall and turned 0.3° toward it. The wall
+    /// beside the chair side's sweep does not cut it short, as it did at 0.76 m.
+    @Test func aSweepAlongAWallItStartsAgainstIsNotCutShortByIt() throws {
+        let room = try room()
+        func clearBehindChair(yaw: Double) -> Double {
+            var desk = makeItem(
+                id: "desk", kind: .desk, size: ItemSize(width: 1.4, depth: 0.7, height: 0.75), position: .zero,
+                yawDegrees: yaw)
+            desk.position = Vec2(x: 0.004 - (desk.footprint.corners.map(\.x).min() ?? 0), z: 3.0)
+            var chair = makeItem(
+                id: "chair", kind: .deskChair, size: ItemSize(width: 0.6, depth: 0.6, height: 0.9), position: .zero,
+                yawDegrees: yaw)
+            chair.position = desk.position + desk.footprint.forward * 0.75
+            chair.position.x += 0.004 - (chair.footprint.corners.map(\.x).min() ?? 0)
+            let report = RuleCatalog.standard.evaluate(
+                room: room, layout: makeLayout(items: [desk, chair], roomID: room.id))
+            return report.findings("deskChairClearance").first?.measurements.first?.value ?? 0
+        }
+        let square = clearBehindChair(yaw: 180)
+        for yaw in [179.7, 180.3] {
+            #expect(abs(clearBehindChair(yaw: yaw) - square) < 0.02, "yaw \(yaw)")
+        }
+    }
+
+    /// A 5 × 4 m room with a 2 m wide alcove at its bottom left, 1 m deep (bottom wall `wall-2`, z = 4, x 0…2), and a
+    /// sliding door in its top wall.
+    private func alcoveRoom() throws -> Room {
+        try makeRoom(
+            outline: [
+                Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 2, z: 4), Vec2(x: 2, z: 3), Vec2(x: 5, z: 3),
+                Vec2(x: 5, z: 0),
+            ],
+            openings: [
+                Opening(
+                    id: "door-1", kind: .door, wallID: "wall-6", offset: 2.0, width: 0.9, sillHeight: 0,
+                    height: 2.03, swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
+            ]
+        ).validated()
+    }
+
+    /// The re-review's defect 1a: an item exactly as wide as its alcove, a few millimeters into the alcove's back wall,
+    /// touches that wall.
+    @Test(arguments: [FurnitureKind.wardrobe, .bookshelf, .sofa, .bed])
+    func anItemExactlyAsWideAsItsAlcoveTouchesItsBackWall(kind: FurnitureKind) throws {
+        let room = try alcoveRoom()
+        func layout(depth: Double) -> Layout {
+            let item = makeItem(
+                id: "item", kind: kind, size: ItemSize(width: 2.0, depth: 0.6, height: 2.0),
+                position: Vec2(x: 1.0, z: 3.7 + depth), yawDegrees: 180)
+            return makeLayout(items: [item], roomID: room.id)
+        }
+        let flush = RuleCatalog.standard.evaluate(room: room, layout: layout(depth: 0))
+        for depth in [0.005, 0.009] {
+            let context = RuleContext(room: room, layout: layout(depth: depth))
+            let box = try #require(context.layout.item("item")).footprint
+            #expect(context.wallDistance(from: box.backEdge, direction: -box.forward) == 0)
+            #expect(context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: ["item"]) == 0)
+            #expect(context.wall(behind: context.layout.items[0])?.id == "wall-2")
+            let report = RuleCatalog.standard.evaluate(room: room, layout: layout(depth: depth))
+            try expectJudgedAlike(report, flush, rules: Self.wallRules, "\(kind) \(depth) m into the back wall")
+        }
+    }
+
+    /// The same contact rule on the bay's 45° wall `wall-5` (x + z = 7.3, from (2.4, 4.9) to (3.0, 4.3)).
+    @Test(arguments: [225.0, 224.9, 225.1, 224.7, 225.3, 224.5, 225.5])
+    func anItemAgainstAFortyFiveDegreeWallTouchesItAndNotTheWallBeside(yaw: Double) throws {
+        let room = try fixtureCatalog.room("bedroom-bay")
+        // Yaw 225 faces (−1, −1)/√2, straight out of `wall-5`.
+        let outward = Vec2(x: 1, z: 1) * (1 / 2.squareRoot())
+        func layout(depth: Double, yaw: Double) -> Layout {
+            var shelf = makeItem(
+                id: "shelf", kind: .bookshelf, size: ItemSize(width: 0.6, depth: 0.3, height: 1.8), position: .zero,
+                yawDegrees: yaw)
+            // The corner deepest past the wall's line lies `depth` beyond it, the back centered on the wall.
+            let deepest = shelf.footprint.corners.map { $0.dot(outward) }.max() ?? 0
+            shelf.position = Vec2(x: 2.7, z: 4.6) + outward * (depth - deepest)
+            return makeLayout(items: [shelf], roomID: room.id)
+        }
+        let square = RuleCatalog.standard.evaluate(room: room, layout: layout(depth: 0, yaw: 225))
+        for depth in [0, 0.005] {
+            let context = RuleContext(room: room, layout: layout(depth: depth, yaw: yaw))
+            let shelf = context.layout.items[0]
+            let box = shelf.footprint
+            #expect(context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: ["shelf"]) == 0)
+            #expect(context.wall(behind: shelf)?.id == "wall-5")
+            // The sides sweep along `wall-5`, which runs beside them; each reaches the end of the wall, 0.12 m on.
+            for (edge, direction) in [(box.leftEdge, -box.right), (box.rightEdge, box.right)] {
+                #expect(context.clearDistance(from: edge, direction: direction, ignoring: ["shelf"]) > 0.1)
+            }
+            let report = RuleCatalog.standard.evaluate(room: room, layout: layout(depth: depth, yaw: yaw))
+            try expectJudgedAlike(report, square, rules: Self.wallRules, "yaw \(yaw), \(depth) m into wall-5")
+        }
+    }
+
+    /// A chair squared to the room with one corner at the bay's 45° wall: that wall stands across both edges that meet
+    /// at the corner, so both touch it once the corner reaches the wall's line.
+    @Test(arguments: [0.0, 0.005, 0.009])
+    func aCornerAtAFortyFiveDegreeWallTouchesIt(depth: Double) throws {
+        let room = try fixtureCatalog.room("bedroom-bay")
+        let shift = depth / 2.squareRoot()
+        let chair = makeItem(
+            id: "chair", kind: .armchair, size: ItemSize(width: 0.8, depth: 0.8, height: 0.8),
+            position: Vec2(x: 2.3 + shift, z: 4.2 + shift), yawDegrees: 0)
+        let context = RuleContext(room: room, layout: makeLayout(items: [chair], roomID: room.id))
+        let box = chair.footprint
+        // Yaw 0 faces +z and its right points to +x: the corner at (2.7, 4.6) is on the front and right edges.
+        #expect(context.clearDistance(from: box.frontEdge, direction: box.forward, ignoring: ["chair"]) == 0)
+        #expect(context.clearDistance(from: box.rightEdge, direction: box.right, ignoring: ["chair"]) == 0)
+    }
+
+    /// The same contact rule at the reflex corner (3.5, 2) of `living-l-shaped`, whose notch walls are z = 2 (x 3.5…6)
+    /// and x = 3.5 (z 0…2).
+    @Test(arguments: [0.0, 359.9, 0.1, 359.7, 0.3, 359.5, 0.5])
+    func anItemAtAReflexCornerTouchesTheWallItIsAgainstOnly(yaw: Double) throws {
+        let room = try fixtureCatalog.room("living-l-shaped")
+        // A sofa facing +z, backed onto the notch wall z = 2 and running 0.6 m past the corner, into the room.
+        func sofaLayout(depth: Double, yaw: Double) -> Layout {
+            var sofa = makeItem(
+                id: "sofa", kind: .sofa, size: ItemSize(width: 2.1, depth: 0.95, height: 0.85),
+                position: Vec2(x: 3.95, z: 0), yawDegrees: yaw)
+            // The back edge's deepest point over the notch wall (x ≥ 3.5): its right end, or where it crosses x = 3.5.
+            let back = sofa.footprint.backEdge
+            let crossing = back.a.z + (3.5 - back.a.x) / (back.b.x - back.a.x) * (back.b.z - back.a.z)
+            let end = back.a.x > back.b.x ? back.a.z : back.b.z
+            sofa.position.z = 2 - depth - min(crossing, end)
+            return makeLayout(items: [sofa], roomID: room.id)
+        }
+        let square = RuleCatalog.standard.evaluate(room: room, layout: sofaLayout(depth: 0, yaw: 0))
+        for depth in [0, 0.005] {
+            let context = RuleContext(room: room, layout: sofaLayout(depth: depth, yaw: yaw))
+            let box = context.layout.items[0].footprint
+            #expect(context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: ["sofa"]) == 0)
+            // Yaw 0 faces +z and its right points to +x: 2.9 m to the left wall, 1.0 m to the right one.
+            #expect(context.clearDistance(from: box.leftEdge, direction: -box.right, ignoring: ["sofa"]) > 2.85)
+            #expect(context.clearDistance(from: box.rightEdge, direction: box.right, ignoring: ["sofa"]) > 0.95)
+            let report = RuleCatalog.standard.evaluate(room: room, layout: sofaLayout(depth: depth, yaw: yaw))
+            try expectJudgedAlike(report, square, rules: Self.wallRules, "sofa at yaw \(yaw), \(depth) m in")
+        }
+        // An armchair facing −x, backed onto the notch wall x = 3.5 with its side 0.6 m short of the corner. Sweeping
+        // that side along the wall, it slides past the corner into the room's other arm, to the fireplace 3.1 m on,
+        // rather than stopping at the corner.
+        for depth in [0, 0.005] {
+            var chair = makeItem(
+                id: "chair", kind: .armchair, size: ItemSize(width: 0.8, depth: 0.8, height: 0.8), position: .zero,
+                yawDegrees: 270 + (yaw > 180 ? yaw - 360 : yaw))
+            let corners = chair.footprint.corners
+            chair.position = Vec2(
+                x: 3.5 + depth - (corners.map(\.x).max() ?? 0), z: 1.4 - (corners.map(\.z).max() ?? 0))
+            let context = RuleContext(room: room, layout: makeLayout(items: [chair], roomID: room.id))
+            let box = chair.footprint
+            #expect(context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: ["chair"]) == 0)
+            // Yaw 270 faces −x, so its right points to +z, toward the corner and the arm beyond it.
+            #expect(context.clearDistance(from: box.rightEdge, direction: box.right, ignoring: ["chair"]) > 3.05)
+        }
+    }
+
+    /// The contact rule edge by edge, in the 5 × 4 m room: a barrier stops a sweep at once only when the edge touches it
+    /// or has crossed it by at most `containmentTolerance`, and the sweep moves into it at more than
+    /// `contactGrazingAngle`.
+    @Test func aSweepIsStoppedOnlyByABarrierItMovesInto() throws {
+        let room = try room()
+        let context = RuleContext(room: room, layout: makeLayout(roomID: room.id))
+        let down = Vec2(x: 0, z: 1)
+        func turned(_ degrees: Double) -> Vec2 { down.rotated(byDegrees: degrees) }
+        func edge(z: Double, from x: Double = 1, to end: Double = 2) -> Segment {
+            Segment(a: Vec2(x: x, z: z), b: Vec2(x: end, z: z))
+        }
+        // Flush with the bottom wall, and 5 mm past it: touching, square to it or turned 3°.
+        for z in [4.0, 4.005] {
+            for degrees in [0.0, 3, -3] {
+                #expect(context.wallDistance(from: edge(z: z), direction: turned(degrees)) == 0, "z \(z) \(degrees)°")
+            }
+        }
+        // 1.1 cm past it is beyond the tolerance: nothing ahead.
+        #expect(context.wallDistance(from: edge(z: 4.011), direction: down) == .infinity)
+        // 5 mm past it and moving back into the room: leaving the wall, so the top wall stops the edge.
+        #expect(isClose(context.wallDistance(from: edge(z: 4.005), direction: -down), 4.005))
+        // An edge whose end is 5 mm past, or 5 mm short of, the left wall, sweeping down along that wall and turned
+        // 0.5° or 3° toward or away from it: the left wall is beside the edge, and the bottom wall stops it.
+        for x in [-0.005, 0.005] {
+            for degrees in [0.5, -0.5, 3, -3] {
+                let distance = context.wallDistance(from: edge(z: 3, from: x, to: 1), direction: turned(degrees))
+                #expect(distance > 0.99, "end at x \(x), turned \(degrees)°: \(distance)")
+            }
+        }
+        // 5 mm short of the left wall and converging on it at 10°, past the grazing angle: it meets the wall 2.9 cm on.
+        let converging = context.wallDistance(from: edge(z: 3, from: 0.005, to: 1), direction: turned(-10))
+        #expect(isClose(converging, 0.005 / sin(10 * Double.pi / 180), within: 1e-9), "\(converging)")
     }
 
     @Test func aNarrowBedIntoItsSideWallIsReachedFromTheOpenSide() throws {
