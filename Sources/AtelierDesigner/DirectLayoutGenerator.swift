@@ -21,6 +21,8 @@ public struct DirectLayoutGenerator: Sendable {
     public var attachPlanImage: Bool
     /// Draws the plan image; nil attaches none.
     public var planImages: (any PlanImageProviding)?
+    /// The provider's own failure classifier, consulted before the general rules.
+    public var classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)?
 
     public init(
         modelName: String,
@@ -46,6 +48,7 @@ public struct DirectLayoutGenerator: Sendable {
         self.init(
             modelName: descriptor.name, model: try descriptor.make(), reasoning: reasoning,
             attachPlanImage: attachPlanImage, planImages: planImages)
+        classifyFailure = descriptor.classifyFailure
     }
 
     /// One layout for `brief` in `room`, which must already be validated. Never throws: a call that fails, an answer
@@ -78,7 +81,8 @@ public struct DirectLayoutGenerator: Sendable {
                 contextOptions: ContextOptions(includeSchemaInPrompt: true, reasoningLevel: reasoning))
         } catch {
             record.latencySeconds = seconds(clock.now - start)
-            let (failure, raw) = Self.failure(for: error)
+            var (failure, raw) = Self.failure(for: error)
+            if let kind = classifyFailure?(error) { failure.kind = kind }
             record.failure = failure
             record.rawJSON = raw ?? Self.lastResponse(in: session) ?? ""
             return GeneratedLayout(layout: nil, report: nil, record: record)

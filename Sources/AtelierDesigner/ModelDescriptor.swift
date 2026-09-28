@@ -20,16 +20,21 @@ public struct ModelDescriptor: Sendable {
     /// How many calls to this model may be in flight at once.
     public var concurrency: Int
     public var make: @Sendable () throws -> any LanguageModel
+    /// The kind of a failure this provider's own error types report, for errors the general rules cannot place; nil
+    /// leaves every error to `DirectLayoutGenerator.failure(for:)`.
+    public var classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)?
 
     public init(
         name: String,
         billing: Billing,
         concurrency: Int,
-        make: @escaping @Sendable () throws -> any LanguageModel
+        make: @escaping @Sendable () throws -> any LanguageModel,
+        classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)? = nil
     ) {
         self.name = name
         self.billing = billing
         self.concurrency = concurrency
         self.make = make
+        self.classifyFailure = classifyFailure
     }
 }

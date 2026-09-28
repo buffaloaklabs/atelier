@@ -55,9 +55,10 @@
                 guard let key = environment["ANTHROPIC_API_KEY"], !key.isEmpty else {
                     throw .missingAPIKey(name: name)
                 }
-                return ModelDescriptor(name: name, billing: .api, concurrency: 4) {
-                    ClaudeLanguageModel(name: model, auth: .apiKey(key), timeout: 180)
-                }
+                return ModelDescriptor(
+                    name: name, billing: .api, concurrency: 4,
+                    make: { ClaudeLanguageModel(name: model, auth: .apiKey(key), timeout: 180) },
+                    classifyFailure: ClaudeAPIFailures.kind(of:))
             default:
                 throw .unknownName(name)
             }

@@ -361,6 +361,27 @@ struct DirectLayoutGeneratorTests {
         #expect(throws: Unavailable.self) { try DirectLayoutGenerator(descriptor: broken) }
     }
 
+    @Test func aDescriptorsClassifierDecidesFirst() async throws {
+        struct ProviderError: Error {}
+        let model = ScriptedLanguageModel([.failure(ProviderError())])
+        let descriptor = ModelDescriptor(
+            name: "provider", billing: .api, concurrency: 1, make: { model },
+            classifyFailure: { $0 is ProviderError ? .setup : nil })
+        let record = try await DirectLayoutGenerator(descriptor: descriptor, attachPlanImage: false)
+            .generate(room: room, brief: brief).record
+        #expect(record.failure?.kind == .setup)
+
+        // An error the descriptor's classifier does not know falls through to the general rules.
+        let rateLimited = ScriptedLanguageModel([
+            .failure(LanguageModelError.rateLimited(.init(resetDate: nil, debugDescription: "")))
+        ])
+        let other = ModelDescriptor(
+            name: "provider", billing: .api, concurrency: 1, make: { rateLimited }, classifyFailure: { _ in nil })
+        #expect(
+            try await DirectLayoutGenerator(descriptor: other, attachPlanImage: false)
+                .generate(room: room, brief: brief).record.failure?.kind == .transport)
+    }
+
     @Test func provisionalRolesArePlaceholders() {
         #expect(ModelRoles.provisional.planner == "claude-code:claude-opus-5-5")
         #expect(ModelRoles.provisional.critic == "claude-code:claude-opus-5-5")
