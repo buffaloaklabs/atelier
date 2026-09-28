@@ -102,7 +102,7 @@ docs/m1-capture-runbook.md  The owner's steps for the M1 capture spike: tape, bo
 | `swift run atelier --help` | The CLI's command list. |
 | `swift run atelier models list` | Model names with their billing and concurrency. `atelier models probe <name>` makes one tiny counted call and prints the answer, latency and tokens, or the error in full with its kind. |
 | `swift run atelier design <room> --brief <file\|text> --model <name> [--output <layout.json>] [--plan <file.svg>] [--no-image]` | One layout from one model, scored and printed; the call is counted in the ledger. |
-| `swift run atelier eval run --models <a,b> [--cases <glob>] [--name <name>] [--cap <n>] [--no-image] [--resume <run-dir>]` | Run eval cases into a new run directory under `ATELIER_DATA_DIR/evals/`; exit 0 completed, 3 stopped at budget, 4 completed with errors, 130 interrupted. Ctrl-C cancels the calls in flight and terminates their CLIs. |
+| `swift run atelier eval run --models <a,b> [--cases <glob,glob>] [--name <name>] [--cap <n>] [--no-image] [--resume <run-dir>]` | Run eval cases into a new run directory under `ATELIER_DATA_DIR/evals/`; exit 0 completed, 3 stopped at budget, 4 completed with errors, 130 interrupted. Ctrl-C cancels the calls in flight and terminates their CLIs. |
 | `swift run atelier eval report\|compare\|import-ratings\|summary …` | Rewrite a run's `report.html`, compare two runs, import ratings, write a run's Markdown summary. |
 | `just signed-cli` | Generate and build `Tools/AtelierSignedCLI`, the CLI as a signed app carrying the Private Cloud Compute entitlement (team `2T9N6267MP`, `-allowProvisioningUpdates`), and print its executable's path. |
 | `just eval <args>` | `atelier eval <args>` through the signed CLI, so `pcc` can be one of the models. |

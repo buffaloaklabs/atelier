@@ -132,6 +132,14 @@ struct ModelCommandsTests {
         #expect(try ledgerCount(data) == 2)
     }
 
+    @Test func casesTakesSeveralCommaSeparatedGlobs() {
+        let ids = ["living-rect--a", "living-rect--b", "office-small--c", "dining-rect--d"]
+        #expect(
+            ids.filter { EvalCommand.Run.matches($0, cases: "office-small--*, dining-rect--d") }
+                == ["office-small--c", "dining-rect--d"])
+        #expect(ids.filter { EvalCommand.Run.matches($0, cases: "*") } == ids)
+    }
+
     @Test func evalRunExitsThreeAtBudget() async throws {
         let data = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: data) }

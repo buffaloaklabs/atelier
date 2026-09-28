@@ -33,7 +33,8 @@ public struct EvalCommand: AsyncParsableCommand {
                 """
         )
 
-        @Option(help: "Which cases to run, as a glob over case IDs, such as 'living-rect--*'.")
+        @Option(
+            help: "Which cases to run: comma-separated globs over case IDs, such as 'living-rect--*,office-small--*'.")
         var cases = "*"
 
         @Option(help: "Comma-separated model names, such as claude-code:claude-opus-5-5,codex:gpt-6-astra.")
@@ -61,6 +62,12 @@ public struct EvalCommand: AsyncParsableCommand {
             if code != .success { throw code }
         }
 
+        /// Whether `id` matches one of the comma-separated globs in `cases`.
+        static func matches(_ id: String, cases: String) -> Bool {
+            cases.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                .contains { fnmatch($0, id, 0) == 0 }
+        }
+
         /// The exit status for how a run ended.
         static func exitCode(for status: RunStatus) -> ExitCode {
             switch status {
@@ -77,7 +84,7 @@ public struct EvalCommand: AsyncParsableCommand {
             let fixtures = try environment.fixtures()
             let all = try EvalSuite.load(
                 from: environment.evalsDirectory(fixtures: fixtures).appending(path: "cases"), fixtures: fixtures)
-            let selected = all.filter { fnmatch(cases, $0.id, 0) == 0 }
+            let selected = all.filter { Self.matches($0.id, cases: cases) }
             guard !selected.isEmpty else {
                 throw ArgumentParser.ValidationError("No eval case matches '\(cases)'.")
             }
