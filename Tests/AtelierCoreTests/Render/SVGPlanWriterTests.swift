@@ -6,10 +6,12 @@ import Testing
 struct SVGPlanWriterTests {
     /// Every `good` layout, three broken ones whose violations the plan must show, and a TV mounted over a fireplace.
     static let goldenCases: [(room: String, variant: String)] = [
+        ("bedroom-bay", "good"),
         ("bedroom-rect", "good"),
         ("dining-rect", "good"),
         ("living-dining-open", "good"),
         ("living-l-shaped", "good"),
+        ("living-narrow", "good"),
         ("living-rect", "good"),
         ("office-small", "good"),
         ("living-rect", "chair-in-door-swing"),

@@ -1,0 +1,43 @@
+{
+  "hardFailureCount" : 0,
+  "isValid" : true,
+  "softScore" : 1,
+  "summaries" : [
+    {"failures":0,"findings":8,"ruleID":"containment","status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"fixedFeatureClear","status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"doorSwingClear","status":"pass"},
+    {"failures":0,"findings":2,"ruleID":"doorApproachClear","status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"fireplaceClear","status":"notApplicable"},
+    {"failures":0,"findings":4,"ruleID":"passageConnectivity","status":"pass"},
+    {"failures":0,"findings":3,"ruleID":"primaryWalkway","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"coffeeTableGap","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"conversationDistance","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"tvViewingDistance","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"seatingFacesFocal","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"focalPointDefined","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"bedSideAccess","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"nightstandPairing","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"rugSizing","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"furnitureScale","score":1,"status":"pass"},
+    {"failures":0,"findings":2,"ruleID":"wallAnchoring","score":1,"status":"pass"},
+    {"failures":0,"findings":6,"ruleID":"alignment","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"balance","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"deadZone","score":1,"status":"pass"},
+    {"failures":0,"findings":3,"ruleID":"windowBlocking","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"deskChairClearance","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"deskGlare","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"diningClearance","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"}
+  ],
+  "findings" : [
+    {"message":"No fireplace.","ruleID":"fireplaceClear","status":"notApplicable"},
+    {"message":"No coffee table in front of a sofa.","ruleID":"coffeeTableGap","status":"notApplicable"},
+    {"message":"No seats face each other in a conversation or media zone.","ruleID":"conversationDistance","status":"notApplicable"},
+    {"message":"No TV with a seat in its zone.","ruleID":"tvViewingDistance","status":"notApplicable"},
+    {"message":"No seated zone with a focal point.","ruleID":"seatingFacesFocal","status":"notApplicable"},
+    {"message":"No desk.","ruleID":"deskChairClearance","status":"notApplicable"},
+    {"message":"No desk with a window in the room.","ruleID":"deskGlare","status":"notApplicable"},
+    {"message":"No dining table.","ruleID":"diningClearance","status":"notApplicable"}
+  ]
+}

@@ -16,6 +16,8 @@ struct RuleEngineTests {
         ("living-l-shaped", "armchair-in-notch", "containment"),
         ("living-l-shaped", "ottoman-at-fireplace", "fireplaceClear"),
         ("living-dining-open", "sideboard-on-column", "fixedFeatureClear"),
+        ("bedroom-bay", "dresser-before-closet", "doorApproachClear"),
+        ("living-narrow", "walkway-50-cm", "passageConnectivity"),
     ]
 
     @Test func catalogHasTheSevenHardRulesInOrder() {
@@ -29,7 +31,9 @@ struct RuleEngineTests {
     }
 
     @Test func goodLayoutsPassEveryHardRule() throws {
-        for room in ["living-rect", "bedroom-rect", "office-small", "dining-rect"] {
+        let rooms = fixtureCatalog.rooms().filter { fixtureCatalog.layouts(forRoom: $0).contains("good") }
+        #expect(rooms == fixtureCatalog.rooms(), "every fixture room has a good layout")
+        for room in rooms {
             let report = try fixtureReport(room, "good")
             #expect(report.isValid, "\(room): \(report.failingHardRules)")
             #expect(report.hardFailureCount == 0)

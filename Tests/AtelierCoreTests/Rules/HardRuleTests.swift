@@ -220,6 +220,15 @@ struct HardRuleTests {
         #expect(!outsideReport.failures("containment").isEmpty)
     }
 
+    @Test func aDresserBeforeABuiltInClosetFailsDoorApproachClear() throws {
+        // bedroom-bay's closet is a fixed feature along wall-1; its front face is its closet door.
+        let failure = try onlyFailure(try fixtureReport("bedroom-bay", "dresser-before-closet"), "doorApproachClear")
+        #expect(failure.featureIDs == ["closet-1"])
+        #expect(failure.itemIDs == ["dresser-1"])
+        #expect(isClose(try #require(failure.measurements.first).value, 0.10, within: 0.005))
+        expectAllPass(try fixtureReport("bedroom-bay", "good"), "doorApproachClear")
+    }
+
     // MARK: fireplaceClear
 
     @Test func fireplaceClearPassesOnTheLShapedLayout() throws {

@@ -1,0 +1,249 @@
+{
+  "id" : "living-narrow-good",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "sofa-1",
+      "kind" : "sofa",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Three-seat sofa",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.75,
+        "z" : 4.2
+      },
+      "size" : {
+        "depth" : 0.9,
+        "height" : 0.85,
+        "width" : 2.1
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "coffee-table-1",
+      "kind" : "coffeeTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Coffee table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.62,
+        "z" : 4.2
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.43,
+        "width" : 1.2
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "tv-stand-1",
+      "kind" : "tvStand",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Low media console",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.2,
+        "z" : 4.2
+      },
+      "size" : {
+        "depth" : 0.4,
+        "height" : 0.55,
+        "width" : 1.3
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0.55,
+      "id" : "tv-1",
+      "kind" : "tv",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "45-inch TV",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.2,
+        "z" : 4.2
+      },
+      "size" : {
+        "depth" : 0.08,
+        "height" : 0.6,
+        "width" : 1.0
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "rug-1",
+      "kind" : "rug",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Wool rug",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.575,
+        "z" : 4.2
+      },
+      "size" : {
+        "depth" : 2.5,
+        "height" : 0.01,
+        "width" : 2.05
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "side-table-1",
+      "kind" : "sideTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Side table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.975,
+        "z" : 5.5
+      },
+      "size" : {
+        "depth" : 0.45,
+        "height" : 0.55,
+        "width" : 0.45
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "reading"
+    },
+    {
+      "elevation" : 0.55,
+      "id" : "table-lamp-1",
+      "kind" : "tableLamp",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Table lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.975,
+        "z" : 5.5
+      },
+      "size" : {
+        "depth" : 0.3,
+        "height" : 0.5,
+        "width" : 0.3
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "reading"
+    },
+    {
+      "elevation" : 0,
+      "id" : "reading-chair-1",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Reading chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.81,
+        "z" : 6.11
+      },
+      "size" : {
+        "depth" : 0.78,
+        "height" : 0.9,
+        "width" : 0.75
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "reading"
+    },
+    {
+      "elevation" : 0,
+      "id" : "bookshelf-1",
+      "kind" : "bookshelf",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Bookshelf",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.175,
+        "z" : 1.3
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1.8,
+        "width" : 0.9
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "storage"
+    },
+    {
+      "elevation" : 2.29,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Ceiling fixture",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.6,
+        "z" : 2.2
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.15,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0
+    },
+    {
+      "elevation" : 2.29,
+      "id" : "ceiling-light-2",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Ceiling fixture",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.6,
+        "z" : 4.9
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.15,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0
+    }
+  ],
+  "name" : "Sofa on the long wall",
+  "provenance" : {
+    "createdAt" : "2026-09-28T12:00:00.000Z",
+    "path" : "handAuthored"
+  },
+  "rationale" : "Sofa on the long wall facing a low console and TV, with a clear walkway down the room past the seating to a reading chair by the window, and books by the door.",
+  "roomID" : "living-narrow",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "tv-1",
+        "type" : "item"
+      },
+      "id" : "media",
+      "purpose" : "media"
+    },
+    {
+      "id" : "reading",
+      "purpose" : "reading"
+    },
+    {
+      "id" : "storage",
+      "purpose" : "storage"
+    }
+  ]
+}

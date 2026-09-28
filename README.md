@@ -43,12 +43,12 @@ Made-up rooms under `Fixtures/rooms/` and layouts under `Fixtures/layouts/<room>
 
 | Room | What it is | Layouts |
 |---|---|---|
-| `bedroom-bay` | Bedroom with a bay window | — |
+| `bedroom-bay` | Bedroom with a bay window | `armchair-blocks-bay-window`, `dresser-before-closet`, `good` |
 | `bedroom-rect` | Bedroom, rectangular | `bed-25-cm-from-wall`, `bed-against-side-wall`, `good`, `nightstand-adrift` |
 | `dining-rect` | Dining room, rectangular | `good`, `table-too-close-to-wall` |
 | `living-dining-open` | Open living and dining | `good`, `sideboard-on-column` |
 | `living-l-shaped` | Living room, L-shaped | `armchair-in-notch`, `good`, `ottoman-at-fireplace`, `tv-over-fireplace` |
-| `living-narrow` | Living room, narrow | — |
+| `living-narrow` | Living room, narrow | `good`, `rug-wall-to-wall`, `walkway-50-cm` |
 | `living-rect` | Living room, rectangular | `armchair-askew`, `armchair-crowding-sofa`, `bookshelf-blocks-window`, `chair-in-door-swing`, `coffee-table-30-inches`, `coffee-table-too-small`, `everything-on-one-side`, `good`, `legroom-30-cm`, `legroom-36-cm`, `legroom-38-cm`, `no-focal-point`, `no-lamps`, `plant-in-door-approach`, `rug-too-small`, `sofa-floating-awkward-gap`, `sofa-off-center`, `sofa-through-wall`, `table-overlaps-sofa`, `tv-too-small-for-distance`, `walkway-20-inches` |
 | `office-small` | Home office, small | `chair-boxed-in`, `desk-facing-window`, `good` |
 

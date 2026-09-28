@@ -111,7 +111,8 @@ struct SoftRuleTests {
         ("living-rect", "coffee-table-too-small"), ("living-rect", "armchair-askew"),
         ("bedroom-rect", "bed-against-side-wall"), ("bedroom-rect", "nightstand-adrift"),
         ("office-small", "desk-facing-window"), ("office-small", "chair-boxed-in"),
-        ("dining-rect", "table-too-close-to-wall"),
+        ("dining-rect", "table-too-close-to-wall"), ("bedroom-bay", "armchair-blocks-bay-window"),
+        ("living-narrow", "rug-wall-to-wall"),
     ]
 
     @Test func catalogHasTheNineteenSoftRulesWithTheirWeights() {
@@ -177,7 +178,7 @@ struct SoftRuleTests {
     }
 
     @Test func goodLayoutsScoreAtLeast085() throws {
-        for room in ["living-rect", "bedroom-rect", "office-small", "dining-rect"] {
+        for room in fixtureCatalog.rooms() {
             let report = try fixtureReport(room, "good")
             #expect(report.isValid, "\(room)")
             #expect(report.softScore >= 0.85, "\(room): \(report.softScore)")
@@ -196,6 +197,19 @@ struct SoftRuleTests {
             let good = try fixtureReport(room, "good").softScore
             #expect(try fixtureReport(room, variant).softScore < good, "\(room)/\(variant)")
         }
+    }
+
+    @Test func anArmchairInTheBayBlocksItsWindows() throws {
+        let report = try fixtureReport("bedroom-bay", "armchair-blocks-bay-window")
+        let failures = report.failures("windowBlocking")
+        #expect(failures.contains { $0.openingIDs == ["window-2"] && $0.itemIDs == ["reading-chair-1"] })
+        #expect(try #require(report.score("windowBlocking")) <= 0.3)
+    }
+
+    @Test func aRugWallToWallLeavesNoBorder() throws {
+        let finding = try #require(try fixtureReport("living-narrow", "rug-wall-to-wall").failures("rugSizing").first)
+        let border = try #require(finding.measurements.first { $0.name == "bare floor to the nearest wall" })
+        #expect(border.value < 0.005)
     }
 
     @Test func balanceAndDeadZoneBothFailWhenEverythingIsOnOneSide() throws {
