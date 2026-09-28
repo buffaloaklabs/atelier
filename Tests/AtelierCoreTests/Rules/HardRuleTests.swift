@@ -92,6 +92,63 @@ struct HardRuleTests {
         #expect(try #require(failure.measurements.first).value > 0.2)
     }
 
+    /// Two items whose footprints penetrate by at most `containmentTolerance` do not overlap (ruling of 2026-09-28):
+    /// a nightstand pushed `depth` into a bed's side, in a room square to the axes and in one turned by `turn` degrees
+    /// with everything in it.
+    @Test(arguments: [0.0, 0.005, 0.009, 0.011], [0.0, 0.1, -0.1])
+    func itemsWithinToleranceOfEachOtherDoNotOverlap(depth: Double, turn: Double) throws {
+        func turned(_ point: Vec2) -> Vec2 { point.rotated(byDegrees: turn) }
+        let room = try makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 5, z: 4), Vec2(x: 5, z: 0)].map(turned)
+        ).validated()
+        let items = [
+            makeItem(
+                id: "bed-1", kind: .bed, size: ItemSize(width: 1.52, depth: 2.03, height: 0.6),
+                position: turned(Vec2(x: 2.5, z: 2.5)), yawDegrees: Angle.normalized(180 + turn)),
+            makeItem(
+                id: "nightstand-1", kind: .nightstand, size: ItemSize(width: 0.45, depth: 0.4, height: 0.55),
+                position: turned(Vec2(x: 2.5 + 0.76 + 0.225 - depth, z: 3.3)), yawDegrees: Angle.normalized(180 + turn)),
+        ]
+        let report = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: items, roomID: room.id))
+        let failures = report.failures("noOverlap")
+        if depth <= 0.01 {
+            #expect(failures.isEmpty, "\(depth) m in, turned \(turn)°: \(failures.map(\.message))")
+        } else {
+            let failure = try #require(failures.first, "\(depth) m in, turned \(turn)°")
+            #expect(failures.count == 1)
+            #expect(isClose(try #require(failure.measurements.first).value, depth, within: 1e-9))
+        }
+    }
+
+    /// `bedroom-bay/good`, whose nightstands touch its bed, in its room turned a fraction of a degree with every item
+    /// keeping its round yaw, as a captured room's walls are a little off the axes: the touching items stay within
+    /// tolerance of each other.
+    @Test(arguments: [0.1, -0.1, 0.2, -0.2, 0.3, -0.3])
+    func touchingItemsInATurnedRoomDoNotOverlap(turn: Double) throws {
+        let room = try fixtureCatalog.room("bedroom-bay")
+        let layout = try fixtureCatalog.layout(room: "bedroom-bay", variant: "good")
+        func turned(_ point: Vec2) -> Vec2 { point.rotated(byDegrees: turn) }
+        var turnedRoom = room
+        turnedRoom.outline = room.outline.map(turned)
+        turnedRoom.walls = room.walls.map {
+            Wall(id: $0.id, start: turned($0.start), end: turned($0.end), height: $0.height)
+        }
+        turnedRoom.fixedFeatures = room.fixedFeatures.map { feature in
+            var feature = feature
+            feature.footprint.center = turned(feature.footprint.center)
+            return feature
+        }
+        var movedLayout = layout
+        movedLayout.items = layout.items.map { item in
+            var item = item
+            item.position = turned(item.position)
+            return item
+        }
+        let validRoom = try turnedRoom.validated()
+        let report = RuleCatalog.standard.evaluate(room: validRoom, layout: try movedLayout.validated(in: validRoom))
+        #expect(report.failures("noOverlap").isEmpty, "\(report.failures("noOverlap").map(\.message))")
+    }
+
     @Test func rugUnderSofaDoesNotCollide() throws {
         let room = try fixtureCatalog.room("living-rect")
         let items = [

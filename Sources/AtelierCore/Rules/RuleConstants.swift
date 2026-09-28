@@ -9,7 +9,7 @@ public struct RuleConstants: Sendable, Equatable {
     // MARK: Hard rules
 
     /// How far a floor item may poke through the room outline: 0.01 m (about ⅜″). Source: spec section 6,
-    /// `containment`.
+    /// `containment`. `noOverlap` allows two items the same depth into each other (ruling of 2026-09-28).
     public var containmentTolerance = 0.01
 
     /// The angle under which a sweep runs along a barrier rather than into it: 5°. A barrier that a moving edge touches

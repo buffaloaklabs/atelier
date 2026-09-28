@@ -31,7 +31,7 @@
     {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"}
   ],
   "findings" : [
-    {"itemIDs":["sofa-1","coffee-table-1"],"measurements":[{"acceptable":{"max":0,"min":0},"name":"overlap","unit":"meters","value":0.42}],"message":"Three-seat sofa and Coffee table overlap by 1′ 4½″.","ruleID":"noOverlap","status":"fail"},
+    {"itemIDs":["sofa-1","coffee-table-1"],"measurements":[{"acceptable":{"max":0.01,"min":0},"name":"overlap","unit":"meters","value":0.42}],"message":"Three-seat sofa and Coffee table overlap by 1′ 4½″.","ruleID":"noOverlap","status":"fail"},
     {"message":"No fixed feature blocks the floor.","ruleID":"fixedFeatureClear","status":"notApplicable"},
     {"message":"No fireplace.","ruleID":"fireplaceClear","status":"notApplicable"},
     {"message":"No coffee table in front of a sofa.","ruleID":"coffeeTableGap","status":"notApplicable"},
