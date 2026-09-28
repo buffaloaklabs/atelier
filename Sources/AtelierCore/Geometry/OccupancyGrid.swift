@@ -51,8 +51,14 @@ public struct OccupancyGrid: Sendable {
         let high = cell(containing: bounds.max, clamped: true)
         guard let low, let high else { return }
         for row in low.row...high.row {
-            for column in low.column...high.column where shape.overlaps(square(column: column, row: row)) {
-                blocked[row * columns + column] = true
+            for column in low.column...high.column {
+                let index = row * columns + column
+                // A cell whose center is inside overlaps the shape; only the cells along its edges need the full test.
+                if blocked[index] || shape.contains(center(column: column, row: row))
+                    || shape.overlaps(square(column: column, row: row))
+                {
+                    blocked[index] = true
+                }
             }
         }
     }
@@ -87,9 +93,9 @@ public struct OccupancyGrid: Sendable {
         return ReachableSet(grid: self, cells: flood(from: seeds, within: shape).visited)
     }
 
-    /// The shortest route through free cells (sharing edges) from the cell at `start` to the cell at `end`, as the
-    /// cell centers where it turns, from start to end. `nil` when no route exists. Both ends are seeded as in
-    /// `reachable(from:)`.
+    /// A shortest route through free cells (sharing edges) from the cell at `start` to the cell at `end`, straightened
+    /// into the fewest runs whose straight lines stay on free cells, as the cell centers where it turns, from start to
+    /// end. `nil` when no route exists. Both ends are seeded as in `reachable(from:)`.
     public func path(from start: Vec2, to end: Vec2) -> [Vec2]? {
         let targets = Set(seeds(at: end))
         guard !targets.isEmpty else { return nil }
@@ -102,17 +108,26 @@ public struct OccupancyGrid: Sendable {
             index = parent
         }
         let centers = cells.reversed().map { center(column: $0 % columns, row: $0 / columns) }
-        // Keep only the cells where the route turns.
-        var corners: [Vec2] = []
-        for (position, point) in centers.enumerated() {
-            if position > 0 && position < centers.count - 1 {
-                let before = point - centers[position - 1]
-                let after = centers[position + 1] - point
-                if abs(before.cross(after)) < 1e-12 { continue }
+        // Pull the route straight: from each corner, jump to the farthest later cell in plain sight.
+        var corners = [centers[0]]
+        var current = 0
+        while current < centers.count - 1 {
+            var next = current + 1
+            for candidate in stride(from: centers.count - 1, to: current + 1, by: -1)
+            where isClear(from: centers[current], to: centers[candidate]) {
+                next = candidate
+                break
             }
-            corners.append(point)
+            corners.append(centers[next])
+            current = next
         }
         return corners
+    }
+
+    /// Whether every cell the straight line between two points passes through is free, sampled every half cell.
+    private func isClear(from start: Vec2, to end: Vec2) -> Bool {
+        let steps = max(1, Int((start.distance(to: end) / (cellSize / 2)).rounded(.up)))
+        return (0...steps).allSatisfy { isFree(start + (end - start) * (Double($0) / Double(steps))) }
     }
 
     /// A breadth-first fill through free cells sharing edges, optionally kept inside `shape` and stopped at the first
@@ -138,18 +153,20 @@ public struct OccupancyGrid: Sendable {
         while head < queue.count {
             let index = queue[head]
             head += 1
-            if targets.contains(index) { return (visited, parents, index) }
+            if !targets.isEmpty && targets.contains(index) { return (visited, parents, index) }
             let row = index / columns
             let column = index % columns
-            for (nextColumn, nextRow) in [(column - 1, row), (column + 1, row), (column, row - 1), (column, row + 1)]
-            where nextColumn >= 0 && nextColumn < columns && nextRow >= 0 && nextRow < rows {
-                let next = nextRow * columns + nextColumn
+            func visit(_ next: Int) {
                 if !blocked[next] && !visited[next] && allowed(next) {
                     visited[next] = true
                     parents[next] = index
                     queue.append(next)
                 }
             }
+            if column > 0 { visit(index - 1) }
+            if column < columns - 1 { visit(index + 1) }
+            if row > 0 { visit(index - columns) }
+            if row < rows - 1 { visit(index + columns) }
         }
         return (visited, parents, nil)
     }

@@ -1,0 +1,47 @@
+import Foundation
+
+/// Seats in one conversation or media zone that turn toward each other are 1.8–2.7 m apart, front edge to front edge.
+///
+/// A pair counts when the seats' facings differ by at least 45°: facing each other or set at an angle. Seats side by
+/// side facing the same way are not conversation partners and are not measured.
+public struct ConversationDistanceRule: DesignRule {
+    public let id: RuleID = "conversationDistance"
+    public let name = "Conversation distance"
+    public let severity = Severity.soft(weight: 2)
+    public let rationale =
+        "People talk comfortably across two to three meters; closer feels crowded and farther means raising voices."
+
+    public init() {}
+
+    public func evaluate(_ context: RuleContext) -> [RuleFinding] {
+        let constants = context.constants
+        var findings: [RuleFinding] = []
+        for zone in context.layout.zones where zone.purpose == .conversation || zone.purpose == .media {
+            let seats = context.loungeSeats(in: zone)
+            for (index, first) in seats.enumerated() {
+                for second in seats[(index + 1)...] {
+                    let a = first.footprint
+                    let b = second.footprint
+                    let turn = acos(min(max(a.forward.dot(b.forward), -1), 1)) * 180 / .pi
+                    guard turn >= constants.conversationFacingAngle else { continue }
+                    let distance = a.frontEdge.midpoint.distance(to: b.frontEdge.midpoint)
+                    let measurement = Measurement(
+                        name: "distance between front edges", value: distance, unit: .meters,
+                        ideal: constants.conversationDistanceIdeal, acceptable: constants.conversationDistanceAcceptable
+                    )
+                    findings.append(
+                        scored(
+                            "\(first.name) and \(second.name) are \(measurement.described) apart.",
+                            itemIDs: [first.id, second.id], measurements: [measurement],
+                            overlays: [
+                                Overlay(
+                                    .segment(Segment(a: a.frontEdge.midpoint, b: b.frontEdge.midpoint)),
+                                    kind: .measurement)
+                            ]))
+                }
+            }
+        }
+        return findings.isEmpty
+            ? [notApplicable("No seats face each other in a conversation or media zone.")] : findings
+    }
+}

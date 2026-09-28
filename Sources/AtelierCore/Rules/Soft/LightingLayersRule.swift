@@ -1,0 +1,50 @@
+import Foundation
+
+/// The room has an ambient light (a ceiling fixture), and every reading or work seat has a floor or table lamp within
+/// 1.2 m. Reading and work seats are the lounge seats of reading and work zones, and every desk chair. Pass or fail.
+public struct LightingLayersRule: DesignRule {
+    public let id: RuleID = "lightingLayers"
+    public let name = "Lighting layers"
+    public let severity = Severity.soft(weight: 1)
+    public let rationale =
+        "A room needs general light to move around in, and task light where people read or work."
+
+    public init() {}
+
+    public func evaluate(_ context: RuleContext) -> [RuleFinding] {
+        let constants = context.constants
+        let items = context.layout.items
+        let hasAmbient = items.contains { $0.kind == .ceilingLight }
+        let taskZones = Set(context.layout.zones.filter { $0.purpose == .reading || $0.purpose == .work }.map(\.id))
+        let seats = items.filter {
+            $0.kind == .deskChair || ($0.kind.isLoungeSeat && $0.zoneID.map(taskZones.contains) == true)
+        }
+        let lamps = items.filter { $0.kind == .floorLamp || $0.kind == .tableLamp }
+        var measurements: [Measurement] = []
+        var unlit: [PlacedItem] = []
+        for seat in seats {
+            let nearest = lamps.map { $0.footprint.shape.distance(to: seat.footprint.shape) }.min()
+            if let nearest {
+                measurements.append(
+                    Measurement(
+                        name: "distance from \(seat.id) to the nearest lamp", value: nearest, unit: .meters,
+                        acceptable: 0...constants.lampReach))
+            }
+            if (nearest ?? .infinity) > constants.lampReach { unlit.append(seat) }
+        }
+        var problems: [String] = []
+        if !hasAmbient { problems.append("no ceiling light") }
+        if !unlit.isEmpty {
+            problems.append(
+                "no lamp within \(feetAndInches(constants.lampReach)) of \(unlit.map(\.name).joined(separator: ", "))")
+        }
+        return [
+            judged(
+                problems.isEmpty,
+                problems.isEmpty
+                    ? "Ambient light, and a lamp at every reading and work seat."
+                    : "The room has \(problems.joined(separator: " and ")).",
+                itemIDs: problems.isEmpty ? seats.map(\.id) : unlit.map(\.id), measurements: measurements)
+        ]
+    }
+}

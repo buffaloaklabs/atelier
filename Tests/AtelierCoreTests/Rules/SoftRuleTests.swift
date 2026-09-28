@@ -1,0 +1,201 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+/// For every soft rule of spec section 6: a good layout that scores at least 0.9 on it, a broken variant whose
+/// offending finding scores at most 0.3 (or fails, for a pass-or-fail rule) with its measured value, and a layout where
+/// the rule does not apply.
+struct SoftRuleTests {
+    struct Case: Sendable, CustomTestStringConvertible {
+        var rule: RuleID
+        var weight: Double
+        var good: (room: String, variant: String)
+        var broken: (room: String, variant: String)
+        /// The item, opening or zone subject the broken finding names, and its measurement.
+        var brokenSubject: String
+        var measurement: String?
+        var measured: Double?
+        /// A fixture layout the rule does not apply to, or `nil` for the empty layout.
+        var notApplicable: (room: String, variant: String)?
+
+        var testDescription: String { rule.rawValue }
+    }
+
+    static let cases: [Case] = [
+        Case(
+            rule: "primaryWalkway", weight: 3, good: ("living-rect", "good"),
+            broken: ("living-rect", "walkway-20-inches"),
+            brokenSubject: "sofa-1", measurement: "widest path from door-1", measured: 0.45, notApplicable: nil),
+        Case(
+            rule: "coffeeTableGap", weight: 2, good: ("living-rect", "good"),
+            broken: ("living-rect", "coffee-table-30-inches"), brokenSubject: "coffee-table-1",
+            measurement: "gap from the sofa", measured: 0.76, notApplicable: ("bedroom-rect", "good")),
+        Case(
+            rule: "conversationDistance", weight: 2, good: ("living-rect", "good"),
+            broken: ("living-rect", "armchair-crowding-sofa"), brokenSubject: "armchair-1",
+            measurement: "distance between front edges", measured: 1.21, notApplicable: ("bedroom-rect", "good")),
+        Case(
+            rule: "tvViewingDistance", weight: 2, good: ("living-rect", "good"), broken: ("living-rect", "tv-too-far"),
+            brokenSubject: "tv-1", measurement: "distance in screen diagonals", measured: 3.18,
+            notApplicable: ("bedroom-rect", "good")),
+        Case(
+            rule: "seatingFacesFocal", weight: 3, good: ("living-rect", "good"),
+            broken: ("living-rect", "sofa-off-center"), brokenSubject: "sofa-1",
+            measurement: "sideways offset from the focal point", measured: 0.80,
+            notApplicable: ("office-small", "good")),
+        Case(
+            rule: "focalPointDefined", weight: 2, good: ("living-rect", "good"),
+            broken: ("living-rect", "no-focal-point"), brokenSubject: "media", measurement: nil, measured: nil,
+            notApplicable: ("office-small", "good")),
+        Case(
+            rule: "bedSideAccess", weight: 3, good: ("bedroom-rect", "good"),
+            broken: ("bedroom-rect", "bed-against-side-wall"), brokenSubject: "bed-1",
+            measurement: "clear beside the right side", measured: 0.40, notApplicable: ("living-rect", "good")),
+        Case(
+            rule: "nightstandPairing", weight: 1, good: ("bedroom-rect", "good"),
+            broken: ("bedroom-rect", "nightstand-adrift"), brokenSubject: "nightstand-2",
+            measurement: "gap between nightstand-2 and the bed", measured: 0.26, notApplicable: ("living-rect", "good")),
+        Case(
+            rule: "rugSizing", weight: 2, good: ("living-rect", "good"), broken: ("living-rect", "rug-too-small"),
+            brokenSubject: "rug-1", measurement: "under the front of sofa-1", measured: -0.24,
+            notApplicable: ("office-small", "good")),
+        Case(
+            rule: "furnitureScale", weight: 2, good: ("living-rect", "good"),
+            broken: ("living-rect", "coffee-table-too-small"), brokenSubject: "coffee-table-1",
+            measurement: "length as a share of the sofa's", measured: 0.41, notApplicable: nil),
+        Case(
+            rule: "wallAnchoring", weight: 2, good: ("living-rect", "good"),
+            broken: ("living-rect", "sofa-floating-awkward-gap"), brokenSubject: "sofa-1",
+            measurement: "clear space behind", measured: 0.35, notApplicable: nil),
+        Case(
+            rule: "alignment", weight: 1, good: ("living-rect", "good"), broken: ("living-rect", "armchair-askew"),
+            brokenSubject: "armchair-1", measurement: "turn from its nearest wall", measured: 12, notApplicable: nil),
+        Case(
+            rule: "balance", weight: 1, good: ("living-rect", "good"),
+            broken: ("living-rect", "everything-on-one-side"), brokenSubject: "",
+            measurement: "offset of the furniture's center", measured: nil, notApplicable: nil),
+        Case(
+            rule: "deadZone", weight: 1, good: ("living-rect", "good"),
+            broken: ("living-rect", "everything-on-one-side"), brokenSubject: "",
+            measurement: "largest empty circle", measured: nil, notApplicable: nil),
+        Case(
+            rule: "windowBlocking", weight: 2, good: ("living-rect", "good"),
+            broken: ("living-rect", "bookshelf-blocks-window"), brokenSubject: "window-1",
+            measurement: "height over the sill", measured: 1.04, notApplicable: nil),
+        Case(
+            rule: "deskChairClearance", weight: 2, good: ("office-small", "good"),
+            broken: ("office-small", "chair-boxed-in"), brokenSubject: "desk-1",
+            measurement: "clear behind the chair side", measured: 0.70, notApplicable: ("living-rect", "good")),
+        Case(
+            rule: "deskGlare", weight: 1, good: ("office-small", "good"),
+            broken: ("office-small", "desk-facing-window"),
+            brokenSubject: "desk-1", measurement: "angle to window-1 off the desk's axis", measured: 5.71,
+            notApplicable: ("living-rect", "good")),
+        Case(
+            rule: "diningClearance", weight: 3, good: ("dining-rect", "good"),
+            broken: ("dining-rect", "table-too-close-to-wall"), brokenSubject: "dining-table-1",
+            measurement: "clear around the table", measured: 0.50, notApplicable: ("living-rect", "good")),
+        Case(
+            rule: "lightingLayers", weight: 1, good: ("living-rect", "good"), broken: ("living-rect", "no-lamps"),
+            brokenSubject: "reading-chair-1", measurement: nil, measured: nil, notApplicable: nil),
+    ]
+
+    /// Every soft variant, which must still pass every hard rule.
+    static let softVariants: [(room: String, variant: String)] = [
+        ("living-rect", "coffee-table-30-inches"), ("living-rect", "rug-too-small"), ("living-rect", "sofa-off-center"),
+        ("living-rect", "tv-too-far"), ("living-rect", "sofa-floating-awkward-gap"),
+        ("living-rect", "bookshelf-blocks-window"), ("living-rect", "everything-on-one-side"),
+        ("living-rect", "no-lamps"), ("living-rect", "armchair-crowding-sofa"), ("living-rect", "no-focal-point"),
+        ("living-rect", "coffee-table-too-small"), ("living-rect", "armchair-askew"),
+        ("bedroom-rect", "bed-against-side-wall"), ("bedroom-rect", "nightstand-adrift"),
+        ("office-small", "desk-facing-window"), ("office-small", "chair-boxed-in"),
+        ("dining-rect", "table-too-close-to-wall"),
+    ]
+
+    @Test func catalogHasTheNineteenSoftRulesWithTheirWeights() {
+        let soft = RuleCatalog.standard.rules.filter { $0.severity != .hard }
+        #expect(soft.map(\.id) == Self.cases.map(\.rule))
+        for (rule, expected) in zip(soft, Self.cases) {
+            #expect(rule.severity == .soft(weight: expected.weight), "\(rule.id)")
+        }
+    }
+
+    @Test(arguments: cases)
+    func goodLayoutScoresAtLeast09(_ testCase: Case) throws {
+        let report = try fixtureReport(testCase.good.room, testCase.good.variant)
+        let score = try #require(report.score(testCase.rule), "\(testCase.rule) does not apply")
+        #expect(score >= 0.9, "\(report.findings(testCase.rule).map(\.message))")
+    }
+
+    @Test(arguments: cases)
+    func brokenVariantScoresAtMost03(_ testCase: Case) throws {
+        let report = try fixtureReport(testCase.broken.room, testCase.broken.variant)
+        let findings = report.findings(testCase.rule).filter { $0.status != .notApplicable }
+        let subject = testCase.brokenSubject
+        let finding = try #require(
+            findings.first {
+                subject.isEmpty || $0.itemIDs.contains(subject) || $0.openingIDs.contains(subject)
+                    || $0.message.contains("'\(subject)'")
+            }, "\(testCase.rule): \(findings.map(\.message))")
+        #expect(try #require(finding.score) <= 0.3, "\(finding.message)")
+        if let name = testCase.measurement {
+            let measurement = try #require(
+                finding.measurements.first { $0.name == name }, "\(finding.measurements.map(\.name))")
+            if let measured = testCase.measured {
+                #expect(isClose(measurement.value, measured, within: 0.005), "\(measurement.value)")
+            }
+        }
+        if testCase.measured == nil && testCase.measurement == nil {
+            #expect(finding.status == .fail)
+        }
+    }
+
+    @Test(arguments: cases)
+    func ruleDoesNotApplyWithoutItsSubject(_ testCase: Case) throws {
+        let report: RuleReport
+        if let layout = testCase.notApplicable {
+            report = try fixtureReport(layout.room, layout.variant)
+        } else {
+            let room = try fixtureCatalog.room("living-rect")
+            report = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(roomID: room.id))
+        }
+        #expect(report.summary(testCase.rule)?.status == .notApplicable)
+        #expect(report.score(testCase.rule) == nil)
+    }
+
+    @Test func goodLayoutsScoreAtLeast085() throws {
+        for room in ["living-rect", "bedroom-rect", "office-small", "dining-rect"] {
+            let report = try fixtureReport(room, "good")
+            #expect(report.isValid, "\(room)")
+            #expect(report.softScore >= 0.85, "\(room): \(report.softScore)")
+        }
+    }
+
+    @Test(arguments: softVariants.indices)
+    func brokenSoftVariantsRemainHardValid(index: Int) throws {
+        let (room, variant) = Self.softVariants[index]
+        let report = try fixtureReport(room, variant)
+        #expect(report.isValid, "\(room)/\(variant): \(report.failingHardRules)")
+    }
+
+    @Test func brokenSoftVariantsScoreBelowTheirGoodLayout() throws {
+        for (room, variant) in Self.softVariants {
+            let good = try fixtureReport(room, "good").softScore
+            #expect(try fixtureReport(room, variant).softScore < good, "\(room)/\(variant)")
+        }
+    }
+
+    @Test func balanceAndDeadZoneBothFailWhenEverythingIsOnOneSide() throws {
+        let report = try fixtureReport("living-rect", "everything-on-one-side")
+        #expect(try #require(report.score("balance")) <= 0.3)
+        #expect(try #require(report.score("deadZone")) <= 0.3)
+    }
+
+    @Test func sofaWithAWalkwayBehindItIsAnchored() throws {
+        // The open plan's sofa floats with the walkway to the patio door behind it.
+        let report = try fixtureReport("living-dining-open", "good")
+        let sofa = try #require(report.findings("wallAnchoring").first { $0.itemIDs == ["sofa-1"] })
+        #expect(try #require(sofa.score) >= 0.9)
+    }
+}

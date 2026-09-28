@@ -114,11 +114,31 @@
         "z" : 2.1
       },
       "size" : {
-        "depth" : 2.95,
+        "depth" : 2.13,
         "height" : 0.01,
-        "width" : 2.13
+        "width" : 2.95
       },
-      "yawDegrees" : 0,
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "sideboard-1",
+      "kind" : "sideboard",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Sideboard",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.225,
+        "z" : 3.55
+      },
+      "size" : {
+        "depth" : 0.45,
+        "height" : 0.8,
+        "width" : 1.2
+      },
+      "yawDegrees" : 90,
       "zoneID" : "dining"
     },
     {

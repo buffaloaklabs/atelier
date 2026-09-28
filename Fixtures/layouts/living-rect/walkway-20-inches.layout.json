@@ -150,13 +150,13 @@
       "name" : "Wool rug",
       "placedBy" : "designer",
       "position" : {
-        "x" : 2.025,
+        "x" : 2.05,
         "z" : 3.1
       },
       "size" : {
         "depth" : 2.2,
         "height" : 0.01,
-        "width" : 3.05
+        "width" : 3.1
       },
       "yawDegrees" : 0,
       "zoneID" : "media"

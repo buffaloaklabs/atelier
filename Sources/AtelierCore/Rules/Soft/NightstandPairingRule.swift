@@ -1,0 +1,45 @@
+import Foundation
+
+/// Each nightstand stands beside the head end of its bed, at most 0.05 m from it.
+///
+/// A nightstand belongs to its nearest bed. It is beside the head end when its center lies within the third of the
+/// bed's length nearest the head. One finding per bed, scoring its worst nightstand, since a pair of nightstands reads
+/// as a pair only when both are in place.
+public struct NightstandPairingRule: DesignRule {
+    public let id: RuleID = "nightstandPairing"
+    public let name = "Nightstands at the bed"
+    public let severity = Severity.soft(weight: 1)
+    public let rationale = "A nightstand is used from bed: a lamp, a book and a glass of water within arm's reach."
+
+    public init() {}
+
+    public func evaluate(_ context: RuleContext) -> [RuleFinding] {
+        let constants = context.constants
+        let beds = context.layout.items.filter { $0.kind == .bed && $0.mount == .floor }
+        let nightstands = context.layout.items.filter { $0.kind == .nightstand && $0.mount == .floor }
+        guard !beds.isEmpty, !nightstands.isEmpty else { return [notApplicable("No bed with a nightstand.")] }
+        return beds.compactMap { bed in
+            let box = bed.footprint
+            let own = nightstands.filter { nightstand in
+                let gap = nightstand.footprint.shape.distance(to: box.shape)
+                return beds.allSatisfy { gap <= nightstand.footprint.shape.distance(to: $0.footprint.shape) }
+            }
+            guard !own.isEmpty else { return nil }
+            let headLimit = box.depth * constants.nightstandHeadShare
+            let measurements = own.flatMap { nightstand in
+                [
+                    Measurement(
+                        name: "gap between \(nightstand.id) and the bed",
+                        value: nightstand.footprint.shape.distance(to: box.shape), unit: .meters,
+                        ideal: constants.nightstandGapIdeal, acceptable: constants.nightstandGapAcceptable),
+                    Measurement(
+                        name: "distance of \(nightstand.id) from the head",
+                        value: (nightstand.position - box.backEdge.midpoint).dot(box.forward), unit: .meters,
+                        ideal: -Double.infinity...headLimit, acceptable: -Double.infinity...headLimit),
+                ]
+            }
+            let summary = measurements.map { "\($0.name) \($0.described)" }.joined(separator: "; ")
+            return scored("\(bed.name): \(summary).", itemIDs: [bed.id] + own.map(\.id), measurements: measurements)
+        }
+    }
+}

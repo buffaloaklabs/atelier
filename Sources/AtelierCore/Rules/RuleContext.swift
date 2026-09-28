@@ -15,7 +15,7 @@ import Foundation
 ///   `w / 2 + endpointStep`: the person stands in the doorway and takes one step in. The opening itself is never an
 ///   obstacle, and a doorway narrower than `w` does not narrow the path inside the room.
 /// - **Access-point end.** The path must bring the person into the item's standing zone (the strip along the accessed
-///   edge, grown by `w / 2` so a person arriving at its end counts). From there the person may edge sideways, through
+///   edge, grown by `w / 2` so a person arriving at its end counts, plus one cell for the grid's accuracy). From there the person may edge sideways, through
 ///   gaps as narrow as `sidleWidth`, but only inside that strip, to a spot within `endpointStep` of the access point.
 ///   This is how a person reaches the middle of a sofa past its coffee table, and why a gap narrower than `w`
 ///   elsewhere still blocks the path.
@@ -42,6 +42,7 @@ public struct RuleContext: Sendable {
 
     private let barriers: [Barrier]
     private let erodedGrids: [Double: OccupancyGrid]
+    private let regions = RegionCache()
 
     public init(room: Room, layout: Layout, constants: RuleConstants = .standard) {
         self.room = room
@@ -123,6 +124,69 @@ public struct RuleContext: Sendable {
         )
     }
 
+    /// The seats of `zone` a person lounges in: seating other than desk and dining chairs, in layout order.
+    public func loungeSeats(in zone: Zone) -> [PlacedItem] {
+        items(in: zone).filter { $0.kind.isLoungeSeat && $0.mount == .floor }
+    }
+
+    /// The zone's primary seat: its widest lounge seat, the first in layout order on a tie (usually the sofa).
+    public func primarySeat(in zone: Zone) -> PlacedItem? {
+        loungeSeats(in: zone).reduce(nil) { best, seat in
+            guard let best, best.size.width >= seat.size.width else { return seat }
+            return best
+        }
+    }
+
+    /// The sofa, loveseat or sectional whose front faces `table` across its width: the table's center lies in front
+    /// of the seat's front edge and within its width. The nearest such seat, or `nil`.
+    public func sofa(facing table: PlacedItem) -> PlacedItem? {
+        layout.items.filter { $0.kind.isSofa && $0.mount == .floor }
+            .compactMap { sofa -> (sofa: PlacedItem, ahead: Double)? in
+                let box = sofa.footprint
+                let offset = table.position - box.frontEdge.midpoint
+                let ahead = offset.dot(box.forward)
+                guard ahead > 0, abs(offset.dot(box.right)) < sofa.size.width / 2 else { return nil }
+                return (sofa, ahead)
+            }
+            .min { $0.ahead < $1.ahead }?.sofa
+    }
+
+    /// The item a zone is reached at: its largest floor-occupying item (the sofa of a media zone, the bed of a sleeping
+    /// zone, the table of a dining zone), the first in layout order when areas are within 1 cm² of each other.
+    public func mainItem(of zone: Zone) -> PlacedItem? {
+        items(in: zone).filter(\.occupiesFloor).reduce(nil) { best, item in
+            guard let best, best.footprint.shape.area + 1e-4 >= item.footprint.shape.area else { return item }
+            return best
+        }
+    }
+
+    /// Where a person walks to reach a zone: its main item's access points, or, when the main item has none (a dining
+    /// table), the access points of the zone's other items (its chairs). Empty when the zone has neither.
+    public func accessPoints(reaching zone: Zone) -> [AccessPoint] {
+        guard let main = mainItem(of: zone) else { return [] }
+        let own = accessPoints.filter { $0.itemID == main.id }
+        guard own.isEmpty else { return own }
+        let members = Set(items(in: zone).map(\.id))
+        return accessPoints.filter { members.contains($0.itemID) }
+    }
+
+    /// The wall straight behind an item: the first wall hit by a ray from the middle of its back edge, pointing away
+    /// from its front.
+    public func wall(behind item: PlacedItem) -> Wall? {
+        let box = item.footprint
+        let start = box.backEdge.midpoint
+        return room.walls.compactMap { wall -> (wall: Wall, distance: Double)? in
+            rayHit(from: start, direction: -box.forward, segment: wall.segment).map { (wall, $0) }
+        }
+        .min { $0.distance < $1.distance }?.wall
+    }
+
+    /// The zone an item belongs to: its own `zoneID`, or else the first zone whose focal point is the item.
+    public func zone(of item: PlacedItem) -> Zone? {
+        if let id = item.zoneID, let zone = layout.zone(id) { return zone }
+        return layout.zones.first { $0.focalPoint == .item(id: item.id) }
+    }
+
     // MARK: - Paths
 
     /// The main entry: the first door, or the first passage when there is no door.
@@ -199,8 +263,9 @@ public struct RuleContext: Sendable {
     }
 
     private func region(from entry: Opening, width: Double) -> ReachableSet? {
-        guard let start = seed(of: entry, width: width) else { return nil }
-        return erodedGrid(width).reachable(from: start)
+        regions.value(for: RegionKey(entryID: entry.id, width: width)) {
+            seed(of: entry, width: width).map { erodedGrid(width).reachable(from: $0) }
+        }
     }
 
     /// Where a path `width` wide from `entry` arrives at `accessPoint`'s standing zone, or `nil` when the person cannot
@@ -211,9 +276,8 @@ public struct RuleContext: Sendable {
         if eroded.isFree(accessPoint.position) && region.contains(accessPoint.position) {
             return eroded.nearestFreeCell(to: accessPoint.position, within: 0)
         }
-        let grown = accessPoint.standingZone.expanded(
-            front: width / 2, back: width / 2, left: width / 2, right: width / 2
-        ).shape
+        let reach = width / 2 + constants.gridCellSize
+        let grown = accessPoint.standingZone.expanded(front: reach, back: reach, left: reach, right: reach).shape
         let arrivals = region.points(inside: grown)
         guard !arrivals.isEmpty else { return nil }
         let sidle = erodedGrid(constants.sidleWidth)
@@ -239,6 +303,25 @@ public struct RuleContext: Sendable {
             }
         }
         return candidates[low]
+    }
+}
+
+private struct RegionKey: Hashable {
+    var entryID: String
+    var width: Double
+}
+
+/// The flood fills from each entry at each width, computed once per context on first use. Rules may run on any
+/// thread, so access is locked.
+private final class RegionCache: @unchecked Sendable {
+    private let lock = NSLock()
+    private var cache: [RegionKey: ReachableSet?] = [:]
+
+    func value(for key: RegionKey, compute: () -> ReachableSet?) -> ReachableSet? {
+        if let cached = lock.withLock({ cache[key] }) { return cached }
+        let value = compute()
+        lock.withLock { cache[key] = value }
+        return value
     }
 }
 
@@ -293,4 +376,16 @@ func misalignment(of axis: Vec2, with reference: Vec2) -> Double {
     let angle = abs(atan2(axis.cross(reference), axis.dot(reference))) * 180 / .pi
     let folded = angle.truncatingRemainder(dividingBy: 90)
     return min(folded, 90 - folded)
+}
+
+extension FurnitureKind {
+    /// Seating a person lounges in and faces from: every seat except the chairs pulled up to a desk or table.
+    var isLoungeSeat: Bool {
+        isSeating && self != .deskChair && self != .diningChair
+    }
+
+    /// A sofa for the rules that speak of "the sofa": sofas, loveseats and sectionals.
+    var isSofa: Bool {
+        self == .sofa || self == .loveseat || self == .sectional
+    }
 }

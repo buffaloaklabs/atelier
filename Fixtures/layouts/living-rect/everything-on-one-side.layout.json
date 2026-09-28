@@ -1,0 +1,186 @@
+{
+  "id" : "living-rect-everything-on-one-side",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "tv-stand-1",
+      "kind" : "tvStand",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Low media console",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.225,
+        "z" : 1.45
+      },
+      "size" : {
+        "depth" : 0.45,
+        "height" : 0.55,
+        "width" : 1.8
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0.55,
+      "id" : "tv-1",
+      "kind" : "tv",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "75-inch TV",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.25,
+        "z" : 1.45
+      },
+      "size" : {
+        "depth" : 0.08,
+        "height" : 0.95,
+        "width" : 1.65
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "sofa-1",
+      "kind" : "sofa",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Three-seat sofa",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.55,
+        "z" : 0.475
+      },
+      "size" : {
+        "depth" : 0.95,
+        "height" : 0.85,
+        "width" : 2.2
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "armchair-1",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Lounge chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.8,
+        "z" : 1.6
+      },
+      "size" : {
+        "depth" : 0.85,
+        "height" : 0.85,
+        "width" : 0.85
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "side-table-1",
+      "kind" : "sideTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Side table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.2,
+        "z" : 0.3
+      },
+      "size" : {
+        "depth" : 0.4,
+        "height" : 0.6,
+        "width" : 0.4
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0.6,
+      "id" : "table-lamp-1",
+      "kind" : "tableLamp",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Table lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.2,
+        "z" : 0.3
+      },
+      "size" : {
+        "depth" : 0.25,
+        "height" : 0.5,
+        "width" : 0.25
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "rug-1",
+      "kind" : "rug",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Wool rug",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.55,
+        "z" : 1.1
+      },
+      "size" : {
+        "depth" : 1.2,
+        "height" : 0.01,
+        "width" : 1.8
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 2.29,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Ceiling fixture",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.135,
+        "z" : 2.44
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.15,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0
+    }
+  ],
+  "name" : "Everything along one wall",
+  "provenance" : {
+    "createdAt" : "2026-09-28T12:00:00.000Z",
+    "path" : "handAuthored"
+  },
+  "rationale" : "All the furniture is pushed to the door side, leaving the rest of the room empty.",
+  "roomID" : "living-rect",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "tv-1",
+        "type" : "item"
+      },
+      "id" : "media",
+      "purpose" : "media"
+    },
+    {
+      "id" : "reading",
+      "purpose" : "reading"
+    }
+  ]
+}

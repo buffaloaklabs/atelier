@@ -191,6 +191,37 @@
 
       ],
       "itemIDs" : [
+        "sideboard-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Sideboard is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
         "plant-1"
       ],
       "measurements" : [
@@ -227,6 +258,7 @@
         "dining-chair-2",
         "dining-chair-3",
         "dining-chair-4",
+        "sideboard-1",
         "plant-1",
         "ceiling-light-1"
       ],
@@ -498,15 +530,1035 @@
         "type" : "hard"
       },
       "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "sideboard-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Sideboard (front) is reachable.",
+      "openingIDs" : [
+        "passage-1",
+        "passage-2"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "min" : 0.61
+          },
+          "ideal" : {
+            "min" : 0.91
+          },
+          "name" : "widest path between passage-1 and passage-2",
+          "unit" : "meters",
+          "value" : 1.25
+        }
+      ],
+      "message" : "The widest path between passage-1 and passage-2 is 4′ 1″ (ideal at least 3′ 0″).",
+      "openingIDs" : [
+        "passage-1",
+        "passage-2"
+      ],
+      "overlays" : [
+        {
+          "kind" : "walkway",
+          "points" : [
+            {
+              "x" : 0.625,
+              "z" : 0.875
+            },
+            {
+              "x" : 1.025,
+              "z" : 0.675
+            },
+            {
+              "x" : 1.825,
+              "z" : 0.625
+            }
+          ],
+          "type" : "path"
+        }
+      ],
+      "ruleID" : "primaryWalkway",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 3
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-table-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "min" : 0.61
+          },
+          "ideal" : {
+            "min" : 0.91
+          },
+          "name" : "widest path from passage-1",
+          "unit" : "meters",
+          "value" : 1.4
+        }
+      ],
+      "message" : "The widest path from passage-1 to Dining table in zone 'dining' is 4′ 7″ (ideal at least 3′ 0″).",
+      "openingIDs" : [
+        "passage-1"
+      ],
+      "overlays" : [
+        {
+          "kind" : "walkway",
+          "points" : [
+            {
+              "x" : 0.725,
+              "z" : 0.775
+            },
+            {
+              "x" : 0.4,
+              "z" : 1.73
+            }
+          ],
+          "type" : "path"
+        }
+      ],
+      "ruleID" : "primaryWalkway",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 3
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No coffee table in front of a sofa.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "coffeeTableGap",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No seats face each other in a conversation or media zone.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "conversationDistance",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No TV with a seat in its zone.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "tvViewingDistance",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No seated zone with a focal point.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "seatingFacesFocal",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 3
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No conversation, media or sleeping zone.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "focalPointDefined",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No bed.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "bedSideAccess",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 3
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No bed with a nightstand.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "nightstandPairing",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "rug-1",
+        "dining-table-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "min" : 0.45
+          },
+          "ideal" : {
+            "min" : 0.61
+          },
+          "name" : "past dining-table-1 on every side",
+          "unit" : "meters",
+          "value" : 0.615
+        },
+        {
+          "acceptable" : {
+            "min" : 0.1
+          },
+          "ideal" : {
+            "min" : 0.25
+          },
+          "name" : "bare floor to the nearest wall",
+          "unit" : "meters",
+          "value" : 0.295
+        },
+        {
+          "acceptable" : {
+            "max" : 0.9,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 0.6,
+            "min" : 0
+          },
+          "name" : "widest bare-floor border",
+          "unit" : "meters",
+          "value" : 0.625
+        }
+      ],
+      "message" : "Dining rug: widest bare-floor border is 2′ ½″ (ideal at most 1′ 11½″).",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "rugSizing",
+      "score" : 0.9167,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-table-1",
+        "dining-chair-1",
+        "dining-chair-2",
+        "dining-chair-3",
+        "dining-chair-4",
+        "sideboard-1",
+        "plant-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.6,
+            "min" : 0.15
+          },
+          "ideal" : {
+            "max" : 0.5,
+            "min" : 0.2
+          },
+          "name" : "share of the floor covered",
+          "unit" : "ratio",
+          "value" : 0.215
+        }
+      ],
+      "message" : "Furniture covers 22% of the floor.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "furnitureScale",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "sideboard-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.15,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 0.08,
+            "min" : 0
+          },
+          "name" : "gap behind it",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Sideboard stands 0′ 0″ (ideal at most 0′ 3″) from the wall behind it.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "wallAnchoring",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-table-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 8,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 3,
+            "min" : 0
+          },
+          "name" : "turn from its nearest wall",
+          "unit" : "degrees",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining table is turned 0° (ideal at most 3°) from wall-1.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "alignment",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 8,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 3,
+            "min" : 0
+          },
+          "name" : "turn from its nearest wall",
+          "unit" : "degrees",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining chair is turned 0° (ideal at most 3°) from wall-1.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "alignment",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-2"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 8,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 3,
+            "min" : 0
+          },
+          "name" : "turn from its nearest wall",
+          "unit" : "degrees",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining chair is turned 0° (ideal at most 3°) from wall-1.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "alignment",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-3"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 8,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 3,
+            "min" : 0
+          },
+          "name" : "turn from its nearest wall",
+          "unit" : "degrees",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining chair is turned 0° (ideal at most 3°) from wall-3.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "alignment",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-4"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 8,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 3,
+            "min" : 0
+          },
+          "name" : "turn from its nearest wall",
+          "unit" : "degrees",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining chair is turned 0° (ideal at most 3°) from wall-3.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "alignment",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "rug-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 8,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 3,
+            "min" : 0
+          },
+          "name" : "turn from its nearest wall",
+          "unit" : "degrees",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining rug is turned 0° (ideal at most 3°) from wall-3.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "alignment",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "sideboard-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 8,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 3,
+            "min" : 0
+          },
+          "name" : "turn from its nearest wall",
+          "unit" : "degrees",
+          "value" : 0
+        }
+      ],
+      "message" : "Sideboard is turned 0° (ideal at most 3°) from wall-1.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "alignment",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.25,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 0.1,
+            "min" : 0
+          },
+          "name" : "offset of the furniture's center",
+          "unit" : "ratio",
+          "value" : 0.0644
+        }
+      ],
+      "message" : "The furniture's center is 1′ 2″ from the room's center, 0.06 (ideal at most 0.10) of its diagonal.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+        {
+          "a" : {
+            "x" : 1.675,
+            "z" : 2.135
+          },
+          "b" : {
+            "x" : 1.492,
+            "z" : 2.4326
+          },
+          "kind" : "measurement",
+          "type" : "segment"
+        }
+      ],
+      "ruleID" : "balance",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.4,
+            "min" : 0
+          },
+          "ideal" : {
+            "max" : 0.25,
+            "min" : 0
+          },
+          "name" : "largest empty circle",
+          "unit" : "ratio",
+          "value" : 0.0237
+        },
+        {
+          "name" : "radius",
+          "unit" : "meters",
+          "value" : 0.3286
+        }
+      ],
+      "message" : "The largest open circle, 2′ 2″ across, covers 2% of the floor.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+        {
+          "kind" : "measurement",
+          "type" : "shape",
+          "vertices" : [
+            {
+              "x" : 2.975,
+              "z" : 0.7036
+            },
+            {
+              "x" : 3.06,
+              "z" : 0.6924
+            },
+            {
+              "x" : 3.1393,
+              "z" : 0.6595
+            },
+            {
+              "x" : 3.2073,
+              "z" : 0.6073
+            },
+            {
+              "x" : 3.2595,
+              "z" : 0.5393
+            },
+            {
+              "x" : 3.2924,
+              "z" : 0.46
+            },
+            {
+              "x" : 3.3036,
+              "z" : 0.375
+            },
+            {
+              "x" : 3.2924,
+              "z" : 0.29
+            },
+            {
+              "x" : 3.2595,
+              "z" : 0.2107
+            },
+            {
+              "x" : 3.2073,
+              "z" : 0.1427
+            },
+            {
+              "x" : 3.1393,
+              "z" : 0.0905
+            },
+            {
+              "x" : 3.06,
+              "z" : 0.0576
+            },
+            {
+              "x" : 2.975,
+              "z" : 0.0464
+            },
+            {
+              "x" : 2.89,
+              "z" : 0.0576
+            },
+            {
+              "x" : 2.8107,
+              "z" : 0.0905
+            },
+            {
+              "x" : 2.7427,
+              "z" : 0.1427
+            },
+            {
+              "x" : 2.6905,
+              "z" : 0.2107
+            },
+            {
+              "x" : 2.6576,
+              "z" : 0.29
+            },
+            {
+              "x" : 2.6464,
+              "z" : 0.375
+            },
+            {
+              "x" : 2.6576,
+              "z" : 0.46
+            },
+            {
+              "x" : 2.6905,
+              "z" : 0.5393
+            },
+            {
+              "x" : 2.7427,
+              "z" : 0.6073
+            },
+            {
+              "x" : 2.8107,
+              "z" : 0.6595
+            },
+            {
+              "x" : 2.89,
+              "z" : 0.6924
+            }
+          ]
+        }
+      ],
+      "ruleID" : "deadZone",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Nothing tall stands in front of window-1.",
+      "openingIDs" : [
+        "window-1"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "windowBlocking",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No desk.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "deskChairClearance",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No desk with a window in the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "deskGlare",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-table-1",
+        "dining-chair-1",
+        "dining-chair-2",
+        "dining-chair-3",
+        "dining-chair-4"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "min" : 0.76
+          },
+          "ideal" : {
+            "min" : 0.91
+          },
+          "name" : "clear around the table",
+          "unit" : "meters",
+          "value" : 0.97
+        }
+      ],
+      "message" : "Dining table has 3′ 2″ (ideal at least 3′ 0″) clear on its tightest side.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "diningClearance",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 3
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Ambient light, and a lamp at every reading and work seat.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "lightingLayers",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
     }
   ],
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 1,
+  "softScore" : 0.9907,
   "summaries" : [
     {
       "failureCount" : 0,
-      "findingCount" : 7,
+      "findingCount" : 8,
       "name" : "Inside the room",
       "ruleID" : "containment",
       "severity" : {
@@ -566,11 +1618,230 @@
     },
     {
       "failureCount" : 0,
-      "findingCount" : 4,
+      "findingCount" : 5,
       "name" : "Everything reachable",
       "ruleID" : "passageConnectivity",
       "severity" : {
         "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 2,
+      "name" : "Primary walkways",
+      "ruleID" : "primaryWalkway",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 3
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Coffee table reach",
+      "ruleID" : "coffeeTableGap",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Conversation distance",
+      "ruleID" : "conversationDistance",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "TV viewing distance",
+      "ruleID" : "tvViewingDistance",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Seating faces the focal point",
+      "ruleID" : "seatingFacesFocal",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 3
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Focal point defined",
+      "ruleID" : "focalPointDefined",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Bed side access",
+      "ruleID" : "bedSideAccess",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 3
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Nightstands at the bed",
+      "ruleID" : "nightstandPairing",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Rug sizing",
+      "ruleID" : "rugSizing",
+      "score" : 0.9167,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Furniture scale",
+      "ruleID" : "furnitureScale",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Anchored to the wall",
+      "ruleID" : "wallAnchoring",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 7,
+      "name" : "Aligned to the walls",
+      "ruleID" : "alignment",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Visual balance",
+      "ruleID" : "balance",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "No dead zones",
+      "ruleID" : "deadZone",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Windows unblocked",
+      "ruleID" : "windowBlocking",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Desk chair clearance",
+      "ruleID" : "deskChairClearance",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 2
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Desk glare",
+      "ruleID" : "deskGlare",
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Dining clearance",
+      "ruleID" : "diningClearance",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 3
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Lighting layers",
+      "ruleID" : "lightingLayers",
+      "score" : 1,
+      "severity" : {
+        "type" : "soft",
+        "weight" : 1
       },
       "status" : "pass"
     }

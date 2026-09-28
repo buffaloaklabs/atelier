@@ -1,0 +1,50 @@
+import Foundation
+
+/// Pieces that belong against a wall sit back to it, and a sofa either backs onto something or leaves a walkway
+/// behind it.
+///
+/// A bookshelf, dresser, TV stand, sideboard, console table or bed head is at most 0.08 m from the wall behind it; a
+/// console table may instead back onto another piece, such as the back of a sofa. A sofa is within 0.15 m of whatever
+/// stands behind it (a wall, a console) or has at least 0.91 m there; 0.15–0.60 m behind any of these fails. A sofa's
+/// gap is judged against whichever of the two good states is nearer.
+public struct WallAnchoringRule: DesignRule {
+    public let id: RuleID = "wallAnchoring"
+    public let name = "Anchored to the wall"
+    public let severity = Severity.soft(weight: 2)
+    public let rationale =
+        "Case pieces and beds look deliberate against a wall. A narrow gap behind a sofa is wasted space that collects "
+        + "clutter; either close it or make it a walkway."
+
+    public init() {}
+
+    public func evaluate(_ context: RuleContext) -> [RuleFinding] {
+        let constants = context.constants
+        let findings = context.layout.items.filter { $0.mount == .floor }.compactMap { item -> RuleFinding? in
+            let box = item.footprint
+            if item.kind.isSofa {
+                let gap = context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: [item.id])
+                let againstWall =
+                    gap <= (constants.sofaAgainstWall.upperBound + constants.sofaWalkwayBehindAcceptable.lowerBound) / 2
+                let measurement = Measurement(
+                    name: "clear space behind", value: gap, unit: .meters,
+                    ideal: againstWall ? constants.sofaAgainstWall : constants.sofaWalkwayBehindIdeal,
+                    acceptable: againstWall ? constants.sofaAgainstWall : constants.sofaWalkwayBehindAcceptable)
+                return scored(
+                    "\(item.name) has \(measurement.described) behind it.", itemIDs: [item.id],
+                    measurements: [measurement])
+            }
+            guard item.kind.wantsWallAnchoring else { return nil }
+            var gap = context.wallDistance(from: box.backEdge, direction: -box.forward)
+            if item.kind == .consoleTable {
+                gap = min(gap, context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: [item.id]))
+            }
+            let measurement = Measurement(
+                name: "gap behind it", value: gap, unit: .meters, ideal: constants.anchoredBackGapIdeal,
+                acceptable: constants.anchoredBackGapAcceptable)
+            return scored(
+                "\(item.name) stands \(measurement.described) from the wall behind it.", itemIDs: [item.id],
+                measurements: [measurement])
+        }
+        return findings.isEmpty ? [notApplicable("No sofa or piece that belongs against a wall.")] : findings
+    }
+}

@@ -25,6 +25,26 @@ struct FixtureCatalogTests {
         }
     }
 
+    @Test func everyLayoutLoadsWithTypicalFurnitureSizes() throws {
+        var count = 0
+        for room in catalog.rooms() {
+            for variant in catalog.layouts(forRoom: room) {
+                let layout = try catalog.layout(room: room, variant: variant)
+                #expect(layout.roomID == room)
+                #expect(layout.rationale?.isEmpty == false, "\(room)/\(variant) should say what it shows")
+                for item in layout.items {
+                    let typical = item.kind.typicalSize
+                    #expect(
+                        typical.width.contains(item.size.width) && typical.depth.contains(item.size.depth)
+                            && typical.height.contains(item.size.height),
+                        "\(room)/\(variant) \(item.id) \(item.size)")
+                }
+                count += 1
+            }
+        }
+        #expect(count >= 30)
+    }
+
     @Test func everyHingedDoorIsAnnotated() throws {
         for name in catalog.rooms() {
             for opening in try catalog.room(name).openings where opening.kind == .door || opening.kind == .closetDoor {
