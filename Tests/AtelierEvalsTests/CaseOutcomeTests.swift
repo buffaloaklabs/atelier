@@ -75,6 +75,10 @@ struct CaseOutcomeTests {
         let uncovered = CaseOutcome(evalCase: needsReading, generated: generated())
         #expect(!uncovered.requiredZonesCovered && !uncovered.passed)
         #expect(uncovered.missingZones == ["reading"])
+        // A zone of the right purpose that serves no item does not count.
+        let emptyZone = CaseOutcome(evalCase: needsReading, generated: generated(zones: [.media, .reading]))
+        #expect(!emptyZone.requiredZonesCovered && !emptyZone.passed)
+        #expect(emptyZone.missingZones == ["reading"])
 
         let missingKind = CaseOutcome(evalCase: evalCase, generated: generated(kinds: [.sofa]))
         #expect(!missingKind.requiredKindsPresent && !missingKind.passed)

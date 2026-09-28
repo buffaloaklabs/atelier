@@ -16,7 +16,7 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     public var softScore: Double?
     public var requiredZonesCovered: Bool
     public var requiredKindsPresent: Bool
-    /// The required zone purposes no zone of the layout has.
+    /// The required zone purposes that no zone with at least one item assigned to it has.
     public var missingZones: [String]
     /// The required item kinds the layout lacks.
     public var missingKinds: [String]
@@ -77,7 +77,9 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     public init(evalCase: EvalCase, generated result: GeneratedLayout, attempt: Int = 1) {
         let layout = result.layout
         let report = result.report
-        let purposes = Set(layout?.zones.map(\.purpose) ?? [])
+        // A zone covers its purpose only when at least one item is assigned to it.
+        let usedZoneIDs = Set(layout?.items.compactMap(\.zoneID) ?? [])
+        let purposes = Set(layout?.zones.filter { usedZoneIDs.contains($0.id) }.map(\.purpose) ?? [])
         let kinds = Set(layout?.items.map(\.kind) ?? [])
         let missingZones = evalCase.brief.requiredZones.filter { !purposes.contains($0) }.map(\.rawValue)
         let missingKinds = evalCase.brief.requiredKinds.filter { !kinds.contains($0) }.map(\.rawValue)
