@@ -150,7 +150,7 @@
       "name" : "Six-drawer dresser",
       "placedBy" : "designer",
       "position" : {
-        "x" : 0.95,
+        "x" : 0.35,
         "z" : 1.5
       },
       "size" : {
@@ -226,7 +226,7 @@
     "createdAt" : "2026-09-28T12:00:00.000Z",
     "path" : "handAuthored"
   },
-  "rationale" : "The dresser stands across the front of the built-in closet, 0.1 m from its doors, so the closet cannot be opened.",
+  "rationale" : "The dresser stands across the closet doors in the left wall, 0.1 m from them, so the closet cannot be opened.",
   "roomID" : "bedroom-bay",
   "schemaVersion" : 1,
   "zones" : [

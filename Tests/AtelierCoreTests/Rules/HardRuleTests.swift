@@ -277,13 +277,70 @@ struct HardRuleTests {
         #expect(!outsideReport.failures("containment").isEmpty)
     }
 
-    @Test func aDresserBeforeABuiltInClosetFailsDoorApproachClear() throws {
-        // bedroom-bay's closet is a fixed feature along wall-1; its front face is its closet door.
+    @Test func aDresserBeforeTheClosetDoorsFailsDoorApproachClear() throws {
+        // bedroom-bay's closet doors are a closet-door opening in wall-1.
         let failure = try onlyFailure(try fixtureReport("bedroom-bay", "dresser-before-closet"), "doorApproachClear")
-        #expect(failure.featureIDs == ["closet-1"])
+        #expect(failure.openingIDs == ["closet-1"])
+        #expect(failure.featureIDs.isEmpty)
         #expect(failure.itemIDs == ["dresser-1"])
-        #expect(isClose(try #require(failure.measurements.first).value, 0.10, within: 0.005))
+        #expect(try #require(failure.measurements.first).value < 0.76)
         expectAllPass(try fixtureReport("bedroom-bay", "good"), "doorApproachClear")
+    }
+
+    /// A 4 × 4 m room with a door in its top wall and, in its left wall, either a closet-door opening from z 1 to 2.8 or
+    /// a built-in closet fixed feature standing on the same stretch of floor, its front toward +x.
+    private func closetRoom(asOpening: Bool) throws -> Room {
+        try makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0)],
+            openings: [
+                Opening(
+                    id: "door-1", kind: .door, wallID: "wall-4", offset: 0.5, width: 0.81, sillHeight: 0,
+                    height: 2.03, swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
+            ]
+                + (asOpening
+                    ? [
+                        Opening(
+                            id: "closet-1", kind: .closetDoor, wallID: "wall-1", offset: 1, width: 1.8, sillHeight: 0,
+                            height: 2.03, swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
+                    ] : []),
+            fixedFeatures: asOpening
+                ? []
+                : [
+                    FixedFeature(
+                        id: "closet-1", kind: .closet,
+                        footprint: OrientedBox(center: Vec2(x: 0.3, z: 1.9), width: 1.8, depth: 0.6, yawDegrees: 90),
+                        height: 2.2, blocksFloor: true)
+                ]
+        ).validated()
+    }
+
+    /// A 0.5 m deep dresser standing `gap` meters off the left wall, facing +x, alongside the closet.
+    private func dresserLayout(gap: Double, in room: Room) -> Layout {
+        let dresser = makeItem(
+            id: "dresser-1", kind: .dresser, size: ItemSize(width: 1.2, depth: 0.5, height: 0.8),
+            position: Vec2(x: gap + 0.25, z: 1.9), yawDegrees: 90)
+        return makeLayout(items: [dresser], roomID: room.id)
+    }
+
+    @Test(arguments: [0.1, 0.5, 0.75, 0.77, 1.2])
+    func aFloorItemInFrontOfAClosetDoorFailsWithinItsApproach(gap: Double) throws {
+        let room = try closetRoom(asOpening: true)
+        let report = RuleCatalog.standard.evaluate(room: room, layout: dresserLayout(gap: gap, in: room))
+        let closet = try #require(report.findings("doorApproachClear").first { $0.openingIDs == ["closet-1"] })
+        #expect(closet.status == (gap < 0.76 ? .fail : .pass), "\(gap) m off the closet doors")
+        if gap < 0.76 {
+            #expect(isClose(try #require(closet.measurements.first).value, gap, within: 1e-9))
+        }
+    }
+
+    /// A built-in closet as a fixed feature has no doors a rule knows of: a floor item beside or before it, clear of
+    /// every opening, is judged only by `fixedFeatureClear`, which fails only when the item stands on it.
+    @Test(arguments: [(0.7, false), (0.62, false), (0.5, true)])
+    func aFloorItemBesideAClosetFeatureIsJudgedOnlyByFixedFeatureClear(gap: Double, onIt: Bool) throws {
+        let room = try closetRoom(asOpening: false)
+        let report = RuleCatalog.standard.evaluate(room: room, layout: dresserLayout(gap: gap, in: room))
+        #expect(report.findings("doorApproachClear").allSatisfy { $0.featureIDs.isEmpty && $0.status != .fail })
+        #expect(report.failures("fixedFeatureClear").isEmpty == !onIt, "\(gap) m off the wall")
     }
 
     // MARK: fireplaceClear

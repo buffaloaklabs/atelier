@@ -5,7 +5,7 @@
   "summaries" : [
     {"failures":0,"findings":8,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
-    {"failures":0,"findings":1,"ruleID":"fixedFeatureClear","status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"fixedFeatureClear","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"doorSwingClear","status":"pass"},
     {"failures":0,"findings":2,"ruleID":"doorApproachClear","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"fireplaceClear","status":"notApplicable"},
@@ -31,6 +31,7 @@
     {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"}
   ],
   "findings" : [
+    {"message":"No fixed feature blocks the floor.","ruleID":"fixedFeatureClear","status":"notApplicable"},
     {"message":"No fireplace.","ruleID":"fireplaceClear","status":"notApplicable"},
     {"message":"No coffee table in front of a sofa.","ruleID":"coffeeTableGap","status":"notApplicable"},
     {"message":"No seats face each other in a conversation or media zone.","ruleID":"conversationDistance","status":"notApplicable"},

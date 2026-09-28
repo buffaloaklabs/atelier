@@ -1,25 +1,23 @@
 {
   "ceilingHeight" : 2.44,
-  "fixedFeatures" : [
-    {
-      "blocksFloor" : true,
-      "footprint" : {
-        "center" : {
-          "x" : 0.3,
-          "z" : 1.5
-        },
-        "depth" : 0.6,
-        "width" : 1.8,
-        "yawDegrees" : 90
-      },
-      "height" : 2.2,
-      "id" : "closet-1",
-      "kind" : "closet"
-    }
-  ],
+  "fixedFeatures" : [],
   "id" : "bedroom-bay",
   "name" : "Bedroom with a bay window",
   "openings" : [
+    {
+      "height" : 2.03,
+      "id" : "closet-1",
+      "kind" : "closetDoor",
+      "offset" : 0.6,
+      "sillHeight" : 0,
+      "swing" : {
+        "direction" : "inward",
+        "hinge" : "nearStart",
+        "style" : "sliding"
+      },
+      "wallID" : "wall-1",
+      "width" : 1.8
+    },
     {
       "height" : 1.5,
       "id" : "window-1",
@@ -98,7 +96,7 @@
   ],
   "provenance" : {
     "capturedAt" : "2026-09-28T00:00:00Z",
-    "notes" : "Made-up fixture. 4.0 x 4.3 m with a three-segment bay (two 45-degree walls) and a built-in closet.",
+    "notes" : "Made-up fixture. 4.0 x 4.3 m with a three-segment bay (two 45-degree walls) and a closet behind sliding doors in the left wall.",
     "source" : "handAuthored"
   },
   "roomType" : "bedroom",
