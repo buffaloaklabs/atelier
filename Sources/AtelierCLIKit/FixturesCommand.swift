@@ -1,6 +1,7 @@
 import ArgumentParser
 import AtelierCore
 import Foundation
+import Synchronization
 
 /// `atelier fixtures`: loads, schema-checks, validates and evaluates every fixture room and layout.
 public struct FixturesCommand: ParsableCommand {
@@ -50,34 +51,56 @@ public struct FixturesCommand: ParsableCommand {
             print("FAIL \(kind)  \(name): \(reason)", to: &errors)
         }
 
+        // Load every room first, then check every layout at once (evaluating the rules is the slow part), then print
+        // in catalog order.
         let rooms = catalog.rooms()
+        var loaded: [String: Result<Room, LoadError>] = [:]
+        var jobs: [(room: String, variant: String)] = []
+        for name in rooms {
+            loaded[name] = Result { () throws(LoadError) in
+                try FixturesCommand.load(Room.self, from: catalog.roomURL(name)) { try $0.validated() }
+            }
+            jobs += catalog.layouts(forRoom: name).map { (name, $0) }
+        }
+        let verdicts = Mutex<[Int: Result<String, LoadError>]>([:])
+        DispatchQueue.concurrentPerform(iterations: jobs.count) { index in
+            let (name, variant) = jobs[index]
+            guard case .success(let room) = loaded[name] else { return }
+            let verdict = Result { () throws(LoadError) -> String in
+                let layout = try FixturesCommand.load(
+                    Layout.self, from: catalog.layoutURL(room: name, variant: variant)
+                ) {
+                    try $0.validated(in: room)
+                }
+                return FixturesCommand.verdict(RuleCatalog.standard.evaluate(room: room, layout: layout))
+            }
+            verdicts.withLock { $0[index] = verdict }
+        }
+        let results = verdicts.withLock { $0 }
         for name in rooms {
             total += 1
-            let room: Room
-            do {
-                room = try FixturesCommand.load(Room.self, from: catalog.roomURL(name)) { try $0.validated() }
-            } catch {
+            let roomLoaded: Bool
+            switch loaded[name] {
+            case .success:
+                print("ok  room    \(name)", to: &output)
+                roomLoaded = true
+            case .failure(let error):
                 fail("room   ", name, error.description)
-                for variant in catalog.layouts(forRoom: name) {
-                    total += 1
-                    fail("layout", "\(name)/\(variant)", "its room did not load")
-                }
-                continue
+                roomLoaded = false
+            case nil:
+                roomLoaded = false
             }
-            print("ok  room    \(name)", to: &output)
-            for variant in catalog.layouts(forRoom: name) {
+            for (index, job) in jobs.enumerated() where job.room == name {
                 total += 1
-                let fixture = "\(name)/\(variant)"
-                do {
-                    let layout = try FixturesCommand.load(
-                        Layout.self, from: catalog.layoutURL(room: name, variant: variant)
-                    ) {
-                        try $0.validated(in: room)
-                    }
-                    let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
-                    print("ok  layout  \(fixture)  \(FixturesCommand.verdict(report))", to: &output)
-                } catch {
-                    fail("layout", fixture, error.description)
+                let fixture = "\(name)/\(job.variant)"
+                guard roomLoaded else {
+                    fail("layout", fixture, "its room did not load")
+                    continue
+                }
+                switch results[index] {
+                case .success(let verdict): print("ok  layout  \(fixture)  \(verdict)", to: &output)
+                case .failure(let error): fail("layout", fixture, error.description)
+                case nil: fail("layout", fixture, "was not checked")
                 }
             }
         }

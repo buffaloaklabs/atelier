@@ -12,7 +12,7 @@ struct PlanSceneBuilderTests {
     ) throws -> PlanScene {
         let validRoom = try fixtureCatalog.room(room)
         let layout = try variant.map { try fixtureCatalog.layout(room: room, variant: $0) }
-        let report = withReport ? layout.map { RuleCatalog.standard.evaluate(room: validRoom, layout: $0) } : nil
+        let report = try withReport ? variant.map { try fixtureReport(room, $0) } : nil
         return PlanSceneBuilder.build(room: validRoom, layout: layout, report: report, options: options)
     }
 
@@ -308,7 +308,7 @@ struct PlanSceneBuilderTests {
             return [bare]
                 + fixtureCatalog.layouts(forRoom: room).compactMap { variant -> (String, Bool, PlanScene)? in
                     guard let layout = try? fixtureCatalog.layout(room: room, variant: variant) else { return nil }
-                    let report = RuleCatalog.standard.evaluate(room: validRoom, layout: layout)
+                    guard let report = try? fixtureReport(room, variant) else { return nil }
                     let scene = PlanSceneBuilder.build(
                         room: validRoom, layout: layout, report: report, options: PlanOptions())
                     return ("\(room)/\(variant)", true, scene)

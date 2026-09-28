@@ -21,7 +21,7 @@ struct SVGPlanWriterTests {
     private func fixtureScene(_ room: String, _ variant: String) throws -> PlanScene {
         let validRoom = try fixtureCatalog.room(room)
         let layout = try fixtureCatalog.layout(room: room, variant: variant)
-        let report = RuleCatalog.standard.evaluate(room: validRoom, layout: layout)
+        let report = try fixtureReport(room, variant)
         return PlanSceneBuilder.build(room: validRoom, layout: layout, report: report, options: PlanOptions())
     }
 
