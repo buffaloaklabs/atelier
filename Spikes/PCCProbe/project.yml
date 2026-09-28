@@ -27,4 +27,4 @@ targets:
         com.apple.developer.private-cloud-compute: true
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.PCCProbe
+        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier
