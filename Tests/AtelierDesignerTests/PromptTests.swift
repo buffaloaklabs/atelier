@@ -130,6 +130,27 @@ struct PromptTests {
         }
     }
 
+    @Test func swingLinesGiveTheirYawsAndSquare() throws {
+        // living-rect's door-1 is in wall-4, which runs along x: hinged at its near-start end, it closes toward -x
+        // (yaw 270) and opens into the room toward +z (yaw 0).
+        var room = try catalog.room("living-rect")
+        #expect(
+            try keepClearLine("- door-1 swing", in: room)
+                == "- door-1 swing, hinged at (3.97, 0.00), radius 0.91 m, sweeping from yaw 270° (closed) to yaw 0° "
+                + "(open); the quarter circle lies inside the square (3.97, 0.00), (3.06, 0.00), (3.06, 0.91), "
+                + "(3.97, 0.91)")
+
+        // The same door moved to wall-1, which runs along z from (0, 0) to (0, 4.88): it closes toward +z (yaw 0) and
+        // opens toward +x (yaw 90).
+        let index = try #require(room.openings.firstIndex { $0.id == "door-1" })
+        room.openings[index].wallID = "wall-1"
+        #expect(
+            try keepClearLine("- door-1 swing", in: room)
+                == "- door-1 swing, hinged at (0.00, 0.30), radius 0.91 m, sweeping from yaw 0° (closed) to yaw 90° "
+                + "(open); the quarter circle lies inside the square (0.00, 0.30), (0.00, 1.21), (0.91, 1.21), "
+                + "(0.91, 0.30)")
+    }
+
     @Test func keepClearDefinesFloorItemsAndExemptsRugs() throws {
         let text = RoomDescriber.describe(try catalog.room("living-l-shaped"))
         let heading = try #require(text.split(separator: "\n").first { $0.hasPrefix("Keep clear.") })
