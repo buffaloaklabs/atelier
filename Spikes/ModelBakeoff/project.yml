@@ -1,0 +1,36 @@
+name: ModelBakeoff
+options:
+  bundleIdPrefix: com.buffaloak.Atelier
+  deploymentTarget:
+    macOS: "27.0"
+packages:
+  ClaudeForFoundationModels:
+    url: https://github.com/anthropics/ClaudeForFoundationModels.git
+    exactVersion: 0.2.1
+settings:
+  base:
+    DEVELOPMENT_TEAM: 2T9N6267MP
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_HARDENED_RUNTIME: NO
+targets:
+  ModelBakeoff:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+    dependencies:
+      - package: ClaudeForFoundationModels
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Drawing Room Model Bakeoff
+        LSUIElement: true
+    entitlements:
+      path: Sources/ModelBakeoff.entitlements
+      properties:
+        com.apple.developer.private-cloud-compute: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier
