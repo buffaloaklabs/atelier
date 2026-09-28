@@ -71,7 +71,7 @@ struct SoftRuleTests {
             measurement: "clear space behind", measured: 0.35, notApplicable: nil),
         Case(
             rule: "alignment", weight: 1, good: ("living-rect", "good"), broken: ("living-rect", "armchair-askew"),
-            brokenSubject: "armchair-1", measurement: "turn from its nearest wall", measured: 12, notApplicable: nil),
+            brokenSubject: "armchair-1", measurement: "turn from the walls", measured: 12, notApplicable: nil),
         Case(
             rule: "balance", weight: 1, good: ("living-rect", "good"),
             broken: ("living-rect", "everything-on-one-side"), brokenSubject: "",
@@ -278,5 +278,41 @@ struct SoftRuleTests {
         let finding = try #require(
             try evaluate(NightstandPairingRule(), room: "bedroom-rect", items: [bed, nightstand]).first)
         #expect(finding.status == .fail, "\(finding.message)")
+    }
+
+    // MARK: Alignment on angled walls (final review, finding 6)
+
+    /// An armchair 0.8 m square in `bedroom-bay`, whose bay has two walls at 45°.
+    private func bayChairAlignment(at position: Vec2, yaw: Double) throws -> RuleFinding {
+        let chair = makeItem(
+            id: "armchair-1", kind: .armchair, size: ItemSize(width: 0.8, depth: 0.8, height: 0.85),
+            position: position, yawDegrees: yaw)
+        return try #require(try evaluate(AlignmentRule(), room: "bedroom-bay", items: [chair]).first)
+    }
+
+    @Test func aChairSquaredToTheRoomBesideTheBayIsAligned() throws {
+        // In the bay, nearest to the 45° wall-3, but square to the room's other walls.
+        let finding = try bayChairAlignment(at: Vec2(x: 1.9, z: 4.2), yaw: 0)
+        #expect(finding.score == 1, "\(finding.message)")
+    }
+
+    @Test func aChairParallelToANearbyBaySegmentIsAligned() throws {
+        // Nearest to wall-2, but turned to match wall-3, the bay segment within 1 m of it.
+        let finding = try bayChairAlignment(at: Vec2(x: 0.7, z: 3.7), yaw: 45)
+        #expect(finding.score == 1, "\(finding.message)")
+        #expect(finding.message.contains("wall-3"), "\(finding.message)")
+    }
+
+    @Test func aChairAtTwentyDegreesToEverythingIsNotAligned() throws {
+        let finding = try bayChairAlignment(at: Vec2(x: 2.0, z: 2.0), yaw: 20)
+        #expect(finding.status == .fail, "\(finding.message)")
+        let turn = try #require(finding.measurements.first { $0.name == "turn from the walls" })
+        #expect(isClose(turn.value, 20, within: 1e-6))
+    }
+
+    @Test func theDominantWallDirectionIgnoresShortAngledWalls() throws {
+        let room = try fixtureCatalog.room("bedroom-bay")
+        let direction = try #require(RuleContext(room: room, layout: makeLayout(roomID: room.id)).dominantWallDirection)
+        #expect(misalignment(of: direction, with: Vec2(x: 1, z: 0)) < 1e-9)
     }
 }

@@ -176,10 +176,14 @@ public struct RuleConstants: Sendable, Equatable {
     public var sofaWalkwayBehindIdeal = 0.91...Double.infinity
     public var sofaWalkwayBehindAcceptable = 0.60...Double.infinity
 
-    /// `alignment`: how far a floor item is turned from parallel or perpendicular to its nearest wall, ideally at most
-    /// 3°, acceptably at most 8°. Source: spec section 6.
+    /// `alignment`: how far a floor item is turned from parallel or perpendicular to the walls it lines up with,
+    /// ideally at most 3°, acceptably at most 8°. Source: spec section 6.
     public var alignmentIdeal = 0.0...3
     public var alignmentAcceptable = 0.0...8
+
+    /// `alignment`: an item may line up with any wall within this distance of its footprint, not only the nearest:
+    /// 1.0 m (about 3′ 3″). Source: ruling of 2026-09-28 (final review, finding 6), for a chair beside a bay.
+    public var alignmentWallReach = 1.0
 
     /// `balance`: the distance from the floor items' area-weighted center to the room's center, as a share of the
     /// room's bounding-box diagonal, ideally at most 0.10, acceptably at most 0.25. Source: spec section 6.

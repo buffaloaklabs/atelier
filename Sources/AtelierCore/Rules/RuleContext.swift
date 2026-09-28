@@ -117,6 +117,20 @@ public struct RuleContext: Sendable {
         return (nearest.wall, nearest.gap, misalignment(of: item.footprint.right, with: nearest.wall.segment.direction))
     }
 
+    /// The room's dominant wall direction, modulo 90°: the mean of the walls' directions weighted by their lengths,
+    /// with each angle multiplied by four so that directions 90° apart agree. `nil` when the walls cancel out.
+    public var dominantWallDirection: Vec2? {
+        var sum = Vec2(x: 0, z: 0)
+        for wall in room.walls {
+            let span = wall.end - wall.start
+            let angle = 4 * atan2(span.z, span.x)
+            sum = sum + Vec2(x: cos(angle), z: sin(angle)) * span.length
+        }
+        guard sum.length > 1e-9 else { return nil }
+        let angle = atan2(sum.z, sum.x) / 4
+        return Vec2(x: cos(angle), z: sin(angle))
+    }
+
     /// How far `edge` can move along `direction` (a unit vector) before it touches a wall, a floor-blocking feature or
     /// a floor-occupying item not in `ignoring`: the clear floor beyond the edge, swept across its whole length.
     ///
