@@ -63,6 +63,26 @@ struct EvalRunnerTests {
         #expect(info.status == .completed)
     }
 
+    @Test func rerunMergesModelsAndCasesIntoTheRunInfo() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "merge")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        _ = await runner(
+            cases: [livingRectCase("living-rect--a")], models: [descriptor("m1", model: scriptedModel())], store: store,
+            ledger: ledger
+        ).run { _ in }
+        let startedAt = try store.runInfo().startedAt
+        _ = await runner(
+            cases: [livingRectCase("living-rect--b"), livingRectCase("living-rect--a")],
+            models: [descriptor("m2", model: scriptedModel())], store: store, ledger: ledger
+        ).run { _ in }
+        let info = try store.runInfo()
+        #expect(info.models == ["m1", "m2"])
+        #expect(info.cases.map(\.id) == ["living-rect--a", "living-rect--b"])
+        #expect(info.startedAt == startedAt)
+    }
+
     @Test func runnerRecordsFailureAndContinues() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

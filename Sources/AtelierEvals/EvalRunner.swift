@@ -89,9 +89,20 @@ public struct EvalRunner: Sendable {
     public func run(progress: @Sendable (CaseOutcome) -> Void) async -> RunStatus {
         let latest = Dictionary(store.outcomes().map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
         let previous = try? store.runInfo()
+        // A rerun may bring other models or cases; the run's record keeps everything it has run.
+        var mergedCases = previous?.cases ?? []
+        for evalCase in cases {
+            if let index = mergedCases.firstIndex(where: { $0.id == evalCase.id }) {
+                mergedCases[index] = evalCase
+            } else {
+                mergedCases.append(evalCase)
+            }
+        }
+        var mergedModels = previous?.models ?? []
+        mergedModels += models.map(\.name).filter { !mergedModels.contains($0) }
         var info = RunInfo(
             name: previous?.name ?? store.root.lastPathComponent, startedAt: previous?.startedAt ?? Date(),
-            models: models.map(\.name), cases: cases, attachPlanImage: attachPlanImage)
+            models: mergedModels, cases: mergedCases, attachPlanImage: attachPlanImage)
         try? store.writeRunInfo(info)
 
         var queues = models.indices.map { index in

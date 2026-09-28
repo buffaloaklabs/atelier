@@ -258,6 +258,26 @@ struct ReportTests {
         #expect(markdown.contains("now failing: c1"))
     }
 
+    @Test func comparisonUsesOnlyCasesInBothRuns() {
+        let before = [
+            outcome("c1", model: "m", passed: true), outcome("c2", model: "m", passed: false),
+            outcome("old", model: "m", passed: false),
+        ]
+        let after = [
+            outcome("c1", model: "m", passed: true), outcome("c2", model: "m", passed: false),
+            outcome("new1", model: "m", passed: true), outcome("new2", model: "m", passed: true),
+        ]
+        let report = RunComparison.compare(before, after)
+        #expect(report.casesOnlyInFirst == ["old"])
+        #expect(report.casesOnlyInSecond == ["new1", "new2"])
+        let m = report.models.first
+        #expect(m?.passRateBefore == 0.5)
+        #expect(m?.passRateAfter == 0.5)
+        #expect(
+            report.markdown.contains(
+                "Compared the 2 cases in both runs; left out 1 only in the first run and 2 only in the second."))
+    }
+
     @Test func summaryMarkdownHasOneRowPerModel() {
         let outcomes = [
             outcome("living-rect--a", model: "claude-code:claude-opus-5-5"),
