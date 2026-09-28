@@ -428,6 +428,13 @@ struct PromptTests {
         #expect(deadZone.contains("the routes primaryWalkway measures"))
     }
 
+    @Test func procedureSaysAZoneCannotFaceItsOwnSeat() throws {
+        let room = try catalog.room("living-rect")
+        let procedure = try #require(
+            DirectLayoutPrompt.sections(room: room, brief: brief()).first { $0.id == "procedure" })
+        #expect(procedure.body.contains("not one of the zone's own seats"), "\(procedure.body)")
+    }
+
     @Test func goldenPromptMatches() throws {
         let caseURL = repositoryRoot.appending(path: "Evals/cases/living-rect--family-movie-nights.case.json")
         struct CaseFile: Decodable {

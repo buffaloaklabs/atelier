@@ -113,7 +113,7 @@ Soft rules. Each finding scores 1 inside its ideal range and falls to 0 at the e
 
 ## How to work
 
-1. Decide the zones, and choose each one's focal point: an opening, a fixed feature, a point on a wall or an item.
+1. Decide the zones, and choose each one's focal point: an opening, a fixed feature, a point on a wall or an item that is not one of the zone's own seats (a layout whose zone faces its own seat is rejected; a sleeping zone may name its bed).
 2. Place the anchor pieces first (sofa, bed, desk, dining table), sized from the table above, backed against walls where the rules ask for it and facing their focal points.
 3. Place the dependent pieces: the coffee table in front of the sofa, nightstands at the head of the bed, chairs at the desk or around the table, the rug under the grouping, lamps beside the seats, then lighting and decor.
 4. Check each rule against your own coordinates before answering: work out each item's footprint corners from its center, size and yaw, keep every hard rule, and move or resize anything that breaks one.

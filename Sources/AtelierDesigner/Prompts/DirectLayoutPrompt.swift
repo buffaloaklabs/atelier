@@ -93,7 +93,8 @@ public enum DirectLayoutPrompt {
 
     private static let procedure = """
         1. Decide the zones, and choose each one's focal point: an opening, a fixed feature, a point on a wall or an \
-        item.
+        item that is not one of the zone's own seats (a layout whose zone faces its own seat is rejected; a sleeping \
+        zone may name its bed).
         2. Place the anchor pieces first (sofa, bed, desk, dining table), sized from the table above, backed against \
         walls where the rules ask for it and facing their focal points.
         3. Place the dependent pieces: the coffee table in front of the sofa, nightstands at the head of the bed, \
