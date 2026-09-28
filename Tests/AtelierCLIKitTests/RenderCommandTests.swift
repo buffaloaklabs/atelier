@@ -66,4 +66,14 @@ struct RenderCommandTests {
         #expect(throws: (any Error).self) { try RenderCommand.parse(["living-rect", "--output", "plan.jpg"]) }
         #expect(throws: (any Error).self) { try RenderCommand.parse(["living-rect", "--report", "--output", "p.svg"]) }
     }
+
+    @Test func rendersALayoutFileByPath() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let layout = fixturesRoot.appendingPathComponent("layouts/office-small/good.layout.json").path
+        let url = directory.appendingPathComponent("plan.svg")
+        _ = try render(["office-small", layout, "--report", "--output", url.path])
+        let svg = try String(contentsOf: url, encoding: .utf8)
+        #expect(svg.contains("data-id=\"desk-1\""))
+    }
 }

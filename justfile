@@ -34,7 +34,7 @@ fixtures:
 # Render every fixture room and layout, with its rule report, to SVG and PNG under `build/plans/`.
 render-all:
     #!/usr/bin/env bash
-    set -euo pipefail
+    set -o errexit -o nounset -o pipefail
     swift build --product atelier
     atelier="$(swift build --show-bin-path)/atelier"
     for room_file in Fixtures/rooms/*.room.json; do

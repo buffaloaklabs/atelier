@@ -20,8 +20,14 @@ public struct AtelierCommand: ParsableCommand {
     /// Runs the command line, like `ParsableCommand.main()`, except that a usage error exits 2 rather than
     /// ArgumentParser's 64, so every command exits 2 on a usage or load error.
     public static func main() {
+        main(nil)
+    }
+
+    /// Runs `arguments` (the process's own when `nil`) as `main()` does. Declared here so that it, not
+    /// `ParsableCommand.main(_:)`, is what a call with arguments reaches.
+    public static func main(_ arguments: [String]?) {
         do {
-            var command = try parseAsRoot()
+            var command = try parseAsRoot(arguments)
             try command.run()
         } catch {
             // A command's own `ExitCode` has already said what went wrong.

@@ -51,7 +51,13 @@ public struct CheckCommand: ParsableCommand {
         }
         let report = RuleCatalog.standard.evaluate(room: loadedRoom, layout: loadedLayout)
         if json {
-            let data = try ContractCoding.encoder.encode(report)
+            let data: Data
+            do {
+                data = try ContractCoding.encoder.encode(report)
+            } catch {
+                print("The report could not be encoded as JSON: \(error)", to: &errors)
+                throw ExitCode(2)
+            }
             print(String(decoding: data, as: UTF8.self), to: &output)
         } else {
             print(

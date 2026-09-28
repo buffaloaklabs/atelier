@@ -1,4 +1,4 @@
-#if canImport(CoreGraphics) && canImport(ImageIO)
+#if canImport(CoreGraphics) && canImport(CoreText) && canImport(ImageIO)
     import CoreGraphics
     import Foundation
     import ImageIO

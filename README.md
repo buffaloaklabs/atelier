@@ -31,7 +31,7 @@ swift run atelier rules                      # list the design rules
 |---|---|
 | `atelier check <room> <layout> [--json] [--verbose]` | Evaluates every design rule and prints the report: `VALID` or `INVALID` with the soft score, hard failures first, then soft rules by score lost, with measurements in feet and inches and in meters. Exits 0 when valid, 1 when a hard rule fails, 2 on a usage or load error. `--json` prints the `RuleReport`. |
 | `atelier render <room> [<layout>] --output <file.svg\|file.png> [--report] [--no-dimensions] [--scale <n>]` | Draws the top-down plan. `--report` adds clearances, walkways and violations in red. PNG is drawn at `--scale` (default 2) times 100 pixels per meter. |
-| `atelier fixtures [--root <dir>]` | Loads every fixture room and layout, checks it against its JSON Schema, validates it and evaluates it, one line each. Exits 1 if anything fails to load or validate. |
+| `atelier fixtures [--root <dir>]` | Loads every fixture room and layout, checks it against its JSON Schema, validates it and evaluates it, one line each. Exits 1 if anything fails to load or validate, or if the directory is missing or empty. |
 | `atelier rules [--markdown]` | Lists the design rules in catalog order. |
 | `atelier schema --output <dir>` / `--check <dir>` | Writes the contracts' JSON Schemas, or checks that a directory holds the current ones. |
 

@@ -48,4 +48,16 @@ struct FixturesCommandTests {
         #expect(errors.contains("FAIL layout  living-rect/bad"))
         #expect(output.hasSuffix("2 fixtures, 1 failed.\n"))
     }
+
+    @Test func aMissingOrEmptyRootFails() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        for directory in [root.appendingPathComponent("missing"), root] {
+            let command = try FixturesCommand.parse(["--root", directory.path])
+            var output = ""
+            var errors = ""
+            #expect(throws: ExitCode.failure) { try command.run(output: &output, errors: &errors) }
+            #expect(errors.contains(directory.path), "\(errors)")
+        }
+    }
 }

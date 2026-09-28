@@ -65,7 +65,7 @@ Spec section 7 defines it and `Sources/AtelierCore/Render/` holds it.
 
 ## Projects
 
-`ProjectStore` reads and writes `<Name>.atelier/`: `project.json` (`ProjectManifest`), `room.json`, `designs/<variant>.json`, `history.jsonl` (one `HistoryEntry` per line) and `captures/`. Writes go through a temporary file and a rename. A file with a newer `schemaVersion` is refused with an error that says so.
+`ProjectStore` reads and writes `<Name>.atelier/`: `project.json` (`ProjectManifest`), `room.json`, `designs/<variant>.json`, `history.jsonl` (one `HistoryEntry` per line) and `captures/`. Writes go through a flushed temporary file and a rename; history lines are single appending writes; manifest updates hold an `flock` on `<package>/.lock`. A file or history line with a newer `schemaVersion` is refused with an error that says so. A manifest may only name `designs/<stem>.json` files (stem `[a-z0-9-]`, at most 80 characters) that stay inside `designs/`. `room()` and `layout(variant:)` return validated contracts. Sync services can still make conflict copies; nothing resolves them yet.
 
 ## Commands
 

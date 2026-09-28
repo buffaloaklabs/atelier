@@ -53,15 +53,22 @@ struct CheckCommandTests {
         #expect(layout.errors.contains("living-rect/no-such-layout"))
     }
 
-    @Test func usageErrorExitsTwo() {
-        #expect(throws: (any Error).self) { try AtelierCommand.parseAsRoot(["check", "living-rect"]) }
-        do {
-            _ = try AtelierCommand.parseAsRoot(["check", "living-rect"])
-        } catch {
-            #expect(AtelierCommand.exitStatus(for: error) == 2)
+    @Test func usageErrorExitsTwo() async {
+        // Through the real entry point, in a child process.
+        await #expect(processExitsWith: .exitCode(2)) { AtelierCommand.main(["check", "living-rect"]) }
+        await #expect(processExitsWith: .exitCode(2)) {
+            AtelierCommand.main(["render", "living-rect", "--output", "a.jpg"])
         }
+        await #expect(processExitsWith: .success) { AtelierCommand.main(["--help"]) }
         #expect(AtelierCommand.exitStatus(for: ExitCode(1)) == 1)
-        #expect(AtelierCommand.exitStatus(for: CleanExit.helpRequest()) == 0)
+    }
+
+    @Test func layoutForAnotherRoomExitsTwo() throws {
+        let layout = fixturesRoot.appendingPathComponent("layouts/living-rect/good.layout.json").path
+        let result = try check(["bedroom-rect", layout])
+        #expect(result.status == 2)
+        #expect(result.errors.contains("roomID"))
+        #expect(result.output.isEmpty)
     }
 
     @Test func verboseListsEveryRule() throws {

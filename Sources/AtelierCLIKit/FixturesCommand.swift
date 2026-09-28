@@ -9,7 +9,8 @@ public struct FixturesCommand: ParsableCommand {
         abstract: "Load, validate and evaluate every fixture room and layout.",
         discussion: """
             Prints one line per fixture. A layout that breaks a design rule on purpose is fine; the command exits 1 \
-            only when a file fails to load, breaks its JSON Schema or fails contract validation.
+            when a file fails to load, breaks its JSON Schema or fails contract validation, and when the directory is \
+            missing or holds no fixtures.
             """
     )
 
@@ -28,6 +29,11 @@ public struct FixturesCommand: ParsableCommand {
     func run(output: inout some TextOutputStream, errors: inout some TextOutputStream) throws {
         let catalog: FixtureCatalog
         if let root {
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: root, isDirectory: &isDirectory), isDirectory.boolValue else {
+                print("No fixtures directory at \(root).", to: &errors)
+                throw ExitCode.failure
+            }
             catalog = FixtureCatalog(root: URL(fileURLWithPath: root))
         } else {
             do {
@@ -82,6 +88,10 @@ public struct FixturesCommand: ParsableCommand {
             fail("layout", "\(directory)/", "no room named '\(directory)'")
         }
 
+        guard total > 0 else {
+            print("No fixtures found in \(catalog.root.path).", to: &errors)
+            throw ExitCode.failure
+        }
         print(failed == 0 ? "\(total) fixtures, all valid." : "\(total) fixtures, \(failed) failed.", to: &output)
         if failed > 0 { throw ExitCode.failure }
     }
