@@ -10,10 +10,10 @@ import Foundation
 /// Routes run on a `ClearanceField` of the room with floor-occupying footprints and floor-blocking features as
 /// obstacles. It is built once, on first use, and every route from one entry comes from one bottleneck search, cached.
 ///
-/// - **Entries.** A route starts on the wall line at the opening's center, where the clearance is half the opening's
-///   width, so a narrow doorway limits every route through it. The wall across every door and passage opening is left
-///   out of the field for every route, not only for routes from that entry; a route can gain at most the doorway's own
-///   clearance by passing another entry, and cells outside the room still have none.
+/// - **Entries.** Walkways are measured inside the room (spec section 6, "Measuring widths"): a route starts at
+///   `Opening.interiorPoint(in:)`, 0.30 m in from the middle of the opening, charged the exact clearance there, so the
+///   doorway's own width does not limit it. The wall across every door and passage opening is left out of the field
+///   for every route, so doorways stay open floor; cells outside the room still have no clearance.
 /// - **Stage one.** An item's use zone is the rectangle along its accessed edge, as long as the edge and
 ///   `accessZoneDepth` deep, clipped to the room. Its grown form is every cell any part of whose square lies within
 ///   half a walkway of it, credited with the best clearance in the part within reach (see `grownZone(for:)`). The
@@ -295,13 +295,11 @@ public struct RuleContext: Sendable {
 
     // MARK: - Path internals
 
-    /// Where a route from `entry` starts: the cell just inside the opening's center on the wall line, where the
-    /// clearance is half the opening's width, so a narrow doorway limits every route through it.
+    /// Where a route from `entry` starts: the cell holding `Opening.interiorPoint(in:)`, 0.30 m inside the room from
+    /// the opening's center, charged the exact clearance at that point. The doorway's width does not cap it.
     private func seed(of entry: Opening) -> (cell: Int, value: Double)? {
-        guard let span = entry.segment(in: room), let inward = entry.inwardNormal(in: room),
-            let cell = field.index(of: span.midpoint + inward * (field.cellSize / 2))
-        else { return nil }
-        return (cell, min(entry.width / 2, field.width(ofCell: cell) / 2))
+        guard let start = entry.interiorPoint(in: room), let cell = field.index(of: start) else { return nil }
+        return (cell, field.exactClearance(at: start))
     }
 
     /// For every cell, half the width of the widest route to it from `entry`; cached per entry.

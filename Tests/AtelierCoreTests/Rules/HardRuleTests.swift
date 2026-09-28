@@ -400,21 +400,49 @@ struct HardRuleTests {
         #expect(spread <= 0.03, "walkway widths \(widths)")
     }
 
-    @Test func narrowDoorwayLimitsEveryWalkwayThroughIt() throws {
-        // A 0.70 m door and a 1.2 m passage into an empty room.
-        let room = try makeRoom(
+    /// A 4 × 4 m room with one door of `width` centered on its top wall (`wall-4`, z = 0).
+    private func roomWithDoor(width: Double) throws -> Room {
+        try makeRoom(
             outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0)],
             openings: [
                 Opening(
-                    id: "door-1", kind: .door, wallID: "wall-4", offset: 1.65, width: 0.70, sillHeight: 0,
-                    height: 2.03, swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward)),
-                Opening(
-                    id: "passage-1", kind: .passage, wallID: "wall-2", offset: 1.4, width: 1.2, sillHeight: 0,
-                    height: 2.1),
+                    id: "door-1", kind: .door, wallID: "wall-4", offset: 2 - width / 2, width: width, sillHeight: 0,
+                    height: 2.03, swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
             ]
         ).validated()
-        let findings = PrimaryWalkwayRule().evaluate(RuleContext(room: room, layout: makeLayout(roomID: room.id)))
-        let width = try #require(findings.first?.measurements.first?.value)
+    }
+
+    /// A use zone 0.4 m square around `point`, as an access point to walk to.
+    private func probe(at point: Vec2) -> AccessPoint {
+        AccessPoint(
+            itemID: "probe", side: .front, position: point,
+            useZone: OrientedBox(center: point, width: 0.4, depth: 0.4, yawDegrees: 0))
+    }
+
+    @Test(arguments: [0.70, 0.81, 0.91])
+    func doorwayWidthDoesNotLimitTheWalkwayInside(_ doorWidth: Double) throws {
+        // Walkways are measured inside the room, from 0.30 m in from the middle of the opening (spec section 6).
+        let room = try roomWithDoor(width: doorWidth)
+        let context = RuleContext(room: room, layout: makeLayout(roomID: room.id))
+        let door = try #require(room.opening("door-1"))
+        let width = try #require(context.widestPath(from: door, to: probe(at: Vec2(x: 2, z: 2))))
+        #expect(width >= 0.91, "a \(doorWidth) m door measured \(width)")
+    }
+
+    @Test func aGapInsideTheRoomStillLimitsTheWalkway() throws {
+        // Furniture 1.0 m inside the door leaves a 0.70 m gap between x = 1.65 and 2.35.
+        let room = try roomWithDoor(width: 0.91)
+        let items = [
+            makeItem(
+                id: "left", kind: .sideboard, size: ItemSize(width: 1.65, depth: 0.45, height: 0.8),
+                position: Vec2(x: 0.825, z: 1.225)),
+            makeItem(
+                id: "right", kind: .sideboard, size: ItemSize(width: 1.65, depth: 0.45, height: 0.8),
+                position: Vec2(x: 3.175, z: 1.225)),
+        ]
+        let context = RuleContext(room: room, layout: makeLayout(items: items, roomID: room.id))
+        let door = try #require(room.opening("door-1"))
+        let width = try #require(context.widestPath(from: door, to: probe(at: Vec2(x: 2, z: 3))))
         #expect(abs(width - 0.70) <= 0.03, "measured \(width)")
     }
 

@@ -145,7 +145,7 @@
 <polyline class="label" data-id="radiator-1" points="300,479 300,465"/>
 <circle class="label" data-id="radiator-1" cx="300" cy="479" r="1.8"/>
 <text class="label" x="25" y="29.55" font-size="13" font-weight="bold">Home office, small — Desk on the side wall</text>
-<text class="label" x="25" y="45.85" font-size="11">VALID · soft score 0.94</text>
+<text class="label" x="25" y="45.85" font-size="11">VALID · soft score 1.00</text>
 <text class="scaleBar" x="25" y="590.15" font-size="9" text-anchor="middle">0</text>
 <text class="scaleBar" x="85.96" y="590.15" font-size="9" text-anchor="middle">2′</text>
 <text class="scaleBar" x="146.92" y="590.15" font-size="9" text-anchor="middle">4′</text>
