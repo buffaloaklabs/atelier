@@ -5,8 +5,12 @@ import Foundation
 /// derive one (spec section 2, principle 3).
 public enum RoomDescriber {
     /// Deterministic text, meters to two decimals: the room's size and type, the outline, one line per wall, opening
-    /// and fixed feature, and the floor area. `room` must already be validated.
-    public static func describe(_ room: Room) -> String {
+    /// and fixed feature, the floor area, and the areas the rules keep clear. `room` must already be validated.
+    ///
+    /// The "Keep clear" areas come from the same Core helpers the rules use (`Opening.swingSectors(in:)`,
+    /// `DoorApproachClearRule.approachArea`, `FireplaceClearRule.clearArea`, `WindowBlockingRule.zone`), with the
+    /// depths from `constants`, so the description cannot disagree with the rules.
+    public static func describe(_ room: Room, constants: RuleConstants = .standard) -> String {
         let outline = room.outlinePolygon
         let bounds = outline.boundingBox
         var lines = [
@@ -24,7 +28,58 @@ public enum RoomDescriber {
         lines += room.openings.isEmpty ? ["- none"] : room.openings.map { openingLine($0, in: room) }
         lines += ["", "Fixed features (nothing may be placed on one that blocks the floor):"]
         lines += room.fixedFeatures.isEmpty ? ["- none"] : room.fixedFeatures.map(featureLine)
+        lines += [
+            "",
+            "Keep clear. The hard rules keep every floor item off each door's swing, off each approach and off a "
+                + "fireplace's clearance (a rug may lie before a fireplace). The soft rule windowBlocking keeps anything "
+                + "standing in a window's area from rising more than \(PromptFormat.meters(constants.windowSillAllowance)) "
+                + "above its sill. Corners are (x, z), in order around each area:",
+        ]
+        lines += keepClear(room, constants: constants)
         return lines.joined(separator: "\n")
+    }
+
+    private static func keepClear(_ room: Room, constants: RuleConstants) -> [String] {
+        var lines: [String] = []
+        for opening in room.openings where opening.kind != .window {
+            for sector in opening.swingSectors(in: room) ?? [] {
+                let closed = Sector.direction(atDegrees: sector.startDegrees)
+                let open = Sector.direction(atDegrees: sector.startDegrees + sector.sweepDegrees)
+                let hinge = sector.center
+                let square = [
+                    hinge, hinge + closed * sector.radius, hinge + (closed + open) * sector.radius,
+                    hinge + open * sector.radius,
+                ]
+                lines.append(
+                    "- \(opening.id) swing, hinged at \(PromptFormat.point(hinge)), radius "
+                        + "\(PromptFormat.meters(sector.radius)), sweeping from yaw "
+                        + "\(PromptFormat.degrees(PromptFormat.yaw(facing: closed))) (closed) to yaw "
+                        + "\(PromptFormat.degrees(PromptFormat.yaw(facing: open))) (open); the quarter circle lies "
+                        + "inside the square " + PromptFormat.points(square))
+            }
+            if let area = DoorApproachClearRule.approachArea(of: opening, in: room, depth: constants.doorApproachDepth)
+            {
+                lines.append(
+                    "- \(opening.id) approach, \(PromptFormat.meters(constants.doorApproachDepth)) deep: "
+                        + PromptFormat.points(area.vertices))
+            }
+        }
+        for feature in room.fixedFeatures where feature.kind == .fireplace {
+            let area = FireplaceClearRule.clearArea(of: feature, in: room, clearance: constants.fireplaceClearance)
+            lines.append(
+                "- \(feature.id) clearance, \(PromptFormat.meters(constants.fireplaceClearance)) deep: "
+                    + PromptFormat.points(area.vertices))
+        }
+        for window in room.openings where window.kind == .window {
+            guard let area = WindowBlockingRule.zone(of: window, in: room, depth: constants.windowZoneDepth) else {
+                continue
+            }
+            lines.append(
+                "- \(window.id) (sill \(PromptFormat.meters(window.sillHeight)); nothing here taller than "
+                    + "\(PromptFormat.meters(window.sillHeight + constants.windowSillAllowance))), "
+                    + "\(PromptFormat.meters(constants.windowZoneDepth)) deep: " + PromptFormat.points(area.vertices))
+        }
+        return lines.isEmpty ? ["- none"] : lines
     }
 
     private static func wallLine(_ wall: Wall) -> String {
@@ -39,7 +94,8 @@ public enum RoomDescriber {
         }
         var line =
             "- \(opening.id), a \(words(opening.kind)) in \(opening.wallID): from \(PromptFormat.point(span.a)) to "
-            + "\(PromptFormat.point(span.b)), width \(PromptFormat.meters(opening.width)), sill "
+            + "\(PromptFormat.point(span.b)) (offset \(PromptFormat.meters(opening.offset)) from the start of "
+            + "\(opening.wallID)), width \(PromptFormat.meters(opening.width)), sill "
             + "\(PromptFormat.meters(opening.sillHeight)), head \(PromptFormat.meters(opening.sillHeight + opening.height))"
         if opening.isDoor {
             line += "; " + swing(of: opening, span: span)

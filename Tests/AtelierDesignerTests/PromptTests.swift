@@ -76,6 +76,77 @@ struct PromptTests {
         #expect(line.contains("either end"))
     }
 
+    /// The line of the "Keep clear" section that starts with `prefix`.
+    private func keepClearLine(_ prefix: String, in room: Room) throws -> Substring {
+        let text = RoomDescriber.describe(room)
+        let section = try #require(text.range(of: "Keep clear"))
+        return try #require(text[section.lowerBound...].split(separator: "\n").first { $0.hasPrefix(prefix) })
+    }
+
+    /// `vertices` as the description prints them: consecutive repeats and a closing repeat of the first dropped.
+    private func printed(_ vertices: [Vec2]) -> [String] {
+        var result: [String] = []
+        for vertex in vertices {
+            let text = PromptFormat.point(vertex)
+            if result.last != text { result.append(text) }
+        }
+        if result.count > 1, result.last == result.first { result.removeLast() }
+        return result
+    }
+
+    @Test func keepClearListsTheAreasTheRulesKeepClear() throws {
+        let constants = RuleConstants.standard
+        for name in ["living-rect", "living-l-shaped", "bedroom-rect", "dining-rect"] {
+            let room = try catalog.room(name)
+            for opening in room.openings where opening.kind != .window {
+                let line = try keepClearLine("- \(opening.id) approach", in: room)
+                let area = try #require(
+                    DoorApproachClearRule.approachArea(of: opening, in: room, depth: constants.doorApproachDepth))
+                #expect(line.hasSuffix(printed(area.vertices).joined(separator: ", ")), "\(line)")
+                for sector in opening.swingSectors(in: room) ?? [] {
+                    let swing = try keepClearLine(
+                        String(
+                            format: "- %@ swing, hinged at (%.2f, %.2f)", opening.id, sector.center.x, sector.center.z),
+                        in: room)
+                    #expect(swing.contains(String(format: "radius %.2f m", sector.radius)), "\(swing)")
+                    let open =
+                        sector.center + Sector.direction(atDegrees: sector.startDegrees + sector.sweepDegrees)
+                        * sector.radius
+                    #expect(swing.contains(String(format: "(%.2f, %.2f)", open.x, open.z)), "\(swing)")
+                }
+            }
+            for window in room.openings where window.kind == .window {
+                let line = try keepClearLine("- \(window.id) ", in: room)
+                let zone = try #require(WindowBlockingRule.zone(of: window, in: room, depth: constants.windowZoneDepth))
+                #expect(line.contains(String(format: "sill %.2f m", window.sillHeight)), "\(line)")
+                #expect(line.hasSuffix(printed(zone.vertices).joined(separator: ", ")), "\(line)")
+            }
+            for fireplace in room.fixedFeatures where fireplace.kind == .fireplace {
+                let line = try keepClearLine("- \(fireplace.id) ", in: room)
+                let area = FireplaceClearRule.clearArea(
+                    of: fireplace, in: room, clearance: constants.fireplaceClearance)
+                #expect(line.hasSuffix(printed(area.vertices).joined(separator: ", ")), "\(line)")
+            }
+        }
+    }
+
+    @Test func unannotatedDoorHasTwoSwings() throws {
+        var room = try catalog.room("living-rect")
+        let index = try #require(room.openings.firstIndex { $0.kind == .door })
+        room.openings[index].swing = nil
+        let text = RoomDescriber.describe(room)
+        #expect(text.components(separatedBy: "- \(room.openings[index].id) swing, hinged at").count - 1 == 2)
+    }
+
+    @Test func openingLinesGiveTheirOffsets() throws {
+        let room = try catalog.room("living-rect")
+        for opening in room.openings {
+            let line = try #require(
+                RoomDescriber.describe(room).split(separator: "\n").first { $0.hasPrefix("- \(opening.id), ") })
+            #expect(line.contains(String(format: "offset %.2f m from the start of %@", opening.offset, opening.wallID)))
+        }
+    }
+
     // MARK: Rule digest
 
     @Test func digestQuotesThresholdsFromConstants() {
@@ -182,6 +253,12 @@ struct PromptTests {
             #expect(line.contains(item.name))
             #expect(line.contains(String(format: "(%.2f, %.2f)", item.position.x, item.position.z)))
             #expect(line.contains(String(format: "yaw %.0f", item.yawDegrees)))
+            let corners = item.footprint.corners.map(PromptFormat.point)
+            #expect(line.contains("footprint corners " + corners.joined(separator: ", ")), "\(line)")
+            let front = item.footprint.frontEdge
+            #expect(
+                line.contains("front edge from \(PromptFormat.point(front.a)) to \(PromptFormat.point(front.b))"),
+                "\(line)")
         }
         let (_, none) = DirectLayoutPrompt.build(room: room, brief: brief())
         #expect(!none.contains("sofa-kept"))

@@ -10,14 +10,21 @@ public struct WindowBlockingRule: DesignRule {
 
     public init() {}
 
+    /// The area before `window` where nothing may rise past its sill: `depth` deep inside the room across its width,
+    /// clipped to the room outline. `nil` when the window names no wall of `room`.
+    public static func zone(of window: Opening, in room: Room, depth: Double) -> Polygon? {
+        window.approachZone(in: room, depth: depth).map { room.outlinePolygon.clipped(to: $0) }
+    }
+
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let constants = context.constants
         let windows = context.room.openings.filter { $0.kind == .window }
         guard !windows.isEmpty else { return [notApplicable("No windows.")] }
         guard !context.floorItems.isEmpty else { return [notApplicable("No item occupies the floor.")] }
         return windows.compactMap { window in
-            guard let zone = window.approachZone(in: context.room, depth: constants.windowZoneDepth) else { return nil }
-            let area = context.clippedToRoom(zone)
+            guard let area = Self.zone(of: window, in: context.room, depth: constants.windowZoneDepth) else {
+                return nil
+            }
             let limit = window.sillHeight + constants.windowSillAllowance
             let blocking = context.floorItems.filter { item in
                 item.elevation + item.size.height > limit + 1e-9

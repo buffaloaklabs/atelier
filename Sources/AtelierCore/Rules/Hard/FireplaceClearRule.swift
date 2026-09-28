@@ -13,14 +13,21 @@ public struct FireplaceClearRule: DesignRule {
 
     public init() {}
 
+    /// The floor that must stay clear before `fireplace`: `clearance` deep in front of its opening, across its width,
+    /// clipped to the room outline. The opening is the footprint's front, or for a fireplace whose front faces a wall,
+    /// the side `facing(_:in:)` picks.
+    public static func clearArea(of fireplace: FixedFeature, in room: Room, clearance: Double) -> Polygon {
+        room.outlinePolygon.clipped(to: facing(fireplace.footprint, in: room).zone(inFront: clearance).shape)
+    }
+
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let clearance = context.constants.fireplaceClearance
         let fireplaces = context.room.fixedFeatures.filter { $0.kind == .fireplace }
         guard !fireplaces.isEmpty else { return [notApplicable("No fireplace.")] }
         guard !context.floorItems.isEmpty else { return [notApplicable("No item occupies the floor.")] }
         return fireplaces.map { fireplace in
-            let box = FireplaceClearRule.facing(fireplace.footprint, in: context)
-            let zone = context.clippedToRoom(box.zone(inFront: clearance).shape)
+            let box = FireplaceClearRule.facing(fireplace.footprint, in: context.room)
+            let zone = Self.clearArea(of: fireplace, in: context.room, clearance: clearance)
             let face = box.frontEdge
             let area = Overlay(.path(zone.vertices), kind: .clearance)
             let hits = context.floorItems.compactMap { item -> (item: PlacedItem, clear: Double)? in
@@ -48,11 +55,11 @@ public struct FireplaceClearRule: DesignRule {
 
     /// The footprint turned, if needed, so its front faces into the room: when the clear zone in front of it has no
     /// area inside the room, the quarter turn whose front best faces away from the nearest wall.
-    static func facing(_ box: OrientedBox, in context: RuleContext) -> OrientedBox {
-        guard context.clippedToRoom(box.zone(inFront: 0.1).shape).area < 1e-6 else { return box }
+    static func facing(_ box: OrientedBox, in room: Room) -> OrientedBox {
+        guard room.outlinePolygon.clipped(to: box.zone(inFront: 0.1).shape).area < 1e-6 else { return box }
         let shape = box.shape
         guard
-            let wall = context.room.walls.min(by: {
+            let wall = room.walls.min(by: {
                 distance(from: shape, to: $0.segment) < distance(from: shape, to: $1.segment)
             })
         else { return box }

@@ -6,7 +6,8 @@ import Foundation
 enum PromptFormat {
     /// `0.91` → `"0.91"`.
     static func number(_ value: Double) -> String {
-        String(format: "%.2f", value)
+        let rounded = (value * 100).rounded() / 100
+        return String(format: "%.2f", rounded == 0 ? 0 : rounded)
     }
 
     /// `0.91` → `"0.91 m"`.
@@ -17,6 +18,18 @@ enum PromptFormat {
     /// A point as `(x, z)`.
     static func point(_ point: Vec2) -> String {
         "(\(number(point.x)), \(number(point.z)))"
+    }
+
+    /// A polygon's vertices as `(x, z)` points, dropping any vertex that prints the same as the one before it and a
+    /// last vertex that repeats the first.
+    static func points(_ vertices: [Vec2]) -> String {
+        var printed: [String] = []
+        for vertex in vertices {
+            let text = point(vertex)
+            if printed.last != text { printed.append(text) }
+        }
+        if printed.count > 1, printed.last == printed.first { printed.removeLast() }
+        return printed.joined(separator: ", ")
     }
 
     /// `15` → `"15°"`.

@@ -11,16 +11,21 @@ public struct DoorApproachClearRule: DesignRule {
 
     public init() {}
 
+    /// The floor that must stay clear in front of `opening`: the area `depth` deep inside the room across its width,
+    /// clipped to the room outline. `nil` when the opening names no wall of `room`.
+    public static func approachArea(of opening: Opening, in room: Room, depth: Double) -> Polygon? {
+        opening.approachZone(in: room, depth: depth).map { room.outlinePolygon.clipped(to: $0) }
+    }
+
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let depth = context.constants.doorApproachDepth
         let openings = context.room.openings.filter { $0.kind != .window }
         guard !openings.isEmpty else { return [notApplicable("No doors or passages.")] }
         guard !context.floorItems.isEmpty else { return [notApplicable("No item occupies the floor.")] }
         return openings.compactMap { opening in
-            guard let zone = opening.approachZone(in: context.room, depth: depth),
+            guard let approach = Self.approachArea(of: opening, in: context.room, depth: depth),
                 let span = opening.segment(in: context.room), let inward = opening.inwardNormal(in: context.room)
             else { return nil }
-            let approach = context.clippedToRoom(zone)
             let clearance = Overlay(.path(approach.vertices), kind: .clearance)
             // For each item in the approach, how far from the opening it starts.
             let hits = context.floorItems.compactMap { item -> (item: PlacedItem, clear: Double)? in

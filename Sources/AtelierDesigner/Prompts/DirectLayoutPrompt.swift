@@ -70,7 +70,9 @@ public enum DirectLayoutPrompt {
                 "- \(item.id): \(item.kind.rawValue) \"\(item.name)\", \(PromptFormat.number(item.size.width)) wide, "
                 + "\(PromptFormat.number(item.size.depth)) deep, \(PromptFormat.number(item.size.height)) high, center "
                 + "\(PromptFormat.point(item.position)), yaw \(String(format: "%.0f", item.yawDegrees)), mount "
-                + "\(item.mount.rawValue), elevation \(PromptFormat.meters(item.elevation))"
+                + "\(item.mount.rawValue), elevation \(PromptFormat.meters(item.elevation)); footprint corners "
+                + PromptFormat.points(item.footprint.corners) + "; front edge from "
+                + "\(PromptFormat.point(item.footprint.frontEdge.a)) to \(PromptFormat.point(item.footprint.frontEdge.b))"
             if let zoneID = item.zoneID { line += "; it belongs to zone \"\(zoneID)\", so include a zone with that ID" }
             return line
         }
