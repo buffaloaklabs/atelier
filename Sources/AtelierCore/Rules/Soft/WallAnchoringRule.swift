@@ -4,7 +4,8 @@ import Foundation
 /// behind it.
 ///
 /// A bookshelf, dresser, TV stand, sideboard, console table or bed head is at most 0.08 m from the wall behind it; a
-/// console table may instead back onto another piece, such as the back of a sofa. A sofa is within 0.15 m of whatever
+/// console table may instead back onto another piece, such as the back of a sofa. Any gap past 0.15 m scores 0, far
+/// from a wall included: a case piece standing free in the room reads as misplaced. A sofa is within 0.15 m of whatever
 /// stands behind it (a wall, a console) or has at least 0.91 m there; 0.15–0.60 m behind any of these fails. A sofa's
 /// gap is judged against whichever of the two good states is nearer.
 public struct WallAnchoringRule: DesignRule {
@@ -12,8 +13,9 @@ public struct WallAnchoringRule: DesignRule {
     public let name = "Anchored to the wall"
     public let severity = Severity.soft(weight: 2)
     public let rationale =
-        "Case pieces and beds look deliberate against a wall. A narrow gap behind a sofa is wasted space that collects "
-        + "clutter; either close it or make it a walkway."
+        "Case pieces and beds look deliberate against a wall; a bookshelf, dresser or sideboard standing free in the "
+        + "room reads as misplaced, however far from the wall it stands. A narrow gap behind a sofa is wasted space "
+        + "that collects clutter; either close it or make it a walkway."
 
     public init() {}
 

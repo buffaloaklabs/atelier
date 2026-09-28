@@ -64,7 +64,7 @@ The table is `atelier rules --markdown`; a test fails when it is out of date.
 | `nightstandPairing` | Nightstands at the bed | soft, weight 1 | A nightstand is used from bed: a lamp, a book and a glass of water within arm's reach. |
 | `rugSizing` | Rug sizing | soft, weight 2 | A rug too small for its furniture floats like a bath mat; it should anchor the grouping, with the furniture's front legs on it and a frame of floor around it. |
 | `furnitureScale` | Furniture scale | soft, weight 2 | Pieces read as right when they are in proportion: to the wall they sit on, to each other, and to the room, which should be neither crowded nor bare. |
-| `wallAnchoring` | Anchored to the wall | soft, weight 2 | Case pieces and beds look deliberate against a wall. A narrow gap behind a sofa is wasted space that collects clutter; either close it or make it a walkway. |
+| `wallAnchoring` | Anchored to the wall | soft, weight 2 | Case pieces and beds look deliberate against a wall; a bookshelf, dresser or sideboard standing free in the room reads as misplaced, however far from the wall it stands. A narrow gap behind a sofa is wasted space that collects clutter; either close it or make it a walkway. |
 | `alignment` | Aligned to the walls | soft, weight 1 | Furniture squared to the room looks intentional; a few degrees off looks like a mistake. |
 | `balance` | Visual balance | soft, weight 1 | A room with all its weight on one side feels lopsided. |
 | `deadZone` | No dead zones | soft, weight 1 | A large patch of floor that nothing uses and nobody crosses makes a room feel unfinished. |

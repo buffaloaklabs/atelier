@@ -134,6 +134,21 @@ struct RoomValidationTests {
         #expect(found.contains { $0.path == "/fixedFeatures/0/footprint" && $0.problem.contains("outside") })
     }
 
+    @Test func fireplaceFacingAWallIsReported() {
+        // Against wall-2 (z = 4) but turned so its front faces that wall.
+        let fireplace = FixedFeature(
+            id: "fireplace-1", kind: .fireplace,
+            footprint: OrientedBox(center: Vec2(x: 2, z: 3.75), width: 1.5, depth: 0.5, yawDegrees: 0), height: 1.2,
+            blocksFloor: true)
+        let found = issues(makeRoom(outline: square, fixedFeatures: [fireplace]))
+        #expect(
+            found.contains { $0.path == "/fixedFeatures/0/footprint/yawDegrees" && $0.problem.contains("faces a wall") }
+        )
+        var turned = fireplace
+        turned.footprint.yawDegrees = 180
+        #expect(issues(makeRoom(outline: square, fixedFeatures: [turned])).isEmpty)
+    }
+
     @Test func featureYawOutsideZeroTo360IsReported() {
         let feature = FixedFeature(
             id: "column-1", kind: .column,

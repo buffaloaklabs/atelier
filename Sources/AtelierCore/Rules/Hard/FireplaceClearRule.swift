@@ -2,6 +2,9 @@ import Foundation
 
 /// No floor item stands within 0.91 m in front of a fireplace's opening (its footprint's front). Rugs are exempt; a
 /// hearth rug belongs there.
+///
+/// Validation reports a fireplace whose front faces a wall. When one reaches this rule anyway (an unvalidated room),
+/// the opening is taken to be the side of the footprint that faces away from the nearest wall.
 public struct FireplaceClearRule: DesignRule {
     public let id: RuleID = "fireplaceClear"
     public let name = "Fireplace clear"
@@ -16,7 +19,7 @@ public struct FireplaceClearRule: DesignRule {
         guard !fireplaces.isEmpty else { return [notApplicable("No fireplace.")] }
         guard !context.floorItems.isEmpty else { return [notApplicable("No item occupies the floor.")] }
         return fireplaces.map { fireplace in
-            let box = fireplace.footprint
+            let box = FireplaceClearRule.facing(fireplace.footprint, in: context)
             let zone = context.clippedToRoom(box.zone(inFront: clearance).shape)
             let face = box.frontEdge
             let area = Overlay(.path(zone.vertices), kind: .clearance)
@@ -41,5 +44,24 @@ public struct FireplaceClearRule: DesignRule {
                 ],
                 overlays: [area] + hits.map { Overlay(.shape($0.item.footprint.shape), kind: .violation) })
         }
+    }
+
+    /// The footprint turned, if needed, so its front faces into the room: when the clear zone in front of it has no
+    /// area inside the room, the quarter turn whose front best faces away from the nearest wall.
+    static func facing(_ box: OrientedBox, in context: RuleContext) -> OrientedBox {
+        guard context.clippedToRoom(box.zone(inFront: 0.1).shape).area < 1e-6 else { return box }
+        let shape = box.shape
+        guard
+            let wall = context.room.walls.min(by: {
+                distance(from: shape, to: $0.segment) < distance(from: shape, to: $1.segment)
+            })
+        else { return box }
+        let turns = [0.0, 90, 180, 270].map { turn -> OrientedBox in
+            let quarter = turn == 90 || turn == 270
+            return OrientedBox(
+                center: box.center, width: quarter ? box.depth : box.width, depth: quarter ? box.width : box.depth,
+                yawDegrees: Angle.normalized(box.yawDegrees + turn))
+        }
+        return turns.max { $0.forward.dot(wall.inwardNormal) < $1.forward.dot(wall.inwardNormal) } ?? box
     }
 }

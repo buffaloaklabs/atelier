@@ -208,6 +208,25 @@ struct HardRuleTests {
         #expect(try #require(failure.measurements.first).value < 0.91)
     }
 
+    @Test func fireplaceFacingAWallIsJudgedFromTheWallItStandsOn() {
+        // Not validated: the fireplace against the bottom wall faces into it, so its opening is taken to face the room.
+        let fireplace = FixedFeature(
+            id: "fireplace-1", kind: .fireplace,
+            footprint: OrientedBox(center: Vec2(x: 2, z: 4.75), width: 1.5, depth: 0.5, yawDegrees: 0), height: 1.2,
+            blocksFloor: true)
+        let room = makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 5), Vec2(x: 4, z: 5), Vec2(x: 4, z: 0)],
+            fixedFeatures: [fireplace])
+        let ottoman = makeItem(
+            id: "ottoman-1", kind: .ottoman, size: ItemSize(width: 0.6, depth: 0.6, height: 0.43),
+            position: Vec2(x: 2, z: 4.0))
+        let findings = FireplaceClearRule().evaluate(
+            RuleContext(room: room, layout: makeLayout(items: [ottoman])))
+        #expect(findings.map(\.status) == [.fail])
+        #expect(findings.first?.itemIDs == ["ottoman-1"])
+        #expect(isClose(findings.first?.measurements.first?.value ?? 0, 0.2, within: 1e-6))
+    }
+
     @Test func rugBeforeTheFireplaceIsExempt() throws {
         let room = try fixtureCatalog.room("living-l-shaped")
         let rug = makeItem(

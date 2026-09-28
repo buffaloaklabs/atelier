@@ -242,6 +242,14 @@ extension Room {
             ok = issues.checkYaw(feature.footprint.yawDegrees, at: "\(path)/footprint/yawDegrees") && ok
             if ok, let polygon, !polygon.contains(feature.footprint.shape, tolerance: geometryTolerance) {
                 issues.add("\(path)/footprint", "lies outside the room outline")
+            } else if ok, let polygon, feature.kind == .fireplace {
+                // The strip just in front of the opening must be in the room.
+                let front = feature.footprint.zone(inFront: 0.1).shape
+                if polygon.clipped(to: front).area < front.area / 2 {
+                    issues.add(
+                        "\(path)/footprint/yawDegrees",
+                        "faces a wall; a fireplace's front (local +z) must face into the room")
+                }
             }
             result.append(feature)
         }
