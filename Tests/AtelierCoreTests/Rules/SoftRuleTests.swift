@@ -158,8 +158,18 @@ struct SoftRuleTests {
         if let layout = testCase.notApplicable {
             report = try fixtureReport(layout.room, layout.variant)
         } else {
+            // Not empty, so the catalog runs the rule: only a ceiling light and art on a wall.
             let room = try fixtureCatalog.room("living-rect")
-            report = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(roomID: room.id))
+            let decor = [
+                makeItem(
+                    id: "ceiling-light-1", kind: .ceilingLight, size: ItemSize(width: 0.5, depth: 0.5, height: 0.15),
+                    position: Vec2(x: 2.1, z: 2.4), elevation: 2.29, mount: .surface),
+                makeItem(
+                    id: "art-1", kind: .wallArt, size: ItemSize(width: 1.0, depth: 0.04, height: 0.7),
+                    position: Vec2(x: 2, z: 4.86), yawDegrees: 180, elevation: 1.4, mount: .wall),
+            ]
+            report = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: decor, roomID: room.id))
+            #expect(report.findings.contains { $0.status != .notApplicable }, "the catalog ran the rules")
         }
         #expect(report.summary(testCase.rule)?.status == .notApplicable)
         #expect(report.score(testCase.rule) == nil)

@@ -59,6 +59,23 @@ struct RuleEngineTests {
         }
     }
 
+    @Test func everyRuleOnAnEmptyLayoutFindsNothingToCheck() throws {
+        // Review Focus 5, through the rules themselves rather than the catalog's shortcut for an empty layout.
+        for name in fixtureCatalog.rooms() {
+            let room = try fixtureCatalog.room(name)
+            let context = RuleContext(room: room, layout: makeLayout(roomID: room.id))
+            for rule in RuleCatalog.standard.rules {
+                let findings = rule.evaluate(context)
+                #expect(!findings.isEmpty, "\(name) \(rule.id)")
+                // Walkways between two entries exist in an empty room; every other rule needs furniture.
+                let expectApplicable = rule.id == "primaryWalkway" && context.entries.count >= 2
+                #expect(
+                    findings.allSatisfy { ($0.status == .notApplicable) != expectApplicable },
+                    "\(name) \(rule.id): \(findings.map(\.message))")
+            }
+        }
+    }
+
     @Test func everyRuleReportsAtLeastOneFinding() throws {
         let report = try fixtureReport("living-rect", "good")
         for rule in RuleCatalog.standard.rules {

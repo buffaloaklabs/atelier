@@ -2,6 +2,8 @@ import Foundation
 
 /// The room has an ambient light (a ceiling fixture), and every reading or work seat has a floor or table lamp within
 /// 1.2 m. Reading and work seats are the lounge seats of reading and work zones, and every desk chair. Pass or fail.
+/// Not applicable to a layout with no seats and no floor furniture (lights and wall pieces only): nothing a person uses
+/// there needs light.
 public struct LightingLayersRule: DesignRule {
     public let id: RuleID = "lightingLayers"
     public let name = "Lighting layers"
@@ -18,6 +20,9 @@ public struct LightingLayersRule: DesignRule {
         let taskZones = Set(context.layout.zones.filter { $0.purpose == .reading || $0.purpose == .work }.map(\.id))
         let seats = items.filter {
             $0.kind == .deskChair || ($0.kind.isLoungeSeat && $0.zoneID.map(taskZones.contains) == true)
+        }
+        guard !seats.isEmpty || !context.floorItems.isEmpty else {
+            return [notApplicable("No furniture or seats to light.")]
         }
         let lamps = items.filter { $0.kind == .floorLamp || $0.kind == .tableLamp }
         var measurements: [Measurement] = []
