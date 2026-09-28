@@ -5,7 +5,8 @@ import Foundation
 ///
 /// Distances come from the geometry itself, not from rasterized cells: a cell inside the outline gets the exact
 /// distance from its center to the nearest outline edge or obstacle; a cell outside the outline or with its center
-/// inside an obstacle gets 0. The parts of the outline covered by `openings` (doorways) are not walls.
+/// inside an obstacle gets 0. The parts of the outline covered by `openings` (doorways) are not walls, and a point on
+/// the outline counts as inside it, so a grid point on a doorway line is open floor on every side of the room.
 ///
 /// ## Widths
 ///
@@ -25,8 +26,8 @@ import Foundation
 /// Accuracy, demonstrated by sweeps over 100 to 144 grid phases per case (two independent sweeps): measured widths
 /// are within ± `cellSize / 2` (2.5 cm) of the true width in every case tried. The worst found were 1.7 cm wide, for a
 /// gap between two obstacle corners at 45°, and 1.8 cm narrow, for a straight corridor at 30°; a corridor whose walls
-/// are parallel to an axis measures exactly. An obstacle
-/// thinner than a cell is never crossed by a route wider than about two cells, far below any walking requirement.
+/// are parallel to an axis measures exactly. An obstacle thinner than a cell is never crossed by a route wider than
+/// about two cells, far below any walking requirement.
 public struct ClearanceField: Sendable {
     /// The corner of cell (0, 0) with the smallest x and z.
     public let origin: Vec2
@@ -37,11 +38,18 @@ public struct ClearanceField: Sendable {
     private let exact: [Double]
     /// The best clearance anywhere in each cell (see "Widths").
     private let refined: [Double]
+    /// Whether each cell's square stays clear of every doorway. Clearance changes by at most the distance moved between
+    /// two points joined by a straight line that crosses no doorway: inside the room it is a distance to walls and
+    /// obstacles, and a line that leaves the room through a wall passes a point of clearance 0 on the way. Across a
+    /// doorway it does not hold: the floor ends at the doorway line and the clearance drops from the doorway's to 0.
+    private let clearOfDoorways: [Bool]
     private let outline: Polygon
     private let walls: [Segment]
     private let boxes: ObstacleIndex
     /// The clearances at grid corners and across shared cell edges, computed on first use.
     private let caps: CapCache
+    /// Whether a search may skip a crossing that cannot lower a route (see `search`). Tests turn it off to compare.
+    var skipsCrossings = true
 
     /// The field over `outline`'s bounding box. `cellSize` must be positive and finite.
     public init(outline: Polygon, obstacles: [ConvexShape], openings: [Segment] = [], cellSize: Double = 0.05) {
@@ -62,15 +70,19 @@ public struct ClearanceField: Sendable {
         self.boxes = boxes
         self.caps = CapCache(columns: columns, rows: rows)
         var exact = Array(repeating: 0.0, count: columns * rows)
+        var clearOfDoorways = Array(repeating: true, count: columns * rows)
+        let halfDiagonal = cellSize / 2 * 2.squareRoot()
         for row in 0..<rows {
             for column in 0..<columns {
                 let point = Vec2(
                     x: origin.x + (Double(column) + 0.5) * cellSize, z: origin.z + (Double(row) + 0.5) * cellSize)
-                exact[row * columns + column] = geometricClearance(
-                    at: point, outline: outline, walls: walls, boxes: boxes)
+                let index = row * columns + column
+                exact[index] = geometricClearance(at: point, outline: outline, walls: walls, boxes: boxes)
+                clearOfDoorways[index] = openings.allSatisfy { $0.distance(to: point) > halfDiagonal + 1e-9 }
             }
         }
         self.exact = exact
+        self.clearOfDoorways = clearOfDoorways
 
         var refined = exact
         for row in 0..<rows {
@@ -207,7 +219,6 @@ public struct ClearanceField: Sendable {
         return best
     }
 
-    /// `bottleneck(from:allowed:)` over `cells` only, keyed by cell index; cheaper when `cells` is a small region.
     /// The largest smallest clearance over routes from any seed to `target`, moving only through `cells`; the search
     /// stops once `target` is settled. `cellLimit`, when given, lowers the clearance a cell is charged below its
     /// refined value.
@@ -273,12 +284,14 @@ public struct ClearanceField: Sendable {
                         var candidate = min(value, refined[next])
                         if let cellLimit, candidate > read(next) { candidate = min(candidate, cellLimit(next)) }
                         guard candidate > read(next) else { continue }
-                        // Clearance changes by at most the distance moved, so the crossing is at least the larger
-                        // center clearance less the distance to it (half a diagonal to a corner, which bounds an
-                        // edge's estimate too). Below that the crossing cannot lower the candidate; skip it.
+                        // Away from doorways clearance changes by at most the distance moved (see
+                        // `clearOfDoorways`), so the crossing is at least the larger center clearance less the
+                        // distance to it (half a diagonal to a corner, which bounds an edge's estimate too). Below
+                        // that the crossing cannot lower the candidate; skip it.
                         let diagonal = nextColumn != column && nextRow != row
                         let floor = max(exact[index], exact[next]) - cellSize * (diagonal ? 0.7072 : 0.21)
-                        if candidate > floor {
+                        let skippable = skipsCrossings && clearOfDoorways[index] && clearOfDoorways[next]
+                        if !skippable || candidate > floor {
                             candidate = min(
                                 candidate, crossing(column, row, nextColumn, nextRow, cache: &cache))
                         }
@@ -404,8 +417,21 @@ private struct Obstacle: Sendable {
 }
 
 /// The exact distance from `point` to the nearest wall or obstacle; 0 outside the outline or inside an obstacle.
+///
+/// A point on the outline counts as inside, on every side of the room alike. On a wall that makes no difference (the
+/// point is 0 from the wall), but in a doorway, where the wall is left out, the point is open floor with the clearance
+/// the doorway gives it. Parity alone would put points on some sides inside and on others outside.
 private func geometricClearance(at point: Vec2, outline: Polygon, walls: [Segment], boxes: ObstacleIndex) -> Double {
-    // Parity alone: a point on the outline is 0 away from a wall, so either answer is right for it.
+    guard isInsideOrOn(point, outline) else { return 0 }
+    var nearest = Double.infinity
+    for wall in walls {
+        nearest = min(nearest, wall.distance(to: point))
+    }
+    return boxes.nearest(to: point, within: nearest)
+}
+
+/// Whether `point` lies inside `outline` or on its boundary (within 1e-9).
+private func isInsideOrOn(_ point: Vec2, _ outline: Polygon) -> Bool {
     var inside = false
     let vertices = outline.vertices
     var previous = vertices[vertices.count - 1]
@@ -417,12 +443,13 @@ private func geometricClearance(at point: Vec2, outline: Polygon, walls: [Segmen
         }
         previous = vertex
     }
-    guard inside else { return 0 }
-    var nearest = Double.infinity
-    for wall in walls {
-        nearest = min(nearest, wall.distance(to: point))
+    if inside { return true }
+    previous = vertices[vertices.count - 1]
+    for vertex in vertices {
+        if Segment(a: previous, b: vertex).distance(to: point) <= 1e-9 { return true }
+        previous = vertex
     }
-    return boxes.nearest(to: point, within: nearest)
+    return false
 }
 
 /// Obstacles bucketed on a 0.5 m grid, so a clearance query looks only at obstacles near the point.

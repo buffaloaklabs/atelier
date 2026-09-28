@@ -215,6 +215,92 @@ struct ClearanceFieldTests {
         }
         #expect(checked == 25_000)
     }
+
+    // MARK: Doorways (final review, finding 14)
+
+    /// `point` of a 4 × 4 m room turned about the room's center by `quarters` quarter turns, which maps the top wall
+    /// (z = 0) onto the left, bottom and right walls in turn and the grid onto itself.
+    private func turned(_ point: Vec2, _ quarters: Int) -> Vec2 {
+        var turned = point
+        for _ in 0..<quarters { turned = Vec2(x: 4 - turned.z, z: turned.x) }
+        return turned
+    }
+
+    /// A doorway from x = 1.25 to 2.75 on the top wall, and a block in front of it `depth` inside the room, all turned
+    /// onto another wall; the widest route along the channel between them, from one side of the doorway to the other.
+    private func doorwayChannel(depth: Double, quarters: Int) -> Double {
+        let door = Segment(a: turned(Vec2(x: 1.25, z: 0), quarters), b: turned(Vec2(x: 2.75, z: 0), quarters))
+        let block = ConvexShape(
+            vertices: [Vec2(x: 1, z: depth), Vec2(x: 3, z: depth), Vec2(x: 3, z: 0.8), Vec2(x: 1, z: 0.8)].map {
+                turned($0, quarters)
+            })
+        let field = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: [block], openings: [door])
+        return field.widestPath(
+            from: turned(Vec2(x: 1.6, z: 0.02), quarters), to: turned(Vec2(x: 2.4, z: 0.02), quarters),
+            snapRadius: 0)
+    }
+
+    /// Before the crossing skip (commit 5518527) the top and left walls measured 0.19, 0.35 and 0.61 m; the right and
+    /// bottom walls read grid points on the doorway line as outside the room and measured 5 cm less.
+    @Test(arguments: [(0.12, 0.19), (0.20, 0.35), (0.33, 0.61)])
+    func aDoorwayChannelMeasuresTheSameOnEveryWall(depth: Double, before: Double) {
+        let widths = (0..<4).map { doorwayChannel(depth: depth, quarters: $0) }
+        for width in widths {
+            #expect(abs(width - before) <= 0.005, "widths on the four walls: \(widths)")
+        }
+    }
+
+    @Test func aPointOnTheDoorwayLineIsOpenFloorOnEveryWall() {
+        for quarters in 0..<4 {
+            let door = Segment(a: turned(Vec2(x: 1.5, z: 0), quarters), b: turned(Vec2(x: 2.5, z: 0), quarters))
+            let field = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: [], openings: [door])
+            #expect(isClose(field.exactClearance(at: turned(Vec2(x: 2, z: 0), quarters)), 0.5), "quarters \(quarters)")
+            #expect(field.exactClearance(at: turned(Vec2(x: 2, z: -0.01), quarters)) == 0)
+        }
+    }
+
+    /// 200 seeded layouts with a doorway on every wall, in four parallel chunks of 50: every cell's widest route from
+    /// the doorways is the same whether the search skips crossings or computes every one.
+    @Test(arguments: 0..<4)
+    func skippingCrossingsNeverChangesAWidth(chunk: Int) {
+        var random = SeededRandom(seed: 5_518_527 + UInt64(chunk))
+        for _ in 0..<50 {
+            let width = random.next(in: 3...4)
+            let depth = random.next(in: 3...4)
+            let doors = [
+                Segment(a: Vec2(x: 0, z: random.next(in: 0.2...1.5)), b: Vec2(x: 0, z: random.next(in: 1.6...2.8))),
+                Segment(
+                    a: Vec2(x: width, z: random.next(in: 0.2...1.5)), b: Vec2(x: width, z: random.next(in: 1.6...2.8))),
+                Segment(a: Vec2(x: random.next(in: 0.2...1.5), z: 0), b: Vec2(x: random.next(in: 1.6...2.8), z: 0)),
+                Segment(
+                    a: Vec2(x: random.next(in: 0.2...1.5), z: depth), b: Vec2(x: random.next(in: 1.6...2.8), z: depth)),
+            ]
+            let obstacles = (0..<Int(random.next(in: 2...8.999))).map { _ in
+                OrientedBox(
+                    center: Vec2(x: random.next(in: 0.1...(width - 0.1)), z: random.next(in: 0.1...(depth - 0.1))),
+                    width: random.next(in: 0.2...1.2), depth: random.next(in: 0.2...1.2),
+                    yawDegrees: random.next(in: 0...1) < 0.5 ? 0 : random.next(in: 0...359)
+                ).shape
+            }
+            let skipping = ClearanceField(
+                outline: rectangle(width: width, depth: depth), obstacles: obstacles, openings: doors, cellSize: 0.1)
+            var exhaustive = skipping
+            exhaustive.skipsCrossings = false
+            // One search seeded just inside every doorway reaches the cells along all four.
+            let seeds = doors.compactMap { door -> (index: Int, value: Double)? in
+                let start = door.midpoint + (Vec2(x: width / 2, z: depth / 2) - door.midpoint).normalized * 0.02
+                return skipping.index(of: start).map { ($0, skipping.width(ofCell: $0) / 2) }
+            }
+            let fast = skipping.bottleneck(from: seeds)
+            let full = exhaustive.bottleneck(from: seeds)
+            guard let mismatch = fast.indices.first(where: { abs(fast[$0] - full[$0]) > 1e-12 }) else { continue }
+            let message =
+                "\(skipping.center(of: mismatch)) in a \(width) × \(depth) room: \(fast[mismatch]) skipping, "
+                + "\(full[mismatch]) computing every crossing"
+            Issue.record(Comment(rawValue: message))
+            return
+        }
+    }
 }
 
 /// A small deterministic generator (SplitMix64) so the property test's layouts are the same on every run.
