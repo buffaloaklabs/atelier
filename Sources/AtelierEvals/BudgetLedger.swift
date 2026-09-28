@@ -65,11 +65,13 @@ public actor BudgetLedger {
         self.cap = cap
     }
 
-    public var subscriptionCallsUsed: Int { (try? read().count(.subscription)) ?? 0 }
-    public var privateCloudComputeCallsUsed: Int { (try? read().count(.privateCloudCompute)) ?? 0 }
-    public var apiCallsUsed: Int { (try? read().count(.api)) ?? 0 }
+    /// The counts and entries as the file holds them now. Each throws `BudgetError.unusable` when the file cannot be
+    /// read: an unknown count is never reported as zero.
+    public var subscriptionCallsUsed: Int { get throws { try read().count(.subscription) } }
+    public var privateCloudComputeCallsUsed: Int { get throws { try read().count(.privateCloudCompute) } }
+    public var apiCallsUsed: Int { get throws { try read().count(.api) } }
     /// Every counted call, oldest first.
-    public var entries: [Entry] { (try? read().entries) ?? [] }
+    public var entries: [Entry] { get throws { try read().entries } }
 
     /// Counts a call before it starts. Throws `BudgetError.capReached` when a subscription call would go past the cap,
     /// and `BudgetError.unusable` when the ledger cannot be read or written.
@@ -123,7 +125,12 @@ public actor BudgetLedger {
             throw BudgetError.unusable(path: lockPath, reason: String(cString: strerror(errno)))
         }
         defer { close(descriptor) }
-        guard flock(descriptor, LOCK_EX) == 0 else {
+        // A signal can interrupt the wait for the lock; wait again.
+        var locked = flock(descriptor, LOCK_EX)
+        while locked != 0 && errno == EINTR {
+            locked = flock(descriptor, LOCK_EX)
+        }
+        guard locked == 0 else {
             throw BudgetError.unusable(path: lockPath, reason: String(cString: strerror(errno)))
         }
         defer { flock(descriptor, LOCK_UN) }

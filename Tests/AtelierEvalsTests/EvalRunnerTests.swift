@@ -56,7 +56,7 @@ struct EvalRunnerTests {
             #expect(svg.contains("living-rect 5 items"))
         }
         #expect(store.layoutURL(for: outcomes[0]).lastPathComponent.hasSuffix("--scripted_one.layout.json"))
-        #expect(await ledger.subscriptionCallsUsed == 2)
+        #expect(try await ledger.subscriptionCallsUsed == 2)
         let info = try store.runInfo()
         #expect(info.models == ["scripted:one"])
         #expect(info.cases.map(\.id) == ["living-rect--a", "living-rect--b"])
@@ -108,7 +108,7 @@ struct EvalRunnerTests {
         #expect(outcomes["living-rect--a"]?.generated == true)
         #expect(outcomes["living-rect--c"]?.generated == true)
         #expect(model.requests.count == 3)
-        #expect(await ledger.subscriptionCallsUsed == 3)
+        #expect(try await ledger.subscriptionCallsUsed == 3)
     }
 
     @Test func modelThatCannotBeMadeFailsItsCasesOnly() async throws {
@@ -125,7 +125,7 @@ struct EvalRunnerTests {
         let outcomes = store.outcomes()
         #expect(outcomes.count == 2)
         #expect(outcomes.first { $0.model == "broken" }?.record.failure?.message.contains("rate limited") == true)
-        #expect(await ledger.subscriptionCallsUsed == 1)
+        #expect(try await ledger.subscriptionCallsUsed == 1)
     }
 
     @Test func rerunSkipsCompletedOutcomes() async throws {
@@ -161,7 +161,7 @@ struct EvalRunnerTests {
                 _ in
             } == .completed)
         #expect(third.requests.isEmpty)
-        #expect(await ledger.subscriptionCallsUsed == 3)
+        #expect(try await ledger.subscriptionCallsUsed == 3)
     }
 
     /// The number of lines in the run's `results.jsonl`.
@@ -222,7 +222,7 @@ struct EvalRunnerTests {
         #expect(failed.transportFailed && !failed.needsRetry)
         // Every attempt is kept: a's one, and b's two.
         #expect(try attemptLines(store) == 3)
-        #expect(await ledger.subscriptionCallsUsed == 3)
+        #expect(try await ledger.subscriptionCallsUsed == 3)
     }
 
     @Test(arguments: [1, 3])
@@ -252,8 +252,8 @@ struct EvalRunnerTests {
         #expect(status == .cancelled)
         let started = model.requests.count
         #expect(started >= 2 && started <= 1 + concurrency, "\(started) calls started")
-        #expect(await ledger.subscriptionCallsUsed == started)
-        #expect(await ledger.entries.allSatisfy { $0.outcome == .succeeded })
+        #expect(try await ledger.subscriptionCallsUsed == started)
+        #expect(try await ledger.entries.allSatisfy { $0.outcome == .succeeded })
         // Calls in flight finished and were stored; cases that never started have no outcome.
         #expect(store.outcomes().count == started)
         #expect(try store.runInfo().status == .cancelled)
@@ -272,7 +272,7 @@ struct EvalRunnerTests {
         #expect(status == .stoppedAtBudget)
         #expect(model.requests.count == 3)
         #expect(store.outcomes().count == 3)
-        #expect(await ledger.subscriptionCallsUsed == 3)
+        #expect(try await ledger.subscriptionCallsUsed == 3)
         #expect(try store.runInfo().status == .stoppedAtBudget)
     }
 
@@ -294,7 +294,7 @@ struct EvalRunnerTests {
         #expect(status == .stoppedAtBudget)
         #expect(pcc.requests.count == 2)
         #expect(subscription.requests.isEmpty)
-        #expect(await ledger.privateCloudComputeCallsUsed == 2)
+        #expect(try await ledger.privateCloudComputeCallsUsed == 2)
     }
 
     @Test func runWithoutAnSVGProviderWritesNoPlan() async throws {
