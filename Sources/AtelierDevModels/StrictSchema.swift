@@ -1,10 +1,9 @@
 #if os(macOS)
     import Foundation
 
-    /// Converts an encoded `GenerationSchema` into what both vendors' strict structured outputs accept: every object
-    /// (even one without properties) lists all of its properties as required and sets `additionalProperties: false`,
-    /// and FoundationModels' own
-    /// `x-order` and `title` keywords are dropped (Claude's strict validator rejects them).
+    /// Converts an encoded `GenerationSchema` into what both vendors' strict structured outputs accept: every object,
+    /// even one without properties, lists all of its properties as required and sets `additionalProperties: false`,
+    /// and FoundationModels' own `x-order` and `title` keywords are dropped (Claude's strict validator rejects them).
     public enum StrictSchema {
         /// The strict form of `json`, or `json` unchanged if it does not parse.
         public static func from(_ json: String) -> String {
