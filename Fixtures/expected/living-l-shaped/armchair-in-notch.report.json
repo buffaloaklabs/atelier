@@ -771,55 +771,6 @@
 
       ],
       "itemIDs" : [
-        "sofa-1",
-        "armchair-2"
-      ],
-      "measurements" : [
-        {
-          "acceptable" : {
-            "max" : 3,
-            "min" : 1
-          },
-          "ideal" : {
-            "max" : 2.7,
-            "min" : 1.8
-          },
-          "name" : "distance between front edges",
-          "unit" : "meters",
-          "value" : 1.7587
-        }
-      ],
-      "message" : "Three-seat sofa and Armchair are 5′ 9″ (ideal 5′ 11″ to 8′ 10½″) apart.",
-      "openingIDs" : [
-
-      ],
-      "overlays" : [
-        {
-          "a" : {
-            "x" : 3,
-            "z" : 2.95
-          },
-          "b" : {
-            "x" : 3.175,
-            "z" : 1.2
-          },
-          "kind" : "measurement",
-          "type" : "segment"
-        }
-      ],
-      "ruleID" : "conversationDistance",
-      "score" : 0.9484,
-      "severity" : {
-        "type" : "soft",
-        "weight" : 2
-      },
-      "status" : "pass"
-    },
-    {
-      "featureIDs" : [
-
-      ],
-      "itemIDs" : [
         "armchair-1",
         "armchair-2"
       ],
@@ -1703,7 +1654,7 @@
   ],
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.7834,
+  "softScore" : 0.7792,
   "summaries" : [
     {
       "failureCount" : 1,
@@ -1800,10 +1751,10 @@
     },
     {
       "failureCount" : 1,
-      "findingCount" : 3,
+      "findingCount" : 2,
       "name" : "Conversation distance",
       "ruleID" : "conversationDistance",
-      "score" : 0.1616,
+      "score" : 0.1238,
       "severity" : {
         "type" : "soft",
         "weight" : 2

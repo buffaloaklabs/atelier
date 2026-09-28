@@ -2,8 +2,9 @@ import Foundation
 
 /// Seats in one conversation or media zone that turn toward each other are 1.8–2.7 m apart, front edge to front edge.
 ///
-/// A pair counts when the seats' facings differ by at least 45°: facing each other or set at an angle. Seats side by
-/// side facing the same way are not conversation partners and are not measured.
+/// A pair counts when the seats' facings differ by at least 45° (facing each other or set at an angle) and each seat
+/// faces within 90° of the direction to the other. Seats side by side facing the same way, or turned away from each
+/// other, are not conversation partners and are not measured.
 public struct ConversationDistanceRule: DesignRule {
     public let id: RuleID = "conversationDistance"
     public let name = "Conversation distance"
@@ -24,6 +25,9 @@ public struct ConversationDistanceRule: DesignRule {
                     let b = second.footprint
                     let turn = acos(min(max(a.forward.dot(b.forward), -1), 1)) * 180 / .pi
                     guard turn >= constants.conversationFacingAngle else { continue }
+                    // Each must face within 90° of the other; seats back to back do not converse.
+                    let across = b.frontEdge.midpoint - a.frontEdge.midpoint
+                    guard a.forward.dot(across) > 0, b.forward.dot(-across) > 0 else { continue }
                     let distance = a.frontEdge.midpoint.distance(to: b.frontEdge.midpoint)
                     let measurement = Measurement(
                         name: "distance between front edges", value: distance, unit: .meters,

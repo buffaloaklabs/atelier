@@ -812,17 +812,30 @@
         },
         {
           "acceptable" : {
-            "max" : 0.6766666666666665
+            "max" : 0.6766666666666665,
+            "min" : 0
           },
           "ideal" : {
-            "max" : 0.6766666666666665
+            "max" : 0.6766666666666665,
+            "min" : 0
           },
           "name" : "distance of nightstand-2 from the head",
           "unit" : "meters",
           "value" : 0.2
+        },
+        {
+          "acceptable" : {
+            "min" : 0
+          },
+          "ideal" : {
+            "min" : 0
+          },
+          "name" : "reach of nightstand-2 past the bed's side",
+          "unit" : "meters",
+          "value" : 0.27
         }
       ],
-      "message" : "Queen bed: gap between nightstand-2 and the bed 0′ 1″ (ideal at most 0′ 2″); distance of nightstand-2 from the head 0′ 8″ (ideal at most 2′ 2½″).",
+      "message" : "Queen bed: gap between nightstand-2 and the bed 0′ 1″ (ideal at most 0′ 2″); distance of nightstand-2 from the head 0′ 8″ (ideal at most 2′ 2½″); reach of nightstand-2 past the bed's side 0′ 10½″ (ideal any).",
       "openingIDs" : [
 
       ],

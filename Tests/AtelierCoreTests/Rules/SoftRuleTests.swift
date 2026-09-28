@@ -199,4 +199,73 @@ struct SoftRuleTests {
         let sofa = try #require(report.findings("wallAnchoring").first { $0.itemIDs == ["sofa-1"] })
         #expect(try #require(sofa.score) >= 0.9)
     }
+
+    // MARK: Pairing (review findings 5 and 6)
+
+    private func evaluate(_ rule: some DesignRule, room: String, items: [PlacedItem], zones: [Zone] = [])
+        throws -> [RuleFinding]
+    {
+        let room = try fixtureCatalog.room(room)
+        return rule.evaluate(RuleContext(room: room, layout: makeLayout(items: items, zones: zones, roomID: room.id)))
+    }
+
+    @Test func seatsTurnedAwayFromEachOtherAreNotConversationPartners() throws {
+        let zone = Zone(id: "conversation", purpose: .conversation)
+        func chair(_ id: String, x: Double, yaw: Double) -> PlacedItem {
+            makeItem(
+                id: id, kind: .armchair, size: ItemSize(width: 0.85, depth: 0.85, height: 0.85),
+                position: Vec2(x: x, z: 2.4), yawDegrees: yaw, zoneID: "conversation")
+        }
+        // Facing each other across 1.6 m: a pair.
+        let facing = try evaluate(
+            ConversationDistanceRule(), room: "living-rect",
+            items: [chair("armchair-1", x: 1.2, yaw: 90), chair("armchair-2", x: 3.0, yaw: 270)], zones: [zone])
+        #expect(facing.first?.status != .notApplicable)
+        // Back to back: facings differ by 180°, but each faces away from the other.
+        let away = try evaluate(
+            ConversationDistanceRule(), room: "living-rect",
+            items: [chair("armchair-1", x: 1.2, yaw: 270), chair("armchair-2", x: 3.0, yaw: 90)], zones: [zone])
+        #expect(away.map(\.status) == [.notApplicable])
+    }
+
+    /// The fixture's queen bed with one nightstand at `position`.
+    private func nightstandFindings(at position: Vec2) throws -> [RuleFinding] {
+        let bed = makeItem(
+            id: "bed-1", kind: .bed, size: ItemSize(width: 1.52, depth: 2.03, height: 1.0),
+            position: Vec2(x: 1.215, z: 1.98), yawDegrees: 90)
+        let nightstand = makeItem(
+            id: "nightstand-1", kind: .nightstand, size: ItemSize(width: 0.5, depth: 0.4, height: 0.6),
+            position: position, yawDegrees: 90)
+        return try evaluate(NightstandPairingRule(), room: "bedroom-rect", items: [bed, nightstand])
+    }
+
+    @Test func nightstandBesideTheHeadIsPaired() throws {
+        // The bed's head is at x = 0.2 and its long sides at z = 1.22 and 2.74.
+        let finding = try #require(try nightstandFindings(at: Vec2(x: 0.4, z: 0.95)).first)
+        #expect(finding.status == .pass)
+        #expect(finding.score == 1)
+    }
+
+    @Test(arguments: [
+        Vec2(x: 0.4, z: 1.98 - 0.5),  // under the bed's head, not beside a long side
+        Vec2(x: 1.9, z: 0.95),  // beside a long side, but at the foot end
+    ])
+    func nightstandNotBesideTheHeadIsNotPaired(position: Vec2) throws {
+        let finding = try #require(try nightstandFindings(at: position).first)
+        #expect(finding.status == .fail, "\(finding.message)")
+        #expect(finding.score == 0)
+    }
+
+    @Test func nightstandBehindTheHeadboardIsNotPaired() throws {
+        // Against the wall behind the head: its center lies before the head edge.
+        let bed = makeItem(
+            id: "bed-1", kind: .bed, size: ItemSize(width: 1.52, depth: 2.03, height: 1.0),
+            position: Vec2(x: 1.515, z: 1.98), yawDegrees: 90)
+        let nightstand = makeItem(
+            id: "nightstand-1", kind: .nightstand, size: ItemSize(width: 0.5, depth: 0.4, height: 0.6),
+            position: Vec2(x: 0.25, z: 1.98), yawDegrees: 90)
+        let finding = try #require(
+            try evaluate(NightstandPairingRule(), room: "bedroom-rect", items: [bed, nightstand]).first)
+        #expect(finding.status == .fail, "\(finding.message)")
+    }
 }
