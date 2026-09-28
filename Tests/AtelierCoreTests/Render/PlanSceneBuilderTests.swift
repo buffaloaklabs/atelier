@@ -143,6 +143,28 @@ struct PlanSceneBuilderTests {
         #expect(scene.leaders(for: "ceiling-light-1").count == 1)
     }
 
+    @Test(arguments: [100.0, 30.0])
+    func wallMountedItemIsABarOnTheRoomSideOfTheWall(_ pixelsPerMeter: Double) throws {
+        let scene = try fixtureScene(
+            "living-l-shaped", "tv-over-fireplace", options: PlanOptions(pixelsPerMeter: pixelsPerMeter))
+        let lastWall = try #require(scene.elements.lastIndex { $0.style == .wall })
+        let tvIndex = try #require(scene.elements.firstIndex { $0.style == .raisedItem && $0.subject == "tv-1" })
+        #expect(tvIndex > lastWall, "drawn above the walls")
+        guard case .polygon(let bar) = scene.elements[tvIndex].shape else {
+            Issue.record("the TV is not a polygon")
+            return
+        }
+        // wall-2 runs along z = 5; the room is above it on the page.
+        let wallY = (1.5 + 5) * pixelsPerMeter
+        let inner = wallY - PlanScene.wallThickness / 2
+        #expect(bar.allSatisfy { $0.y <= inner + 0.01 }, "clear of the wall stroke")
+        let thickness = (bar.map(\.y).max() ?? 0) - (bar.map(\.y).min() ?? 0)
+        #expect(thickness >= 4 - 0.01, "\(thickness) px thick")
+        #expect(isClose(inner - (bar.map(\.y).max() ?? 0), 0, within: 0.01), "against the wall's face")
+        #expect(scene.labels(for: "tv-1").count == 1)
+        #expect(scene.leaders(for: "tv-1").count == 1)
+    }
+
     @Test func wallMountedTVIsDrawnAboveTheFireplace() throws {
         let scene = try fixtureScene("living-l-shaped", "tv-over-fireplace")
         let fireplace = try #require(

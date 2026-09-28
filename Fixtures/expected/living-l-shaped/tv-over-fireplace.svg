@@ -79,9 +79,6 @@
 <polygon class="feature" data-id="fireplace-1" points="525,600 375,600 375,650 525,650"/>
 <polyline class="itemFront" data-id="fireplace-1" points="525,600 375,600"/>
 <polygon class="itemFront" data-id="fireplace-1" points="450,600 438.8,614 461.2,614"/>
-<polygon class="raisedItem" data-id="tv-1" points="505,644 395,644 395,650 505,650"/>
-<polyline class="itemFront" data-id="tv-1" points="505,644 395,644"/>
-<polygon class="itemFront" data-id="tv-1" points="450,644 448.32,646.1 451.68,646.1"/>
 <polygon class="raisedItem" data-id="table-lamp-1" points="580,425 610,425 610,395 580,395"/>
 <circle class="raisedItem" data-id="ceiling-light-1" cx="450" cy="410" r="25"/>
 <polyline class="raisedItem" data-id="ceiling-light-1" points="432.32,392.32 467.68,427.68"/>
@@ -94,6 +91,9 @@
 <polyline class="opening" data-id="door-1" points="460,150 460,241"/>
 <polyline class="opening" data-id="passage-1" points="753,570 747,570"/>
 <polyline class="opening" data-id="passage-1" points="753,450 747,450"/>
+<polygon class="raisedItem" data-id="tv-1" points="505,641 395,641 395,647 505,647"/>
+<polyline class="itemFront" data-id="tv-1" points="505,641 395,641"/>
+<polygon class="itemFront" data-id="tv-1" points="450,641 448.32,643.1 451.68,643.1"/>
 <polyline class="dimension" data-id="wall-1" points="135,150 135,650"/>
 <polyline class="dimension" data-id="wall-1" points="141,150 129,150"/>
 <polyline class="dimension" data-id="wall-1" points="141,650 129,650"/>
@@ -127,8 +127,8 @@
 <circle class="ruler" cx="150" cy="150" r="4"/>
 <polyline class="ruler" points="143,150 157,150"/>
 <polyline class="ruler" points="150,143 150,157"/>
-<polyline class="label" data-id="tv-1" points="450,647 502.07,591.58"/>
-<circle class="label" data-id="tv-1" cx="450" cy="647" r="1.8"/>
+<polyline class="label" data-id="tv-1" points="450,644 502.07,588.58"/>
+<circle class="label" data-id="tv-1" cx="450" cy="644" r="1.8"/>
 <polyline class="label" data-id="side-table-1" points="595,410 595,443"/>
 <circle class="label" data-id="side-table-1" cx="595" cy="410" r="1.8"/>
 <polyline class="label" data-id="table-lamp-1" points="595,410 603.83,377.52"/>
@@ -173,11 +173,11 @@
 <text class="label" data-id="sofa-1" x="494" y="401" font-size="10" text-anchor="middle">sofa-1</text>
 <text class="label" data-id="armchair-1" x="270" y="563.5" font-size="10" text-anchor="middle">armchair-1</text>
 <text class="label" data-id="armchair-2" x="630" y="563.5" font-size="10" text-anchor="middle">armchair-2</text>
-<text class="label" data-id="tv-1" x="511.42" y="589.08" font-size="10" text-anchor="middle">tv-1</text>
+<text class="label" data-id="tv-1" x="511.42" y="586.08" font-size="10" text-anchor="middle">tv-1</text>
 <text class="label" data-id="side-table-1" x="595" y="452.5" font-size="10" text-anchor="middle">side-table-1</text>
 <text class="label" data-id="table-lamp-1" x="633.48" y="375.02" font-size="10" text-anchor="middle">table-lamp-1</text>
 <text class="label" data-id="bookshelf-1" x="223.83" y="329.83" font-size="10" text-anchor="middle">bookshelf-1</text>
 <text class="label" data-id="plant-1" x="229.45" y="618.5" font-size="10" text-anchor="middle">plant-1</text>
 <text class="label" data-id="ceiling-light-1" x="499.86" y="463.36" font-size="10" text-anchor="middle">ceiling-light-1</text>
-<text class="label" data-id="fireplace-1" x="420" font-size="10" text-anchor="middle"><tspan x="420" y="627.5">FIREPLACE</tspan><tspan x="420" y="639.5">fireplace-1</tspan></text>
+<text class="label" data-id="fireplace-1" x="405" font-size="9" text-anchor="middle"><tspan x="405" y="622.75">FIREPLACE</tspan><tspan x="405" y="633.55">fireplace-1</tspan></text>
 </svg>

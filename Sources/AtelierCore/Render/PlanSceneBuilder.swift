@@ -98,6 +98,8 @@ private struct SceneBuilder {
         var items: [PlanScene.Element] = []
         var raisedItems: [PlanScene.Element] = []
         var walls: [PlanScene.Element] = []
+        /// Wall-mounted items, drawn above the walls so the wall stroke does not hide them.
+        var wallItems: [PlanScene.Element] = []
         var walkways: [PlanScene.Element] = []
         var violations: [PlanScene.Element] = []
         var dimensions: [PlanScene.Element] = []
@@ -106,7 +108,8 @@ private struct SceneBuilder {
         var text: [PlanScene.Element] = []
 
         var all: [PlanScene.Element] {
-            floor + clearances + rugs + items + features + raisedItems + walls + walkways + violations + dimensions
+            floor + clearances + rugs + items + features + raisedItems + walls + wallItems + walkways + violations
+                + dimensions
                 + furniture + leaders + text
         }
     }
@@ -565,7 +568,8 @@ private struct SceneBuilder {
     mutating func addItems() {
         guard let layout else { return }
         for item in layout.items {
-            let corners = item.footprint.corners.map(px)
+            let box = drawnBox(of: item)
+            let corners = box.corners.map(px)
             let style: PlanScene.StyleClass
             if item.kind == .rug {
                 style = .rug
@@ -579,12 +583,17 @@ private struct SceneBuilder {
                 elements = [PlanScene.Element(.polygon(corners.map(point)), style: style, subject: item.id)]
             }
             if SceneBuilder.hasFront(item.kind) {
-                elements += frontMarker(of: item.footprint, subject: item.id)
+                elements += frontMarker(of: box, subject: item.id)
             }
             switch style {
             case .rug: layers.rugs += elements
             case .item: layers.items += elements
-            default: layers.raisedItems += elements
+            default:
+                if item.mount == .wall {
+                    layers.wallItems += elements
+                } else {
+                    layers.raisedItems += elements
+                }
             }
             if item.kind != .rug {
                 placer.obstacles.append(
@@ -611,6 +620,19 @@ private struct SceneBuilder {
                     PlanScene.Point(x: center.x + arm, y: center.y - arm),
                 ]), style: .raisedItem, subject: item.id),
         ]
+    }
+
+    /// The box an item is drawn and labeled as. A wall-mounted item is a bar along its wall, starting at the wall
+    /// stroke's face on the room side and at least 4 px deep, so the wall line never hides it; anything else is its
+    /// footprint.
+    func drawnBox(of item: PlacedItem) -> OrientedBox {
+        let box = item.footprint
+        guard item.mount == .wall else { return box }
+        let face = PlanScene.wallThickness / 2 / scale
+        let depth = max(box.depth, 4 / scale)
+        let back = box.center - box.forward * (box.depth / 2)
+        return OrientedBox(
+            center: back + box.forward * (face + depth / 2), width: box.width, depth: depth, yawDegrees: box.yawDegrees)
     }
 
     /// Kinds whose facing matters; round or flat things have no front marker.
@@ -796,14 +818,14 @@ private struct SceneBuilder {
             let short = min(item.size.width, item.size.depth)
             // A ceiling light's symbol would be hidden by its own label, so it always gets a leader.
             if short >= SceneBuilder.minimumInsideLabelSide, item.kind != .ceilingLight,
-                placeInside(SceneBuilder.lineVariants(item.id), subject: item.id, box: item.footprint)
+                placeInside(SceneBuilder.lineVariants(item.id), subject: item.id, box: drawnBox(of: item))
             {
                 continue
             }
             pending.append(item)
         }
         for item in layout.items where pending.contains(where: { $0.id == item.id }) {
-            placeLeader([item.id], subject: item.id, box: item.footprint)
+            placeLeader([item.id], subject: item.id, box: drawnBox(of: item))
         }
     }
 

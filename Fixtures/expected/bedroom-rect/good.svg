@@ -77,9 +77,6 @@
 <polygon class="itemFront" data-id="dresser-1" points="466,300 480,311.2 480,288.8"/>
 <polygon class="raisedItem" data-id="table-lamp-1" points="185,260 185,230 155,230 155,260"/>
 <polygon class="raisedItem" data-id="table-lamp-2" points="185,466 185,436 155,436 155,466"/>
-<polygon class="raisedItem" data-id="art-1" points="154,408 154,288 150,288 150,408"/>
-<polyline class="itemFront" data-id="art-1" points="154,408 154,288"/>
-<polygon class="itemFront" data-id="art-1" points="154,348 152.6,346.88 152.6,349.12"/>
 <circle class="raisedItem" data-id="ceiling-light-1" cx="333" cy="348" r="25"/>
 <polyline class="raisedItem" data-id="ceiling-light-1" points="315.32,330.32 350.68,365.68"/>
 <polyline class="raisedItem" data-id="ceiling-light-1" points="315.32,365.68 350.68,330.32"/>
@@ -99,6 +96,9 @@
 <polyline class="window" data-id="window-1" points="273,549 393,549"/>
 <polyline class="window" data-id="window-1" points="273,546 393,546"/>
 <polyline class="window" data-id="window-1" points="273,543 393,543"/>
+<polygon class="raisedItem" data-id="art-1" points="157,408 157,288 153,288 153,408"/>
+<polyline class="itemFront" data-id="art-1" points="157,408 157,288"/>
+<polygon class="itemFront" data-id="art-1" points="157,348 155.6,346.88 155.6,349.12"/>
 <polyline class="dimension" data-id="wall-1" points="135,150 135,546"/>
 <polyline class="dimension" data-id="wall-1" points="141,150 129,150"/>
 <polyline class="dimension" data-id="wall-1" points="141,546 129,546"/>
@@ -134,8 +134,8 @@
 <circle class="label" data-id="table-lamp-1" cx="170" cy="245" r="1.8"/>
 <polyline class="label" data-id="table-lamp-2" points="170,451 193,451"/>
 <circle class="label" data-id="table-lamp-2" cx="170" cy="451" r="1.8"/>
-<polyline class="label" data-id="art-1" points="152,348 186.08,387.23"/>
-<circle class="label" data-id="art-1" cx="152" cy="348" r="1.8"/>
+<polyline class="label" data-id="art-1" points="155,348 189.08,387.23"/>
+<circle class="label" data-id="art-1" cx="155" cy="348" r="1.8"/>
 <polyline class="label" data-id="ceiling-light-1" points="333,348 366,348"/>
 <circle class="label" data-id="ceiling-light-1" cx="333" cy="348" r="1.8"/>
 <text class="label" x="25" y="29.55" font-size="13" font-weight="bold">Bedroom, rectangular — Bed on the long wall</text>
@@ -170,6 +170,6 @@
 <text class="label" data-id="nightstand-2" x="215.98" y="500.48" font-size="10" text-anchor="middle">nightstand-2</text>
 <text class="label" data-id="table-lamp-1" x="208.48" y="210.02" font-size="10" text-anchor="middle">table-lamp-1</text>
 <text class="label" data-id="table-lamp-2" x="222.65" y="454.5" font-size="10" text-anchor="middle">table-lamp-2</text>
-<text class="label" data-id="art-1" x="197.23" y="396.73" font-size="10" text-anchor="middle">art-1</text>
+<text class="label" data-id="art-1" x="200.23" y="396.73" font-size="10" text-anchor="middle">art-1</text>
 <text class="label" data-id="ceiling-light-1" x="398.4" y="351.5" font-size="10" text-anchor="middle">ceiling-light-1</text>
 </svg>
