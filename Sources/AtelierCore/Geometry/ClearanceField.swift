@@ -143,7 +143,9 @@ public struct ClearanceField: Sendable {
         let boxes = additionalObstacles.map { (shape: $0, bounds: $0.boundingBox) }
         var bestIndex: Int?
         var bestRadius = 0.0
-        for index in exact.indices where exact[index] > bestRadius {
+        // Only a disc larger by more than rounding noise replaces the first one found, so the choice is the same wherever
+        // the room sits in the frame.
+        for index in exact.indices where exact[index] > bestRadius + 1e-9 {
             let point = center(of: index)
             var radius = exact[index]
             for box in boxes where distance(from: point, to: box.bounds) < radius {
@@ -153,7 +155,7 @@ public struct ClearanceField: Sendable {
                 }
                 radius = min(radius, box.shape.edges.map { $0.distance(to: point) }.min() ?? radius)
             }
-            if radius > bestRadius {
+            if radius > bestRadius + 1e-9 {
                 bestRadius = radius
                 bestIndex = index
             }
@@ -172,8 +174,8 @@ public struct ClearanceField: Sendable {
 
     func index(of point: Vec2) -> Int? {
         guard point.isFinite else { return nil }
-        let column = Int(((point.x - origin.x) / cellSize).rounded(.down))
-        let row = Int(((point.z - origin.z) / cellSize).rounded(.down))
+        let column = cellCoordinate((point.x - origin.x) / cellSize)
+        let row = cellCoordinate((point.z - origin.z) / cellSize)
         guard column >= 0, column < columns, row >= 0, row < rows else { return nil }
         return row * columns + column
     }
@@ -201,7 +203,10 @@ public struct ClearanceField: Sendable {
     func snap(_ point: Vec2, within radius: Double, allowed: ((Int) -> Bool)? = nil) -> Int? {
         let reach = BoundingBox(min: point - Vec2(x: radius, z: radius), max: point + Vec2(x: radius, z: radius))
         let near = cells(in: reach) { $0.distance(to: point) <= radius + 1e-9 }.filter { allowed?($0) ?? true }
-        if let best = near.max(by: { refined[$0] < refined[$1] || (refined[$0] == refined[$1] && $0 > $1) }) {
+        // Values within 1e-9 of each other tie, and the lower index wins, so rounding noise cannot pick the cell.
+        if let best = near.max(by: {
+            refined[$0] < refined[$1] - 1e-9 || (abs(refined[$0] - refined[$1]) <= 1e-9 && $0 > $1)
+        }) {
             return best
         }
         guard let own = index(of: point), allowed?(own) ?? true else { return nil }
@@ -404,8 +409,8 @@ public struct ClearanceField: Sendable {
 
     private func clampedCell(_ point: Vec2) -> (column: Int, row: Int)? {
         guard point.isFinite else { return nil }
-        let column = min(max(Int(((point.x - origin.x) / cellSize).rounded(.down)), 0), columns - 1)
-        let row = min(max(Int(((point.z - origin.z) / cellSize).rounded(.down)), 0), rows - 1)
+        let column = min(max(cellCoordinate((point.x - origin.x) / cellSize), 0), columns - 1)
+        let row = min(max(cellCoordinate((point.z - origin.z) / cellSize), 0), rows - 1)
         return (column, row)
     }
 }
@@ -596,6 +601,13 @@ private struct CapLookup {
     mutating func set(_ kind: Kind, _ index: Int, _ value: Double) {
         added[Key(kind: kind, index: index)] = value
     }
+}
+
+/// A position along one grid axis, in cells from the origin, rounded down to the cell holding it. A position within
+/// 1e-9 of a cell boundary belongs to the cell above it, so a point on a boundary lands in the same cell wherever the
+/// room sits in the frame: rounding noise in coordinates up to 1000 m is about 1e-12 of a cell.
+private func cellCoordinate(_ cells: Double) -> Int {
+    Int((cells + 1e-9).rounded(.down))
 }
 
 /// The outline's edges with every opening's span removed.

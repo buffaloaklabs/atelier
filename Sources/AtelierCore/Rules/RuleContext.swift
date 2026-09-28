@@ -286,8 +286,9 @@ public struct RuleContext: Sendable {
     /// The access point of `zone` with the widest walkway from `entry`, and that width. Both `primaryWalkway` and
     /// `deadZone` reach a zone through this point.
     public func bestAccess(to zone: Zone, from entry: Opening) -> (point: AccessPoint, width: Double)? {
+        // The first of the widest, with widths within 1e-9 tied, so rounding noise cannot pick the point.
         accessPoints(reaching: zone).map { (point: $0, width: widestPath(from: entry, to: $0) ?? 0) }
-            .max { $0.width < $1.width }
+            .max { $0.width < $1.width - 1e-9 }
     }
 
     /// The route a walkway `width` wide takes from `entry` to where it arrives at `accessPoint`'s grown use zone (the
@@ -296,11 +297,15 @@ public struct RuleContext: Sendable {
         guard let widths = widths(from: entry), let start = seed(of: entry)?.cell else { return nil }
         let zone = grownZone(of: accessPoint)
         let field = self.field
+        // The arrival cell nearest the access point; distances within 1e-9 tie and the lower cell index wins, so the
+        // route is the same wherever the room sits in the frame.
+        let distances = zone.arrivals(widths, atLeast: width / 2).map {
+            (cell: $0.cell, distance: field.center(of: $0.cell).distance(to: accessPoint.position))
+        }
         guard
-            let arrival = zone.arrivals(widths, atLeast: width / 2).map(\.cell).min(by: {
-                field.center(of: $0).distance(to: accessPoint.position)
-                    < field.center(of: $1).distance(to: accessPoint.position)
-            })
+            let arrival = distances.min(by: {
+                $0.distance < $1.distance - 1e-9 || (abs($0.distance - $1.distance) <= 1e-9 && $0.cell < $1.cell)
+            })?.cell
         else { return nil }
         return field.route(from: start, to: arrival, minimumWidth: width)
     }

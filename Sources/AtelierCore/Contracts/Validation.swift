@@ -32,6 +32,11 @@ public struct ValidationError: Error, Sendable, Equatable, CustomStringConvertib
 /// How far a wall's ends may sit from its outline edge, and how far a feature may poke through the outline.
 private let geometryTolerance = 0.01
 
+/// How far from the origin an outline vertex may lie, in meters along either axis. Measurements snap points to a grid
+/// counted from the room's corner, and past this rounding noise could start to move a point between grid cells, so a
+/// room's results would depend on where it sits in the frame.
+private let maximumCoordinate = 1000.0
+
 // MARK: - Room
 
 extension Room {
@@ -74,6 +79,11 @@ extension Room {
             issues.add("/outline/\(index)", "is not finite")
         }
         guard nonFinite.isEmpty else { return nil }
+        for (index, vertex) in outline.enumerated() where max(abs(vertex.x), abs(vertex.z)) > maximumCoordinate {
+            issues.add(
+                "/outline/\(index)",
+                "lies more than \(Int(maximumCoordinate)) m from the origin; re-center the room near the origin")
+        }
         let normalized = outlinePolygon.normalized()
         if normalized.vertices.count < 3 {
             issues.add("/outline", "has fewer than three distinct, non-collinear vertices")
