@@ -1,0 +1,29 @@
+# Architecture
+
+## Overview
+
+Drawing Room lets a person design a room with an AI designer and review the result at true scale. The part that matters most is layout correctness: every design is checked by deterministic design rules, and a layout that breaks a hard rule is never shipped.
+
+Models are advisory. They propose layouts, but `AtelierCore` measures everything — distances, clearances, rule results — and re-measures any number a model returns. The scanned room is geometric truth: nothing moves walls, doors, windows or the ceiling.
+
+## Directory structure
+
+```
+Package.swift            SwiftPM manifest
+Sources/AtelierCore/     Foundation-only core library
+  Geometry/              Vec2 and plan geometry
+Sources/AtelierCLIKit/   ArgumentParser commands
+Sources/atelier/         The `atelier` executable
+Tests/                   Swift Testing suites for each library
+Spikes/                  Earlier experiments, kept for reference
+```
+
+## Key design decisions
+
+- **One coordinate frame.** Core, the model-facing types and RealityKit share one frame: right-handed, Y up, meters. In plan view +x points right and +z points down the page, and yaw is counterclockwise as seen from above. There is no conversion layer to get wrong.
+- **Core imports Foundation only.** It builds and tests with `swift test` on macOS, and the same code runs on visionOS and iOS.
+- **Typed contracts in meters.** Stages talk through `Codable` contracts with JSON Schemas and made-up fixtures. Feet and inches appear only in text shown to a person.
+
+## Data flow
+
+A room (from a scan or a hand-authored fixture) and a layout (from a designer, a solver or the user) go into Core, which validates them and evaluates the design rules. The CLI prints the result.

@@ -1,0 +1,3 @@
+import AtelierCLIKit
+
+AtelierCommand.main()

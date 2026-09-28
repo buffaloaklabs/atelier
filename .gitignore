@@ -1,0 +1,17 @@
+# SwiftPM and Xcode build output
+.build/
+build/
+*.xcodeproj/
+DerivedData/
+.swiftpm/
+
+# Licenses and secrets that must never be committed
+*.license
+Enterprise.license
+.env
+
+# Plan scratch for agent workflows
+.superpowers/
+
+# macOS
+.DS_Store

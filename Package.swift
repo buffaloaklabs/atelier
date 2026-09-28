@@ -1,0 +1,34 @@
+// swift-tools-version: 6.4
+
+import PackageDescription
+
+let package = Package(
+    name: "Atelier",
+    platforms: [
+        .macOS(.v27),
+        .visionOS(.v27),
+        .iOS(.v27),
+    ],
+    products: [
+        .library(name: "AtelierCore", targets: ["AtelierCore"]),
+        .library(name: "AtelierCLIKit", targets: ["AtelierCLIKit"]),
+        .executable(name: "atelier", targets: ["atelier"]),
+    ],
+    dependencies: [
+        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2")
+    ],
+    targets: [
+        .target(name: "AtelierCore"),
+        .target(
+            name: "AtelierCLIKit",
+            dependencies: [
+                "AtelierCore",
+                .product(name: "ArgumentParser", package: "swift-argument-parser"),
+            ]
+        ),
+        .executableTarget(name: "atelier", dependencies: ["AtelierCLIKit"]),
+        .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
+        .testTarget(name: "AtelierCLIKitTests", dependencies: ["AtelierCLIKit"]),
+    ],
+    swiftLanguageModes: [.v6]
+)
