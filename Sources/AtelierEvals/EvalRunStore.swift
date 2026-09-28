@@ -159,18 +159,3 @@ public struct EvalRunStore: Sendable {
         String(name.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") ? $0 : "-" })
     }
 }
-
-extension CaseOutcome {
-    /// What identifies an outcome within a run: its case, model and path.
-    public var key: String {
-        CaseOutcome.key(caseID: caseID, model: model, path: path)
-    }
-
-    /// The outcome's file name without extension: `<case>--<model>`, plus `--<path>` for paths other than `direct`,
-    /// with every character but letters, digits, dots and dashes in the model name turned into `_`.
-    public var fileStem: String {
-        let safeModel = String(
-            model.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") ? $0 : "_" })
-        return path == "direct" ? "\(caseID)--\(safeModel)" : "\(caseID)--\(safeModel)--\(path)"
-    }
-}

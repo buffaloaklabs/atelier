@@ -104,17 +104,7 @@ public struct DirectLayoutGenerator: Sendable {
 
     private func planImage(room: Room, brief: DesignBrief) -> CGImage? {
         guard attachPlanImage, let planImages, model.capabilities.contains(.vision) else { return nil }
-        let kept =
-            brief.keptItems.isEmpty
-            ? nil
-            : Layout(
-                id: "kept", roomID: room.id, name: "Kept items",
-                items: brief.keptItems.map { item in
-                    var kept = item
-                    kept.zoneID = nil
-                    return kept
-                }, zones: [],
-                provenance: LayoutProvenance(path: .handAuthored, createdAt: Date(timeIntervalSince1970: 0)))
+        let kept = brief.keptItems.isEmpty ? nil : brief.keptItemsLayout(in: room)
         guard let data = planImages.png(room: room, layout: kept),
             let source = CGImageSourceCreateWithData(data as CFData, nil)
         else { return nil }

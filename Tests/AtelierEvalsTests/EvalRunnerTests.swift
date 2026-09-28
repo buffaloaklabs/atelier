@@ -122,7 +122,7 @@ struct EvalRunnerTests {
         #expect(first.requests.count == 2)
 
         // The rerun makes only the call that failed; the case that has a layout is not asked again.
-        let second = ScriptedLanguageModel { _ in .text(livingRectProposalJSON) }
+        let second = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
         #expect(
             await runner(cases: cases, models: [descriptor("m", model: second)], store: store, ledger: ledger).run {
                 _ in
@@ -134,7 +134,7 @@ struct EvalRunnerTests {
         #expect(outcomes.allSatisfy { $0.generated })
 
         // A third run has nothing left to do.
-        let third = ScriptedLanguageModel { _ in .text(livingRectProposalJSON) }
+        let third = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
         #expect(
             await runner(cases: cases, models: [descriptor("m", model: third)], store: store, ledger: ledger).run {
                 _ in

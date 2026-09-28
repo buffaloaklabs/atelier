@@ -28,27 +28,6 @@ final class FakePlanImages: PlanImageProviding {
     }
 }
 
-/// A proposal for `living-rect`: a sofa facing a TV on a stand, in one media zone.
-let livingRectProposalJSON = """
-    {"zones": [{"id": "zone-media", "purpose": "media", "focalKind": "item", "focalID": "tv-1", "focalOffset": 0}],
-     "items": [
-      {"id": "sofa-1", "kind": "sofa", "name": "Sofa", "width": 2.2, "depth": 0.95, "height": 0.85,
-       "x": 1.8, "z": 4.405, "yawDegrees": 180, "elevation": 0, "mount": "floor", "zoneID": "zone-media",
-       "rationale": "Against the far wall, facing the TV."},
-      {"id": "tv-stand-1", "kind": "tvStand", "name": "TV stand", "width": 1.8, "depth": 0.45, "height": 0.55,
-       "x": 1.8, "z": 0.225, "yawDegrees": 0, "elevation": 0, "mount": "floor", "zoneID": "zone-media",
-       "rationale": "Anchors the TV."},
-      {"id": "tv-1", "kind": "tv", "name": "TV", "width": 1.65, "depth": 0.08, "height": 0.95,
-       "x": 1.8, "z": 0.25, "yawDegrees": 0, "elevation": 0.55, "mount": "surface", "zoneID": "zone-media",
-       "rationale": "The focal point."}],
-     "styleName": "Warm minimal",
-     "palette": [{"role": "dominant", "name": "Oat", "hex": "#E8DCC8"},
-                 {"role": "secondary", "name": "Walnut", "hex": "#5C4033"},
-                 {"role": "accent", "name": "Rust", "hex": "#B7410E"}],
-     "materials": ["oak", "linen"], "lightingNotes": ["Ceiling light", "Lamp by the sofa", "Picture light"],
-     "rationale": "A simple media room."}
-    """
-
 struct DirectLayoutGeneratorTests {
     private struct Boom: Error, CustomStringConvertible {
         var description: String { "the model fell over" }
@@ -64,12 +43,12 @@ struct DirectLayoutGeneratorTests {
     }
 
     @Test func generatesLayoutAndReportFromScriptedProposal() async throws {
-        let model = ScriptedLanguageModel(responses: [livingRectProposalJSON])
+        let model = ScriptedLanguageModel(responses: [ScriptedProposals.livingRect])
         let generator = DirectLayoutGenerator(modelName: "scripted", model: model, attachPlanImage: false)
         let generated = await generator.generate(room: room, brief: brief)
 
         let layout = try #require(generated.layout)
-        #expect(layout.items.map(\.id) == ["sofa-1", "tv-stand-1", "tv-1"])
+        #expect(layout.items.map(\.id) == ["sofa-1", "tv-stand-1", "tv-1", "coffee-table-1", "rug-1"])
         #expect(layout.provenance.path == .direct)
         #expect(layout.provenance.model == "scripted")
         #expect(throws: Never.self) { try layout.validated(in: room) }
@@ -93,12 +72,12 @@ struct DirectLayoutGeneratorTests {
     }
 
     @Test func conversionIssuesAndDroppedItemsReachTheRecord() async throws {
-        let json = livingRectProposalJSON.replacingOccurrences(
+        let json = ScriptedProposals.livingRect.replacingOccurrences(
             of: #""kind": "tvStand""#, with: #""kind": "hovercraft""#)
         let generator = DirectLayoutGenerator(
             modelName: "scripted", model: ScriptedLanguageModel(responses: [json]), attachPlanImage: false)
         let generated = await generator.generate(room: room, brief: brief)
-        #expect(generated.layout?.items.map(\.id) == ["sofa-1", "tv-1"])
+        #expect(generated.layout?.items.map(\.id) == ["sofa-1", "tv-1", "coffee-table-1", "rug-1"])
         #expect(generated.droppedItemIDs == ["tv-stand-1"])
         #expect(generated.record.issues.map(\.path) == ["/items/1/kind"])
     }
@@ -111,7 +90,7 @@ struct DirectLayoutGeneratorTests {
         keeping.keptItems = [sofa]
 
         let images = FakePlanImages()
-        let vision = ScriptedLanguageModel(responses: [livingRectProposalJSON])
+        let vision = ScriptedLanguageModel(responses: [ScriptedProposals.livingRect])
         _ = await DirectLayoutGenerator(modelName: "v", model: vision, planImages: images)
             .generate(room: room, brief: keeping)
         #expect(vision.requests.map(\.imageCount) == [1])
@@ -123,17 +102,17 @@ struct DirectLayoutGeneratorTests {
         #expect(drawn.first??.items.first?.zoneID == nil)
 
         let blind = ScriptedLanguageModel(
-            responses: [livingRectProposalJSON], capabilities: LanguageModelCapabilities([.guidedGeneration]))
+            responses: [ScriptedProposals.livingRect], capabilities: LanguageModelCapabilities([.guidedGeneration]))
         _ = await DirectLayoutGenerator(modelName: "b", model: blind, planImages: images)
             .generate(room: room, brief: keeping)
         #expect(blind.requests.map(\.imageCount) == [0])
 
-        let switchedOff = ScriptedLanguageModel(responses: [livingRectProposalJSON])
+        let switchedOff = ScriptedLanguageModel(responses: [ScriptedProposals.livingRect])
         _ = await DirectLayoutGenerator(modelName: "o", model: switchedOff, attachPlanImage: false, planImages: images)
             .generate(room: room, brief: keeping)
         #expect(switchedOff.requests.map(\.imageCount) == [0])
 
-        let noRenderer = ScriptedLanguageModel(responses: [livingRectProposalJSON])
+        let noRenderer = ScriptedLanguageModel(responses: [ScriptedProposals.livingRect])
         _ = await DirectLayoutGenerator(modelName: "n", model: noRenderer).generate(room: room, brief: keeping)
         #expect(noRenderer.requests.map(\.imageCount) == [0])
         #expect(noRenderer.requests.first?.prompt.contains("attached image") == false)
@@ -143,7 +122,7 @@ struct DirectLayoutGeneratorTests {
 
     @Test func emptyRoomImageIsRequestedWithoutALayout() async throws {
         let images = FakePlanImages()
-        let model = ScriptedLanguageModel(responses: [livingRectProposalJSON])
+        let model = ScriptedLanguageModel(responses: [ScriptedProposals.livingRect])
         _ = await DirectLayoutGenerator(modelName: "v", model: model, planImages: images).generate(
             room: room, brief: brief)
         let drawn = images.requests.withLock { $0 }
@@ -178,7 +157,7 @@ struct DirectLayoutGeneratorTests {
         let generator = DirectLayoutGenerator(
             modelName: "scripted",
             model: ScriptedLanguageModel(
-                [.text(livingRectProposalJSON, usage: usage)],
+                [.text(ScriptedProposals.livingRect, usage: usage)],
                 capabilities: LanguageModelCapabilities([.guidedGeneration, .reasoning])),
             reasoning: .moderate, attachPlanImage: false)
         let record = await generator.generate(room: room, brief: brief).record
@@ -191,7 +170,7 @@ struct DirectLayoutGeneratorTests {
 
     @Test func recordRoundTripsThroughJSON() async throws {
         let record = await DirectLayoutGenerator(
-            modelName: "scripted", model: ScriptedLanguageModel(responses: [livingRectProposalJSON]),
+            modelName: "scripted", model: ScriptedLanguageModel(responses: [ScriptedProposals.livingRect]),
             attachPlanImage: false
         ).generate(room: room, brief: brief).record
         let data = try ContractCoding.encoder.encode(record)
@@ -201,7 +180,7 @@ struct DirectLayoutGeneratorTests {
     }
 
     @Test func generatorFromADescriptorTakesItsName() async throws {
-        let model = ScriptedLanguageModel(responses: [livingRectProposalJSON])
+        let model = ScriptedLanguageModel(responses: [ScriptedProposals.livingRect])
         let descriptor = ModelDescriptor(name: "scripted:described", billing: .none, concurrency: 1) { model }
         let generator = try DirectLayoutGenerator(descriptor: descriptor, attachPlanImage: false)
         #expect(await generator.generate(room: room, brief: brief).record.model == "scripted:described")

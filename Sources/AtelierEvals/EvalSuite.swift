@@ -1,4 +1,5 @@
 import AtelierCore
+import AtelierDesigner
 import Foundation
 
 /// The eval cases checked into `Evals/cases/`, one `<id>.case.json` per case.
@@ -69,14 +70,7 @@ public enum EvalSuite {
     /// every hard rule.
     private static func checkKeptItems(of evalCase: EvalCase, in room: Room) throws {
         guard !evalCase.brief.keptItems.isEmpty else { return }
-        let items = evalCase.brief.keptItems.map { item in
-            var kept = item
-            kept.zoneID = nil
-            return kept
-        }
-        let layout = Layout(
-            id: "kept", roomID: room.id, name: "Kept items", items: items, zones: [],
-            provenance: LayoutProvenance(path: .handAuthored, createdAt: Date(timeIntervalSince1970: 0)))
+        let layout = evalCase.brief.keptItemsLayout(in: room)
         do {
             _ = try layout.validated(in: room)
         } catch {

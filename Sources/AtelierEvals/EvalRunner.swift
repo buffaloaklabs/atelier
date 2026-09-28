@@ -190,10 +190,3 @@ public struct EvalRunner: Sendable {
         return Finished(modelIndex: work.modelIndex, outcome: outcome, layout: nil, svg: nil)
     }
 }
-
-extension CaseOutcome {
-    /// The `key` of an outcome for `caseID`, `model` and `path`.
-    static func key(caseID: String, model: String, path: String) -> String {
-        "\(caseID)|\(model)|\(path)"
-    }
-}
