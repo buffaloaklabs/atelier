@@ -1,0 +1,42 @@
+{
+  "brief" : {
+    "keptItems" : [
+      {
+        "elevation" : 0,
+        "id" : "oak-bed",
+        "kind" : "bed",
+        "locked" : true,
+        "mount" : "floor",
+        "name" : "Oak queen bed",
+        "placedBy" : "user",
+        "position" : {
+          "x" : 1.015,
+          "z" : 1.98
+        },
+        "size" : {
+          "depth" : 2.03,
+          "height" : 1.0,
+          "width" : 1.52
+        },
+        "yawDegrees" : 90,
+        "zoneID" : "sleeping"
+      }
+    ],
+    "requiredKinds" : [
+      "nightstand",
+      "tableLamp",
+      "dresser"
+    ],
+    "requiredZones" : [
+      "sleeping",
+      "storage"
+    ],
+    "roomType" : "bedroom",
+    "schemaVersion" : 1,
+    "text" : "The bed stays exactly where it is; it took two people to get it up the stairs. I need matching nightstands with lamps and a dresser for clothes. Anything that makes the room feel more restful is welcome."
+  },
+  "id" : "bedroom-rect--keeping-the-bed",
+  "minimumSoftScore" : 0.7,
+  "room" : "bedroom-rect",
+  "schemaVersion" : 1
+}

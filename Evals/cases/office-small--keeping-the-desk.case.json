@@ -1,0 +1,43 @@
+{
+  "brief" : {
+    "keptItems" : [
+      {
+        "elevation" : 0,
+        "id" : "walnut-desk",
+        "kind" : "desk",
+        "locked" : true,
+        "mount" : "floor",
+        "name" : "Walnut desk",
+        "placedBy" : "user",
+        "position" : {
+          "x" : 0.35,
+          "z" : 1.55
+        },
+        "size" : {
+          "depth" : 0.7,
+          "height" : 0.75,
+          "width" : 1.4
+        },
+        "yawDegrees" : 90,
+        "zoneID" : "work"
+      }
+    ],
+    "requiredKinds" : [
+      "deskChair",
+      "bookshelf",
+      "armchair",
+      "floorLamp"
+    ],
+    "requiredZones" : [
+      "work",
+      "reading"
+    ],
+    "roomType" : "homeOffice",
+    "schemaVersion" : 1,
+    "text" : "My desk was made to fit that wall and it isn't moving. I need a good chair for it, shelves for books and binders, and a comfortable chair with a lamp for reading when I'm away from the computer."
+  },
+  "id" : "office-small--keeping-the-desk",
+  "minimumSoftScore" : 0.7,
+  "room" : "office-small",
+  "schemaVersion" : 1
+}

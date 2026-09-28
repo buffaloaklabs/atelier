@@ -1,0 +1,23 @@
+{
+  "brief" : {
+    "keptItems" : [],
+    "requiredKinds" : [
+      "diningTable",
+      "diningChair",
+      "sideboard",
+      "sofa",
+      "armchair"
+    ],
+    "requiredZones" : [
+      "dining",
+      "conversation"
+    ],
+    "roomType" : "livingRoom",
+    "schemaVersion" : 1,
+    "text" : "We entertain a lot, so the dining table matters most: six chairs and a sideboard for serving. The living side should be a comfortable place for guests to gather before and after dinner, with a sofa and a couple of armchairs facing each other."
+  },
+  "id" : "living-dining-open--dinner-party-hosts",
+  "minimumSoftScore" : 0.7,
+  "room" : "living-dining-open",
+  "schemaVersion" : 1
+}

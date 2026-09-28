@@ -1,0 +1,23 @@
+{
+  "brief" : {
+    "keptItems" : [],
+    "requiredKinds" : [
+      "bed",
+      "nightstand",
+      "armchair",
+      "floorLamp",
+      "dresser"
+    ],
+    "requiredZones" : [
+      "sleeping",
+      "reading"
+    ],
+    "roomType" : "bedroom",
+    "schemaVersion" : 1,
+    "text" : "I love the bay window and want a cozy reading chair in it or right next to it, with a floor lamp for evenings. Otherwise it's a regular bedroom: a queen bed, two nightstands and a dresser."
+  },
+  "id" : "bedroom-bay--bay-window-reading",
+  "minimumSoftScore" : 0.7,
+  "room" : "bedroom-bay",
+  "schemaVersion" : 1
+}

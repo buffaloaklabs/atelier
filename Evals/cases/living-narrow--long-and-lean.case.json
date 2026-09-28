@@ -1,0 +1,23 @@
+{
+  "brief" : {
+    "keptItems" : [],
+    "requiredKinds" : [
+      "sofa",
+      "tv",
+      "tvStand",
+      "armchair",
+      "floorLamp"
+    ],
+    "requiredZones" : [
+      "media",
+      "reading"
+    ],
+    "roomType" : "livingRoom",
+    "schemaVersion" : 1,
+    "text" : "This room is long and skinny, and every layout I try ends up feeling like a hallway. Could you split it into a TV end and a spot to read by the window? The walk from the door to the other opening needs to stay clear."
+  },
+  "id" : "living-narrow--long-and-lean",
+  "minimumSoftScore" : 0.7,
+  "room" : "living-narrow",
+  "schemaVersion" : 1
+}

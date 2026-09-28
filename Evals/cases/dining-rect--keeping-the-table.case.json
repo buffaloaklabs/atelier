@@ -1,0 +1,41 @@
+{
+  "brief" : {
+    "keptItems" : [
+      {
+        "elevation" : 0,
+        "id" : "family-table",
+        "kind" : "diningTable",
+        "locked" : true,
+        "mount" : "floor",
+        "name" : "Family dining table",
+        "placedBy" : "user",
+        "position" : {
+          "x" : 1.675,
+          "z" : 2.1
+        },
+        "size" : {
+          "depth" : 0.9,
+          "height" : 0.75,
+          "width" : 1.6
+        },
+        "yawDegrees" : 90,
+        "zoneID" : "dining"
+      }
+    ],
+    "requiredKinds" : [
+      "diningChair",
+      "rug",
+      "sideboard"
+    ],
+    "requiredZones" : [
+      "dining"
+    ],
+    "roomType" : "diningRoom",
+    "schemaVersion" : 1,
+    "text" : "We're keeping our dining table; it was my grandmother's. Please add chairs for four, a rug underneath, and a sideboard for dishes and table linens."
+  },
+  "id" : "dining-rect--keeping-the-table",
+  "minimumSoftScore" : 0.7,
+  "room" : "dining-rect",
+  "schemaVersion" : 1
+}

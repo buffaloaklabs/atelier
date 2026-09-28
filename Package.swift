@@ -13,6 +13,7 @@ let package = Package(
         .library(name: "AtelierCore", targets: ["AtelierCore"]),
         .library(name: "AtelierDesigner", targets: ["AtelierDesigner"]),
         .library(name: "AtelierDevModels", targets: ["AtelierDevModels"]),
+        .library(name: "AtelierEvals", targets: ["AtelierEvals"]),
         .library(name: "AtelierCLIKit", targets: ["AtelierCLIKit"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
@@ -24,6 +25,7 @@ let package = Package(
         .target(name: "AtelierCore"),
         .target(name: "AtelierDesigner", dependencies: ["AtelierCore"]),
         .target(name: "AtelierDesignerTestSupport", dependencies: ["AtelierDesigner"]),
+        .target(name: "AtelierEvals", dependencies: ["AtelierCore", "AtelierDesigner"]),
         // macOS only: SwiftPM cannot limit a target's platforms, so its sources sit inside `#if os(macOS)`.
         .target(
             name: "AtelierDevModels",
@@ -48,6 +50,10 @@ let package = Package(
             name: "AtelierDesignerTests",
             dependencies: ["AtelierDesigner", "AtelierDesignerTestSupport"],
             exclude: ["Golden"]
+        ),
+        .testTarget(
+            name: "AtelierEvalsTests",
+            dependencies: ["AtelierEvals", "AtelierDesignerTestSupport"]
         ),
         .testTarget(
             name: "AtelierDevModelsTests",

@@ -1,0 +1,198 @@
+import AtelierCore
+import AtelierDesigner
+import AtelierDesignerTestSupport
+import Foundation
+import FoundationModels
+import Synchronization
+import Testing
+
+@testable import AtelierEvals
+
+/// An SVG provider that draws nothing but says what it was given.
+struct FakePlanSVG: PlanSVGProviding {
+    func svg(room: Room, layout: Layout, report: RuleReport) -> String {
+        "<svg xmlns=\"http://www.w3.org/2000/svg\"><title>\(room.id) \(layout.items.count) items, "
+            + "\(report.findings.count) findings</title></svg>"
+    }
+}
+
+struct EvalRunnerTests {
+    private func runner(
+        cases: [EvalCase],
+        models: [ModelDescriptor],
+        store: EvalRunStore,
+        ledger: BudgetLedger,
+        planSVG: (any PlanSVGProviding)? = FakePlanSVG()
+    ) -> EvalRunner {
+        EvalRunner(
+            cases: cases, models: models, fixtures: fixtures, store: store, ledger: ledger, attachPlanImage: false,
+            planSVG: planSVG)
+    }
+
+    @Test func runnerScoresEachCaseAndWritesItsFiles() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "smoke")
+        let ledger = BudgetLedger(url: directory.appending(path: "evals/ledger.json"), cap: 10)
+        let model = scriptedModel()
+        let seen = Mutex<[String]>([])
+        let status = await runner(
+            cases: [livingRectCase("living-rect--a"), livingRectCase("living-rect--b")],
+            models: [descriptor("scripted:one", model: model)], store: store, ledger: ledger
+        ).run { outcome in seen.withLock { $0.append(outcome.caseID) } }
+
+        #expect(status == .completed)
+        #expect(seen.withLock { $0.sorted() } == ["living-rect--a", "living-rect--b"])
+        let outcomes = store.outcomes()
+        #expect(outcomes.count == 2)
+        for outcome in outcomes {
+            #expect(outcome.generated && outcome.hardValid, "\(outcome.caseID)")
+            #expect(outcome.model == "scripted:one")
+            #expect(outcome.path == "direct")
+            let layoutData = try Data(contentsOf: store.layoutURL(for: outcome))
+            let layout = try ContractCoding.decoder.decode(Layout.self, from: layoutData)
+            #expect(layout.items.count == 5)
+            let svg = try String(contentsOf: store.planURL(for: outcome), encoding: .utf8)
+            #expect(svg.contains("living-rect 5 items"))
+        }
+        #expect(store.layoutURL(for: outcomes[0]).lastPathComponent.hasSuffix("--scripted_one.layout.json"))
+        #expect(await ledger.subscriptionCallsUsed == 2)
+        let info = try store.runInfo()
+        #expect(info.models == ["scripted:one"])
+        #expect(info.cases.map(\.id) == ["living-rect--a", "living-rect--b"])
+        #expect(info.status == .completed)
+    }
+
+    @Test func runnerRecordsFailureAndContinues() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "failure")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let model = scriptedModel()
+        let status = await runner(
+            cases: [
+                livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "FAIL"),
+                livingRectCase("living-rect--c"),
+            ],
+            models: [descriptor("scripted:one", model: model, concurrency: 1)], store: store, ledger: ledger
+        ).run { _ in }
+
+        #expect(status == .completedWithErrors)
+        let outcomes = Dictionary(uniqueKeysWithValues: store.outcomes().map { ($0.caseID, $0) })
+        #expect(outcomes.count == 3)
+        let failed = try #require(outcomes["living-rect--b"])
+        #expect(!failed.generated && !failed.passed)
+        #expect(failed.record.error?.contains("rate limited") == true)
+        #expect(!FileManager.default.fileExists(atPath: store.layoutURL(for: failed).path))
+        #expect(outcomes["living-rect--a"]?.generated == true)
+        #expect(outcomes["living-rect--c"]?.generated == true)
+        #expect(model.requests.count == 3)
+        #expect(await ledger.subscriptionCallsUsed == 3)
+    }
+
+    @Test func modelThatCannotBeMadeFailsItsCasesOnly() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "unmakeable")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let broken = ModelDescriptor(name: "broken", billing: .subscription, concurrency: 1) { throw ModelFailure() }
+        let status = await runner(
+            cases: [livingRectCase("living-rect--a")],
+            models: [broken, descriptor("scripted:one", model: scriptedModel())], store: store, ledger: ledger
+        ).run { _ in }
+        #expect(status == .completedWithErrors)
+        let outcomes = store.outcomes()
+        #expect(outcomes.count == 2)
+        #expect(outcomes.first { $0.model == "broken" }?.record.error?.contains("rate limited") == true)
+        #expect(await ledger.subscriptionCallsUsed == 1)
+    }
+
+    @Test func rerunSkipsCompletedOutcomes() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "resume")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let cases = [livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "FAIL")]
+
+        let first = scriptedModel()
+        #expect(
+            await runner(cases: cases, models: [descriptor("m", model: first)], store: store, ledger: ledger).run {
+                _ in
+            } == .completedWithErrors)
+        #expect(first.requests.count == 2)
+
+        // The rerun makes only the call that failed; the case that has a layout is not asked again.
+        let second = ScriptedLanguageModel { _ in .text(livingRectProposalJSON) }
+        #expect(
+            await runner(cases: cases, models: [descriptor("m", model: second)], store: store, ledger: ledger).run {
+                _ in
+            } == .completed)
+        #expect(second.requests.count == 1)
+        #expect(second.requests.first?.prompt.contains("FAIL") == true)
+        let outcomes = store.outcomes()
+        #expect(outcomes.map(\.caseID).sorted() == ["living-rect--a", "living-rect--b"])
+        #expect(outcomes.allSatisfy { $0.generated })
+
+        // A third run has nothing left to do.
+        let third = ScriptedLanguageModel { _ in .text(livingRectProposalJSON) }
+        #expect(
+            await runner(cases: cases, models: [descriptor("m", model: third)], store: store, ledger: ledger).run {
+                _ in
+            } == .completed)
+        #expect(third.requests.isEmpty)
+        #expect(await ledger.subscriptionCallsUsed == 3)
+    }
+
+    @Test func runnerStopsAtBudget() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "budget")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: 3)
+        let model = scriptedModel()
+        let cases = (1...5).map { livingRectCase("living-rect--\($0)") }
+        let status = await runner(
+            cases: cases, models: [descriptor("m", model: model, concurrency: 2)], store: store, ledger: ledger
+        ).run { _ in }
+        #expect(status == .stoppedAtBudget)
+        #expect(model.requests.count == 3)
+        #expect(store.outcomes().count == 3)
+        #expect(await ledger.subscriptionCallsUsed == 3)
+        #expect(try store.runInfo().status == .stoppedAtBudget)
+    }
+
+    @Test func privateCloudComputeModelsRunPastTheCap() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "pcc")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: 0)
+        let pcc = scriptedModel()
+        let subscription = scriptedModel()
+        let status = await runner(
+            cases: [livingRectCase("living-rect--a"), livingRectCase("living-rect--b")],
+            models: [
+                descriptor("pcc", model: pcc, billing: .privateCloudCompute),
+                descriptor("claude-code:x", model: subscription),
+            ],
+            store: store, ledger: ledger
+        ).run { _ in }
+        #expect(status == .stoppedAtBudget)
+        #expect(pcc.requests.count == 2)
+        #expect(subscription.requests.isEmpty)
+        #expect(await ledger.privateCloudComputeCallsUsed == 2)
+    }
+
+    @Test func runWithoutAnSVGProviderWritesNoPlan() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "no-svg")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        _ = await runner(
+            cases: [livingRectCase("living-rect--a")], models: [descriptor("m", model: scriptedModel())], store: store,
+            ledger: ledger, planSVG: nil
+        ).run { _ in }
+        let outcome = try #require(store.outcomes().first)
+        #expect(FileManager.default.fileExists(atPath: store.layoutURL(for: outcome).path))
+        #expect(!FileManager.default.fileExists(atPath: store.planURL(for: outcome).path))
+        #expect(store.plans().isEmpty)
+    }
+}

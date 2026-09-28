@@ -1,0 +1,19 @@
+{
+  "brief" : {
+    "keptItems" : [],
+    "requiredKinds" : [
+      "diningTable",
+      "diningChair"
+    ],
+    "requiredZones" : [
+      "dining"
+    ],
+    "roomType" : "diningRoom",
+    "schemaVersion" : 1,
+    "text" : "We eat every meal in here, usually four of us and six on holidays. People walk through between the two openings all the time, so leave plenty of room around the table."
+  },
+  "id" : "dining-rect--everyday-dining",
+  "minimumSoftScore" : 0.7,
+  "room" : "dining-rect",
+  "schemaVersion" : 1
+}

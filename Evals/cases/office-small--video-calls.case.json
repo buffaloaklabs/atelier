@@ -1,0 +1,21 @@
+{
+  "brief" : {
+    "keptItems" : [],
+    "requiredKinds" : [
+      "desk",
+      "deskChair",
+      "bookshelf",
+      "tableLamp"
+    ],
+    "requiredZones" : [
+      "work"
+    ],
+    "roomType" : "homeOffice",
+    "schemaVersion" : 1,
+    "text" : "I'm on video calls all day, so I care about light on my face and a tidy background behind me. The room is tiny: just a desk, a chair, a bookshelf and a lamp."
+  },
+  "id" : "office-small--video-calls",
+  "minimumSoftScore" : 0.7,
+  "room" : "office-small",
+  "schemaVersion" : 1
+}
