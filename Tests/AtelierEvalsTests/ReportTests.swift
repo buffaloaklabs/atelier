@@ -280,6 +280,26 @@ struct ReportTests {
                 "Compared the 2 cases in both runs; left out 1 only in the first run and 2 only in the second."))
     }
 
+    @Test func comparisonPrintsDenominatorsAndCountsOnlyScoredFlips() {
+        let before = [
+            outcome("c1", model: "m", passed: true), outcome("c2", model: "m", passed: false),
+            outcome("c1", model: "gone", passed: true), outcome("c1", model: "flaky", error: "timed out"),
+        ]
+        let after = [
+            // c2 was not scored this time, so it does not count as flipped, whatever it was before.
+            outcome("c1", model: "m", passed: true), outcome("c2", model: "m", error: "rate limited"),
+            outcome("c1", model: "new", passed: true), outcome("c1", model: "flaky", passed: true),
+        ]
+        let report = RunComparison.compare(before, after)
+        let markdown = report.markdown
+        #expect(markdown.contains("| m | direct | 1 of 2 (50%) → 1 of 1 (100%) |"))
+        #expect(markdown.contains("| gone | direct | 1 of 1 (100%) → not in this run |"))
+        #expect(markdown.contains("| new | direct | not in this run → 1 of 1 (100%) |"))
+        #expect(markdown.contains("| flaky | direct | nothing scored → 1 of 1 (100%) |"))
+        #expect(report.models.allSatisfy { $0.nowPassing.isEmpty && $0.nowFailing.isEmpty })
+        #expect(markdown.contains("No case changed between pass and fail."))
+    }
+
     @Test func summaryMarkdownHasOneRowPerModel() {
         let outcomes = [
             outcome("living-rect--a", model: "claude-code:claude-opus-5-5"),

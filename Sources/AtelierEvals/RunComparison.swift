@@ -6,15 +6,18 @@ public struct ComparisonReport: Sendable, Equatable {
     public struct ModelChange: Sendable, Equatable {
         public var model: String
         public var path: String
-        /// Nil when the model is not in that run.
-        public var passRateBefore: Double?
-        public var passRateAfter: Double?
-        public var meanSoftScoreBefore: Double?
-        public var meanSoftScoreAfter: Double?
-        /// Cases in both runs that failed before and pass now, sorted.
+        /// The model's summary over the shared cases in each run, or nil when it is not in that run.
+        public var before: ModelSummary?
+        public var after: ModelSummary?
+        /// Cases scored in both runs that failed before and pass now, sorted.
         public var nowPassing: [String]
-        /// Cases in both runs that passed before and fail now, sorted.
+        /// Cases scored in both runs that passed before and fail now, sorted.
         public var nowFailing: [String]
+
+        public var passRateBefore: Double? { before?.passRate }
+        public var passRateAfter: Double? { after?.passRate }
+        public var meanSoftScoreBefore: Double? { before?.meanSoftScore }
+        public var meanSoftScoreAfter: Double? { after?.meanSoftScore }
     }
 
     public var models: [ModelChange]
@@ -39,8 +42,8 @@ public struct ComparisonReport: Sendable, Equatable {
                 String(format: "%+.2f", $0)
             }
             lines.append(
-                "| \(change.model) | \(change.path) | \(percent(change.passRateBefore)) → "
-                    + "\(percent(change.passRateAfter)) | \(passChange) | \(score(change.meanSoftScoreBefore)) → "
+                "| \(change.model) | \(change.path) | \(passes(change.before)) → "
+                    + "\(passes(change.after)) | \(passChange) | \(score(change.meanSoftScoreBefore)) → "
                     + "\(score(change.meanSoftScoreAfter)) | \(softChange) |")
         }
         let flipped = models.filter { !$0.nowPassing.isEmpty || !$0.nowFailing.isEmpty }
@@ -58,8 +61,11 @@ public struct ComparisonReport: Sendable, Equatable {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    private func percent(_ value: Double?) -> String {
-        value.map { String(format: "%.0f%%", $0 * 100) } ?? "—"
+    /// Passes over cases scored, "nothing scored" when the model has outcomes but none of them are its doing, or
+    /// "not in this run".
+    private func passes(_ summary: ModelSummary?) -> String {
+        guard let summary else { return "not in this run" }
+        return summary.scored == 0 ? "nothing scored" : EvalMetrics.rateText(summary.passed, of: summary.scored)
     }
 
     private func score(_ value: Double?) -> String {
@@ -83,8 +89,12 @@ public enum RunComparison {
         let b = second.filter { shared.contains($0.caseID) }
         let before = Dictionary(uniqueKeysWithValues: EvalMetrics.summarize(a).map { ("\($0.model)|\($0.path)", $0) })
         let after = Dictionary(uniqueKeysWithValues: EvalMetrics.summarize(b).map { ("\($0.model)|\($0.path)", $0) })
-        let passedBefore = Dictionary(a.map { ($0.key, $0.passed) }, uniquingKeysWith: { _, last in last })
-        let passedAfter = Dictionary(b.map { ($0.key, $0.passed) }, uniquingKeysWith: { _, last in last })
+        // Only outcomes that are the model's doing can flip: a transport or setup failure says nothing about it.
+        let scored = { (outcome: CaseOutcome) in !outcome.transportFailed && !outcome.setupFailed }
+        let passedBefore = Dictionary(
+            a.filter(scored).map { ($0.key, $0.passed) }, uniquingKeysWith: { _, last in last })
+        let passedAfter = Dictionary(
+            b.filter(scored).map { ($0.key, $0.passed) }, uniquingKeysWith: { _, last in last })
         let groups = Set(before.keys).union(after.keys).sorted()
         let changes = groups.map { group -> ComparisonReport.ModelChange in
             let summary = before[group] ?? after[group]!
@@ -96,9 +106,8 @@ public enum RunComparison {
                 return (caseID, now)
             }
             return ComparisonReport.ModelChange(
-                model: summary.model, path: summary.path, passRateBefore: before[group]?.passRate,
-                passRateAfter: after[group]?.passRate, meanSoftScoreBefore: before[group]?.meanSoftScore,
-                meanSoftScoreAfter: after[group]?.meanSoftScore, nowPassing: flips.filter(\.1).map(\.0),
+                model: summary.model, path: summary.path, before: before[group], after: after[group],
+                nowPassing: flips.filter(\.1).map(\.0),
                 nowFailing: flips.filter { !$0.1 }.map(\.0))
         }
         return ComparisonReport(
