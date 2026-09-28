@@ -36,7 +36,8 @@ struct SoftRuleTests {
             broken: ("living-rect", "armchair-crowding-sofa"), brokenSubject: "armchair-1",
             measurement: "distance between front edges", measured: 1.21, notApplicable: ("bedroom-rect", "good")),
         Case(
-            rule: "tvViewingDistance", weight: 2, good: ("living-rect", "good"), broken: ("living-rect", "tv-too-far"),
+            rule: "tvViewingDistance", weight: 2, good: ("living-rect", "good"),
+            broken: ("living-rect", "tv-too-small-for-distance"),
             brokenSubject: "tv-1", measurement: "distance in screen diagonals", measured: 3.18,
             notApplicable: ("bedroom-rect", "good")),
         Case(
@@ -104,7 +105,7 @@ struct SoftRuleTests {
     /// Every soft variant, which must still pass every hard rule.
     static let softVariants: [(room: String, variant: String)] = [
         ("living-rect", "coffee-table-30-inches"), ("living-rect", "rug-too-small"), ("living-rect", "sofa-off-center"),
-        ("living-rect", "tv-too-far"), ("living-rect", "sofa-floating-awkward-gap"),
+        ("living-rect", "tv-too-small-for-distance"), ("living-rect", "sofa-floating-awkward-gap"),
         ("living-rect", "bookshelf-blocks-window"), ("living-rect", "everything-on-one-side"),
         ("living-rect", "no-lamps"), ("living-rect", "armchair-crowding-sofa"), ("living-rect", "no-focal-point"),
         ("living-rect", "coffee-table-too-small"), ("living-rect", "armchair-askew"),

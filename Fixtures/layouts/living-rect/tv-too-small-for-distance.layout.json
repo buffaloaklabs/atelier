@@ -1,5 +1,5 @@
 {
-  "id" : "living-rect-tv-too-far",
+  "id" : "living-rect-tv-too-small-for-distance",
   "items" : [
     {
       "elevation" : 0,
@@ -259,7 +259,7 @@
       "yawDegrees" : 0
     }
   ],
-  "name" : "TV too far for its size",
+  "name" : "TV too small for the distance",
   "provenance" : {
     "createdAt" : "2026-09-28T12:00:00.000Z",
     "path" : "handAuthored"
