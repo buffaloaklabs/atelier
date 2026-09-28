@@ -1,0 +1,153 @@
+import Testing
+
+@testable import AtelierCore
+
+struct RoomValidationTests {
+    private let square = [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0)]
+
+    private func door(on wallID: String, offset: Double, width: Double = 0.9, id: String = "door-1") -> Opening {
+        Opening(
+            id: id, kind: .door, wallID: wallID, offset: offset, width: width, sillHeight: 0, height: 2.03,
+            swing: DoorSwing(style: .hinged, hinge: .nearStart, direction: .inward))
+    }
+
+    private func issues(_ room: Room) -> [ValidationIssue] {
+        do {
+            _ = try room.validated()
+            return []
+        } catch {
+            return error.issues
+        }
+    }
+
+    // MARK: Review Focus 3 — outlines
+
+    @Test func clockwiseOutlineIsNormalized() throws {
+        let clockwise = Array(square.reversed())
+        let room = makeRoom(outline: clockwise, openings: [door(on: "wall-2", offset: 0.5)])
+        let doorSpanBefore = room.openings[0].segment(in: room)
+
+        let valid = try room.validated()
+        #expect(valid.outlinePolygon.isCounterclockwiseFromAbove)
+        #expect(valid.walls.count == 4)
+        for (wall, edge) in zip(valid.walls, valid.outlinePolygon.edges) {
+            #expect(wall.start == edge.a && wall.end == edge.b)
+        }
+        let doorSpanAfter = valid.openings[0].segment(in: valid)
+        #expect(Set([doorSpanAfter.a, doorSpanAfter.b]).count == 2)
+        #expect(
+            isClose(doorSpanAfter.midpoint, doorSpanBefore.midpoint)
+                && isClose(doorSpanAfter.length, doorSpanBefore.length))
+        #expect(valid.openings[0].swing?.hinge == .nearEnd)
+    }
+
+    @Test func repeatedClosingVertexIsDropped() throws {
+        var room = makeRoom(outline: square)
+        room.outline.append(square[0])
+        let valid = try room.validated()
+        #expect(valid.outline == square)
+        #expect(valid.walls.map(\.id) == ["wall-1", "wall-2", "wall-3", "wall-4"])
+    }
+
+    @Test func collinearVertexIsDroppedAndItsWallsMerged() throws {
+        // wall-2 and wall-3 both run along z = 4; the door sits on the second piece.
+        let outline = [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 1.5, z: 4), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0)]
+        let room = makeRoom(outline: outline, openings: [door(on: "wall-3", offset: 0.5)])
+        let valid = try room.validated()
+        #expect(valid.outline == square)
+        #expect(valid.walls.map(\.id) == ["wall-1", "wall-2", "wall-4", "wall-5"])
+        #expect(valid.openings[0].wallID == "wall-2")
+        #expect(isClose(valid.openings[0].offset, 2.0))
+    }
+
+    @Test func fewerThanThreeVerticesIsRejected() {
+        let found = issues(makeRoom(outline: [Vec2(x: 0, z: 0), Vec2(x: 4, z: 0)]))
+        #expect(found.contains { $0.path == "/outline" && $0.problem.contains("fewer than three") })
+    }
+
+    @Test func threeCollinearVerticesAreRejected() {
+        let found = issues(makeRoom(outline: [Vec2(x: 0, z: 0), Vec2(x: 2, z: 0), Vec2(x: 4, z: 0)]))
+        #expect(found.contains { $0.path == "/outline" && $0.problem.contains("fewer than three") })
+    }
+
+    @Test func selfIntersectingOutlineIsRejected() {
+        let bowTie = [Vec2(x: 0, z: 0), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0), Vec2(x: 0, z: 4)]
+        let found = issues(makeRoom(outline: bowTie))
+        #expect(found.contains { $0.path == "/outline" && $0.problem.contains("self-intersecting") })
+    }
+
+    @Test func nonFiniteOutlineVertexIsRejected() {
+        var outline = square
+        outline[2] = Vec2(x: .nan, z: 4)
+        let found = issues(makeRoom(outline: outline))
+        #expect(found.contains { $0.path == "/outline/2" && $0.problem.contains("not finite") })
+    }
+
+    // MARK: Review Focus 4 — openings
+
+    @Test func openingPastTheEndOfItsWallIsRejected() {
+        let found = issues(makeRoom(outline: square, openings: [door(on: "wall-2", offset: 3.5)]))
+        #expect(found.contains { $0.path == "/openings/0" && $0.problem.contains("past the end of wall 'wall-2'") })
+    }
+
+    @Test func overlappingOpeningsOnOneWallAreRejected() {
+        let openings = [door(on: "wall-2", offset: 0.5), door(on: "wall-2", offset: 1.0, id: "door-2")]
+        let found = issues(makeRoom(outline: square, openings: openings))
+        #expect(found.contains { $0.path == "/openings/1" && $0.problem.contains("overlaps opening 'door-1'") })
+    }
+
+    @Test func openingOnAnUnknownWallIsRejected() {
+        let found = issues(makeRoom(outline: square, openings: [door(on: "wall-9", offset: 0.5)]))
+        #expect(found.contains { $0.path == "/openings/0/wallID" && $0.problem.contains("unknown wall 'wall-9'") })
+    }
+
+    @Test func swingOnAWindowIsRejected() {
+        let window = Opening(
+            id: "window-1", kind: .window, wallID: "wall-1", offset: 1, width: 1, sillHeight: 0.8, height: 1.2,
+            swing: DoorSwing(style: .hinged, hinge: .nearStart, direction: .inward))
+        let found = issues(makeRoom(outline: square, openings: [window]))
+        #expect(found.contains { $0.path == "/openings/0/swing" })
+    }
+
+    // MARK: Walls, features and reporting
+
+    @Test func wallThatIsNotOnTheOutlineIsRejected() {
+        var room = makeRoom(outline: square)
+        room.walls.append(Wall(id: "wall-5", start: Vec2(x: 1, z: 1), end: Vec2(x: 2, z: 1), height: 2.44))
+        let found = issues(room)
+        #expect(found.contains { $0.path == "/walls/4" && $0.problem.contains("does not run along") })
+    }
+
+    @Test func outlineEdgeWithoutAWallIsRejected() {
+        var room = makeRoom(outline: square)
+        room.walls.removeLast()
+        let found = issues(room)
+        #expect(found.contains { $0.path == "/walls" && $0.problem.contains("no wall") })
+    }
+
+    @Test func featureOutsideTheRoomIsRejected() {
+        let feature = FixedFeature(
+            id: "column-1", kind: .column,
+            footprint: OrientedBox(center: Vec2(x: 5, z: 2), width: 0.4, depth: 0.4, yawDegrees: 0), height: 2.44,
+            blocksFloor: true)
+        let found = issues(makeRoom(outline: square, fixedFeatures: [feature]))
+        #expect(found.contains { $0.path == "/fixedFeatures/0/footprint" && $0.problem.contains("outside") })
+    }
+
+    @Test func everyIssueIsReportedNotOnlyTheFirst() {
+        var room = makeRoom(
+            outline: square, openings: [door(on: "wall-9", offset: 0.5), door(on: "wall-1", offset: 3.9, id: "door-2")])
+        room.ceilingHeight = -1
+        let found = issues(room)
+        #expect(Set(found.map(\.path)) == ["/ceilingHeight", "/openings/0/wallID", "/openings/1"])
+    }
+
+    @Test func validationErrorDescriptionListsEveryIssue() {
+        let error = ValidationError(issues: [
+            ValidationIssue(path: "/outline", problem: "is self-intersecting"),
+            ValidationIssue(path: "/ceilingHeight", problem: "must be greater than zero"),
+        ])
+        #expect(error.description.contains("/outline: is self-intersecting"))
+        #expect(error.description.contains("/ceilingHeight: must be greater than zero"))
+    }
+}

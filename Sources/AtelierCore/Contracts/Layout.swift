@@ -1,0 +1,152 @@
+import Foundation
+
+/// One design for a room: the items placed in it and the zones they serve.
+public struct Layout: Codable, Sendable, Equatable {
+    public static let currentSchemaVersion = 1
+
+    public var schemaVersion: Int
+    public var id: String
+    public var roomID: String
+    public var name: String
+    public var items: [PlacedItem]
+    public var zones: [Zone]
+    public var style: StyleDirection?
+    public var rationale: String?
+    public var provenance: LayoutProvenance
+
+    public init(
+        schemaVersion: Int = Layout.currentSchemaVersion,
+        id: String,
+        roomID: String,
+        name: String,
+        items: [PlacedItem],
+        zones: [Zone],
+        style: StyleDirection? = nil,
+        rationale: String? = nil,
+        provenance: LayoutProvenance
+    ) {
+        self.schemaVersion = schemaVersion
+        self.id = id
+        self.roomID = roomID
+        self.name = name
+        self.items = items
+        self.zones = zones
+        self.style = style
+        self.rationale = rationale
+        self.provenance = provenance
+    }
+
+    public func item(_ id: String) -> PlacedItem? {
+        items.first { $0.id == id }
+    }
+
+    public func zone(_ id: String) -> Zone? {
+        zones.first { $0.id == id }
+    }
+}
+
+/// An area of the room organized around one purpose.
+public struct Zone: Codable, Sendable, Equatable {
+    public var id: String
+    public var purpose: ZonePurpose
+    public var focalPoint: FocalPoint?
+
+    public init(id: String, purpose: ZonePurpose, focalPoint: FocalPoint? = nil) {
+        self.id = id
+        self.purpose = purpose
+        self.focalPoint = focalPoint
+    }
+}
+
+public enum ZonePurpose: String, Codable, Sendable, CaseIterable {
+    case conversation
+    case media
+    case sleeping
+    case work
+    case dining
+    case reading
+    case storage
+    case entry
+}
+
+/// Something in the plan that a zone faces or a relationship refers to. Encodes as `{"type": "<case>", …fields}`.
+public enum FocalPoint: Sendable, Equatable, Hashable {
+    case item(id: String)
+    case opening(id: String)
+    case feature(id: String)
+    /// A point `offset` meters along the wall from its `start`.
+    case wallPoint(wallID: String, offset: Double)
+}
+
+extension FocalPoint: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case id
+        case wallID
+        case offset
+    }
+
+    enum Tag: String, Codable, CaseIterable {
+        case item
+        case opening
+        case feature
+        case wallPoint
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Tag.self, forKey: .type) {
+        case .item: self = .item(id: try container.decode(String.self, forKey: .id))
+        case .opening: self = .opening(id: try container.decode(String.self, forKey: .id))
+        case .feature: self = .feature(id: try container.decode(String.self, forKey: .id))
+        case .wallPoint:
+            self = .wallPoint(
+                wallID: try container.decode(String.self, forKey: .wallID),
+                offset: try container.decode(Double.self, forKey: .offset))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .item(let id):
+            try container.encode(Tag.item, forKey: .type)
+            try container.encode(id, forKey: .id)
+        case .opening(let id):
+            try container.encode(Tag.opening, forKey: .type)
+            try container.encode(id, forKey: .id)
+        case .feature(let id):
+            try container.encode(Tag.feature, forKey: .type)
+            try container.encode(id, forKey: .id)
+        case .wallPoint(let wallID, let offset):
+            try container.encode(Tag.wallPoint, forKey: .type)
+            try container.encode(wallID, forKey: .wallID)
+            try container.encode(offset, forKey: .offset)
+        }
+    }
+}
+
+/// How a layout was produced.
+public struct LayoutProvenance: Codable, Sendable, Equatable {
+    public enum Path: String, Codable, Sendable, CaseIterable {
+        /// Written by hand, such as a fixture.
+        case handAuthored
+        /// A model returned the complete layout with coordinates.
+        case direct
+        /// A model returned a design intent and the solver placed the items.
+        case intent
+        /// Produced by applying edit operations to an earlier layout.
+        case edited
+    }
+
+    public var path: Path
+    /// The model that produced the layout, when one did.
+    public var model: String?
+    public var createdAt: Date
+
+    public init(path: Path, model: String? = nil, createdAt: Date) {
+        self.path = path
+        self.model = model
+        self.createdAt = createdAt
+    }
+}

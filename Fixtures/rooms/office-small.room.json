@@ -1,0 +1,122 @@
+{
+  "ceilingHeight" : 2.44,
+  "fixedFeatures" : [
+    {
+      "blocksFloor" : true,
+      "footprint" : {
+        "center" : {
+          "x" : 1.5,
+          "z" : 3.29
+        },
+        "depth" : 0.12,
+        "width" : 1.0,
+        "yawDegrees" : 180
+      },
+      "height" : 0.6,
+      "id" : "radiator-1",
+      "kind" : "radiator"
+    }
+  ],
+  "id" : "office-small",
+  "name" : "Home office, small",
+  "openings" : [
+    {
+      "height" : 2.03,
+      "id" : "door-1",
+      "kind" : "door",
+      "offset" : 0.2,
+      "sillHeight" : 0,
+      "swing" : {
+        "direction" : "inward",
+        "hinge" : "nearStart",
+        "style" : "hinged"
+      },
+      "wallID" : "wall-4",
+      "width" : 0.81
+    },
+    {
+      "height" : 1.22,
+      "id" : "window-1",
+      "kind" : "window",
+      "offset" : 0.9,
+      "sillHeight" : 0.76,
+      "wallID" : "wall-2",
+      "width" : 1.2
+    }
+  ],
+  "outline" : [
+    {
+      "x" : 0,
+      "z" : 0
+    },
+    {
+      "x" : 0,
+      "z" : 3.35
+    },
+    {
+      "x" : 3.05,
+      "z" : 3.35
+    },
+    {
+      "x" : 3.05,
+      "z" : 0
+    }
+  ],
+  "provenance" : {
+    "capturedAt" : "2026-09-28T00:00:00Z",
+    "notes" : "Made-up fixture. 10 x 11 ft office with a radiator under the window.",
+    "source" : "handAuthored"
+  },
+  "roomType" : "homeOffice",
+  "schemaVersion" : 1,
+  "walls" : [
+    {
+      "end" : {
+        "x" : 0,
+        "z" : 3.35
+      },
+      "height" : 2.44,
+      "id" : "wall-1",
+      "start" : {
+        "x" : 0,
+        "z" : 0
+      }
+    },
+    {
+      "end" : {
+        "x" : 3.05,
+        "z" : 3.35
+      },
+      "height" : 2.44,
+      "id" : "wall-2",
+      "start" : {
+        "x" : 0,
+        "z" : 3.35
+      }
+    },
+    {
+      "end" : {
+        "x" : 3.05,
+        "z" : 0
+      },
+      "height" : 2.44,
+      "id" : "wall-3",
+      "start" : {
+        "x" : 3.05,
+        "z" : 3.35
+      }
+    },
+    {
+      "end" : {
+        "x" : 0,
+        "z" : 0
+      },
+      "height" : 2.44,
+      "id" : "wall-4",
+      "start" : {
+        "x" : 3.05,
+        "z" : 0
+      }
+    }
+  ]
+}

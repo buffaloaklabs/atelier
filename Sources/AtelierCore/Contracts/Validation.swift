@@ -1,0 +1,440 @@
+import Foundation
+
+/// One problem found in a contract. `path` is a JSON Pointer to the offending value, such as `/items/2/size/width`.
+public struct ValidationIssue: Codable, Sendable, Equatable, CustomStringConvertible {
+    public var path: String
+    public var problem: String
+
+    public init(path: String, problem: String) {
+        self.path = path
+        self.problem = problem
+    }
+
+    public var description: String {
+        "\(path): \(problem)"
+    }
+}
+
+/// Every problem found while validating a contract, not only the first.
+public struct ValidationError: Error, Sendable, Equatable, CustomStringConvertible {
+    public var issues: [ValidationIssue]
+
+    public init(issues: [ValidationIssue]) {
+        self.issues = issues
+    }
+
+    public var description: String {
+        let count = issues.count == 1 ? "1 problem" : "\(issues.count) problems"
+        return (["\(count):"] + issues.map { "  \($0)" }).joined(separator: "\n")
+    }
+}
+
+/// How far a wall's ends may sit from its outline edge, and how far a feature may poke through the outline.
+private let geometryTolerance = 0.01
+
+// MARK: - Room
+
+extension Room {
+    /// This room checked and normalized.
+    ///
+    /// The outline loses a repeated closing vertex and collinear vertices and is turned counterclockwise as seen from
+    /// above. Walls are rebuilt to match its edges in order: walls split by a dropped collinear vertex merge under the
+    /// first piece's ID, and openings move onto the merged or reversed walls with their offsets and hinges adjusted.
+    /// Everything else wrong is reported: an outline with fewer than three vertices or crossing edges, walls off the
+    /// outline, openings that do not fit their wall or overlap, unknown IDs, and non-finite or non-positive numbers.
+    public func validated() throws(ValidationError) -> Room {
+        var issues = IssueList()
+        issues.checkSchemaVersion(schemaVersion, current: Room.currentSchemaVersion)
+        issues.checkID(id, at: "/id")
+        issues.checkPositive(ceilingHeight, at: "/ceilingHeight")
+
+        let polygon = validatedOutline(into: &issues)
+        let usableWalls = validatedWallIndices(into: &issues)
+        var rebuiltWalls: [Wall] = []
+        var placements: [String: WallPlacement] = [:]
+        if let polygon {
+            (rebuiltWalls, placements) = rebuildWalls(along: polygon, using: usableWalls, into: &issues)
+        }
+        let movedOpenings = validatedOpenings(
+            usableWalls: usableWalls, placements: placements, rebuiltWalls: rebuiltWalls, into: &issues)
+        let features = validatedFeatures(inside: polygon, into: &issues)
+
+        guard issues.isEmpty, let polygon else { throw ValidationError(issues: issues.items) }
+        var room = self
+        room.outline = polygon.vertices
+        room.walls = rebuiltWalls
+        room.openings = movedOpenings
+        room.fixedFeatures = features
+        return room
+    }
+
+    private func validatedOutline(into issues: inout IssueList) -> Polygon? {
+        let nonFinite = outline.indices.filter { !outline[$0].isFinite }
+        for index in nonFinite {
+            issues.add("/outline/\(index)", "is not finite")
+        }
+        guard nonFinite.isEmpty else { return nil }
+        let normalized = outlinePolygon.normalized()
+        if normalized.vertices.count < 3 {
+            issues.add("/outline", "has fewer than three distinct, non-collinear vertices")
+            return nil
+        }
+        if !normalized.isSimple {
+            issues.add("/outline", "is self-intersecting: two of its edges cross or touch")
+            return nil
+        }
+        return normalized
+    }
+
+    private func validatedWallIndices(into issues: inout IssueList) -> [Int] {
+        if walls.isEmpty {
+            issues.add("/walls", "is empty; every outline edge needs a wall")
+        }
+        var seen = Set<String>()
+        var usable: [Int] = []
+        for (index, wall) in walls.enumerated() {
+            let path = "/walls/\(index)"
+            var ok = issues.checkID(wall.id, at: "\(path)/id")
+            if ok && !seen.insert(wall.id).inserted {
+                issues.add("\(path)/id", "duplicates wall '\(wall.id)'")
+                ok = false
+            }
+            ok = issues.checkFinite(wall.start, at: "\(path)/start") && ok
+            ok = issues.checkFinite(wall.end, at: "\(path)/end") && ok
+            ok = issues.checkPositive(wall.height, at: "\(path)/height") && ok
+            if ok && wall.length <= 1e-6 {
+                issues.add(path, "has zero length")
+                ok = false
+            }
+            if ok { usable.append(index) }
+        }
+        return usable
+    }
+
+    private func rebuildWalls(
+        along polygon: Polygon,
+        using usableWalls: [Int],
+        into issues: inout IssueList
+    ) -> ([Wall], [String: WallPlacement]) {
+        var rebuilt: [Wall] = []
+        var placements: [String: WallPlacement] = [:]
+        var placed = Set<Int>()
+        for edge in polygon.edges {
+            func along(_ wall: Wall) -> Double {
+                min((wall.start - edge.a).dot(edge.direction), (wall.end - edge.a).dot(edge.direction))
+            }
+            let pieces = usableWalls.filter { index in
+                !placed.contains(index)
+                    && edge.distance(to: walls[index].start) <= geometryTolerance
+                    && edge.distance(to: walls[index].end) <= geometryTolerance
+            }
+            .sorted { along(walls[$0]) < along(walls[$1]) }
+            guard let first = pieces.first else {
+                issues.add(
+                    "/walls", "has no wall along the outline edge from \(describe(edge.a)) to \(describe(edge.b))")
+                continue
+            }
+            let covered = pieces.map { walls[$0].length }.reduce(0, +)
+            if abs(covered - edge.length) > 2 * geometryTolerance {
+                issues.add(
+                    "/walls",
+                    "covers \(meters(covered)) of the \(meters(edge.length)) outline edge from \(describe(edge.a)) "
+                        + "to \(describe(edge.b))")
+            }
+            let id = walls[first].id
+            rebuilt.append(Wall(id: id, start: edge.a, end: edge.b, height: walls[first].height))
+            for index in pieces {
+                placed.insert(index)
+                let wall = walls[index]
+                placements[wall.id] = WallPlacement(
+                    wallID: id,
+                    startAlong: along(wall),
+                    reversed: (wall.end - wall.start).dot(edge.direction) < 0,
+                    length: wall.length)
+            }
+        }
+        for index in usableWalls where !placed.contains(index) {
+            issues.add("/walls/\(index)", "does not run along an edge of the outline")
+        }
+        return (rebuilt, placements)
+    }
+
+    private func validatedOpenings(
+        usableWalls: [Int],
+        placements: [String: WallPlacement],
+        rebuiltWalls: [Wall],
+        into issues: inout IssueList
+    ) -> [Opening] {
+        var seen = Set<String>()
+        var moved: [(index: Int, opening: Opening)] = []
+        for (index, opening) in openings.enumerated() {
+            let path = "/openings/\(index)"
+            var ok = issues.checkID(opening.id, at: "\(path)/id")
+            if ok && !seen.insert(opening.id).inserted {
+                issues.add("\(path)/id", "duplicates opening '\(opening.id)'")
+                ok = false
+            }
+            ok = issues.checkNonNegative(opening.offset, at: "\(path)/offset") && ok
+            ok = issues.checkPositive(opening.width, at: "\(path)/width") && ok
+            ok = issues.checkNonNegative(opening.sillHeight, at: "\(path)/sillHeight") && ok
+            ok = issues.checkPositive(opening.height, at: "\(path)/height") && ok
+            if opening.swing != nil && !opening.isDoor {
+                issues.add(
+                    "\(path)/swing", "is only allowed on doors and closet doors, not on a \(opening.kind.rawValue)")
+            }
+            guard let wallIndex = walls.firstIndex(where: { $0.id == opening.wallID }) else {
+                issues.add("\(path)/wallID", "names unknown wall '\(opening.wallID)'")
+                continue
+            }
+            let wall = walls[wallIndex]
+            guard ok, usableWalls.contains(wallIndex) else { continue }
+            if opening.offset + opening.width > wall.length + 1e-6 {
+                issues.add(
+                    path,
+                    "runs past the end of wall '\(wall.id)': offset \(meters(opening.offset)) plus width "
+                        + "\(meters(opening.width)) is more than the wall's \(meters(wall.length))")
+                continue
+            }
+            if opening.sillHeight + opening.height > wall.height + 1e-6 {
+                issues.add(
+                    "\(path)/height",
+                    "reaches \(meters(opening.sillHeight + opening.height)) above the floor, higher than wall "
+                        + "'\(wall.id)' (\(meters(wall.height)))")
+            }
+            guard let placement = placements[wall.id] else { continue }
+            var relocated = opening
+            relocated.wallID = placement.wallID
+            let offsetOnPiece = placement.reversed ? wall.length - opening.offset - opening.width : opening.offset
+            relocated.offset = placement.startAlong + offsetOnPiece
+            if placement.reversed, var swing = relocated.swing {
+                swing.hinge = swing.hinge == .nearStart ? .nearEnd : .nearStart
+                relocated.swing = swing
+            }
+            moved.append((index, relocated))
+        }
+
+        for wall in rebuiltWalls {
+            let onWall = moved.filter { $0.opening.wallID == wall.id }
+            for (position, later) in onWall.enumerated() {
+                for earlier in onWall[..<position] {
+                    let (a, b) = (earlier.opening, later.opening)
+                    if a.offset < b.offset + b.width - 1e-6 && b.offset < a.offset + a.width - 1e-6 {
+                        issues.add("/openings/\(later.index)", "overlaps opening '\(a.id)' on wall '\(wall.id)'")
+                    }
+                }
+            }
+        }
+        return moved.map(\.opening)
+    }
+
+    private func validatedFeatures(inside polygon: Polygon?, into issues: inout IssueList) -> [FixedFeature] {
+        var seen = Set<String>()
+        var result: [FixedFeature] = []
+        for (index, feature) in fixedFeatures.enumerated() {
+            let path = "/fixedFeatures/\(index)"
+            var ok = issues.checkID(feature.id, at: "\(path)/id")
+            if ok && !seen.insert(feature.id).inserted {
+                issues.add("\(path)/id", "duplicates fixed feature '\(feature.id)'")
+                ok = false
+            }
+            ok = issues.checkFootprint(feature.footprint, at: "\(path)/footprint") && ok
+            ok = issues.checkPositive(feature.height, at: "\(path)/height") && ok
+            var normalized = feature
+            normalized.footprint.yawDegrees = normalizedDegrees(feature.footprint.yawDegrees)
+            if ok, let polygon, !polygon.contains(normalized.footprint.shape, tolerance: geometryTolerance) {
+                issues.add("\(path)/footprint", "lies outside the room outline")
+            }
+            result.append(normalized)
+        }
+        return result
+    }
+}
+
+/// Where an original wall ended up after the outline was normalized.
+private struct WallPlacement {
+    /// The rebuilt wall it is now part of.
+    var wallID: String
+    /// Meters from the rebuilt wall's start to the original wall's nearer end.
+    var startAlong: Double
+    /// Whether the original wall ran against the rebuilt wall's direction.
+    var reversed: Bool
+    var length: Double
+}
+
+// MARK: - Layout
+
+extension Layout {
+    /// This layout checked against `room` (which must already be validated), with every yaw normalized into
+    /// [0, 360).
+    ///
+    /// Reports duplicate IDs, sizes that are not greater than zero, non-finite numbers, zone IDs and focal points that
+    /// name nothing, a layout made for another room, and malformed palette colors. An empty layout is valid.
+    public func validated(in room: Room) throws(ValidationError) -> Layout {
+        var issues = IssueList()
+        issues.checkSchemaVersion(schemaVersion, current: Layout.currentSchemaVersion)
+        issues.checkID(id, at: "/id")
+        if roomID != room.id {
+            issues.add("/roomID", "is '\(roomID)' but the room's id is '\(room.id)'")
+        }
+
+        var zoneIDs = Set<String>()
+        for (index, zone) in zones.enumerated() where issues.checkID(zone.id, at: "/zones/\(index)/id") {
+            if !zoneIDs.insert(zone.id).inserted {
+                issues.add("/zones/\(index)/id", "duplicates zone '\(zone.id)'")
+            }
+        }
+
+        var itemIDs = Set<String>()
+        var normalizedItems: [PlacedItem] = []
+        for (index, item) in items.enumerated() {
+            let path = "/items/\(index)"
+            if issues.checkID(item.id, at: "\(path)/id") && !itemIDs.insert(item.id).inserted {
+                issues.add("\(path)/id", "duplicates item '\(item.id)'")
+            }
+            issues.checkPositive(item.size.width, at: "\(path)/size/width")
+            issues.checkPositive(item.size.depth, at: "\(path)/size/depth")
+            issues.checkPositive(item.size.height, at: "\(path)/size/height")
+            issues.checkFinite(item.position, at: "\(path)/position")
+            issues.checkFinite(item.yawDegrees, at: "\(path)/yawDegrees")
+            issues.checkNonNegative(item.elevation, at: "\(path)/elevation")
+            if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
+                issues.add("\(path)/zoneID", "names unknown zone '\(zoneID)'")
+            }
+            var normalized = item
+            normalized.yawDegrees = normalizedDegrees(item.yawDegrees)
+            normalizedItems.append(normalized)
+        }
+
+        for (index, zone) in zones.enumerated() {
+            if let focalPoint = zone.focalPoint {
+                issues.checkReference(focalPoint, at: "/zones/\(index)/focalPoint", room: room, itemIDs: itemIDs)
+            }
+        }
+
+        if let style {
+            for (name, color) in [
+                ("dominant", style.palette.dominant), ("secondary", style.palette.secondary),
+                ("accent", style.palette.accent),
+            ] where !color.hasValidHex {
+                issues.add("/style/palette/\(name)/hex", "is '\(color.hex)', not a #RRGGBB color")
+            }
+        }
+
+        guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
+        var layout = self
+        layout.items = normalizedItems
+        return layout
+    }
+}
+
+// MARK: - Helpers
+
+/// An angle in degrees moved into [0, 360).
+func normalizedDegrees(_ degrees: Double) -> Double {
+    guard degrees.isFinite else { return degrees }
+    var result = degrees.truncatingRemainder(dividingBy: 360)
+    if result < 0 { result += 360 }
+    if result >= 360 { result -= 360 }
+    return result == 0 ? 0 : result
+}
+
+private func meters(_ value: Double) -> String {
+    String(format: "%.2f m", value)
+}
+
+private func describe(_ point: Vec2) -> String {
+    String(format: "(%.2f, %.2f)", point.x, point.z)
+}
+
+/// Accumulates issues so validation reports all of them.
+struct IssueList {
+    private(set) var items: [ValidationIssue] = []
+
+    var isEmpty: Bool { items.isEmpty }
+
+    mutating func add(_ path: String, _ problem: String) {
+        items.append(ValidationIssue(path: path, problem: problem))
+    }
+
+    mutating func checkSchemaVersion(_ version: Int, current: Int) {
+        if version < 1 {
+            add("/schemaVersion", "is \(version); it must be at least 1")
+        } else if version > current {
+            add("/schemaVersion", "is \(version), newer than version \(current), the newest this build reads")
+        }
+    }
+
+    @discardableResult
+    mutating func checkID(_ id: String, at path: String) -> Bool {
+        guard id.isEmpty else { return true }
+        add(path, "is empty")
+        return false
+    }
+
+    @discardableResult
+    mutating func checkFinite(_ value: Double, at path: String) -> Bool {
+        guard value.isFinite else {
+            add(path, "is not finite")
+            return false
+        }
+        return true
+    }
+
+    @discardableResult
+    mutating func checkFinite(_ point: Vec2, at path: String) -> Bool {
+        guard point.isFinite else {
+            add(path, "is not finite")
+            return false
+        }
+        return true
+    }
+
+    @discardableResult
+    mutating func checkPositive(_ value: Double, at path: String) -> Bool {
+        guard checkFinite(value, at: path) else { return false }
+        guard value > 0 else {
+            add(path, "must be greater than zero (got \(value))")
+            return false
+        }
+        return true
+    }
+
+    @discardableResult
+    mutating func checkNonNegative(_ value: Double, at path: String) -> Bool {
+        guard checkFinite(value, at: path) else { return false }
+        guard value >= 0 else {
+            add(path, "must not be negative (got \(value))")
+            return false
+        }
+        return true
+    }
+
+    @discardableResult
+    mutating func checkFootprint(_ box: OrientedBox, at path: String) -> Bool {
+        var ok = checkFinite(box.center, at: "\(path)/center")
+        ok = checkPositive(box.width, at: "\(path)/width") && ok
+        ok = checkPositive(box.depth, at: "\(path)/depth") && ok
+        ok = checkFinite(box.yawDegrees, at: "\(path)/yawDegrees") && ok
+        return ok
+    }
+
+    /// Checks that `reference` names an item in the layout or an opening, feature or wall of the room.
+    mutating func checkReference(_ reference: FocalPoint, at path: String, room: Room, itemIDs: Set<String>) {
+        switch reference {
+        case .item(let id):
+            if !itemIDs.contains(id) { add(path, "names unknown item '\(id)'") }
+        case .opening(let id):
+            if room.opening(id) == nil { add(path, "names unknown opening '\(id)'") }
+        case .feature(let id):
+            if room.fixedFeature(id) == nil { add(path, "names unknown fixed feature '\(id)'") }
+        case .wallPoint(let wallID, let offset):
+            guard let wall = room.wall(wallID) else {
+                add(path, "names unknown wall '\(wallID)'")
+                return
+            }
+            if !offset.isFinite || offset < 0 || offset > wall.length + 1e-6 {
+                add(path, "has offset \(offset), outside wall '\(wallID)' (\(meters(wall.length)) long)")
+            }
+        }
+    }
+}

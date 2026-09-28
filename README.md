@@ -24,6 +24,7 @@ swift run atelier --help
 
 | Variable | Default | Purpose |
 |---|---|---|
+| `ATELIER_FIXTURES_DIR` | `Fixtures/`, found by walking up from the current directory | Where the fixture rooms and layouts live. |
 | `ATELIER_DATA_DIR` | `~/Library/Application Support/Atelier` | Where real scans, eval runs and ratings live. Nothing under it goes into git. |
 
 ## License

@@ -80,6 +80,11 @@ struct PolygonTests {
             clean.vertices == [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 3, z: 4), Vec2(x: 3, z: 0)])
     }
 
+    @Test func normalizedCollapsesThreeCollinearPointsBelowAPolygon() {
+        let line = Polygon(vertices: [Vec2(x: 0, z: 0), Vec2(x: 2, z: 0), Vec2(x: 4, z: 0)])
+        #expect(line.normalized().vertices.count < 3)
+    }
+
     @Test func bowTieIsNotSimple() {
         let bowTie = Polygon(vertices: [
             Vec2(x: 0, z: 0), Vec2(x: 2, z: 2), Vec2(x: 2, z: 0), Vec2(x: 0, z: 2),

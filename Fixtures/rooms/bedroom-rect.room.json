@@ -1,0 +1,120 @@
+{
+  "ceilingHeight" : 2.44,
+  "fixedFeatures" : [],
+  "id" : "bedroom-rect",
+  "name" : "Bedroom, rectangular",
+  "openings" : [
+    {
+      "height" : 2.03,
+      "id" : "door-1",
+      "kind" : "door",
+      "offset" : 0.2,
+      "sillHeight" : 0,
+      "swing" : {
+        "direction" : "inward",
+        "hinge" : "nearStart",
+        "style" : "hinged"
+      },
+      "wallID" : "wall-4",
+      "width" : 0.81
+    },
+    {
+      "height" : 2.03,
+      "id" : "closet-1",
+      "kind" : "closetDoor",
+      "offset" : 0.3,
+      "sillHeight" : 0,
+      "swing" : {
+        "direction" : "inward",
+        "hinge" : "nearStart",
+        "style" : "sliding"
+      },
+      "wallID" : "wall-3",
+      "width" : 1.52
+    },
+    {
+      "height" : 1.22,
+      "id" : "window-1",
+      "kind" : "window",
+      "offset" : 1.23,
+      "sillHeight" : 0.76,
+      "wallID" : "wall-2",
+      "width" : 1.2
+    }
+  ],
+  "outline" : [
+    {
+      "x" : 0,
+      "z" : 0
+    },
+    {
+      "x" : 0,
+      "z" : 3.96
+    },
+    {
+      "x" : 3.66,
+      "z" : 3.96
+    },
+    {
+      "x" : 3.66,
+      "z" : 0
+    }
+  ],
+  "provenance" : {
+    "capturedAt" : "2026-09-28T00:00:00Z",
+    "notes" : "Made-up fixture. 12 x 13 ft bedroom with a hinged door, a sliding closet door and one window.",
+    "source" : "handAuthored"
+  },
+  "roomType" : "bedroom",
+  "schemaVersion" : 1,
+  "walls" : [
+    {
+      "end" : {
+        "x" : 0,
+        "z" : 3.96
+      },
+      "height" : 2.44,
+      "id" : "wall-1",
+      "start" : {
+        "x" : 0,
+        "z" : 0
+      }
+    },
+    {
+      "end" : {
+        "x" : 3.66,
+        "z" : 3.96
+      },
+      "height" : 2.44,
+      "id" : "wall-2",
+      "start" : {
+        "x" : 0,
+        "z" : 3.96
+      }
+    },
+    {
+      "end" : {
+        "x" : 3.66,
+        "z" : 0
+      },
+      "height" : 2.44,
+      "id" : "wall-3",
+      "start" : {
+        "x" : 3.66,
+        "z" : 3.96
+      }
+    },
+    {
+      "end" : {
+        "x" : 0,
+        "z" : 0
+      },
+      "height" : 2.44,
+      "id" : "wall-4",
+      "start" : {
+        "x" : 3.66,
+        "z" : 0
+      }
+    }
+  ]
+}

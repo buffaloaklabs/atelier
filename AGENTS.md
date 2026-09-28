@@ -9,11 +9,15 @@ Drawing Room (codename Atelier) designs room layouts that deterministic design r
 ```
 Package.swift             One SwiftPM package: AtelierCore, AtelierCLIKit, atelier
 Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, schema, rules, renderer
-  Geometry/               Vec2 and the plan geometry built on it
+  Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, occupancy grid
+  Units/                  `Length`: meters to feet and inches and back
+  Contracts/              Room, Layout, DesignIntent, EditOperation, ProjectManifest; validation; JSON coding
+  Fixtures/               `FixtureCatalog`, which finds fixtures by name
 Sources/AtelierCLIKit/    ArgumentParser commands; `AtelierCommand` is the root
 Sources/atelier/          Three-line executable that runs `AtelierCommand`
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
+Fixtures/rooms/           Eight made-up rooms, `<name>.room.json`
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
 ```
 
@@ -23,7 +27,12 @@ Spikes/                   Earlier throwaway experiments (Private Cloud Compute p
 
 ## Contracts
 
-Spec section 5 defines them: `Room`, `Wall`, `Opening`, `DoorSwing`, `FixedFeature`, `CaptureProvenance`, `PlacedItem`, `Zone`, `FocalPoint`, `Layout`, `StyleDirection`, `DesignIntent`, `ItemIntent`, `Relationship`, `EditOperation` and the project manifest. Every contract is `Codable`, `Sendable` and `Equatable`, carries `schemaVersion` at the top level of each file, and has a JSON Schema generated into `schemas/`.
+Spec section 5 defines them, and `Sources/AtelierCore/Contracts/` holds them: `Room` (`Wall`, `Opening`, `DoorSwing`, `FixedFeature`, `CaptureProvenance`), `Layout` (`PlacedItem`, `Zone`, `FocalPoint`, `StyleDirection`, `LayoutProvenance`), `DesignIntent` (`ZoneIntent`, `ItemIntent`, `Relationship`), `EditOperation` and `ProjectManifest`. Every contract is `Codable`, `Sendable` and `Equatable`. `Room`, `Layout`, `DesignIntent` and `ProjectManifest` carry `schemaVersion` at the top level.
+
+- Read and write contract JSON only through `ContractCoding.encoder` and `.decoder` (sorted keys, pretty-printed, ISO 8601 dates).
+- Enums with associated values (`FocalPoint`, `Relationship`, `EditOperation`, `AlternativeScope`) encode as `{"type": "<case>", …fields}`.
+- Run `Room.validated()` before using a room and `Layout.validated(in:)` before using a layout. Validation normalizes the outline (drops a repeated closing vertex and collinear vertices, turns it counterclockwise from above, rebuilds walls and moves openings to match) and reports every other problem as a `ValidationIssue` with a JSON Pointer path. Geometry helpers such as `Opening.segment(in:)` assume a validated room.
+- An `OrientedBox`'s `right` is local +x: the right side as seen by someone standing in front of the item looking at its front.
 
 ## Commands
 
@@ -57,6 +66,7 @@ Spec section 5 defines them: `Room`, `Wall`, `Opening`, `DoorSwing`, `FixedFeatu
 
 - Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
 - `swift test --filter <name>` while iterating; `just check` before every commit.
+- Fixture rooms under `Fixtures/rooms/` are made up and hand-authored, with coordinates to two decimals. `FixtureCatalog` finds `Fixtures/` through `ATELIER_FIXTURES_DIR` or by walking up from the current directory.
 
 ## Commits
 

@@ -1,0 +1,115 @@
+import Foundation
+
+/// A room as captured or hand-authored: the geometric truth that nothing in a design may move.
+public struct Room: Codable, Sendable, Equatable {
+    public static let currentSchemaVersion = 1
+
+    public var schemaVersion: Int
+    public var id: String
+    public var name: String
+    public var roomType: RoomType
+    /// A simple polygon, stored counterclockwise as seen from above once validated.
+    public var outline: [Vec2]
+    public var ceilingHeight: Double
+    /// One wall per outline edge, in outline order.
+    public var walls: [Wall]
+    public var openings: [Opening]
+    public var fixedFeatures: [FixedFeature]
+    public var provenance: CaptureProvenance
+
+    public init(
+        schemaVersion: Int = Room.currentSchemaVersion,
+        id: String,
+        name: String,
+        roomType: RoomType,
+        outline: [Vec2],
+        ceilingHeight: Double,
+        walls: [Wall],
+        openings: [Opening],
+        fixedFeatures: [FixedFeature],
+        provenance: CaptureProvenance
+    ) {
+        self.schemaVersion = schemaVersion
+        self.id = id
+        self.name = name
+        self.roomType = roomType
+        self.outline = outline
+        self.ceilingHeight = ceilingHeight
+        self.walls = walls
+        self.openings = openings
+        self.fixedFeatures = fixedFeatures
+        self.provenance = provenance
+    }
+
+    public var outlinePolygon: Polygon {
+        Polygon(vertices: outline)
+    }
+
+    public func wall(_ id: String) -> Wall? {
+        walls.first { $0.id == id }
+    }
+
+    public func opening(_ id: String) -> Opening? {
+        openings.first { $0.id == id }
+    }
+
+    public func fixedFeature(_ id: String) -> FixedFeature? {
+        fixedFeatures.first { $0.id == id }
+    }
+}
+
+public enum RoomType: String, Codable, Sendable, CaseIterable {
+    case livingRoom
+    case bedroom
+    case homeOffice
+    case diningRoom
+    case other
+}
+
+/// One straight wall of the room, running from `start` to `end` along an outline edge.
+public struct Wall: Codable, Sendable, Equatable {
+    public var id: String
+    public var start: Vec2
+    public var end: Vec2
+    public var height: Double
+
+    public init(id: String, start: Vec2, end: Vec2, height: Double) {
+        self.id = id
+        self.start = start
+        self.end = end
+        self.height = height
+    }
+
+    public var segment: Segment {
+        Segment(a: start, b: end)
+    }
+
+    public var length: Double {
+        start.distance(to: end)
+    }
+
+    /// The unit normal pointing into the room, for a wall of an outline that runs counterclockwise as seen from above.
+    public var inwardNormal: Vec2 {
+        let direction = segment.direction
+        return Vec2(x: direction.z, z: -direction.x)
+    }
+}
+
+/// Where a room came from. Nothing downstream of capture branches on `source`.
+public struct CaptureProvenance: Codable, Sendable, Equatable {
+    public enum Source: String, Codable, Sendable, CaseIterable {
+        case handAuthored
+        case visionPro
+        case roomPlan
+    }
+
+    public var source: Source
+    public var capturedAt: Date
+    public var notes: String?
+
+    public init(source: Source, capturedAt: Date, notes: String? = nil) {
+        self.source = source
+        self.capturedAt = capturedAt
+        self.notes = notes
+    }
+}

@@ -1,0 +1,157 @@
+import Foundation
+
+/// One change a person (or the critic) asks for. Edits go through the validator, never straight into coordinates, and
+/// locked items are hard constraints. Encodes as `{"type": "<case>", …fields}`.
+public enum EditOperation: Sendable, Equatable {
+    /// Move an item so its footprint center is at `position`.
+    case move(itemID: String, position: Vec2)
+    /// Turn an item to face `yawDegrees`.
+    case rotate(itemID: String, yawDegrees: Double)
+    /// Replace an item with a different product that serves the same function, such as "something smaller" or "a
+    /// round one". Not the same as `tryAlternative`, which keeps the items and rearranges them.
+    case swap(itemID: String, constraint: String)
+    case add(item: ItemIntent)
+    case remove(itemID: String)
+    /// Change the style direction as the instruction describes.
+    case restyle(instruction: String)
+    case changeZoneIntent(zoneID: String, purpose: ZonePurpose)
+    case lock(itemID: String)
+    case unlock(itemID: String)
+    /// Keep the items and ask for a different arrangement of `scope`.
+    case tryAlternative(scope: AlternativeScope)
+}
+
+/// What `tryAlternative` rearranges. Encodes as `{"type": "<case>", …fields}`.
+public enum AlternativeScope: Sendable, Equatable {
+    case item(id: String)
+    case zone(id: String)
+    case room
+}
+
+extension EditOperation: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case itemID
+        case position
+        case yawDegrees
+        case constraint
+        case item
+        case instruction
+        case zoneID
+        case purpose
+        case scope
+    }
+
+    enum Tag: String, Codable, CaseIterable {
+        case move
+        case rotate
+        case swap
+        case add
+        case remove
+        case restyle
+        case changeZoneIntent
+        case lock
+        case unlock
+        case tryAlternative
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func itemID() throws -> String { try container.decode(String.self, forKey: .itemID) }
+
+        switch try container.decode(Tag.self, forKey: .type) {
+        case .move: self = .move(itemID: try itemID(), position: try container.decode(Vec2.self, forKey: .position))
+        case .rotate:
+            self = .rotate(itemID: try itemID(), yawDegrees: try container.decode(Double.self, forKey: .yawDegrees))
+        case .swap:
+            self = .swap(itemID: try itemID(), constraint: try container.decode(String.self, forKey: .constraint))
+        case .add: self = .add(item: try container.decode(ItemIntent.self, forKey: .item))
+        case .remove: self = .remove(itemID: try itemID())
+        case .restyle: self = .restyle(instruction: try container.decode(String.self, forKey: .instruction))
+        case .changeZoneIntent:
+            self = .changeZoneIntent(
+                zoneID: try container.decode(String.self, forKey: .zoneID),
+                purpose: try container.decode(ZonePurpose.self, forKey: .purpose))
+        case .lock: self = .lock(itemID: try itemID())
+        case .unlock: self = .unlock(itemID: try itemID())
+        case .tryAlternative:
+            self = .tryAlternative(scope: try container.decode(AlternativeScope.self, forKey: .scope))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .move(let itemID, let position):
+            try container.encode(Tag.move, forKey: .type)
+            try container.encode(itemID, forKey: .itemID)
+            try container.encode(position, forKey: .position)
+        case .rotate(let itemID, let yawDegrees):
+            try container.encode(Tag.rotate, forKey: .type)
+            try container.encode(itemID, forKey: .itemID)
+            try container.encode(yawDegrees, forKey: .yawDegrees)
+        case .swap(let itemID, let constraint):
+            try container.encode(Tag.swap, forKey: .type)
+            try container.encode(itemID, forKey: .itemID)
+            try container.encode(constraint, forKey: .constraint)
+        case .add(let item):
+            try container.encode(Tag.add, forKey: .type)
+            try container.encode(item, forKey: .item)
+        case .remove(let itemID):
+            try container.encode(Tag.remove, forKey: .type)
+            try container.encode(itemID, forKey: .itemID)
+        case .restyle(let instruction):
+            try container.encode(Tag.restyle, forKey: .type)
+            try container.encode(instruction, forKey: .instruction)
+        case .changeZoneIntent(let zoneID, let purpose):
+            try container.encode(Tag.changeZoneIntent, forKey: .type)
+            try container.encode(zoneID, forKey: .zoneID)
+            try container.encode(purpose, forKey: .purpose)
+        case .lock(let itemID):
+            try container.encode(Tag.lock, forKey: .type)
+            try container.encode(itemID, forKey: .itemID)
+        case .unlock(let itemID):
+            try container.encode(Tag.unlock, forKey: .type)
+            try container.encode(itemID, forKey: .itemID)
+        case .tryAlternative(let scope):
+            try container.encode(Tag.tryAlternative, forKey: .type)
+            try container.encode(scope, forKey: .scope)
+        }
+    }
+}
+
+extension AlternativeScope: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case type
+        case id
+    }
+
+    enum Tag: String, Codable, CaseIterable {
+        case item
+        case zone
+        case room
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Tag.self, forKey: .type) {
+        case .item: self = .item(id: try container.decode(String.self, forKey: .id))
+        case .zone: self = .zone(id: try container.decode(String.self, forKey: .id))
+        case .room: self = .room
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .item(let id):
+            try container.encode(Tag.item, forKey: .type)
+            try container.encode(id, forKey: .id)
+        case .zone(let id):
+            try container.encode(Tag.zone, forKey: .type)
+            try container.encode(id, forKey: .id)
+        case .room:
+            try container.encode(Tag.room, forKey: .type)
+        }
+    }
+}

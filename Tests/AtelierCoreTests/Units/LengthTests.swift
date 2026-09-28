@@ -1,0 +1,49 @@
+import Testing
+
+@testable import AtelierCore
+
+struct LengthTests {
+    @Test(arguments: [
+        (0.4064, "1′ 4″"),
+        (2.4384, "8′ 0″"),
+        (0.0127, "0′ ½″"),
+        (0.51, "1′ 8″"),
+        (0.2159, "0′ 8½″"),
+        (0.3048, "1′ 0″"),
+        (-0.3048, "−1′ 0″"),
+    ])
+    func feetAndInchesRoundsToTheNearestHalfInch(meters: Double, text: String) {
+        #expect(Length.feetAndInches(meters) == text)
+    }
+
+    @Test func roundingCarriesIntoTheNextFoot() {
+        #expect(Length.feetAndInches(0.3047) == "1′ 0″")
+    }
+
+    @Test(arguments: [
+        ("8'", 2.4384),
+        ("8' 6\"", 2.5908),
+        ("8ft 6in", 2.5908),
+        ("102\"", 2.5908),
+        ("2.5m", 2.5),
+        ("250 cm", 2.5),
+        ("8′ 6½″", 2.6035),
+        ("30 in", 0.762),
+        ("1200mm", 1.2),
+    ])
+    func parseAcceptsCommonForms(text: String, meters: Double) throws {
+        let parsed = try #require(Length.parse(text))
+        #expect(isClose(parsed, meters, within: 1e-9))
+    }
+
+    @Test(arguments: ["", "eight feet", "8", "2m 30cm", "6\" 8'", "8' 6\" 3\"", "1.2.3m", "-2m"])
+    func parseRejectsMalformedText(text: String) {
+        #expect(Length.parse(text) == nil)
+    }
+
+    @Test(arguments: [0.0127, 0.4064, 0.91, 2.44, 4.27, 7.5])
+    func formattedTextParsesBackWithinAQuarterInch(meters: Double) throws {
+        let parsed = try #require(Length.parse(Length.feetAndInches(meters)))
+        #expect(abs(parsed - meters) <= 0.0254 / 4 + 1e-12)
+    }
+}

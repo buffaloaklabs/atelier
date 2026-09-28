@@ -1,0 +1,115 @@
+{
+  "ceilingHeight" : 2.44,
+  "fixedFeatures" : [],
+  "id" : "living-rect",
+  "name" : "Living room, rectangular",
+  "openings" : [
+    {
+      "height" : 2.03,
+      "id" : "door-1",
+      "kind" : "door",
+      "offset" : 0.3,
+      "sillHeight" : 0,
+      "swing" : {
+        "direction" : "inward",
+        "hinge" : "nearStart",
+        "style" : "hinged"
+      },
+      "wallID" : "wall-4",
+      "width" : 0.91
+    },
+    {
+      "height" : 1.37,
+      "id" : "window-1",
+      "kind" : "window",
+      "offset" : 1.5,
+      "sillHeight" : 0.76,
+      "wallID" : "wall-1",
+      "width" : 1.2
+    },
+    {
+      "height" : 1.37,
+      "id" : "window-2",
+      "kind" : "window",
+      "offset" : 1.8,
+      "sillHeight" : 0.76,
+      "wallID" : "wall-3",
+      "width" : 1.0
+    }
+  ],
+  "outline" : [
+    {
+      "x" : 0,
+      "z" : 0
+    },
+    {
+      "x" : 0,
+      "z" : 4.88
+    },
+    {
+      "x" : 4.27,
+      "z" : 4.88
+    },
+    {
+      "x" : 4.27,
+      "z" : 0
+    }
+  ],
+  "provenance" : {
+    "capturedAt" : "2026-09-28T00:00:00Z",
+    "notes" : "Made-up fixture. 14 x 16 ft living room with one door and windows on two walls.",
+    "source" : "handAuthored"
+  },
+  "roomType" : "livingRoom",
+  "schemaVersion" : 1,
+  "walls" : [
+    {
+      "end" : {
+        "x" : 0,
+        "z" : 4.88
+      },
+      "height" : 2.44,
+      "id" : "wall-1",
+      "start" : {
+        "x" : 0,
+        "z" : 0
+      }
+    },
+    {
+      "end" : {
+        "x" : 4.27,
+        "z" : 4.88
+      },
+      "height" : 2.44,
+      "id" : "wall-2",
+      "start" : {
+        "x" : 0,
+        "z" : 4.88
+      }
+    },
+    {
+      "end" : {
+        "x" : 4.27,
+        "z" : 0
+      },
+      "height" : 2.44,
+      "id" : "wall-3",
+      "start" : {
+        "x" : 4.27,
+        "z" : 4.88
+      }
+    },
+    {
+      "end" : {
+        "x" : 0,
+        "z" : 0
+      },
+      "height" : 2.44,
+      "id" : "wall-4",
+      "start" : {
+        "x" : 4.27,
+        "z" : 0
+      }
+    }
+  ]
+}

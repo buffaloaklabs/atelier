@@ -51,7 +51,7 @@ public struct Polygon: Codable, Sendable, Hashable {
         }
 
         var changed = true
-        while changed && points.count > 3 {
+        while changed && points.count >= 3 {
             changed = false
             for index in points.indices {
                 let previous = points[(index + points.count - 1) % points.count]

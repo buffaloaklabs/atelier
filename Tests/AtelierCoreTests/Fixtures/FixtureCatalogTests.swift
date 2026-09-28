@@ -1,0 +1,86 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+struct FixtureCatalogTests {
+    private let catalog = FixtureCatalog(root: fixturesRoot)
+
+    @Test func listsAllEightRooms() {
+        #expect(
+            catalog.rooms() == [
+                "bedroom-bay", "bedroom-rect", "dining-rect", "living-dining-open", "living-l-shaped", "living-narrow",
+                "living-rect", "office-small",
+            ])
+    }
+
+    @Test func everyRoomLoadsAndValidates() throws {
+        for name in catalog.rooms() {
+            let room = try catalog.room(name)
+            #expect(room.id == name)
+            #expect(room.outlinePolygon.isCounterclockwiseFromAbove)
+            #expect(try room.validated() == room)
+        }
+    }
+
+    @Test func everyHingedDoorIsAnnotated() throws {
+        for name in catalog.rooms() {
+            for opening in try catalog.room(name).openings where opening.kind == .door || opening.kind == .closetDoor {
+                #expect(opening.swing != nil, "\(name) \(opening.id)")
+            }
+        }
+    }
+
+    @Test func lShapedRoomHasSixWallsAndArea25() throws {
+        let room = try catalog.room("living-l-shaped")
+        #expect(room.walls.count == 6)
+        #expect(isClose(room.outlinePolygon.area, 25.0))
+    }
+
+    @Test func bayRoomHasNonAxisAlignedWalls() throws {
+        let room = try catalog.room("bedroom-bay")
+        let diagonal = room.walls.filter { wall in
+            let direction = (wall.end - wall.start).normalized
+            return abs(direction.x) > 0.1 && abs(direction.z) > 0.1
+        }
+        #expect(diagonal.count == 2)
+    }
+
+    @Test func unknownRoomIsANamedError() {
+        #expect {
+            try catalog.room("ballroom")
+        } throws: { error in
+            String(describing: error).contains("ballroom")
+        }
+    }
+
+    @Test func roomWithNoLayoutsListsNone() {
+        #expect(catalog.layouts(forRoom: "ballroom").isEmpty)
+    }
+
+    @Test func layoutsAreListedAndLoadedPerRoom() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let roomsDirectory = directory.appendingPathComponent("rooms")
+        let layoutsDirectory = directory.appendingPathComponent("layouts/sample")
+        try FileManager.default.createDirectory(at: roomsDirectory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: layoutsDirectory, withIntermediateDirectories: true)
+        var room = Samples.room
+        room.id = "sample"
+        var layout = Samples.layout
+        layout.roomID = "sample"
+        try ContractCoding.encoder.encode(room).write(to: roomsDirectory.appendingPathComponent("sample.room.json"))
+        try ContractCoding.encoder.encode(layout).write(to: layoutsDirectory.appendingPathComponent("good.layout.json"))
+
+        let temporary = FixtureCatalog(root: directory)
+        #expect(temporary.layouts(forRoom: "sample") == ["good"])
+        #expect(try temporary.layout(room: "sample", variant: "good") == layout)
+    }
+
+    @Test func defaultRootIsFoundByWalkingUp() throws {
+        let located = try #require(FixtureCatalog.locateRoot(environment: [:], startingAt: fixturesRoot))
+        #expect(located.standardizedFileURL == fixturesRoot.standardizedFileURL)
+        let overridden = FixtureCatalog.locateRoot(environment: ["ATELIER_FIXTURES_DIR": "/tmp/elsewhere"])
+        #expect(overridden?.path == "/tmp/elsewhere")
+    }
+}
