@@ -257,14 +257,16 @@ struct RuleEngineTests {
     }
 
     @Test func goldenReportsAreSmall() throws {
+        // Only the rule reports; the renderer's plan goldens have their own budget.
         let expected = fixturesRoot.appendingPathComponent("expected")
         let files = try FileManager.default.subpathsOfDirectory(atPath: expected.path)
+            .filter { $0.hasSuffix(".report.json") }
+        #expect(!files.isEmpty)
         let bytes = try files.reduce(0) { total, file in
             let attributes = try FileManager.default.attributesOfItem(
                 atPath: expected.appendingPathComponent(file).path)
-            return total
-                + ((attributes[.type] as? FileAttributeType) == .typeRegular ? (attributes[.size] as? Int ?? 0) : 0)
+            return total + (attributes[.size] as? Int ?? 0)
         }
-        #expect(bytes < 300_000, "Fixtures/expected/ holds \(bytes) bytes")
+        #expect(bytes < 300_000, "the golden reports hold \(bytes) bytes")
     }
 }
