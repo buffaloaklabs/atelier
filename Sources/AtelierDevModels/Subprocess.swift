@@ -1,5 +1,6 @@
 #if os(macOS)
     import Foundation
+    import Synchronization
 
     /// What a finished subprocess wrote and how it exited.
     public struct SubprocessOutput: Sendable, Equatable {
@@ -17,7 +18,7 @@
     /// Runs a command to completion. The CLI-backed models take one so tests can inject recorded output.
     public protocol SubprocessRunning: Sendable {
         /// Runs `executable` with `arguments`, writes `stdin` to it and closes it, and waits for it to exit. A non-zero
-        /// exit is returned, not thrown; only a failure to launch throws.
+        /// exit is returned, not thrown; a failure to launch, cancellation and a timeout throw.
         func run(
             executable: String,
             arguments: [String],
@@ -29,8 +30,19 @@
 
     /// Runs commands through a login shell, so a bare name resolves on the user's PATH even when this process was
     /// launched from the GUI and did not inherit it.
+    ///
+    /// No call blocks a thread of Swift's cooperative pool: output is read by dispatch-source handlers, stdin is
+    /// written on a dispatch queue, and exit is observed through the process's termination handler. Cancelling the
+    /// calling task terminates the child and throws `CancellationError`; a call that runs longer than `timeout`
+    /// terminates the child and throws `CLIModelError.timedOut`. A child that ignores SIGTERM gets SIGKILL five
+    /// seconds later. A stopped call returns as soon as the child exits, even if a grandchild still holds its output
+    /// pipes open.
     public struct SystemSubprocess: SubprocessRunning {
-        public init() {}
+        public var timeout: Duration
+
+        public init(timeout: Duration = .seconds(600)) {
+            self.timeout = timeout
+        }
 
         public func run(
             executable: String,
@@ -39,36 +51,169 @@
             workingDirectory: URL?,
             environment: [String: String]
         ) async throws -> SubprocessOutput {
-            try await Task.detached {
-                let process = Process()
-                process.executableURL = URL(filePath: "/bin/zsh")
-                // `exec "$0" "$@"` runs the tool with its arguments passed through untouched by the shell.
-                process.arguments = ["--login", "-c", #"exec "$0" "$@""#, executable] + arguments
-                process.currentDirectoryURL = workingDirectory
-                process.environment = environment
-                let input = Pipe()
-                let output = Pipe()
-                let errors = Pipe()
-                process.standardInput = input
-                process.standardOutput = output
-                process.standardError = errors
-                do {
-                    try process.run()
-                } catch {
-                    throw CLIModelError.launch(String(describing: error))
+            let process = Process()
+            process.executableURL = URL(filePath: "/bin/zsh")
+            // `exec "$0" "$@"` runs the tool with its arguments passed through untouched by the shell.
+            process.arguments = ["--login", "-c", #"exec "$0" "$@""#, executable] + arguments
+            process.currentDirectoryURL = workingDirectory
+            process.environment = environment
+            let call = RunningProcess(process: process, stdin: stdin, timeout: timeout)
+            return try await withTaskCancellationHandler {
+                try await withCheckedThrowingContinuation { continuation in
+                    call.start(continuation)
                 }
-                // Drain both pipes concurrently so a full pipe cannot stall the child while stdin is written.
-                let stderrTask = Task.detached { errors.fileHandleForReading.readDataToEndOfFile() }
-                let stdoutTask = Task.detached { output.fileHandleForReading.readDataToEndOfFile() }
+            } onCancel: {
+                call.stop(.cancelled)
+            }
+        }
+    }
+
+    /// One child process and everything collected from it.
+    ///
+    /// `Process` and `Pipe` are not `Sendable`. Every mutable field lives in `state` behind a mutex; the process and
+    /// pipes are configured once in `start` before the child launches and afterwards only signaled or read here.
+    private final class RunningProcess: @unchecked Sendable {
+        enum StopReason {
+            case cancelled
+            case timedOut
+        }
+
+        struct State {
+            var continuation: CheckedContinuation<SubprocessOutput, any Error>?
+            var stdout = Data()
+            var stderr = Data()
+            var stdoutClosed = false
+            var stderrClosed = false
+            var status: Int32?
+            var launched = false
+            var finished = false
+            var stopReason: StopReason?
+        }
+
+        private let process: Process
+        private let stdin: Data
+        private let timeout: Duration
+        private let input = Pipe()
+        private let output = Pipe()
+        private let errors = Pipe()
+        private let state = Mutex(State())
+
+        init(process: Process, stdin: Data, timeout: Duration) {
+            self.process = process
+            self.stdin = stdin
+            self.timeout = timeout
+        }
+
+        func start(_ continuation: CheckedContinuation<SubprocessOutput, any Error>) {
+            let cancelledEarly = state.withLock { state in
+                state.continuation = continuation
+                return state.stopReason != nil
+            }
+            // Cancelled before anything launched: nothing to terminate.
+            guard !cancelledEarly else { return finish() }
+
+            process.standardInput = input
+            process.standardOutput = output
+            process.standardError = errors
+            output.fileHandleForReading.readabilityHandler = { [self] handle in
+                let data = handle.availableData
+                state.withLock { state in
+                    if data.isEmpty { state.stdoutClosed = true } else { state.stdout.append(data) }
+                }
+                if data.isEmpty { handle.readabilityHandler = nil }
+                finish()
+            }
+            errors.fileHandleForReading.readabilityHandler = { [self] handle in
+                let data = handle.availableData
+                state.withLock { state in
+                    if data.isEmpty { state.stderrClosed = true } else { state.stderr.append(data) }
+                }
+                if data.isEmpty { handle.readabilityHandler = nil }
+                finish()
+            }
+            process.terminationHandler = { [self] process in
+                let status = process.terminationStatus
+                state.withLock { $0.status = status }
+                finish()
+            }
+            do {
+                try process.run()
+            } catch {
+                return fail(CLIModelError.launch(String(describing: error)))
+            }
+            let stoppedWhileLaunching = state.withLock { state in
+                state.launched = true
+                return state.stopReason != nil
+            }
+            if stoppedWhileLaunching { terminate() }
+
+            let deadline = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
+            DispatchQueue.global().asyncAfter(deadline: .now() + deadline) { [weak self] in self?.stop(.timedOut) }
+            DispatchQueue.global().async { [input, stdin] in
                 // A child that exits without reading its input must not kill this process with SIGPIPE.
                 _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
                 try? input.fileHandleForWriting.write(contentsOf: stdin)
                 try? input.fileHandleForWriting.close()
-                let stdout = await stdoutTask.value
-                let stderr = await stderrTask.value
-                process.waitUntilExit()
-                return SubprocessOutput(stdout: stdout, stderr: stderr, status: process.terminationStatus)
-            }.value
+            }
+        }
+
+        /// Stops the call for `reason` and terminates the child, unless the call already finished or was stopped.
+        func stop(_ reason: StopReason) {
+            let launched = state.withLock { state -> Bool? in
+                guard !state.finished, state.stopReason == nil else { return nil }
+                state.stopReason = reason
+                return state.launched
+            }
+            guard let launched else { return }
+            if launched { terminate() }
+            finish()
+        }
+
+        private func terminate() {
+            guard process.isRunning else { return }
+            process.terminate()
+            let pid = process.processIdentifier
+            DispatchQueue.global().asyncAfter(deadline: .now() + 5) { [process] in
+                if process.isRunning { kill(pid, SIGKILL) }
+            }
+        }
+
+        /// Resumes the caller when the call is complete: the child exited and both output pipes closed, or the call
+        /// was stopped and the child exited (or never launched).
+        private func finish() {
+            let result = state.withLock {
+                state -> (CheckedContinuation<SubprocessOutput, any Error>, Result<SubprocessOutput, any Error>)? in
+                guard !state.finished, let continuation = state.continuation else { return nil }
+                let outcome: Result<SubprocessOutput, any Error>
+                if let reason = state.stopReason {
+                    guard state.status != nil || !state.launched else { return nil }
+                    outcome = .failure(reason == .cancelled ? CancellationError() : CLIModelError.timedOut(timeout))
+                } else {
+                    guard let status = state.status, state.stdoutClosed, state.stderrClosed else { return nil }
+                    outcome = .success(SubprocessOutput(stdout: state.stdout, stderr: state.stderr, status: status))
+                }
+                state.finished = true
+                state.continuation = nil
+                return (continuation, outcome)
+            }
+            guard let (continuation, outcome) = result else { return }
+            clearHandlers()
+            continuation.resume(with: outcome)
+        }
+
+        private func fail(_ error: any Error) {
+            let continuation = state.withLock { state in
+                state.finished = true
+                defer { state.continuation = nil }
+                return state.continuation
+            }
+            clearHandlers()
+            continuation?.resume(throwing: error)
+        }
+
+        private func clearHandlers() {
+            output.fileHandleForReading.readabilityHandler = nil
+            errors.fileHandleForReading.readabilityHandler = nil
         }
     }
 

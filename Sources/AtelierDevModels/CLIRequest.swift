@@ -53,6 +53,7 @@
         case failed(status: Int32, stderr: String)
         case unparseable(String)
         case unsupported(String)
+        case timedOut(Duration)
 
         public var description: String {
             switch self {
@@ -60,6 +61,7 @@
             case .failed(let status, let stderr): "CLI exited \(status): \(stderr.suffix(800))"
             case .unparseable(let output): "could not find a result in CLI output: \(output.suffix(800))"
             case .unsupported(let what): "not supported by CLI-backed models: \(what)"
+            case .timedOut(let limit): "CLI did not finish within \(limit)"
             }
         }
     }
