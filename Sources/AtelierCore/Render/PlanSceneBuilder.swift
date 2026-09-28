@@ -590,14 +590,18 @@ private struct SceneBuilder {
 
     /// A hard failure's tag, "rule: value", and what it goes beside: the first item the finding names, else its first
     /// violation shape, else its first opening. The value is the first measurement outside its acceptable range (else
-    /// the first), in feet and inches for a length.
+    /// the first), in feet and inches for a length, followed by what it measures when that is not a width or a clear
+    /// depth (`SceneBuilder.valueNoun(of:)`).
     func tag(for finding: RuleFinding) -> (text: String, subject: String, box: OrientedBox)? {
         let measurement =
             finding.measurements.first { measurement in
                 measurement.acceptable.map { !$0.contains(measurement.value) } ?? false
             } ?? finding.measurements.first
         var text = finding.ruleID.rawValue
-        if let measurement { text += ": " + SceneBuilder.shortValue(measurement) }
+        if let measurement {
+            text += ": " + SceneBuilder.shortValue(measurement)
+            if let noun = SceneBuilder.valueNoun(of: measurement) { text += " " + noun }
+        }
         if let item = finding.itemIDs.lazy.compactMap({ self.layout?.item($0) }).first {
             return (text, item.id, drawnBox(of: item))
         }
@@ -610,6 +614,24 @@ private struct SceneBuilder {
             return (text, opening.id, SceneBuilder.box(around: .segment(span)))
         }
         return nil
+    }
+
+    /// What a tag's value measures, printed after it, when the value is not a width or a clear depth (which the
+    /// rule's ID already says): "overlap" for how deep two footprints, or an item and a fixed feature, overlap
+    /// (`noOverlap`, `fixedFeatureClear`); "outside" for how far a floor item runs outside the room, "off the wall" for
+    /// a wall-mounted item's gap behind it, and "over <opening>" for how much of an opening it hangs across
+    /// (`containment`). `nil` otherwise. Keyed by the measurement's name, which those rules set.
+    static func valueNoun(of measurement: RuleMeasurement) -> String? {
+        switch measurement.name {
+        case "overlap": return "overlap"
+        case "distance outside the room": return "outside"
+        case "gap between its back and the wall": return "off the wall"
+        default:
+            let prefix = "overlap with "
+            let suffix = " along the wall"
+            guard measurement.name.hasPrefix(prefix), measurement.name.hasSuffix(suffix) else { return nil }
+            return "over " + measurement.name.dropFirst(prefix.count).dropLast(suffix.count)
+        }
     }
 
     /// A measured value as a tag prints it: a length in feet and inches, an angle in whole degrees, a ratio to two

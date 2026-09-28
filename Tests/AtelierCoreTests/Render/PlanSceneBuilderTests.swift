@@ -148,6 +148,42 @@ struct PlanSceneBuilderTests {
         #expect(notchTags.contains { $0.hasPrefix("containment: ") }, "\(notchTags)")
     }
 
+    /// The re-review's N3: a tag whose value is not a width says what it measures, after the value; a width's tag
+    /// stays as it was.
+    @Test(arguments: [
+        ("living-rect", "table-overlaps-sofa", "noOverlap: 1′ 4½″ overlap"),
+        ("living-l-shaped", "armchair-in-notch", "containment: 1′ 8½″ outside"),
+        ("living-dining-open", "sideboard-on-column", "fixedFeatureClear: 1′ 4½″ overlap"),
+        ("living-rect", "walkway-20-inches", "passageConnectivity: 1′ 8″"),
+    ])
+    func aTagNamesWhatItsValueMeasuresUnlessItIsAWidth(room: String, variant: String, tag: String) throws {
+        let scene = try fixtureScene(room, variant, withReport: true)
+        let tags = scene.texts(style: .violation).map { $0.lines.joined(separator: " ") }
+        #expect(tags.contains(tag), "\(tags)")
+    }
+
+    @Test func aWallMountedItemsTagNamesItsGapOrTheOpeningItCovers() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let window = try #require(room.openings.first { $0.kind == .window })
+        let wall = try #require(room.wall(window.wallID))
+        let inward = wall.inwardNormal
+        let middle = wall.segment.point(at: window.offset + window.width / 2)
+        // A TV facing out of the window's wall, across the window, with its back on the wall or `gap` off it.
+        func tags(offWall gap: Double) -> [String] {
+            let tv = makeItem(
+                id: "tv-1", kind: .tv, size: ItemSize(width: 1.2, depth: 0.06, height: 0.7),
+                position: middle + inward * (0.03 + gap),
+                yawDegrees: Angle.normalized(atan2(inward.x, inward.z) * 180 / .pi), elevation: window.sillHeight + 0.2,
+                mount: .wall)
+            let layout = makeLayout(items: [tv], roomID: room.id)
+            let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+            let scene = PlanSceneBuilder.build(room: room, layout: layout, report: report, options: PlanOptions())
+            return scene.texts(style: .violation).map { $0.lines.joined(separator: " ") }
+        }
+        #expect(tags(offWall: 0).contains { $0.hasPrefix("containment: ") && $0.hasSuffix(" over \(window.id)") })
+        #expect(tags(offWall: 0.3).contains { $0.hasPrefix("containment: ") && $0.hasSuffix(" off the wall") })
+    }
+
     @Test func softFailuresAreAmberAndUntagged() throws {
         let scene = try fixtureScene("living-rect", "rug-too-small", withReport: true)
         #expect(scene.elements(style: .violation).isEmpty)

@@ -194,5 +194,5 @@
 <text class="label" data-id="plant-1" x="229.45" y="618.5" font-size="10" text-anchor="middle">plant-1</text>
 <text class="label" data-id="ceiling-light-1" x="499.86" y="463.36" font-size="10" text-anchor="middle">ceiling-light-1</text>
 <text class="label" data-id="fireplace-1" x="450" y="628.5" font-size="10" text-anchor="middle">FIREPLACE fireplace-1</text>
-<text class="violation" data-id="armchair-2" x="417.06" y="273.15" font-size="9" text-anchor="middle" font-weight="bold">containment: 1′ 8½″</text>
+<text class="violation" data-id="armchair-2" x="399.74" y="273.15" font-size="9" text-anchor="middle" font-weight="bold">containment: 1′ 8½″ outside</text>
 </svg>
