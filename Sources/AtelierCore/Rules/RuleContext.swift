@@ -79,8 +79,9 @@ public struct RuleContext: Sendable {
             + blockingFeatures.map { Barrier(ownerID: $0.id, isWall: false, edges: $0.footprint.shape.edges) }
             + floorItems.map { Barrier(ownerID: $0.id, isWall: false, edges: $0.footprint.shape.edges) }
         self.barriers = barriers
+        let contact = constants.containmentTolerance
         self.accessPoints = AccessPoint.points(for: layout.items, constants: constants) { edge, direction, itemID in
-            sweep(edge, direction, barriers.filter { $0.ownerID != itemID })
+            sweep(edge, direction, barriers.filter { $0.ownerID != itemID }, contact: contact)
         }
     }
 
@@ -118,17 +119,23 @@ public struct RuleContext: Sendable {
 
     /// How far `edge` can move along `direction` (a unit vector) before it touches a wall, a floor-blocking feature or
     /// a floor-occupying item not in `ignoring`: the clear floor beyond the edge, swept across its whole length.
+    ///
+    /// An edge that has already crossed a barrier by no more than `containmentTolerance` touches it: an item that
+    /// `containment` accepts because it pokes a few millimeters into a wall is measured as if it stood flush.
     public func clearDistance(from edge: Segment, direction: Vec2, ignoring: Set<String>) -> Double {
-        sweep(edge, direction, barriers.filter { $0.ownerID.map { !ignoring.contains($0) } ?? true })
+        sweep(
+            edge, direction, barriers.filter { $0.ownerID.map { !ignoring.contains($0) } ?? true },
+            contact: constants.containmentTolerance)
     }
 
     /// How far `edge` can move along `direction` before it touches a wall, or with `includingFeatures` a
-    /// floor-blocking feature. Items are ignored.
+    /// floor-blocking feature. Items are ignored. Contact is judged as in `clearDistance(from:direction:ignoring:)`.
     public func wallDistance(from edge: Segment, direction: Vec2, includingFeatures: Bool = false) -> Double {
         let features = Set(room.fixedFeatures.filter(\.blocksFloor).map(\.id))
         return sweep(
-            edge, direction, barriers.filter { $0.isWall || (includingFeatures && features.contains($0.ownerID ?? "")) }
-        )
+            edge, direction,
+            barriers.filter { $0.isWall || (includingFeatures && features.contains($0.ownerID ?? "")) },
+            contact: constants.containmentTolerance)
     }
 
     /// The seats of `zone` a person lounges in: seating other than desk and dining chairs, in layout order.
@@ -178,12 +185,13 @@ public struct RuleContext: Sendable {
     }
 
     /// The wall straight behind an item: the first wall hit by a ray from the middle of its back edge, pointing away
-    /// from its front.
+    /// from its front. A wall the back edge has crossed by no more than `containmentTolerance` is the wall behind.
     public func wall(behind item: PlacedItem) -> Wall? {
         let box = item.footprint
         let start = box.backEdge.midpoint
         return room.walls.compactMap { wall -> (wall: Wall, distance: Double)? in
-            rayHit(from: start, direction: -box.forward, segment: wall.segment).map { (wall, $0) }
+            rayHit(from: start, direction: -box.forward, segment: wall.segment, contact: constants.containmentTolerance)
+                .map { (wall, $0) }
         }
         .min { $0.distance < $1.distance }?.wall
     }
@@ -570,16 +578,21 @@ private struct Barrier: Sendable {
 }
 
 /// How far `edge` moves along the unit vector `direction` before touching any barrier edge; `.infinity` when nothing is
-/// in the way. Contacts behind the edge (negative distances) are ignored; touching counts as 0.
-private func sweep(_ edge: Segment, _ direction: Vec2, _ barriers: [Barrier]) -> Double {
+/// in the way. Touching counts as 0, and so does a barrier the edge has already crossed by at most `contact`, measured
+/// square to the barrier (see `rayHit`); barriers farther behind the edge are ignored.
+private func sweep(_ edge: Segment, _ direction: Vec2, _ barriers: [Barrier], contact: Double) -> Double {
     var best = Double.infinity
     for barrier in barriers {
         for other in barrier.edges {
             for point in [edge.a, edge.b] {
-                if let t = rayHit(from: point, direction: direction, segment: other) { best = min(best, t) }
+                if let t = rayHit(from: point, direction: direction, segment: other, contact: contact) {
+                    best = min(best, t)
+                }
             }
             for point in [other.a, other.b] {
-                if let t = rayHit(from: point, direction: -direction, segment: edge) { best = min(best, t) }
+                if let t = rayHit(from: point, direction: -direction, segment: edge, contact: contact) {
+                    best = min(best, t)
+                }
             }
         }
     }
@@ -588,15 +601,23 @@ private func sweep(_ edge: Segment, _ direction: Vec2, _ barriers: [Barrier]) ->
 
 /// The distance along the ray from `point` in the unit `direction` to `segment`, or `nil` when the ray misses it or
 /// runs along it.
-private func rayHit(from point: Vec2, direction: Vec2, segment: Segment) -> Double? {
+///
+/// A segment behind the point is a contact, at distance 0, when the point lies at most `contact` beyond the segment's
+/// line (measured square to it) and the ray's line crosses the segment's interior: the point has passed through the
+/// barrier within tolerance, so moving on is blocked at once. A crossing at the segment's very end does not count, so
+/// two pieces that touch side by side do not hold each other's edges.
+private func rayHit(from point: Vec2, direction: Vec2, segment: Segment, contact: Double = 0) -> Double? {
     let span = segment.b - segment.a
     let denominator = direction.cross(span)
     guard abs(denominator) > 1e-12 else { return nil }
     let offset = segment.a - point
     let t = offset.cross(span) / denominator
     let u = offset.cross(direction) / denominator
-    guard u >= -1e-9, u <= 1 + 1e-9, t >= -1e-9 else { return nil }
-    return max(t, 0)
+    guard u >= -1e-9, u <= 1 + 1e-9 else { return nil }
+    if t >= -1e-9 { return max(t, 0) }
+    let depth = -t * abs(denominator) / span.length
+    guard depth <= contact + 1e-9, u > 1e-9, u < 1 - 1e-9 else { return nil }
+    return 0
 }
 
 /// The gap between a convex shape and a segment, 0 when they touch or cross.
