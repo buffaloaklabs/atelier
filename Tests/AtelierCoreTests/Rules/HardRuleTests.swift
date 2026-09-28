@@ -54,6 +54,32 @@ struct HardRuleTests {
         #expect(report.failures("containment").map(\.itemIDs) == [["art-2"]])
     }
 
+    @Test func aWallItemHungAcrossAnOpeningFailsContainment() throws {
+        // living-rect: window-1 spans z 1.5 to 2.7 on wall-1 (x = 0), 0.76 to 2.13 m up; door-1 spans x 3.06 to 3.97
+        // on wall-4 (z = 0), up to 2.03 m.
+        let room = try fixtureCatalog.room("living-rect")
+        let tv = makeItem(
+            id: "tv-1", kind: .tv, size: ItemSize(width: 1.2, depth: 0.06, height: 0.7),
+            position: Vec2(x: 0.03, z: 2.1),
+            yawDegrees: 90, elevation: 1.1, mount: .wall)
+        let mirror = makeItem(
+            id: "mirror-1", kind: .mirror, size: ItemSize(width: 0.6, depth: 0.03, height: 1.2),
+            position: Vec2(x: 3.4, z: 0.015), elevation: 0.6, mount: .wall)
+        let overDoor = makeItem(
+            id: "art-1", kind: .wallArt, size: ItemSize(width: 0.8, depth: 0.03, height: 0.3),
+            position: Vec2(x: 3.5, z: 0.015), elevation: 2.08, mount: .wall)
+        let besideWindow = makeItem(
+            id: "art-2", kind: .wallArt, size: ItemSize(width: 0.8, depth: 0.03, height: 0.6),
+            position: Vec2(x: 0.015, z: 0.9), yawDegrees: 90, elevation: 1.2, mount: .wall)
+        let report = RuleCatalog.standard.evaluate(
+            room: room, layout: makeLayout(items: [tv, mirror, overDoor, besideWindow], roomID: room.id))
+        let failures = report.failures("containment")
+        #expect(failures.map(\.itemIDs) == [["tv-1"], ["mirror-1"]], "\(failures.map(\.message))")
+        #expect(failures.map(\.openingIDs) == [["window-1"], ["door-1"]])
+        let overlap = try #require(failures.first?.measurements.first { $0.name.hasPrefix("overlap") })
+        #expect(isClose(overlap.value, 1.2, within: 1e-9))
+    }
+
     // MARK: noOverlap
 
     @Test func noOverlapPassesOnGoodLayout() throws {
