@@ -246,6 +246,18 @@ struct DirectLayoutGeneratorTests {
                 "PrivateCloudComputeLanguageModel.Error.serviceUnavailable",
                 PrivateCloudComputeLanguageModel.Error.serviceUnavailable(.init(debugDescription: "")), .transport
             ),
+            (
+                "LanguageModelSession.Error.concurrentRequests", LanguageModelSession.Error.concurrentRequests,
+                .transport
+            ),
+            (
+                "LanguageModelSession.Error.transcriptMutationWhileResponding",
+                LanguageModelSession.Error.transcriptMutationWhileResponding, .setup
+            ),
+            (
+                "SystemLanguageModel.Error.assetsUnavailable",
+                SystemLanguageModel.Error.assetsUnavailable(.init(debugDescription: "")), .transport
+            ),
             ("GenerationError.exceededContextWindowSize", GenerationError.exceededContextWindowSize(context), .setup),
             ("GenerationError.assetsUnavailable", GenerationError.assetsUnavailable(context), .transport),
             ("GenerationError.guardrailViolation", GenerationError.guardrailViolation(context), .answer),

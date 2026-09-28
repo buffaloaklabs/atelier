@@ -113,8 +113,8 @@ public struct DirectLayoutGenerator: Sendable {
     }
 
     /// How a failed call is classified (see `GenerationRecord.Failure.Kind`), and the raw answer the error carries, if
-    /// any. Every case of `LanguageModelError`, `PrivateCloudComputeLanguageModel.Error` and the deprecated
-    /// `LanguageModelSession.GenerationError` is handled by name; an error conforming to `GenerationFailureClassifying`
+    /// any. Every case of `LanguageModelError`, `PrivateCloudComputeLanguageModel.Error`, `LanguageModelSession.Error`,
+    /// `SystemLanguageModel.Error` and the deprecated `LanguageModelSession.GenerationError` is handled by name; an error conforming to `GenerationFailureClassifying`
     /// says its own kind; anything else, cancellation included, is `transport`.
     static func failure(for error: any Error) -> (GenerationRecord.Failure, raw: String?) {
         let message = String(describing: error)
@@ -131,6 +131,18 @@ public struct DirectLayoutGenerator: Sendable {
         case let privateCloud as PrivateCloudComputeLanguageModel.Error:
             switch privateCloud {
             case .networkFailure, .quotaLimitReached, .serviceUnavailable: return failure(.transport)
+            @unknown default: return failure(.transport)
+            }
+        case let session as LanguageModelSession.Error:
+            switch session {
+            case .concurrentRequests: return failure(.transport)
+            // The harness changed the transcript mid-response: a bug that will recur.
+            case .transcriptMutationWhileResponding: return failure(.setup)
+            @unknown default: return failure(.transport)
+            }
+        case let system as SystemLanguageModel.Error:
+            switch system {
+            case .assetsUnavailable: return failure(.transport)
             @unknown default: return failure(.transport)
             }
         case let deprecated as LanguageModelSession.GenerationError:
