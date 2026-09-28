@@ -2137,7 +2137,7 @@
   ],
   "hardFailureCount" : 2,
   "isValid" : false,
-  "softScore" : 0.8266,
+  "softScore" : 0.7545,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -2214,7 +2214,7 @@
       "findingCount" : 2,
       "name" : "Primary walkways",
       "ruleID" : "primaryWalkway",
-      "score" : 0.5,
+      "score" : 0.125,
       "severity" : {
         "type" : "soft",
         "weight" : 3
@@ -2380,7 +2380,7 @@
       "findingCount" : 2,
       "name" : "Windows unblocked",
       "ruleID" : "windowBlocking",
-      "score" : 0.5,
+      "score" : 0.125,
       "severity" : {
         "type" : "soft",
         "weight" : 2

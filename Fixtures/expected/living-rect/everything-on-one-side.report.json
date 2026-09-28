@@ -1569,7 +1569,7 @@
   ],
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.5604,
+  "softScore" : 0.5449,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -1751,7 +1751,7 @@
       "findingCount" : 3,
       "name" : "Furniture scale",
       "ruleID" : "furnitureScale",
-      "score" : 0.8767,
+      "score" : 0.6917,
       "severity" : {
         "type" : "soft",
         "weight" : 2

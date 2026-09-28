@@ -191,7 +191,7 @@
 <polyline class="label" data-id="ceiling-light-1" points="450,410 467.46,453.86"/>
 <circle class="label" data-id="ceiling-light-1" cx="450" cy="410" r="1.8"/>
 <text class="label" x="25" font-size="13" text-anchor="start" font-weight="bold"><tspan x="25" y="34.55">Living room, L-shaped — Armchair in the notch</tspan></text>
-<text class="violation" x="25" font-size="11" text-anchor="start"><tspan x="25" y="51.85">INVALID, fails containment · soft score 0.87</tspan></text>
+<text class="violation" x="25" font-size="11" text-anchor="start"><tspan x="25" y="51.85">INVALID, fails containment · soft score 0.78</tspan></text>
 <text class="scaleBar" x="25" font-size="9" text-anchor="middle"><tspan x="25" y="755.15">0</tspan></text>
 <text class="scaleBar" x="85.96" font-size="9" text-anchor="middle"><tspan x="85.96" y="755.15">2′</tspan></text>
 <text class="scaleBar" x="146.92" font-size="9" text-anchor="middle"><tspan x="146.92" y="755.15">4′</tspan></text>

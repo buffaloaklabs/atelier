@@ -2019,7 +2019,7 @@
   ],
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.9744,
+  "softScore" : 0.9359,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -2214,7 +2214,7 @@
       "findingCount" : 3,
       "name" : "Anchored to the wall",
       "ruleID" : "wallAnchoring",
-      "score" : 0.6667,
+      "score" : 0.1667,
       "severity" : {
         "type" : "soft",
         "weight" : 2

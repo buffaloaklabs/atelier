@@ -73,6 +73,27 @@ struct RuleEngineTests {
         }
     }
 
+    /// A soft rule reporting three findings scored 0, 1 and 1.
+    private struct ThreeFindings: DesignRule {
+        let id: RuleID = "threeFindings"
+        let name = "Three findings"
+        let severity = Severity.soft(weight: 2)
+        let rationale = "Test rule."
+
+        func evaluate(_ context: RuleContext) -> [RuleFinding] {
+            [0.0, 1, 1].map { judged($0 == 1, "score \($0)") }
+        }
+    }
+
+    @Test func softRuleScoresThreeQuartersWorstPlusOneQuarterMean() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        let report = RuleCatalog(rules: [ThreeFindings()]).evaluate(room: room, layout: layout)
+        // 0.75 × 0 + 0.25 × (2 / 3)
+        #expect(isClose(try #require(report.score("threeFindings")), 1.0 / 6, within: 1e-4))
+        #expect(isClose(report.softScore, 1.0 / 6, within: 1e-4))
+    }
+
     @Test func reportIsDeterministic() throws {
         let room = try fixtureCatalog.room("living-rect")
         let layout = try fixtureCatalog.layout(room: "living-rect", variant: "walkway-20-inches")

@@ -1340,7 +1340,7 @@
   ],
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.8536,
+  "softScore" : 0.8186,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -1417,7 +1417,7 @@
       "findingCount" : 2,
       "name" : "Primary walkways",
       "ruleID" : "primaryWalkway",
-      "score" : 0.751,
+      "score" : 0.5643,
       "severity" : {
         "type" : "soft",
         "weight" : 3

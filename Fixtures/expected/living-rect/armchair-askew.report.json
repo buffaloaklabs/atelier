@@ -2048,7 +2048,7 @@
   ],
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.9067,
+  "softScore" : 0.8728,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -2125,7 +2125,7 @@
       "findingCount" : 2,
       "name" : "Primary walkways",
       "ruleID" : "primaryWalkway",
-      "score" : 0.9,
+      "score" : 0.825,
       "severity" : {
         "type" : "soft",
         "weight" : 3
@@ -2255,7 +2255,7 @@
       "findingCount" : 8,
       "name" : "Aligned to the walls",
       "ruleID" : "alignment",
-      "score" : 0.875,
+      "score" : 0.2188,
       "severity" : {
         "type" : "soft",
         "weight" : 1

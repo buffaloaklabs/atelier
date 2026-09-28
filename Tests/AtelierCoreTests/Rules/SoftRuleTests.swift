@@ -74,11 +74,11 @@ struct SoftRuleTests {
         Case(
             rule: "balance", weight: 1, good: ("living-rect", "good"),
             broken: ("living-rect", "everything-on-one-side"), brokenSubject: "",
-            measurement: "offset of the furniture's center", measured: nil, notApplicable: nil),
+            measurement: "offset of the furniture's center", measured: 0.25, notApplicable: nil),
         Case(
             rule: "deadZone", weight: 1, good: ("living-rect", "good"),
             broken: ("living-rect", "everything-on-one-side"), brokenSubject: "",
-            measurement: "largest empty circle", measured: nil, notApplicable: nil),
+            measurement: "largest empty circle", measured: 0.37, notApplicable: nil),
         Case(
             rule: "windowBlocking", weight: 2, good: ("living-rect", "good"),
             broken: ("living-rect", "bookshelf-blocks-window"), brokenSubject: "window-1",
@@ -139,6 +139,7 @@ struct SoftRuleTests {
                     || $0.message.contains("'\(subject)'")
             }, "\(testCase.rule): \(findings.map(\.message))")
         #expect(try #require(finding.score) <= 0.3, "\(finding.message)")
+        #expect(try #require(report.score(testCase.rule)) <= 0.3, "the rule's score")
         if let name = testCase.measurement {
             let measurement = try #require(
                 finding.measurements.first { $0.name == name }, "\(finding.measurements.map(\.name))")

@@ -7,7 +7,7 @@ public struct RuleSummary: Codable, Sendable, Equatable {
     public var severity: Severity
     /// `fail` when any finding fails, else `pass` when any passes, else `notApplicable`.
     public var status: RuleFinding.Status
-    /// For a soft rule with an applicable finding, the mean score of its applicable findings; otherwise `nil`.
+    /// For a soft rule with an applicable finding, `RuleReport.ruleScore` of its applicable findings; otherwise `nil`.
     public var score: Double?
     public var findingCount: Int
     public var failureCount: Int
@@ -39,7 +39,7 @@ public struct RuleReport: Codable, Sendable, Equatable {
     public var isValid: Bool
     public var hardFailureCount: Int
     /// The weighted mean of the soft rules' scores over the rules with at least one applicable finding, each rule
-    /// contributing the mean of its findings' scores; 1 when no soft rule applies.
+    /// contributing `ruleScore` of its findings (0.75 × worst + 0.25 × mean); 1 when no soft rule applies.
     public var softScore: Double
     /// One summary per rule, in catalog order.
     public var summaries: [RuleSummary]
@@ -54,6 +54,15 @@ public struct RuleReport: Codable, Sendable, Equatable {
         self.summaries = summaries
     }
 
+    /// A soft rule's score from its applicable findings' scores (spec section 6): `0.75 × worst + 0.25 × mean`, so one
+    /// serious offender is not averaged away and fixing the others still counts. A single finding scores its own
+    /// score; no findings, `nil`.
+    public static func ruleScore(_ scores: [Double]) -> Double? {
+        guard let worst = scores.min() else { return nil }
+        let mean = scores.reduce(0, +) / Double(scores.count)
+        return 0.75 * worst + 0.25 * mean
+    }
+
     /// The report for `rules`, where `findings[i]` holds what `rules[i]` found.
     init(rules: [any DesignRule], findings: [[RuleFinding]]) {
         var summaries: [RuleSummary] = []
@@ -66,11 +75,9 @@ public struct RuleReport: Codable, Sendable, Equatable {
                 failures > 0 ? .fail : applicable.isEmpty ? .notApplicable : .pass
             var score: Double?
             if let weight = rule.severity.weight {
-                let scores = applicable.compactMap(\.score)
-                if !scores.isEmpty {
-                    let mean = scores.reduce(0, +) / Double(scores.count)
-                    score = mean
-                    weighted += weight * mean
+                if let combined = RuleReport.ruleScore(applicable.compactMap(\.score)) {
+                    score = combined
+                    weighted += weight * combined
                     totalWeight += weight
                 }
             }

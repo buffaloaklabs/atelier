@@ -1703,7 +1703,7 @@
   ],
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.8732,
+  "softScore" : 0.7834,
   "summaries" : [
     {
       "failureCount" : 1,
@@ -1780,7 +1780,7 @@
       "findingCount" : 2,
       "name" : "Primary walkways",
       "ruleID" : "primaryWalkway",
-      "score" : 0.6632,
+      "score" : 0.5883,
       "severity" : {
         "type" : "soft",
         "weight" : 3
@@ -1803,7 +1803,7 @@
       "findingCount" : 3,
       "name" : "Conversation distance",
       "ruleID" : "conversationDistance",
-      "score" : 0.6463,
+      "score" : 0.1616,
       "severity" : {
         "type" : "soft",
         "weight" : 2
@@ -1883,7 +1883,7 @@
       "findingCount" : 2,
       "name" : "Furniture scale",
       "ruleID" : "furnitureScale",
-      "score" : 0.718,
+      "score" : 0.5065,
       "severity" : {
         "type" : "soft",
         "weight" : 2

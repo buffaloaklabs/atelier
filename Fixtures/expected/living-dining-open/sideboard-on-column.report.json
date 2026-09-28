@@ -2448,7 +2448,7 @@
   ],
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.9738,
+  "softScore" : 0.9351,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -2525,7 +2525,7 @@
       "findingCount" : 5,
       "name" : "Primary walkways",
       "ruleID" : "primaryWalkway",
-      "score" : 0.9867,
+      "score" : 0.9717,
       "severity" : {
         "type" : "soft",
         "weight" : 3
@@ -2642,7 +2642,7 @@
       "findingCount" : 3,
       "name" : "Anchored to the wall",
       "ruleID" : "wallAnchoring",
-      "score" : 0.6667,
+      "score" : 0.1667,
       "severity" : {
         "type" : "soft",
         "weight" : 2

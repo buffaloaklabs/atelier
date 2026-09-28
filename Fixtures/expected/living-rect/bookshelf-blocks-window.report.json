@@ -2073,7 +2073,7 @@
   ],
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.9615,
+  "softScore" : 0.9327,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -2316,7 +2316,7 @@
       "findingCount" : 2,
       "name" : "Windows unblocked",
       "ruleID" : "windowBlocking",
-      "score" : 0.5,
+      "score" : 0.125,
       "severity" : {
         "type" : "soft",
         "weight" : 2
