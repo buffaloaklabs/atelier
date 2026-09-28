@@ -6,15 +6,23 @@
     ///
     /// Runs `ATELIER_CODEX_PATH` when set, else `codex` from the login shell's PATH with `NODENV_VERSION=22.18.0`
     /// unless the environment already sets one (nodenv installs `codex` under that Node version only). Each call runs
-    /// in a fresh directory that holds only its instructions, schema and images, with Codex's agent features off.
+    /// in a fresh directory that holds only its instructions, schema and images, with Codex's agent features off and
+    /// without the OpenAI API keys, so it always bills the ChatGPT plan.
     public struct CodexLanguageModel: LanguageModel {
         /// The model ID passed to `--model`, such as `gpt-6-astra`.
         public var model: String
         public var runner: any SubprocessRunning
+        /// The environment the child's is built from, before `environment(base:)` removes what must not reach it.
+        public var environment: [String: String]
 
-        public init(model: String, runner: any SubprocessRunning = SystemSubprocess()) {
+        public init(
+            model: String,
+            runner: any SubprocessRunning = SystemSubprocess(),
+            environment: [String: String] = ProcessInfo.processInfo.environment
+        ) {
             self.model = model
             self.runner = runner
+            self.environment = environment
         }
 
         public var capabilities: LanguageModelCapabilities { CLIGeneration.capabilities }
@@ -113,9 +121,11 @@
             resolveExecutable("codex", environment: environment)
         }
 
-        /// `base` with the Node version nodenv needs to find `codex`, unless `base` already names one.
+        /// `base` without the API keys that would bill the call to an API account instead of the ChatGPT plan
+        /// (`OPENAI_API_KEY`, `CODEX_API_KEY`), and with the Node version nodenv needs to find `codex` unless `base`
+        /// already names one.
         static func environment(base: [String: String]) -> [String: String] {
-            var environment = base
+            var environment = base.filter { name, _ in !["OPENAI_API_KEY", "CODEX_API_KEY"].contains(name) }
             if environment["NODENV_VERSION"] == nil { environment["NODENV_VERSION"] = "22.18.0" }
             return environment
         }
@@ -124,7 +134,7 @@
             let scratch = try CLIGeneration.makeScratchDirectory(prefix: "atelier-codex")
             defer { try? FileManager.default.removeItem(at: scratch) }
             try Self.writeFiles(for: request, into: scratch)
-            let environment = Self.environment(base: ProcessInfo.processInfo.environment)
+            let environment = Self.environment(base: environment)
             let output = try await runner.run(
                 executable: Self.executable(environment: environment),
                 arguments: arguments(for: request, scratch: scratch),

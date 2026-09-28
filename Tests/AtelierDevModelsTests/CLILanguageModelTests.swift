@@ -104,6 +104,48 @@
             }
         }
 
+        private let parentEnvironment = [
+            "PATH": "/usr/bin:/bin", "HOME": "/home/tester", "LANG": "en_US.UTF-8",
+            "ANTHROPIC_API_KEY": "sk-ant-test", "ANTHROPIC_AUTH_TOKEN": "token", "ANTHROPIC_BASE_URL": "https://proxy",
+            "CLAUDECODE": "1", "CLAUDE_CODE_ENTRYPOINT": "cli", "CLAUDE_CODE_USE_BEDROCK": "1",
+            "OPENAI_API_KEY": "sk-openai-test", "CODEX_API_KEY": "codex-test",
+        ]
+
+        @Test func claudeChildEnvironmentDropsAPIKeysAndParentSessionVariables() async throws {
+            let environment = ClaudeCodeLanguageModel.environment(base: parentEnvironment)
+            for name in [
+                "ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE",
+                "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_USE_BEDROCK",
+            ] {
+                #expect(environment[name] == nil, "\(name)")
+            }
+            #expect(environment["PATH"] == "/usr/bin:/bin")
+            #expect(environment["HOME"] == "/home/tester")
+            #expect(environment["LANG"] == "en_US.UTF-8")
+
+            let runner = FakeSubprocess(stdout: try recording("claude-code-structured"))
+            let model = ClaudeCodeLanguageModel(
+                model: "claude-sonnet-5", runner: runner, environment: parentEnvironment)
+            _ = try await model.run(cliRequest())
+            let call = try #require(runner.calls.first)
+            #expect(call.environment == environment)
+        }
+
+        @Test func codexChildEnvironmentDropsAPIKeys() async throws {
+            let environment = CodexLanguageModel.environment(base: parentEnvironment)
+            #expect(environment["OPENAI_API_KEY"] == nil)
+            #expect(environment["CODEX_API_KEY"] == nil)
+            #expect(environment["PATH"] == "/usr/bin:/bin")
+            #expect(environment["HOME"] == "/home/tester")
+            #expect(environment["NODENV_VERSION"] == "22.18.0")
+
+            let runner = FakeSubprocess(stdout: try recording("codex-structured"))
+            let model = CodexLanguageModel(model: "gpt-6-astra", runner: runner, environment: parentEnvironment)
+            _ = try await model.run(cliRequest())
+            let call = try #require(runner.calls.first)
+            #expect(call.environment == environment)
+        }
+
         @Test func claudeExecutableHonorsTheOverride() {
             #expect(
                 ClaudeCodeLanguageModel.executable(environment: ["ATELIER_CLAUDE_PATH": "/opt/claude"]) == "/opt/claude"

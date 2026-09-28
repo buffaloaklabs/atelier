@@ -6,15 +6,23 @@
     ///
     /// Runs `ATELIER_CLAUDE_PATH` when set, else `~/.local/bin/claude` when it exists (an older copy elsewhere on PATH
     /// may be too old for current models), else `claude` from the login shell's PATH. Each call runs in a fresh empty
-    /// directory with Claude Code's own tools, settings, MCP servers and session files stripped.
+    /// directory with Claude Code's own tools, settings, MCP servers and session files stripped, and without the
+    /// Anthropic API variables, so it always bills the subscription.
     public struct ClaudeCodeLanguageModel: LanguageModel {
         /// The model ID passed to `--model`, such as `claude-opus-5-5`.
         public var model: String
         public var runner: any SubprocessRunning
+        /// The environment the child's is built from, before `environment(base:)` removes what must not reach it.
+        public var environment: [String: String]
 
-        public init(model: String, runner: any SubprocessRunning = SystemSubprocess()) {
+        public init(
+            model: String,
+            runner: any SubprocessRunning = SystemSubprocess(),
+            environment: [String: String] = ProcessInfo.processInfo.environment
+        ) {
             self.model = model
             self.runner = runner
+            self.environment = environment
         }
 
         public var capabilities: LanguageModelCapabilities { CLIGeneration.capabilities }
@@ -100,10 +108,20 @@
                 "claude", preferred: home.appending(path: ".local/bin/claude").path(), environment: environment)
         }
 
+        /// `base` without the variables that would bill the call to an API account instead of the subscription
+        /// (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`) or make the child act as part of a parent
+        /// Claude Code session (`CLAUDECODE`, `CLAUDE_CODE_*`).
+        static func environment(base: [String: String]) -> [String: String] {
+            base.filter { name, _ in
+                !["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE"].contains(name)
+                    && !name.hasPrefix("CLAUDE_CODE_")
+            }
+        }
+
         func run(_ request: CLIRequest) async throws -> CLIResult {
             let scratch = try CLIGeneration.makeScratchDirectory(prefix: "atelier-claude")
             defer { try? FileManager.default.removeItem(at: scratch) }
-            let environment = ProcessInfo.processInfo.environment
+            let environment = Self.environment(base: environment)
             let output = try await runner.run(
                 executable: Self.executable(environment: environment),
                 arguments: arguments(for: request, scratch: scratch),
