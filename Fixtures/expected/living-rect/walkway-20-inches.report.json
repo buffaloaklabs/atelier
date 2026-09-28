@@ -555,10 +555,10 @@
           },
           "name" : "widest path from door-1",
           "unit" : "meters",
-          "value" : 0.45
+          "value" : 0.51
         }
       ],
-      "message" : "Three-seat sofa (front) cannot be reached from door-1 by a path 2′ 0″ wide; the widest way in is 1′ 5½″.",
+      "message" : "Three-seat sofa (front) cannot be reached from door-1: the widest walkway to it from door-1 is 1′ 8″, under 2′ 0″.",
       "openingIDs" : [
         "door-1"
       ],
@@ -648,14 +648,14 @@
       "measurements" : [
         {
           "acceptable" : {
-            "min" : 0.61
+            "min" : 0.35
           },
-          "name" : "widest path from door-1",
+          "name" : "widest step to the access point",
           "unit" : "meters",
-          "value" : 0
+          "value" : 0.2
         }
       ],
-      "message" : "Bookshelf (front) cannot be reached from door-1 by a path 2′ 0″ wide; no way in is even 1′ 0″ wide.",
+      "message" : "Bookshelf (front) cannot be reached from door-1: a walkway arrives, but the last step to it is 0′ 8″ wide, under 1′ 2″.",
       "openingIDs" : [
         "door-1"
       ],
@@ -706,10 +706,10 @@
           },
           "name" : "widest path from door-1",
           "unit" : "meters",
-          "value" : 0.45
+          "value" : 0.51
         }
       ],
-      "message" : "The widest path from door-1 to Three-seat sofa in zone 'media' is 1′ 5½″ (ideal at least 3′ 0″).",
+      "message" : "The widest path from door-1 to Three-seat sofa in zone 'media' is 1′ 8″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1"
       ],
@@ -719,23 +719,23 @@
           "points" : [
             {
               "x" : 3.525,
-              "z" : 0.225
+              "z" : 0.275
             },
             {
               "x" : 2.025,
-              "z" : 2.925
+              "z" : 2.825
             },
             {
-              "x" : 2.025,
-              "z" : 3.625
+              "x" : 2.075,
+              "z" : 2.875
             },
             {
-              "x" : 1.925,
+              "x" : 2.075,
+              "z" : 3.525
+            },
+            {
+              "x" : 1.975,
               "z" : 3.675
-            },
-            {
-              "x" : 1.8,
-              "z" : 3.63
             }
           ],
           "type" : "path"
@@ -766,10 +766,10 @@
           },
           "name" : "widest path from door-1",
           "unit" : "meters",
-          "value" : 1.5
+          "value" : 1.071
         }
       ],
-      "message" : "The widest path from door-1 to Reading chair in zone 'reading' is 4′ 11″ (ideal at least 3′ 0″).",
+      "message" : "The widest path from door-1 to Reading chair in zone 'reading' is 3′ 6″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1"
       ],
@@ -778,24 +778,16 @@
           "kind" : "walkway",
           "points" : [
             {
-              "x" : 3.475,
+              "x" : 3.525,
+              "z" : 0.275
+            },
+            {
+              "x" : 2.725,
               "z" : 0.775
             },
             {
-              "x" : 3.025,
-              "z" : 1.175
-            },
-            {
-              "x" : 2.675,
-              "z" : 1.225
-            },
-            {
-              "x" : 1.725,
-              "z" : 1.225
-            },
-            {
-              "x" : 1.25,
-              "z" : 0.95
+              "x" : 1.275,
+              "z" : 0.925
             }
           ],
           "type" : "path"
@@ -1813,15 +1805,15 @@
           },
           "name" : "largest empty circle",
           "unit" : "ratio",
-          "value" : 0.0517
+          "value" : 0.0598
         },
         {
           "name" : "radius",
           "unit" : "meters",
-          "value" : 0.5853
+          "value" : 0.6299
         }
       ],
-      "message" : "The largest open circle, 3′ 10″ across, covers 5% of the floor.",
+      "message" : "The largest open circle, 4′ 1½″ across, covers 6% of the floor.",
       "openingIDs" : [
 
       ],
@@ -1832,99 +1824,99 @@
           "vertices" : [
             {
               "x" : 3.625,
-              "z" : 1.9603
+              "z" : 1.9549
             },
             {
-              "x" : 3.7765,
-              "z" : 1.9404
+              "x" : 3.788,
+              "z" : 1.9334
             },
             {
-              "x" : 3.9177,
-              "z" : 1.8819
+              "x" : 3.94,
+              "z" : 1.8705
             },
             {
-              "x" : 4.0389,
-              "z" : 1.7889
+              "x" : 4.0704,
+              "z" : 1.7704
             },
             {
-              "x" : 4.1319,
-              "z" : 1.6677
+              "x" : 4.1705,
+              "z" : 1.64
             },
             {
-              "x" : 4.1904,
-              "z" : 1.5265
+              "x" : 4.2334,
+              "z" : 1.488
             },
             {
-              "x" : 4.2103,
-              "z" : 1.375
+              "x" : 4.2549,
+              "z" : 1.325
             },
             {
-              "x" : 4.1904,
-              "z" : 1.2235
+              "x" : 4.2334,
+              "z" : 1.162
             },
             {
-              "x" : 4.1319,
-              "z" : 1.0823
+              "x" : 4.1705,
+              "z" : 1.01
             },
             {
-              "x" : 4.0389,
-              "z" : 0.9611
+              "x" : 4.0704,
+              "z" : 0.8796
             },
             {
-              "x" : 3.9177,
-              "z" : 0.8681
+              "x" : 3.94,
+              "z" : 0.7795
             },
             {
-              "x" : 3.7765,
-              "z" : 0.8096
+              "x" : 3.788,
+              "z" : 0.7166
             },
             {
               "x" : 3.625,
-              "z" : 0.7897
+              "z" : 0.6951
             },
             {
-              "x" : 3.4735,
-              "z" : 0.8096
+              "x" : 3.462,
+              "z" : 0.7166
             },
             {
-              "x" : 3.3323,
-              "z" : 0.8681
+              "x" : 3.31,
+              "z" : 0.7795
             },
             {
-              "x" : 3.2111,
-              "z" : 0.9611
+              "x" : 3.1796,
+              "z" : 0.8796
             },
             {
-              "x" : 3.1181,
-              "z" : 1.0823
+              "x" : 3.0795,
+              "z" : 1.01
             },
             {
-              "x" : 3.0596,
-              "z" : 1.2235
+              "x" : 3.0166,
+              "z" : 1.162
             },
             {
-              "x" : 3.0397,
-              "z" : 1.375
+              "x" : 2.9951,
+              "z" : 1.325
             },
             {
-              "x" : 3.0596,
-              "z" : 1.5265
+              "x" : 3.0166,
+              "z" : 1.488
             },
             {
-              "x" : 3.1181,
-              "z" : 1.6677
+              "x" : 3.0795,
+              "z" : 1.64
             },
             {
-              "x" : 3.2111,
-              "z" : 1.7889
+              "x" : 3.1796,
+              "z" : 1.7704
             },
             {
-              "x" : 3.3323,
-              "z" : 1.8819
+              "x" : 3.31,
+              "z" : 1.8705
             },
             {
-              "x" : 3.4735,
-              "z" : 1.9404
+              "x" : 3.462,
+              "z" : 1.9334
             }
           ]
         }

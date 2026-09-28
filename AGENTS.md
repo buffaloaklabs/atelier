@@ -9,7 +9,7 @@ Drawing Room (codename Atelier) designs room layouts that deterministic design r
 ```
 Package.swift             One SwiftPM package: AtelierCore, AtelierCLIKit, atelier
 Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, schema, rules, renderer
-  Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, occupancy grid
+  Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, clearance field
   Units/                  `Length`: meters to feet and inches and back
   Contracts/              Room, Layout, DesignIntent, EditOperation, ProjectManifest; validation; JSON coding
   Schema/                 `JSONSchema`, its validator, and every contract's schema
@@ -48,7 +48,7 @@ Spec section 6 defines them and `Sources/AtelierCore/Rules/` holds them, one rul
 
 - `RuleCatalog.standard.evaluate(room:layout:)` runs every rule in catalog order on a validated room and layout and returns a `RuleReport`: every `RuleFinding`, `isValid` (no hard failure), `softScore` and one `RuleSummary` per rule. The same input always encodes to the same bytes.
 - Every threshold lives in `RuleConstants` with its imperial value and source; a value the spec leaves open says "interpretation". Never write a threshold into a rule or a prompt; read it from `RuleConstants`.
-- Shared measuring helpers live in `RuleContext`, which is built once per evaluation: footprints, the occupancy grid, entries, access points, sweeps to the nearest obstacle, and paths. Its doc comment states how path endpoints work (doorway step-in, sidling along an access point's standing zone).
+- Shared measuring helpers live in `RuleContext`, which is built once per evaluation: footprints, the clearance field (built lazily), entries, access points, sweeps to the nearest obstacle, and routes. Its doc comment states how an item is reached (a walkway to the use zone, then a narrower last step inside it) and how widths are measured.
 - Soft rules score each finding with `SoftScore.score` (1 inside the ideal range, falling linearly to 0 at the edge of the acceptable range); a pass-or-fail soft rule scores 1 or 0. A rule's doc comment and `rationale` state any reading of the spec it had to choose, such as which seat is primary.
 - Every rule returns at least one finding; `notApplicable` when there is nothing to check, and for every rule when the layout has no items.
 - A finding's `message` shows lengths in feet and inches; its `measurements` are in meters or degrees.

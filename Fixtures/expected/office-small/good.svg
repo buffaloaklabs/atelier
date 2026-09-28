@@ -145,8 +145,8 @@
 <polyline class="window" data-id="window-1" points="240,488 360,488"/>
 <polyline class="window" data-id="window-1" points="240,485 360,485"/>
 <polyline class="window" data-id="window-1" points="240,482 360,482"/>
-<polyline class="walkway" points="347.5,227.5 347.5,232.5 315,305"/>
-<polyline class="walkway" points="357.5,217.5 352.5,232.5 352.5,292.5 340,400"/>
+<polyline class="walkway" points="392.5,177.5 317.5,302.5"/>
+<polyline class="walkway" points="392.5,177.5 327.5,387.5 337.5,397.5"/>
 <polyline class="dimension" data-id="wall-1" points="135,150 135,485"/>
 <polyline class="dimension" data-id="wall-1" points="141,150 129,150"/>
 <polyline class="dimension" data-id="wall-1" points="141,485 129,485"/>

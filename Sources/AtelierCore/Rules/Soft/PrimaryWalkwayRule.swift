@@ -1,6 +1,8 @@
 import Foundation
 
-/// The widest path between each pair of entries, and from the main entry to each zone, is at least 0.91 m.
+/// The widest path between each pair of entries, and from the main entry to each zone, is at least 0.91 m. A zone's
+/// width is stage one of reaching an item (spec section 6): the widest walkway into the grown use zone of the zone's
+/// best access point (`RuleContext.bestAccess(to:from:)`). The overlay draws the route a 0.61 m walkway takes.
 ///
 /// A zone is reached at its main item, the largest item in it that occupies the floor (the sofa of a media zone, the
 /// bed of a sleeping zone, the table of a dining zone), through whichever of its access points has the widest way in.
@@ -25,7 +27,9 @@ public struct PrimaryWalkwayRule: DesignRule {
                 let measurement = Measurement(
                     name: "widest path between \(first.id) and \(second.id)", value: widest ?? 0, unit: .meters,
                     ideal: constants.primaryWalkwayIdeal, acceptable: constants.primaryWalkwayAcceptable)
-                let route = widest.flatMap { context.walkway(from: first, to: second, width: $0) }
+                let route = widest.flatMap {
+                    context.walkway(from: first, to: second, width: min($0, constants.minimumPassageWidth))
+                }
                 findings.append(
                     scored(
                         "The widest path between \(first.id) and \(second.id) is \(measurement.described).",
@@ -35,15 +39,15 @@ public struct PrimaryWalkwayRule: DesignRule {
         }
         if let main = context.mainEntry {
             for zone in context.layout.zones {
-                guard let target = context.mainItem(of: zone) else { continue }
-                let reached = context.accessPoints(reaching: zone).map { point in
-                    (point: point, width: context.widestPath(from: main, to: point) ?? 0)
-                }
-                guard let best = reached.max(by: { $0.width < $1.width }) else { continue }
+                guard let target = context.mainItem(of: zone), let best = context.bestAccess(to: zone, from: main)
+                else { continue }
                 let measurement = Measurement(
                     name: "widest path from \(main.id)", value: best.width, unit: .meters,
                     ideal: constants.primaryWalkwayIdeal, acceptable: constants.primaryWalkwayAcceptable)
-                let route = best.width > 0 ? context.walkway(from: main, to: best.point, width: best.width) : nil
+                let route =
+                    best.width > 0
+                    ? context.walkway(
+                        from: main, to: best.point, width: min(best.width, constants.minimumPassageWidth)) : nil
                 findings.append(
                     scored(
                         "The widest path from \(main.id) to \(target.name) in zone '\(zone.id)' is "

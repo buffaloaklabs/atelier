@@ -520,10 +520,10 @@
           },
           "name" : "widest path from door-1",
           "unit" : "meters",
-          "value" : 1.35
+          "value" : 0.9882
         }
       ],
-      "message" : "The widest path from door-1 to Queen bed in zone 'sleeping' is 4′ 5″ (ideal at least 3′ 0″).",
+      "message" : "The widest path from door-1 to Queen bed in zone 'sleeping' is 3′ 3″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1"
       ],
@@ -532,12 +532,24 @@
           "kind" : "walkway",
           "points" : [
             {
-              "x" : 2.475,
-              "z" : 0.675
+              "x" : 3.075,
+              "z" : 0.275
             },
             {
-              "x" : 1.015,
-              "z" : 0.92
+              "x" : 2.325,
+              "z" : 2.325
+            },
+            {
+              "x" : 2.325,
+              "z" : 2.875
+            },
+            {
+              "x" : 2.175,
+              "z" : 3.025
+            },
+            {
+              "x" : 1.025,
+              "z" : 3.025
             }
           ],
           "type" : "path"
@@ -568,10 +580,10 @@
           },
           "name" : "widest path from door-1",
           "unit" : "meters",
-          "value" : 1.35
+          "value" : 0.9882
         }
       ],
-      "message" : "The widest path from door-1 to Six-drawer dresser in zone 'storage' is 4′ 5″ (ideal at least 3′ 0″).",
+      "message" : "The widest path from door-1 to Six-drawer dresser in zone 'storage' is 3′ 3″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1"
       ],
@@ -580,12 +592,16 @@
           "kind" : "walkway",
           "points" : [
             {
-              "x" : 2.475,
-              "z" : 0.675
+              "x" : 3.075,
+              "z" : 0.275
             },
             {
-              "x" : 2.86,
-              "z" : 1.5
+              "x" : 2.675,
+              "z" : 1.275
+            },
+            {
+              "x" : 2.875,
+              "z" : 1.475
             }
           ],
           "type" : "path"
@@ -1270,15 +1286,15 @@
           },
           "name" : "largest empty circle",
           "unit" : "ratio",
-          "value" : 0.052
+          "value" : 0.062
         },
         {
           "name" : "radius",
           "unit" : "meters",
-          "value" : 0.4898
+          "value" : 0.535
         }
       ],
-      "message" : "The largest open circle, 3′ 2½″ across, covers 5% of the floor.",
+      "message" : "The largest open circle, 3′ 6″ across, covers 6% of the floor.",
       "openingIDs" : [
 
       ],
@@ -1289,99 +1305,99 @@
           "vertices" : [
             {
               "x" : 3.125,
-              "z" : 3.9148
+              "z" : 3.96
             },
             {
-              "x" : 3.2518,
-              "z" : 3.8981
+              "x" : 3.2635,
+              "z" : 3.9418
             },
             {
-              "x" : 3.3699,
-              "z" : 3.8492
+              "x" : 3.3925,
+              "z" : 3.8883
             },
             {
-              "x" : 3.4713,
-              "z" : 3.7713
+              "x" : 3.5033,
+              "z" : 3.8033
             },
             {
-              "x" : 3.5492,
-              "z" : 3.6699
+              "x" : 3.5883,
+              "z" : 3.6925
             },
             {
-              "x" : 3.5981,
-              "z" : 3.5518
+              "x" : 3.6418,
+              "z" : 3.5635
             },
             {
-              "x" : 3.6148,
+              "x" : 3.66,
               "z" : 3.425
             },
             {
-              "x" : 3.5981,
-              "z" : 3.2982
+              "x" : 3.6418,
+              "z" : 3.2865
             },
             {
-              "x" : 3.5492,
-              "z" : 3.1801
+              "x" : 3.5883,
+              "z" : 3.1575
             },
             {
-              "x" : 3.4713,
-              "z" : 3.0787
+              "x" : 3.5033,
+              "z" : 3.0467
             },
             {
-              "x" : 3.3699,
-              "z" : 3.0008
+              "x" : 3.3925,
+              "z" : 2.9617
             },
             {
-              "x" : 3.2518,
-              "z" : 2.9519
+              "x" : 3.2635,
+              "z" : 2.9082
             },
             {
               "x" : 3.125,
-              "z" : 2.9352
+              "z" : 2.89
             },
             {
-              "x" : 2.9982,
-              "z" : 2.9519
+              "x" : 2.9865,
+              "z" : 2.9082
             },
             {
-              "x" : 2.8801,
-              "z" : 3.0008
+              "x" : 2.8575,
+              "z" : 2.9617
             },
             {
-              "x" : 2.7787,
-              "z" : 3.0787
+              "x" : 2.7467,
+              "z" : 3.0467
             },
             {
-              "x" : 2.7008,
-              "z" : 3.1801
+              "x" : 2.6617,
+              "z" : 3.1575
             },
             {
-              "x" : 2.6519,
-              "z" : 3.2982
+              "x" : 2.6082,
+              "z" : 3.2865
             },
             {
-              "x" : 2.6352,
+              "x" : 2.59,
               "z" : 3.425
             },
             {
-              "x" : 2.6519,
-              "z" : 3.5518
+              "x" : 2.6082,
+              "z" : 3.5635
             },
             {
-              "x" : 2.7008,
-              "z" : 3.6699
+              "x" : 2.6617,
+              "z" : 3.6925
             },
             {
-              "x" : 2.7787,
-              "z" : 3.7713
+              "x" : 2.7467,
+              "z" : 3.8033
             },
             {
-              "x" : 2.8801,
-              "z" : 3.8492
+              "x" : 2.8575,
+              "z" : 3.8883
             },
             {
-              "x" : 2.9982,
-              "z" : 3.8981
+              "x" : 2.9865,
+              "z" : 3.9418
             }
           ]
         }

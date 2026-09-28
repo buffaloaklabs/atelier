@@ -3,8 +3,10 @@ import Foundation
 /// The largest empty circle that touches no item, wall or walkway covers at most 25% of the floor.
 ///
 /// Every floor item counts, rugs included, since a rug marks floor as used. The walkways are the primary walkways of
-/// `primaryWalkway`: the routes a path 0.61 m wide takes between entries and from the main entry to each zone, each
-/// widened to that width. A route to an access point stops where the path arrives at the item's standing zone.
+/// `primaryWalkway`: the routes a walkway 0.61 m wide takes between entries and from the main entry to each zone's best
+/// access point (`RuleContext.bestAccess(to:from:)`), each widened to that width. A route to an access point stops
+/// where the walkway arrives at the item's grown use zone. The disc is the largest value of the room's clearance field
+/// with the rugs and walkways added as obstacles (doorways count as open, as they do for every route).
 public struct DeadZoneRule: DesignRule {
     public let id: RuleID = "deadZone"
     public let name = "No dead zones"
@@ -17,21 +19,19 @@ public struct DeadZoneRule: DesignRule {
         let constants = context.constants
         let floorItems = context.layout.items.filter { $0.mount == .floor }
         guard !floorItems.isEmpty else { return [notApplicable("No floor items.")] }
-        // The context's grid already holds the floor-occupying items and blocking features; add the rugs.
-        var grid = context.grid
-        for rug in floorItems where !rug.occupiesFloor {
-            grid.block(rug.footprint.shape)
-        }
+        // Rugs mark floor as used, and walkways are widened to their width.
+        var obstacles = floorItems.filter { !$0.occupiesFloor }.map(\.footprint.shape)
         let width = constants.minimumPassageWidth
         for route in walkways(in: context, width: width) {
             for (from, to) in zip(route, route.dropFirst()) where from.distance(to: to) > 1e-9 {
-                let corridor = OrientedBox(
-                    center: (from + to) * 0.5, width: width, depth: from.distance(to: to) + width,
-                    yawDegrees: yawDegrees(of: to - from))
-                grid.block(corridor.shape)
+                obstacles.append(
+                    OrientedBox(
+                        center: (from + to) * 0.5, width: width, depth: from.distance(to: to) + width,
+                        yawDegrees: yawDegrees(of: to - from)
+                    ).shape)
             }
         }
-        let disc = grid.largestEmptyDisc()
+        let disc = context.field.largestEmptyDisc(additionalObstacles: obstacles)
         let measurement = Measurement(
             name: "largest empty circle", value: Double.pi * disc.radius * disc.radius / context.outline.area,
             unit: .ratio, ideal: constants.deadZoneIdeal, acceptable: constants.deadZoneAcceptable)
@@ -49,9 +49,7 @@ public struct DeadZoneRule: DesignRule {
     private func walkways(in context: RuleContext, width: Double) -> [[Vec2]] {
         guard let main = context.mainEntry else { return [] }
         var routes = context.layout.zones.compactMap { zone in
-            context.accessPoints(reaching: zone).lazy.compactMap {
-                context.walkway(from: main, to: $0, width: width)?.dropLast()
-            }.first.map(Array.init)
+            context.bestAccess(to: zone, from: main).flatMap { context.walkway(from: main, to: $0.point, width: width) }
         }
         for (index, first) in context.entries.enumerated() {
             for second in context.entries[(index + 1)...] {

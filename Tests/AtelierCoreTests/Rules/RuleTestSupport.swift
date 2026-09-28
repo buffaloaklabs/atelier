@@ -1,15 +1,22 @@
 import Foundation
+import Synchronization
 
 @testable import AtelierCore
 
 let fixtureCatalog = FixtureCatalog(root: fixturesRoot)
 
-/// The standard catalog's report on a fixture layout.
+/// The standard catalog's report on a fixture layout, evaluated once per test run.
 func fixtureReport(_ room: String, _ variant: String) throws -> RuleReport {
+    let key = "\(room)/\(variant)"
+    if let cached = reportCache.withLock({ $0[key] }) { return cached }
     let validRoom = try fixtureCatalog.room(room)
     let layout = try fixtureCatalog.layout(room: room, variant: variant)
-    return RuleCatalog.standard.evaluate(room: validRoom, layout: layout)
+    let report = RuleCatalog.standard.evaluate(room: validRoom, layout: layout)
+    reportCache.withLock { $0[key] = report }
+    return report
 }
+
+private let reportCache = Mutex<[String: RuleReport]>([:])
 
 /// The rule context for a fixture layout.
 func fixtureContext(_ room: String, _ variant: String) throws -> RuleContext {

@@ -812,22 +812,22 @@
           "points" : [
             {
               "x" : 6.625,
-              "z" : 0.525
+              "z" : 0.275
             },
             {
-              "x" : 6.325,
-              "z" : 0.925
+              "x" : 6.125,
+              "z" : 0.725
             },
             {
-              "x" : 6.075,
-              "z" : 0.975
+              "x" : 5.975,
+              "z" : 0.775
             },
             {
-              "x" : 0.525,
-              "z" : 1.025
+              "x" : 1.025,
+              "z" : 1.325
             },
             {
-              "x" : 0.525,
+              "x" : 0.275,
               "z" : 2.075
             }
           ],
@@ -859,10 +859,10 @@
           },
           "name" : "widest path between door-1 and door-2",
           "unit" : "meters",
-          "value" : 0.85
+          "value" : 0.925
         }
       ],
-      "message" : "The widest path between door-1 and door-2 is 2′ 9½″ (ideal at least 3′ 0″).",
+      "message" : "The widest path between door-1 and door-2 is 3′ ½″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1",
         "door-2"
@@ -873,34 +873,50 @@
           "points" : [
             {
               "x" : 6.625,
-              "z" : 0.425
+              "z" : 0.275
             },
             {
-              "x" : 6.175,
-              "z" : 0.875
+              "x" : 6.125,
+              "z" : 0.725
             },
             {
-              "x" : 3.525,
-              "z" : 1.225
+              "x" : 3.875,
+              "z" : 1.325
             },
             {
-              "x" : 3.525,
-              "z" : 3.825
+              "x" : 3.075,
+              "z" : 2.125
             },
             {
-              "x" : 3.275,
-              "z" : 4.025
+              "x" : 3.375,
+              "z" : 2.475
+            },
+            {
+              "x" : 3.425,
+              "z" : 2.625
+            },
+            {
+              "x" : 3.425,
+              "z" : 3.625
+            },
+            {
+              "x" : 3.325,
+              "z" : 3.775
+            },
+            {
+              "x" : 3.225,
+              "z" : 3.875
             },
             {
               "x" : 1.875,
-              "z" : 4.075
+              "z" : 4.475
             }
           ],
           "type" : "path"
         }
       ],
       "ruleID" : "primaryWalkway",
-      "score" : 0.8,
+      "score" : 1,
       "severity" : {
         "type" : "soft",
         "weight" : 3
@@ -924,10 +940,10 @@
           },
           "name" : "widest path between passage-1 and door-2",
           "unit" : "meters",
-          "value" : 0.85
+          "value" : 0.925
         }
       ],
-      "message" : "The widest path between passage-1 and door-2 is 2′ 9½″ (ideal at least 3′ 0″).",
+      "message" : "The widest path between passage-1 and door-2 is 3′ ½″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "passage-1",
         "door-2"
@@ -937,27 +953,27 @@
           "kind" : "walkway",
           "points" : [
             {
-              "x" : 0.425,
+              "x" : 0.275,
               "z" : 2.075
             },
             {
-              "x" : 0.475,
-              "z" : 3.825
+              "x" : 0.575,
+              "z" : 3.675
             },
             {
-              "x" : 0.725,
-              "z" : 4.025
+              "x" : 0.775,
+              "z" : 3.875
             },
             {
               "x" : 1.875,
-              "z" : 4.075
+              "z" : 4.475
             }
           ],
           "type" : "path"
         }
       ],
       "ruleID" : "primaryWalkway",
-      "score" : 0.8,
+      "score" : 1,
       "severity" : {
         "type" : "soft",
         "weight" : 3
@@ -994,26 +1010,26 @@
           "points" : [
             {
               "x" : 6.625,
-              "z" : 0.525
+              "z" : 0.275
             },
             {
-              "x" : 6.325,
-              "z" : 0.925
+              "x" : 6.125,
+              "z" : 0.725
             },
             {
-              "x" : 6.075,
-              "z" : 0.975
+              "x" : 5.975,
+              "z" : 0.775
             },
             {
-              "x" : 0.875,
-              "z" : 1.025
+              "x" : 1.325,
+              "z" : 1.275
             },
             {
-              "x" : 0.875,
-              "z" : 2.075
+              "x" : 0.725,
+              "z" : 1.875
             },
             {
-              "x" : 2,
+              "x" : 1.125,
               "z" : 2.325
             }
           ],
@@ -1045,10 +1061,10 @@
           },
           "name" : "widest path from door-1",
           "unit" : "meters",
-          "value" : 1.5
+          "value" : 1.0708
         }
       ],
-      "message" : "The widest path from door-1 to Dining table in zone 'dining' is 4′ 11″ (ideal at least 3′ 0″).",
+      "message" : "The widest path from door-1 to Dining table in zone 'dining' is 3′ 6″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1"
       ],
@@ -1057,12 +1073,20 @@
           "kind" : "walkway",
           "points" : [
             {
-              "x" : 6.675,
+              "x" : 6.625,
+              "z" : 0.275
+            },
+            {
+              "x" : 6.125,
+              "z" : 0.725
+            },
+            {
+              "x" : 5.975,
               "z" : 0.775
             },
             {
-              "x" : 5.2,
-              "z" : 0.75
+              "x" : 5.175,
+              "z" : 0.775
             }
           ],
           "type" : "path"
@@ -2112,15 +2136,15 @@
           },
           "name" : "largest empty circle",
           "unit" : "ratio",
-          "value" : 0.0489
+          "value" : 0.0524
         },
         {
           "name" : "radius",
           "unit" : "meters",
-          "value" : 0.725
+          "value" : 0.7501
         }
       ],
-      "message" : "The largest open circle, 4′ 9″ across, covers 5% of the floor.",
+      "message" : "The largest open circle, 4′ 11″ across, covers 5% of the floor.",
       "openingIDs" : [
 
       ],
@@ -2130,100 +2154,100 @@
           "type" : "shape",
           "vertices" : [
             {
-              "x" : 4.625,
-              "z" : 4.5
+              "x" : 4.575,
+              "z" : 4.4751
             },
             {
-              "x" : 4.8126,
-              "z" : 4.4753
+              "x" : 4.7691,
+              "z" : 4.4495
             },
             {
-              "x" : 4.9875,
-              "z" : 4.4029
+              "x" : 4.9501,
+              "z" : 4.3746
             },
             {
-              "x" : 5.1377,
-              "z" : 4.2877
+              "x" : 5.1054,
+              "z" : 4.2554
             },
             {
-              "x" : 5.2529,
-              "z" : 4.1375
+              "x" : 5.2246,
+              "z" : 4.1001
             },
             {
-              "x" : 5.3253,
-              "z" : 3.9626
+              "x" : 5.2995,
+              "z" : 3.9191
             },
             {
-              "x" : 5.35,
-              "z" : 3.775
+              "x" : 5.3251,
+              "z" : 3.725
             },
             {
-              "x" : 5.3253,
-              "z" : 3.5874
+              "x" : 5.2995,
+              "z" : 3.5309
             },
             {
-              "x" : 5.2529,
-              "z" : 3.4125
+              "x" : 5.2246,
+              "z" : 3.3499
             },
             {
-              "x" : 5.1377,
-              "z" : 3.2623
+              "x" : 5.1054,
+              "z" : 3.1946
             },
             {
-              "x" : 4.9875,
-              "z" : 3.1471
+              "x" : 4.9501,
+              "z" : 3.0754
             },
             {
-              "x" : 4.8126,
-              "z" : 3.0747
+              "x" : 4.7691,
+              "z" : 3.0005
             },
             {
-              "x" : 4.625,
-              "z" : 3.05
+              "x" : 4.575,
+              "z" : 2.9749
             },
             {
-              "x" : 4.4374,
-              "z" : 3.0747
+              "x" : 4.3809,
+              "z" : 3.0005
             },
             {
-              "x" : 4.2625,
-              "z" : 3.1471
+              "x" : 4.1999,
+              "z" : 3.0754
             },
             {
-              "x" : 4.1123,
-              "z" : 3.2623
+              "x" : 4.0446,
+              "z" : 3.1946
             },
             {
-              "x" : 3.9971,
-              "z" : 3.4125
+              "x" : 3.9254,
+              "z" : 3.3499
             },
             {
-              "x" : 3.9247,
-              "z" : 3.5874
+              "x" : 3.8505,
+              "z" : 3.5309
             },
             {
-              "x" : 3.9,
-              "z" : 3.775
+              "x" : 3.8249,
+              "z" : 3.725
             },
             {
-              "x" : 3.9247,
-              "z" : 3.9626
+              "x" : 3.8505,
+              "z" : 3.9191
             },
             {
-              "x" : 3.9971,
-              "z" : 4.1375
+              "x" : 3.9254,
+              "z" : 4.1001
             },
             {
-              "x" : 4.1123,
-              "z" : 4.2877
+              "x" : 4.0446,
+              "z" : 4.2554
             },
             {
-              "x" : 4.2625,
-              "z" : 4.4029
+              "x" : 4.1999,
+              "z" : 4.3746
             },
             {
-              "x" : 4.4374,
-              "z" : 4.4753
+              "x" : 4.3809,
+              "z" : 4.4495
             }
           ]
         }
@@ -2401,7 +2425,7 @@
   ],
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.9911,
+  "softScore" : 1,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -2478,7 +2502,7 @@
       "findingCount" : 5,
       "name" : "Primary walkways",
       "ruleID" : "primaryWalkway",
-      "score" : 0.92,
+      "score" : 1,
       "severity" : {
         "type" : "soft",
         "weight" : 3

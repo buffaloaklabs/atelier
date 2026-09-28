@@ -629,10 +629,10 @@
           },
           "name" : "widest path between door-1 and passage-1",
           "unit" : "meters",
-          "value" : 0.7
+          "value" : 0.75
         }
       ],
-      "message" : "The widest path between door-1 and passage-1 is 2′ 3½″ (ideal at least 3′ 0″).",
+      "message" : "The widest path between door-1 and passage-1 is 2′ 5½″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1",
         "passage-1"
@@ -643,34 +643,26 @@
           "points" : [
             {
               "x" : 2.625,
-              "z" : 0.375
+              "z" : 0.275
             },
             {
-              "x" : 1.525,
-              "z" : 1.875
-            },
-            {
-              "x" : 1.525,
-              "z" : 3.075
+              "x" : 1.175,
+              "z" : 2.625
             },
             {
               "x" : 1.775,
-              "z" : 3.325
+              "z" : 3.225
             },
             {
-              "x" : 4.225,
-              "z" : 3.325
-            },
-            {
-              "x" : 4.275,
+              "x" : 1.925,
               "z" : 3.275
             },
             {
               "x" : 5.625,
-              "z" : 3.275
+              "z" : 3.375
             },
             {
-              "x" : 5.625,
+              "x" : 5.825,
               "z" : 3.575
             }
           ],
@@ -678,7 +670,7 @@
         }
       ],
       "ruleID" : "primaryWalkway",
-      "score" : 0.3,
+      "score" : 0.4667,
       "severity" : {
         "type" : "soft",
         "weight" : 3
@@ -702,10 +694,10 @@
           },
           "name" : "widest path from door-1",
           "unit" : "meters",
-          "value" : 1.5
+          "value" : 0.8389
         }
       ],
-      "message" : "The widest path from door-1 to Three-seat sofa in zone 'conversation' is 4′ 11″ (ideal at least 3′ 0″).",
+      "message" : "The widest path from door-1 to Three-seat sofa in zone 'conversation' is 2′ 9″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1"
       ],
@@ -715,26 +707,30 @@
           "points" : [
             {
               "x" : 2.625,
-              "z" : 0.775
+              "z" : 0.275
             },
             {
-              "x" : 1.125,
-              "z" : 1.525
+              "x" : 1.175,
+              "z" : 2.625
             },
             {
-              "x" : 1.125,
-              "z" : 2.875
+              "x" : 1.775,
+              "z" : 3.225
             },
             {
-              "x" : 3,
-              "z" : 3.25
+              "x" : 1.925,
+              "z" : 3.275
+            },
+            {
+              "x" : 2.975,
+              "z" : 3.275
             }
           ],
           "type" : "path"
         }
       ],
       "ruleID" : "primaryWalkway",
-      "score" : 1,
+      "score" : 0.763,
       "severity" : {
         "type" : "soft",
         "weight" : 3
@@ -1542,15 +1538,15 @@
           },
           "name" : "largest empty circle",
           "unit" : "ratio",
-          "value" : 0.0609
+          "value" : 0.0661
         },
         {
           "name" : "radius",
           "unit" : "meters",
-          "value" : 0.6961
+          "value" : 0.725
         }
       ],
-      "message" : "The largest open circle, 4′ 7″ across, covers 6% of the floor.",
+      "message" : "The largest open circle, 4′ 9″ across, covers 7% of the floor.",
       "openingIDs" : [
 
       ],
@@ -1560,100 +1556,100 @@
           "type" : "shape",
           "vertices" : [
             {
-              "x" : 1.075,
-              "z" : 1.4211
+              "x" : 1.125,
+              "z" : 1.45
             },
             {
-              "x" : 1.2552,
-              "z" : 1.3974
+              "x" : 1.3126,
+              "z" : 1.4253
             },
             {
-              "x" : 1.4231,
-              "z" : 1.3278
+              "x" : 1.4875,
+              "z" : 1.3529
             },
             {
-              "x" : 1.5672,
-              "z" : 1.2172
+              "x" : 1.6377,
+              "z" : 1.2377
             },
             {
-              "x" : 1.6778,
-              "z" : 1.0731
+              "x" : 1.7529,
+              "z" : 1.0875
             },
             {
-              "x" : 1.7474,
-              "z" : 0.9052
+              "x" : 1.8253,
+              "z" : 0.9126
             },
             {
-              "x" : 1.7711,
+              "x" : 1.85,
               "z" : 0.725
             },
             {
-              "x" : 1.7474,
-              "z" : 0.5448
+              "x" : 1.8253,
+              "z" : 0.5374
             },
             {
-              "x" : 1.6778,
-              "z" : 0.3769
+              "x" : 1.7529,
+              "z" : 0.3625
             },
             {
-              "x" : 1.5672,
-              "z" : 0.2328
+              "x" : 1.6377,
+              "z" : 0.2123
             },
             {
-              "x" : 1.4231,
-              "z" : 0.1222
+              "x" : 1.4875,
+              "z" : 0.0971
             },
             {
-              "x" : 1.2552,
-              "z" : 0.0526
+              "x" : 1.3126,
+              "z" : 0.0247
             },
             {
-              "x" : 1.075,
-              "z" : 0.0289
+              "x" : 1.125,
+              "z" : 0
             },
             {
-              "x" : 0.8948,
-              "z" : 0.0526
+              "x" : 0.9374,
+              "z" : 0.0247
             },
             {
-              "x" : 0.7269,
-              "z" : 0.1222
+              "x" : 0.7625,
+              "z" : 0.0971
             },
             {
-              "x" : 0.5828,
-              "z" : 0.2328
+              "x" : 0.6123,
+              "z" : 0.2123
             },
             {
-              "x" : 0.4722,
-              "z" : 0.3769
+              "x" : 0.4971,
+              "z" : 0.3625
             },
             {
-              "x" : 0.4026,
-              "z" : 0.5448
+              "x" : 0.4247,
+              "z" : 0.5374
             },
             {
-              "x" : 0.3789,
+              "x" : 0.4,
               "z" : 0.725
             },
             {
-              "x" : 0.4026,
-              "z" : 0.9052
+              "x" : 0.4247,
+              "z" : 0.9126
             },
             {
-              "x" : 0.4722,
-              "z" : 1.0731
+              "x" : 0.4971,
+              "z" : 1.0875
             },
             {
-              "x" : 0.5828,
-              "z" : 1.2172
+              "x" : 0.6123,
+              "z" : 1.2377
             },
             {
-              "x" : 0.7269,
-              "z" : 1.3278
+              "x" : 0.7625,
+              "z" : 1.3529
             },
             {
-              "x" : 0.8948,
-              "z" : 1.3974
+              "x" : 0.9374,
+              "z" : 1.4253
             }
           ]
         }
@@ -1790,7 +1786,7 @@
   ],
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.9195,
+  "softScore" : 0.9136,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -1867,7 +1863,7 @@
       "findingCount" : 2,
       "name" : "Primary walkways",
       "ruleID" : "primaryWalkway",
-      "score" : 0.65,
+      "score" : 0.6149,
       "severity" : {
         "type" : "soft",
         "weight" : 3

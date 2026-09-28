@@ -326,10 +326,10 @@
           },
           "name" : "overlap",
           "unit" : "meters",
-          "value" : 0.27
+          "value" : 0.42
         }
       ],
-      "message" : "Three-seat sofa and Coffee table overlap by 0′ 10½″.",
+      "message" : "Three-seat sofa and Coffee table overlap by 1′ 4½″.",
       "openingIDs" : [
 
       ],
@@ -362,19 +362,19 @@
           "vertices" : [
             {
               "x" : 2.4,
-              "z" : 3.6
+              "z" : 3.75
             },
             {
               "x" : 1.2,
-              "z" : 3.6
+              "z" : 3.75
             },
             {
               "x" : 1.2,
-              "z" : 4.2
+              "z" : 4.35
             },
             {
               "x" : 2.4,
-              "z" : 4.2
+              "z" : 4.35
             }
           ]
         }
@@ -691,10 +691,10 @@
           },
           "name" : "widest path from door-1",
           "unit" : "meters",
-          "value" : 1.5
+          "value" : 1.071
         }
       ],
-      "message" : "The widest path from door-1 to Three-seat sofa in zone 'media' is 4′ 11″ (ideal at least 3′ 0″).",
+      "message" : "The widest path from door-1 to Three-seat sofa in zone 'media' is 3′ 6″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1"
       ],
@@ -703,16 +703,12 @@
           "kind" : "walkway",
           "points" : [
             {
-              "x" : 3.475,
-              "z" : 0.775
+              "x" : 3.525,
+              "z" : 0.275
             },
             {
-              "x" : 1.775,
-              "z" : 2.825
-            },
-            {
-              "x" : 1.8,
-              "z" : 3.63
+              "x" : 1.825,
+              "z" : 3.425
             }
           ],
           "type" : "path"
@@ -743,10 +739,10 @@
           },
           "name" : "widest path from door-1",
           "unit" : "meters",
-          "value" : 1.5
+          "value" : 1.071
         }
       ],
-      "message" : "The widest path from door-1 to Reading chair in zone 'reading' is 4′ 11″ (ideal at least 3′ 0″).",
+      "message" : "The widest path from door-1 to Reading chair in zone 'reading' is 3′ 6″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1"
       ],
@@ -755,24 +751,16 @@
           "kind" : "walkway",
           "points" : [
             {
-              "x" : 3.475,
+              "x" : 3.525,
+              "z" : 0.275
+            },
+            {
+              "x" : 2.725,
               "z" : 0.775
             },
             {
-              "x" : 3.025,
-              "z" : 1.175
-            },
-            {
-              "x" : 2.675,
-              "z" : 1.225
-            },
-            {
-              "x" : 1.725,
-              "z" : 1.225
-            },
-            {
-              "x" : 1.25,
-              "z" : 0.95
+              "x" : 1.275,
+              "z" : 0.925
             }
           ],
           "type" : "path"
@@ -791,49 +779,24 @@
 
       ],
       "itemIDs" : [
-        "sofa-1",
-        "coffee-table-1"
+
       ],
       "measurements" : [
-        {
-          "acceptable" : {
-            "max" : 0.55,
-            "min" : 0.35
-          },
-          "ideal" : {
-            "max" : 0.46,
-            "min" : 0.41
-          },
-          "name" : "gap from the sofa",
-          "unit" : "meters",
-          "value" : -0.27
-        }
+
       ],
-      "message" : "Coffee table is −0′ 10½″ (ideal 1′ 4″ to 1′ 6″) from Three-seat sofa.",
+      "message" : "No coffee table in front of a sofa.",
       "openingIDs" : [
 
       ],
       "overlays" : [
-        {
-          "a" : {
-            "x" : 1.8,
-            "z" : 3.93
-          },
-          "b" : {
-            "x" : 1.8,
-            "z" : 4.2
-          },
-          "kind" : "measurement",
-          "type" : "segment"
-        }
+
       ],
       "ruleID" : "coffeeTableGap",
-      "score" : 0,
       "severity" : {
         "type" : "soft",
         "weight" : 2
       },
-      "status" : "fail"
+      "status" : "notApplicable"
     },
     {
       "featureIDs" : [
@@ -1183,44 +1146,6 @@
         }
       ],
       "message" : "Three-seat sofa spans 0.52 (ideal at most 0.67) of wall-2.",
-      "openingIDs" : [
-
-      ],
-      "overlays" : [
-
-      ],
-      "ruleID" : "furnitureScale",
-      "score" : 1,
-      "severity" : {
-        "type" : "soft",
-        "weight" : 2
-      },
-      "status" : "pass"
-    },
-    {
-      "featureIDs" : [
-
-      ],
-      "itemIDs" : [
-        "coffee-table-1",
-        "sofa-1"
-      ],
-      "measurements" : [
-        {
-          "acceptable" : {
-            "max" : 0.8,
-            "min" : 0.4
-          },
-          "ideal" : {
-            "max" : 0.6666666666666666,
-            "min" : 0.5
-          },
-          "name" : "length as a share of the sofa's",
-          "unit" : "ratio",
-          "value" : 0.5455
-        }
-      ],
-      "message" : "Coffee table is 0.55 (ideal 0.50 to 0.67) as long as Three-seat sofa.",
       "openingIDs" : [
 
       ],
@@ -1742,10 +1667,10 @@
           },
           "name" : "offset of the furniture's center",
           "unit" : "ratio",
-          "value" : 0.0937
+          "value" : 0.0964
         }
       ],
-      "message" : "The furniture's center is 2′ 0″ from the room's center, 0.09 (ideal at most 0.10) of its diagonal.",
+      "message" : "The furniture's center is 2′ ½″ from the room's center, 0.10 (ideal at most 0.10) of its diagonal.",
       "openingIDs" : [
 
       ],
@@ -1757,7 +1682,7 @@
           },
           "b" : {
             "x" : 1.8997,
-            "z" : 3.0005
+            "z" : 3.0191
           },
           "kind" : "measurement",
           "type" : "segment"
@@ -1790,15 +1715,15 @@
           },
           "name" : "largest empty circle",
           "unit" : "ratio",
-          "value" : 0.0329
+          "value" : 0.0369
         },
         {
           "name" : "radius",
           "unit" : "meters",
-          "value" : 0.4674
+          "value" : 0.495
         }
       ],
-      "message" : "The largest open circle, 3′ 1″ across, covers 3% of the floor.",
+      "message" : "The largest open circle, 3′ 3″ across, covers 4% of the floor.",
       "openingIDs" : [
 
       ],
@@ -1809,99 +1734,99 @@
           "vertices" : [
             {
               "x" : 3.775,
-              "z" : 1.9924
+              "z" : 2.02
             },
             {
-              "x" : 3.896,
-              "z" : 1.9765
+              "x" : 3.9031,
+              "z" : 2.0031
             },
             {
-              "x" : 4.0087,
-              "z" : 1.9298
+              "x" : 4.0225,
+              "z" : 1.9537
             },
             {
-              "x" : 4.1055,
-              "z" : 1.8555
+              "x" : 4.125,
+              "z" : 1.875
             },
             {
-              "x" : 4.1798,
-              "z" : 1.7587
+              "x" : 4.2037,
+              "z" : 1.7725
             },
             {
-              "x" : 4.2265,
-              "z" : 1.646
+              "x" : 4.2531,
+              "z" : 1.6531
             },
             {
-              "x" : 4.2424,
+              "x" : 4.27,
               "z" : 1.525
             },
             {
-              "x" : 4.2265,
-              "z" : 1.404
+              "x" : 4.2531,
+              "z" : 1.3969
             },
             {
-              "x" : 4.1798,
-              "z" : 1.2913
+              "x" : 4.2037,
+              "z" : 1.2775
             },
             {
-              "x" : 4.1055,
-              "z" : 1.1945
+              "x" : 4.125,
+              "z" : 1.175
             },
             {
-              "x" : 4.0087,
-              "z" : 1.1202
+              "x" : 4.0225,
+              "z" : 1.0963
             },
             {
-              "x" : 3.896,
-              "z" : 1.0735
+              "x" : 3.9031,
+              "z" : 1.0469
             },
             {
               "x" : 3.775,
-              "z" : 1.0576
+              "z" : 1.03
             },
             {
-              "x" : 3.654,
-              "z" : 1.0735
+              "x" : 3.6469,
+              "z" : 1.0469
             },
             {
-              "x" : 3.5413,
-              "z" : 1.1202
+              "x" : 3.5275,
+              "z" : 1.0963
             },
             {
-              "x" : 3.4445,
-              "z" : 1.1945
+              "x" : 3.425,
+              "z" : 1.175
             },
             {
-              "x" : 3.3702,
-              "z" : 1.2913
+              "x" : 3.3463,
+              "z" : 1.2775
             },
             {
-              "x" : 3.3235,
-              "z" : 1.404
+              "x" : 3.2969,
+              "z" : 1.3969
             },
             {
-              "x" : 3.3076,
+              "x" : 3.28,
               "z" : 1.525
             },
             {
-              "x" : 3.3235,
-              "z" : 1.646
+              "x" : 3.2969,
+              "z" : 1.6531
             },
             {
-              "x" : 3.3702,
-              "z" : 1.7587
+              "x" : 3.3463,
+              "z" : 1.7725
             },
             {
-              "x" : 3.4445,
-              "z" : 1.8555
+              "x" : 3.425,
+              "z" : 1.875
             },
             {
-              "x" : 3.5413,
-              "z" : 1.9298
+              "x" : 3.5275,
+              "z" : 1.9537
             },
             {
-              "x" : 3.654,
-              "z" : 1.9765
+              "x" : 3.6469,
+              "z" : 2.0031
             }
           ]
         }
@@ -2072,7 +1997,7 @@
   ],
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.9231,
+  "softScore" : 1,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -2157,16 +2082,15 @@
       "status" : "pass"
     },
     {
-      "failureCount" : 1,
+      "failureCount" : 0,
       "findingCount" : 1,
       "name" : "Coffee table reach",
       "ruleID" : "coffeeTableGap",
-      "score" : 0,
       "severity" : {
         "type" : "soft",
         "weight" : 2
       },
-      "status" : "fail"
+      "status" : "notApplicable"
     },
     {
       "failureCount" : 0,
@@ -2252,7 +2176,7 @@
     },
     {
       "failureCount" : 0,
-      "findingCount" : 4,
+      "findingCount" : 3,
       "name" : "Furniture scale",
       "ruleID" : "furnitureScale",
       "score" : 1,

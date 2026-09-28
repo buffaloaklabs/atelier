@@ -572,10 +572,10 @@
           },
           "name" : "widest path between passage-1 and passage-2",
           "unit" : "meters",
-          "value" : 1.25
+          "value" : 1.1477
         }
       ],
-      "message" : "The widest path between passage-1 and passage-2 is 4′ 1″ (ideal at least 3′ 0″).",
+      "message" : "The widest path between passage-1 and passage-2 is 3′ 9″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "passage-1",
         "passage-2"
@@ -585,16 +585,12 @@
           "kind" : "walkway",
           "points" : [
             {
-              "x" : 0.625,
-              "z" : 0.875
-            },
-            {
-              "x" : 1.025,
-              "z" : 0.675
+              "x" : 0.275,
+              "z" : 0.975
             },
             {
               "x" : 1.825,
-              "z" : 0.625
+              "z" : 0.275
             }
           ],
           "type" : "path"
@@ -625,10 +621,10 @@
           },
           "name" : "widest path from passage-1",
           "unit" : "meters",
-          "value" : 1.4
+          "value" : 0.9047
         }
       ],
-      "message" : "The widest path from passage-1 to Dining table in zone 'dining' is 4′ 7″ (ideal at least 3′ 0″).",
+      "message" : "The widest path from passage-1 to Dining table in zone 'dining' is 2′ 11½″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "passage-1"
       ],
@@ -637,19 +633,19 @@
           "kind" : "walkway",
           "points" : [
             {
-              "x" : 0.725,
-              "z" : 0.775
+              "x" : 0.275,
+              "z" : 0.975
             },
             {
-              "x" : 0.4,
-              "z" : 1.73
+              "x" : 0.375,
+              "z" : 1.725
             }
           ],
           "type" : "path"
         }
       ],
       "ruleID" : "primaryWalkway",
-      "score" : 1,
+      "score" : 0.9823,
       "severity" : {
         "type" : "soft",
         "weight" : 3
@@ -1290,15 +1286,15 @@
           },
           "name" : "largest empty circle",
           "unit" : "ratio",
-          "value" : 0.0237
+          "value" : 0.0259
         },
         {
           "name" : "radius",
           "unit" : "meters",
-          "value" : 0.3286
+          "value" : 0.3431
         }
       ],
-      "message" : "The largest open circle, 2′ 2″ across, covers 2% of the floor.",
+      "message" : "The largest open circle, 2′ 3″ across, covers 3% of the floor.",
       "openingIDs" : [
 
       ],
@@ -1309,99 +1305,99 @@
           "vertices" : [
             {
               "x" : 2.975,
-              "z" : 0.7036
+              "z" : 0.7181
             },
             {
-              "x" : 3.06,
-              "z" : 0.6924
+              "x" : 3.0638,
+              "z" : 0.7064
             },
             {
-              "x" : 3.1393,
-              "z" : 0.6595
+              "x" : 3.1466,
+              "z" : 0.6721
             },
             {
-              "x" : 3.2073,
-              "z" : 0.6073
+              "x" : 3.2176,
+              "z" : 0.6176
             },
             {
-              "x" : 3.2595,
-              "z" : 0.5393
+              "x" : 3.2721,
+              "z" : 0.5466
             },
             {
-              "x" : 3.2924,
-              "z" : 0.46
+              "x" : 3.3064,
+              "z" : 0.4638
             },
             {
-              "x" : 3.3036,
+              "x" : 3.3181,
               "z" : 0.375
             },
             {
-              "x" : 3.2924,
-              "z" : 0.29
+              "x" : 3.3064,
+              "z" : 0.2862
             },
             {
-              "x" : 3.2595,
-              "z" : 0.2107
+              "x" : 3.2721,
+              "z" : 0.2034
             },
             {
-              "x" : 3.2073,
-              "z" : 0.1427
+              "x" : 3.2176,
+              "z" : 0.1324
             },
             {
-              "x" : 3.1393,
-              "z" : 0.0905
+              "x" : 3.1466,
+              "z" : 0.0779
             },
             {
-              "x" : 3.06,
-              "z" : 0.0576
+              "x" : 3.0638,
+              "z" : 0.0436
             },
             {
               "x" : 2.975,
-              "z" : 0.0464
+              "z" : 0.0319
             },
             {
-              "x" : 2.89,
-              "z" : 0.0576
+              "x" : 2.8862,
+              "z" : 0.0436
             },
             {
-              "x" : 2.8107,
-              "z" : 0.0905
+              "x" : 2.8034,
+              "z" : 0.0779
             },
             {
-              "x" : 2.7427,
-              "z" : 0.1427
+              "x" : 2.7324,
+              "z" : 0.1324
             },
             {
-              "x" : 2.6905,
-              "z" : 0.2107
+              "x" : 2.6779,
+              "z" : 0.2034
             },
             {
-              "x" : 2.6576,
-              "z" : 0.29
+              "x" : 2.6436,
+              "z" : 0.2862
             },
             {
-              "x" : 2.6464,
+              "x" : 2.6319,
               "z" : 0.375
             },
             {
-              "x" : 2.6576,
-              "z" : 0.46
+              "x" : 2.6436,
+              "z" : 0.4638
             },
             {
-              "x" : 2.6905,
-              "z" : 0.5393
+              "x" : 2.6779,
+              "z" : 0.5466
             },
             {
-              "x" : 2.7427,
-              "z" : 0.6073
+              "x" : 2.7324,
+              "z" : 0.6176
             },
             {
-              "x" : 2.8107,
-              "z" : 0.6595
+              "x" : 2.8034,
+              "z" : 0.6721
             },
             {
-              "x" : 2.89,
-              "z" : 0.6924
+              "x" : 2.8862,
+              "z" : 0.7064
             }
           ]
         }
@@ -1554,7 +1550,7 @@
   ],
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.9907,
+  "softScore" : 0.9893,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -1631,7 +1627,7 @@
       "findingCount" : 2,
       "name" : "Primary walkways",
       "ruleID" : "primaryWalkway",
-      "score" : 1,
+      "score" : 0.9912,
       "severity" : {
         "type" : "soft",
         "weight" : 3

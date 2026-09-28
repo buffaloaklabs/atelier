@@ -27,40 +27,29 @@ public struct RuleConstants: Sendable, Equatable {
     /// `fireplaceClear`.
     public var fireplaceClearance = 0.91
 
-    /// The narrowest path that connects an entry to an access point: 0.61 m (24″). Source: spec section 6,
+    /// The narrowest walkway from an entry to an item's use zone: 0.61 m (24″). Source: spec section 6,
     /// `passageConnectivity`.
     public var minimumPassageWidth = 0.61
 
-    /// The side of an occupancy-grid cell: 0.05 m (about 2″). Source: spec section 6, `passageConnectivity`.
+    /// The side of a clearance-field cell: 0.05 m (about 2″). A `RuleContext` uses 0.05 m instead when this lies
+    /// outside 0.01…0.25 m. Source: spec section 6, "Measuring widths".
     public var gridCellSize = 0.05
 
     /// How far out from the middle of an item's accessed edge a person stands to use it: 0.3 m (about 12″). Source:
     /// spec section 6, access points ("seating — 0.3 m in front of the front edge center"), applied to every kind.
     public var accessPointOffset = 0.3
 
-    /// How deep the strip along an accessed edge is, where a person can edge along the item to its access point:
-    /// 0.6 m (about 24″), twice the access point's offset. Source: interpretation.
+    /// How deep an item's use zone is, the rectangle along its accessed edge: 0.60 m (about 24″). Source: spec
+    /// section 6, "Reaching an item".
     public var accessZoneDepth = 0.6
 
-    /// The narrowest gap a person turned sideways can edge through inside an access zone, such as the legroom between
-    /// a sofa and its coffee table: 0.3 m (about 12″). Source: interpretation.
-    public var sidleWidth = 0.3
-
-    /// How far a person steps from the end of a path to stand on its endpoint (a doorway or an access point): 0.3 m
-    /// (about 12″). Source: interpretation; it matches the 0.3 m `Opening.interiorPoint(in:)` sits inside a door.
-    public var endpointStep = 0.3
+    /// The narrowest gap on the last step from a walkway to an access point, inside the grown use zone, such as the
+    /// legroom between a sofa and its coffee table: 0.35 m (14″). Source: spec section 6, "Reaching an item".
+    public var sidleWidth = 0.35
 
     /// Beds at least this wide are reached from both long sides, narrower ones from one: 1.3 m (about 4′ 3″).
     /// Source: spec section 6, access points.
     public var wideBedWidth = 1.3
-
-    /// The widths tried when measuring the widest path between two places, from 0.30 m (12″) to 1.50 m (59″) in
-    /// 0.05 m steps plus the 0.61, 0.76 and 0.91 m thresholds. A widest path is reported as the largest of these that
-    /// fits. Source: interpretation; the step matches the grid cell.
-    public var pathWidthCandidates: [Double] = {
-        let steps = stride(from: 0.30, through: 1.5001, by: 0.05).map { ($0 * 100).rounded() / 100 }
-        return Array(Set(steps + [0.61, 0.76, 0.91])).sorted()
-    }()
 
     // MARK: Soft rules
 

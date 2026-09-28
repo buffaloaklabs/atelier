@@ -1,0 +1,131 @@
+import Testing
+
+@testable import AtelierCore
+
+struct ClearanceFieldTests {
+    private func box(_ minX: Double, _ minZ: Double, _ maxX: Double, _ maxZ: Double) -> ConvexShape {
+        OrientedBox(
+            center: Vec2(x: (minX + maxX) / 2, z: (minZ + maxZ) / 2), width: maxX - minX, depth: maxZ - minZ,
+            yawDegrees: 0
+        ).shape
+    }
+
+    /// A 4 × 4 room split across the middle by a 0.1 m wall with a gap from x = `left` to `left + width`.
+    private func splitRoom(left: Double = 1.65, width: Double = 0.70) -> ClearanceField {
+        ClearanceField(
+            outline: rectangle(width: 4, depth: 4),
+            obstacles: [box(0, 1.95, left, 2.05), box(left + width, 1.95, 4, 2.05)])
+    }
+
+    private let above = Vec2(x: 2, z: 1)
+    private let below = Vec2(x: 2, z: 3)
+
+    @Test func gapConnectsAt61CentimetersButNot91() {
+        let width = splitRoom().widestPath(from: above, to: below, snapRadius: 0)
+        #expect(width >= 0.61 && width < 0.91)
+        #expect(isClose(width, 0.70, within: 0.025))
+    }
+
+    @Test(arguments: [0.58, 0.60, 0.62, 0.68, 0.90, 0.925], [0.0, 0.01, 0.02, 0.03, 0.04])
+    func corridorWidthIsMeasuredWithinHalfACell(trueWidth: Double, offset: Double) {
+        let field = splitRoom(left: 1.5 + offset, width: trueWidth)
+        let measured = field.widestPath(from: above, to: below, snapRadius: 0)
+        #expect(abs(measured - trueWidth) <= 0.025, "measured \(measured)")
+        if trueWidth >= 0.62 { #expect(measured >= 0.61) }
+        if trueWidth <= 0.58 { #expect(measured < 0.61) }
+    }
+
+    @Test func diagonalCorridorIsMeasuredWithinHalfACell() {
+        // Two long boxes turned 45° leave a diagonal corridor 0.70 m wide.
+        let offset = 0.70 / 2 + 0.25
+        let direction = Vec2(x: 1, z: 1).normalized
+        let across = Vec2(x: 1, z: -1).normalized
+        let center = Vec2(x: 2, z: 2)
+        let walls = [1.0, -1.0].map { side in
+            OrientedBox(center: center + across * (side * offset), width: 0.5, depth: 6, yawDegrees: 45).shape
+        }
+        let field = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: walls)
+        let measured = field.widestPath(
+            from: center - direction * 1.2, to: center + direction * 1.2, snapRadius: 0)
+        #expect(abs(measured - 0.70) <= 0.025, "measured \(measured)")
+    }
+
+    @Test func clearanceIsTheExactDistanceToTheNearestObstacle() {
+        let field = ClearanceField(outline: rectangle(width: 4, depth: 3), obstacles: [box(3, 0, 4, 1)])
+        #expect(isClose(field.clearance(at: Vec2(x: 0.26, z: 1.5)), 0.275, within: 1e-9))
+        #expect(isClose(field.clearance(at: Vec2(x: 2.51, z: 1.51)), 0.5 * 2.squareRoot(), within: 0.04))
+        #expect(field.clearance(at: Vec2(x: 3.5, z: 0.5)) == 0)
+    }
+
+    @Test func cellsOutsideTheOutlineHaveNoClearance() {
+        let field = ClearanceField(outline: lShapedOutline, obstacles: [])
+        #expect(field.clearance(at: Vec2(x: 5, z: 1)) == 0)
+        #expect(field.clearance(at: Vec2(x: 5, z: 3)) > 0.5)
+    }
+
+    @Test func fullyEnclosedPocketIsUnreachable() {
+        let ring = [
+            box(2.45, 2.45, 3.55, 2.55), box(2.45, 3.45, 3.55, 3.55), box(2.45, 2.45, 2.55, 3.55),
+            box(3.45, 2.45, 3.55, 3.55),
+        ]
+        let field = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: ring)
+        #expect(field.widestPath(from: Vec2(x: 0.5, z: 0.5), to: Vec2(x: 3, z: 3), snapRadius: 0) < 0.1)
+        #expect(field.widestPath(from: Vec2(x: 0.5, z: 0.5), to: Vec2(x: 3.5, z: 0.5), snapRadius: 0) > 0.9)
+    }
+
+    @Test func largestEmptyDiscInAnEmptyRoomTouchesTheShortWalls() {
+        let disc = ClearanceField(outline: rectangle(width: 4, depth: 3), obstacles: []).largestEmptyDisc()
+        #expect(isClose(disc.radius, 1.5, within: 0.03))
+        #expect(isClose(disc.center.z, 1.5, within: 0.03))
+    }
+
+    @Test func obstacleThinnerThanACellStillDisconnectsTheRoom() {
+        // 3 cm wide, between the cell centers at x 2.025 and 2.075, running the full depth of the room.
+        let field = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: [box(2.03, 0, 2.06, 4)])
+        let width = field.widestPath(from: Vec2(x: 1, z: 2), to: Vec2(x: 3, z: 2), snapRadius: 0)
+        #expect(width < 0.15)
+    }
+
+    @Test func diagonalBarrierOneCellThickIsNotJumped() {
+        let barrier = OrientedBox(center: Vec2(x: 1, z: 1), width: 0.02, depth: 3, yawDegrees: 45).shape
+        let field = ClearanceField(outline: rectangle(width: 2, depth: 2), obstacles: [barrier])
+        let width = field.widestPath(from: Vec2(x: 0.4, z: 0.4), to: Vec2(x: 1.6, z: 1.6), snapRadius: 0)
+        #expect(width < 0.15)
+    }
+
+    @Test func snappingPicksTheWidestCellNearThePoint() {
+        let field = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: [])
+        // From a corner, the widest cell within 0.3 m is 0.3 m out along the diagonal, not the corner cell.
+        let near = field.widestPath(from: Vec2(x: 0.02, z: 0.02), to: Vec2(x: 2, z: 2), snapRadius: 0.3)
+        let far = field.widestPath(from: Vec2(x: 0.02, z: 0.02), to: Vec2(x: 2, z: 2), snapRadius: 0)
+        #expect(near > 0.4)
+        #expect(far <= 0.1)
+    }
+
+    @Test func routeRunsThroughTheGapAndStaysWideEnough() throws {
+        let field = splitRoom()
+        let route = try #require(field.route(from: above, to: below, minimumWidth: 0.61, snapRadius: 0))
+        #expect(isClose(try #require(route.first), above, within: 0.05))
+        #expect(isClose(try #require(route.last), below, within: 0.05))
+        for (from, to) in zip(route, route.dropFirst()) where (from.z - 2) * (to.z - 2) <= 0 && from.z != to.z {
+            let x = from.x + (to.x - from.x) * (2 - from.z) / (to.z - from.z)
+            #expect(x > 1.65 && x < 2.35)
+        }
+        #expect(route.count <= 4)
+        #expect(field.route(from: above, to: below, minimumWidth: 0.91, snapRadius: 0) == nil)
+    }
+
+    @Test func passableOpeningsAreNotWalls() {
+        let door = Segment(a: Vec2(x: 1.5, z: 0), b: Vec2(x: 2.5, z: 0))
+        let closed = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: [])
+        let open = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: [], openings: [door])
+        #expect(closed.clearance(at: Vec2(x: 2, z: 0.07)) < 0.08)
+        #expect(open.clearance(at: Vec2(x: 2, z: 0.07)) > 0.45)
+    }
+
+    @Test func nonPositiveCellSizeStops() async {
+        await #expect(processExitsWith: .failure) {
+            _ = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: [], cellSize: 0)
+        }
+    }
+}

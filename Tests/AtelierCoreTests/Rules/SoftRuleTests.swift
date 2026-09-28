@@ -26,7 +26,7 @@ struct SoftRuleTests {
         Case(
             rule: "primaryWalkway", weight: 3, good: ("living-rect", "good"),
             broken: ("living-rect", "walkway-20-inches"),
-            brokenSubject: "sofa-1", measurement: "widest path from door-1", measured: 0.45, notApplicable: nil),
+            brokenSubject: "sofa-1", measurement: "widest path from door-1", measured: 0.51, notApplicable: nil),
         Case(
             rule: "coffeeTableGap", weight: 2, good: ("living-rect", "good"),
             broken: ("living-rect", "coffee-table-30-inches"), brokenSubject: "coffee-table-1",
@@ -90,7 +90,7 @@ struct SoftRuleTests {
         Case(
             rule: "deskGlare", weight: 1, good: ("office-small", "good"),
             broken: ("office-small", "desk-facing-window"),
-            brokenSubject: "desk-1", measurement: "angle to window-1 off the desk's axis", measured: 5.71,
+            brokenSubject: "desk-1", measurement: "angle to window-1 off the desk's axis", measured: 16.70,
             notApplicable: ("living-rect", "good")),
         Case(
             rule: "diningClearance", weight: 3, good: ("dining-rect", "good"),

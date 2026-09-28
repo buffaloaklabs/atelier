@@ -71,7 +71,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 1.575,
-        "z" : 1.55
+        "z" : 0.8
       },
       "size" : {
         "depth" : 0.35,
@@ -146,7 +146,7 @@
     "createdAt" : "2026-09-28T12:00:00.000Z",
     "path" : "handAuthored"
   },
-  "rationale" : "The bookshelf stands 0.70 m behind the desk, where the chair rolls back.",
+  "rationale" : "A bookshelf stands 0.70 m in front of the desk's far end, crowding the room the chair rolls back into.",
   "roomID" : "office-small",
   "schemaVersion" : 1,
   "zones" : [

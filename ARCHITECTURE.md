@@ -11,7 +11,7 @@ Models are advisory. They propose layouts, but `AtelierCore` measures everything
 ```
 Package.swift            SwiftPM manifest
 Sources/AtelierCore/     Foundation-only core library
-  Geometry/              Plan geometry: boxes, polygons, sectors, occupancy grid
+  Geometry/              Plan geometry: boxes, polygons, sectors, clearance field
   Units/                 Meters to feet and inches
   Contracts/             Room, layout, intent, edit and project contracts; validation
   Schema/                JSON Schema for every contract, and a validator
@@ -34,7 +34,7 @@ Spikes/                  Earlier experiments, kept for reference
 - **One coordinate frame.** Core, the model-facing types and RealityKit share one frame: right-handed, Y up, meters. In plan view +x points right and +z points down the page, and yaw is counterclockwise as seen from above. There is no conversion layer to get wrong.
 - **Core imports Foundation only** (the PNG rasterizer aside, see below). It builds and tests with `swift test` on macOS, and the same code runs on visionOS and iOS.
 - **Validation normalizes what it safely can and reports the rest.** A clockwise outline, a repeated closing vertex or a collinear vertex is fixed on load; anything else wrong comes back as a list of issues with JSON Pointer paths, all at once.
-- **Rules measure on one shared context.** `RuleContext` derives footprints, an occupancy grid with 5 cm cells, entries and access points once, and every rule measures through it. Connectivity is a flood fill over the grid eroded by half the path width, with doorways and access points handled as places a person steps into rather than cells that must already be free.
+- **Rules measure on one shared context.** `RuleContext` derives footprints, entries and access points once, builds a clearance field on first use (for each 5 cm cell, the exact distance to the nearest wall or obstacle), and every rule measures through it. Widths are bottleneck searches over that field, accurate to half a cell. Reaching an item has two stages: a 0.61 m walkway to the item's use zone, then a last step of at least 0.35 m inside it.
 - **Thresholds live in one place.** `RuleConstants` holds every number a rule uses, with its source, so prompts can quote the validator's own values.
 - **Typed contracts in meters.** Stages talk through `Codable` contracts with JSON Schemas and made-up fixtures. The schemas are generated from Swift, so they cannot drift from the types; they document the file formats and check fixtures, and models get `@Generable` wire types instead. Feet and inches appear only in text shown to a person.
 
@@ -53,7 +53,7 @@ The table is `atelier rules --markdown`; a test fails when it is out of date.
 | `doorSwingClear` | Door swing clear | hard | A door that hits furniture cannot open fully. |
 | `doorApproachClear` | Door approach clear | hard | A person needs room to step through a doorway and to stand while opening a door or closet. |
 | `fireplaceClear` | Fireplace clear | hard | Sparks and heat need open floor in front of a fireplace. |
-| `passageConnectivity` | Everything reachable | hard | A person has to be able to walk from every way into the room to every seat, bed side, desk and storage front. |
+| `passageConnectivity` | Everything reachable | hard | A person has to be able to walk from every way into the room to every seat, bed side, desk and storage front, and then step in to use it. |
 | `primaryWalkway` | Primary walkways | soft, weight 3 | The main routes through a room, between its doors and from the main door to each area, should let a person walk straight through without turning sideways. |
 | `coffeeTableGap` | Coffee table reach | soft, weight 2 | A coffee table should be close enough to reach a drink from the sofa and far enough for knees and feet. |
 | `conversationDistance` | Conversation distance | soft, weight 2 | People talk comfortably across two to three meters; closer feels crowded and farther means raising voices. |

@@ -10,7 +10,7 @@
       "name" : "Writing desk",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.45,
+        "x" : 1.35,
         "z" : 2.85
       },
       "size" : {
@@ -30,7 +30,7 @@
       "name" : "Task chair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.45,
+        "x" : 1.35,
         "z" : 2.15
       },
       "size" : {
@@ -50,7 +50,7 @@
       "name" : "Desk lamp",
       "placedBy" : "designer",
       "position" : {
-        "x" : 0.95,
+        "x" : 0.85,
         "z" : 2.95
       },
       "size" : {
@@ -91,7 +91,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 2.6,
-        "z" : 2.5
+        "z" : 2.3
       },
       "size" : {
         "depth" : 0.8,

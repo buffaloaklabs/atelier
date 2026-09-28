@@ -23,15 +23,16 @@ public struct AccessPoint: Codable, Sendable, Equatable {
     public var side: Side
     /// `RuleConstants.accessPointOffset` out from the middle of the accessed edge.
     public var position: Vec2
-    /// The strip `RuleConstants.accessZoneDepth` deep along the accessed edge. Inside it a person may edge sideways
-    /// through gaps narrower than a walkway, such as the legroom between a sofa and its coffee table.
-    public var standingZone: OrientedBox
+    /// The use zone: the rectangle along the accessed edge, as long as the edge and `RuleConstants.accessZoneDepth`
+    /// deep. Near it a person may step through gaps narrower than a walkway, such as the legroom between a sofa and its
+    /// coffee table (spec section 6, "Reaching an item").
+    public var useZone: OrientedBox
 
-    public init(itemID: String, side: Side, position: Vec2, standingZone: OrientedBox) {
+    public init(itemID: String, side: Side, position: Vec2, useZone: OrientedBox) {
         self.itemID = itemID
         self.side = side
         self.position = position
-        self.standingZone = standingZone
+        self.useZone = useZone
     }
 
     /// The access point on `side` of `item`.
@@ -43,19 +44,19 @@ public struct AccessPoint: Codable, Sendable, Equatable {
         case .front:
             return AccessPoint(
                 itemID: item.id, side: side, position: box.frontEdge.midpoint + box.forward * offset,
-                standingZone: box.zone(inFront: depth))
+                useZone: box.zone(inFront: depth))
         case .back:
             return AccessPoint(
                 itemID: item.id, side: side, position: box.backEdge.midpoint - box.forward * offset,
-                standingZone: box.zone(behind: depth))
+                useZone: box.zone(behind: depth))
         case .left:
             return AccessPoint(
                 itemID: item.id, side: side, position: box.leftEdge.midpoint - box.right * offset,
-                standingZone: box.zone(leftOf: depth))
+                useZone: box.zone(leftOf: depth))
         case .right:
             return AccessPoint(
                 itemID: item.id, side: side, position: box.rightEdge.midpoint + box.right * offset,
-                standingZone: box.zone(rightOf: depth))
+                useZone: box.zone(rightOf: depth))
         }
     }
 

@@ -161,8 +161,8 @@
 <polyline class="window" data-id="window-2" points="580,458 580,358"/>
 <polyline class="window" data-id="window-2" points="577,458 577,358"/>
 <polyline class="window" data-id="window-2" points="574,458 574,358"/>
-<polyline class="walkway" points="502.5,187.5 457.5,192.5 427.5,487.5 427.5,502.5 330,513"/>
-<polyline class="walkway" points="502.5,187.5 457.5,192.5 452.5,217.5 427.5,232.5 282.5,242.5 275,245"/>
+<polyline class="walkway" points="502.5,177.5 462.5,212.5 422.5,502.5 417.5,512.5"/>
+<polyline class="walkway" points="502.5,177.5 422.5,227.5 277.5,242.5"/>
 <polygon class="violation" points="491.5,227.5 491.5,312.5 576.5,312.5 576.5,227.5"/>
 <polyline class="violation" points="330,543 491.5,270"/>
 <polygon class="violation" points="200,570 510,570 510,350 200,350"/>
@@ -203,7 +203,7 @@
 <polyline class="label" data-id="plant-1" points="545,600 545,527.5"/>
 <circle class="label" data-id="plant-1" cx="545" cy="600" r="1.8"/>
 <text class="label" x="25" font-size="13" text-anchor="start" font-weight="bold"><tspan x="25" y="34.55">Living room, rectangular — Lounge chair in the door swing</tspan></text>
-<text class="violation" x="25" font-size="11" text-anchor="start"><tspan x="25" y="51.85">INVALID, fails doorSwingClear · soft score 0.77</tspan></text>
+<text class="violation" x="25" font-size="11" text-anchor="start"><tspan x="25" y="51.85">INVALID, fails doorSwingClear · soft score 0.80</tspan></text>
 <text class="scaleBar" x="25" font-size="9" text-anchor="middle"><tspan x="25" y="743.15">0</tspan></text>
 <text class="scaleBar" x="85.96" font-size="9" text-anchor="middle"><tspan x="85.96" y="743.15">2′</tspan></text>
 <text class="scaleBar" x="146.92" font-size="9" text-anchor="middle"><tspan x="146.92" y="743.15">4′</tspan></text>

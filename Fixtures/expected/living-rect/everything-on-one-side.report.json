@@ -444,10 +444,10 @@
           },
           "name" : "widest path from door-1",
           "unit" : "meters",
-          "value" : 1.15
+          "value" : 0.7622
         }
       ],
-      "message" : "The widest path from door-1 to Three-seat sofa in zone 'media' is 3′ 9½″ (ideal at least 3′ 0″).",
+      "message" : "The widest path from door-1 to Three-seat sofa in zone 'media' is 2′ 6″ (ideal at least 3′ 0″).",
       "openingIDs" : [
         "door-1"
       ],
@@ -457,22 +457,30 @@
           "points" : [
             {
               "x" : 3.525,
-              "z" : 0.575
+              "z" : 0.275
             },
             {
-              "x" : 3.225,
-              "z" : 0.575
+              "x" : 2.875,
+              "z" : 1.125
             },
             {
-              "x" : 1.55,
-              "z" : 1.25
+              "x" : 2.775,
+              "z" : 1.225
+            },
+            {
+              "x" : 2.625,
+              "z" : 1.275
+            },
+            {
+              "x" : 1.575,
+              "z" : 1.275
             }
           ],
           "type" : "path"
         }
       ],
       "ruleID" : "primaryWalkway",
-      "score" : 1,
+      "score" : 0.5073,
       "severity" : {
         "type" : "soft",
         "weight" : 3
@@ -1561,7 +1569,7 @@
   ],
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.6219,
+  "softScore" : 0.5604,
   "summaries" : [
     {
       "failureCount" : 0,
@@ -1638,7 +1646,7 @@
       "findingCount" : 1,
       "name" : "Primary walkways",
       "ruleID" : "primaryWalkway",
-      "score" : 1,
+      "score" : 0.5073,
       "severity" : {
         "type" : "soft",
         "weight" : 3

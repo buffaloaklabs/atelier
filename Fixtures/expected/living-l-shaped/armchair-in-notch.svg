@@ -146,8 +146,8 @@
 <polyline class="opening" data-id="door-1" points="460,150 460,241"/>
 <polyline class="opening" data-id="passage-1" points="753,570 747,570"/>
 <polyline class="opening" data-id="passage-1" points="753,450 747,450"/>
-<polyline class="walkway" points="412.5,187.5 302.5,337.5 302.5,457.5 327.5,482.5 712.5,507.5"/>
-<polyline class="walkway" points="387.5,227.5 262.5,307.5 262.5,437.5 450,475"/>
+<polyline class="walkway" points="412.5,177.5 267.5,412.5 327.5,472.5 342.5,477.5 722.5,507.5"/>
+<polyline class="walkway" points="412.5,177.5 267.5,412.5 327.5,472.5 342.5,477.5 447.5,477.5"/>
 <polygon class="violation" points="467.5,227.5 467.5,312.5 552.5,312.5 552.5,227.5"/>
 <polyline class="violation" points="312.5,560 467.5,270"/>
 <polygon class="violation" data-id="armchair-2" points="467.5,227.5 467.5,312.5 552.5,312.5 552.5,227.5"/>

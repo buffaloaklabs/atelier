@@ -11,6 +11,8 @@ struct RuleEngineTests {
         ("living-rect", "table-overlaps-sofa", "noOverlap"),
         ("living-rect", "walkway-20-inches", "passageConnectivity"),
         ("living-rect", "plant-in-door-approach", "doorApproachClear"),
+        ("living-rect", "legroom-30-cm", "passageConnectivity"),
+        ("bedroom-rect", "bed-25-cm-from-wall", "passageConnectivity"),
         ("living-l-shaped", "armchair-in-notch", "containment"),
         ("living-l-shaped", "ottoman-at-fireplace", "fireplaceClear"),
         ("living-dining-open", "sideboard-on-column", "fixedFeatureClear"),
@@ -110,6 +112,18 @@ struct RuleEngineTests {
         #expect(constants.gridCellSize == 0.05)
         #expect(constants.accessPointOffset == 0.3)
         #expect(constants.wideBedWidth == 1.3)
+    }
+
+    @Test(arguments: [0.0, -1, .nan, 0.5])
+    func cellSizeOutsideItsRangeFallsBackToFiveCentimeters(cellSize: Double) throws {
+        var constants = RuleConstants.standard
+        constants.gridCellSize = cellSize
+        let room = try fixtureCatalog.room("living-rect")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        let context = RuleContext(room: room, layout: layout, constants: constants)
+        #expect(context.cellSize == 0.05)
+        #expect(context.field.cellSize == 0.05)
+        #expect(RuleCatalog.standard.evaluate(room: room, layout: layout, constants: constants).isValid)
     }
 
     @Test func accessPointsFollowTheSpec() throws {

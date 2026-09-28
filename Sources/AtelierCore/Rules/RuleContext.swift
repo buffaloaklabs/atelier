@@ -2,27 +2,33 @@ import Foundation
 
 /// Everything a rule measures, derived once from a validated room and layout.
 ///
-/// Rules share the measuring helpers here rather than each rebuilding geometry: footprints, the occupancy grid, the
-/// entries and access points, sweeps to the nearest obstacle, and paths between entries and access points.
+/// Rules share the measuring helpers here rather than each rebuilding geometry: footprints, the clearance field, the
+/// entries and access points, sweeps to the nearest obstacle, and routes between entries and access points.
 ///
-/// ## Paths
+/// ## Reaching an item (spec section 6)
 ///
-/// A path of width `w` runs on the occupancy grid (room minus floor-occupying footprints and floor-blocking features)
-/// eroded by `w / 2`, so its centerline stays `w / 2` from every obstacle (spec section 6). Its ends are handled so a
-/// person of that width can stand in a doorway and walk to stand at an access point:
+/// Routes run on a `ClearanceField` of the room with floor-occupying footprints and floor-blocking features as
+/// obstacles. It is built once, on first use, and every route from one entry comes from one bottleneck search, cached.
 ///
-/// - **Entry end.** The path starts at the free cell of the eroded grid nearest the doorway's center, within
-///   `w / 2 + endpointStep`: the person stands in the doorway and takes one step in. The opening itself is never an
-///   obstacle, and a doorway narrower than `w` does not narrow the path inside the room.
-/// - **Access-point end.** The path must bring the person into the item's standing zone (the strip along the accessed
-///   edge, grown by `w / 2` so a person arriving at its end counts, plus one cell for the grid's accuracy). From there the person may edge sideways, through
-///   gaps as narrow as `sidleWidth`, but only inside that strip, to a spot within `endpointStep` of the access point.
-///   This is how a person reaches the middle of a sofa past its coffee table, and why a gap narrower than `w`
-///   elsewhere still blocks the path.
-/// - **Plain points** (`reaches(from:to:width:)` with a `Vec2`): the path must reach the free cell nearest the point
-///   within `w / 2 + endpointStep`.
+/// - **Entries.** A route starts at the widest cell within half a walkway (0.305 m) of the doorway's center: the
+///   person stands in the doorway and steps in. The wall across every door and passage opening is left out of the
+///   field for every route, not only for routes from that entry; a route can gain at most the doorway's own clearance
+///   by passing another entry, and cells outside the room still have none.
+/// - **Stage one.** An item's use zone is the rectangle along its accessed edge, as long as the edge and
+///   `accessZoneDepth` deep, clipped to the room; its grown form is every cell whose center lies within half a walkway
+///   of it. The walkway from the entry arrives when it reaches a cell of the grown zone with a measured width of at
+///   least `minimumPassageWidth`.
+/// - **Stage two.** From the arrival cells to the access point, the route may narrow to `sidleWidth`, but only through
+///   cells of the grown zone. The access point is snapped to the widest cell of the grown zone within half the
+///   sidle width of it.
 ///
-/// The grid is good to about one cell (see `OccupancyGrid`), and errs toward narrower gaps.
+/// ## Widths
+///
+/// A measured width is twice the smallest refined clearance along the route (see `ClearanceField`). The spec's
+/// "plus half a cell" is not added: the refined clearance already corrects the sampling error (exactly for walls
+/// parallel to an axis), and adding half a cell on top would read a 0.60 m gap as 0.625 m. Without the refinement the
+/// spec's estimate would read a 0.62 m corridor as 0.605 m at some offsets, failing the 0.61 m walkway. Measured widths
+/// are within ± half a cell (2.5 cm) of the true width.
 public struct RuleContext: Sendable {
     public let room: Room
     public let layout: Layout
@@ -34,15 +40,14 @@ public struct RuleContext: Sendable {
     public let floorItems: [PlacedItem]
     /// The footprints of `floorItems` and of the fixed features that block the floor.
     public let obstacles: [ConvexShape]
-    /// The room minus `obstacles`, in cells of `constants.gridCellSize`.
-    public let grid: OccupancyGrid
+    /// The side of a clearance-field cell: `constants.gridCellSize` when it lies in 0.01…0.25 m, else 0.05 m.
+    public let cellSize: Double
     /// The doors and passages, in room order; closet doors and windows are not entries.
     public let entries: [Opening]
     public let accessPoints: [AccessPoint]
 
     private let barriers: [Barrier]
-    private let erodedGrids: [Double: OccupancyGrid]
-    private let regions = RegionCache()
+    private let paths: PathCache
 
     public init(room: Room, layout: Layout, constants: RuleConstants = .standard) {
         self.room = room
@@ -57,12 +62,15 @@ public struct RuleContext: Sendable {
         let blockingFeatures = room.fixedFeatures.filter(\.blocksFloor)
         self.obstacles = floorItems.map(\.footprint.shape) + blockingFeatures.map(\.footprint.shape)
 
-        var grid = OccupancyGrid(outline: outline, cellSize: constants.gridCellSize)
-        for obstacle in obstacles {
-            grid.block(obstacle)
+        let cellSize = (0.01...0.25).contains(constants.gridCellSize) ? constants.gridCellSize : 0.05
+        self.cellSize = cellSize
+        let entries = room.openings.filter { $0.kind == .door || $0.kind == .passage }
+        self.entries = entries
+        let doorways = entries.compactMap { $0.segment(in: room) }
+        let obstacles = self.obstacles
+        self.paths = PathCache {
+            ClearanceField(outline: outline, obstacles: obstacles, openings: doorways, cellSize: cellSize)
         }
-        self.grid = grid
-        self.entries = room.openings.filter { $0.kind == .door || $0.kind == .passage }
 
         let barriers =
             [Barrier(ownerID: nil, isWall: true, edges: outline.edges)]
@@ -72,9 +80,6 @@ public struct RuleContext: Sendable {
         self.accessPoints = AccessPoint.points(for: layout.items, constants: constants) { edge, direction, itemID in
             sweep(edge, direction, barriers.filter { $0.ownerID != itemID })
         }
-
-        let widths = Array(Set(constants.pathWidthCandidates + [constants.minimumPassageWidth, constants.sidleWidth]))
-        self.erodedGrids = Dictionary(uniqueKeysWithValues: zip(widths, grid.eroded(byEach: widths.map { $0 / 2 })))
     }
 
     // MARK: - Items, zones and walls
@@ -189,59 +194,93 @@ public struct RuleContext: Sendable {
 
     // MARK: - Paths
 
+    /// The room's clearance field (see "Reaching an item"), built on first use.
+    public var field: ClearanceField {
+        paths.field
+    }
+
     /// The main entry: the first door, or the first passage when there is no door.
     public var mainEntry: Opening? {
         entries.first { $0.kind == .door } ?? entries.first
     }
 
-    /// Whether a path `width` wide leads from `entry` to the free cell nearest `point` (see "Paths").
-    public func reaches(from entry: Opening, to point: Vec2, width: Double) -> Bool {
-        let eroded = erodedGrid(width)
-        guard let region = region(from: entry, width: width),
-            let target = eroded.nearestFreeCell(to: point, within: width / 2 + constants.endpointStep)
-        else { return false }
-        return region.contains(target)
+    /// How an entry reaches an access point: the widest walkway into the item's grown use zone, and, once a walkway
+    /// of at least `walkway` arrives, the narrowest step from there to the access point inside the zone.
+    public struct Reach: Sendable, Equatable {
+        /// The measured width of the widest route from the entry into the grown use zone; 0 when none arrives.
+        public var walkwayWidth: Double
+        /// The measured width of the widest route inside the grown zone from the arrival cells to the access point;
+        /// `nil` when the walkway does not arrive.
+        public var stepWidth: Double?
+        /// Whether both stages meet their widths.
+        public var isReached: Bool
     }
 
-    /// Whether a path `width` wide leads from `entry` to a spot where a person can stand at `accessPoint`
-    /// (see "Paths").
+    /// How `entry` reaches `accessPoint` with a walkway of `walkway` (by default `minimumPassageWidth`) and a last step
+    /// of `sidleWidth` (see "Reaching an item").
+    public func reach(from entry: Opening, to accessPoint: AccessPoint, walkway: Double? = nil) -> Reach {
+        let walkway = walkway ?? constants.minimumPassageWidth
+        guard let widths = widths(from: entry) else { return Reach(walkwayWidth: 0, stepWidth: nil, isReached: false) }
+        let zone = grownZone(of: accessPoint)
+        let field = self.field
+        let widest = zone.cells.map { 2 * widths[$0] }.max() ?? 0
+        let arrivals = zone.cells.filter { 2 * widths[$0] >= walkway - 1e-9 }
+        guard !arrivals.isEmpty else { return Reach(walkwayWidth: widest, stepWidth: nil, isReached: false) }
+        let step = stepWidth(from: arrivals, to: accessPoint, in: zone, field: field)
+        return Reach(walkwayWidth: widest, stepWidth: step, isReached: step >= constants.sidleWidth - 1e-9)
+    }
+
+    /// Whether a walkway `width` wide leads from `entry` into `accessPoint`'s grown use zone and a step of
+    /// `sidleWidth` from there to the access point.
     public func reaches(from entry: Opening, to accessPoint: AccessPoint, width: Double) -> Bool {
-        arrival(from: entry, at: accessPoint, width: width) != nil
+        reach(from: entry, to: accessPoint, walkway: width).isReached
     }
 
-    /// Whether a path `width` wide leads from one entry to another.
+    /// Whether a walkway `width` wide joins two entries.
     public func reaches(from entry: Opening, to other: Opening, width: Double) -> Bool {
-        guard let region = region(from: entry, width: width), let target = seed(of: other, width: width) else {
-            return false
-        }
-        return region.contains(target)
+        (widestPath(from: entry, to: other) ?? 0) >= width - 1e-9
     }
 
-    /// The widest of `constants.pathWidthCandidates` for which `entry` reaches `accessPoint`, or `nil` when even the
-    /// narrowest does not.
+    /// The measured width of the widest walkway from `entry` into `accessPoint`'s grown use zone (stage one only), or
+    /// `nil` when none reaches it.
     public func widestPath(from entry: Opening, to accessPoint: AccessPoint) -> Double? {
-        widest { reaches(from: entry, to: accessPoint, width: $0) }
+        let width = reach(from: entry, to: accessPoint, walkway: .infinity).walkwayWidth
+        return width > 0 ? width : nil
     }
 
-    /// The widest of `constants.pathWidthCandidates` for which a path joins the two entries, or `nil`.
+    /// The measured width of the widest walkway joining two entries, or `nil` when none does.
     public func widestPath(from entry: Opening, to other: Opening) -> Double? {
-        widest { reaches(from: entry, to: other, width: $0) }
+        guard let widths = widths(from: entry), let target = seed(of: other) else { return nil }
+        let width = 2 * widths[target]
+        return width > 0 ? width : nil
     }
 
-    /// The route a path `width` wide takes from `entry` to `accessPoint`, as the points where it turns, ending at the
-    /// access point; `nil` when there is none.
+    /// The access point of `zone` with the widest walkway from `entry`, and that width. Both `primaryWalkway` and
+    /// `deadZone` reach a zone through this point.
+    public func bestAccess(to zone: Zone, from entry: Opening) -> (point: AccessPoint, width: Double)? {
+        accessPoints(reaching: zone).map { (point: $0, width: widestPath(from: entry, to: $0) ?? 0) }
+            .max { $0.width < $1.width }
+    }
+
+    /// The route a walkway `width` wide takes from `entry` to where it arrives at `accessPoint`'s grown use zone (the
+    /// arrival cell nearest the access point), as the points where it turns; `nil` when it does not arrive.
     public func walkway(from entry: Opening, to accessPoint: AccessPoint, width: Double) -> [Vec2]? {
-        guard let start = seed(of: entry, width: width),
-            let arrival = arrival(from: entry, at: accessPoint, width: width),
-            let route = erodedGrid(width).path(from: start, to: arrival)
+        guard let widths = widths(from: entry), let start = seed(of: entry) else { return nil }
+        let zone = grownZone(of: accessPoint)
+        let field = self.field
+        guard
+            let arrival = zone.cells.filter({ 2 * widths[$0] >= width - 1e-9 }).min(by: {
+                field.center(of: $0).distance(to: accessPoint.position)
+                    < field.center(of: $1).distance(to: accessPoint.position)
+            })
         else { return nil }
-        return route + [accessPoint.position]
+        return field.route(from: start, to: arrival, minimumWidth: width)
     }
 
-    /// The route a path `width` wide takes from one entry to another, or `nil`.
+    /// The route a walkway `width` wide takes from one entry to another, or `nil`.
     public func walkway(from entry: Opening, to other: Opening, width: Double) -> [Vec2]? {
-        guard let start = seed(of: entry, width: width), let end = seed(of: other, width: width) else { return nil }
-        return erodedGrid(width).path(from: start, to: end)
+        guard let start = seed(of: entry), let end = seed(of: other) else { return nil }
+        return field.route(from: start, to: end, minimumWidth: width)
     }
 
     /// The part of `shape` inside the room.
@@ -251,76 +290,88 @@ public struct RuleContext: Sendable {
 
     // MARK: - Path internals
 
-    private func erodedGrid(_ width: Double) -> OccupancyGrid {
-        erodedGrids[width] ?? grid.eroded(by: width / 2)
-    }
-
-    /// The cell a path `width` wide starts from at `entry`: the free cell of the eroded grid nearest the doorway's
-    /// center, one step in.
-    private func seed(of entry: Opening, width: Double) -> Vec2? {
+    /// The cell a route from `entry` starts at: the widest cell within half a walkway of the doorway's center.
+    private func seed(of entry: Opening) -> Int? {
         guard let doorway = entry.segment(in: room)?.midpoint else { return nil }
-        return erodedGrid(width).nearestFreeCell(to: doorway, within: width / 2 + constants.endpointStep)
+        return field.snap(doorway, within: constants.minimumPassageWidth / 2)
     }
 
-    private func region(from entry: Opening, width: Double) -> ReachableSet? {
-        regions.value(for: RegionKey(entryID: entry.id, width: width)) {
-            seed(of: entry, width: width).map { erodedGrid(width).reachable(from: $0) }
+    /// For every cell, half the width of the widest route to it from `entry`; cached per entry.
+    private func widths(from entry: Opening) -> [Double]? {
+        paths.widths(for: entry.id) {
+            seed(of: entry).map { field.bottleneck(from: [($0, field.width(ofCell: $0) / 2)]) }
         }
     }
 
-    /// Where a path `width` wide from `entry` arrives at `accessPoint`'s standing zone, or `nil` when the person cannot
-    /// then edge to the access point. The arrival is the reached cell in the grown zone closest to the access point.
-    private func arrival(from entry: Opening, at accessPoint: AccessPoint, width: Double) -> Vec2? {
-        guard let region = region(from: entry, width: width) else { return nil }
-        let eroded = erodedGrid(width)
-        if eroded.isFree(accessPoint.position) && region.contains(accessPoint.position) {
-            return eroded.nearestFreeCell(to: accessPoint.position, within: 0)
-        }
-        let reach = width / 2 + constants.gridCellSize
-        let grown = accessPoint.standingZone.expanded(front: reach, back: reach, left: reach, right: reach).shape
-        let arrivals = region.points(inside: grown)
-        guard !arrivals.isEmpty else { return nil }
-        let sidle = erodedGrid(constants.sidleWidth)
-        guard let spot = sidle.nearestFreeCell(to: accessPoint.position, within: constants.endpointStep),
-            sidle.reachable(from: arrivals, within: grown).contains(spot)
-        else { return nil }
-        return arrivals.min { $0.distance(to: accessPoint.position) < $1.distance(to: accessPoint.position) }
+    /// The cells of an access point's use zone, clipped to the room and grown by half a walkway; cached.
+    private func grownZone(of accessPoint: AccessPoint) -> GrownZone {
+        paths.zone(for: "\(accessPoint.itemID)/\(accessPoint.side.rawValue)") { computeGrownZone(of: accessPoint) }
     }
 
-    /// The largest candidate width that passes `fits`, found by bisection (a wider path fits wherever a narrower one
-    /// does not, give or take a cell).
-    private func widest(_ fits: (Double) -> Bool) -> Double? {
-        let candidates = constants.pathWidthCandidates.sorted()
-        guard let first = candidates.first, fits(first) else { return nil }
-        var low = 0
-        var high = candidates.count - 1
-        while low < high {
-            let middle = (low + high + 1) / 2
-            if fits(candidates[middle]) {
-                low = middle
-            } else {
-                high = middle - 1
-            }
+    private func computeGrownZone(of accessPoint: AccessPoint) -> GrownZone {
+        let reach = constants.minimumPassageWidth / 2
+        let zone = outline.clipped(to: accessPoint.useZone.shape)
+        let bounds = BoundingBox(enclosing: zone.vertices)
+        let grown = BoundingBox(
+            min: bounds.min - Vec2(x: reach, z: reach), max: bounds.max + Vec2(x: reach, z: reach))
+        let cells = field.cells(in: grown) { center in
+            zone.vertices.count >= 3 && (zone.contains(center) || zone.distanceToBoundary(from: center) <= reach + 1e-9)
         }
-        return candidates[low]
+        return GrownZone(cells: cells, members: Set(cells))
+    }
+
+    /// The measured width of the widest route inside `zone` from the arrival cells to the access point.
+    private func stepWidth(from arrivals: [Int], to accessPoint: AccessPoint, in zone: GrownZone, field: ClearanceField)
+        -> Double
+    {
+        guard
+            let target = field.snap(
+                accessPoint.position, within: constants.sidleWidth / 2, allowed: zone.members.contains)
+        else { return 0 }
+        let best = field.bottleneck(
+            from: arrivals.map { ($0, field.width(ofCell: $0) / 2) }, allowed: zone.members.contains)
+        return 2 * best[target]
     }
 }
 
-private struct RegionKey: Hashable {
-    var entryID: String
-    var width: Double
+private struct GrownZone {
+    var cells: [Int]
+    var members: Set<Int>
 }
 
-/// The flood fills from each entry at each width, computed once per context on first use. Rules may run on any
-/// thread, so access is locked.
-private final class RegionCache: @unchecked Sendable {
+/// The clearance field and each entry's bottleneck search, computed once per context on first use. Rules may run on
+/// any thread, so access is locked.
+private final class PathCache: @unchecked Sendable {
     private let lock = NSLock()
-    private var cache: [RegionKey: ReachableSet?] = [:]
+    private let build: @Sendable () -> ClearanceField
+    private var builtField: ClearanceField?
+    private var widthsByEntry: [String: [Double]?] = [:]
+    private var zones: [String: GrownZone] = [:]
 
-    func value(for key: RegionKey, compute: () -> ReachableSet?) -> ReachableSet? {
-        if let cached = lock.withLock({ cache[key] }) { return cached }
+    init(build: @escaping @Sendable () -> ClearanceField) {
+        self.build = build
+    }
+
+    var field: ClearanceField {
+        lock.withLock {
+            if let builtField { return builtField }
+            let field = build()
+            builtField = field
+            return field
+        }
+    }
+
+    func zone(for key: String, compute: () -> GrownZone) -> GrownZone {
+        if let cached = lock.withLock({ zones[key] }) { return cached }
         let value = compute()
-        lock.withLock { cache[key] = value }
+        lock.withLock { zones[key] = value }
+        return value
+    }
+
+    func widths(for entryID: String, compute: () -> [Double]?) -> [Double]? {
+        if let cached = lock.withLock({ widthsByEntry[entryID] }) { return cached }
+        let value = compute()
+        lock.withLock { widthsByEntry[entryID] = value }
         return value
     }
 }

@@ -231,32 +231,165 @@ struct HardRuleTests {
         let sofa = try #require(failures.first { $0.itemIDs == ["sofa-1"] })
         #expect(sofa.openingIDs == ["door-1"])
         let widest = try #require(sofa.measurements.first)
-        #expect(widest.value < 0.61 && widest.value >= 0.45)
+        #expect(widest.value < 0.61 && widest.value >= 0.48)
         #expect(widest.acceptable?.lowerBound == 0.61)
     }
 
-    @Test func emptyRoomConnectsItsDoorToEveryPointAt91Centimeters() throws {
+    // MARK: Reaching an item (spec section 6)
+
+    /// A 4 × 4 room with a door in the middle of its top wall.
+    private func openRoom(width: Double = 4, depth: Double = 4) throws -> Room {
+        try makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: depth), Vec2(x: width, z: depth), Vec2(x: width, z: 0)],
+            openings: [
+                Opening(
+                    id: "door-1", kind: .door, wallID: "wall-4", offset: width / 2 - 0.45, width: 0.9, sillHeight: 0,
+                    height: 2.03, swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
+            ]
+        ).validated()
+    }
+
+    private func block(_ id: String, _ minX: Double, _ minZ: Double, _ maxX: Double, _ maxZ: Double) -> PlacedItem {
+        makeItem(
+            id: id, kind: .other, size: ItemSize(width: maxX - minX, depth: maxZ - minZ, height: 1),
+            position: Vec2(x: (minX + maxX) / 2, z: (minZ + maxZ) / 2))
+    }
+
+    private func connectivity(_ room: Room, _ items: [PlacedItem]) -> [RuleFinding] {
+        PassageConnectivityRule().evaluate(RuleContext(room: room, layout: makeLayout(items: items, roomID: room.id)))
+    }
+
+    /// Only the hard rules, which is all the reachability tests need.
+    private let hardRules = RuleCatalog(
+        rules: RuleCatalog.standard.rules.filter { $0.severity == .hard && $0.id != "passageConnectivity" })
+
+    @Test(arguments: [0.58, 0.60, 0.62, 0.68, 0.90, 0.925], [0.0, 0.01, 0.02, 0.03, 0.04])
+    func corridorOfTrueWidthPassesFromSixtyTwoCentimeters(trueWidth: Double, offset: Double) throws {
+        let room = try openRoom()
+        let left = 1.5 + offset
+        // The only way from the door to the armchair at the bottom is a corridor between two blocks.
+        let items = [
+            block("block-1", 0, 1, left, 2), block("block-2", left + trueWidth, 1, 4, 2),
+            makeItem(
+                id: "armchair-1", kind: .armchair, size: ItemSize(width: 0.8, depth: 0.8, height: 0.85),
+                position: Vec2(x: 2, z: 3.6), yawDegrees: 180),
+        ]
+        let context = RuleContext(room: room, layout: makeLayout(items: items, roomID: room.id))
+        let measured = context.field.widestPath(from: Vec2(x: 2, z: 0.5), to: Vec2(x: 2, z: 2.5), snapRadius: 0)
+        #expect(abs(measured - trueWidth) <= 0.025, "measured \(measured)")
+        let chair = try #require(connectivity(room, items).first { $0.itemIDs == ["armchair-1"] })
+        if trueWidth >= 0.62 { #expect(chair.status == .pass, "\(chair.message)") }
+        if trueWidth <= 0.58 { #expect(chair.status == .fail, "\(chair.message)") }
+    }
+
+    @Test func emptyRoomReachesASofaPlacedAnywhereAt91Centimeters() throws {
         let room = try fixtureCatalog.room("living-rect")
-        let context = RuleContext(room: room, layout: makeLayout(roomID: room.id))
         let door = try #require(room.opening("door-1"))
-        for x in stride(from: 0.1, through: 4.2, by: 0.25) {
-            for z in stride(from: 0.1, through: 4.8, by: 0.25) {
-                #expect(context.reaches(from: door, to: Vec2(x: x, z: z), width: 0.91), "(\(x), \(z))")
+        var checked = 0
+        for x in stride(from: 1.2, through: 3.1, by: 0.475) {
+            for z in stride(from: 0.6, through: 4.4, by: 0.475) {
+                for yaw in [0.0, 90, 180, 270] {
+                    let sofa = makeItem(
+                        id: "sofa-1", kind: .sofa, size: ItemSize(width: 2.2, depth: 0.95, height: 0.85),
+                        position: Vec2(x: x, z: z), yawDegrees: yaw)
+                    let report = hardRules.evaluate(room: room, layout: makeLayout(items: [sofa], roomID: room.id))
+                    // Valid places: passing the other hard rules, with 1 m of floor in front, flush against a wall or
+                    // at least 0.95 m from it on every side (so no gap along a wall is narrower than the walkway), and
+                    // 1 m from the door.
+                    let context = RuleContext(room: room, layout: makeLayout(items: [sofa], roomID: room.id))
+                    let shape = sofa.footprint.shape
+                    let gaps = room.walls.map { distance(from: shape, to: $0.segment) }
+                    let doorway = try #require(door.segment(in: room))
+                    let box = sofa.footprint
+                    let open = context.clearDistance(from: box.frontEdge, direction: box.forward, ignoring: ["sofa-1"])
+                    guard report.isValid, open >= 1.0,
+                        gaps.allSatisfy({ $0 < 0.05 || $0 >= 0.95 }), distance(from: shape, to: doorway) >= 1.0
+                    else { continue }
+                    let point = try #require(context.accessPoints.first)
+                    #expect(context.reaches(from: door, to: point, width: 0.91), "\(x), \(z), \(yaw)")
+                    checked += 1
+                }
             }
+        }
+        #expect(checked > 12)
+    }
+
+    @Test(arguments: [(0.30, false), (0.36, true), (0.38, true), (0.43, true)])
+    func sofaIsReachedPastItsCoffeeTableDownToThirtyFiveCentimeters(gap: Double, reached: Bool) throws {
+        let room = try openRoom()
+        let items = [
+            makeItem(
+                id: "sofa-1", kind: .sofa, size: ItemSize(width: 2.2, depth: 0.95, height: 0.85),
+                position: Vec2(x: 2, z: 3.525), yawDegrees: 180),
+            makeItem(
+                id: "coffee-table-1", kind: .coffeeTable, size: ItemSize(width: 1.2, depth: 0.6, height: 0.43),
+                position: Vec2(x: 2, z: 3.05 - gap - 0.3)),
+        ]
+        let sofa = try #require(connectivity(room, items).first { $0.itemIDs == ["sofa-1"] })
+        #expect((sofa.status == .pass) == reached, "\(sofa.message)")
+        if !reached {
+            #expect(sofa.measurements.first?.name == "widest step to the access point")
         }
     }
 
-    @Test func pointBehindAClosedWallIsNotReached() throws {
-        let room = try fixtureCatalog.room("living-rect")
-        // A wall of bookshelves across the room at z 3.
-        let shelves = (0..<5).map { index in
+    @Test(arguments: [(1.0, false), (0.2, true)])
+    func dresserBehindANarrowGapIsReachedOnlyWhenTheGapIsNearItsFront(gapStart: Double, reached: Bool) throws {
+        // A dresser against the bottom wall faces the door; a barrier across the room leaves a 0.51 m gap starting
+        // `gapStart` from the dresser's front and 0.3 m deep.
+        let room = try openRoom()
+        let front = 4 - 0.5
+        let near = front - gapStart
+        let items = [
             makeItem(
-                id: "bookshelf-\(index + 1)", kind: .bookshelf, size: ItemSize(width: 0.9, depth: 0.35, height: 1.8),
-                position: Vec2(x: 0.45 + Double(index) * 0.85, z: 3))
+                id: "dresser-1", kind: .dresser, size: ItemSize(width: 1.2, depth: 0.5, height: 0.8),
+                position: Vec2(x: 2, z: 3.75), yawDegrees: 180),
+            block("block-1", 0, near - 0.3, 1.745, near), block("block-2", 2.255, near - 0.3, 4, near),
+        ]
+        let dresser = try #require(connectivity(room, items).first { $0.itemIDs == ["dresser-1"] })
+        #expect((dresser.status == .pass) == reached, "\(dresser.message)")
+    }
+
+    @Test(arguments: [(0.40, true), (0.25, false)])
+    func queenBedSideNearAWallIsReachedFromFortyCentimeters(side: Double, reached: Bool) throws {
+        let room = try fixtureCatalog.room("bedroom-rect")
+        let bed = makeItem(
+            id: "bed-1", kind: .bed, size: ItemSize(width: 1.52, depth: 2.03, height: 1.0),
+            position: Vec2(x: 1.015, z: side + 0.76), yawDegrees: 90)
+        let report = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: [bed], roomID: room.id))
+        let sides = report.findings("passageConnectivity").filter { $0.itemIDs == ["bed-1"] }
+        #expect(sides.allSatisfy { $0.status == .pass } == reached, "\(sides.map(\.message))")
+        if reached {
+            #expect(report.findings("bedSideAccess").first?.score == 0)
         }
-        let context = RuleContext(room: room, layout: makeLayout(items: shelves, roomID: room.id))
-        let door = try #require(room.opening("door-1"))
-        #expect(context.reaches(from: door, to: Vec2(x: 2, z: 2), width: 0.61))
-        #expect(!context.reaches(from: door, to: Vec2(x: 2, z: 4), width: 0.61))
+    }
+
+    @Test(arguments: ["legroom-36-cm", "legroom-38-cm", "good"])
+    func legroomFromThirtySixCentimetersReachesTheSofa(variant: String) throws {
+        let report = try fixtureReport("living-rect", variant)
+        #expect(report.isValid, "\(report.failingHardRules)")
+        let sofa = try #require(report.findings("passageConnectivity").first { $0.itemIDs == ["sofa-1"] })
+        #expect(sofa.status == .pass)
+    }
+
+    @Test func thirtyCentimetersOfLegroomIsTooTightToStepPast() throws {
+        let report = try fixtureReport("living-rect", "legroom-30-cm")
+        let sofa = try #require(report.failures("passageConnectivity").first { $0.itemIDs == ["sofa-1"] })
+        let step = try #require(sofa.measurements.first)
+        #expect(step.name == "widest step to the access point")
+        #expect(isClose(step.value, 0.30, within: 0.025))
+    }
+
+    @Test func bedTwentyFiveCentimetersFromAWallCannotBeReachedOnThatSide() throws {
+        let report = try fixtureReport("bedroom-rect", "bed-25-cm-from-wall")
+        #expect(report.failures("passageConnectivity").map(\.itemIDs) == [["bed-1"]])
+        #expect(try fixtureReport("bedroom-rect", "bed-against-side-wall").isValid)
+    }
+
+    @Test func narrowWalkwayStillBlocksTheSeating() throws {
+        let report = try fixtureReport("living-rect", "walkway-20-inches")
+        let sofa = try #require(report.failures("passageConnectivity").first { $0.itemIDs == ["sofa-1"] })
+        let widest = try #require(sofa.measurements.first)
+        #expect(widest.name == "widest path from door-1")
+        #expect(isClose(widest.value, 0.51, within: 0.025))
     }
 }
