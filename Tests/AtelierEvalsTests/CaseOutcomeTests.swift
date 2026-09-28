@@ -95,6 +95,18 @@ struct CaseOutcomeTests {
         #expect(outcome.missingKinds == ["rug"])
     }
 
+    @Test func outcomeWithoutAnAttemptReadsAsTheFirst() throws {
+        var outcome = CaseOutcome(evalCase: evalCase, generated: generated(), attempt: 2)
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: ContractCoding.encoder.encode(outcome)) as? [String: Any])
+        object["attempt"] = nil
+        let older = try JSONSerialization.data(withJSONObject: object)
+        let decoded = try ContractCoding.decoder.decode(CaseOutcome.self, from: older)
+        #expect(decoded.attempt == 1)
+        outcome.attempt = 1
+        #expect(decoded == outcome)
+    }
+
     @Test func storedReportLeavesOutOverlays() throws {
         let outcome = CaseOutcome(evalCase: evalCase, generated: generated(hardFailures: ["noOverlap"]))
         let report = try #require(outcome.report)

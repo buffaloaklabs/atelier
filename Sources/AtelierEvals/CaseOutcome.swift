@@ -145,3 +145,30 @@ extension CaseOutcome {
         "\(caseID)|\(model)|\(path)"
     }
 }
+
+extension CaseOutcome {
+    /// Decodes every field as written, except that a line without `attempt`, written before retries were recorded,
+    /// reads as the first attempt rather than being run again.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            caseID: try container.decode(String.self, forKey: .caseID),
+            model: try container.decode(String.self, forKey: .model),
+            path: try container.decode(String.self, forKey: .path),
+            generated: try container.decode(Bool.self, forKey: .generated),
+            hardValid: try container.decode(Bool.self, forKey: .hardValid),
+            hardFailuresByRule: try container.decode([String: Int].self, forKey: .hardFailuresByRule),
+            softScore: try container.decodeIfPresent(Double.self, forKey: .softScore),
+            requiredZonesCovered: try container.decode(Bool.self, forKey: .requiredZonesCovered),
+            requiredKindsPresent: try container.decode(Bool.self, forKey: .requiredKindsPresent),
+            missingZones: try container.decode([String].self, forKey: .missingZones),
+            missingKinds: try container.decode([String].self, forKey: .missingKinds),
+            droppedItems: try container.decode(Int.self, forKey: .droppedItems),
+            meetsThreshold: try container.decode(Bool.self, forKey: .meetsThreshold),
+            passed: try container.decode(Bool.self, forKey: .passed),
+            record: try container.decode(GenerationRecord.self, forKey: .record),
+            report: try container.decodeIfPresent(RuleReport.self, forKey: .report),
+            rationale: try container.decodeIfPresent(String.self, forKey: .rationale),
+            attempt: try container.decodeIfPresent(Int.self, forKey: .attempt) ?? 1)
+    }
+}
