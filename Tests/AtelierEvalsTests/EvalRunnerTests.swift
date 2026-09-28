@@ -197,7 +197,7 @@ struct EvalRunnerTests {
         #expect(second.requests.isEmpty)
         #expect(try attemptLines(store) == 2)
         #expect(EvalMetrics.summarize(store.outcomes()).first?.generated == 1)
-        #expect(EvalMetrics.summarize(store.outcomes()).first?.errors == 0)
+        #expect(EvalMetrics.summarize(store.outcomes()).first?.transportErrors == 0)
     }
 
     @Test func transportFailureIsRetriedOnceAndTheSecondIsFinal() async throws {

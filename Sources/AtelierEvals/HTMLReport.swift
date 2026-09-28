@@ -79,23 +79,30 @@ public enum HTMLReport {
 
     private static func summaryTable(_ summaries: [ModelSummary]) -> String {
         var rows = """
+            <p class="muted">Rates count only the outcomes that are the model's doing: its layouts and its unusable \
+            answers. Transport and setup errors are counted apart.</p>
             <div class="table-wrap"><table>
-            <thead><tr><th>Model</th><th>Path</th><th>Cases</th><th>Passed</th><th>Hard-valid</th><th>Coverage</th>\
-            <th>Mean soft score</th><th>Median latency</th><th>Mean tokens in / out</th><th>Errors</th>\
-            <th>Hard failures</th></tr></thead>
+            <thead><tr><th>Model</th><th>Path</th><th>Cases</th><th>Passed</th><th>Generated</th><th>Hard-valid</th>\
+            <th>Coverage</th><th>Mean soft score</th><th>Median latency</th><th>Mean tokens in / out</th>\
+            <th>Transport errors</th><th>Setup errors</th><th>Hard failures</th></tr></thead>
             <tbody>
 
             """
         for summary in summaries {
             let failures = summary.hardFailuresByRule.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
                 .map { "\($0.key) ×\($0.value)" }.joined(separator: ", ")
-            rows += "<tr class=\"summary-row\"><td>\(escape(summary.model))</td><td>\(escape(summary.path))</td>"
-            rows += "<td>\(summary.cases)</td><td>\(summary.passed) (\(percent(summary.passRate)))</td>"
-            rows += "<td>\(percent(summary.hardValidRate))</td><td>\(percent(summary.coverageRate))</td>"
-            rows += "<td>\(summary.meanSoftScore.map { String(format: "%.2f", $0) } ?? "—")</td>"
-            rows += "<td>\(summary.medianLatencySeconds.map { String(format: "%.1f s", $0) } ?? "—")</td>"
-            rows += "<td>\(Int(summary.meanInputTokens.rounded())) / \(Int(summary.meanOutputTokens.rounded()))</td>"
-            rows += "<td>\(summary.errors)</td><td>\(failures.isEmpty ? "—" : escape(failures))</td></tr>\n"
+            let cells = [
+                escape(summary.model), escape(summary.path), "\(summary.cases)",
+                EvalMetrics.rateText(summary.passed, of: summary.scored),
+                EvalMetrics.rateText(summary.generated, of: summary.scored),
+                EvalMetrics.rateText(summary.hardValid, of: summary.scored),
+                EvalMetrics.rateText(summary.covered, of: summary.scored),
+                summary.meanSoftScore.map { String(format: "%.2f", $0) } ?? "—",
+                summary.medianLatencySeconds.map { String(format: "%.1f s", $0) } ?? "—",
+                "\(Int(summary.meanInputTokens.rounded())) / \(Int(summary.meanOutputTokens.rounded()))",
+                "\(summary.transportErrors)", "\(summary.setupErrors)", failures.isEmpty ? "—" : escape(failures),
+            ]
+            rows += "<tr class=\"summary-row\">" + cells.map { "<td>\($0)</td>" }.joined() + "</tr>\n"
         }
         return rows + "</tbody></table></div>"
     }

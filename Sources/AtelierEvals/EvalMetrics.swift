@@ -1,22 +1,33 @@
 import Foundation
 
 /// One model's results on one path across a run's cases (spec section 9's metrics).
+///
+/// The rates are over the outcomes that are the model's doing (`scored`): layouts it produced and answers it got
+/// wrong. Final transport failures and setup failures say nothing about the model, so they are left out of every rate
+/// and counted in `transportErrors` and `setupErrors`.
 public struct ModelSummary: Codable, Sendable, Equatable {
     public var model: String
     public var path: String
     /// Cases attempted.
     public var cases: Int
+    /// Cases whose outcome is the model's doing: a layout, or an `answer` failure. The denominator of every rate.
+    public var scored: Int
     /// Cases that produced a layout.
     public var generated: Int
     public var passed: Int
-    /// Cases whose call failed in transport (not the model's answer), after any retry.
-    public var errors: Int
-    /// `passed / cases`.
-    public var passRate: Double
-    /// Layouts with no hard failure, over all cases attempted.
-    public var hardValidRate: Double
-    /// Layouts that cover the required zones and kinds, over all cases attempted.
-    public var coverageRate: Double
+    /// Layouts with no hard failure.
+    public var hardValid: Int
+    /// Layouts that cover the required zones and kinds.
+    public var covered: Int
+    /// Cases whose call failed in transport after its retry.
+    public var transportErrors: Int
+    /// Cases the harness or the request could not run.
+    public var setupErrors: Int
+    /// `passed / scored`, or nil when nothing was scored; likewise the other rates.
+    public var passRate: Double?
+    public var generatedRate: Double?
+    public var hardValidRate: Double?
+    public var coverageRate: Double?
     /// The mean soft score of the hard-valid layouts, or nil when there are none.
     public var meanSoftScore: Double?
     /// Failing hard findings, by rule, summed over the cases.
@@ -27,40 +38,6 @@ public struct ModelSummary: Codable, Sendable, Equatable {
     public var meanInputTokens: Double
     public var meanOutputTokens: Double
     public var meanReasoningTokens: Double
-
-    public init(
-        model: String,
-        path: String,
-        cases: Int,
-        generated: Int,
-        passed: Int,
-        errors: Int,
-        passRate: Double,
-        hardValidRate: Double,
-        coverageRate: Double,
-        meanSoftScore: Double?,
-        hardFailuresByRule: [String: Int],
-        medianLatencySeconds: Double?,
-        meanInputTokens: Double,
-        meanOutputTokens: Double,
-        meanReasoningTokens: Double
-    ) {
-        self.model = model
-        self.path = path
-        self.cases = cases
-        self.generated = generated
-        self.passed = passed
-        self.errors = errors
-        self.passRate = passRate
-        self.hardValidRate = hardValidRate
-        self.coverageRate = coverageRate
-        self.meanSoftScore = meanSoftScore
-        self.hardFailuresByRule = hardFailuresByRule
-        self.medianLatencySeconds = medianLatencySeconds
-        self.meanInputTokens = meanInputTokens
-        self.meanOutputTokens = meanOutputTokens
-        self.meanReasoningTokens = meanReasoningTokens
-    }
 }
 
 public enum EvalMetrics {
@@ -72,29 +49,41 @@ public enum EvalMetrics {
         }
     }
 
+    /// A count with its denominator and share, such as `9 of 14 (64%)`, or `0 of 0` when there is nothing to count.
+    public static func rateText(_ count: Int, of total: Int) -> String {
+        total == 0
+            ? "0 of 0" : "\(count) of \(total) (\(String(format: "%.0f%%", Double(count) / Double(total) * 100)))"
+    }
+
     private struct GroupKey: Hashable {
         var model: String
         var path: String
     }
 
     private static func summary(key: GroupKey, outcomes: [CaseOutcome]) -> ModelSummary {
-        let count = Double(outcomes.count)
-        let generated = outcomes.filter(\.generated)
-        let valid = outcomes.filter(\.hardValid)
+        let scored = outcomes.filter { !$0.transportFailed && !$0.setupFailed }
+        let generated = scored.filter(\.generated)
+        let valid = scored.filter(\.hardValid)
+        let passed = scored.filter(\.passed).count
+        let covered = scored.filter { $0.requiredZonesCovered && $0.requiredKindsPresent }.count
         var failures: [String: Int] = [:]
         for outcome in outcomes {
             failures.merge(outcome.hardFailuresByRule, uniquingKeysWith: +)
+        }
+        func rate(_ count: Int) -> Double? {
+            scored.isEmpty ? nil : Double(count) / Double(scored.count)
         }
         func mean(_ values: [Double]) -> Double? {
             values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
         }
         return ModelSummary(
-            model: key.model, path: key.path, cases: outcomes.count, generated: generated.count,
-            passed: outcomes.filter(\.passed).count, errors: outcomes.filter(\.transportFailed).count,
-            passRate: Double(outcomes.filter(\.passed).count) / count, hardValidRate: Double(valid.count) / count,
-            coverageRate: Double(outcomes.filter { $0.requiredZonesCovered && $0.requiredKindsPresent }.count) / count,
-            meanSoftScore: mean(valid.compactMap(\.softScore)), hardFailuresByRule: failures,
-            medianLatencySeconds: median(generated.map(\.record.latencySeconds)),
+            model: key.model, path: key.path, cases: outcomes.count, scored: scored.count, generated: generated.count,
+            passed: passed, hardValid: valid.count, covered: covered,
+            transportErrors: outcomes.filter(\.transportFailed).count,
+            setupErrors: outcomes.filter(\.setupFailed).count,
+            passRate: rate(passed), generatedRate: rate(generated.count), hardValidRate: rate(valid.count),
+            coverageRate: rate(covered), meanSoftScore: mean(valid.compactMap(\.softScore)),
+            hardFailuresByRule: failures, medianLatencySeconds: median(generated.map(\.record.latencySeconds)),
             meanInputTokens: mean(generated.map { Double($0.record.inputTokens) }) ?? 0,
             meanOutputTokens: mean(generated.map { Double($0.record.outputTokens) }) ?? 0,
             meanReasoningTokens: mean(generated.map { Double($0.record.reasoningTokens) }) ?? 0)

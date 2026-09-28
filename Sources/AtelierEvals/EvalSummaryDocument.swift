@@ -11,18 +11,26 @@ public enum EvalSummaryDocument {
             "Started \(run.startedAt.formatted(.iso8601)). \(run.cases.count) cases in \(rooms) fixture rooms; plan "
                 + "image \(run.attachPlanImage ? "attached" : "not attached").",
             "",
-            "| Model | Path | Cases | Pass rate | Hard-valid | Coverage | Mean soft score | Median latency | "
-                + "Mean tokens in / out | Errors |",
-            "|---|---|---|---|---|---|---|---|---|---|",
+            "Rates count only the outcomes that are the model's doing: its layouts and its unusable answers. Transport "
+                + "and setup errors are counted apart.",
+            "",
+            "| Model | Path | Cases | Passed | Generated | Hard-valid | Coverage | Mean soft score | Median latency | "
+                + "Mean tokens in / out | Transport errors | Setup errors |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for summary in summaries {
-            lines.append(
-                "| \(summary.model) | \(summary.path) | \(summary.cases) | \(percent(summary.passRate)) | "
-                    + "\(percent(summary.hardValidRate)) | \(percent(summary.coverageRate)) | "
-                    + "\(summary.meanSoftScore.map { String(format: "%.2f", $0) } ?? "—") | "
-                    + "\(summary.medianLatencySeconds.map { String(format: "%.1f s", $0) } ?? "—") | "
-                    + "\(Int(summary.meanInputTokens.rounded())) / \(Int(summary.meanOutputTokens.rounded())) | "
-                    + "\(summary.errors) |")
+            let cells = [
+                summary.model, summary.path, "\(summary.cases)",
+                EvalMetrics.rateText(summary.passed, of: summary.scored),
+                EvalMetrics.rateText(summary.generated, of: summary.scored),
+                EvalMetrics.rateText(summary.hardValid, of: summary.scored),
+                EvalMetrics.rateText(summary.covered, of: summary.scored),
+                summary.meanSoftScore.map { String(format: "%.2f", $0) } ?? "—",
+                summary.medianLatencySeconds.map { String(format: "%.1f s", $0) } ?? "—",
+                "\(Int(summary.meanInputTokens.rounded())) / \(Int(summary.meanOutputTokens.rounded()))",
+                "\(summary.transportErrors)", "\(summary.setupErrors)",
+            ]
+            lines.append("| " + cells.joined(separator: " | ") + " |")
         }
         let failing = summaries.filter { !$0.hardFailuresByRule.isEmpty }
         if !failing.isEmpty {
@@ -34,9 +42,5 @@ public enum EvalSummaryDocument {
             }
         }
         return lines.joined(separator: "\n") + "\n"
-    }
-
-    private static func percent(_ value: Double) -> String {
-        String(format: "%.0f%%", value * 100)
     }
 }

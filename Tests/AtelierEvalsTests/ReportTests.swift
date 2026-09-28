@@ -89,8 +89,10 @@ struct ReportTests {
         #expect(html.contains("ratings.json"))
         #expect(html.contains("localStorage"))
         #expect(html.contains("prefers-color-scheme: dark"))
-        // One summary row per model.
+        // One summary row per model, with each rate's denominator.
         #expect(html.components(separatedBy: "<tr class=\"summary-row\"").count - 1 == 2)
+        #expect(html.contains("<th>Transport errors</th><th>Setup errors</th>"))
+        #expect(html.contains("<td>1 of 1 (100%)</td>"))
     }
 
     @Test func reportShowsConversionIssuesAndUnusableAnswers() {
@@ -288,8 +290,11 @@ struct ReportTests {
         let markdown = EvalSummaryDocument.markdown(run: run(), summaries: EvalMetrics.summarize(outcomes))
         let rows = markdown.split(separator: "\n").filter { $0.hasPrefix("| ") && !$0.hasPrefix("| Model") }
         #expect(rows.count == 2)
-        #expect(rows.contains { $0.hasPrefix("| claude-code:claude-opus-5-5 | direct | 2 | 50% |") })
-        #expect(rows.contains { $0.hasPrefix("| pcc | direct | 2 | 50% |") })
+        #expect(rows.contains { $0.hasPrefix("| claude-code:claude-opus-5-5 | direct | 2 | 1 of 2 (50%) |") })
+        // pcc's transport failure is its own column, out of the rates.
+        #expect(rows.contains { $0.hasPrefix("| pcc | direct | 2 | 1 of 1 (100%) |") })
+        #expect(rows.contains { $0.hasSuffix("| 1 | 0 |") })
+        #expect(markdown.contains("| Transport errors | Setup errors |"))
         #expect(markdown.hasPrefix("# Eval run 20260921-141320-test"))
     }
 }
