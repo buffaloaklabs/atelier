@@ -207,7 +207,10 @@ public struct ClearanceField: Sendable {
     }
 
     /// `bottleneck(from:allowed:)` over `cells` only, keyed by cell index; cheaper when `cells` is a small region.
-    func bottleneck(from seeds: [(index: Int, value: Double)], within cells: [Int]) -> [Int: Double] {
+    /// `cellLimit`, when given, lowers the clearance a cell is charged below its refined value.
+    func bottleneck(
+        from seeds: [(index: Int, value: Double)], within cells: [Int], cellLimit: ((Int) -> Double)? = nil
+    ) -> [Int: Double] {
         guard let first = cells.first else { return [:] }
         var low = (column: first % columns, row: first / columns)
         var high = low
@@ -226,7 +229,9 @@ public struct ClearanceField: Sendable {
             return column >= low.column && column <= high.column && row >= low.row && row <= high.row
                 && member[local(index)]
         }
-        search(from: seeds, allowed: inside, read: { best[local($0)] }, write: { best[local($0)] = $1 })
+        search(
+            from: seeds, allowed: inside, cellLimit: cellLimit, read: { best[local($0)] },
+            write: { best[local($0)] = $1 })
         var result: [Int: Double] = [:]
         for cell in cells { result[cell] = best[local(cell)] }
         return result
@@ -235,6 +240,7 @@ public struct ClearanceField: Sendable {
     private func search(
         from seeds: [(index: Int, value: Double)],
         allowed: ((Int) -> Bool)?,
+        cellLimit: ((Int) -> Double)? = nil,
         read: (Int) -> Double,
         write: (Int, Double) -> Void
     ) {
@@ -256,6 +262,7 @@ public struct ClearanceField: Sendable {
                         let next = nextRow * columns + nextColumn
                         guard allowed?(next) ?? true else { continue }
                         var candidate = min(value, refined[next])
+                        if let cellLimit, candidate > read(next) { candidate = min(candidate, cellLimit(next)) }
                         guard candidate > read(next) else { continue }
                         candidate = min(
                             candidate, crossing(column, row, nextColumn, nextRow, cache: &cache))

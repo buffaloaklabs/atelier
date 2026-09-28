@@ -494,6 +494,38 @@ struct HardRuleTests {
         #expect(try fixtureReport("bedroom-rect", "bed-against-side-wall").isValid)
     }
 
+    /// Review round 3, finding 2: a dresser whose access point sits in a pocket, reached over the top of a thin
+    /// partition W. Inside the reach (the use zone grown by 0.305 m, up to z = 1.405) the best way over W is
+    /// 2 × min(1.405 − wTop, 1.62 − 1.405): 0.33 m when W ends at 1.24, 0.41 m when it ends at 1.20.
+    @Test(
+        arguments: [(1.24, false), (1.20, true)],
+        [
+            Vec2(x: 0, z: 0), Vec2(x: 0.013, z: 0.027), Vec2(x: 0.025, z: 0.025), Vec2(x: 0.04, z: 0.01),
+            Vec2(x: 0.02, z: 0.045),
+        ])
+    func lastStepIsMeasuredOnlyInsideTheReach(partition: (Double, Bool), phase: Vec2) throws {
+        let (wTop, reached) = partition
+        let room = try makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0)],
+            openings: [
+                Opening(
+                    id: "door-1", kind: .door, wallID: "wall-1", offset: 1.5, width: 1.0, sillHeight: 0, height: 2.03,
+                    swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
+            ]
+        ).validated()
+        let (x, z) = (phase.x, phase.z)
+        let items = [
+            makeItem(
+                id: "dresser-1", kind: .dresser, size: ItemSize(width: 1.2, depth: 0.5, height: 0.8),
+                position: Vec2(x: 2.5 + x, z: 0.25 + z)),
+            block("block-w", 2.1 + x, 0.5 + z, 2.2 + x, wTop + z),
+            block("block-t", 1.5 + x, 1.62 + z, 3.5 + x, 1.9 + z),
+            block("block-r", 3.2 + x, 0.0, 3.5 + x, 1.9 + z),
+        ]
+        let dresser = try #require(connectivity(room, items).first { $0.itemIDs == ["dresser-1"] })
+        #expect((dresser.status == .pass) == reached, "\(dresser.message)")
+    }
+
     @Test func narrowWalkwayStillBlocksTheSeating() throws {
         let report = try fixtureReport("living-rect", "walkway-20-inches")
         let sofa = try #require(report.failures("passageConnectivity").first { $0.itemIDs == ["sofa-1"] })

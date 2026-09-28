@@ -403,13 +403,10 @@ public struct RuleContext: Sendable {
                 }
             }
             if best < 0 {
-                // Only a sliver of the square is within reach: judge it at the point nearest the zone.
-                let nearest = edges.flatMap { edge in sides.map { side in (side, edge) } }
-                    .min { $0.0.distance(to: $0.1) < $1.0.distance(to: $1.1) }
-                let point =
-                    nearest.map { side, edge in
-                        [side.a, side.b].min { edge.distance(to: $0) < edge.distance(to: $1) } ?? center
-                    } ?? center
+                // Only a sliver of the square is within reach: judge it at the square's point nearest the zone,
+                // which is a corner of the square or the projection of a zone vertex onto a side of it.
+                let candidates = corners + zone.vertices.flatMap { vertex in sides.map { $0.closestPoint(to: vertex) } }
+                let point = candidates.min { distanceToZone($0) < distanceToZone($1) } ?? center
                 best = field.exactClearance(at: point)
             }
             return best
@@ -428,9 +425,12 @@ public struct RuleContext: Sendable {
             let target = field.snap(
                 accessPoint.position, within: constants.sidleWidth / 2, allowed: zone.members.contains)
         else { return 0 }
+        // A partly reached cell is charged only the clearance its part within reach offers, so the last step cannot
+        // run outside the grown zone through the rest of the cell.
         let best = field.bottleneck(
             from: arrivals.map { ($0.cell, min(field.width(ofCell: $0.cell) / 2, $0.value)) },
-            within: zone.cells)
+            within: zone.cells,
+            cellLimit: { zone.partial.contains($0) ? zone.credit.value($0) : .infinity })
         return 2 * (best[target] ?? 0)
     }
 }
