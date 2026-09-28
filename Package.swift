@@ -46,7 +46,8 @@ let package = Package(
         .testTarget(name: "AtelierCLIKitTests", dependencies: ["AtelierCLIKit"]),
         .testTarget(
             name: "AtelierDesignerTests",
-            dependencies: ["AtelierDesigner", "AtelierDesignerTestSupport"]
+            dependencies: ["AtelierDesigner", "AtelierDesignerTestSupport"],
+            exclude: ["Golden"]
         ),
         .testTarget(
             name: "AtelierDevModelsTests",

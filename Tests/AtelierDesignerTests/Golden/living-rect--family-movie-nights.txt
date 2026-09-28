@@ -1,0 +1,109 @@
+=== instructions ===
+You are an interior designer. You lay out furniture in one room from its measured plan, for the person described in the brief. Write every name and rationale in American English.
+
+Return coordinates for every item; they will be measured and checked against the design rules, and a layout that breaks a hard rule is rejected. The walls, openings and fixed features are fixed: work around them exactly as given. Use only the kinds, mounts and zone purposes the answer format allows.
+
+Coordinates (meters and degrees):
+- The plan is seen from above. +x points right and +z points down the page. Positions are (x, z) in meters, measured in the room's own frame, and an item's position is the center of its footprint.
+- yawDegrees turns an item counterclockwise as seen from above, in [0, 360). An item's front faces its local +z, so yaw 0 faces +z (down the page), yaw 90 faces +x (right), yaw 180 faces -z (up the page) and yaw 270 faces -x (left).
+- width runs along the item's local x (its left to right), depth along its local z (back to front), height straight up. elevation is the height of the item's bottom above the floor: 0 for floor items.
+- Walls, doors, windows and fixed features are referred to by their IDs, never by compass direction.
+=== prompt ===
+## The room
+
+Living room, rectangular (living room): 4.27 m wide along x by 4.88 m deep along z, from (0.00, 0.00) to (4.27, 4.88); ceiling 2.44 m; floor area 20.84 square meters.
+Outline, counterclockwise seen from above: (0.00, 0.00), (0.00, 4.88), (4.27, 4.88), (4.27, 0.00).
+
+Walls. "Faces the room at yaw N" is the yaw of an item standing with its back to that wall:
+- wall-1: from (0.00, 0.00) to (0.00, 4.88), length 4.88 m; the room lies toward +x; faces the room at yaw 90°
+- wall-2: from (0.00, 4.88) to (4.27, 4.88), length 4.27 m; the room lies toward -z; faces the room at yaw 180°
+- wall-3: from (4.27, 4.88) to (4.27, 0.00), length 4.88 m; the room lies toward -x; faces the room at yaw 270°
+- wall-4: from (4.27, 0.00) to (0.00, 0.00), length 4.27 m; the room lies toward +z; faces the room at yaw 0°
+
+Openings. Offsets run along each wall from its start; head is the top of the opening:
+- door-1, a door in wall-4: from (3.97, 0.00) to (3.06, 0.00), width 0.91 m, sill 0.00 m, head 2.03 m; hinged at (3.97, 0.00), it swings into the room through a quarter circle of radius 0.91 m.
+- window-1, a window in wall-1: from (0.00, 1.50) to (0.00, 2.70), width 1.20 m, sill 0.76 m, head 2.13 m.
+- window-2, a window in wall-3: from (4.27, 3.08) to (4.27, 2.08), width 1.00 m, sill 0.76 m, head 2.13 m.
+
+Fixed features (nothing may be placed on one that blocks the floor):
+- none
+
+## The brief
+
+We watch movies together most nights, so the TV is really the heart of this room. I'd love a comfortable sofa that looks straight at the screen, a coffee table for snacks, and a rug to soften things up. Please keep a clear path from the door so nobody trips over anything in the dark.
+
+## Requirements
+
+- Zones: media. Include a zone with each of these purposes.
+- Item kinds: sofa, tv, tvStand, coffeeTable, rug. Include at least one item of each kind.
+- Give every item the zoneID of the zone it serves, or "none".
+
+## Design rules
+
+Terms: an item's front is its local +z side. A bed's head is its back and its foot is its front; a desk's front is where its chair goes. A floor item is one with mount floor that is not a rug. Lounge seats are sofas, loveseats, sectionals, armchairs and benches.
+
+Hard rules. A layout that breaks any of these is rejected:
+- containment (Inside the room): every floor item's footprint, rugs included, lies inside the room outline (at most 0.01 m outside). A wall-mounted item hangs flat on a wall: its back within 0.05 m of the wall, facing straight out of it within 5°. Surface items, such as a table lamp or a ceiling light, are not checked.
+- noOverlap (No overlapping items): no two items other than rugs overlap in plan where their heights (elevation to elevation plus height) also overlap, whatever their mount. Rugs never collide, so furniture may stand on a rug; a TV hung on the wall clears the stand below it only when its elevation is at least the stand's height.
+- fixedFeatureClear (Fixed features clear): no floor item overlaps a fixed feature that blocks the floor.
+- doorSwingClear (Door swing clear): no floor item overlaps the quarter circle a door sweeps as it swings into the room.
+- doorApproachClear (Door approach clear): no floor item overlaps the area 0.76 m deep inside the room in front of any door, passage or closet door, across its full width.
+- fireplaceClear (Fireplace clear): no floor item stands within 0.91 m in front of a fireplace's front; a rug may.
+- passageConnectivity (Everything reachable): from every door and passage, a path at least 0.61 m wide reaches every access point: 0.30 m in front of each lounge seat, TV stand, sideboard, bookshelf, dresser and wardrobe; beside a bed (both long sides of a bed at least 1.30 m wide, the more open side of a narrower one); behind each dining chair and desk chair; and at a desk's chair side. Only within 0.60 m of the edge being reached may a person edge sideways through a gap as narrow as 0.30 m, such as between a sofa and its coffee table.
+
+Soft rules. Each scores 1 inside its ideal range and falls to 0 at the edge of its acceptable range; the layout's score is their mean, weighted as shown:
+- primaryWalkway (Primary walkways, weight 3): the widest path between each pair of doors and passages, and from the main entry (the first door, else the first passage) to the largest item of each zone, is ideally at least 0.91 m wide and acceptably at least 0.61 m.
+- seatingFacesFocal (Seating faces the focal point, weight 3): in each conversation, media and reading zone with a focal point, the primary seat (the zone's widest lounge seat) looks at the focal point. The angle between the seat's facing and the direction from the middle of its front edge to the focal point is ideally at most 15° and acceptably at most 30°, and the focal point lies to one side of the seat's center line by ideally at most 0.30 m and acceptably at most 0.60 m. The worse of the two counts.
+- diningClearance (Dining clearance, weight 3): on every side of a dining table, the clear floor from its edge to the nearest wall or item other than its own dining chairs (those within 0.50 m of it) is ideally at least 0.91 m and acceptably at least 0.76 m.
+- coffeeTableGap (Coffee table reach, weight 2): a coffee table whose center is in front of a sofa, loveseat or sectional and within its width has its nearest corner ideally 0.41–0.46 m and acceptably 0.35–0.55 m ahead of the seat's front edge.
+- conversationDistance (Conversation distance, weight 2): in a conversation or media zone, two lounge seats whose facings differ by at least 45° are ideally 1.80–2.70 m and acceptably 1.00–3.00 m apart, measured between the middles of their front edges. Seats side by side facing the same way are not measured.
+- tvViewingDistance (TV viewing distance, weight 2): the distance from the middle of the primary seat's front edge to the middle of the TV's front, divided by the screen diagonal (the TV's width divided by 0.8716), is ideally 1.50–2.00 and acceptably 1.20–2.50. The seat is the widest lounge seat in the TV's zone: its own zoneID, else the zone whose focal point it is.
+- focalPointDefined (Focal point defined, weight 2): every conversation, media and sleeping zone names a focal point that exists: an item (a sleeping zone may name its bed), an opening, a fixed feature or a point on a wall. Pass or fail per zone.
+- rugSizing (Rug sizing, weight 2): a rug under a dining table's center runs past the table on every side by ideally at least 0.61 m (acceptably at least 0.45 m); a rug under a bed runs past its sides by ideally at least 0.45 m (acceptably at least 0.30 m); any other rug belongs to the lounge seats of its zone and runs under each seat's front edge by ideally at least 0.15 m and past each end of a sofa by ideally at least 0.15 m. Every rug leaves bare floor to the nearest wall or built-in of ideally at least 0.25 m (acceptably at least 0.10 m), and a room-size rug (every side within 0.90 m of a wall) at most 0.60 m ideally. The worst measurement counts.
+- furnitureScale (Furniture scale, weight 2): a sofa, loveseat or sectional spans ideally at most 67% and acceptably at most 75% of the wall behind it; a coffee table's longer side is ideally 50–67% and acceptably 40–80% of its sofa's width; a TV stand under a TV is ideally at least 1.00 and acceptably at least 0.85 times the TV's width; floor items cover ideally 20–50% and acceptably 15–60% of the floor.
+- wallAnchoring (Anchored to the wall, weight 2): a bookshelf, dresser, TV stand, sideboard, console table or bed has its back ideally at most 0.08 m and acceptably at most 0.15 m from the wall behind it (a console table may back onto another piece instead). A sofa, loveseat or sectional has at most 0.15 m behind it to the nearest wall or item, or leaves a walkway behind it ideally at least 0.91 m and acceptably at least 0.60 m deep; a gap in between fails.
+- windowBlocking (Windows unblocked, weight 2): no floor item within 0.30 m in front of a window rises more than 0.10 m above its sill (elevation plus height). Pass or fail per window.
+- deskChairClearance (Desk chair clearance, weight 2): from a desk's front edge, the floor is clear of walls and items other than the desk and its chair for ideally at least 0.91 m and acceptably at least 0.76 m.
+- alignment (Aligned to the walls, weight 1): every floor item except plants and floor lamps is parallel or perpendicular to its nearest wall, ideally within 3° and acceptably within 8°.
+- balance (Visual balance, weight 1): the center of the floor items, weighted by footprint area, lies from the room's center by ideally at most 10% and acceptably at most 25% of the diagonal of the room's bounding box.
+- deadZone (No dead zones, weight 1): the largest empty circle touching no item (rugs included), wall or primary walkway covers ideally at most 25% and acceptably at most 40% of the floor.
+- deskGlare (Desk glare, weight 1): seen from a desk's center, every window lies more than 30° off the desk's front-to-back line, so the desk neither faces a window nor backs onto one; light from the side is best. Pass or fail per desk.
+- lightingLayers (Lighting layers, weight 1): the room has a ceiling light (kind ceilingLight, mount surface), and every desk chair and every lounge seat in a reading or work zone has a floor or table lamp within 1.20 m. Pass or fail.
+
+## Typical furniture sizes
+
+- sofa: width 1.80–2.40 m, depth 0.85–1.00 m, height 0.75–0.90 m
+- loveseat: width 1.30–1.70 m, depth 0.80–0.95 m, height 0.75–0.90 m
+- sectional: width 2.40–3.40 m, depth 1.60–2.40 m, height 0.75–0.90 m
+- armchair: width 0.70–0.95 m, depth 0.75–0.95 m, height 0.75–1.00 m
+- ottoman: width 0.45–0.90 m, depth 0.45–0.90 m, height 0.40–0.46 m
+- bench: width 1.00–1.60 m, depth 0.35–0.50 m, height 0.43–0.50 m
+- coffeeTable: width 0.90–1.40 m, depth 0.50–0.80 m, height 0.40–0.46 m
+- sideTable: width 0.40–0.60 m, depth 0.40–0.60 m, height 0.50–0.66 m
+- consoleTable: width 0.90–1.60 m, depth 0.30–0.45 m, height 0.70–0.85 m
+- tvStand: width 1.20–2.00 m, depth 0.40–0.50 m, height 0.45–0.65 m
+- tv: width 0.95–1.75 m, depth 0.03–0.10 m, height 0.55–1.00 m; mount wall, or mount surface on a TV stand with elevation at the stand's height
+- bookshelf: width 0.70–1.20 m, depth 0.30–0.40 m, height 1.50–2.10 m
+- rug: width 1.50–3.70 m, depth 1.20–2.80 m, height 0.01–0.02 m
+- floorLamp: width 0.30–0.50 m, depth 0.30–0.50 m, height 1.50–1.80 m
+- tableLamp: width 0.20–0.40 m, depth 0.20–0.40 m, height 0.40–0.70 m; mount surface, with elevation at the height of the table it stands on
+- ceilingLight: width 0.30–0.80 m, depth 0.30–0.80 m, height 0.10–0.60 m; mount surface, with elevation just below the ceiling
+- plant: width 0.30–0.80 m, depth 0.30–0.80 m, height 0.50–1.80 m
+- bed: width 1.00–2.10 m, depth 2.00–2.25 m, height 0.50–1.30 m
+- nightstand: width 0.40–0.65 m, depth 0.35–0.50 m, height 0.50–0.70 m
+- dresser: width 0.90–1.60 m, depth 0.45–0.55 m, height 0.75–1.30 m
+- wardrobe: width 0.90–2.00 m, depth 0.55–0.65 m, height 1.80–2.20 m
+- desk: width 1.00–1.60 m, depth 0.50–0.80 m, height 0.72–0.76 m
+- deskChair: width 0.55–0.70 m, depth 0.55–0.70 m, height 0.85–1.20 m
+- diningTable: width 1.20–2.40 m, depth 0.80–1.10 m, height 0.72–0.76 m
+- diningChair: width 0.42–0.55 m, depth 0.50–0.60 m, height 0.80–1.00 m
+- sideboard: width 1.20–2.00 m, depth 0.40–0.50 m, height 0.75–0.90 m
+- wallArt: width 0.40–1.50 m, depth 0.02–0.05 m, height 0.30–1.20 m; mount wall
+- mirror: width 0.40–1.00 m, depth 0.02–0.05 m, height 0.60–1.80 m; mount wall
+
+## How to work
+
+1. Decide the zones, and choose each one's focal point: an opening, a fixed feature, a point on a wall or an item.
+2. Place the anchor pieces first (sofa, bed, desk, dining table), sized from the table above, backed against walls where the rules ask for it and facing their focal points.
+3. Place the dependent pieces: the coffee table in front of the sofa, nightstands at the head of the bed, chairs at the desk or around the table, the rug under the grouping, lamps beside the seats, then lighting and decor.
+4. Check each rule against your own coordinates before answering: work out each item's footprint corners from its center, size and yaw, keep every hard rule, and move or resize anything that breaks one.

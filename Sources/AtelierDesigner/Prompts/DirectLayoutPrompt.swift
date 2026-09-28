@@ -1,0 +1,103 @@
+import AtelierCore
+import Foundation
+
+/// One titled part of a prompt. Prompts are built as an ordered list of sections, so a later section (such as the
+/// design playbook of spec section 8) can be inserted by name without rewriting the others.
+public struct PromptSection: Sendable, Equatable {
+    /// A stable name for code, such as `rules`.
+    public var id: String
+    /// The heading the model sees.
+    public var title: String
+    public var body: String
+
+    public init(id: String, title: String, body: String) {
+        self.id = id
+        self.title = title
+        self.body = body
+    }
+
+    /// The sections as Markdown, each under a `## title` heading.
+    public static func render(_ sections: [PromptSection]) -> String {
+        sections.map { "## \($0.title)\n\n\($0.body)" }.joined(separator: "\n\n")
+    }
+}
+
+/// The prompt that asks a model for a complete layout with coordinates (spec section 8, the direct path).
+public enum DirectLayoutPrompt {
+    /// The instructions (the model's role, the language, that its coordinates will be measured, and the coordinate
+    /// conventions) and the prompt (`sections(room:brief:)`, rendered).
+    public static func build(room: Room, brief: DesignBrief) -> (instructions: String, prompt: String) {
+        (instructions, PromptSection.render(sections(room: room, brief: brief)))
+    }
+
+    /// The instructions every direct-layout call carries.
+    public static let instructions = """
+        You are an interior designer. You lay out furniture in one room from its measured plan, for the person \
+        described in the brief. Write every name and rationale in American English.
+
+        Return coordinates for every item; they will be measured and checked against the design rules, and a layout \
+        that breaks a hard rule is rejected. The walls, openings and fixed features are fixed: work around them \
+        exactly as given. Use only the kinds, mounts and zone purposes the answer format allows.
+
+        \(Conventions.promptText)
+        """
+
+    /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `brief`, `requirements`,
+    /// `rules`, `furniture` and `procedure`. The design playbook (spec section 8, built in M3) belongs after `rules`.
+    public static func sections(room: Room, brief: DesignBrief) -> [PromptSection] {
+        var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
+        if !brief.keptItems.isEmpty {
+            sections.append(
+                PromptSection(id: "kept", title: "Items the person is keeping", body: kept(brief.keptItems)))
+        }
+        sections += [
+            PromptSection(id: "brief", title: "The brief", body: brief.text),
+            PromptSection(id: "requirements", title: "Requirements", body: requirements(brief)),
+            PromptSection(
+                id: "rules", title: "Design rules",
+                body: RuleDigest.text(for: brief.roomType, catalog: .standard, constants: .standard)),
+            PromptSection(
+                id: "furniture", title: "Typical furniture sizes",
+                body: FurnitureTable.text(kinds: FurnitureKind.allCases.filter { $0 != .other })),
+            PromptSection(id: "procedure", title: "How to work", body: procedure),
+        ]
+        return sections
+    }
+
+    private static func kept(_ items: [PlacedItem]) -> String {
+        let lines = items.map { item in
+            var line =
+                "- \(item.id): \(item.kind.rawValue) \"\(item.name)\", \(PromptFormat.number(item.size.width)) wide, "
+                + "\(PromptFormat.number(item.size.depth)) deep, \(PromptFormat.number(item.size.height)) high, center "
+                + "\(PromptFormat.point(item.position)), yaw \(String(format: "%.0f", item.yawDegrees)), mount "
+                + "\(item.mount.rawValue), elevation \(PromptFormat.meters(item.elevation))"
+            if let zoneID = item.zoneID { line += "; it belongs to zone \"\(zoneID)\", so include a zone with that ID" }
+            return line
+        }
+        return "These items are already placed; do not move or duplicate them. They are added to your layout as they "
+            + "are, so leave them out of your items. You may name them as focal points and design around them.\n"
+            + lines.joined(separator: "\n")
+    }
+
+    private static func requirements(_ brief: DesignBrief) -> String {
+        let zones = brief.requiredZones.map(\.rawValue).joined(separator: ", ")
+        let kinds = brief.requiredKinds.map(\.rawValue).joined(separator: ", ")
+        return [
+            "- Zones: \(zones.isEmpty ? "none required" : zones). Include a zone with each of these purposes.",
+            "- Item kinds: \(kinds.isEmpty ? "none required" : kinds). Include at least one item of each kind.",
+            "- Give every item the zoneID of the zone it serves, or \"none\".",
+        ].joined(separator: "\n")
+    }
+
+    private static let procedure = """
+        1. Decide the zones, and choose each one's focal point: an opening, a fixed feature, a point on a wall or an \
+        item.
+        2. Place the anchor pieces first (sofa, bed, desk, dining table), sized from the table above, backed against \
+        walls where the rules ask for it and facing their focal points.
+        3. Place the dependent pieces: the coffee table in front of the sofa, nightstands at the head of the bed, \
+        chairs at the desk or around the table, the rug under the grouping, lamps beside the seats, then lighting and \
+        decor.
+        4. Check each rule against your own coordinates before answering: work out each item's footprint corners from \
+        its center, size and yaw, keep every hard rule, and move or resize anything that breaks one.
+        """
+}

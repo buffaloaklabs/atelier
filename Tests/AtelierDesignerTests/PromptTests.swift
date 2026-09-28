@@ -1,0 +1,220 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierDesigner
+
+struct PromptTests {
+    private let catalog = FixtureCatalog(root: fixturesRoot)
+
+    private func brief(keptItems: [PlacedItem] = []) -> DesignBrief {
+        DesignBrief(
+            text: "A cozy place to watch movies with friends, with room to walk through.", roomType: .livingRoom,
+            requiredZones: [.media, .conversation], requiredKinds: [.sofa, .tv, .coffeeTable], keptItems: keptItems)
+    }
+
+    /// Every `(x, z)` pair in `text`, in order.
+    private func points(in text: Substring) -> [Vec2] {
+        let pattern = /\((-?\d+\.\d+), (-?\d+\.\d+)\)/
+        return text.matches(of: pattern).map { Vec2(x: Double($0.1)!, z: Double($0.2)!) }
+    }
+
+    // MARK: Room description
+
+    @Test func descriptionListsEveryWallOpeningAndFeature() throws {
+        let room = try catalog.room("living-l-shaped")
+        let text = RoomDescriber.describe(room)
+        for wall in room.walls {
+            let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("- \(wall.id): ") })
+            let expected = String(
+                format: "- %@: from (%.2f, %.2f) to (%.2f, %.2f), length %.2f m", wall.id, wall.start.x, wall.start.z,
+                wall.end.x, wall.end.z, wall.length)
+            #expect(line.hasPrefix(expected), "\(line)")
+        }
+        for opening in room.openings {
+            #expect(text.contains("- \(opening.id), "), "\(opening.id)")
+        }
+        for feature in room.fixedFeatures {
+            let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("- \(feature.id), ") })
+            #expect(points(in: line).count >= 4, "\(line)")
+        }
+        #expect(text.contains(String(format: "floor area %.2f square meters", room.outlinePolygon.area)))
+        #expect(text.contains(String(format: "ceiling %.2f m", room.ceilingHeight)))
+        for vertex in room.outline {
+            #expect(text.contains(String(format: "(%.2f, %.2f)", vertex.x, vertex.z)))
+        }
+    }
+
+    @Test(arguments: ["living-rect", "living-l-shaped", "bedroom-bay", "dining-rect"])
+    func openingEndpointsMatchGeometry(roomName: String) throws {
+        let room = try catalog.room(roomName)
+        let lines = RoomDescriber.describe(room).split(separator: "\n")
+        for opening in room.openings {
+            let line = try #require(lines.first { $0.hasPrefix("- \(opening.id), ") })
+            let span = try #require(opening.segment(in: room))
+            let found = points(in: line)
+            try #require(found.count >= 2, "\(line)")
+            // Two decimals put a point on a slanted wall up to 0.005 * sqrt(2) m from the exact one.
+            #expect(found[0].distance(to: span.a) < 0.0075, "\(line)")
+            #expect(found[1].distance(to: span.b) < 0.0075, "\(line)")
+            if opening.swing?.style == .hinged, opening.swing?.direction == .inward {
+                let hinge = opening.swing?.hinge == .nearStart ? span.a : span.b
+                #expect(line.contains(String(format: "hinged at (%.2f, %.2f)", hinge.x, hinge.z)), "\(line)")
+                #expect(line.contains(String(format: "radius %.2f m", opening.width)), "\(line)")
+            }
+        }
+    }
+
+    @Test func unannotatedDoorIsDescribedAsSwingingFromEitherEnd() throws {
+        var room = try catalog.room("living-rect")
+        let index = try #require(room.openings.firstIndex { $0.kind == .door })
+        room.openings[index].swing = nil
+        let line = try #require(
+            RoomDescriber.describe(room).split(separator: "\n").first {
+                $0.hasPrefix("- \(room.openings[index].id), ")
+            })
+        #expect(line.contains("either end"))
+    }
+
+    // MARK: Rule digest
+
+    @Test func digestQuotesThresholdsFromConstants() {
+        var constants = RuleConstants.standard
+        constants.coffeeTableGapIdeal = 0.43...0.47
+        constants.doorApproachDepth = 0.83
+        constants.minimumPassageWidth = 0.67
+        let text = RuleDigest.text(for: .livingRoom, catalog: .standard, constants: constants)
+        #expect(text.contains("0.43–0.47 m"))
+        #expect(text.contains("0.83 m"))
+        #expect(text.contains("0.67 m"))
+        let standard = RuleDigest.text(for: .livingRoom, catalog: .standard, constants: .standard)
+        #expect(standard.contains("0.41–0.46 m"))
+        #expect(standard.contains("0.76 m"))
+    }
+
+    @Test func digestListsHardRulesFirstThenSoftRulesByWeight() {
+        let text = RuleDigest.text(for: .livingRoom, catalog: .standard, constants: .standard)
+        let ruleLines = text.split(separator: "\n").filter { $0.hasPrefix("- ") }
+        let ids = ruleLines.map { line in String(line.dropFirst(2).prefix { $0 != " " }) }
+        let rules = RuleCatalog.standard.rules
+        let severities = ids.map { id in rules.first { $0.id.rawValue == id }!.severity }
+        let hardCount = severities.prefix { $0 == .hard }.count
+        #expect(hardCount == 7)
+        #expect(severities.dropFirst(hardCount).allSatisfy { $0 != .hard })
+        let weights = severities.dropFirst(hardCount).compactMap(\.weight)
+        #expect(weights == weights.sorted(by: >))
+        #expect(ids.first == "containment")
+    }
+
+    @Test func digestOmitsBedRulesForLivingRoom() {
+        let living = RuleDigest.text(for: .livingRoom, catalog: .standard, constants: .standard)
+        #expect(!living.contains("bedSideAccess"))
+        #expect(!living.contains("nightstandPairing"))
+        let bedroom = RuleDigest.text(for: .bedroom, catalog: .standard, constants: .standard)
+        #expect(bedroom.contains("bedSideAccess"))
+        #expect(bedroom.contains("nightstandPairing"))
+        let dining = RuleDigest.text(for: .diningRoom, catalog: .standard, constants: .standard)
+        #expect(!dining.contains("deskGlare"))
+        #expect(dining.contains("diningClearance"))
+    }
+
+    @Test func digestDescribesEveryStandardRule() {
+        let text = RuleDigest.text(for: .other, catalog: .standard, constants: .standard)
+        for rule in RuleCatalog.standard.rules {
+            #expect(text.contains("- \(rule.id.rawValue) "), "\(rule.id)")
+        }
+    }
+
+    // MARK: Furniture table
+
+    @Test func furnitureTableQuotesTypicalSizes() {
+        let text = FurnitureTable.text(kinds: [.sofa, .rug])
+        let sofa = FurnitureKind.sofa.typicalSize
+        #expect(
+            text.contains(
+                String(
+                    format: "- sofa: width %.2f–%.2f m, depth %.2f–%.2f m, height %.2f–%.2f m", sofa.width.lowerBound,
+                    sofa.width.upperBound, sofa.depth.lowerBound, sofa.depth.upperBound, sofa.height.lowerBound,
+                    sofa.height.upperBound)))
+        #expect(text.contains("- rug: "))
+        #expect(!text.contains("- bed: "))
+    }
+
+    // MARK: Direct layout prompt
+
+    @Test func promptContainsNoImperialUnits() throws {
+        for name in catalog.rooms() {
+            let room = try catalog.room(name)
+            let (instructions, prompt) = DirectLayoutPrompt.build(room: room, brief: brief())
+            for text in [instructions, prompt] {
+                #expect(!text.contains("′") && !text.contains("″"), "\(name)")
+                let imperial = /\d\s*(?:'|"|ft\b|feet\b|foot\b|in\b|inch|inches\b|-inch|-foot)/
+                #expect(text.firstMatch(of: imperial) == nil, "\(name): \(text.firstMatch(of: imperial)?.0 ?? "")")
+            }
+        }
+    }
+
+    @Test func promptMentionsEveryKeptItem() throws {
+        let room = try catalog.room("living-rect")
+        let kept = [
+            PlacedItem(
+                id: "sofa-kept", kind: .sofa, name: "Gray sofa", size: ItemSize(width: 2.1, depth: 0.92, height: 0.84),
+                position: Vec2(x: 2.135, z: 4.42), yawDegrees: 180, placedBy: .user),
+            PlacedItem(
+                id: "lamp-kept", kind: .floorLamp, name: "Brass lamp",
+                size: ItemSize(width: 0.35, depth: 0.35, height: 1.6), position: Vec2(x: 0.4, z: 4.5), yawDegrees: 0,
+                placedBy: .user),
+        ]
+        let (_, prompt) = DirectLayoutPrompt.build(room: room, brief: brief(keptItems: kept))
+        #expect(prompt.contains("already placed; do not move or duplicate"))
+        for item in kept {
+            let line = try #require(prompt.split(separator: "\n").first { $0.contains(item.id) })
+            #expect(line.contains(item.name))
+            #expect(line.contains(String(format: "(%.2f, %.2f)", item.position.x, item.position.z)))
+            #expect(line.contains(String(format: "yaw %.0f", item.yawDegrees)))
+        }
+        let (_, none) = DirectLayoutPrompt.build(room: room, brief: brief())
+        #expect(!none.contains("sofa-kept"))
+    }
+
+    @Test func promptHasItsSectionsInOrder() throws {
+        let room = try catalog.room("living-rect")
+        let (instructions, prompt) = DirectLayoutPrompt.build(room: room, brief: brief())
+        #expect(instructions.contains(Conventions.promptText))
+        #expect(instructions.contains("American English"))
+        #expect(instructions.contains("they will be measured and checked"))
+        let titles = DirectLayoutPrompt.sections(room: room, brief: brief()).map(\.title)
+        var cursor = prompt.startIndex
+        for title in titles {
+            let range = try #require(prompt.range(of: "## \(title)", range: cursor..<prompt.endIndex), "\(title)")
+            cursor = range.upperBound
+        }
+        #expect(prompt.contains(RoomDescriber.describe(room)))
+        #expect(prompt.contains(RuleDigest.text(for: .livingRoom, catalog: .standard, constants: .standard)))
+        #expect(prompt.contains(brief().text))
+        #expect(prompt.contains("media, conversation"))
+    }
+
+    @Test func goldenPromptMatches() throws {
+        let caseURL = repositoryRoot.appending(path: "Evals/cases/living-rect--family-movie-nights.case.json")
+        struct CaseFile: Decodable {
+            var room: String
+            var brief: DesignBrief
+        }
+        let file = try ContractCoding.decoder.decode(CaseFile.self, from: Data(contentsOf: caseURL))
+        let room = try catalog.room(file.room)
+        let (instructions, prompt) = DirectLayoutPrompt.build(room: room, brief: file.brief)
+        let text = "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
+        let golden = repositoryRoot.appending(
+            path: "Tests/AtelierDesignerTests/Golden/living-rect--family-movie-nights.txt")
+        if ProcessInfo.processInfo.environment["ATELIER_UPDATE_GOLDENS"] == "1" {
+            try Data(text.utf8).write(to: golden)
+        }
+        let expected = try String(contentsOf: golden, encoding: .utf8)
+        #expect(text == expected, "rewrite with ATELIER_UPDATE_GOLDENS=1 swift test --filter goldenPromptMatches")
+    }
+}
+
+/// The repository root, found from this file's path.
+let repositoryRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+    .deletingLastPathComponent()
