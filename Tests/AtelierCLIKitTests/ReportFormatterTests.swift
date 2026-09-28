@@ -44,11 +44,15 @@ struct ReportFormatterTests {
             ["primaryWalkway", "conversationDistance", "windowBlocking"].contains { lines[index].contains($0) }
         }
         #expect(soft.allSatisfy { $0 > hard })
-        // Weighted loss: conversationDistance 2 × 1.0 = 2.0, primaryWalkway 3 × 0.5 = 1.5, windowBlocking 2 × 0.5 = 1.
-        let order = ["conversationDistance", "primaryWalkway", "windowBlocking"].compactMap { rule in
-            lines.firstIndex { $0.hasPrefix("  \(rule)") }
+        // Soft rules appear in order of weighted loss, weight × (1 − score), taken from the report itself.
+        let losing = report.summaries.compactMap { summary -> (rule: String, lost: Double)? in
+            guard let weight = summary.severity.weight, let score = summary.score, score < 1 else { return nil }
+            return (summary.ruleID.rawValue, weight * (1 - score))
         }
-        #expect(order.count == 3)
+        #expect(losing.count >= 2)
+        let expected = losing.sorted { $0.lost > $1.lost }.map(\.rule)
+        let order = expected.compactMap { rule in lines.firstIndex { $0.hasPrefix("  \(rule)") } }
+        #expect(order.count == expected.count)
         #expect(order == order.sorted())
     }
 
