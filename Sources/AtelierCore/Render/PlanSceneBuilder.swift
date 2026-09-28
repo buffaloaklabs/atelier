@@ -517,6 +517,8 @@ private struct SceneBuilder {
                 candidates.append((abs(slide) + (offset - 0.3) * 1.5, position, anchor))
             }
         }
+        // Nearest first; `choose` then takes the first free spot with the least covered, so covering nothing beats
+        // being close.
         candidates.sort { $0.cost < $1.cost }
         let options = candidates.map { candidate in
             LabelPlacer.Candidate(
@@ -559,7 +561,7 @@ private struct SceneBuilder {
         for feature in room.fixedFeatures {
             let word = SceneBuilder.words(for: feature.kind)
             let variants = [["\(word) \(feature.id)"], [word, feature.id]]
-            placeLabel(variants, subject: feature.id, box: feature.footprint, tryInside: true)
+            placeLabel(variants, subject: feature.id, box: feature.footprint)
         }
     }
 
@@ -590,8 +592,8 @@ private struct SceneBuilder {
         }
     }
 
-    mutating func placeLabel(_ variants: [[String]], subject: String, box: OrientedBox, tryInside: Bool) {
-        if tryInside, placeInside(variants, subject: subject, box: box) { return }
+    mutating func placeLabel(_ variants: [[String]], subject: String, box: OrientedBox) {
+        if placeInside(variants, subject: subject, box: box) { return }
         placeLeader(variants[0], subject: subject, box: box)
     }
 
