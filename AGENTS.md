@@ -20,6 +20,7 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Fixtures/               `FixtureCatalog`, which finds fixtures by name
 Sources/AtelierDesigner/  Model-facing `@Generable` wire types, their validating conversion, prompt conventions
 Sources/AtelierDesignerTestSupport/  `ScriptedLanguageModel`, the model every unit test uses instead of a real one
+Sources/AtelierDevModels/ macOS only: `claude` and `codex` CLIs as language models, and `ModelRegistry` (name to model)
 Sources/AtelierCLIKit/    ArgumentParser commands; `AtelierCommand` is the root
 Sources/atelier/          Three-line executable that runs `AtelierCommand`
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
@@ -107,7 +108,8 @@ docs/m1-capture-runbook.md  The owner's steps for the M1 capture spike: tape, bo
 - Models never measure. Every number a model sees is computed by Core, and every number a model returns is re-measured by Core.
 - No private data in git. The repo may become public: fixtures are made up, and real scans, camera frames, eval runs and ratings live under `ATELIER_DATA_DIR` (default `~/Library/Application Support/Atelier`).
 - Meters and degrees in every contract and computation. Feet and inches only in text shown to a person.
-- Dependencies: `swift-argument-parser` only. Ask before adding anything else.
+- Dependencies: `swift-argument-parser` and `ClaudeForFoundationModels` (pinned exactly). Ask before adding anything else.
+- Unit tests never call a real model: they use `ScriptedLanguageModel` or inject a `SubprocessRunning`. The CLI-backed models honor `ATELIER_CLAUDE_PATH` and `ATELIER_CODEX_PATH`, and never read a CLI's stored credentials.
 
 ## Code quality
 

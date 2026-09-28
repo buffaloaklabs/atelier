@@ -1,6 +1,15 @@
 {
-  "originHash" : "12be3f75dd86762e5b5d353949048369e9ae95631575c4dc337736887302f2f9",
+  "originHash" : "8450220071b717633ac512e38f52399ba1a0520a8d3f5d2dafd7efcce58cd04f",
   "pins" : [
+    {
+      "identity" : "claudeforfoundationmodels",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/anthropics/ClaudeForFoundationModels.git",
+      "state" : {
+        "revision" : "d5802c89ba7f6dad8c1854788588b337c06bc3d4",
+        "version" : "0.2.1"
+      }
+    },
     {
       "identity" : "swift-argument-parser",
       "kind" : "remoteSourceControl",

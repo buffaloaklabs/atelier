@@ -12,16 +12,28 @@ let package = Package(
     products: [
         .library(name: "AtelierCore", targets: ["AtelierCore"]),
         .library(name: "AtelierDesigner", targets: ["AtelierDesigner"]),
+        .library(name: "AtelierDevModels", targets: ["AtelierDevModels"]),
         .library(name: "AtelierCLIKit", targets: ["AtelierCLIKit"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2")
+        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
+        .package(url: "https://github.com/anthropics/ClaudeForFoundationModels.git", exact: "0.2.1"),
     ],
     targets: [
         .target(name: "AtelierCore"),
         .target(name: "AtelierDesigner", dependencies: ["AtelierCore"]),
         .target(name: "AtelierDesignerTestSupport", dependencies: ["AtelierDesigner"]),
+        // macOS only: SwiftPM cannot limit a target's platforms, so its sources sit inside `#if os(macOS)`.
+        .target(
+            name: "AtelierDevModels",
+            dependencies: [
+                "AtelierDesigner",
+                .product(
+                    name: "ClaudeForFoundationModels", package: "ClaudeForFoundationModels",
+                    condition: .when(platforms: [.macOS])),
+            ]
+        ),
         .target(
             name: "AtelierCLIKit",
             dependencies: [
@@ -35,6 +47,16 @@ let package = Package(
         .testTarget(
             name: "AtelierDesignerTests",
             dependencies: ["AtelierDesigner", "AtelierDesignerTestSupport"]
+        ),
+        .testTarget(
+            name: "AtelierDevModelsTests",
+            dependencies: [
+                "AtelierDevModels",
+                .product(
+                    name: "ClaudeForFoundationModels", package: "ClaudeForFoundationModels",
+                    condition: .when(platforms: [.macOS])),
+            ],
+            resources: [.copy("Recorded")]
         ),
     ],
     swiftLanguageModes: [.v6]

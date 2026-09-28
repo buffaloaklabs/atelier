@@ -1,0 +1,195 @@
+#if os(macOS)
+    import CoreGraphics
+    import Foundation
+    import FoundationModels
+    import Testing
+
+    @testable import AtelierDevModels
+
+    @Generable(description: "A primary color")
+    struct PrimaryColor {
+        @Guide(description: "A primary color")
+        var color: String
+    }
+
+    struct CLILanguageModelTests {
+        private let scratch = URL(filePath: "/tmp/atelier-test-scratch")
+
+        private func cliRequest(
+            schema: String? = #"{"type":"object","properties":{"color":{"type":"string"}}}"#,
+            reasoning: ContextOptions.ReasoningLevel? = .moderate
+        ) -> CLIRequest {
+            CLIRequest(
+                instructions: "You name colors.", prompt: "Name a primary color.", images: [], schema: schema,
+                reasoning: reasoning)
+        }
+
+        // MARK: Claude Code
+
+        @Test func claudeArgumentsDisableToolsSettingsAndMCP() throws {
+            let request = cliRequest()
+            let arguments = ClaudeCodeLanguageModel(model: "claude-sonnet-5").arguments(for: request, scratch: scratch)
+            #expect(arguments.value(after: "--model") == "claude-sonnet-5")
+            #expect(arguments.value(after: "--system-prompt") == "You name colors.")
+            #expect(arguments.value(after: "--tools") == "")
+            #expect(arguments.value(after: "--setting-sources") == "")
+            #expect(arguments.contains("--strict-mcp-config"))
+            #expect(arguments.value(after: "--mcp-config") == #"{"mcpServers":{}}"#)
+            #expect(arguments.contains("--no-session-persistence"))
+            #expect(arguments.contains("--print"))
+            #expect(arguments.value(after: "--input-format") == "stream-json")
+            #expect(arguments.value(after: "--output-format") == "stream-json")
+            #expect(arguments.value(after: "--json-schema") == StrictSchema.from(try #require(request.schema)))
+            #expect(arguments.value(after: "--effort") == "medium")
+            #expect(arguments.allSatisfy { !$0.hasPrefix("-") || $0.hasPrefix("--") })
+
+            let plain = ClaudeCodeLanguageModel(model: "claude-sonnet-5")
+                .arguments(for: cliRequest(schema: nil, reasoning: nil), scratch: scratch)
+            #expect(!plain.contains("--json-schema"))
+            #expect(!plain.contains("--effort"))
+        }
+
+        @Test func claudeParseReadsStructuredOutputAndUsage() throws {
+            let result = try ClaudeCodeLanguageModel.parse(output: try recording("claude-code-structured"))
+            #expect(result.text == #"{"color":"Blue"}"#)
+            #expect(result.inputTokens == 994)
+            #expect(result.cachedInputTokens == 0)
+            #expect(result.outputTokens == 61)
+            #expect(result.reasoningTokens == 7)
+        }
+
+        @Test func claudeParseSurfacesErrorResult() throws {
+            let output = Data(
+                """
+                {"type":"system","subtype":"init"}
+                {"type":"result","subtype":"error_during_execution","is_error":true,"result":"API Error: 529 overloaded"}
+
+                """.utf8)
+            #expect {
+                try ClaudeCodeLanguageModel.parse(output: output)
+            } throws: { error in
+                "\(error)".contains("529 overloaded")
+            }
+            #expect(throws: CLIModelError.self) {
+                try ClaudeCodeLanguageModel.parse(output: Data(#"{"type":"system"}"#.utf8))
+            }
+        }
+
+        @Test func claudeModelRunsThroughASessionWithGuidedGeneration() async throws {
+            let runner = FakeSubprocess(stdout: try recording("claude-code-structured"))
+            let model = ClaudeCodeLanguageModel(model: "claude-sonnet-5", runner: runner)
+            let session = LanguageModelSession(model: model, instructions: "You name colors.")
+            let response = try await session.respond(to: "Name a primary color.", generating: PrimaryColor.self)
+            #expect(response.content.color == "Blue")
+            #expect(response.usage.input.totalTokenCount == 994)
+
+            let call = try #require(runner.calls.first)
+            #expect(runner.calls.count == 1)
+            #expect(call.arguments.value(after: "--system-prompt") == "You name colors.")
+            #expect(call.arguments.contains("--json-schema"))
+            let message = try #require(try JSONSerialization.jsonObject(with: call.stdin) as? [String: Any])
+            #expect(message["type"] as? String == "user")
+            #expect(String(decoding: call.stdin, as: UTF8.self).contains("Name a primary color."))
+            let workingDirectory = try #require(call.workingDirectory)
+            #expect(!FileManager.default.fileExists(atPath: workingDirectory.path))
+        }
+
+        @Test func claudeModelReportsANonZeroExit() async throws {
+            let runner = FakeSubprocess(stdout: Data(), stderr: Data("not logged in".utf8), status: 1)
+            let model = ClaudeCodeLanguageModel(model: "claude-sonnet-5", runner: runner)
+            await #expect {
+                _ = try await LanguageModelSession(model: model).respond(to: "Hi")
+            } throws: { error in
+                "\(error)".contains("not logged in")
+            }
+        }
+
+        @Test func claudeExecutableHonorsTheOverride() {
+            #expect(
+                ClaudeCodeLanguageModel.executable(environment: ["ATELIER_CLAUDE_PATH": "/opt/claude"]) == "/opt/claude"
+            )
+        }
+
+        // MARK: Codex
+
+        @Test func codexArgumentsDisableAgentFeaturesAndWriteSchemaFile() async throws {
+            let runner = FakeSubprocess(stdout: try recording("codex-structured"))
+            let model = CodexLanguageModel(model: "gpt-6-astra", runner: runner)
+            let request = cliRequest(reasoning: .deep)
+            let result = try await model.run(request)
+            #expect(result.text == #"{"color":"red"}"#)
+
+            let call = try #require(runner.calls.first)
+            let arguments = call.arguments
+            let scratch = try #require(call.workingDirectory)
+            #expect(arguments.first == "exec")
+            #expect(Set(arguments.values(after: "--disable")) == Set(CodexLanguageModel.disabledFeatures))
+            #expect(arguments.values(after: "--disable").count == CodexLanguageModel.disabledFeatures.count)
+            #expect(arguments.value(after: "--model") == "gpt-6-astra")
+            #expect(arguments.value(after: "--sandbox") == "read-only")
+            for flag in ["--skip-git-repo-check", "--ephemeral", "--json"] {
+                #expect(arguments.contains(flag), "\(flag)")
+            }
+            let configs = arguments.values(after: "--config")
+            #expect(configs.contains(#"web_search="disabled""#))
+            #expect(configs.contains(#"model_reasoning_effort="high""#))
+            #expect(
+                configs.contains("model_instructions_file=\"\(scratch.appending(path: "instructions.md").path())\""))
+            #expect(arguments.value(after: "--output-schema") == scratch.appending(path: "schema.json").path())
+            #expect(arguments.allSatisfy { !$0.hasPrefix("-") || $0.hasPrefix("--") })
+
+            #expect(call.files["schema.json"] == Data(StrictSchema.from(try #require(request.schema)).utf8))
+            #expect(call.files["instructions.md"] == Data("You name colors.".utf8))
+            #expect(call.stdin == Data("Name a primary color.".utf8))
+            #expect(!FileManager.default.fileExists(atPath: scratch.path))
+        }
+
+        @Test func codexResolvesNodenvVersionUnlessSet() async throws {
+            #expect(CodexLanguageModel.environment(base: ["HOME": "/x"])["NODENV_VERSION"] == "22.18.0")
+            #expect(CodexLanguageModel.environment(base: ["NODENV_VERSION": "24.1.0"])["NODENV_VERSION"] == "24.1.0")
+            #expect(CodexLanguageModel.executable(environment: ["ATELIER_CODEX_PATH": "/opt/codex"]) == "/opt/codex")
+        }
+
+        @Test func codexArgumentsAttachImagesAsFiles() throws {
+            var request = cliRequest(schema: nil, reasoning: nil)
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            request.images = [try #require(context.makeImage()), try #require(context.makeImage())]
+            let arguments = CodexLanguageModel(model: "gpt-6-astra").arguments(for: request, scratch: scratch)
+            #expect(
+                arguments.values(after: "--image") == [
+                    scratch.appending(path: "image-1.png").path(), scratch.appending(path: "image-2.png").path(),
+                ])
+            #expect(!arguments.contains("--output-schema"))
+        }
+
+        @Test func codexParseReadsAgentMessageAndUsage() throws {
+            let result = try CodexLanguageModel.parse(output: try recording("codex-structured"))
+            #expect(result.text == #"{"color":"red"}"#)
+            #expect(result.inputTokens == 5714)
+            #expect(result.cachedInputTokens == 0)
+            #expect(result.outputTokens == 15)
+            #expect(result.reasoningTokens == 0)
+        }
+
+        @Test func codexParseSurfacesTurnFailed() throws {
+            let output = Data(
+                """
+                {"type":"thread.started","thread_id":"00000000-0000-0000-0000-000000000000"}
+                {"type":"turn.started"}
+                {"type":"turn.failed","error":{"message":"usage limit reached"}}
+
+                """.utf8)
+            #expect {
+                try CodexLanguageModel.parse(output: output)
+            } throws: { error in
+                "\(error)".contains("usage limit reached")
+            }
+            #expect(throws: CLIModelError.self) {
+                try CodexLanguageModel.parse(output: Data(#"{"type":"turn.started"}"#.utf8))
+            }
+        }
+    }
+#endif

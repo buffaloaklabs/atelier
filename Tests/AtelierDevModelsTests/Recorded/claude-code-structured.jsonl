@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"thinking","thinking":"","signature":"SIGNATURE-REMOVED"}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"toolu_REMOVED","name":"StructuredOutput","input":{"color":"Blue"},"caller":{"type":"direct"}}]}}
+{"type":"user","message":{"role":"user","content":[{"tool_use_id":"toolu_REMOVED","type":"tool_result","content":"Structured output provided successfully"}]}}
+{"type":"result","subtype":"success","is_error":false,"result":"{\"color\":\"Blue\"}","structured_output":{"color":"Blue"},"usage":{"input_tokens":994,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":61,"output_tokens_details":{"thinking_tokens":7}},"num_turns":2}
