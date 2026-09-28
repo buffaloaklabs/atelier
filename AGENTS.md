@@ -33,6 +33,7 @@ Fixtures/layouts/         Made-up layouts, `<room>/<variant>.layout.json`: `good
 Fixtures/expected/        Golden rule reports, `<room>/<variant>.report.json`, and golden plans, `<room>/<variant>.svg`
 Fixtures/ground-truth/    Made-up tape-measure ground truth, `<name>.truth.json`
 schemas/                  Generated JSON Schemas, one per top-level contract; never edit by hand
+Tools/AtelierSignedCLI/    XcodeGen spec for the CLI as a signed macOS app, which Private Cloud Compute needs
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
 Spikes/M1Capture/         M1 capture apps (XcodeGen): VisionCapture (visionOS) and PhoneCapture (iOS) export raw captures
 docs/m1-capture-runbook.md  The owner's steps for the M1 capture spike: tape, both captures, extract, compare
@@ -103,6 +104,8 @@ docs/m1-capture-runbook.md  The owner's steps for the M1 capture spike: tape, bo
 | `swift run atelier design <room> --brief <file\|text> --model <name> [--output <layout.json>] [--plan <file.svg>] [--no-image]` | One layout from one model, scored and printed; the call is counted in the ledger. |
 | `swift run atelier eval run --models <a,b> [--cases <glob>] [--name <name>] [--cap <n>] [--no-image] [--resume <run-dir>]` | Run eval cases into a new run directory under `ATELIER_DATA_DIR/evals/`; exit 0 completed, 3 stopped at budget, 4 completed with errors, 130 interrupted. Ctrl-C cancels the calls in flight and terminates their CLIs. |
 | `swift run atelier eval report\|compare\|import-ratings\|summary …` | Rewrite a run's `report.html`, compare two runs, import ratings, write a run's Markdown summary. |
+| `just signed-cli` | Generate and build `Tools/AtelierSignedCLI`, the CLI as a signed app carrying the Private Cloud Compute entitlement (team `2T9N6267MP`, `-allowProvisioningUpdates`), and print its executable's path. |
+| `just eval <args>` | `atelier eval <args>` through the signed CLI, so `pcc` can be one of the models. |
 | `swift run atelier eval ledger [--verbose]` / `eval record-manual --model <name> --note <text>` | Print the budget ledger (`ATELIER_DATA_DIR/evals/ledger.json`); count a call made by hand. |
 | `swift run atelier capture --help` | Extract rooms from Vision Pro or RoomPlan captures, convert a tape-measure worksheet, compare, synthesize. |
 | `just capture-apps` | Generate `Spikes/M1Capture/M1Capture.xcodeproj` and build both capture apps for a generic visionOS and iOS device (output in `Spikes/M1Capture/build`). |

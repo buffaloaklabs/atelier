@@ -51,6 +51,21 @@ render-all:
         done
     done
 
+# Generate and build the signed CLI, which Private Cloud Compute needs, and print the path of its executable.
+signed-cli:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    xcodegen generate --spec Tools/AtelierSignedCLI/project.yml >&2
+    xcodebuild -project Tools/AtelierSignedCLI/AtelierSignedCLI.xcodeproj -scheme AtelierSignedCLI -configuration Release -destination 'platform=macOS' -derivedDataPath Tools/AtelierSignedCLI/build -allowProvisioningUpdates -quiet build >&2
+    echo "$PWD/Tools/AtelierSignedCLI/build/Build/Products/Release/AtelierSignedCLI.app/Contents/MacOS/AtelierSignedCLI"
+
+# Run `atelier eval` with the given arguments through the signed CLI, so `pcc` works.
+eval *ARGS:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    executable="$(just signed-cli)"
+    "$executable" eval {{ ARGS }}
+
 # Generate the M1 capture spike's Xcode project and build both apps for a generic device.
 capture-apps:
     xcodegen generate --spec Spikes/M1Capture/project.yml

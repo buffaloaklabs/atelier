@@ -1,0 +1,45 @@
+# The `atelier` CLI as a signed macOS app, because Private Cloud Compute needs the
+# com.apple.developer.private-cloud-compute entitlement, which only a signed, provisioned bundle carries.
+# Generate and build with `just signed-cli`, which prints the executable's path; `just eval …` runs `atelier eval …`
+# through it. XcodeGen writes Sources/Info.plist on generate, and git ignores it.
+name: AtelierSignedCLI
+options:
+  bundleIdPrefix: com.buffaloak
+  deploymentTarget:
+    macOS: "27.0"
+packages:
+  Atelier:
+    path: ../..
+settings:
+  base:
+    DEVELOPMENT_TEAM: 2T9N6267MP
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_HARDENED_RUNTIME: NO
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  AtelierSignedCLI:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+    dependencies:
+      - package: Atelier
+        product: AtelierCLIKit
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Drawing Room CLI
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSUIElement: true
+    entitlements:
+      path: Sources/AtelierSignedCLI.entitlements
+      properties:
+        com.apple.developer.private-cloud-compute: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier
+        PRODUCT_NAME: AtelierSignedCLI
