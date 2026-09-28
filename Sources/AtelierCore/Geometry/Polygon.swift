@@ -137,8 +137,15 @@ public struct Polygon: Codable, Sendable, Hashable {
     /// part falls apart into pieces, they come back joined by zero-width seams along the shape's edges, which leaves
     /// the area and the covered points right. An empty polygon means nothing is inside.
     public func clipped(to shape: ConvexShape) -> Polygon {
+        clipped(toConvex: shape.vertices)
+    }
+
+    /// `clipped(to:)` for the vertices of a convex polygon in either winding.
+    func clipped(toConvex clip: [Vec2]) -> Polygon {
+        // The inside test below assumes counterclockwise from above.
+        let clip = shoelaceSum(clip) > 0 ? Array(clip.reversed()) : clip
         var output = vertices
-        for edge in shape.edges where edge.length > 1e-12 {
+        for edge in polygonEdges(clip) where edge.length > 1e-12 {
             let input = output
             output = []
             guard let last = input.last else { break }

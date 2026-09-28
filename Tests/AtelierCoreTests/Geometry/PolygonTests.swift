@@ -114,6 +114,14 @@ struct PolygonTests {
         #expect(clipped.vertices.allSatisfy { lShapedOutline.contains($0) && box.contains($0) })
     }
 
+    @Test func clippingIgnoresTheClipShapesWinding() {
+        let counterclockwise = OrientedBox(center: Vec2(x: 3.5, z: 2), width: 2, depth: 2, yawDegrees: 0).shape.vertices
+        let clockwise = Array(counterclockwise.reversed())
+        #expect(shoelaceSum(clockwise) > 0)
+        #expect(isClose(lShapedOutline.clipped(toConvex: clockwise).area, 3))
+        #expect(isClose(lShapedOutline.clipped(toConvex: counterclockwise).area, 3))
+    }
+
     @Test func clippingToABoxOutsideLeavesNothing() {
         let box = OrientedBox(center: Vec2(x: 5, z: 1), width: 1, depth: 1, yawDegrees: 0).shape
         #expect(lShapedOutline.clipped(to: box).area < 1e-12)
