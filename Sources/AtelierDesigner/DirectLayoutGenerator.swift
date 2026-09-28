@@ -52,8 +52,9 @@ public struct DirectLayoutGenerator: Sendable {
     }
 
     /// One layout for `brief` in `room`, which must already be validated. Never throws: a call that fails, an answer
-    /// that does not decode, and a layout that fails validation each yield `layout == nil` with `record.failure` set,
-    /// as a `transport` or an `answer` failure (see `failure(for:)`). `record.rawJSON` keeps the answer's text even
+    /// that does not decode or places no items of its own, and a layout that fails validation each yield
+    /// `layout == nil` with `record.failure` set, as an `answer`, `setup` or `transport` failure (see `failure(for:)`
+    /// and the descriptor's `classifyFailure`). `record.rawJSON` keeps the answer's text even
     /// when it does not decode. `record.latencySeconds` covers the model call only.
     ///
     /// The plan image, the empty room with the brief's kept items, is attached only when `attachPlanImage` is true,

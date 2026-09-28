@@ -33,7 +33,9 @@ public enum RunStatus: String, Codable, Sendable {
     case completed
     /// The budget ledger refused a call, so some cases were not run; a rerun with a higher cap resumes them.
     case stoppedAtBudget
-    /// Every case was run, but some calls failed; a rerun retries them.
+    /// Every case was run, but some ended in a transport failure (a rerun retries each once, if it has not been
+    /// retried yet) or a setup failure (never retried: fix the setup and start a new run), or an outcome could not be
+    /// stored. The model's unusable answers are results, not errors.
     case completedWithErrors
     /// The run's task was cancelled: the calls in flight finished and were stored, and no other call started.
     case cancelled
