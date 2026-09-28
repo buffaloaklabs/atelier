@@ -77,8 +77,9 @@ private struct SceneBuilder {
     let options: PlanOptions
     let origin: Vec2
     let scale: Double
-    /// The margin actually used: `options.margin`, but at least `minimumMarginWithTicks` when rulers are drawn, so
-    /// the rulers always sit outside the room and on the canvas.
+    /// The margin actually used: `options.margin`, but when rulers are drawn at least `minimumMarginWithTicks` and
+    /// enough for the left ruler's widest label, so the rulers and their numbers always sit outside the room and on the
+    /// canvas.
     let margin: Double
     var bounds: PlanScene.Size
 
@@ -91,6 +92,9 @@ private struct SceneBuilder {
     var unplacedLabels: [String] = []
     /// Where each leader so far starts from (its item's center) and which way its label lies.
     var leaderOrigins: [(center: Vec2, direction: Vec2)] = []
+    /// Text a report puts beside a shape: a hard failure's tag, or a width at a walkway's narrowest point. Placed after
+    /// every item and feature label.
+    var annotationLabels: [(lines: [String], subject: String, box: OrientedBox, style: PlanScene.StyleClass)] = []
 
     static let labelSize = 10.0
     static let smallestLabelSize = 8.0
@@ -115,17 +119,19 @@ private struct SceneBuilder {
         /// Wall-mounted items, drawn above the walls so the wall stroke does not hide them.
         var wallItems: [PlanScene.Element] = []
         var walkways: [PlanScene.Element] = []
+        /// Soft failures, under the hard ones.
+        var softViolations: [PlanScene.Element] = []
+        /// Hard failures.
         var violations: [PlanScene.Element] = []
         var dimensions: [PlanScene.Element] = []
-        var furniture: [PlanScene.Element] = []
+        /// The scale bar, axis marker, rulers, origin marker and legend swatches.
+        var annotations: [PlanScene.Element] = []
         var leaders: [PlanScene.Element] = []
         var text: [PlanScene.Element] = []
 
         var all: [PlanScene.Element] {
             floor + clearances + rugs + items + features + raisedItems + fronts + walls + wallItems + walkways
-                + violations
-                + dimensions
-                + furniture + leaders + text
+                + softViolations + violations + dimensions + annotations + leaders + text
         }
     }
 
@@ -138,7 +144,11 @@ private struct SceneBuilder {
         self.origin = box.min
         self.scale = options.pixelsPerMeter
         let margin =
-            options.showCoordinateTicks ? max(options.margin, SceneBuilder.minimumMarginWithTicks) : options.margin
+            options.showCoordinateTicks
+            ? max(
+                options.margin, SceneBuilder.minimumMarginWithTicks,
+                SceneBuilder.leftRulerOffset + SceneBuilder.leftRulerLabelRoom(box) / options.pixelsPerMeter)
+            : options.margin
         self.margin = margin
         self.bounds = PlanScene.Size(
             width: (box.width + 2 * margin) * options.pixelsPerMeter,
@@ -169,7 +179,7 @@ private struct SceneBuilder {
         layers.floor.append(PlanScene.Element(.polygon(outline.map(point)), style: .floor))
         placer.barriers += polygonEdges(outline)
 
-        addFurniture()
+        addTitleScaleBarAndAxisMarker()
         if options.showCoordinateTicks { addCoordinateTicks() }
         addWalls()
         addOverlays()
@@ -182,13 +192,18 @@ private struct SceneBuilder {
         // while a wall-mounted item over it (a TV over a fireplace) has only one way out.
         addItemLabels()
         addFeatureLabels()
+        for annotation in annotationLabels {
+            placeLeader(
+                annotation.lines, subject: annotation.subject, box: annotation.box, style: annotation.style,
+                sizes: [9, 8], bold: true)
+        }
         return PlanScene(
             bounds: bounds, elements: layers.all, theme: options.theme, unplacedLabels: orderedUnique(unplacedLabels))
     }
 
     // MARK: Title, scale bar, axis marker
 
-    mutating func addFurniture() {
+    mutating func addTitleScaleBarAndAxisMarker() {
         let left = 0.25 * scale
         var title = room.name
         if let layout { title += " — \(layout.name)" }
@@ -213,7 +228,7 @@ private struct SceneBuilder {
                 PlanScene.Point(x: x, y: barY), PlanScene.Point(x: x + foot, y: barY),
                 PlanScene.Point(x: x + foot, y: barY + barHeight), PlanScene.Point(x: x, y: barY + barHeight),
             ]
-            layers.furniture.append(
+            layers.annotations.append(
                 PlanScene.Element(
                     block.isMultiple(of: 2) ? .polygon(corners) : .polyline(corners + [corners[0]]),
                     style: .scaleBar))
@@ -230,7 +245,7 @@ private struct SceneBuilder {
             PlanScene.Point(x: left, y: meterY), PlanScene.Point(x: left + scale, y: meterY),
             PlanScene.Point(x: left + scale, y: meterY + 4), PlanScene.Point(x: left, y: meterY + 4),
         ]
-        layers.furniture.append(PlanScene.Element(.polygon(meter), style: .scaleBar))
+        layers.annotations.append(PlanScene.Element(.polygon(meter), style: .scaleBar))
         let meterLabel = PlanScene.Point(x: left + scale + 5, y: meterY + 2)
         addFixedText(["1 m"], at: meterLabel, anchor: .start, size: 9, bold: false, style: .scaleBar)
         let meterLabelBox = PlanScene.textBox(lines: ["1 m"], at: meterLabel, anchor: .start, fontSize: 9)
@@ -241,15 +256,15 @@ private struct SceneBuilder {
         let length = 0.4 * scale
         let axisOrigin = PlanScene.Point(
             x: bounds.width - 0.55 * scale - length, y: bounds.height - 0.3 * scale - length)
-        layers.furniture.append(PlanScene.Element(.circle(center: axisOrigin, radius: 2.5), style: .axis))
+        layers.annotations.append(PlanScene.Element(.circle(center: axisOrigin, radius: 2.5), style: .axis))
         let xTip = PlanScene.Point(x: axisOrigin.x + length, y: axisOrigin.y)
         let zTip = PlanScene.Point(x: axisOrigin.x, y: axisOrigin.y + length)
         for (tip, direction) in [(xTip, Vec2(x: 1, z: 0)), (zTip, Vec2(x: 0, z: 1))] {
-            layers.furniture.append(PlanScene.Element(.polyline([axisOrigin, tip]), style: .axis))
+            layers.annotations.append(PlanScene.Element(.polyline([axisOrigin, tip]), style: .axis))
             let side = Vec2(x: -direction.z, z: direction.x)
             let tipVector = Vec2(x: tip.x, z: tip.y)
             let head = [tipVector, tipVector - direction * 8 + side * 4, tipVector - direction * 8 - side * 4]
-            layers.furniture.append(PlanScene.Element(.polygon(head.map(point)), style: .axis))
+            layers.annotations.append(PlanScene.Element(.polygon(head.map(point)), style: .axis))
         }
         addFixedText(
             ["+x"], at: PlanScene.Point(x: xTip.x + 5, y: xTip.y), anchor: .start, size: 11, bold: true, style: .axis)
@@ -308,7 +323,7 @@ private struct SceneBuilder {
                 value += 0.5
             }
             points.append(horizontal ? PlanScene.Point(x: endX, y: topY) : PlanScene.Point(x: leftX, y: endY))
-            layers.furniture.append(PlanScene.Element(.polyline(points), style: .ruler))
+            layers.annotations.append(PlanScene.Element(.polyline(points), style: .ruler))
         }
         addFixedText(
             ["x (m)"], at: PlanScene.Point(x: endX + 8, y: topY), anchor: .start, size: 8, bold: false, style: .ruler)
@@ -321,14 +336,14 @@ private struct SceneBuilder {
         guard origin.x >= 0, origin.z >= 0, origin.x <= bounds.width, origin.z <= bounds.height else { return }
         let center = point(origin)
         let arm = 7.0
-        layers.furniture.append(PlanScene.Element(.circle(center: center, radius: 4), style: .ruler))
-        layers.furniture.append(
+        layers.annotations.append(PlanScene.Element(.circle(center: center, radius: 4), style: .ruler))
+        layers.annotations.append(
             PlanScene.Element(
                 .polyline([
                     PlanScene.Point(x: center.x - arm, y: center.y), PlanScene.Point(x: center.x + arm, y: center.y),
                 ]),
                 style: .ruler))
-        layers.furniture.append(
+        layers.annotations.append(
             PlanScene.Element(
                 .polyline([
                     PlanScene.Point(x: center.x, y: center.y - arm), PlanScene.Point(x: center.x, y: center.y + arm),
@@ -339,6 +354,18 @@ private struct SceneBuilder {
     /// A whole number of meters, as the rulers print it.
     static func meters(_ value: Double) -> String {
         String(Int(value.rounded()))
+    }
+
+    /// The scene units the left ruler's labels need left of the ruler line, with a few to spare: its widest number
+    /// (4 units from the line), or half its "z (m)" caption, which is centered on the line.
+    static func leftRulerLabelRoom(_ box: BoundingBox) -> Double {
+        var widest = 0.0
+        var value = box.min.z.rounded(.up)
+        while value <= box.max.z + 1e-9 {
+            widest = max(widest, PlanScene.estimatedWidth(meters(value), fontSize: 8))
+            value += 1
+        }
+        return max(widest + 4, PlanScene.estimatedWidth("z (m)", fontSize: 8) / 2) + 4
     }
 
     mutating func addFixedText(
@@ -483,6 +510,10 @@ private struct SceneBuilder {
 
     // MARK: Report overlays
 
+    /// Clearances and walkways, and failures drawn by severity: a hard failure solid red with a heavier stroke and a
+    /// tag beside it naming the rule and the measured value; a soft failure amber and dashed, with no tag. A
+    /// measurement overlay with a label (a walkway's width at its narrowest point) gets that label in its failure's
+    /// color.
     mutating func addOverlays() {
         guard let report else { return }
         var seen = Set<PlanScene.Shape>()
@@ -493,8 +524,10 @@ private struct SceneBuilder {
             violatedItems.compactMap { layout?.item($0) }.map {
                 SceneBuilder.outlineKey($0.footprint.corners.map(scenePoint))
             })
+        var tagged = Set<String>()
         for finding in report.findings {
             let failing = finding.status == .fail
+            let failureStyle: PlanScene.StyleClass = finding.severity == .hard ? .violation : .softViolation
             for overlay in finding.overlays {
                 let style: PlanScene.StyleClass
                 switch overlay.kind {
@@ -504,12 +537,9 @@ private struct SceneBuilder {
                 case .walkway:
                     guard showsClearance(of: finding) else { continue }
                     style = .walkway
-                case .measurement:
+                case .measurement, .violation:
                     guard failing else { continue }
-                    style = .violation
-                case .violation:
-                    guard failing else { continue }
-                    style = .violation
+                    style = failureStyle
                 }
                 let shape: PlanScene.Shape
                 switch overlay.geometry {
@@ -521,6 +551,16 @@ private struct SceneBuilder {
                 case .segment(let segment):
                     shape = .polyline([scenePoint(segment.a), scenePoint(segment.b)])
                 }
+                if let label = overlay.label, style == failureStyle {
+                    // A soft rule marking the same spot as a hard one (a walkway's narrowest point) adds nothing.
+                    let box = SceneBuilder.box(around: overlay.geometry)
+                    let repeated = annotationLabels.contains {
+                        $0.lines == [label] && $0.box.center.distance(to: box.center) < 0.1
+                    }
+                    if !repeated {
+                        annotationLabels.append(([label], "\(finding.ruleID.rawValue) width", box, failureStyle))
+                    }
+                }
                 guard seen.insert(shape).inserted else { continue }
                 if case .polygon(let points) = shape, style == .violation,
                     footprints.contains(SceneBuilder.outlineKey(points))
@@ -531,8 +571,14 @@ private struct SceneBuilder {
                 switch style {
                 case .clearance: layers.clearances.append(element)
                 case .walkway: layers.walkways.append(element)
+                case .softViolation: layers.softViolations.append(element)
                 default: layers.violations.append(element)
                 }
+            }
+            if failing && finding.severity == .hard, let tag = tag(for: finding),
+                tagged.insert("\(finding.ruleID.rawValue)|\(tag.subject)").inserted
+            {
+                annotationLabels.append(([tag.text], tag.subject, tag.box, .violation))
             }
         }
         for id in violatedItems {
@@ -540,6 +586,54 @@ private struct SceneBuilder {
             layers.violations.append(
                 PlanScene.Element(.polygon(item.footprint.corners.map(scenePoint)), style: .violation, subject: id))
         }
+    }
+
+    /// A hard failure's tag, "rule: value", and what it goes beside: the first item the finding names, else its first
+    /// violation shape, else its first opening. The value is the first measurement outside its acceptable range (else
+    /// the first), in feet and inches for a length.
+    func tag(for finding: RuleFinding) -> (text: String, subject: String, box: OrientedBox)? {
+        let measurement =
+            finding.measurements.first { measurement in
+                measurement.acceptable.map { !$0.contains(measurement.value) } ?? false
+            } ?? finding.measurements.first
+        var text = finding.ruleID.rawValue
+        if let measurement { text += ": " + SceneBuilder.shortValue(measurement) }
+        if let item = finding.itemIDs.lazy.compactMap({ self.layout?.item($0) }).first {
+            return (text, item.id, drawnBox(of: item))
+        }
+        if let overlay = finding.overlays.first(where: { $0.kind == .violation }) {
+            return (text, finding.ruleID.rawValue, SceneBuilder.box(around: overlay.geometry))
+        }
+        if let opening = finding.openingIDs.lazy.compactMap({ self.room.opening($0) }).first,
+            let span = opening.segment(in: room)
+        {
+            return (text, opening.id, SceneBuilder.box(around: .segment(span)))
+        }
+        return nil
+    }
+
+    /// A measured value as a tag prints it: a length in feet and inches, an angle in whole degrees, a ratio to two
+    /// decimals.
+    static func shortValue(_ measurement: RuleMeasurement) -> String {
+        switch measurement.unit {
+        case .meters: Length.feetAndInches(measurement.value)
+        case .degrees: String(format: "%.0f°", measurement.value)
+        case .ratio: String(format: "%.2f", measurement.value)
+        }
+    }
+
+    /// The axis-aligned box around an overlay's geometry, in room coordinates, at least 1 cm on a side.
+    static func box(around geometry: Overlay.Geometry) -> OrientedBox {
+        let points: [Vec2]
+        switch geometry {
+        case .shape(let shape): points = shape.vertices
+        case .path(let path): points = path
+        case .segment(let segment): points = [segment.a, segment.b]
+        }
+        let bounds = BoundingBox(enclosing: points)
+        return OrientedBox(
+            center: (bounds.min + bounds.max) * 0.5, width: max(bounds.width, 0.01), depth: max(bounds.depth, 0.01),
+            yawDegrees: 0)
     }
 
     func showsClearance(of finding: RuleFinding) -> Bool {
@@ -550,13 +644,14 @@ private struct SceneBuilder {
         }
     }
 
-    /// One swatch and name per kind of overlay drawn. The legend goes in the row between the scale bar and the axis
+    /// One swatch and name per kind of overlay drawn, hard and soft failures apart. The legend goes in the row between the scale bar and the axis
     /// marker when it fits there clear of both; otherwise the canvas grows and it goes in a row below them.
     mutating func addLegend() {
         let entries = [
             (style: PlanScene.StyleClass.clearance, name: "clearance zone", drawn: !layers.clearances.isEmpty),
             (style: .walkway, name: "walkway", drawn: !layers.walkways.isEmpty),
-            (style: .violation, name: "violation", drawn: !layers.violations.isEmpty),
+            (style: .violation, name: "hard failure", drawn: !layers.violations.isEmpty),
+            (style: .softViolation, name: "soft failure", drawn: !layers.softViolations.isEmpty),
         ].filter(\.drawn)
         guard !entries.isEmpty else { return }
         let swatch = 16.0
@@ -581,7 +676,7 @@ private struct SceneBuilder {
             let shape: PlanScene.Shape =
                 entry.style == .walkway
                 ? .polyline([PlanScene.Point(x: x, y: y), PlanScene.Point(x: x + swatch, y: y)]) : .polygon(box)
-            layers.furniture.append(PlanScene.Element(shape, style: entry.style))
+            layers.annotations.append(PlanScene.Element(shape, style: entry.style))
             addFixedText(
                 [entry.name], at: PlanScene.Point(x: x + swatch + 5, y: y), anchor: .start, size: 9, bold: false)
             x += width + gap
@@ -953,7 +1048,15 @@ private struct SceneBuilder {
     /// When another leader already starts from this item's center (a ceiling light over a coffee table), this one
     /// starts elsewhere in its own footprint, on the far side from the other label (on the circle, for a ceiling
     /// light), and prefers the opposite side for its label.
-    mutating func placeLeader(_ lines: [String], subject: String, box: OrientedBox, isCircle: Bool = false) {
+    mutating func placeLeader(
+        _ lines: [String],
+        subject: String,
+        box: OrientedBox,
+        isCircle: Bool = false,
+        style: PlanScene.StyleClass = .label,
+        sizes: [Double] = SceneBuilder.labelSizes,
+        bold: Bool = false
+    ) {
         let center = px(box.center)
         var anchor = center
         var avoid: Vec2?
@@ -963,21 +1066,28 @@ private struct SceneBuilder {
             anchor = center - shared.direction * (reach * scale)
         }
         var fallback: LabelPlacer.Candidate?
-        for size in SceneBuilder.labelSizes {
+        for size in sizes {
             let (candidates, unfiltered) = leaderCandidates(
                 lines, subject: subject, box: box, size: size, from: anchor, avoiding: avoid)
             fallback = fallback ?? candidates.min { $0.cost < $1.cost } ?? unfiltered.first
             if let chosen = placer.choose(candidates, owner: subject) {
-                addLeader(chosen, subject: subject, from: anchor, center: center)
+                addLeader(chosen, subject: subject, from: anchor, center: center, style: style, bold: bold)
                 return
             }
         }
         guard let fallback else { return }
         unplacedLabels.append(subject)
-        addLeader(fallback, subject: subject, from: anchor, center: center)
+        addLeader(fallback, subject: subject, from: anchor, center: center, style: style, bold: bold)
     }
 
-    mutating func addLeader(_ chosen: LabelPlacer.Candidate, subject: String, from anchor: Vec2, center origin: Vec2) {
+    mutating func addLeader(
+        _ chosen: LabelPlacer.Candidate,
+        subject: String,
+        from anchor: Vec2,
+        center origin: Vec2,
+        style: PlanScene.StyleClass = .label,
+        bold: Bool = false
+    ) {
         placer.claim(chosen.box)
         let center = anchor
         let end = SceneBuilder.nearestPoint(on: chosen.box, to: center)
@@ -992,7 +1102,7 @@ private struct SceneBuilder {
             PlanScene.Element(
                 .text(
                     lines: chosen.lines, position: chosen.position, anchor: .middle, fontSize: chosen.fontSize,
-                    bold: false), style: .label, subject: subject))
+                    bold: bold), style: style, subject: subject))
     }
 
     /// Spots around `box` in 16 directions at growing gaps, scored. A spot is dropped when the label would cover the

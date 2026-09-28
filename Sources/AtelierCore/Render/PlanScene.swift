@@ -84,7 +84,10 @@ public struct PlanScene: Sendable, Equatable {
         case dimension
         case clearance
         case walkway
+        /// A hard failure: solid red with a heavier stroke, and its tag.
         case violation
+        /// A soft failure: amber and dashed.
+        case softViolation
         case axis
         case scaleBar
         /// Coordinate ticks in meters along the top and left of the room, and the origin marker: light, so they

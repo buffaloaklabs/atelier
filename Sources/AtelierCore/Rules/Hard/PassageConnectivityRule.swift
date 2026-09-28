@@ -8,7 +8,9 @@ import Foundation
 /// nothing to reach is not judged.
 ///
 /// A failing finding measures the first entry that does not reach the item: the widest walkway into the grown use
-/// zone when the walkway does not arrive, or else the widest last step inside the zone.
+/// zone when the walkway does not arrive, or else the widest last step inside the zone. Its overlays are the use zone,
+/// the widest route found from that entry toward the access point with its width marked at the narrowest point, or,
+/// when no route leaves the entry at all, a mark at the access point that says so.
 public struct PassageConnectivityRule: DesignRule {
     public let id: RuleID = "passageConnectivity"
     public let name = "Everything reachable"
@@ -56,10 +58,39 @@ public struct PassageConnectivityRule: DesignRule {
                     "the widest walkway to it from \(first.entry.id) is \(feetAndInches(first.reach.walkwayWidth)), "
                     + "under \(feetAndInches(walkway))"
             }
+            var overlays = [Overlay(.shape(point.useZone.shape), kind: .violation)]
+            if let route = context.widestRoute(from: first.entry, to: point) {
+                overlays += route.overlays
+            } else {
+                overlays.append(Overlay(.shape(marker(at: point.position)), kind: .measurement, label: "no way in"))
+            }
             return finding(
                 .fail, "\(name) (\(point.side.rawValue)) cannot be reached from \(from): \(detail).",
                 itemIDs: [point.itemID], openingIDs: unreachable.map(\.entry.id), measurements: [measurement],
-                overlays: [Overlay(.shape(point.useZone.shape), kind: .violation)])
+                overlays: overlays)
         }
     }
+}
+
+extension RuleContext.WidestRoute {
+    /// The route as a walkway, and a mark across it at its narrowest point, as long as the measured width and labeled
+    /// with it in feet and inches.
+    var overlays: [Overlay] {
+        let across = Vec2(x: -direction.z, z: direction.x) * (max(width, 0.1) / 2)
+        return [
+            Overlay(.path(points), kind: .walkway),
+            Overlay(
+                .segment(Segment(a: narrowest - across, b: narrowest + across)), kind: .measurement,
+                label: feetAndInches(width)),
+        ]
+    }
+}
+
+/// A small diamond around `point`, marking a spot on the plan.
+func marker(at point: Vec2) -> ConvexShape {
+    let size = 0.12
+    return ConvexShape(vertices: [
+        point + Vec2(x: 0, z: -size), point + Vec2(x: size, z: 0), point + Vec2(x: 0, z: size),
+        point + Vec2(x: -size, z: 0),
+    ])
 }

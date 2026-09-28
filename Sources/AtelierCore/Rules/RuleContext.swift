@@ -317,6 +317,80 @@ public struct RuleContext: Sendable {
         return field.route(from: start, to: end, minimumWidth: width)
     }
 
+    /// A route drawn on the plan to show why a way is too narrow: its turning points, where it is narrowest, which way
+    /// it runs there, and its measured width.
+    public struct WidestRoute: Sendable, Equatable {
+        public var points: [Vec2]
+        public var narrowest: Vec2
+        /// The unit direction of the route at `narrowest`.
+        public var direction: Vec2
+        public var width: Double
+    }
+
+    /// The widest way from `entry` toward `accessPoint`, for drawing a failure. When the walkway does not arrive, it is
+    /// the widest walkway into the grown use zone, and its width the walkway's; when the walkway arrives but the last
+    /// step is too narrow, it runs on through the grown zone to the access point, and its width is the step's. The
+    /// narrowest point is the route's cell with the least room. `nil` when no route leaves the entry.
+    public func widestRoute(from entry: Opening, to accessPoint: AccessPoint) -> WidestRoute? {
+        guard let widths = widths(from: entry), let start = seed(of: entry)?.cell else { return nil }
+        let field = self.field
+        let zone = grownZone(of: accessPoint)
+        let reach = reach(from: entry, to: accessPoint)
+        let walkway = constants.minimumPassageWidth
+        if let step = reach.stepWidth,
+            let target = field.snap(
+                accessPoint.position, within: constants.sidleWidth / 2, allowed: zone.members.contains),
+            let cells = field.routeCells(
+                from: [start], to: target,
+                passable: { cell in
+                    zone.members.contains(cell)
+                        ? field.width(ofCell: cell) >= step - 1e-9 : 2 * widths[cell] >= walkway - 1e-9
+                })
+        {
+            let inside = cells.filter { zone.members.contains($0) }
+            return widestRoute(cells, width: step, narrowestAmong: inside.isEmpty ? cells : inside) { cell in
+                zone.members.contains(cell) ? step : walkway
+            }
+        }
+        let width = reach.walkwayWidth
+        guard width > 0,
+            let target = zone.cells.max(by: {
+                let first = zone.credited($0, routeHalfWidth: widths[$0])
+                let second = zone.credited($1, routeHalfWidth: widths[$1])
+                return first < second - 1e-9 || (abs(first - second) <= 1e-9 && $0 > $1)
+            }),
+            let cells = field.routeCells(from: [start], to: target, passable: { 2 * widths[$0] >= width - 1e-9 })
+        else { return nil }
+        return widestRoute(cells, width: width, narrowestAmong: cells) { _ in width }
+    }
+
+    /// The widest way between two entries, for drawing a failure; `nil` when none joins them.
+    public func widestRoute(from entry: Opening, to other: Opening) -> WidestRoute? {
+        guard let widths = widths(from: entry), let start = seed(of: entry)?.cell, let end = seed(of: other)?.cell,
+            let width = widestPath(from: entry, to: other),
+            let cells = field.routeCells(from: [start], to: end, passable: { 2 * widths[$0] >= width - 1e-9 })
+        else { return nil }
+        return widestRoute(cells, width: width, narrowestAmong: cells) { _ in width }
+    }
+
+    private func widestRoute(
+        _ cells: [Int], width: Double, narrowestAmong candidates: [Int], minimumWidth: (Int) -> Double
+    ) -> WidestRoute? {
+        let field = self.field
+        guard
+            let narrowest = candidates.min(by: {
+                field.width(ofCell: $0) < field.width(ofCell: $1) - 1e-9
+                    || (abs(field.width(ofCell: $0) - field.width(ofCell: $1)) <= 1e-9 && $0 < $1)
+            }), let position = cells.firstIndex(of: narrowest)
+        else { return nil }
+        let before = field.center(of: cells[max(position - 1, 0)])
+        let after = field.center(of: cells[min(position + 1, cells.count - 1)])
+        let direction = after.distance(to: before) > 1e-9 ? (after - before).normalized : Vec2(x: 1, z: 0)
+        return WidestRoute(
+            points: field.straightened(cells) { minimumWidth($0) - 1e-9 }, narrowest: field.center(of: narrowest),
+            direction: direction, width: width)
+    }
+
     /// The part of `shape` inside the room.
     public func clippedToRoom(_ shape: ConvexShape) -> Polygon {
         outline.clipped(to: shape)

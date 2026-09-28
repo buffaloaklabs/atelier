@@ -63,7 +63,10 @@ struct PlanTheme: Sendable {
                 stroke: Color(0x2E8B57, alpha: 0.8), lineWidth: 1, dash: [3, 3], fill: Color(0x2E8B57, alpha: 0.10)),
             .walkway: Style(stroke: Color(0x1F6FD1, alpha: 0.8), lineWidth: 3, dash: [7, 5]),
             .violation: Style(
-                stroke: Color(0xD62828), lineWidth: 2.5, fill: Color(0xD62828, alpha: 0.22), text: Color(0xB91C1C)),
+                stroke: Color(0xD62828), lineWidth: 3, fill: Color(0xD62828, alpha: 0.24), text: Color(0xB91C1C)),
+            .softViolation: Style(
+                stroke: Color(0xD97706), lineWidth: 1.5, dash: [5, 3], fill: Color(0xF59E0B, alpha: 0.14),
+                text: Color(0x92400E)),
             .axis: Style(stroke: Color(0x333A44), lineWidth: 1.5, fill: Color(0x333A44), text: Color(0x333A44)),
             .scaleBar: Style(stroke: Color(0x333A44), lineWidth: 1, fill: Color(0x333A44), text: Color(0x333A44)),
             .ruler: Style(stroke: Color(0xA3AAB4), lineWidth: 0.8, text: Color(0x7D8590)),
@@ -89,7 +92,10 @@ struct PlanTheme: Sendable {
                 stroke: Color(0x5FC98E, alpha: 0.8), lineWidth: 1, dash: [3, 3], fill: Color(0x5FC98E, alpha: 0.12)),
             .walkway: Style(stroke: Color(0x6AB0F7, alpha: 0.85), lineWidth: 3, dash: [7, 5]),
             .violation: Style(
-                stroke: Color(0xFF5A5A), lineWidth: 2.5, fill: Color(0xFF5A5A, alpha: 0.25), text: Color(0xFF7B7B)),
+                stroke: Color(0xFF5A5A), lineWidth: 3, fill: Color(0xFF5A5A, alpha: 0.27), text: Color(0xFF7B7B)),
+            .softViolation: Style(
+                stroke: Color(0xF5A524), lineWidth: 1.5, dash: [5, 3], fill: Color(0xF5A524, alpha: 0.16),
+                text: Color(0xFBBF24)),
             .axis: Style(stroke: Color(0xD5DAE0), lineWidth: 1.5, fill: Color(0xD5DAE0), text: Color(0xD5DAE0)),
             .scaleBar: Style(stroke: Color(0xD5DAE0), lineWidth: 1, fill: Color(0xD5DAE0), text: Color(0xD5DAE0)),
             .ruler: Style(stroke: Color(0x5E6772), lineWidth: 0.8, text: Color(0x939CA7)),

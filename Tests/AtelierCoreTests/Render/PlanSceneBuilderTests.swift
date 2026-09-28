@@ -101,19 +101,111 @@ struct PlanSceneBuilderTests {
     }
 
     @Test func legendNamesEachOverlayKindDrawn() throws {
+        let names = ["clearance zone", "walkway", "hard failure", "soft failure"]
         func legend(_ scene: PlanScene) -> [String] {
-            scene.allText.filter { ["clearance zone", "walkway", "violation"].contains($0) }
+            scene.allText.filter { names.contains($0) }
         }
         #expect(try legend(fixtureScene("living-rect", "good", withReport: true)).isEmpty)
         #expect(try legend(fixtureScene("living-rect", "chair-in-door-swing")).isEmpty)
         #expect(
             try legend(fixtureScene("living-rect", "chair-in-door-swing", withReport: true))
-                == ["clearance zone", "violation"])
-        #expect(try legend(fixtureScene("living-rect", "walkway-20-inches", withReport: true)).contains("walkway"))
+                == ["clearance zone", "hard failure", "soft failure"])
+        #expect(
+            try legend(fixtureScene("living-rect", "walkway-20-inches", withReport: true))
+                == ["clearance zone", "walkway", "hard failure", "soft failure"])
+        #expect(try legend(fixtureScene("living-rect", "rug-too-small", withReport: true)) == ["soft failure"])
         #expect(
             try legend(
                 fixtureScene("living-rect", "good", withReport: true, options: PlanOptions(showClearances: .all)))
                 == ["clearance zone", "walkway"])
+    }
+
+    @Test(arguments: [Vec2(x: -103.5, z: -103.5), Vec2(x: 996, z: 996), Vec2(x: 996, z: -103.5)])
+    func rulerLabelsFitOnTheCanvasFarFromTheOrigin(corner: Vec2) {
+        let outline = rectangle(width: 4, depth: 4).vertices.map { $0 + corner }
+        for pixelsPerMeter in [40.0, 100] {
+            let scene = PlanSceneBuilder.build(
+                room: makeRoom(outline: outline), layout: nil, report: nil,
+                options: PlanOptions(pixelsPerMeter: pixelsPerMeter))
+            let canvas = PlanScene.Rect(minX: 0, minY: 0, maxX: scene.bounds.width, maxY: scene.bounds.height)
+            let labels = scene.texts(style: .ruler)
+            #expect(labels.contains { $0.lines == ["-100"] || $0.lines == ["1000"] })
+            for label in labels {
+                #expect(canvas.contains(label.box), "\(label.lines) at \(pixelsPerMeter) per meter: \(label.box)")
+            }
+        }
+    }
+
+    // MARK: Hard and soft failures (final review, finding 2)
+
+    @Test func hardFailuresAreRedAndTaggedWithTheRuleAndTheMeasuredValue() throws {
+        let scene = try fixtureScene("living-rect", "walkway-20-inches", withReport: true)
+        #expect(scene.polygons(style: .violation, subject: "sofa-1").count == 1)
+        let tags = scene.texts(style: .violation).map { $0.lines.joined(separator: " ") }
+        #expect(tags.contains("passageConnectivity: 1′ 8″"), "\(tags)")
+        let notch = try fixtureScene("living-l-shaped", "armchair-in-notch", withReport: true)
+        let notchTags = notch.texts(style: .violation).map { $0.lines.joined(separator: " ") }
+        #expect(notchTags.contains { $0.hasPrefix("containment: ") }, "\(notchTags)")
+    }
+
+    @Test func softFailuresAreAmberAndUntagged() throws {
+        let scene = try fixtureScene("living-rect", "rug-too-small", withReport: true)
+        #expect(scene.elements(style: .violation).isEmpty)
+        #expect(!scene.elements(style: .softViolation).isEmpty)
+        #expect(scene.texts(style: .softViolation).isEmpty)
+        let svg = SVGPlanWriter.svg(scene)
+        // Both themes of an automatic SVG style soft failures.
+        #expect(svg.components(separatedBy: ".atelier-plan .softViolation{").count == 3)
+        let light = PlanTheme.light.style(.softViolation)
+        #expect(!light.dash.isEmpty)
+        #expect(PlanTheme.light.style(.violation).dash.isEmpty)
+        #expect(PlanTheme.light.style(.violation).lineWidth > light.lineWidth)
+        #expect(!PlanTheme.dark.style(.softViolation).dash.isEmpty)
+    }
+
+    @Test func aBlockedWalkwayIsDrawnWithItsWidthAtTheNarrowestPoint() throws {
+        let report = try fixtureReport("living-rect", "walkway-20-inches")
+        let sofa = try #require(report.failures("passageConnectivity").first { $0.itemIDs == ["sofa-1"] })
+        #expect(sofa.overlays.contains { $0.kind == .walkway })
+        let mark = try #require(sofa.overlays.first { $0.kind == .measurement })
+        #expect(mark.label == "1′ 8″")
+        guard case .segment(let across) = mark.geometry else {
+            Issue.record("the narrowest point is marked by a segment across the route")
+            return
+        }
+        // The gap is between the coffee table (x ≤ 1.8) and the armchair (x ≥ 2.31), at z 2.9 to 3.5.
+        #expect(across.midpoint.x > 1.8 && across.midpoint.x < 2.31, "\(across)")
+        #expect(across.midpoint.z > 2.85 && across.midpoint.z < 3.55, "\(across)")
+        let walkway = try #require(report.failures("primaryWalkway").first { $0.itemIDs == ["sofa-1"] })
+        #expect(walkway.overlays.contains { $0.kind == .measurement && $0.label == "1′ 8″" })
+        let scene = try fixtureScene("living-rect", "walkway-20-inches", withReport: true)
+        #expect(scene.texts(style: .violation).filter { $0.lines == ["1′ 8″"] }.count == 1)
+    }
+
+    @Test func anItemWithNoWayInIsMarkedAtItsAccessPoint() throws {
+        // A 4 × 4 m room whose door is walled off by a row of sideboards just inside it.
+        let room = try makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0)],
+            openings: [
+                Opening(
+                    id: "door-1", kind: .door, wallID: "wall-4", offset: 1.55, width: 0.9, sillHeight: 0,
+                    height: 2.03, swing: DoorSwing(style: .sliding, hinge: .nearStart, direction: .inward))
+            ]
+        ).validated()
+        let items = [
+            makeItem(
+                id: "barrier", kind: .other, size: ItemSize(width: 4, depth: 0.4, height: 1), position: Vec2(x: 2, z: 1)
+            ),
+            makeItem(
+                id: "sofa-1", kind: .sofa, size: ItemSize(width: 2, depth: 0.9, height: 0.85),
+                position: Vec2(x: 2, z: 3.5), yawDegrees: 180),
+        ]
+        let findings = PassageConnectivityRule().evaluate(
+            RuleContext(room: room, layout: makeLayout(items: items, roomID: room.id)))
+        let sofa = try #require(findings.first { $0.itemIDs == ["sofa-1"] })
+        #expect(sofa.status == .fail)
+        #expect(sofa.overlays.contains { $0.kind == .measurement && $0.label == "no way in" }, "\(sofa.overlays)")
+        #expect(!sofa.overlays.contains { $0.kind == .walkway })
     }
 
     @Test func ceilingLightIsACircledCross() throws {
@@ -154,8 +246,14 @@ struct PlanSceneBuilderTests {
             Issue.record("the TV is not a polygon")
             return
         }
-        // wall-2 runs along z = 5; the room is above it on the page.
-        let wallY = (1.5 + 5) * pixelsPerMeter
+        // wall-2 runs along z = 5, the floor's lowest edge on the page; the room is above it. (At small scales the
+        // margin grows to fit the ruler's numbers, so the wall's position is read from the floor.)
+        let floor = try #require(scene.elements.first { $0.style == .floor })
+        guard case .polygon(let outline) = floor.shape else {
+            Issue.record("the floor is not a polygon")
+            return
+        }
+        let wallY = try #require(outline.map(\.y).max())
         let inner = wallY - PlanScene.wallThickness / 2
         #expect(bar.allSatisfy { $0.y <= inner + 0.01 }, "clear of the wall stroke")
         let thickness = (bar.map(\.y).max() ?? 0) - (bar.map(\.y).min() ?? 0)
@@ -339,7 +437,7 @@ struct PlanSceneBuilderTests {
                 room: room, layout: layout, report: try fixtureReport("living-rect", "walkway-20-inches"),
                 options: PlanOptions(pixelsPerMeter: pixelsPerMeter))
             let legend = scene.texts(style: .label).filter {
-                ["clearance zone", "walkway", "violation"].contains($0.lines[0])
+                ["clearance zone", "walkway", "hard failure", "soft failure"].contains($0.lines[0])
             }
             .map(\.box)
             let fixed = scene.texts(style: .scaleBar).map(\.box) + scene.texts(style: .axis).map(\.box)

@@ -355,11 +355,21 @@ public struct ClearanceField: Sendable {
 
     /// A shortest eight-neighbor route through cells at least `minimumWidth` wide, pulled straight.
     func route(from source: Int, to target: Int, minimumWidth: Double) -> [Vec2]? {
-        let passable = { (index: Int) in 2 * self.refined[index] >= minimumWidth - 1e-9 }
-        guard passable(source), passable(target) else { return nil }
+        routeCells(from: [source], to: target) { 2 * self.refined[$0] >= minimumWidth - 1e-9 }
+            .map { straightened($0) { _ in minimumWidth } }
+    }
+
+    /// The cells of a shortest eight-neighbor route from any of `sources` to `target` through cells that pass
+    /// `passable`, first to last; `nil` when there is none. Neighbors are tried in a fixed order, so the route depends
+    /// only on the grid.
+    func routeCells(from sources: [Int], to target: Int, passable: (Int) -> Bool) -> [Int]? {
+        guard passable(target) else { return nil }
         var parents = Array(repeating: -1, count: exact.count)
-        parents[source] = source
-        var queue = [source]
+        var queue: [Int] = []
+        for source in sources where passable(source) && parents[source] < 0 {
+            parents[source] = source
+            queue.append(source)
+        }
         var head = 0
         while head < queue.count, parents[target] < 0 {
             let index = queue[head]
@@ -380,16 +390,24 @@ public struct ClearanceField: Sendable {
         }
         guard parents[target] >= 0 else { return nil }
         var cells = [target]
-        while cells[cells.count - 1] != source {
+        while parents[cells[cells.count - 1]] != cells[cells.count - 1] {
             cells.append(parents[cells[cells.count - 1]])
         }
-        let centers = cells.reversed().map(center(of:))
+        return cells.reversed()
+    }
+
+    /// The centers of `cells` pulled straight: each run of the route is replaced by a straight line wherever every
+    /// point of that line lies in a cell at least `minimumWidth(cell)` wide, judged at the run's start.
+    func straightened(_ cells: [Int], minimumWidth: (Int) -> Double) -> [Vec2] {
+        let centers = cells.map(center(of:))
+        guard !centers.isEmpty else { return [] }
         var corners = [centers[0]]
         var current = 0
         while current < centers.count - 1 {
             var next = current + 1
+            let width = minimumWidth(cells[current])
             for candidate in stride(from: centers.count - 1, to: current + 1, by: -1)
-            where isWide(from: centers[current], to: centers[candidate], minimumWidth: minimumWidth) {
+            where isWide(from: centers[current], to: centers[candidate], minimumWidth: width) {
                 next = candidate
                 break
             }

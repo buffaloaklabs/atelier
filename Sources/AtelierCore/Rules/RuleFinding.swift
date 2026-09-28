@@ -103,10 +103,13 @@ public struct Overlay: Codable, Sendable, Equatable {
 
     public var kind: Kind
     public var geometry: Geometry
+    /// Text the plan prints beside the overlay, such as a measured width at a walkway's narrowest point.
+    public var label: String?
 
     /// The overlay with its coordinates rounded to 0.1 mm.
-    public init(_ geometry: Geometry, kind: Kind) {
+    public init(_ geometry: Geometry, kind: Kind, label: String? = nil) {
         self.kind = kind
+        self.label = label
         switch geometry {
         case .shape(let shape): self.geometry = .shape(ConvexShape(vertices: shape.vertices.map(roundedForReport)))
         case .path(let points): self.geometry = .path(points.map(roundedForReport))
@@ -122,6 +125,7 @@ public struct Overlay: Codable, Sendable, Equatable {
         case points
         case a
         case b
+        case label
     }
 
     private enum Tag: String, Codable {
@@ -140,6 +144,7 @@ public struct Overlay: Codable, Sendable, Equatable {
             self.geometry = .segment(
                 Segment(a: try container.decode(Vec2.self, forKey: .a), b: try container.decode(Vec2.self, forKey: .b)))
         }
+        self.label = try container.decodeIfPresent(String.self, forKey: .label)
     }
 
     public func encode(to encoder: any Encoder) throws {
@@ -157,6 +162,7 @@ public struct Overlay: Codable, Sendable, Equatable {
             try container.encode(segment.a, forKey: .a)
             try container.encode(segment.b, forKey: .b)
         }
+        try container.encodeIfPresent(label, forKey: .label)
     }
 }
 
