@@ -1,0 +1,174 @@
+import Foundation
+
+/// A top-down plan as a display list: shapes and text in drawing order, each with a style class, in scene units.
+///
+/// Scene units are pixels at `PlanOptions.pixelsPerMeter`. The origin is the top-left corner of `bounds`; +x points
+/// right and +y points down the page, so a room's +z maps to +y with no flip. `SVGPlanWriter` and `CGPlanRasterizer`
+/// draw the same scene; neither measures anything.
+public struct PlanScene: Sendable, Equatable {
+    public struct Point: Sendable, Hashable {
+        public var x: Double
+        public var y: Double
+
+        public init(x: Double, y: Double) {
+            self.x = x
+            self.y = y
+        }
+    }
+
+    public struct Size: Sendable, Hashable {
+        public var width: Double
+        public var height: Double
+
+        public init(width: Double, height: Double) {
+            self.width = width
+            self.height = height
+        }
+    }
+
+    /// An axis-aligned rectangle in scene units.
+    public struct Rect: Sendable, Hashable {
+        public var minX: Double
+        public var minY: Double
+        public var maxX: Double
+        public var maxY: Double
+
+        public init(minX: Double, minY: Double, maxX: Double, maxY: Double) {
+            self.minX = minX
+            self.minY = minY
+            self.maxX = maxX
+            self.maxY = maxY
+        }
+
+        public var center: Point { Point(x: (minX + maxX) / 2, y: (minY + maxY) / 2) }
+
+        /// Top-left, top-right, bottom-right, bottom-left.
+        public var corners: [Point] {
+            [
+                Point(x: minX, y: minY), Point(x: maxX, y: minY), Point(x: maxX, y: maxY), Point(x: minX, y: maxY),
+            ]
+        }
+
+        /// Whether the interiors overlap; rectangles that only touch do not.
+        public func intersects(_ other: Rect) -> Bool {
+            minX < other.maxX && other.minX < maxX && minY < other.maxY && other.minY < maxY
+        }
+
+        public func contains(_ other: Rect) -> Bool {
+            other.minX >= minX && other.maxX <= maxX && other.minY >= minY && other.maxY <= maxY
+        }
+
+        /// This rectangle grown by `amount` on every side; a negative amount shrinks it.
+        public func expanded(by amount: Double) -> Rect {
+            Rect(minX: minX - amount, minY: minY - amount, maxX: maxX + amount, maxY: maxY + amount)
+        }
+    }
+
+    /// What an element depicts, which decides how every back end colors it.
+    public enum StyleClass: String, Sendable, CaseIterable {
+        /// The room's floor inside its outline.
+        case floor
+        case wall
+        /// A door leaf, a sliding panel, or a passage's threshold.
+        case opening
+        case doorSwing
+        case window
+        case feature
+        /// A floor-mounted item other than a rug.
+        case item
+        /// A wall- or surface-mounted item, drawn dashed above the floor items.
+        case raisedItem
+        case itemFront
+        case rug
+        case label
+        case dimension
+        case clearance
+        case walkway
+        case violation
+        case axis
+        case scaleBar
+    }
+
+    public enum TextAnchor: String, Sendable {
+        case start
+        case middle
+        case end
+    }
+
+    public enum Shape: Sendable, Hashable {
+        /// An open line through the points.
+        case polyline([Point])
+        /// A closed, filled shape.
+        case polygon([Point])
+        /// A circular arc. Angles use the yaw convention mapped onto the page: the direction at angle θ is
+        /// `(sin θ, cos θ)`, so 0 points down the page and 90 to the right, and a positive sweep turns counterclockwise
+        /// as seen on the page.
+        case arc(center: Point, radius: Double, startDegrees: Double, sweepDegrees: Double)
+        case circle(center: Point, radius: Double)
+        /// Lines of text, stacked top to bottom. `position` is the anchor's x and the vertical center of the block.
+        case text(lines: [String], position: Point, anchor: TextAnchor, fontSize: Double, bold: Bool)
+    }
+
+    public struct Element: Sendable, Equatable {
+        public var shape: Shape
+        public var style: StyleClass
+        /// The ID of the wall, opening, feature or item the element depicts, if any.
+        public var subject: String?
+
+        public init(_ shape: Shape, style: StyleClass, subject: String? = nil) {
+            self.shape = shape
+            self.style = style
+            self.subject = subject
+        }
+    }
+
+    /// The canvas, from (0, 0) to (`width`, `height`).
+    public var bounds: Size
+    /// Back to front.
+    public var elements: [Element]
+
+    public init(bounds: Size, elements: [Element]) {
+        self.bounds = bounds
+        self.elements = elements
+    }
+
+    /// Line height as a multiple of the font size.
+    public static let lineHeight = 1.2
+
+    /// The baseline of line `index` of a text block of `lineCount` lines centered vertically on `centerY`.
+    public static func baseline(line index: Int, of lineCount: Int, centerY: Double, fontSize: Double) -> Double {
+        let top = centerY - Double(lineCount) * lineHeight * fontSize / 2
+        return top + (Double(index) + 0.5) * lineHeight * fontSize + 0.35 * fontSize
+    }
+
+    /// An estimate of the box a text block covers, generous enough for common sans-serif fonts. Placement uses it so
+    /// that the scene is the same whatever font a back end draws with.
+    public static func textBox(lines: [String], at position: Point, anchor: TextAnchor, fontSize: Double) -> Rect {
+        let width = lines.map { estimatedWidth($0, fontSize: fontSize) }.max() ?? 0
+        let height = Double(lines.count) * lineHeight * fontSize
+        let minX: Double
+        switch anchor {
+        case .start: minX = position.x
+        case .middle: minX = position.x - width / 2
+        case .end: minX = position.x - width
+        }
+        return Rect(minX: minX, minY: position.y - height / 2, maxX: minX + width, maxY: position.y + height / 2)
+    }
+
+    /// Per-character advance widths, in ems, close to Helvetica's and rounded up.
+    static func estimatedWidth(_ text: String, fontSize: Double) -> Double {
+        var ems = 0.0
+        for character in text {
+            switch character {
+            case "i", "j", "l", "'", "′", "″", "|", ".", ",", ":", ";", "!": ems += 0.28
+            case "f", "t", "r", " ", "-", "(", ")", "/": ems += 0.36
+            case "m", "w", "M", "W": ems += 0.86
+            case "½": ems += 0.86
+            case _ where character.isUppercase: ems += 0.70
+            case _ where character.isNumber: ems += 0.58
+            default: ems += 0.57
+            }
+        }
+        return ems * fontSize
+    }
+}

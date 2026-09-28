@@ -31,6 +31,22 @@ schema-check:
 fixtures:
     @echo "The fixtures command arrives with the CLI task."
 
-# Render every fixture layout to SVG.
+# Render every fixture room and layout, with its rule report, to SVG and PNG under `build/plans/`.
 render-all:
-    @echo "The plan renderer arrives with the renderer task."
+    #!/usr/bin/env bash
+    set -euo pipefail
+    swift build --product atelier
+    atelier="$(swift build --show-bin-path)/atelier"
+    for room_file in Fixtures/rooms/*.room.json; do
+        room="$(basename "$room_file" .room.json)"
+        for format in svg png; do
+            "$atelier" render "$room" --output "build/plans/$room/room.$format"
+        done
+        for layout_file in Fixtures/layouts/"$room"/*.layout.json; do
+            [ -e "$layout_file" ] || continue
+            variant="$(basename "$layout_file" .layout.json)"
+            for format in svg png; do
+                "$atelier" render "$room" "$variant" --report --output "build/plans/$room/$variant.$format"
+            done
+        done
+    done

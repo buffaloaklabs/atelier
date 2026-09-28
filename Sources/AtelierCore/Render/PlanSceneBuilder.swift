@@ -1,0 +1,822 @@
+import Foundation
+
+/// What a plan shows and how large it is drawn.
+public struct PlanOptions: Sendable, Equatable {
+    /// Draw a report's clearance zones and walkways. Violations are drawn whenever the report has failures.
+    public var showClearances: Bool
+    /// Draw a dimension line along every wall and put its length in feet and inches under the wall's ID.
+    public var showDimensions: Bool
+    public var showWallIDs: Bool
+    public var pixelsPerMeter: Double
+    /// Meters of canvas on every side of the room's outline, which holds the wall and opening labels, the title, the
+    /// scale bar and the axis marker.
+    public var margin: Double
+
+    public init(
+        showClearances: Bool = true,
+        showDimensions: Bool = true,
+        showWallIDs: Bool = true,
+        pixelsPerMeter: Double = 100,
+        margin: Double = 1.5
+    ) {
+        self.showClearances = showClearances
+        self.showDimensions = showDimensions
+        self.showWallIDs = showWallIDs
+        self.pixelsPerMeter = pixelsPerMeter
+        self.margin = margin
+    }
+}
+
+/// Builds the `PlanScene` of a room, optionally with a layout and its rule report (spec section 7).
+///
+/// Every plan shows the walls with gaps at openings, door swings, wall IDs with their lengths, opening IDs with their
+/// kind in words ("DOOR door-1"), fixed features, each item's outline with a front marker and its ID, a scale bar, an
+/// axis marker and a title. With a report it also shows clearance zones and walkways, and draws in the violation style
+/// the items named by failing hard findings and the overlays of every failing finding.
+///
+/// Labels never overlap each other. An item at least 0.5 m on its short side is labeled inside its outline when the
+/// text fits clear of other items; any other item gets its label outside, joined to it by a leader line.
+public enum PlanSceneBuilder {
+    public static func build(room: Room, layout: Layout?, report: RuleReport?, options: PlanOptions) -> PlanScene {
+        var builder = SceneBuilder(room: room, layout: layout, report: report, options: options)
+        return builder.build()
+    }
+}
+
+/// The builder's working state. Geometry is converted to scene units first and placed there.
+private struct SceneBuilder {
+    let room: Room
+    let layout: Layout?
+    let report: RuleReport?
+    let options: PlanOptions
+    let origin: Vec2
+    let scale: Double
+    let bounds: PlanScene.Size
+
+    var placer: LabelPlacer
+    var layers = Layers()
+
+    static let labelSize = 10.0
+    static let smallestLabelSize = 8.0
+    static let minimumInsideLabelSide = 0.5
+    static let wallThickness = 6.0
+
+    struct Layers {
+        var floor: [PlanScene.Element] = []
+        var clearances: [PlanScene.Element] = []
+        var features: [PlanScene.Element] = []
+        var rugs: [PlanScene.Element] = []
+        var items: [PlanScene.Element] = []
+        var raisedItems: [PlanScene.Element] = []
+        var walls: [PlanScene.Element] = []
+        var walkways: [PlanScene.Element] = []
+        var violations: [PlanScene.Element] = []
+        var dimensions: [PlanScene.Element] = []
+        var furniture: [PlanScene.Element] = []
+        var leaders: [PlanScene.Element] = []
+        var text: [PlanScene.Element] = []
+
+        var all: [PlanScene.Element] {
+            floor + clearances + rugs + items + raisedItems + features + walls + walkways + violations + dimensions
+                + furniture + leaders + text
+        }
+    }
+
+    init(room: Room, layout: Layout?, report: RuleReport?, options: PlanOptions) {
+        self.room = room
+        self.layout = layout
+        self.report = report
+        self.options = options
+        let box = room.outlinePolygon.boundingBox
+        self.origin = box.min
+        self.scale = options.pixelsPerMeter
+        self.bounds = PlanScene.Size(
+            width: (box.width + 2 * options.margin) * options.pixelsPerMeter,
+            height: (box.depth + 2 * options.margin) * options.pixelsPerMeter)
+        self.placer = LabelPlacer(
+            canvas: PlanScene.Rect(minX: 0, minY: 0, maxX: bounds.width, maxY: bounds.height))
+    }
+
+    // MARK: Coordinates
+
+    /// A room point in scene units, as a `Vec2` so geometry helpers apply.
+    func px(_ point: Vec2) -> Vec2 {
+        Vec2(x: (point.x - origin.x + options.margin) * scale, z: (point.z - origin.z + options.margin) * scale)
+    }
+
+    func point(_ scenePoint: Vec2) -> PlanScene.Point {
+        PlanScene.Point(x: scenePoint.x, y: scenePoint.z)
+    }
+
+    func scenePoint(_ roomPoint: Vec2) -> PlanScene.Point {
+        point(px(roomPoint))
+    }
+
+    // MARK: Build
+
+    mutating func build() -> PlanScene {
+        let outline = room.outline.map(px)
+        layers.floor.append(PlanScene.Element(.polygon(outline.map(point)), style: .floor))
+        placer.barriers += polygonEdges(outline)
+
+        addFurniture()
+        addWalls()
+        addOverlays()
+        addFeatures()
+        addItems()
+        addOpeningLabels()
+        addWallLabels()
+        addFeatureLabels()
+        addItemLabels()
+        return PlanScene(bounds: bounds, elements: layers.all)
+    }
+
+    // MARK: Title, scale bar, axis marker
+
+    mutating func addFurniture() {
+        let left = 0.25 * scale
+        var title = room.name
+        if let layout { title += " — \(layout.name)" }
+        addFixedText([title], at: PlanScene.Point(x: left, y: 0.3 * scale), anchor: .start, size: 13, bold: true)
+        if let report {
+            let failing = orderedUnique(
+                report.findings.filter { $0.severity == .hard && $0.status == .fail }.map(\.ruleID.rawValue))
+            var status = report.isValid ? "VALID" : "INVALID, fails \(failing.joined(separator: ", "))"
+            status += String(format: " · soft score %.2f", report.softScore)
+            addFixedText(
+                [status], at: PlanScene.Point(x: left, y: 0.3 * scale + 18), anchor: .start, size: 11, bold: false,
+                style: report.isValid ? .label : .violation)
+        }
+
+        // Scale bar: four feet in one-foot blocks, bottom left.
+        let foot = Length.metersPerFoot * scale
+        let barY = bounds.height - 0.4 * scale
+        let barHeight = 6.0
+        for block in 0..<4 {
+            let x = left + Double(block) * foot
+            let corners = [
+                PlanScene.Point(x: x, y: barY), PlanScene.Point(x: x + foot, y: barY),
+                PlanScene.Point(x: x + foot, y: barY + barHeight), PlanScene.Point(x: x, y: barY + barHeight),
+            ]
+            layers.furniture.append(
+                PlanScene.Element(
+                    block.isMultiple(of: 2) ? .polygon(corners) : .polyline(corners + [corners[0]]),
+                    style: .scaleBar))
+        }
+        for (feet, text) in [(0, "0"), (2, "2′"), (4, "4′")] {
+            addFixedText(
+                [text], at: PlanScene.Point(x: left + Double(feet) * foot, y: barY - 8), anchor: .middle, size: 9,
+                bold: false, style: .scaleBar)
+        }
+
+        // Axis marker: +x to the right and +z down the page, bottom right.
+        let length = 0.4 * scale
+        let axisOrigin = PlanScene.Point(
+            x: bounds.width - 0.55 * scale - length, y: bounds.height - 0.3 * scale - length)
+        layers.furniture.append(PlanScene.Element(.circle(center: axisOrigin, radius: 2.5), style: .axis))
+        let xTip = PlanScene.Point(x: axisOrigin.x + length, y: axisOrigin.y)
+        let zTip = PlanScene.Point(x: axisOrigin.x, y: axisOrigin.y + length)
+        for (tip, direction) in [(xTip, Vec2(x: 1, z: 0)), (zTip, Vec2(x: 0, z: 1))] {
+            layers.furniture.append(PlanScene.Element(.polyline([axisOrigin, tip]), style: .axis))
+            let side = Vec2(x: -direction.z, z: direction.x)
+            let tipVector = Vec2(x: tip.x, z: tip.y)
+            let head = [tipVector, tipVector - direction * 8 + side * 4, tipVector - direction * 8 - side * 4]
+            layers.furniture.append(PlanScene.Element(.polygon(head.map(point)), style: .axis))
+        }
+        addFixedText(
+            ["+x"], at: PlanScene.Point(x: xTip.x + 5, y: xTip.y), anchor: .start, size: 11, bold: true, style: .axis)
+        addFixedText(
+            ["+z"], at: PlanScene.Point(x: zTip.x, y: zTip.y + 11), anchor: .middle, size: 11, bold: true,
+            style: .axis)
+    }
+
+    mutating func addFixedText(
+        _ lines: [String],
+        at position: PlanScene.Point,
+        anchor: PlanScene.TextAnchor,
+        size: Double,
+        bold: Bool,
+        style: PlanScene.StyleClass = .label
+    ) {
+        placer.claim(PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: size))
+        layers.text.append(
+            PlanScene.Element(
+                .text(lines: lines, position: position, anchor: anchor, fontSize: size, bold: bold), style: style))
+    }
+
+    // MARK: Walls and openings
+
+    mutating func addWalls() {
+        var chains: [[Vec2]] = []
+        var current: [Vec2] = []
+        for wall in room.walls {
+            let start = px(wall.start)
+            let end = px(wall.end)
+            let direction = (end - start).normalized
+            let length = wall.length * scale
+            let gaps = room.openings.filter { $0.wallID == wall.id }
+                .map { ($0.offset * scale, ($0.offset + $0.width) * scale) }
+                .sorted { $0.0 < $1.0 }
+            var pieces: [(Double, Double)] = []
+            var cursor = 0.0
+            for (gapStart, gapEnd) in gaps {
+                if gapStart > cursor + 1e-6 { pieces.append((cursor, gapStart)) }
+                cursor = max(cursor, gapEnd)
+            }
+            if cursor < length - 1e-6 { pieces.append((cursor, length)) }
+            for (from, to) in pieces {
+                let a = start + direction * from
+                let b = start + direction * to
+                if let last = current.last, last.distance(to: a) < 1e-6 {
+                    current.append(b)
+                } else {
+                    if !current.isEmpty { chains.append(current) }
+                    current = [a, b]
+                }
+            }
+        }
+        if !current.isEmpty { chains.append(current) }
+        if chains.count > 1, let first = chains.first, let last = chains.last, let tail = last.last,
+            let head = first.first, tail.distance(to: head) < 1e-6
+        {
+            chains[0] = last + first.dropFirst()
+            chains.removeLast()
+        } else if chains.count == 1, let only = chains.first, let tail = only.last, let head = only.first,
+            tail.distance(to: head) < 1e-6, only.count > 2
+        {
+            // A room without openings: run past the first corner so it is joined like the others.
+            chains[0] = only + [only[1]]
+        }
+        for chain in chains {
+            layers.walls.append(PlanScene.Element(.polyline(chain.map(point)), style: .wall))
+        }
+
+        for opening in room.openings {
+            addOpening(opening)
+        }
+    }
+
+    mutating func addOpening(_ opening: Opening) {
+        guard let span = opening.segment(in: room), let inward = opening.inwardNormal(in: room) else { return }
+        let a = px(span.a)
+        let b = px(span.b)
+        let along = (b - a).normalized
+        let half = SceneBuilder.wallThickness / 2
+        let width = opening.width * scale
+
+        // Jambs across the wall at both ends.
+        let jambStyle: PlanScene.StyleClass = opening.kind == .window ? .window : .opening
+        for end in [a, b] {
+            layers.walls.append(
+                PlanScene.Element(
+                    .polyline([point(end - inward * half), point(end + inward * half)]), style: jambStyle,
+                    subject: opening.id))
+        }
+
+        switch opening.kind {
+        case .window:
+            for offset in [-half, 0, half] {
+                layers.walls.append(
+                    PlanScene.Element(
+                        .polyline([point(a + inward * offset), point(b + inward * offset)]), style: .window,
+                        subject: opening.id))
+            }
+        case .passage:
+            break
+        case .door, .closetDoor:
+            let swing = opening.swing
+            switch swing?.style {
+            case .sliding, .pocket:
+                // Two overlapping panels, one on each face of the wall.
+                let panel = width * 0.55
+                for (from, direction, face) in [(a, along, inward), (b, -along, -inward)] {
+                    let corners = [
+                        from, from + direction * panel, from + direction * panel + face * half, from + face * half,
+                    ]
+                    layers.walls.append(
+                        PlanScene.Element(
+                            .polyline((corners + [from]).map(point)), style: .opening, subject: opening.id))
+                }
+            case .bifold:
+                let into = swing?.direction == .outward ? -inward : inward
+                let depth = width / 4
+                let zigzag = [0.0, 0.25, 0.5, 0.75, 1.0].enumerated().map { index, fraction in
+                    point(a + along * (width * fraction) + into * (index.isMultiple(of: 2) ? 0 : depth))
+                }
+                layers.walls.append(PlanScene.Element(.polyline(zigzag), style: .opening, subject: opening.id))
+            case .hinged, nil:
+                let into = swing?.direction == .outward ? -inward : inward
+                let hinges: [DoorSwing.Hinge] = swing.map { [$0.hinge] } ?? [.nearStart, .nearEnd]
+                for hinge in hinges {
+                    let hingePoint = hinge == .nearStart ? a : b
+                    let closed = hinge == .nearStart ? along : -along
+                    let sweep = closed.rotated(byDegrees: 90).dot(into) > 0 ? 90.0 : -90.0
+                    layers.walls.append(
+                        PlanScene.Element(
+                            .arc(
+                                center: point(hingePoint), radius: width, startDegrees: yawDegrees(of: closed),
+                                sweepDegrees: sweep), style: .doorSwing, subject: opening.id))
+                    if swing != nil {
+                        layers.walls.append(
+                            PlanScene.Element(
+                                .polyline([point(hingePoint), point(hingePoint + into * width)]), style: .opening,
+                                subject: opening.id))
+                    }
+                    let sector = Sector(
+                        center: hingePoint, radius: width, startDegrees: yawDegrees(of: closed), sweepDegrees: sweep)
+                    placer.obstacles.append(LabelPlacer.Obstacle(shape: sector.shape(), owner: nil, weight: 40))
+                }
+            }
+        }
+    }
+
+    // MARK: Report overlays
+
+    mutating func addOverlays() {
+        guard let report else { return }
+        var seen = Set<PlanScene.Shape>()
+        var violatedItems: [String] = []
+        for finding in report.findings {
+            let failing = finding.status == .fail
+            if failing && finding.severity == .hard {
+                violatedItems += finding.itemIDs
+            }
+            for overlay in finding.overlays {
+                let style: PlanScene.StyleClass
+                switch overlay.kind {
+                case .clearance:
+                    guard options.showClearances else { continue }
+                    style = .clearance
+                case .walkway:
+                    guard options.showClearances else { continue }
+                    style = .walkway
+                case .measurement:
+                    guard failing else { continue }
+                    style = .violation
+                case .violation:
+                    guard failing else { continue }
+                    style = .violation
+                }
+                let shape: PlanScene.Shape
+                switch overlay.geometry {
+                case .shape(let convex):
+                    shape = .polygon(convex.vertices.map(scenePoint))
+                case .path(let points):
+                    let isArea = overlay.kind == .clearance || overlay.kind == .violation
+                    shape = isArea ? .polygon(points.map(scenePoint)) : .polyline(points.map(scenePoint))
+                case .segment(let segment):
+                    shape = .polyline([scenePoint(segment.a), scenePoint(segment.b)])
+                }
+                guard seen.insert(shape).inserted else { continue }
+                let element = PlanScene.Element(shape, style: style)
+                switch style {
+                case .clearance: layers.clearances.append(element)
+                case .walkway: layers.walkways.append(element)
+                default: layers.violations.append(element)
+                }
+            }
+        }
+        for id in orderedUnique(violatedItems) {
+            guard let item = layout?.item(id) else { continue }
+            layers.violations.append(
+                PlanScene.Element(.polygon(item.footprint.corners.map(scenePoint)), style: .violation, subject: id))
+        }
+    }
+
+    // MARK: Features and items
+
+    mutating func addFeatures() {
+        for feature in room.fixedFeatures {
+            let corners = feature.footprint.corners.map(px)
+            layers.features.append(
+                PlanScene.Element(.polygon(corners.map(point)), style: .feature, subject: feature.id))
+            if feature.kind != .column {
+                layers.features += frontMarker(of: feature.footprint, subject: feature.id)
+            }
+            placer.obstacles.append(
+                LabelPlacer.Obstacle(shape: ConvexShape(vertices: corners), owner: feature.id, weight: 100))
+        }
+    }
+
+    mutating func addItems() {
+        guard let layout else { return }
+        for item in layout.items {
+            let corners = item.footprint.corners.map(px)
+            let style: PlanScene.StyleClass
+            if item.kind == .rug {
+                style = .rug
+            } else {
+                style = item.mount == .floor ? .item : .raisedItem
+            }
+            var elements = [PlanScene.Element(.polygon(corners.map(point)), style: style, subject: item.id)]
+            if SceneBuilder.hasFront(item.kind) {
+                elements += frontMarker(of: item.footprint, subject: item.id)
+            }
+            switch style {
+            case .rug: layers.rugs += elements
+            case .item: layers.items += elements
+            default: layers.raisedItems += elements
+            }
+            if item.kind != .rug {
+                placer.obstacles.append(
+                    LabelPlacer.Obstacle(shape: ConvexShape(vertices: corners), owner: item.id, weight: 100))
+            }
+        }
+    }
+
+    /// Kinds whose facing matters; round or flat things have no front marker.
+    static func hasFront(_ kind: FurnitureKind) -> Bool {
+        switch kind {
+        case .rug, .plant, .floorLamp, .tableLamp, .ceilingLight: false
+        default: true
+        }
+    }
+
+    /// A thick line along the front edge and a small triangle pointing out of it.
+    func frontMarker(of box: OrientedBox, subject: String) -> [PlanScene.Element] {
+        let front = box.frontEdge
+        let height = min(0.14, box.depth * 0.35, box.width * 0.35)
+        let apex = front.midpoint
+        let base = apex - box.forward * height
+        let triangle = [apex, base + box.right * (height * 0.8), base - box.right * (height * 0.8)]
+        return [
+            PlanScene.Element(
+                .polyline([scenePoint(front.a), scenePoint(front.b)]), style: .itemFront, subject: subject),
+            PlanScene.Element(.polygon(triangle.map(scenePoint)), style: .itemFront, subject: subject),
+        ]
+    }
+
+    // MARK: Labels outside the walls
+
+    mutating func addOpeningLabels() {
+        for opening in room.openings {
+            guard let span = opening.segment(in: room), let inward = opening.inwardNormal(in: room) else { continue }
+            let text = "\(SceneBuilder.words(for: opening.kind)) \(opening.id)"
+            placeOutside(
+                [text], subject: opening.id, middle: span.midpoint, along: span.direction, outward: -inward,
+                slides: [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.2, -1.2])
+        }
+    }
+
+    mutating func addWallLabels() {
+        if options.showDimensions {
+            for wall in room.walls {
+                let outward = -wall.inwardNormal
+                let offset = outward * 0.15
+                let tick = outward * 0.06
+                let a = wall.start + offset
+                let b = wall.end + offset
+                let line = PlanScene.Element(
+                    .polyline([scenePoint(a), scenePoint(b)]), style: .dimension, subject: wall.id)
+                layers.dimensions.append(line)
+                for end in [a, b] {
+                    layers.dimensions.append(
+                        PlanScene.Element(
+                            .polyline([scenePoint(end - tick), scenePoint(end + tick)]), style: .dimension,
+                            subject: wall.id))
+                }
+                placer.barriers.append(Segment(a: px(a), b: px(b)))
+            }
+        }
+        guard options.showWallIDs else { return }
+        for wall in room.walls {
+            var lines = [wall.id]
+            if options.showDimensions { lines.append(Length.feetAndInches(wall.length)) }
+            let limit = wall.length / 2
+            let slides = [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.3, -1.3, 1.8, -1.8].filter { abs($0) <= limit }
+            placeOutside(
+                lines, subject: wall.id, middle: wall.segment.midpoint, along: wall.segment.direction,
+                outward: -wall.inwardNormal, slides: slides)
+        }
+    }
+
+    /// Places a label on the far side of a wall from the room, pushed away from the wall and slid along it until it
+    /// fits.
+    mutating func placeOutside(
+        _ lines: [String],
+        subject: String,
+        middle: Vec2,
+        along: Vec2,
+        outward: Vec2,
+        slides: [Double]
+    ) {
+        let size = SceneBuilder.labelSize
+        let height = Double(lines.count) * PlanScene.lineHeight * size
+        var candidates: [(cost: Double, position: PlanScene.Point, anchor: PlanScene.TextAnchor)] = []
+        for offset in [0.3, 0.5, 0.75, 1.0] {
+            for slide in slides {
+                let base = px(middle + along * slide + outward * offset)
+                let anchor: PlanScene.TextAnchor
+                var position = point(base)
+                if abs(outward.x) > 0.5 {
+                    anchor = outward.x > 0 ? .start : .end
+                } else {
+                    anchor = .middle
+                    position.y += (outward.z > 0 ? 1 : -1) * height / 2
+                }
+                candidates.append((abs(slide) + (offset - 0.3) * 1.5, position, anchor))
+            }
+        }
+        candidates.sort { $0.cost < $1.cost }
+        let options = candidates.map { candidate in
+            LabelPlacer.Candidate(
+                lines: lines, position: candidate.position, anchor: candidate.anchor, fontSize: size, cost: 0)
+        }
+        let chosen = placer.choose(options, owner: nil) ?? options[0]
+        placer.claim(chosen.box)
+        layers.text.append(
+            PlanScene.Element(
+                .text(
+                    lines: chosen.lines, position: chosen.position, anchor: chosen.anchor, fontSize: chosen.fontSize,
+                    bold: false), style: .label, subject: subject))
+    }
+
+    static func words(for kind: Opening.Kind) -> String {
+        switch kind {
+        case .door: "DOOR"
+        case .window: "WINDOW"
+        case .passage: "PASSAGE"
+        case .closetDoor: "CLOSET DOOR"
+        }
+    }
+
+    static func words(for kind: FixedFeature.Kind) -> String {
+        switch kind {
+        case .fireplace: "FIREPLACE"
+        case .radiator: "RADIATOR"
+        case .builtIn: "BUILT-IN"
+        case .column: "COLUMN"
+        case .closet: "CLOSET"
+        case .vent: "VENT"
+        case .outlet: "OUTLET"
+        case .other: "FEATURE"
+        }
+    }
+
+    // MARK: Labels on features and items
+
+    mutating func addFeatureLabels() {
+        for feature in room.fixedFeatures {
+            let word = SceneBuilder.words(for: feature.kind)
+            let variants = [["\(word) \(feature.id)"], [word, feature.id]]
+            placeLabel(variants, subject: feature.id, box: feature.footprint, tryInside: true)
+        }
+    }
+
+    mutating func addItemLabels() {
+        guard let layout else { return }
+        // Inside labels first, largest items first but rugs last, since rugs have the most room to spare; then
+        // leaders for the rest in layout order.
+        let ordered = layout.items.enumerated().sorted { first, second in
+            let firstRug = first.element.kind == .rug
+            let secondRug = second.element.kind == .rug
+            if firstRug != secondRug { return !firstRug }
+            let firstArea = first.element.size.width * first.element.size.depth
+            let secondArea = second.element.size.width * second.element.size.depth
+            return firstArea != secondArea ? firstArea > secondArea : first.offset < second.offset
+        }.map(\.element)
+        var pending: [PlacedItem] = []
+        for item in ordered {
+            let short = min(item.size.width, item.size.depth)
+            if short >= SceneBuilder.minimumInsideLabelSide,
+                placeInside(SceneBuilder.lineVariants(item.id), subject: item.id, box: item.footprint)
+            {
+                continue
+            }
+            pending.append(item)
+        }
+        for item in layout.items where pending.contains(where: { $0.id == item.id }) {
+            placeLeader([item.id], subject: item.id, box: item.footprint)
+        }
+    }
+
+    mutating func placeLabel(_ variants: [[String]], subject: String, box: OrientedBox, tryInside: Bool) {
+        if tryInside, placeInside(variants, subject: subject, box: box) { return }
+        placeLeader(variants[0], subject: subject, box: box)
+    }
+
+    /// The ID on one line, then split after hyphens onto two or three lines, never leaving a number alone.
+    static func lineVariants(_ id: String) -> [[String]] {
+        var parts: [String] = []
+        for piece in id.split(separator: "-", omittingEmptySubsequences: false) {
+            if let last = parts.last, piece.allSatisfy(\.isNumber) {
+                parts[parts.count - 1] = last + "-" + piece
+            } else if parts.isEmpty {
+                parts.append(String(piece))
+            } else {
+                parts[parts.count - 1] += "-"
+                parts.append(String(piece))
+            }
+        }
+        var variants = [[id]]
+        if parts.count >= 2 {
+            let splits = (1..<parts.count).map { index in
+                [parts[..<index].joined(), parts[index...].joined()]
+            }
+            if let best = splits.min(by: { $0.map(\.count).max()! < $1.map(\.count).max()! }) {
+                variants.append(best)
+            }
+        }
+        if parts.count >= 3 {
+            variants.append([parts[0], parts[1..<(parts.count - 1)].joined(), parts[parts.count - 1]])
+        }
+        return variants
+    }
+
+    /// Tries to put the label inside `box`, clear of every other item and label. Returns whether it did.
+    mutating func placeInside(_ variants: [[String]], subject: String, box: OrientedBox) -> Bool {
+        let shape = ConvexShape(vertices: box.corners.map(px))
+        let marker = frontMarker(of: box, subject: subject).compactMap { element -> ConvexShape? in
+            guard case .polygon(let points) = element.shape else { return nil }
+            return ConvexShape(vertices: points.map { Vec2(x: $0.x, z: $0.y) })
+        }
+        let steps = [0.0, 0.2, -0.2, 0.4, -0.4, 0.6, -0.6]
+        var offsets: [(Double, Double)] = []
+        for u in steps {
+            for v in steps {
+                offsets.append((u, v))
+            }
+        }
+        offsets.sort { ($0.0 * $0.0 + $0.1 * $0.1) < ($1.0 * $1.0 + $1.1 * $1.1) }
+        var size = SceneBuilder.labelSize
+        while size >= SceneBuilder.smallestLabelSize {
+            for lines in variants {
+                for (u, v) in offsets {
+                    let center = px(box.center + box.right * (u * box.width / 2) + box.forward * (v * box.depth / 2))
+                    let candidate = LabelPlacer.Candidate(
+                        lines: lines, position: point(center), anchor: .middle, fontSize: size, cost: 0)
+                    let padded = candidate.box.expanded(by: 1.5)
+                    let paddedShape = padded.shape
+                    guard padded.corners.allSatisfy({ shape.contains(Vec2(x: $0.x, z: $0.y)) }) else { continue }
+                    guard !marker.contains(where: { $0.overlaps(paddedShape) }) else { continue }
+                    guard placer.isFree(candidate.box),
+                        placer.penalty(for: candidate.box, ignoring: subject, hardOnly: true) == 0
+                    else { continue }
+                    placer.claim(candidate.box)
+                    layers.text.append(
+                        PlanScene.Element(
+                            .text(
+                                lines: lines, position: candidate.position, anchor: .middle, fontSize: size, bold: false
+                            ),
+                            style: .label, subject: subject))
+                    return true
+                }
+            }
+            size -= 1
+        }
+        return false
+    }
+
+    /// Puts the label beside `box` and joins it to the box's center with a leader line.
+    mutating func placeLeader(_ lines: [String], subject: String, box: OrientedBox) {
+        let center = px(box.center)
+        let own = ConvexShape(vertices: box.corners.map(px))
+        let size = SceneBuilder.labelSize
+        var candidates: [LabelPlacer.Candidate] = []
+        let estimate = PlanScene.textBox(lines: lines, at: point(center), anchor: .middle, fontSize: size)
+        let halfWidth = (estimate.maxX - estimate.minX) / 2
+        let halfHeight = (estimate.maxY - estimate.minY) / 2
+        for gap in [0.08, 0.2, 0.35, 0.55, 0.8, 1.1] {
+            for step in 0..<16 {
+                let angle = Double(step) * 22.5
+                let direction = Vec2(x: sin(angle * .pi / 180), z: cos(angle * .pi / 180))
+                // Push the box's center out far enough that the gap is between the box's edge and the item's reach.
+                let extent = abs(direction.x) * halfWidth + abs(direction.z) * halfHeight
+                let reach =
+                    (abs(direction.dot(box.right)) * box.width + abs(direction.dot(box.forward)) * box.depth) / 2
+                let position = center + direction * (reach * scale + gap * scale + extent)
+                candidates.append(
+                    LabelPlacer.Candidate(
+                        lines: lines, position: point(position), anchor: .middle, fontSize: size,
+                        cost: gap * 100 + Double(step % 2) * 3))
+            }
+        }
+        let room = Polygon(vertices: self.room.outline.map(px))
+        let usable = candidates.filter { candidate in
+            let shape = candidate.box.expanded(by: 1).shape
+            guard !own.overlaps(shape) else { return false }
+            let end = SceneBuilder.nearestPoint(on: candidate.box, to: center)
+            return !placer.barriers.contains { Segment(a: center, b: end).intersects($0) }
+        }.map { candidate -> LabelPlacer.Candidate in
+            var scored = candidate
+            if !room.contains(Vec2(x: candidate.box.center.x, z: candidate.box.center.y)) { scored.cost += 60 }
+            let leader = Segment(a: center, b: SceneBuilder.nearestPoint(on: candidate.box, to: center))
+            for obstacle in placer.obstacles where obstacle.weight >= 100 && obstacle.owner != subject {
+                if !obstacle.shape.contains(center), SceneBuilder.crosses(leader, obstacle.shape) { scored.cost += 60 }
+            }
+            return scored
+        }
+        let chosen = placer.choose(usable, owner: subject) ?? usable.first ?? candidates[0]
+        placer.claim(chosen.box)
+        let end = SceneBuilder.nearestPoint(on: chosen.box, to: center)
+        layers.leaders.append(
+            PlanScene.Element(.polyline([point(center), point(end)]), style: .label, subject: subject))
+        layers.leaders.append(
+            PlanScene.Element(.circle(center: point(center), radius: 1.8), style: .label, subject: subject))
+        layers.text.append(
+            PlanScene.Element(
+                .text(lines: chosen.lines, position: chosen.position, anchor: .middle, fontSize: size, bold: false),
+                style: .label, subject: subject))
+    }
+
+    /// Whether the segment enters the shape.
+    static func crosses(_ segment: Segment, _ shape: ConvexShape) -> Bool {
+        shape.contains(segment.a) || shape.contains(segment.b) || shape.edges.contains { $0.intersects(segment) }
+    }
+
+    static func nearestPoint(on rect: PlanScene.Rect, to point: Vec2) -> Vec2 {
+        Vec2(x: min(max(point.x, rect.minX), rect.maxX), z: min(max(point.z, rect.minY), rect.maxY))
+    }
+}
+
+/// Keeps track of where labels may go: the canvas, lines they must not cross, things they should not cover, and the
+/// labels already placed.
+private struct LabelPlacer {
+    struct Obstacle {
+        var shape: ConvexShape
+        /// The ID of the thing this is, so its own label may cover it.
+        var owner: String?
+        var weight: Double
+    }
+
+    struct Candidate {
+        var lines: [String]
+        var position: PlanScene.Point
+        var anchor: PlanScene.TextAnchor
+        var fontSize: Double
+        var cost: Double
+
+        var box: PlanScene.Rect {
+            PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize)
+        }
+    }
+
+    let canvas: PlanScene.Rect
+    var placed: [PlanScene.Rect] = []
+    /// Walls, the outline and dimension lines, which no label may cross.
+    var barriers: [Segment] = []
+    var obstacles: [Obstacle] = []
+
+    init(canvas: PlanScene.Rect) {
+        self.canvas = canvas
+    }
+
+    mutating func claim(_ box: PlanScene.Rect) {
+        placed.append(box)
+    }
+
+    /// Inside the canvas, clear of every placed label, and crossing no barrier.
+    func isFree(_ box: PlanScene.Rect) -> Bool {
+        let padded = box.expanded(by: 2)
+        guard canvas.contains(box) else { return false }
+        guard !placed.contains(where: { $0.intersects(padded) }) else { return false }
+        return !barriers.contains { LabelPlacer.crosses($0, box.expanded(by: SceneBuilder.wallThickness / 2 + 2)) }
+    }
+
+    /// The summed weight of the obstacles the box covers, other than `owner`'s own. With `hardOnly`, only obstacles
+    /// of weight 100 (items and features) count.
+    func penalty(for box: PlanScene.Rect, ignoring owner: String?, hardOnly: Bool = false) -> Double {
+        let shape = box.expanded(by: 1).shape
+        return obstacles.reduce(0) { total, obstacle in
+            guard obstacle.owner == nil || obstacle.owner != owner else { return total }
+            guard !hardOnly || obstacle.weight >= 100 else { return total }
+            return obstacle.shape.overlaps(shape) ? total + obstacle.weight : total
+        }
+    }
+
+    /// The free candidate with the lowest cost plus penalty, or `nil` when none is free.
+    func choose(_ candidates: [Candidate], owner: String?) -> Candidate? {
+        var best: (score: Double, candidate: Candidate)?
+        for candidate in candidates where isFree(candidate.box) {
+            let score = candidate.cost + penalty(for: candidate.box, ignoring: owner)
+            if best == nil || score < best!.score {
+                best = (score, candidate)
+            }
+        }
+        return best?.candidate
+    }
+
+    static func crosses(_ segment: Segment, _ rect: PlanScene.Rect) -> Bool {
+        let inside = { (point: Vec2) in
+            point.x > rect.minX && point.x < rect.maxX && point.z > rect.minY && point.z < rect.maxY
+        }
+        if inside(segment.a) || inside(segment.b) { return true }
+        let corners = rect.corners.map { Vec2(x: $0.x, z: $0.y) }
+        for index in corners.indices {
+            if segment.intersects(Segment(a: corners[index], b: corners[(index + 1) % corners.count])) { return true }
+        }
+        return false
+    }
+}
+
+extension PlanScene.Rect {
+    fileprivate var shape: ConvexShape {
+        ConvexShape(vertices: corners.map { Vec2(x: $0.x, z: $0.y) })
+    }
+}
+
+/// The elements of `values` in their first order, without repeats.
+private func orderedUnique(_ values: [String]) -> [String] {
+    var seen = Set<String>()
+    return values.filter { seen.insert($0).inserted }
+}

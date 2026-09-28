@@ -1,0 +1,251 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+struct PlanSceneBuilderTests {
+    private func fixtureScene(
+        _ room: String,
+        _ variant: String?,
+        withReport: Bool = false,
+        options: PlanOptions = PlanOptions()
+    ) throws -> PlanScene {
+        let validRoom = try fixtureCatalog.room(room)
+        let layout = try variant.map { try fixtureCatalog.layout(room: room, variant: $0) }
+        let report = withReport ? layout.map { RuleCatalog.standard.evaluate(room: validRoom, layout: $0) } : nil
+        return PlanSceneBuilder.build(room: validRoom, layout: layout, report: report, options: options)
+    }
+
+    @Test func sceneContainsOneLabelPerItemWallAndOpening() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        let scene = PlanSceneBuilder.build(room: room, layout: layout, report: nil, options: PlanOptions())
+        let subjects = room.walls.map(\.id) + room.openings.map(\.id) + layout.items.map(\.id)
+        for subject in subjects {
+            let labels = scene.labels(for: subject)
+            #expect(labels.count == 1, "\(subject) has \(labels.count) labels")
+            #expect(labels.first?.lines.joined().contains(subject) == true, "\(subject)'s label is \(labels)")
+        }
+    }
+
+    @Test func doorIsLabeledWithKindAndID() throws {
+        let scene = try fixtureScene("living-dining-open", nil)
+        #expect(scene.labels(for: "door-1").first?.lines == ["DOOR door-1"])
+        #expect(scene.labels(for: "window-2").first?.lines == ["WINDOW window-2"])
+        #expect(scene.labels(for: "passage-1").first?.lines == ["PASSAGE passage-1"])
+        let closet = try fixtureScene("bedroom-rect", nil)
+        #expect(closet.labels(for: "closet-1").first?.lines == ["CLOSET DOOR closet-1"])
+    }
+
+    @Test func plusZPointsDownThePage() throws {
+        let room = makeRoom(outline: rectangle(width: 4, depth: 5).vertices)
+        let layout = makeLayout(items: [
+            makeItem(id: "near", position: Vec2(x: 2, z: 1)),
+            makeItem(id: "far", position: Vec2(x: 2, z: 4)),
+        ])
+        let scene = PlanSceneBuilder.build(room: room, layout: layout, report: nil, options: PlanOptions())
+        let svg = SVGPlanWriter.svg(scene)
+        let near = try #require(svgPolygonCenter(svg, subject: "near"))
+        let far = try #require(svgPolygonCenter(svg, subject: "far"))
+        #expect(far.y > near.y)
+        #expect(isClose(far.x, near.x, within: 0.01))
+        #expect(isClose(far.y - near.y, 300, within: 0.01))
+    }
+
+    @Test func yaw90ItemFrontMarkerIsOnItsRightSide() throws {
+        let room = makeRoom(outline: rectangle(width: 4, depth: 5).vertices)
+        for (yaw, expected) in [(0.0, "down"), (90.0, "right"), (180.0, "up"), (270.0, "left")] {
+            let item = makeItem(id: "chair", width: 0.8, depth: 0.6, position: Vec2(x: 2, z: 2), yawDegrees: yaw)
+            let scene = PlanSceneBuilder.build(
+                room: room, layout: makeLayout(items: [item]), report: nil, options: PlanOptions())
+            let center = try #require(scene.polygons(style: .item, subject: "chair").first.map(centroid))
+            let marker = try #require(scene.polygons(style: .itemFront, subject: "chair").first.map(centroid))
+            let offset = PlanScene.Point(x: marker.x - center.x, y: marker.y - center.y)
+            let direction =
+                abs(offset.x) > abs(offset.y) ? (offset.x > 0 ? "right" : "left") : (offset.y > 0 ? "down" : "up")
+            #expect(direction == expected, "yaw \(yaw)")
+        }
+    }
+
+    @Test func violationsAreDrawnOnlyWhenReportHasFailures() throws {
+        let broken = try fixtureScene("living-rect", "chair-in-door-swing", withReport: true)
+        #expect(!broken.elements(style: .violation).isEmpty)
+        #expect(broken.polygons(style: .violation, subject: "armchair-1").count == 1)
+
+        let good = try fixtureScene("living-rect", "good", withReport: true)
+        #expect(good.elements(style: .violation).isEmpty)
+        #expect(!good.elements(style: .clearance).isEmpty)
+
+        let unchecked = try fixtureScene("living-rect", "chair-in-door-swing")
+        #expect(unchecked.elements(style: .violation).isEmpty)
+        #expect(unchecked.elements(style: .clearance).isEmpty)
+    }
+
+    @Test func dimensionsAreInFeetAndInches() throws {
+        let scene = try fixtureScene("living-rect", nil)
+        #expect(scene.labels(for: "wall-1").first?.lines == ["wall-1", "16′ 0″"])
+        #expect(scene.labels(for: "wall-2").first?.lines == ["wall-2", "14′ 0″"])
+        #expect(!scene.elements(style: .dimension).isEmpty)
+        let text = scene.allText.joined(separator: "\n")
+        #expect(!text.contains(" m"))
+
+        var options = PlanOptions()
+        options.showDimensions = false
+        let bare = try fixtureScene("living-rect", nil, options: options)
+        #expect(bare.labels(for: "wall-1").first?.lines == ["wall-1"])
+        #expect(bare.elements(style: .dimension).isEmpty)
+    }
+
+    @Test func scaleBarAndAxisMarkerAreDrawn() throws {
+        let scene = try fixtureScene("office-small", nil)
+        #expect(!scene.elements(style: .scaleBar).isEmpty)
+        let axisText = scene.texts(style: .axis).flatMap(\.lines)
+        #expect(axisText.contains("+x"))
+        #expect(axisText.contains("+z"))
+    }
+
+    @Test(arguments: [
+        ("living-rect", "good"), ("living-l-shaped", "armchair-in-notch"),
+        ("living-dining-open", "sideboard-on-column"),
+        ("bedroom-rect", "good"), ("office-small", "good"), ("dining-rect", "good"),
+    ])
+    func labelsDoNotOverlapEachOther(_ room: String, _ variant: String) throws {
+        let scene = try fixtureScene(room, variant, withReport: true)
+        let boxes = scene.texts(style: nil).map(\.box)
+        for first in boxes.indices {
+            for second in boxes.indices where second > first {
+                #expect(!boxes[first].intersects(boxes[second]), "\(scene.texts(style: nil)[first].lines)")
+            }
+        }
+    }
+
+    @Test func largeItemLabelSitsInsideItsItemAndSmallOneGetsALeader() throws {
+        let room = makeRoom(outline: rectangle(width: 5, depth: 5).vertices)
+        let layout = makeLayout(items: [
+            makeItem(id: "sofa-1", kind: .sofa, width: 2.2, depth: 0.95, position: Vec2(x: 2.5, z: 1)),
+            makeItem(id: "plant-1", kind: .plant, width: 0.35, depth: 0.35, position: Vec2(x: 2.5, z: 3.5)),
+        ])
+        let scene = PlanSceneBuilder.build(room: room, layout: layout, report: nil, options: PlanOptions())
+        let sofa = try #require(scene.polygons(style: .item, subject: "sofa-1").first)
+        let sofaLabel = try #require(scene.labels(for: "sofa-1").first)
+        let sofaShape = ConvexShape(vertices: sofa.map { Vec2(x: $0.x, z: $0.y) })
+        for corner in sofaLabel.box.corners {
+            #expect(sofaShape.contains(Vec2(x: corner.x, z: corner.y)))
+        }
+        #expect(scene.leaders(for: "sofa-1").isEmpty)
+
+        let plant = try #require(scene.polygons(style: .item, subject: "plant-1").first)
+        let plantLabel = try #require(scene.labels(for: "plant-1").first)
+        let plantShape = ConvexShape(vertices: plant.map { Vec2(x: $0.x, z: $0.y) })
+        #expect(!plantShape.overlaps(ConvexShape(vertices: plantLabel.box.corners.map { Vec2(x: $0.x, z: $0.y) })))
+        #expect(scene.leaders(for: "plant-1").count == 1)
+    }
+
+    @Test func unannotatedDoorDrawsBothSwingsAndSlidingDoorNone() throws {
+        let room = Samples.room
+        let scene = PlanSceneBuilder.build(room: room, layout: nil, report: nil, options: PlanOptions())
+        #expect(scene.arcs(subject: "door-1").count == 1)
+        #expect(scene.arcs(subject: "closet-1").count == 2)
+        let sliding = try fixtureScene("bedroom-rect", nil)
+        #expect(sliding.arcs(subject: "closet-1").isEmpty)
+        #expect(!sliding.elements(style: .opening).filter { $0.subject == "closet-1" }.isEmpty)
+    }
+
+    @Test func doorSwingsIntoTheRoom() throws {
+        // `living-rect`'s door-1 is on wall-4 (z = 0), so its arc lies at z > 0: below the wall on the page.
+        let room = try fixtureCatalog.room("living-rect")
+        let scene = PlanSceneBuilder.build(room: room, layout: nil, report: nil, options: PlanOptions())
+        let wallY = PlanOptions().margin * PlanOptions().pixelsPerMeter
+        let arc = try #require(scene.arcs(subject: "door-1").first)
+        guard case .arc(let center, let radius, let start, let sweep) = arc.shape else { return }
+        let middle = PlanScene.Point(
+            x: center.x + sin((start + sweep / 2) * .pi / 180) * radius,
+            y: center.y + cos((start + sweep / 2) * .pi / 180) * radius)
+        #expect(isClose(center.y, wallY, within: 0.01))
+        #expect(middle.y > wallY + radius * 0.5)
+    }
+}
+
+// MARK: - Scene queries
+
+extension PlanScene {
+    struct Label {
+        var lines: [String]
+        var box: PlanScene.Rect
+    }
+
+    func elements(style: StyleClass) -> [Element] {
+        elements.filter { $0.style == style }
+    }
+
+    func texts(style: StyleClass?) -> [Label] {
+        elements.compactMap { element in
+            guard style == nil || element.style == style else { return nil }
+            guard case .text(let lines, let position, let anchor, let fontSize, _) = element.shape else { return nil }
+            return Label(
+                lines: lines, box: PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize))
+        }
+    }
+
+    func labels(for subject: String) -> [Label] {
+        elements.compactMap { element in
+            guard element.style == .label, element.subject == subject else { return nil }
+            guard case .text(let lines, let position, let anchor, let fontSize, _) = element.shape else { return nil }
+            return Label(
+                lines: lines, box: PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize))
+        }
+    }
+
+    var allText: [String] {
+        elements.compactMap { element in
+            guard case .text(let lines, _, _, _, _) = element.shape else { return nil }
+            return lines.joined(separator: " ")
+        }
+    }
+
+    func polygons(style: StyleClass, subject: String) -> [[Point]] {
+        elements.compactMap { element in
+            guard element.style == style, element.subject == subject, case .polygon(let points) = element.shape else {
+                return nil
+            }
+            return points
+        }
+    }
+
+    func arcs(subject: String) -> [Element] {
+        elements.filter { element in
+            guard element.subject == subject, case .arc = element.shape else { return false }
+            return true
+        }
+    }
+
+    func leaders(for subject: String) -> [Element] {
+        elements.filter { element in
+            guard element.style == .label, element.subject == subject, case .polyline = element.shape else {
+                return false
+            }
+            return true
+        }
+    }
+}
+
+func centroid(_ points: [PlanScene.Point]) -> PlanScene.Point {
+    let x = points.map(\.x).reduce(0, +) / Double(points.count)
+    let y = points.map(\.y).reduce(0, +) / Double(points.count)
+    return PlanScene.Point(x: x, y: y)
+}
+
+/// The mean of the points of the SVG `<polygon>` of class `item` whose `data-id` is `subject`.
+func svgPolygonCenter(_ svg: String, subject: String) -> PlanScene.Point? {
+    for line in svg.split(separator: "\n") where line.contains("<polygon class=\"item\"") {
+        guard line.contains("data-id=\"\(subject)\""), let start = line.range(of: "points=\"") else { continue }
+        let rest = line[start.upperBound...]
+        guard let end = rest.firstIndex(of: "\"") else { return nil }
+        let points = rest[..<end].split(separator: " ").compactMap { pair -> PlanScene.Point? in
+            let parts = pair.split(separator: ",").compactMap { Double($0) }
+            return parts.count == 2 ? PlanScene.Point(x: parts[0], y: parts[1]) : nil
+        }
+        return points.isEmpty ? nil : centroid(points)
+    }
+    return nil
+}

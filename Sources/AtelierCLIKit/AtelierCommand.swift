@@ -5,7 +5,10 @@ public struct AtelierCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "atelier",
         abstract: "Design room layouts checked by deterministic design rules.",
-        subcommands: [SchemaCommand.self]
+        subcommands: [
+            SchemaCommand.self,
+            RenderCommand.self,
+        ]
     )
 
     public init() {}

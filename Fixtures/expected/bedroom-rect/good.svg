@@ -1,0 +1,212 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="666" height="696" viewBox="0 0 666 696" font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<style>
+  .background { fill: #ffffff; }
+  polyline, path { fill: none; stroke-linejoin: round; }
+  polygon, circle { stroke-linejoin: round; }
+  text { stroke-linejoin: round; paint-order: stroke; }
+  .floor { stroke: none; stroke-width: 1px; }
+  polygon.floor, circle.floor { fill: #f6f3ec; }
+  .wall { stroke: #1c1c1c; stroke-width: 6px; }
+  polygon.wall, circle.wall { fill: none; }
+  text.wall { fill: #1c1c1c; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .opening { stroke: #1c1c1c; stroke-width: 2px; }
+  polygon.opening, circle.opening { fill: none; }
+  text.opening { fill: #1c1c1c; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .doorSwing { stroke: #5f6670; stroke-width: 1px; stroke-dasharray: 4 3; }
+  polygon.doorSwing, circle.doorSwing { fill: none; }
+  text.doorSwing { fill: #5f6670; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .window { stroke: #1f6fb2; stroke-width: 1.5px; }
+  polygon.window, circle.window { fill: none; }
+  text.window { fill: #1f6fb2; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .feature { stroke: #6b5b45; stroke-width: 1.5px; }
+  polygon.feature, circle.feature { fill: #d8cfbf; }
+  text.feature { fill: #6b5b45; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .item { stroke: #2f3b4a; stroke-width: 1.5px; }
+  polygon.item, circle.item { fill: #e4ecf4; }
+  text.item { fill: #2f3b4a; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .raisedItem { stroke: #2f3b4a; stroke-width: 1.2px; stroke-dasharray: 5 3; }
+  polygon.raisedItem, circle.raisedItem { fill: rgba(201,214,227,0.55); }
+  text.raisedItem { fill: #2f3b4a; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .itemFront { stroke: #2f3b4a; stroke-width: 3px; }
+  polygon.itemFront, circle.itemFront { fill: #2f3b4a; }
+  text.itemFront { fill: #2f3b4a; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .rug { stroke: #b39b74; stroke-width: 1px; stroke-dasharray: 2 2; }
+  polygon.rug, circle.rug { fill: #efe2cb; }
+  text.rug { fill: #b39b74; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .label { stroke: #4a5563; stroke-width: 0.8px; }
+  polygon.label, circle.label { fill: #4a5563; }
+  text.label { fill: #111827; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .dimension { stroke: #7a828c; stroke-width: 0.8px; }
+  polygon.dimension, circle.dimension { fill: none; }
+  text.dimension { fill: #4a5563; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .clearance { stroke: rgba(46,139,87,0.80); stroke-width: 1px; stroke-dasharray: 3 3; }
+  polygon.clearance, circle.clearance { fill: rgba(46,139,87,0.10); }
+  text.clearance { fill: rgba(46,139,87,0.80); stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .walkway { stroke: rgba(43,123,214,0.45); stroke-width: 2.5px; stroke-dasharray: 7 5; }
+  polygon.walkway, circle.walkway { fill: none; }
+  text.walkway { fill: rgba(43,123,214,0.45); stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .violation { stroke: #d62828; stroke-width: 2.5px; }
+  polygon.violation, circle.violation { fill: rgba(214,40,40,0.22); }
+  text.violation { fill: #b91c1c; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .axis { stroke: #333a44; stroke-width: 1.5px; }
+  polygon.axis, circle.axis { fill: #333a44; }
+  text.axis { fill: #333a44; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  .scaleBar { stroke: #333a44; stroke-width: 1px; }
+  polygon.scaleBar, circle.scaleBar { fill: #333a44; }
+  text.scaleBar { fill: #333a44; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
+  @media (prefers-color-scheme: dark) {
+    .background { fill: #15181d; }
+    polyline, path { fill: none; stroke-linejoin: round; }
+    polygon, circle { stroke-linejoin: round; }
+    text { stroke-linejoin: round; paint-order: stroke; }
+    .floor { stroke: none; stroke-width: 1px; }
+    polygon.floor, circle.floor { fill: #21262e; }
+    .wall { stroke: #e8eaed; stroke-width: 6px; }
+    polygon.wall, circle.wall { fill: none; }
+    text.wall { fill: #e8eaed; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .opening { stroke: #e8eaed; stroke-width: 2px; }
+    polygon.opening, circle.opening { fill: none; }
+    text.opening { fill: #e8eaed; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .doorSwing { stroke: #9aa3ae; stroke-width: 1px; stroke-dasharray: 4 3; }
+    polygon.doorSwing, circle.doorSwing { fill: none; }
+    text.doorSwing { fill: #9aa3ae; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .window { stroke: #6cb4f0; stroke-width: 1.5px; }
+    polygon.window, circle.window { fill: none; }
+    text.window { fill: #6cb4f0; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .feature { stroke: #c2b294; stroke-width: 1.5px; }
+    polygon.feature, circle.feature { fill: #4a4336; }
+    text.feature { fill: #c2b294; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .item { stroke: #c5d0dc; stroke-width: 1.5px; }
+    polygon.item, circle.item { fill: #2c3746; }
+    text.item { fill: #c5d0dc; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .raisedItem { stroke: #c5d0dc; stroke-width: 1.2px; stroke-dasharray: 5 3; }
+    polygon.raisedItem, circle.raisedItem { fill: rgba(58,74,94,0.55); }
+    text.raisedItem { fill: #c5d0dc; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .itemFront { stroke: #c5d0dc; stroke-width: 3px; }
+    polygon.itemFront, circle.itemFront { fill: #c5d0dc; }
+    text.itemFront { fill: #c5d0dc; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .rug { stroke: #9c8763; stroke-width: 1px; stroke-dasharray: 2 2; }
+    polygon.rug, circle.rug { fill: #3b3326; }
+    text.rug { fill: #9c8763; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .label { stroke: #aab3bf; stroke-width: 0.8px; }
+    polygon.label, circle.label { fill: #aab3bf; }
+    text.label { fill: #f1f3f5; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .dimension { stroke: #8a939e; stroke-width: 0.8px; }
+    polygon.dimension, circle.dimension { fill: none; }
+    text.dimension { fill: #c0c7cf; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .clearance { stroke: rgba(95,201,142,0.80); stroke-width: 1px; stroke-dasharray: 3 3; }
+    polygon.clearance, circle.clearance { fill: rgba(95,201,142,0.12); }
+    text.clearance { fill: rgba(95,201,142,0.80); stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .walkway { stroke: rgba(90,166,245,0.65); stroke-width: 3px; stroke-dasharray: 7 5; }
+    polygon.walkway, circle.walkway { fill: none; }
+    text.walkway { fill: rgba(90,166,245,0.65); stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .violation { stroke: #ff5a5a; stroke-width: 2.5px; }
+    polygon.violation, circle.violation { fill: rgba(255,90,90,0.25); }
+    text.violation { fill: #ff7b7b; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .axis { stroke: #d5dae0; stroke-width: 1.5px; }
+    polygon.axis, circle.axis { fill: #d5dae0; }
+    text.axis { fill: #d5dae0; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+    .scaleBar { stroke: #d5dae0; stroke-width: 1px; }
+    polygon.scaleBar, circle.scaleBar { fill: #d5dae0; }
+    text.scaleBar { fill: #d5dae0; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
+  }
+</style>
+<rect class="background" x="0" y="0" width="666" height="696"/>
+<polygon class="floor" points="150,150 150,546 516,546 516,150"/>
+<polygon class="clearance" points="496,150 415,150 415.69,160.57 417.76,170.96 421.17,181 425.85,190.5 431.74,199.31 438.72,207.28 446.69,214.26 455.5,220.15 465,224.83 475.04,228.24 485.43,230.31 496,231"/>
+<polygon class="clearance" points="496,150 415,150 415,226 496,226"/>
+<polygon class="clearance" points="440,364 440,516 516,516 516,364"/>
+<polygon class="rug" data-id="rug-1" points="210,470 410,470 410,226 210,226"/>
+<polygon class="item" data-id="bed-1" points="353,424 353,272 150,272 150,424"/>
+<polyline class="itemFront" data-id="bed-1" points="353,424 353,272"/>
+<polygon class="itemFront" data-id="bed-1" points="353,348 339,336.8 339,359.2"/>
+<polygon class="item" data-id="nightstand-1" points="190,270 190,220 150,220 150,270"/>
+<polyline class="itemFront" data-id="nightstand-1" points="190,270 190,220"/>
+<polygon class="itemFront" data-id="nightstand-1" points="190,245 176,233.8 176,256.2"/>
+<polygon class="item" data-id="nightstand-2" points="190,476 190,426 150,426 150,476"/>
+<polyline class="itemFront" data-id="nightstand-2" points="190,476 190,426"/>
+<polygon class="itemFront" data-id="nightstand-2" points="190,451 176,439.8 176,462.2"/>
+<polygon class="item" data-id="dresser-1" points="466,240 466,360 516,360 516,240"/>
+<polyline class="itemFront" data-id="dresser-1" points="466,240 466,360"/>
+<polygon class="itemFront" data-id="dresser-1" points="466,300 480,311.2 480,288.8"/>
+<polygon class="raisedItem" data-id="table-lamp-1" points="185,260 185,230 155,230 155,260"/>
+<polygon class="raisedItem" data-id="table-lamp-2" points="185,466 185,436 155,436 155,466"/>
+<polygon class="raisedItem" data-id="art-1" points="154,408 154,288 150,288 150,408"/>
+<polyline class="itemFront" data-id="art-1" points="154,408 154,288"/>
+<polygon class="itemFront" data-id="art-1" points="154,348 152.6,346.88 152.6,349.12"/>
+<polygon class="raisedItem" data-id="ceiling-light-1" points="308,373 358,373 358,323 308,323"/>
+<polyline class="wall" points="415,150 150,150 150,546 273,546"/>
+<polyline class="wall" points="393,546 516,546 516,516"/>
+<polyline class="wall" points="516,364 516,150 496,150"/>
+<polyline class="opening" data-id="door-1" points="496,147 496,153"/>
+<polyline class="opening" data-id="door-1" points="415,147 415,153"/>
+<path class="doorSwing" data-id="door-1" d="M 415 150 A 81 81 0 0 0 496 231"/>
+<polyline class="opening" data-id="door-1" points="496,150 496,231"/>
+<polyline class="opening" data-id="closet-1" points="519,516 513,516"/>
+<polyline class="opening" data-id="closet-1" points="519,364 513,364"/>
+<polyline class="opening" data-id="closet-1" points="516,516 516,432.4 513,432.4 513,516 516,516"/>
+<polyline class="opening" data-id="closet-1" points="516,364 516,447.6 519,447.6 519,364 516,364"/>
+<polyline class="window" data-id="window-1" points="273,549 273,543"/>
+<polyline class="window" data-id="window-1" points="393,549 393,543"/>
+<polyline class="window" data-id="window-1" points="273,549 393,549"/>
+<polyline class="window" data-id="window-1" points="273,546 393,546"/>
+<polyline class="window" data-id="window-1" points="273,543 393,543"/>
+<polyline class="walkway" points="397.5,217.5 251.5,242"/>
+<polyline class="walkway" points="397.5,217.5 436,300"/>
+<polyline class="dimension" data-id="wall-1" points="135,150 135,546"/>
+<polyline class="dimension" data-id="wall-1" points="141,150 129,150"/>
+<polyline class="dimension" data-id="wall-1" points="141,546 129,546"/>
+<polyline class="dimension" data-id="wall-2" points="150,561 516,561"/>
+<polyline class="dimension" data-id="wall-2" points="150,555 150,567"/>
+<polyline class="dimension" data-id="wall-2" points="516,555 516,567"/>
+<polyline class="dimension" data-id="wall-3" points="531,546 531,150"/>
+<polyline class="dimension" data-id="wall-3" points="525,546 537,546"/>
+<polyline class="dimension" data-id="wall-3" points="525,150 537,150"/>
+<polyline class="dimension" data-id="wall-4" points="516,135 150,135"/>
+<polyline class="dimension" data-id="wall-4" points="516,141 516,129"/>
+<polyline class="dimension" data-id="wall-4" points="150,141 150,129"/>
+<polygon class="scaleBar" points="25,656 55.48,656 55.48,662 25,662"/>
+<polyline class="scaleBar" points="55.48,656 85.96,656 85.96,662 55.48,662 55.48,656"/>
+<polygon class="scaleBar" points="85.96,656 116.44,656 116.44,662 85.96,662"/>
+<polyline class="scaleBar" points="116.44,656 146.92,656 146.92,662 116.44,662 116.44,656"/>
+<circle class="axis" cx="571" cy="626" r="2.5"/>
+<polyline class="axis" points="571,626 611,626"/>
+<polygon class="axis" points="611,626 603,630 603,622"/>
+<polyline class="axis" points="571,626 571,666"/>
+<polygon class="axis" points="571,666 567,658 575,658"/>
+<polyline class="label" data-id="nightstand-1" points="170,245 198,245"/>
+<circle class="label" data-id="nightstand-1" cx="170" cy="245" r="1.8"/>
+<polyline class="label" data-id="nightstand-2" points="170,451 186.33,490.98"/>
+<circle class="label" data-id="nightstand-2" cx="170" cy="451" r="1.8"/>
+<polyline class="label" data-id="table-lamp-1" points="170,245 178.83,212.52"/>
+<circle class="label" data-id="table-lamp-1" cx="170" cy="245" r="1.8"/>
+<polyline class="label" data-id="table-lamp-2" points="170,451 193,451"/>
+<circle class="label" data-id="table-lamp-2" cx="170" cy="451" r="1.8"/>
+<polyline class="label" data-id="art-1" points="152,348 186.08,387.23"/>
+<circle class="label" data-id="art-1" cx="152" cy="348" r="1.8"/>
+<polyline class="label" data-id="ceiling-light-1" points="333,348 366,348"/>
+<circle class="label" data-id="ceiling-light-1" cx="333" cy="348" r="1.8"/>
+<text class="label" x="25" font-size="13" text-anchor="start" font-weight="bold"><tspan x="25" y="34.55">Bedroom, rectangular — Bed on the long wall</tspan></text>
+<text class="label" x="25" font-size="11" text-anchor="start"><tspan x="25" y="51.85">VALID · soft score 1.00</tspan></text>
+<text class="scaleBar" x="25" font-size="9" text-anchor="middle"><tspan x="25" y="651.15">0</tspan></text>
+<text class="scaleBar" x="85.96" font-size="9" text-anchor="middle"><tspan x="85.96" y="651.15">2′</tspan></text>
+<text class="scaleBar" x="146.92" font-size="9" text-anchor="middle"><tspan x="146.92" y="651.15">4′</tspan></text>
+<text class="axis" x="616" font-size="11" text-anchor="start" font-weight="bold"><tspan x="616" y="629.85">+x</tspan></text>
+<text class="axis" x="571" font-size="11" text-anchor="middle" font-weight="bold"><tspan x="571" y="680.85">+z</tspan></text>
+<text class="label" data-id="door-1" x="455.5" font-size="10" text-anchor="middle"><tspan x="455.5" y="117.5">DOOR door-1</tspan></text>
+<text class="label" data-id="closet-1" x="546" font-size="10" text-anchor="start"><tspan x="546" y="443.5">CLOSET DOOR closet-1</tspan></text>
+<text class="label" data-id="window-1" x="333" font-size="10" text-anchor="middle"><tspan x="333" y="585.5">WINDOW window-1</tspan></text>
+<text class="label" data-id="wall-1" x="120" font-size="10" text-anchor="end"><tspan x="120" y="345.5">wall-1</tspan><tspan x="120" y="357.5">13′ 0″</tspan></text>
+<text class="label" data-id="wall-2" x="333" font-size="10" text-anchor="middle"><tspan x="333" y="605.5">wall-2</tspan><tspan x="333" y="617.5">12′ 0″</tspan></text>
+<text class="label" data-id="wall-3" x="546" font-size="10" text-anchor="start"><tspan x="546" y="345.5">wall-3</tspan><tspan x="546" y="357.5">13′ 0″</tspan></text>
+<text class="label" data-id="wall-4" x="333" font-size="10" text-anchor="middle"><tspan x="333" y="105.5">wall-4</tspan><tspan x="333" y="117.5">12′ 0″</tspan></text>
+<text class="label" data-id="bed-1" x="251.5" font-size="10" text-anchor="middle"><tspan x="251.5" y="351.5">bed-1</tspan></text>
+<text class="label" data-id="dresser-1" x="491" font-size="8" text-anchor="middle"><tspan x="491" y="326.8">dresser-1</tspan></text>
+<text class="label" data-id="rug-1" x="370" font-size="10" text-anchor="middle"><tspan x="370" y="400.3">rug-1</tspan></text>
+<text class="label" data-id="nightstand-1" x="227.65" font-size="10" text-anchor="middle"><tspan x="227.65" y="248.5">nightstand-1</tspan></text>
+<text class="label" data-id="nightstand-2" x="215.98" font-size="10" text-anchor="middle"><tspan x="215.98" y="500.48">nightstand-2</tspan></text>
+<text class="label" data-id="table-lamp-1" x="208.48" font-size="10" text-anchor="middle"><tspan x="208.48" y="210.02">table-lamp-1</tspan></text>
+<text class="label" data-id="table-lamp-2" x="222.65" font-size="10" text-anchor="middle"><tspan x="222.65" y="454.5">table-lamp-2</tspan></text>
+<text class="label" data-id="art-1" x="197.23" font-size="10" text-anchor="middle"><tspan x="197.23" y="396.73">art-1</tspan></text>
+<text class="label" data-id="ceiling-light-1" x="398.4" font-size="10" text-anchor="middle"><tspan x="398.4" y="351.5">ceiling-light-1</tspan></text>
+</svg>
