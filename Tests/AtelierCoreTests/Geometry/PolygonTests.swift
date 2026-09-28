@@ -1,0 +1,93 @@
+import Testing
+
+@testable import AtelierCore
+
+struct PolygonTests {
+    @Test func lShapedOutlineIsCounterclockwiseWithNegativeShoelace() {
+        #expect(lShapedOutline.signedArea < 0)
+        #expect(lShapedOutline.isCounterclockwiseFromAbove)
+        #expect(lShapedOutline.isSimple)
+        #expect(lShapedOutline.edges.count == 6)
+    }
+
+    @Test func pointInNotchIsOutside() {
+        #expect(!lShapedOutline.contains(Vec2(x: 5, z: 1)))
+        #expect(lShapedOutline.contains(Vec2(x: 5, z: 3)))
+        #expect(lShapedOutline.contains(Vec2(x: 2, z: 1)))
+    }
+
+    @Test func boxInsideBoundingBoxButInNotchIsNotContained() {
+        let box = OrientedBox(center: Vec2(x: 4.75, z: 1.0), width: 1.0, depth: 1.0, yawDegrees: 0)
+        #expect(lShapedOutline.boundingBox.contains(box.shape.boundingBox))
+        #expect(!lShapedOutline.contains(box.shape, tolerance: 0.01))
+    }
+
+    @Test func boxWithCornersInsideButSpanningTheNotchIsNotContained() {
+        // A thin box from (3.0, 1.0) to (4.5, 2.5): both ends are in the room, its middle crosses the notch.
+        let box = OrientedBox(center: Vec2(x: 3.75, z: 1.75), width: 0.1, depth: 2.12, yawDegrees: 45)
+        #expect(box.corners.allSatisfy { lShapedOutline.contains($0) })
+        #expect(!lShapedOutline.contains(box.shape, tolerance: 0.01))
+    }
+
+    @Test func boxAt45DegreesWithCornerThroughWallIsNotContained() {
+        let square = OrientedBox(center: Vec2(x: 0.7, z: 2.5), width: 1.2, depth: 1.2, yawDegrees: 0)
+        #expect(lShapedOutline.contains(square.shape, tolerance: 0.01))
+        let turned = OrientedBox(center: Vec2(x: 0.7, z: 2.5), width: 1.2, depth: 1.2, yawDegrees: 45)
+        #expect(!lShapedOutline.contains(turned.shape, tolerance: 0.01))
+    }
+
+    @Test func boxWithinToleranceOfAWallIsContained() {
+        let flush = OrientedBox(center: Vec2(x: 0.495, z: 2.5), width: 1.0, depth: 0.5, yawDegrees: 0)
+        #expect(lShapedOutline.contains(flush.shape, tolerance: 0.01))
+        let through = OrientedBox(center: Vec2(x: 0.48, z: 2.5), width: 1.0, depth: 0.5, yawDegrees: 0)
+        #expect(!lShapedOutline.contains(through.shape, tolerance: 0.01))
+    }
+
+    @Test func areaOfLShapeIsOuterMinusNotch() {
+        #expect(isClose(lShapedOutline.area, 6.0 * 5.0 - 2.5 * 2.0))
+    }
+
+    @Test func centroidOfRectangleIsItsCenter() {
+        #expect(isClose(rectangle(width: 4, depth: 2).centroid, Vec2(x: 2, z: 1)))
+    }
+
+    @Test func distanceToBoundaryIsToTheNearestWall() {
+        #expect(isClose(lShapedOutline.distanceToBoundary(from: Vec2(x: 3, z: 1)), 0.5))
+    }
+
+    @Test func normalizedFixesClockwiseOrder() {
+        let clockwise = Polygon(vertices: lShapedOutline.vertices.reversed())
+        #expect(!clockwise.isCounterclockwiseFromAbove)
+        let fixed = clockwise.normalized()
+        #expect(fixed.isCounterclockwiseFromAbove)
+        #expect(fixed.vertices.first == clockwise.vertices.first)
+        #expect(isClose(fixed.area, 25))
+    }
+
+    @Test func normalizedDropsRepeatedClosingVertexAndCollinearPoints() {
+        let messy = Polygon(vertices: [
+            Vec2(x: 0, z: 0),
+            Vec2(x: 0, z: 2),
+            Vec2(x: 0, z: 4),
+            Vec2(x: 3, z: 4),
+            Vec2(x: 3, z: 4),
+            Vec2(x: 3, z: 0),
+            Vec2(x: 1.5, z: 0),
+            Vec2(x: 0, z: 0),
+        ])
+        let clean = messy.normalized()
+        #expect(
+            clean.vertices == [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 3, z: 4), Vec2(x: 3, z: 0)])
+    }
+
+    @Test func bowTieIsNotSimple() {
+        let bowTie = Polygon(vertices: [
+            Vec2(x: 0, z: 0), Vec2(x: 2, z: 2), Vec2(x: 2, z: 0), Vec2(x: 0, z: 2),
+        ])
+        #expect(!bowTie.isSimple)
+    }
+
+    @Test func fewerThanThreeVerticesIsNotSimple() {
+        #expect(!Polygon(vertices: [Vec2(x: 0, z: 0), Vec2(x: 1, z: 0)]).isSimple)
+    }
+}
