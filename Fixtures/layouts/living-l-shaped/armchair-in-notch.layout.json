@@ -1,0 +1,180 @@
+{
+  "id" : "living-l-shaped-armchair-in-notch",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "sofa-1",
+      "kind" : "sofa",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Three-seat sofa",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3,
+        "z" : 2.475
+      },
+      "size" : {
+        "depth" : 0.95,
+        "height" : 0.85,
+        "width" : 2.2
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0,
+      "id" : "armchair-1",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Armchair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.2,
+        "z" : 4.1
+      },
+      "size" : {
+        "depth" : 0.85,
+        "height" : 0.9,
+        "width" : 0.85
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0,
+      "id" : "armchair-2",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Armchair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.6,
+        "z" : 1.2
+      },
+      "size" : {
+        "depth" : 0.85,
+        "height" : 0.9,
+        "width" : 0.85
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0,
+      "id" : "side-table-1",
+      "kind" : "sideTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Side table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 4.45,
+        "z" : 2.6
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.6,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0.6,
+      "id" : "table-lamp-1",
+      "kind" : "tableLamp",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Table lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 4.45,
+        "z" : 2.6
+      },
+      "size" : {
+        "depth" : 0.3,
+        "height" : 0.55,
+        "width" : 0.3
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "conversation"
+    },
+    {
+      "elevation" : 0,
+      "id" : "bookshelf-1",
+      "kind" : "bookshelf",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Bookshelf",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.175,
+        "z" : 1.2
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1.9,
+        "width" : 1
+      },
+      "yawDegrees" : 90
+    },
+    {
+      "elevation" : 0,
+      "id" : "plant-1",
+      "kind" : "plant",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Rubber plant",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.35,
+        "z" : 4.65
+      },
+      "size" : {
+        "depth" : 0.4,
+        "height" : 1.2,
+        "width" : 0.4
+      },
+      "yawDegrees" : 0
+    },
+    {
+      "elevation" : 2.29,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Ceiling fixture",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3,
+        "z" : 2.6
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.15,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0
+    }
+  ],
+  "name" : "Armchair in the notch",
+  "provenance" : {
+    "createdAt" : "2026-09-28T12:00:00.000Z",
+    "path" : "handAuthored"
+  },
+  "rationale" : "An armchair pushed into the corner where the room steps in.",
+  "roomID" : "living-l-shaped",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "fireplace-1",
+        "type" : "feature"
+      },
+      "id" : "conversation",
+      "purpose" : "conversation"
+    }
+  ]
+}

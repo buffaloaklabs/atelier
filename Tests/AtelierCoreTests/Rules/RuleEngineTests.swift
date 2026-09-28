@@ -1,0 +1,167 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+struct RuleEngineTests {
+    /// The broken variants of Task 5 and the one hard rule each breaks.
+    static let hardVariants: [(room: String, variant: String, rule: String)] = [
+        ("living-rect", "chair-in-door-swing", "doorSwingClear"),
+        ("living-rect", "sofa-through-wall", "containment"),
+        ("living-rect", "table-overlaps-sofa", "noOverlap"),
+        ("living-rect", "walkway-20-inches", "passageConnectivity"),
+        ("living-rect", "plant-in-door-approach", "doorApproachClear"),
+        ("living-l-shaped", "armchair-in-notch", "containment"),
+        ("living-l-shaped", "ottoman-at-fireplace", "fireplaceClear"),
+        ("living-dining-open", "sideboard-on-column", "fixedFeatureClear"),
+    ]
+
+    @Test func catalogHasTheSevenHardRulesInOrder() {
+        let hard = RuleCatalog.standard.rules.filter { $0.severity == .hard }.map(\.id.rawValue)
+        #expect(
+            hard == [
+                "containment", "noOverlap", "fixedFeatureClear", "doorSwingClear", "doorApproachClear",
+                "fireplaceClear", "passageConnectivity",
+            ])
+        #expect(Set(RuleCatalog.standard.rules.map(\.id)).count == RuleCatalog.standard.rules.count)
+    }
+
+    @Test func goodLayoutsPassEveryHardRule() throws {
+        for room in ["living-rect", "bedroom-rect", "office-small", "dining-rect"] {
+            let report = try fixtureReport(room, "good")
+            #expect(report.isValid, "\(room): \(report.failingHardRules)")
+            #expect(report.hardFailureCount == 0)
+        }
+    }
+
+    @Test(arguments: hardVariants.indices)
+    func brokenVariantsFailOnlyTheirOwnHardRule(index: Int) throws {
+        let (room, variant, rule) = Self.hardVariants[index]
+        let report = try fixtureReport(room, variant)
+        #expect(report.failingHardRules == [rule], "\(room)/\(variant)")
+        #expect(!report.isValid)
+        #expect(report.hardFailureCount == report.failures(RuleID(rawValue: rule)).count)
+    }
+
+    @Test func emptyLayoutIsValidWithGroupRulesNotApplicable() throws {
+        for name in fixtureCatalog.rooms() {
+            let room = try fixtureCatalog.room(name)
+            let report = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(roomID: room.id))
+            #expect(report.isValid, "\(name)")
+            #expect(report.hardFailureCount == 0)
+            #expect(report.softScore == 1)
+            let applicable = report.findings.filter { $0.status != .notApplicable }
+            #expect(applicable.isEmpty, "\(name): \(applicable.map(\.ruleID))")
+            #expect(report.findings.count == RuleCatalog.standard.rules.count)
+            #expect(Set(report.summaries.map(\.ruleID)) == Set(RuleCatalog.standard.rules.map(\.id)))
+        }
+    }
+
+    @Test func everyRuleReportsAtLeastOneFinding() throws {
+        let report = try fixtureReport("living-rect", "good")
+        for rule in RuleCatalog.standard.rules {
+            #expect(!report.findings(rule.id).isEmpty, "\(rule.id)")
+        }
+    }
+
+    @Test func findingsCarryTheirRuleSeverity() throws {
+        let report = try fixtureReport("living-rect", "good")
+        for rule in RuleCatalog.standard.rules {
+            #expect(report.findings(rule.id).allSatisfy { $0.severity == rule.severity })
+        }
+    }
+
+    @Test func reportIsDeterministic() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "walkway-20-inches")
+        let first = try ContractCoding.encoder.encode(RuleCatalog.standard.evaluate(room: room, layout: layout))
+        let second = try ContractCoding.encoder.encode(RuleCatalog.standard.evaluate(room: room, layout: layout))
+        #expect(first == second)
+    }
+
+    @Test func reportRoundTripsThroughJSON() throws {
+        let report = try fixtureReport("living-rect", "sofa-through-wall")
+        let data = try ContractCoding.encoder.encode(report)
+        #expect(try ContractCoding.decoder.decode(RuleReport.self, from: data) == report)
+    }
+
+    @Test func severityEncodesWithATypeTag() throws {
+        let soft = String(decoding: try ContractCoding.encoder.encode(Severity.soft(weight: 2)), as: UTF8.self)
+        #expect(soft.contains(#""type" : "soft""#) && soft.contains(#""weight" : 2"#))
+        let hard = String(decoding: try ContractCoding.encoder.encode(Severity.hard), as: UTF8.self)
+        #expect(hard.contains(#""type" : "hard""#))
+    }
+
+    @Test func oneSidedRangesEncodeWithoutInfinity() throws {
+        let measurement = Measurement(
+            name: "clear width", value: 0.5, unit: .meters, ideal: 0.91...Double.infinity,
+            acceptable: 0.61...Double.infinity)
+        let data = try ContractCoding.encoder.encode(measurement)
+        #expect(!String(decoding: data, as: UTF8.self).contains("inf"))
+        #expect(try ContractCoding.decoder.decode(Measurement.self, from: data) == measurement)
+    }
+
+    @Test func constantsQuoteTheSpecThresholds() {
+        let constants = RuleConstants.standard
+        #expect(constants.containmentTolerance == 0.01)
+        #expect(constants.doorApproachDepth == 0.76)
+        #expect(constants.fireplaceClearance == 0.91)
+        #expect(constants.minimumPassageWidth == 0.61)
+        #expect(constants.gridCellSize == 0.05)
+        #expect(constants.accessPointOffset == 0.3)
+        #expect(constants.wideBedWidth == 1.3)
+    }
+
+    @Test func accessPointsFollowTheSpec() throws {
+        let context = try fixtureContext("living-rect", "good")
+        let sofa = try #require(context.layout.item("sofa-1"))
+        let sofaPoints = context.accessPoints.filter { $0.itemID == "sofa-1" }
+        #expect(sofaPoints.count == 1)
+        let front = sofa.footprint.frontEdge.midpoint + sofa.footprint.forward * 0.3
+        #expect(isClose(try #require(sofaPoints.first).position, front))
+
+        let bedroom = try fixtureContext("bedroom-rect", "good")
+        #expect(bedroom.accessPoints.filter { $0.itemID == "bed-1" }.map(\.side).sorted() == [.left, .right])
+
+        let dining = try fixtureContext("dining-rect", "good")
+        let chair = try #require(dining.layout.items.first { $0.kind == .diningChair })
+        let behind = chair.footprint.backEdge.midpoint - chair.footprint.forward * 0.3
+        #expect(dining.accessPoints.filter { $0.itemID == chair.id }.map(\.position) == [behind])
+    }
+
+    @Test func narrowBedIsAccessedFromItsOpenSide() throws {
+        let room = try fixtureCatalog.room("bedroom-rect")
+        // A twin bed, head against wall-1, with its left side 0.1 m from wall-4.
+        let bed = makeItem(
+            id: "bed-1", kind: .bed, size: ItemSize(width: 0.99, depth: 2.03, height: 0.6),
+            position: Vec2(x: 1.015, z: 0.595), yawDegrees: 90)
+        let context = RuleContext(room: room, layout: makeLayout(items: [bed], roomID: room.id))
+        let points = context.accessPoints.filter { $0.itemID == "bed-1" }
+        #expect(points.count == 1)
+        #expect(try #require(points.first).position.z > bed.position.z)
+    }
+
+    @Test func goldenReportsMatch() throws {
+        let update = ProcessInfo.processInfo.environment["ATELIER_UPDATE_GOLDENS"] == "1"
+        let expected = fixturesRoot.appendingPathComponent("expected")
+        var checked = 0
+        for room in fixtureCatalog.rooms() {
+            for variant in fixtureCatalog.layouts(forRoom: room) {
+                let data = try ContractCoding.encoder.encode(try fixtureReport(room, variant)) + Data("\n".utf8)
+                let url = expected.appendingPathComponent(room).appendingPathComponent("\(variant).report.json")
+                if update {
+                    try FileManager.default.createDirectory(
+                        at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try data.write(to: url, options: .atomic)
+                } else {
+                    let golden = try Data(contentsOf: url)
+                    #expect(
+                        golden == data,
+                        "\(room)/\(variant) differs from its golden; rerun with ATELIER_UPDATE_GOLDENS=1 if intended")
+                }
+                checked += 1
+            }
+        }
+        #expect(checked >= 13)
+    }
+}

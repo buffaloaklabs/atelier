@@ -24,6 +24,12 @@ just test     # swift test
 just check    # everything that must pass before a commit
 ```
 
+Rule reports for the fixture layouts are checked against goldens in `Fixtures/expected/`. When a change to a rule or a fixture is intended, rewrite them and review the diff:
+
+```bash
+ATELIER_UPDATE_GOLDENS=1 swift test --filter goldenReportsMatch
+```
+
 ## Pull request process
 
 1. Branch from `main`.

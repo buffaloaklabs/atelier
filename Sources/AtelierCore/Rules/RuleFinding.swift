@@ -1,0 +1,213 @@
+import Foundation
+
+/// One measured value with the ranges a rule allows, such as a clear width of 0.52 m against an acceptable 0.61 m or
+/// more.
+///
+/// Values are rounded to 0.1 mm (or 0.0001 degree or ratio) so reports are stable and readable. A one-sided range uses
+/// `.infinity` for its open end; JSON leaves that end out (`{"min": 0.61}`).
+public struct Measurement: Codable, Sendable, Equatable {
+    public enum Unit: String, Codable, Sendable {
+        case meters
+        case degrees
+        case ratio
+    }
+
+    public var name: String
+    public var value: Double
+    public var unit: Unit
+    public var ideal: ClosedRange<Double>?
+    public var acceptable: ClosedRange<Double>?
+
+    public init(
+        name: String,
+        value: Double,
+        unit: Unit,
+        ideal: ClosedRange<Double>? = nil,
+        acceptable: ClosedRange<Double>? = nil
+    ) {
+        self.name = name
+        self.value = roundedForReport(value)
+        self.unit = unit
+        self.ideal = ideal
+        self.acceptable = acceptable
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case name
+        case value
+        case unit
+        case ideal
+        case acceptable
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.name = try container.decode(String.self, forKey: .name)
+        self.value = try container.decode(Double.self, forKey: .value)
+        self.unit = try container.decode(Unit.self, forKey: .unit)
+        self.ideal = try container.decodeIfPresent(Bounds.self, forKey: .ideal)?.range
+        self.acceptable = try container.decodeIfPresent(Bounds.self, forKey: .acceptable)?.range
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(name, forKey: .name)
+        try container.encode(value, forKey: .value)
+        try container.encode(unit, forKey: .unit)
+        try container.encodeIfPresent(ideal.map(Bounds.init), forKey: .ideal)
+        try container.encodeIfPresent(acceptable.map(Bounds.init), forKey: .acceptable)
+    }
+
+    /// A range as JSON: `min` and `max`, each left out when unbounded.
+    private struct Bounds: Codable {
+        var min: Double?
+        var max: Double?
+
+        init(_ range: ClosedRange<Double>) {
+            self.min = range.lowerBound.isFinite ? range.lowerBound : nil
+            self.max = range.upperBound.isFinite ? range.upperBound : nil
+        }
+
+        var range: ClosedRange<Double> {
+            (min ?? -.infinity)...(max ?? .infinity)
+        }
+    }
+}
+
+/// Geometry a rule wants drawn on the plan: the zone it checked, a walkway, or what broke it.
+public struct Overlay: Codable, Sendable, Equatable {
+    public enum Kind: String, Codable, Sendable {
+        /// An area the rule keeps clear, such as a door's approach.
+        case clearance
+        /// Something that breaks the rule, drawn in red.
+        case violation
+        /// A route a person walks.
+        case walkway
+        /// A distance the rule measured.
+        case measurement
+    }
+
+    public enum Geometry: Sendable, Equatable {
+        case shape(ConvexShape)
+        /// An open polyline, or a closed outline when it describes an area.
+        case path([Vec2])
+        case segment(Segment)
+    }
+
+    public var kind: Kind
+    public var geometry: Geometry
+
+    /// The overlay with its coordinates rounded to 0.1 mm.
+    public init(_ geometry: Geometry, kind: Kind) {
+        self.kind = kind
+        switch geometry {
+        case .shape(let shape): self.geometry = .shape(ConvexShape(vertices: shape.vertices.map(roundedForReport)))
+        case .path(let points): self.geometry = .path(points.map(roundedForReport))
+        case .segment(let segment):
+            self.geometry = .segment(Segment(a: roundedForReport(segment.a), b: roundedForReport(segment.b)))
+        }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case type
+        case vertices
+        case points
+        case a
+        case b
+    }
+
+    private enum Tag: String, Codable {
+        case shape
+        case path
+        case segment
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.kind = try container.decode(Kind.self, forKey: .kind)
+        switch try container.decode(Tag.self, forKey: .type) {
+        case .shape: self.geometry = .shape(ConvexShape(vertices: try container.decode([Vec2].self, forKey: .vertices)))
+        case .path: self.geometry = .path(try container.decode([Vec2].self, forKey: .points))
+        case .segment:
+            self.geometry = .segment(
+                Segment(a: try container.decode(Vec2.self, forKey: .a), b: try container.decode(Vec2.self, forKey: .b)))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(kind, forKey: .kind)
+        switch geometry {
+        case .shape(let shape):
+            try container.encode(Tag.shape, forKey: .type)
+            try container.encode(shape.vertices, forKey: .vertices)
+        case .path(let points):
+            try container.encode(Tag.path, forKey: .type)
+            try container.encode(points, forKey: .points)
+        case .segment(let segment):
+            try container.encode(Tag.segment, forKey: .type)
+            try container.encode(segment.a, forKey: .a)
+            try container.encode(segment.b, forKey: .b)
+        }
+    }
+}
+
+/// What one rule found about one thing it checked.
+public struct RuleFinding: Codable, Sendable, Equatable {
+    /// A soft finding passes while its measurements are inside their acceptable ranges, that is while its score is
+    /// above zero.
+    public enum Status: String, Codable, Sendable {
+        case pass
+        case fail
+        case notApplicable
+    }
+
+    public var ruleID: RuleID
+    public var status: Status
+    public var severity: Severity
+    public var itemIDs: [String]
+    public var openingIDs: [String]
+    public var featureIDs: [String]
+    public var measurements: [Measurement]
+    /// In 0…1 for an applicable soft finding; `nil` for hard and not-applicable findings.
+    public var score: Double?
+    public var message: String
+    public var overlays: [Overlay]
+
+    public init(
+        ruleID: RuleID,
+        status: Status,
+        severity: Severity,
+        itemIDs: [String] = [],
+        openingIDs: [String] = [],
+        featureIDs: [String] = [],
+        measurements: [Measurement] = [],
+        score: Double? = nil,
+        message: String,
+        overlays: [Overlay] = []
+    ) {
+        self.ruleID = ruleID
+        self.status = status
+        self.severity = severity
+        self.itemIDs = itemIDs
+        self.openingIDs = openingIDs
+        self.featureIDs = featureIDs
+        self.measurements = measurements
+        self.score = score.map(roundedForReport)
+        self.message = message
+        self.overlays = overlays
+    }
+}
+
+/// `value` rounded to four decimals, with infinities clamped to ±1,000,000 so every report encodes as JSON.
+func roundedForReport(_ value: Double) -> Double {
+    guard !value.isNaN else { return 0 }
+    let clamped = min(max(value, -1_000_000), 1_000_000)
+    let rounded = (clamped * 10_000).rounded() / 10_000
+    return rounded == 0 ? 0 : rounded
+}
+
+func roundedForReport(_ point: Vec2) -> Vec2 {
+    Vec2(x: roundedForReport(point.x), z: roundedForReport(point.z))
+}

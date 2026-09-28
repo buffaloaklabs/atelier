@@ -1,0 +1,41 @@
+import Foundation
+
+/// No floor item stands in the sector a hinged, inward-swinging door sweeps. A door without an annotation is treated as
+/// swinging inward from either hinge; sliding, pocket, bifold and outward doors sweep nothing.
+public struct DoorSwingClearRule: DesignRule {
+    public let id: RuleID = "doorSwingClear"
+    public let name = "Door swing clear"
+    public let severity = Severity.hard
+    public let rationale = "A door that hits furniture cannot open fully."
+
+    public init() {}
+
+    public func evaluate(_ context: RuleContext) -> [RuleFinding] {
+        let swinging = context.room.openings.compactMap { opening -> (Opening, [ConvexShape])? in
+            let sectors = opening.swingSectors(in: context.room) ?? []
+            return sectors.isEmpty ? nil : (opening, sectors.map { $0.shape() })
+        }
+        guard !swinging.isEmpty else { return [notApplicable("No door swings into the room.")] }
+        guard !context.floorItems.isEmpty else { return [notApplicable("No item occupies the floor.")] }
+        return swinging.map { opening, sectors in
+            let hits = context.floorItems.compactMap { item -> (item: PlacedItem, depth: Double)? in
+                let shape = item.footprint.shape
+                let depths = sectors.compactMap { shape.minimumTranslation(awayFrom: $0)?.length }
+                return depths.max().map { (item, $0) }
+            }
+            let clearance = sectors.map { Overlay(.shape($0), kind: .clearance) }
+            guard let deepest = hits.map(\.depth).max() else {
+                return finding(
+                    .pass, "\(opening.id) swings clear.", openingIDs: [opening.id], overlays: clearance)
+            }
+            let names = hits.map(\.item.name).joined(separator: ", ")
+            return finding(
+                .fail, "\(names) is in the swing of \(opening.id).", itemIDs: hits.map(\.item.id),
+                openingIDs: [opening.id],
+                measurements: [
+                    Measurement(name: "reach into the swing", value: deepest, unit: .meters, acceptable: 0...0)
+                ],
+                overlays: clearance + hits.map { Overlay(.shape($0.item.footprint.shape), kind: .violation) })
+        }
+    }
+}

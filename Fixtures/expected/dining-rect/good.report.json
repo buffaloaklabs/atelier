@@ -1,0 +1,578 @@
+{
+  "findings" : [
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-table-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining table is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining chair is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-2"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining chair is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-3"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining chair is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-4"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining chair is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "rug-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Dining rug is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "plant-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Olive tree is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-table-1",
+        "dining-chair-1",
+        "dining-chair-2",
+        "dining-chair-3",
+        "dining-chair-4",
+        "plant-1",
+        "ceiling-light-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No items overlap.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "noOverlap",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+        "built-in-1"
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Nothing stands on built-in-1.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "fixedFeatureClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No door swings into the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "doorSwingClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "The approach to passage-1 is clear.",
+      "openingIDs" : [
+        "passage-1"
+      ],
+      "overlays" : [
+        {
+          "kind" : "clearance",
+          "points" : [
+            {
+              "x" : 0.76,
+              "z" : 0.5
+            },
+            {
+              "x" : 0,
+              "z" : 0.5
+            },
+            {
+              "x" : 0,
+              "z" : 1.5
+            },
+            {
+              "x" : 0.76,
+              "z" : 1.5
+            }
+          ],
+          "type" : "path"
+        }
+      ],
+      "ruleID" : "doorApproachClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "The approach to passage-2 is clear.",
+      "openingIDs" : [
+        "passage-2"
+      ],
+      "overlays" : [
+        {
+          "kind" : "clearance",
+          "points" : [
+            {
+              "x" : 2.35,
+              "z" : 0
+            },
+            {
+              "x" : 1.35,
+              "z" : 0
+            },
+            {
+              "x" : 1.35,
+              "z" : 0.76
+            },
+            {
+              "x" : 2.35,
+              "z" : 0.76
+            }
+          ],
+          "type" : "path"
+        }
+      ],
+      "ruleID" : "doorApproachClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No fireplace.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "fireplaceClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Dining chair (back) is reachable.",
+      "openingIDs" : [
+        "passage-1",
+        "passage-2"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-2"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Dining chair (back) is reachable.",
+      "openingIDs" : [
+        "passage-1",
+        "passage-2"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-3"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Dining chair (back) is reachable.",
+      "openingIDs" : [
+        "passage-1",
+        "passage-2"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dining-chair-4"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Dining chair (back) is reachable.",
+      "openingIDs" : [
+        "passage-1",
+        "passage-2"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    }
+  ],
+  "hardFailureCount" : 0,
+  "isValid" : true,
+  "softScore" : 1,
+  "summaries" : [
+    {
+      "failureCount" : 0,
+      "findingCount" : 7,
+      "name" : "Inside the room",
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "No overlapping items",
+      "ruleID" : "noOverlap",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Fixed features clear",
+      "ruleID" : "fixedFeatureClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Door swing clear",
+      "ruleID" : "doorSwingClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 2,
+      "name" : "Door approach clear",
+      "ruleID" : "doorApproachClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Fireplace clear",
+      "ruleID" : "fireplaceClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 4,
+      "name" : "Everything reachable",
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    }
+  ]
+}

@@ -60,8 +60,13 @@ public struct OccupancyGrid: Sendable {
     /// A grid where a cell stays free only when the nearest blocked cell's edge is at least `radius` away from the
     /// cell's center. Eroding by half a path's width leaves the cells the path's centerline can use.
     public func eroded(by radius: Double) -> OccupancyGrid {
+        eroded(byEach: [radius])[0]
+    }
+
+    /// `eroded(by:)` for each radius, measuring the clearances once.
+    public func eroded(byEach radii: [Double]) -> [OccupancyGrid] {
         let clearance = clearances()
-        return OccupancyGrid(copying: self, blocked: clearance.map { $0 < radius - 1e-9 })
+        return radii.map { radius in OccupancyGrid(copying: self, blocked: clearance.map { $0 < radius - 1e-9 }) }
     }
 
     public func isFree(_ point: Vec2) -> Bool {
@@ -72,25 +77,81 @@ public struct OccupancyGrid: Sendable {
     /// Every free cell connected (through shared edges) to the cell at `point`. When that cell is blocked, the fill
     /// starts from each free cell among its eight neighbors instead.
     public func reachable(from point: Vec2) -> ReachableSet {
+        ReachableSet(grid: self, cells: flood(from: seeds(at: point), within: nil).visited)
+    }
+
+    /// Every free cell connected to any of `points` (each seeded as in `reachable(from:)`) without leaving `shape`: the
+    /// fill starts only from seed cells whose centers lie in `shape` and moves only through such cells.
+    public func reachable(from points: [Vec2], within shape: ConvexShape) -> ReachableSet {
+        let seeds = points.flatMap { seeds(at: $0) }
+        return ReachableSet(grid: self, cells: flood(from: seeds, within: shape).visited)
+    }
+
+    /// The shortest route through free cells (sharing edges) from the cell at `start` to the cell at `end`, as the
+    /// cell centers where it turns, from start to end. `nil` when no route exists. Both ends are seeded as in
+    /// `reachable(from:)`.
+    public func path(from start: Vec2, to end: Vec2) -> [Vec2]? {
+        let targets = Set(seeds(at: end))
+        guard !targets.isEmpty else { return nil }
+        let fill = flood(from: seeds(at: start), within: nil, stoppingAt: targets)
+        guard var index = fill.found else { return nil }
+        var cells = [index]
+        while fill.parents[index] != index {
+            let parent = fill.parents[index]
+            cells.append(parent)
+            index = parent
+        }
+        let centers = cells.reversed().map { center(column: $0 % columns, row: $0 / columns) }
+        // Keep only the cells where the route turns.
+        var corners: [Vec2] = []
+        for (position, point) in centers.enumerated() {
+            if position > 0 && position < centers.count - 1 {
+                let before = point - centers[position - 1]
+                let after = centers[position + 1] - point
+                if abs(before.cross(after)) < 1e-12 { continue }
+            }
+            corners.append(point)
+        }
+        return corners
+    }
+
+    /// A breadth-first fill through free cells sharing edges, optionally kept inside `shape` and stopped at the first
+    /// cell in `targets`. `parents` holds, for each visited cell, the cell it was reached from (a seed holds itself).
+    private func flood(
+        from seeds: [Int],
+        within shape: ConvexShape?,
+        stoppingAt targets: Set<Int> = []
+    ) -> (visited: [Bool], parents: [Int], found: Int?) {
+        func allowed(_ index: Int) -> Bool {
+            guard let shape else { return true }
+            return shape.contains(center(column: index % columns, row: index / columns))
+        }
         var visited = Array(repeating: false, count: blocked.count)
-        var queue = seeds(at: point)
-        for index in queue { visited[index] = true }
+        var parents = Array(repeating: -1, count: blocked.count)
+        var queue: [Int] = []
+        for index in seeds where !blocked[index] && !visited[index] && allowed(index) {
+            visited[index] = true
+            parents[index] = index
+            queue.append(index)
+        }
         var head = 0
         while head < queue.count {
             let index = queue[head]
             head += 1
+            if targets.contains(index) { return (visited, parents, index) }
             let row = index / columns
             let column = index % columns
             for (nextColumn, nextRow) in [(column - 1, row), (column + 1, row), (column, row - 1), (column, row + 1)]
             where nextColumn >= 0 && nextColumn < columns && nextRow >= 0 && nextRow < rows {
                 let next = nextRow * columns + nextColumn
-                if !blocked[next] && !visited[next] {
+                if !blocked[next] && !visited[next] && allowed(next) {
                     visited[next] = true
+                    parents[next] = index
                     queue.append(next)
                 }
             }
         }
-        return ReachableSet(grid: self, cells: visited)
+        return (visited, parents, nil)
     }
 
     /// The largest candidate width for which a path of that width connects the two points, or `nil` when none does.
@@ -168,6 +229,22 @@ public struct OccupancyGrid: Sendable {
             return nil
         }
         return (column, row)
+    }
+
+    /// The index and center of every cell whose center lies inside `shape`, row by row.
+    fileprivate func cellCenters(inside shape: ConvexShape) -> [(index: Int, center: Vec2)] {
+        let bounds = shape.boundingBox
+        guard let low = cell(containing: bounds.min, clamped: true),
+            let high = cell(containing: bounds.max, clamped: true)
+        else { return [] }
+        var result: [(index: Int, center: Vec2)] = []
+        for row in low.row...high.row {
+            for column in low.column...high.column {
+                let point = center(column: column, row: row)
+                if shape.contains(point) { result.append((row * columns + column, point)) }
+            }
+        }
+        return result
     }
 
     /// Where a flood fill from `point` starts: the point's own cell when it is free, otherwise its free neighbors.
@@ -289,5 +366,10 @@ public struct ReachableSet: Sendable {
 
     public var isEmpty: Bool {
         !cells.contains(true)
+    }
+
+    /// The centers of the reached cells whose centers lie inside `shape`, row by row.
+    public func points(inside shape: ConvexShape) -> [Vec2] {
+        grid.cellCenters(inside: shape).filter { cells[$0.index] }.map(\.center)
     }
 }

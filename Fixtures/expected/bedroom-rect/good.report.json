@@ -1,0 +1,582 @@
+{
+  "findings" : [
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "bed-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Queen bed is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "nightstand-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Nightstand is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "nightstand-2"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Nightstand is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "rug-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Flat-weave rug is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "art-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.05,
+            "min" : 0
+          },
+          "name" : "gap between its back and the wall",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Print over the bed hangs on wall-1.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dresser-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Six-drawer dresser is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "bed-1",
+        "nightstand-1",
+        "nightstand-2",
+        "table-lamp-1",
+        "table-lamp-2",
+        "art-1",
+        "dresser-1",
+        "ceiling-light-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No items overlap.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "noOverlap",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No fixed feature blocks the floor.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "fixedFeatureClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "door-1 swings clear.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+        {
+          "kind" : "clearance",
+          "type" : "shape",
+          "vertices" : [
+            {
+              "x" : 3.46,
+              "z" : 0
+            },
+            {
+              "x" : 2.65,
+              "z" : 0
+            },
+            {
+              "x" : 2.6569,
+              "z" : 0.1057
+            },
+            {
+              "x" : 2.6776,
+              "z" : 0.2096
+            },
+            {
+              "x" : 2.7117,
+              "z" : 0.31
+            },
+            {
+              "x" : 2.7585,
+              "z" : 0.405
+            },
+            {
+              "x" : 2.8174,
+              "z" : 0.4931
+            },
+            {
+              "x" : 2.8872,
+              "z" : 0.5728
+            },
+            {
+              "x" : 2.9669,
+              "z" : 0.6426
+            },
+            {
+              "x" : 3.055,
+              "z" : 0.7015
+            },
+            {
+              "x" : 3.15,
+              "z" : 0.7483
+            },
+            {
+              "x" : 3.2504,
+              "z" : 0.7824
+            },
+            {
+              "x" : 3.3543,
+              "z" : 0.8031
+            },
+            {
+              "x" : 3.46,
+              "z" : 0.81
+            }
+          ]
+        }
+      ],
+      "ruleID" : "doorSwingClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "The approach to door-1 is clear.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+        {
+          "kind" : "clearance",
+          "points" : [
+            {
+              "x" : 3.46,
+              "z" : 0
+            },
+            {
+              "x" : 2.65,
+              "z" : 0
+            },
+            {
+              "x" : 2.65,
+              "z" : 0.76
+            },
+            {
+              "x" : 3.46,
+              "z" : 0.76
+            }
+          ],
+          "type" : "path"
+        }
+      ],
+      "ruleID" : "doorApproachClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "The approach to closet-1 is clear.",
+      "openingIDs" : [
+        "closet-1"
+      ],
+      "overlays" : [
+        {
+          "kind" : "clearance",
+          "points" : [
+            {
+              "x" : 2.9,
+              "z" : 2.14
+            },
+            {
+              "x" : 2.9,
+              "z" : 3.66
+            },
+            {
+              "x" : 3.66,
+              "z" : 3.66
+            },
+            {
+              "x" : 3.66,
+              "z" : 2.14
+            }
+          ],
+          "type" : "path"
+        }
+      ],
+      "ruleID" : "doorApproachClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No fireplace.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "fireplaceClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "bed-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Queen bed (left) is reachable.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "bed-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Queen bed (right) is reachable.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "dresser-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Six-drawer dresser (front) is reachable.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    }
+  ],
+  "hardFailureCount" : 0,
+  "isValid" : true,
+  "softScore" : 1,
+  "summaries" : [
+    {
+      "failureCount" : 0,
+      "findingCount" : 6,
+      "name" : "Inside the room",
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "No overlapping items",
+      "ruleID" : "noOverlap",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Fixed features clear",
+      "ruleID" : "fixedFeatureClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Door swing clear",
+      "ruleID" : "doorSwingClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 2,
+      "name" : "Door approach clear",
+      "ruleID" : "doorApproachClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Fireplace clear",
+      "ruleID" : "fireplaceClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 3,
+      "name" : "Everything reachable",
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    }
+  ]
+}

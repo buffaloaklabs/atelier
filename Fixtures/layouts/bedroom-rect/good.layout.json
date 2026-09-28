@@ -1,0 +1,206 @@
+{
+  "id" : "bedroom-rect-good",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "bed-1",
+      "kind" : "bed",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Queen bed",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.015,
+        "z" : 1.98
+      },
+      "size" : {
+        "depth" : 2.03,
+        "height" : 1,
+        "width" : 1.52
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "sleeping"
+    },
+    {
+      "elevation" : 0,
+      "id" : "nightstand-1",
+      "kind" : "nightstand",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Nightstand",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.2,
+        "z" : 0.95
+      },
+      "size" : {
+        "depth" : 0.4,
+        "height" : 0.6,
+        "width" : 0.5
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "sleeping"
+    },
+    {
+      "elevation" : 0,
+      "id" : "nightstand-2",
+      "kind" : "nightstand",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Nightstand",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.2,
+        "z" : 3.01
+      },
+      "size" : {
+        "depth" : 0.4,
+        "height" : 0.6,
+        "width" : 0.5
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "sleeping"
+    },
+    {
+      "elevation" : 0.6,
+      "id" : "table-lamp-1",
+      "kind" : "tableLamp",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Bedside lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.2,
+        "z" : 0.95
+      },
+      "size" : {
+        "depth" : 0.3,
+        "height" : 0.5,
+        "width" : 0.3
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "sleeping"
+    },
+    {
+      "elevation" : 0.6,
+      "id" : "table-lamp-2",
+      "kind" : "tableLamp",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Bedside lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.2,
+        "z" : 3.01
+      },
+      "size" : {
+        "depth" : 0.3,
+        "height" : 0.5,
+        "width" : 0.3
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "sleeping"
+    },
+    {
+      "elevation" : 0,
+      "id" : "rug-1",
+      "kind" : "rug",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Flat-weave rug",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.6,
+        "z" : 1.98
+      },
+      "size" : {
+        "depth" : 2.44,
+        "height" : 0.01,
+        "width" : 2
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "sleeping"
+    },
+    {
+      "elevation" : 1.3,
+      "id" : "art-1",
+      "kind" : "wallArt",
+      "locked" : false,
+      "mount" : "wall",
+      "name" : "Print over the bed",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.02,
+        "z" : 1.98
+      },
+      "size" : {
+        "depth" : 0.04,
+        "height" : 0.6,
+        "width" : 1.2
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "sleeping"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dresser-1",
+      "kind" : "dresser",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Six-drawer dresser",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.41,
+        "z" : 1.5
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.8,
+        "width" : 1.2
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "storage"
+    },
+    {
+      "elevation" : 2.29,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Ceiling fixture",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.83,
+        "z" : 1.98
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.15,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0
+    }
+  ],
+  "name" : "Bed on the long wall",
+  "provenance" : {
+    "createdAt" : "2026-09-28T12:00:00.000Z",
+    "path" : "handAuthored"
+  },
+  "rationale" : "Bed centered on the long wall with a nightstand on each side, dresser across from the foot.",
+  "roomID" : "bedroom-rect",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "bed-1",
+        "type" : "item"
+      },
+      "id" : "sleeping",
+      "purpose" : "sleeping"
+    },
+    {
+      "id" : "storage",
+      "purpose" : "storage"
+    }
+  ]
+}

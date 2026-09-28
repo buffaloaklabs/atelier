@@ -132,6 +132,44 @@ public struct Polygon: Codable, Sendable, Hashable {
     public func distanceToBoundary(from point: Vec2) -> Double {
         edges.map { $0.distance(to: point) }.min() ?? .infinity
     }
+
+    /// The part of this polygon inside the convex `shape` (Sutherland–Hodgman). The polygon may be non-convex; when the
+    /// part falls apart into pieces, they come back joined by zero-width seams along the shape's edges, which leaves
+    /// the area and the covered points right. An empty polygon means nothing is inside.
+    public func clipped(to shape: ConvexShape) -> Polygon {
+        var output = vertices
+        for edge in shape.edges where edge.length > 1e-12 {
+            let input = output
+            output = []
+            guard let last = input.last else { break }
+            // Counterclockwise from above, a point is inside an edge when the cross product is not positive.
+            func isInside(_ point: Vec2) -> Bool {
+                (edge.b - edge.a).cross(point - edge.a) <= 1e-12
+            }
+            func crossing(_ from: Vec2, _ to: Vec2) -> Vec2 {
+                let direction = edge.b - edge.a
+                let fromSide = direction.cross(from - edge.a)
+                let toSide = direction.cross(to - edge.a)
+                return from + (to - from) * (fromSide / (fromSide - toSide))
+            }
+            var previous = last
+            for current in input {
+                if isInside(current) {
+                    if !isInside(previous) { output.append(crossing(previous, current)) }
+                    output.append(current)
+                } else if isInside(previous) {
+                    output.append(crossing(previous, current))
+                }
+                previous = current
+            }
+        }
+        return Polygon(vertices: output)
+    }
+
+    /// Whether the polygon and `shape` share some area. Shapes that only touch the boundary do not overlap.
+    public func overlaps(_ shape: ConvexShape) -> Bool {
+        clipped(to: shape).area > 1e-9
+    }
 }
 
 extension ConvexShape {

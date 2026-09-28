@@ -1,0 +1,733 @@
+{
+  "findings" : [
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "tv-stand-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Low media console is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "sofa-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0.1
+        }
+      ],
+      "message" : "Three-seat sofa runs 0′ 4″ outside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+        {
+          "kind" : "violation",
+          "type" : "shape",
+          "vertices" : [
+            {
+              "x" : 2.9,
+              "z" : 4.03
+            },
+            {
+              "x" : 0.7,
+              "z" : 4.03
+            },
+            {
+              "x" : 0.7,
+              "z" : 4.98
+            },
+            {
+              "x" : 2.9,
+              "z" : 4.98
+            }
+          ]
+        }
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "fail"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "coffee-table-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Coffee table is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "armchair-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Lounge chair is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "side-table-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Side table is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "rug-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Wool rug is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "reading-chair-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Reading chair is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "floor-lamp-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Reading lamp is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "bookshelf-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Bookshelf is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "plant-1"
+      ],
+      "measurements" : [
+        {
+          "acceptable" : {
+            "max" : 0.01,
+            "min" : 0
+          },
+          "name" : "distance outside the room",
+          "unit" : "meters",
+          "value" : 0
+        }
+      ],
+      "message" : "Fiddle-leaf fig is inside the room.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "tv-stand-1",
+        "tv-1",
+        "sofa-1",
+        "coffee-table-1",
+        "armchair-1",
+        "side-table-1",
+        "table-lamp-1",
+        "reading-chair-1",
+        "floor-lamp-1",
+        "bookshelf-1",
+        "plant-1",
+        "ceiling-light-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No items overlap.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "noOverlap",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No fixed feature blocks the floor.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "fixedFeatureClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "door-1 swings clear.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+        {
+          "kind" : "clearance",
+          "type" : "shape",
+          "vertices" : [
+            {
+              "x" : 3.97,
+              "z" : 0
+            },
+            {
+              "x" : 3.06,
+              "z" : 0
+            },
+            {
+              "x" : 3.0678,
+              "z" : 0.1188
+            },
+            {
+              "x" : 3.091,
+              "z" : 0.2355
+            },
+            {
+              "x" : 3.1293,
+              "z" : 0.3482
+            },
+            {
+              "x" : 3.1819,
+              "z" : 0.455
+            },
+            {
+              "x" : 3.248,
+              "z" : 0.554
+            },
+            {
+              "x" : 3.3265,
+              "z" : 0.6435
+            },
+            {
+              "x" : 3.416,
+              "z" : 0.722
+            },
+            {
+              "x" : 3.515,
+              "z" : 0.7881
+            },
+            {
+              "x" : 3.6218,
+              "z" : 0.8407
+            },
+            {
+              "x" : 3.7345,
+              "z" : 0.879
+            },
+            {
+              "x" : 3.8512,
+              "z" : 0.9022
+            },
+            {
+              "x" : 3.97,
+              "z" : 0.91
+            }
+          ]
+        }
+      ],
+      "ruleID" : "doorSwingClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "The approach to door-1 is clear.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+        {
+          "kind" : "clearance",
+          "points" : [
+            {
+              "x" : 3.97,
+              "z" : 0
+            },
+            {
+              "x" : 3.06,
+              "z" : 0
+            },
+            {
+              "x" : 3.06,
+              "z" : 0.76
+            },
+            {
+              "x" : 3.97,
+              "z" : 0.76
+            }
+          ],
+          "type" : "path"
+        }
+      ],
+      "ruleID" : "doorApproachClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "No fireplace.",
+      "openingIDs" : [
+
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "fireplaceClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "tv-stand-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Low media console (front) is reachable.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "sofa-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Three-seat sofa (front) is reachable.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "armchair-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Lounge chair (front) is reachable.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "reading-chair-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Reading chair (front) is reachable.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "featureIDs" : [
+
+      ],
+      "itemIDs" : [
+        "bookshelf-1"
+      ],
+      "measurements" : [
+
+      ],
+      "message" : "Bookshelf (front) is reachable.",
+      "openingIDs" : [
+        "door-1"
+      ],
+      "overlays" : [
+
+      ],
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    }
+  ],
+  "hardFailureCount" : 1,
+  "isValid" : false,
+  "softScore" : 1,
+  "summaries" : [
+    {
+      "failureCount" : 1,
+      "findingCount" : 10,
+      "name" : "Inside the room",
+      "ruleID" : "containment",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "fail"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "No overlapping items",
+      "ruleID" : "noOverlap",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Fixed features clear",
+      "ruleID" : "fixedFeatureClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Door swing clear",
+      "ruleID" : "doorSwingClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Door approach clear",
+      "ruleID" : "doorApproachClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 1,
+      "name" : "Fireplace clear",
+      "ruleID" : "fireplaceClear",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "notApplicable"
+    },
+    {
+      "failureCount" : 0,
+      "findingCount" : 5,
+      "name" : "Everything reachable",
+      "ruleID" : "passageConnectivity",
+      "severity" : {
+        "type" : "hard"
+      },
+      "status" : "pass"
+    }
+  ]
+}

@@ -1,0 +1,285 @@
+{
+  "id" : "living-dining-open-sideboard-on-column",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "tv-stand-1",
+      "kind" : "tvStand",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Media console",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2,
+        "z" : 0.225
+      },
+      "size" : {
+        "depth" : 0.45,
+        "height" : 0.55,
+        "width" : 1.6
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0.55,
+      "id" : "tv-1",
+      "kind" : "tv",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "55-inch TV",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2,
+        "z" : 0.25
+      },
+      "size" : {
+        "depth" : 0.07,
+        "height" : 0.75,
+        "width" : 1.25
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "sofa-1",
+      "kind" : "sofa",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Three-seat sofa",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2,
+        "z" : 3.1
+      },
+      "size" : {
+        "depth" : 0.95,
+        "height" : 0.85,
+        "width" : 2.2
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "coffee-table-1",
+      "kind" : "coffeeTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Coffee table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2,
+        "z" : 1.895
+      },
+      "size" : {
+        "depth" : 0.6,
+        "height" : 0.43,
+        "width" : 1.2
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "rug-1",
+      "kind" : "rug",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Living rug",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.025,
+        "z" : 1.8
+      },
+      "size" : {
+        "depth" : 2.2,
+        "height" : 0.01,
+        "width" : 2.55
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-table-1",
+      "kind" : "diningTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 5.95,
+        "z" : 2.4
+      },
+      "size" : {
+        "depth" : 0.9,
+        "height" : 0.75,
+        "width" : 1.8
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-1",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 5.23,
+        "z" : 1.95
+      },
+      "size" : {
+        "depth" : 0.52,
+        "height" : 0.9,
+        "width" : 0.45
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-2",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 5.23,
+        "z" : 2.85
+      },
+      "size" : {
+        "depth" : 0.52,
+        "height" : 0.9,
+        "width" : 0.45
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-3",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 6.67,
+        "z" : 1.95
+      },
+      "size" : {
+        "depth" : 0.52,
+        "height" : 0.9,
+        "width" : 0.45
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-4",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Dining chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 6.67,
+        "z" : 2.85
+      },
+      "size" : {
+        "depth" : 0.52,
+        "height" : 0.9,
+        "width" : 0.45
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "sideboard-1",
+      "kind" : "sideboard",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Sideboard",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 4.2,
+        "z" : 2.1
+      },
+      "size" : {
+        "depth" : 0.45,
+        "height" : 0.8,
+        "width" : 1.6
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 2.59,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Ceiling fixture",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2,
+        "z" : 1.9
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.15,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0
+    },
+    {
+      "elevation" : 2.14,
+      "id" : "ceiling-light-2",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Pendant over the table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 5.95,
+        "z" : 2.4
+      },
+      "size" : {
+        "depth" : 0.6,
+        "height" : 0.6,
+        "width" : 0.6
+      },
+      "yawDegrees" : 0
+    }
+  ],
+  "name" : "Sideboard on the column",
+  "provenance" : {
+    "createdAt" : "2026-09-28T12:00:00.000Z",
+    "path" : "handAuthored"
+  },
+  "rationale" : "The sideboard is placed across the column.",
+  "roomID" : "living-dining-open",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "tv-1",
+        "type" : "item"
+      },
+      "id" : "media",
+      "purpose" : "media"
+    },
+    {
+      "id" : "dining",
+      "purpose" : "dining"
+    }
+  ]
+}

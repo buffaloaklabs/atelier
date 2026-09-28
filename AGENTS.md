@@ -13,12 +13,15 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Units/                  `Length`: meters to feet and inches and back
   Contracts/              Room, Layout, DesignIntent, EditOperation, ProjectManifest; validation; JSON coding
   Schema/                 `JSONSchema`, its validator, and every contract's schema
+  Rules/                  The design rules: engine, `RuleConstants`, `RuleContext`, access points; `Hard/`, `Soft/`
   Fixtures/               `FixtureCatalog`, which finds fixtures by name
 Sources/AtelierCLIKit/    ArgumentParser commands; `AtelierCommand` is the root
 Sources/atelier/          Three-line executable that runs `AtelierCommand`
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Fixtures/rooms/           Eight made-up rooms, `<name>.room.json`
+Fixtures/layouts/         Made-up layouts, `<room>/<variant>.layout.json`: `good` ones and deliberately broken ones
+Fixtures/expected/        Golden rule reports, `<room>/<variant>.report.json`
 schemas/                  Generated JSON Schemas, one per top-level contract; never edit by hand
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
 ```
@@ -36,6 +39,16 @@ Spec section 5 defines them, and `Sources/AtelierCore/Contracts/` holds them: `R
 - Run `Room.validated()` before using a room and `Layout.validated(in:)` before using a layout. Validation normalizes the outline (drops a repeated closing vertex and collinear vertices, turns it counterclockwise from above, rebuilds walls and moves openings to match) and reports every other problem as a `ValidationIssue` with a JSON Pointer path. Files store yaw in [0, 360) and validation reports anything else; normalize a model's yaw with `Angle.normalized(_:)` before building a contract. Geometry helpers such as `Opening.segment(in:)` return `nil` when the opening names an unknown wall.
 - `schemas/` is generated from the `SchemaDescribed` conformances in `Sources/AtelierCore/Schema/ContractSchemas.swift`. After changing a contract, update its conformance and run `just schema`; `just check` fails on a stale schema.
 - An `OrientedBox`'s `right` is local +x: the right side as seen by someone standing in front of the item looking at its front.
+
+## Design rules
+
+Spec section 6 defines them and `Sources/AtelierCore/Rules/` holds them, one rule per file under `Hard/` and `Soft/`.
+
+- `RuleCatalog.standard.evaluate(room:layout:)` runs every rule in catalog order on a validated room and layout and returns a `RuleReport`: every `RuleFinding`, `isValid` (no hard failure), `softScore` and one `RuleSummary` per rule. The same input always encodes to the same bytes.
+- Every threshold lives in `RuleConstants` with its imperial value and source; a value the spec leaves open says "interpretation". Never write a threshold into a rule or a prompt; read it from `RuleConstants`.
+- Shared measuring helpers live in `RuleContext`, which is built once per evaluation: footprints, the occupancy grid, entries, access points, sweeps to the nearest obstacle, and paths. Its doc comment states how path endpoints work (doorway step-in, sidling along an access point's standing zone).
+- Every rule returns at least one finding; `notApplicable` when there is nothing to check, and for every rule when the layout has no items.
+- A finding's `message` shows lengths in feet and inches; its `measurements` are in meters or degrees.
 
 ## Commands
 
@@ -71,7 +84,8 @@ Spec section 5 defines them, and `Sources/AtelierCore/Contracts/` holds them: `R
 
 - Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
 - `swift test --filter <name>` while iterating; `just check` before every commit.
-- Fixture rooms under `Fixtures/rooms/` are made up and hand-authored, with coordinates to two decimals. `FixtureCatalog` finds `Fixtures/` through `ATELIER_FIXTURES_DIR` or by walking up from the current directory.
+- Fixture rooms under `Fixtures/rooms/` and layouts under `Fixtures/layouts/` are made up and hand-authored, with coordinates to a few decimals and furniture sizes inside `FurnitureKind.typicalSize`. A broken variant breaks one thing on purpose; its `rationale` says what.
+- `goldenReportsMatch` compares every fixture layout's report with `Fixtures/expected/`. After an intended change to a rule or a fixture, rewrite the goldens with `ATELIER_UPDATE_GOLDENS=1 swift test --filter goldenReportsMatch` and review the diff before committing. `FixtureCatalog` finds `Fixtures/` through `ATELIER_FIXTURES_DIR` or by walking up from the current directory.
 
 ## Commits
 

@@ -105,4 +105,30 @@ struct PolygonTests {
     @Test func fewerThanThreeVerticesIsNotSimple() {
         #expect(!Polygon(vertices: [Vec2(x: 0, z: 0), Vec2(x: 1, z: 0)]).isSimple)
     }
+
+    @Test func clippingTheLShapeToABoxKeepsOnlyTheRoomPart() {
+        // A 2 × 2 box centered on the reflex corner (3.5, 2): three quarters of it are in the room.
+        let box = OrientedBox(center: Vec2(x: 3.5, z: 2), width: 2, depth: 2, yawDegrees: 0).shape
+        let clipped = lShapedOutline.clipped(to: box)
+        #expect(isClose(clipped.area, 3))
+        #expect(clipped.vertices.allSatisfy { lShapedOutline.contains($0) && box.contains($0) })
+    }
+
+    @Test func clippingToABoxOutsideLeavesNothing() {
+        let box = OrientedBox(center: Vec2(x: 5, z: 1), width: 1, depth: 1, yawDegrees: 0).shape
+        #expect(lShapedOutline.clipped(to: box).area < 1e-12)
+    }
+
+    @Test func overlapsNeedsSharedArea() {
+        let inNotch = OrientedBox(center: Vec2(x: 5, z: 1), width: 1, depth: 1, yawDegrees: 0).shape
+        #expect(!lShapedOutline.overlaps(inNotch))
+        let touching = OrientedBox(center: Vec2(x: 4.5, z: 1), width: 2, depth: 1, yawDegrees: 0).shape
+        #expect(!lShapedOutline.overlaps(touching))
+        let straddling = OrientedBox(center: Vec2(x: 3.5, z: 1), width: 1, depth: 1, yawDegrees: 0).shape
+        #expect(lShapedOutline.overlaps(straddling))
+        let inside = OrientedBox(center: Vec2(x: 1, z: 1), width: 0.5, depth: 0.5, yawDegrees: 30).shape
+        #expect(lShapedOutline.overlaps(inside))
+        let covering = OrientedBox(center: Vec2(x: 3, z: 2.5), width: 10, depth: 10, yawDegrees: 0).shape
+        #expect(lShapedOutline.overlaps(covering))
+    }
 }

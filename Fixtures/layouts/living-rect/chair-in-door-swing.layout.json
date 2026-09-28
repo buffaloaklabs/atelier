@@ -1,0 +1,284 @@
+{
+  "id" : "living-rect-chair-in-door-swing",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "tv-stand-1",
+      "kind" : "tvStand",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Low media console",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.8,
+        "z" : 0.225
+      },
+      "size" : {
+        "depth" : 0.45,
+        "height" : 0.55,
+        "width" : 1.8
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0.55,
+      "id" : "tv-1",
+      "kind" : "tv",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "75-inch TV",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.8,
+        "z" : 0.25
+      },
+      "size" : {
+        "depth" : 0.08,
+        "height" : 0.95,
+        "width" : 1.65
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "sofa-1",
+      "kind" : "sofa",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Three-seat sofa",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.8,
+        "z" : 4.405
+      },
+      "size" : {
+        "depth" : 0.95,
+        "height" : 0.85,
+        "width" : 2.2
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "coffee-table-1",
+      "kind" : "coffeeTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Coffee table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 1.8,
+        "z" : 3.2
+      },
+      "size" : {
+        "depth" : 0.6,
+        "height" : 0.43,
+        "width" : 1.2
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "armchair-1",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Lounge chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.84,
+        "z" : 1.2
+      },
+      "size" : {
+        "depth" : 0.85,
+        "height" : 0.85,
+        "width" : 0.85
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "side-table-1",
+      "kind" : "sideTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Side table",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.2,
+        "z" : 4.58
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.6,
+        "width" : 0.5
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0.6,
+      "id" : "table-lamp-1",
+      "kind" : "tableLamp",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Table lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.2,
+        "z" : 4.58
+      },
+      "size" : {
+        "depth" : 0.3,
+        "height" : 0.55,
+        "width" : 0.3
+      },
+      "yawDegrees" : 180,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "rug-1",
+      "kind" : "rug",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Wool rug",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.025,
+        "z" : 3.1
+      },
+      "size" : {
+        "depth" : 2.2,
+        "height" : 0.01,
+        "width" : 3.05
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "reading-chair-1",
+      "kind" : "armchair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Reading chair",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.55,
+        "z" : 0.95
+      },
+      "size" : {
+        "depth" : 0.8,
+        "height" : 0.85,
+        "width" : 0.8
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "reading"
+    },
+    {
+      "elevation" : 0,
+      "id" : "floor-lamp-1",
+      "kind" : "floorLamp",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Reading lamp",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.275,
+        "z" : 0.275
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1.6,
+        "width" : 0.35
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "reading"
+    },
+    {
+      "elevation" : 0,
+      "id" : "bookshelf-1",
+      "kind" : "bookshelf",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Bookshelf",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.175,
+        "z" : 3.3
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1.8,
+        "width" : 0.9
+      },
+      "yawDegrees" : 90
+    },
+    {
+      "elevation" : 0,
+      "id" : "plant-1",
+      "kind" : "plant",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Fiddle-leaf fig",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.95,
+        "z" : 4.5
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1,
+        "width" : 0.35
+      },
+      "yawDegrees" : 0
+    },
+    {
+      "elevation" : 2.29,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "Ceiling fixture",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 2.135,
+        "z" : 2.44
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.15,
+        "width" : 0.5
+      },
+      "yawDegrees" : 0
+    }
+  ],
+  "name" : "Lounge chair in the door swing",
+  "provenance" : {
+    "createdAt" : "2026-09-28T12:00:00.000Z",
+    "path" : "handAuthored"
+  },
+  "rationale" : "The lounge chair sits against the side wall where the door swings.",
+  "roomID" : "living-rect",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "tv-1",
+        "type" : "item"
+      },
+      "id" : "media",
+      "purpose" : "media"
+    },
+    {
+      "id" : "reading",
+      "purpose" : "reading"
+    }
+  ]
+}

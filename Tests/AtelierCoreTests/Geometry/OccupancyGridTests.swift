@@ -107,4 +107,48 @@ struct OccupancyGridTests {
         #expect(eroded.isFree(Vec2(x: 0.32, z: 1.5)))
         #expect(!eroded.isFree(Vec2(x: 0.27, z: 1.5)))
     }
+
+    @Test func erodingByEachRadiusMatchesErodingOneAtATime() {
+        let grid = splitRoom()
+        let radii = [0.2, 0.305, 0.455]
+        for (radius, eroded) in zip(radii, grid.eroded(byEach: radii)) {
+            let single = grid.eroded(by: radius)
+            for x in stride(from: 0.025, to: 4, by: 0.05) {
+                for z in stride(from: 0.025, to: 4, by: 0.05) {
+                    #expect(single.isFree(Vec2(x: x, z: z)) == eroded.isFree(Vec2(x: x, z: z)))
+                }
+            }
+        }
+    }
+
+    @Test func fillFromSeveralSeedsStaysInsideItsShape() {
+        let grid = OccupancyGrid(outline: rectangle(width: 4, depth: 4))
+        let strip = OrientedBox(center: Vec2(x: 2, z: 1), width: 4, depth: 0.5, yawDegrees: 0).shape
+        let reached = grid.reachable(from: [Vec2(x: 0.5, z: 1), Vec2(x: 3.5, z: 1)], within: strip)
+        #expect(reached.contains(Vec2(x: 2, z: 1)))
+        #expect(!reached.contains(Vec2(x: 2, z: 2)))
+        let points = reached.points(inside: strip)
+        #expect(points.count == 80 * 10)
+        #expect(points.allSatisfy { strip.contains($0) })
+    }
+
+    @Test func pathRunsThroughTheGap() throws {
+        let grid = splitRoom().eroded(by: 0.305)
+        let path = try #require(grid.path(from: above, to: below))
+        #expect(isClose(try #require(path.first), above, within: 0.05))
+        #expect(isClose(try #require(path.last), below, within: 0.05))
+        // Where the route crosses the wall line z = 2, it is inside the gap.
+        for (from, to) in zip(path, path.dropFirst()) where (from.z - 2) * (to.z - 2) <= 0 && from.z != to.z {
+            let x = from.x + (to.x - from.x) * (2 - from.z) / (to.z - from.z)
+            #expect(x > 1.65 && x < 2.35)
+        }
+        // Consecutive points are one cell apart, or joined by a straight run.
+        #expect(zip(path, path.dropFirst()).allSatisfy { $0.distance(to: $1) > 0.04 })
+    }
+
+    @Test func noPathAcrossAClosedWall() {
+        var grid = OccupancyGrid(outline: rectangle(width: 4, depth: 4))
+        grid.block(OrientedBox(center: Vec2(x: 2, z: 2), width: 4, depth: 0.1, yawDegrees: 0).shape)
+        #expect(grid.path(from: above, to: below) == nil)
+    }
 }
