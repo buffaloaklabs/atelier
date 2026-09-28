@@ -72,7 +72,7 @@
                 guard style.stroke != nil else { return }
                 let steps = max(Int(abs(sweepDegrees) / 3), 2)
                 let points = (0...steps).map { step in
-                    SVGPlanWriter.arcPoint(
+                    PlanScene.arcPoint(
                         center: center, radius: radius,
                         degrees: startDegrees + sweepDegrees * Double(step) / Double(steps))
                 }

@@ -69,8 +69,8 @@ public enum SVGPlanWriter {
             return
                 "<circle \(attributes) cx=\"\(number(center.x))\" cy=\"\(number(center.y))\" r=\"\(number(radius))\"/>"
         case .arc(let center, let radius, let startDegrees, let sweepDegrees):
-            let start = arcPoint(center: center, radius: radius, degrees: startDegrees)
-            let end = arcPoint(center: center, radius: radius, degrees: startDegrees + sweepDegrees)
+            let start = PlanScene.arcPoint(center: center, radius: radius, degrees: startDegrees)
+            let end = PlanScene.arcPoint(center: center, radius: radius, degrees: startDegrees + sweepDegrees)
             // A positive sweep turns counterclockwise on the page, which is SVG's sweep flag 0 (y points down).
             let largeArc = abs(sweepDegrees) > 180 ? 1 : 0
             let sweepFlag = sweepDegrees > 0 ? 0 : 1
@@ -89,11 +89,6 @@ public enum SVGPlanWriter {
             }
             return text + "</text>"
         }
-    }
-
-    static func arcPoint(center: PlanScene.Point, radius: Double, degrees: Double) -> PlanScene.Point {
-        let radians = degrees * .pi / 180
-        return PlanScene.Point(x: center.x + sin(radians) * radius, y: center.y + cos(radians) * radius)
     }
 
     static func pointList(_ points: [PlanScene.Point]) -> String {

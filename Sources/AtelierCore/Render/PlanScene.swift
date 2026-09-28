@@ -132,6 +132,15 @@ public struct PlanScene: Sendable, Equatable {
         self.elements = elements
     }
 
+    /// How thick walls are drawn, in scene units.
+    public static let wallThickness = 6.0
+
+    /// The point at `degrees` (yaw convention: 0 down the page, 90 to the right) on a circle.
+    public static func arcPoint(center: Point, radius: Double, degrees: Double) -> Point {
+        let radians = degrees * .pi / 180
+        return Point(x: center.x + sin(radians) * radius, y: center.y + cos(radians) * radius)
+    }
+
     /// Line height as a multiple of the font size.
     public static let lineHeight = 1.2
 
