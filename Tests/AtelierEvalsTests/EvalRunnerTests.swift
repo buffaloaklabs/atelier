@@ -82,7 +82,8 @@ struct EvalRunnerTests {
         #expect(outcomes.count == 3)
         let failed = try #require(outcomes["living-rect--b"])
         #expect(!failed.generated && !failed.passed)
-        #expect(failed.record.error?.contains("rate limited") == true)
+        #expect(failed.record.failure?.kind == .transport)
+        #expect(failed.record.failure?.message.contains("rate limited") == true)
         #expect(!FileManager.default.fileExists(atPath: store.layoutURL(for: failed).path))
         #expect(outcomes["living-rect--a"]?.generated == true)
         #expect(outcomes["living-rect--c"]?.generated == true)
@@ -103,7 +104,7 @@ struct EvalRunnerTests {
         #expect(status == .completedWithErrors)
         let outcomes = store.outcomes()
         #expect(outcomes.count == 2)
-        #expect(outcomes.first { $0.model == "broken" }?.record.error?.contains("rate limited") == true)
+        #expect(outcomes.first { $0.model == "broken" }?.record.failure?.message.contains("rate limited") == true)
         #expect(await ledger.subscriptionCallsUsed == 1)
     }
 
@@ -140,6 +141,67 @@ struct EvalRunnerTests {
                 _ in
             } == .completed)
         #expect(third.requests.isEmpty)
+        #expect(await ledger.subscriptionCallsUsed == 3)
+    }
+
+    /// The number of lines in the run's `results.jsonl`.
+    private func attemptLines(_ store: EvalRunStore) throws -> Int {
+        try String(contentsOf: store.resultsURL, encoding: .utf8).split(separator: "\n").count
+    }
+
+    @Test func answerFailuresAreResultsAndAreNotRetried() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "answers")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let cases = [livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "PROSE")]
+        func model() -> ScriptedLanguageModel {
+            ScriptedLanguageModel { request in
+                .text(
+                    request.prompt.contains("PROSE") ? "Sure! Put the sofa by the wall." : ScriptedProposals.livingRect)
+            }
+        }
+        let first = model()
+        let status = await runner(cases: cases, models: [descriptor("m", model: first)], store: store, ledger: ledger)
+            .run { _ in }
+        #expect(status == .completed)
+        let prose = try #require(store.outcomes().first { $0.caseID == "living-rect--b" })
+        #expect(!prose.generated && !prose.passed)
+        #expect(prose.record.failure?.kind == .answer)
+        #expect(prose.record.rawJSON == "Sure! Put the sofa by the wall.")
+
+        let second = model()
+        _ = await runner(cases: cases, models: [descriptor("m", model: second)], store: store, ledger: ledger).run {
+            _ in
+        }
+        #expect(second.requests.isEmpty)
+        #expect(try attemptLines(store) == 2)
+        #expect(EvalMetrics.summarize(store.outcomes()).first?.generated == 1)
+        #expect(EvalMetrics.summarize(store.outcomes()).first?.errors == 0)
+    }
+
+    @Test func transportFailureIsRetriedOnceAndTheSecondIsFinal() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "retry")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let cases = [livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "FAIL")]
+        var requests: [Int] = []
+        var statuses: [RunStatus] = []
+        for _ in 0..<3 {
+            let model = scriptedModel()
+            statuses.append(
+                await runner(cases: cases, models: [descriptor("m", model: model)], store: store, ledger: ledger)
+                    .run { _ in })
+            requests.append(model.requests.count)
+        }
+        #expect(requests == [2, 1, 0])
+        #expect(statuses == [.completedWithErrors, .completedWithErrors, .completedWithErrors])
+        let failed = try #require(store.outcomes().first { $0.caseID == "living-rect--b" })
+        #expect(failed.attempt == 2)
+        #expect(failed.transportFailed && !failed.needsRetry)
+        // Every attempt is kept: a's one, and b's two.
+        #expect(try attemptLines(store) == 3)
         #expect(await ledger.subscriptionCallsUsed == 3)
     }
 

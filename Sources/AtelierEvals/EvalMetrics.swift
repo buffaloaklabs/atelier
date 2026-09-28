@@ -9,7 +9,7 @@ public struct ModelSummary: Codable, Sendable, Equatable {
     /// Cases that produced a layout.
     public var generated: Int
     public var passed: Int
-    /// Calls that failed.
+    /// Cases whose call failed in transport (not the model's answer), after any retry.
     public var errors: Int
     /// `passed / cases`.
     public var passRate: Double
@@ -90,7 +90,7 @@ public enum EvalMetrics {
         }
         return ModelSummary(
             model: key.model, path: key.path, cases: outcomes.count, generated: generated.count,
-            passed: outcomes.filter(\.passed).count, errors: outcomes.filter(\.callFailed).count,
+            passed: outcomes.filter(\.passed).count, errors: outcomes.filter(\.transportFailed).count,
             passRate: Double(outcomes.filter(\.passed).count) / count, hardValidRate: Double(valid.count) / count,
             coverageRate: Double(outcomes.filter { $0.requiredZonesCovered && $0.requiredKindsPresent }.count) / count,
             meanSoftScore: mean(valid.compactMap(\.softScore)), hardFailuresByRule: failures,

@@ -55,6 +55,7 @@ public struct EvalRunner: Sendable {
     private struct Work: Sendable {
         var evalCase: EvalCase
         var modelIndex: Int
+        var attempt: Int
     }
 
     /// A finished case: its outcome, and the layout and plan to store with it.
@@ -66,16 +67,21 @@ public struct EvalRunner: Sendable {
     }
 
     /// Runs every case and model the store has no outcome for, and stores each outcome as it arrives, calling
-    /// `progress` with it. An outcome whose call failed does not count as done, so a rerun retries it.
+    /// `progress` with it.
+    ///
+    /// A rerun of the same store resumes: an outcome is final unless its call had a `transport` failure on its first
+    /// attempt, in which case it is tried once more. A model's unusable answer (an `answer` failure) is a result and is
+    /// never retried. Every attempt stays in `results.jsonl`; `EvalRunStore.outcomes()` returns the latest.
     ///
     /// Each model runs up to its descriptor's `concurrency` calls at once, and the models run side by side. Every call
     /// is reserved in the ledger before it starts. When the ledger refuses one, no further call to a model with that
     /// billing starts; the calls in flight finish and are stored, and the status is `stoppedAtBudget`. A call that
     /// fails, a model that cannot be made and a room that cannot be loaded each become an outcome with
-    /// `record.error` set, and the run goes on. Layouts are scored inside the child tasks, off the caller's actor,
+    /// `record.failure` set, and the run goes on. The status is `completedWithErrors` when any case and model ends with
+    /// a transport failure or an outcome could not be stored. Layouts are scored inside the child tasks, off the caller's actor,
     /// once each. At the end, `report.html` is written from every outcome the store holds.
     public func run(progress: @Sendable (CaseOutcome) -> Void) async -> RunStatus {
-        let done = Set(store.outcomes().filter { !$0.callFailed }.map(\.key))
+        let latest = Dictionary(store.outcomes().map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
         let previous = try? store.runInfo()
         var info = RunInfo(
             name: previous?.name ?? store.root.lastPathComponent, startedAt: previous?.startedAt ?? Date(),
@@ -83,10 +89,11 @@ public struct EvalRunner: Sendable {
         try? store.writeRunInfo(info)
 
         var queues = models.indices.map { index in
-            cases.filter { evalCase in
-                !done.contains(CaseOutcome.key(caseID: evalCase.id, model: models[index].name, path: "direct"))
+            cases.compactMap { evalCase -> Work? in
+                let previous = latest[CaseOutcome.key(caseID: evalCase.id, model: models[index].name, path: "direct")]
+                if let previous, !previous.needsRetry { return nil }
+                return Work(evalCase: evalCase, modelIndex: index, attempt: (previous?.attempt ?? 0) + 1)
             }
-            .map { Work(evalCase: $0, modelIndex: index) }
         }
         let generators = models.indices.map { index -> Result<DirectLayoutGenerator, any Error>? in
             guard !queues[index].isEmpty else { return nil }
@@ -102,16 +109,15 @@ public struct EvalRunner: Sendable {
 
         var inFlight = Array(repeating: 0, count: models.count)
         var stoppedAtBudget = false
-        var failedCalls = false
+        var storeFailed = false
         func keep(_ finished: Finished) {
-            if finished.outcome.callFailed { failedCalls = true }
             do {
                 if let layout = finished.layout {
                     try store.write(layout: layout, svg: finished.svg, for: finished.outcome)
                 }
                 try store.append(finished.outcome)
             } catch {
-                failedCalls = true
+                storeFailed = true
             }
             progress(finished.outcome)
         }
@@ -157,7 +163,13 @@ public struct EvalRunner: Sendable {
             }
         }
 
-        let status: RunStatus = stoppedAtBudget ? .stoppedAtBudget : failedCalls ? .completedWithErrors : .completed
+        let keys = Set(
+            models.flatMap { model in
+                cases.map { CaseOutcome.key(caseID: $0.id, model: model.name, path: "direct") }
+            })
+        let failedCalls = store.outcomes().contains { keys.contains($0.key) && $0.transportFailed }
+        let status: RunStatus =
+            stoppedAtBudget ? .stoppedAtBudget : failedCalls || storeFailed ? .completedWithErrors : .completed
         info.status = status
         try? store.writeRunInfo(info)
         try? store.writeReport()
@@ -171,8 +183,8 @@ public struct EvalRunner: Sendable {
         reservation: BudgetLedger.Reservation
     ) async -> Finished {
         let generated = await generator.generate(room: room, brief: work.evalCase.brief)
-        await ledger.settle(reservation, succeeded: generated.record.error == nil)
-        let outcome = CaseOutcome(evalCase: work.evalCase, generated: generated)
+        await ledger.settle(reservation, succeeded: generated.record.failure?.kind != .transport)
+        let outcome = CaseOutcome(evalCase: work.evalCase, generated: generated, attempt: work.attempt)
         var svg: String?
         if let layout = generated.layout, let report = generated.report, let planSVG {
             svg = planSVG.svg(room: room, layout: layout, report: report)
@@ -184,9 +196,10 @@ public struct EvalRunner: Sendable {
     private func failure(_ work: Work, descriptor: ModelDescriptor, error: any Error) -> Finished {
         let record = GenerationRecord(
             model: descriptor.name, path: "direct", startedAt: Date(), latencySeconds: 0,
-            error: String(describing: error))
+            failure: GenerationRecord.Failure(kind: .transport, message: String(describing: error)))
         let outcome = CaseOutcome(
-            evalCase: work.evalCase, generated: GeneratedLayout(layout: nil, report: nil, record: record))
+            evalCase: work.evalCase, generated: GeneratedLayout(layout: nil, report: nil, record: record),
+            attempt: work.attempt)
         return Finished(modelIndex: work.modelIndex, outcome: outcome, layout: nil, svg: nil)
     }
 }

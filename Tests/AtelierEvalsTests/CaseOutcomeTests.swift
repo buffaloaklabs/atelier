@@ -28,7 +28,7 @@ struct CaseOutcomeTests {
     ) -> GeneratedLayout {
         let record = GenerationRecord(
             model: "scripted", path: "direct", startedAt: Date(timeIntervalSince1970: 1_790_000_000),
-            latencySeconds: 1.5, rawJSON: "{}", error: failed ? "rate limited" : nil)
+            latencySeconds: 1.5, rawJSON: "{}", failure: failed ? transport("rate limited") : nil)
         guard !failed else { return GeneratedLayout(layout: nil, report: nil, record: record) }
         let layout = Layout(
             id: "proposal", roomID: "living-rect", name: "Test",
@@ -60,7 +60,8 @@ struct CaseOutcomeTests {
         let failedCall = CaseOutcome(evalCase: evalCase, generated: generated(failed: true))
         #expect(!failedCall.generated && !failedCall.passed)
         #expect(failedCall.softScore == nil)
-        #expect(failedCall.record.error == "rate limited")
+        #expect(failedCall.record.failure == transport("rate limited"))
+        #expect(failedCall.transportFailed && failedCall.needsRetry)
 
         let invalid = CaseOutcome(
             evalCase: evalCase, generated: generated(hardFailures: ["noOverlap", "noOverlap", "containment"]))

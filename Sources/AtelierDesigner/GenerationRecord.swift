@@ -14,12 +14,12 @@ public struct GenerationRecord: Codable, Sendable, Equatable {
     public var cachedInputTokens: Int
     public var outputTokens: Int
     public var reasoningTokens: Int
-    /// The answer as the model returned it, or empty when the call failed before an answer was decoded.
+    /// The answer as the model returned it, even when it does not decode; empty when no answer arrived.
     public var rawJSON: String
     /// What the conversion rejected or corrected.
     public var issues: [ValidationIssue]
     /// Why the call produced no layout, or `nil` when it did.
-    public var error: String?
+    public var failure: Failure?
 
     public init(
         model: String,
@@ -32,7 +32,7 @@ public struct GenerationRecord: Codable, Sendable, Equatable {
         reasoningTokens: Int = 0,
         rawJSON: String = "",
         issues: [ValidationIssue] = [],
-        error: String? = nil
+        failure: Failure? = nil
     ) {
         self.model = model
         self.path = path
@@ -44,8 +44,38 @@ public struct GenerationRecord: Codable, Sendable, Equatable {
         self.reasoningTokens = reasoningTokens
         self.rawJSON = rawJSON
         self.issues = issues
-        self.error = error
+        self.failure = failure
     }
+}
+
+extension GenerationRecord {
+    /// Why a call produced no layout.
+    public struct Failure: Codable, Sendable, Equatable {
+        public enum Kind: String, Codable, Sendable {
+            /// The call did not complete: a launch failure, a non-zero exit, a rate limit, a timeout, cancellation or
+            /// the network. Trying again may succeed.
+            case transport
+            /// The model answered, but the answer is unusable: it is not JSON, does not decode to a layout, or makes
+            /// a layout that fails validation. This is the model's result.
+            case answer
+        }
+
+        public var kind: Kind
+        public var message: String
+
+        public init(kind: Kind, message: String) {
+            self.kind = kind
+            self.message = message
+        }
+    }
+}
+
+/// An error that says whether the model answered badly or the call itself failed, and carries the raw answer when
+/// there is one. The CLI-backed models' errors conform; any other error counts as a transport failure.
+public protocol GenerationFailureClassifying: Error {
+    var failureKind: GenerationRecord.Failure.Kind { get }
+    /// The model's answer as it arrived, when the error carries one.
+    var rawAnswer: String? { get }
 }
 
 /// A generator's result: the layout and its rule report when the call succeeded, and the record either way.

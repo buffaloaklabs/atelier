@@ -29,6 +29,11 @@ func livingRectCase(_ id: String, marker: String? = nil, minimumSoftScore: Doubl
         minimumSoftScore: minimumSoftScore)
 }
 
+/// A transport failure, as a rate limit would be.
+func transport(_ message: String) -> GenerationRecord.Failure {
+    GenerationRecord.Failure(kind: .transport, message: message)
+}
+
 struct ModelFailure: Error, CustomStringConvertible {
     var description: String { "rate limited" }
 }

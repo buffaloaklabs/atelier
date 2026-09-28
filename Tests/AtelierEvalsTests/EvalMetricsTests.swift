@@ -26,7 +26,7 @@ struct EvalMetricsTests {
             record: GenerationRecord(
                 model: model, path: "direct", startedAt: Date(timeIntervalSince1970: 1_790_000_000),
                 latencySeconds: latency, inputTokens: input, outputTokens: output,
-                error: generated ? nil : "failed"),
+                failure: generated ? nil : transport("failed")),
             report: nil, rationale: nil)
     }
 

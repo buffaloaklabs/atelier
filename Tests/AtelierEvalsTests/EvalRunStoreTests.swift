@@ -25,7 +25,7 @@ struct EvalRunStoreTests {
         #expect(store.outcomes().isEmpty)
         let record = GenerationRecord(
             model: "m", path: "direct", startedAt: Date(timeIntervalSince1970: 1_790_000_000), latencySeconds: 2,
-            error: "boom")
+            failure: transport("boom"))
         let outcome = CaseOutcome(
             evalCase: livingRectCase("living-rect--a"),
             generated: GeneratedLayout(layout: nil, report: nil, record: record))
@@ -54,10 +54,12 @@ struct EvalRunStoreTests {
             evalCase: livingRectCase("living-rect--a"),
             generated: GeneratedLayout(
                 layout: nil, report: nil,
-                record: GenerationRecord(model: "m", path: "direct", startedAt: started, latencySeconds: 1, error: "x"))
+                record: GenerationRecord(
+                    model: "m", path: "direct", startedAt: started, latencySeconds: 1, failure: transport("x")))
         )
         var retried = failed
-        retried.record.error = nil
+        retried.record.failure = nil
+        retried.attempt = 2
         try store.append(failed)
         try store.append(retried)
         #expect(store.outcomes() == [retried])

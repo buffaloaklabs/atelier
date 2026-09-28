@@ -30,6 +30,8 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     public var report: RuleReport?
     /// The layout's rationale as the model wrote it.
     public var rationale: String?
+    /// Which attempt at this case and model this is: 1, or 2 for the one retry a transport failure gets.
+    public var attempt: Int
 
     public init(
         caseID: String,
@@ -48,7 +50,8 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         passed: Bool,
         record: GenerationRecord,
         report: RuleReport?,
-        rationale: String?
+        rationale: String?,
+        attempt: Int = 1
     ) {
         self.caseID = caseID
         self.model = model
@@ -67,10 +70,11 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         self.record = record
         self.report = report
         self.rationale = rationale
+        self.attempt = attempt
     }
 
     /// The checks of spec section 9 applied to what a generator returned for `evalCase`.
-    public init(evalCase: EvalCase, generated result: GeneratedLayout) {
+    public init(evalCase: EvalCase, generated result: GeneratedLayout, attempt: Int = 1) {
         let layout = result.layout
         let report = result.report
         let purposes = Set(layout?.zones.map(\.purpose) ?? [])
@@ -91,12 +95,21 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
             requiredKindsPresent: generated && missingKinds.isEmpty, missingZones: missingZones,
             missingKinds: missingKinds, droppedItems: result.droppedItemIDs.count, meetsThreshold: meetsThreshold,
             passed: hardValid && missingZones.isEmpty && missingKinds.isEmpty && meetsThreshold,
-            record: result.record, report: report?.withoutOverlays, rationale: layout?.rationale)
+            record: result.record, report: report?.withoutOverlays, rationale: layout?.rationale, attempt: attempt)
     }
 
-    /// Whether the call itself failed, so a rerun should try it again.
-    public var callFailed: Bool {
-        record.error != nil
+    /// Whether the call itself failed (not the model's answer), so a rerun may try it again.
+    public var transportFailed: Bool {
+        record.failure?.kind == .transport
+    }
+
+    /// The most attempts a case and model get in one run directory: the first, and one retry after a transport
+    /// failure.
+    public static let maximumAttempts = 2
+
+    /// Whether a rerun of the run should try this case and model again: only after a transport failure, and only once.
+    public var needsRetry: Bool {
+        transportFailed && attempt < CaseOutcome.maximumAttempts
     }
 }
 

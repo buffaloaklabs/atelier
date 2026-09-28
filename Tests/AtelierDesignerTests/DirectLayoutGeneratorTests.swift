@@ -59,7 +59,7 @@ struct DirectLayoutGeneratorTests {
         let record = generated.record
         #expect(record.model == "scripted")
         #expect(record.path == "direct")
-        #expect(record.error == nil)
+        #expect(record.failure == nil)
         #expect(record.issues.isEmpty)
         #expect(record.rawJSON.contains("\"sofa-1\""))
         #expect(record.latencySeconds >= 0)
@@ -136,7 +136,8 @@ struct DirectLayoutGeneratorTests {
         let generated = await generator.generate(room: room, brief: brief)
         #expect(generated.layout == nil)
         #expect(generated.report == nil)
-        #expect(generated.record.error?.contains("the model fell over") == true)
+        #expect(generated.record.failure?.kind == .transport)
+        #expect(generated.record.failure?.message.contains("the model fell over") == true)
         #expect(generated.record.rawJSON == "")
         #expect(generated.record.model == "scripted")
     }
@@ -148,8 +149,46 @@ struct DirectLayoutGeneratorTests {
             let generated = await generator.generate(room: room, brief: brief)
             #expect(generated.layout == nil, "\(reply)")
             #expect(generated.report == nil, "\(reply)")
-            #expect(generated.record.error != nil, "\(reply)")
+            // An answer that does not decode is the model's answer, kept word for word.
+            #expect(generated.record.failure?.kind == .answer, "\(reply)")
+            #expect(generated.record.rawJSON == reply, "\(reply)")
         }
+    }
+
+    /// An error that classifies itself, as the CLI-backed models' errors do.
+    private struct Classified: GenerationFailureClassifying, CustomStringConvertible {
+        var failureKind: GenerationRecord.Failure.Kind
+        var rawAnswer: String?
+        var description: String { "classified" }
+    }
+
+    @Test func errorsThatClassifyThemselvesKeepTheirKindAndRawAnswer() async {
+        for (kind, raw) in [
+            (GenerationRecord.Failure.Kind.answer, "Here is a layout: sofa by the wall."), (.transport, nil),
+        ] {
+            let model = ScriptedLanguageModel([.failure(Classified(failureKind: kind, rawAnswer: raw))])
+            let record = await DirectLayoutGenerator(modelName: "s", model: model, attachPlanImage: false)
+                .generate(room: room, brief: brief).record
+            #expect(record.failure == GenerationRecord.Failure(kind: kind, message: "classified"))
+            #expect(record.rawJSON == (raw ?? ""))
+        }
+    }
+
+    /// A plan-image provider that takes a while, to show latency covers only the model call.
+    private struct SlowPlanImages: PlanImageProviding {
+        func png(room: Room, layout: Layout?) -> Data? {
+            Thread.sleep(forTimeInterval: 0.3)
+            return FakePlanImages().png(room: room, layout: layout)
+        }
+    }
+
+    @Test func latencyMeasuresTheModelCallOnly() async {
+        let record = await DirectLayoutGenerator(
+            modelName: "s", model: ScriptedLanguageModel(responses: [ScriptedProposals.livingRect]),
+            planImages: SlowPlanImages()
+        ).generate(room: room, brief: brief).record
+        #expect(record.failure == nil)
+        #expect(record.latencySeconds < 0.25)
     }
 
     @Test func recordCarriesTokenCounts() async {
@@ -161,7 +200,7 @@ struct DirectLayoutGeneratorTests {
                 capabilities: LanguageModelCapabilities([.guidedGeneration, .reasoning])),
             reasoning: .moderate, attachPlanImage: false)
         let record = await generator.generate(room: room, brief: brief).record
-        #expect(record.error == nil)
+        #expect(record.failure == nil)
         #expect(record.inputTokens == 1200)
         #expect(record.cachedInputTokens == 300)
         #expect(record.outputTokens == 450)

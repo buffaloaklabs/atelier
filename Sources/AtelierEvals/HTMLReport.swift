@@ -174,7 +174,13 @@ public enum HTMLReport {
     /// Why the outcome failed, one check per line; empty when it passed.
     private static func reasons(for outcome: CaseOutcome, minimumSoftScore: Double?) -> [String] {
         guard !outcome.passed else { return [] }
-        guard outcome.generated else { return ["No layout: \(outcome.record.error ?? "the call failed")"] }
+        guard outcome.generated else {
+            guard let failure = outcome.record.failure else { return ["No layout."] }
+            switch failure.kind {
+            case .transport: return ["The call failed (attempt \(outcome.attempt)): \(failure.message)"]
+            case .answer: return ["The answer was unusable: \(failure.message)"]
+            }
+        }
         var reasons: [String] = []
         if !outcome.hardValid {
             let failures = outcome.hardFailuresByRule.sorted { $0.key < $1.key }.map { "\($0.key) ×\($0.value)" }

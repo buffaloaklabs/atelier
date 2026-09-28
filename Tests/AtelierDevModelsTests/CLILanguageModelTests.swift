@@ -1,5 +1,6 @@
 #if os(macOS)
     import CoreGraphics
+    import AtelierDesigner
     import Foundation
     import FoundationModels
     import Testing
@@ -282,6 +283,19 @@
                 try CodexLanguageModel.parse(output: interrupted)
             } throws: { error in
                 "\(error)".contains("stream disconnected")
+            }
+        }
+
+        @Test func cliErrorsClassifyUnusableOutputAsTheModelsAnswer() {
+            let prose = CLIModelError.unparseable("Here is a layout: the sofa goes by the window.")
+            #expect(prose.failureKind == .answer)
+            #expect(prose.rawAnswer == "Here is a layout: the sofa goes by the window.")
+            for error in [
+                CLIModelError.launch("no such file"), .failed(status: 1, stderr: "rate limited"), .unsupported("tools"),
+                .timedOut(.seconds(600)),
+            ] {
+                #expect(error.failureKind == .transport, "\(error)")
+                #expect(error.rawAnswer == nil, "\(error)")
             }
         }
 

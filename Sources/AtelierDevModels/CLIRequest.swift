@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AtelierDesigner
     import CoreGraphics
     import FoundationModels
 
@@ -63,6 +64,19 @@
             case .unsupported(let what): "not supported by CLI-backed models: \(what)"
             case .timedOut(let limit): "CLI did not finish within \(limit)"
             }
+        }
+    }
+
+    extension CLIModelError: GenerationFailureClassifying {
+        /// Output with no usable result is the model's answer; every other error is a failed call.
+        public var failureKind: GenerationRecord.Failure.Kind {
+            if case .unparseable = self { return .answer }
+            return .transport
+        }
+
+        public var rawAnswer: String? {
+            if case .unparseable(let output) = self { return output }
+            return nil
         }
     }
 #endif

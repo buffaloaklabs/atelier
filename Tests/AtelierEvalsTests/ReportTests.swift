@@ -16,9 +16,12 @@ struct ReportTests {
         rationale: String? = "Sofa faces the TV.",
         findings: [RuleFinding] = [],
         summaries: [RuleSummary] = [],
-        error: String? = nil
+        error: String? = nil,
+        answer: String? = nil
     ) -> CaseOutcome {
-        let generated = error == nil
+        let failure =
+            error.map { transport($0) } ?? answer.map { GenerationRecord.Failure(kind: .answer, message: $0) }
+        let generated = failure == nil
         return CaseOutcome(
             caseID: caseID, model: model, path: "direct", generated: generated, hardValid: generated,
             hardFailuresByRule: [:], softScore: generated ? softScore : nil, requiredZonesCovered: generated,
@@ -26,7 +29,7 @@ struct ReportTests {
             meetsThreshold: generated, passed: passed && generated,
             record: GenerationRecord(
                 model: model, path: "direct", startedAt: started, latencySeconds: 12.5, inputTokens: 900,
-                outputTokens: 300, error: error),
+                outputTokens: 300, rawJSON: answer == nil ? "{}" : "Sure! Here is a cozy layout.", failure: failure),
             report: generated
                 ? RuleReport(
                     findings: findings, isValid: true, hardFailureCount: 0, softScore: softScore, summaries: summaries)
