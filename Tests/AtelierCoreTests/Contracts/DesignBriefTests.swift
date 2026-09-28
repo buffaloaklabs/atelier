@@ -5,7 +5,7 @@ import Testing
 
 struct DesignBriefTests {
     private let brief = DesignBrief(
-        text: "A calm living room for reading and watching films with two people.",
+        text: "A calm living room for reading and watching movies with two people.",
         roomType: .livingRoom,
         requiredZones: [.conversation, .media],
         requiredKinds: [.sofa, .tv, .rug],

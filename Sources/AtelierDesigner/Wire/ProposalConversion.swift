@@ -25,12 +25,15 @@ extension LayoutProposal {
 
     /// This proposal as a layout for `room`, which must already be validated.
     ///
-    /// Nothing the model returned is trusted. An item with an unknown kind or mount, a non-finite number, a size
-    /// outside `sizeLimits` or a negative elevation is dropped; a duplicate or empty item ID is replaced; a zone ID
-    /// or focal point that names nothing is cleared; a zone with an unknown purpose or a duplicate ID is dropped; a
-    /// palette that is not one valid color per role leaves the style out. Each of these records an issue and the
-    /// rest of the layout is kept. Yaw is normalized into [0, 360). The brief's kept items come first, unchanged,
-    /// and a proposed item with a kept item's ID is dropped.
+    /// Nothing the model returned is trusted. An item is dropped when it has an unknown kind or mount, a non-finite
+    /// number, a width, depth or height outside its size limits (`sizeLimits`, with the lower bound lowered to the
+    /// kind's typical minimum for thin kinds), or an elevation below 0 or above the ceiling. A duplicate or empty item
+    /// ID is replaced; a zone ID or focal point that names nothing is cleared; a zone with an unknown purpose or a
+    /// duplicate ID is dropped; a palette that is not one valid color per role leaves the style out. Each of these
+    /// records an issue and the rest of the layout is kept. Yaw is normalized into [0, 360).
+    ///
+    /// The brief's kept items come first, unmoved, locked and placed by `user`. A kept item repeating an earlier kept
+    /// item's ID is left out with an issue, and a proposed item with a kept item's ID is dropped.
     public func converted(for room: Room, brief: DesignBrief, provenance: LayoutProvenance) -> ConvertedLayout {
         var conversion = Conversion(proposal: self, room: room, brief: brief)
         return conversion.run(provenance: provenance)
@@ -135,16 +138,26 @@ private struct Conversion {
 
     // MARK: Items
 
-    /// The brief's kept items, unchanged except that a zone ID naming no proposed zone is cleared.
+    /// The brief's kept items, unmoved but forced locked and placed by `user`. A repeated ID keeps the first item,
+    /// and a zone ID naming no proposed zone is cleared.
     private mutating func keptItems(zoneIDs: Set<String>) -> [PlacedItem] {
-        brief.keptItems.enumerated().map { index, item in
+        var seen = Set<String>()
+        var result: [PlacedItem] = []
+        for (index, item) in brief.keptItems.enumerated() {
+            guard seen.insert(item.id).inserted else {
+                issue("/keptItems/\(index)/id", "duplicates kept item '\(item.id)'; only the first was kept")
+                continue
+            }
             var kept = item
+            kept.locked = true
+            kept.placedBy = .user
             if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
                 issue("/keptItems/\(index)/zoneID", "names zone '\(zoneID)', which the proposal lacks; it was cleared")
                 kept.zoneID = nil
             }
-            return kept
+            result.append(kept)
         }
+        return result
     }
 
     private mutating func convertItems(zoneIDs: Set<String>) -> [PlacedItem] {
@@ -216,8 +229,11 @@ private struct Conversion {
             issue("\(path)/\(name)", "is not finite; the item was dropped")
             return nil
         }
-        guard proposed.elevation.isFinite && proposed.elevation >= 0 else {
-            issue("\(path)/elevation", "is \(proposed.elevation), not zero or more meters; the item was dropped")
+        guard proposed.elevation.isFinite && proposed.elevation >= 0 && proposed.elevation <= room.ceilingHeight else {
+            issue(
+                "\(path)/elevation",
+                "is \(proposed.elevation) m, outside 0 to the \(format(room.ceilingHeight)) m ceiling; "
+                    + "the item was dropped")
             return nil
         }
         var zoneID: String?

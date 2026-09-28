@@ -136,11 +136,17 @@ struct ProposalConversionTests {
         #expect(result.issues.map(\.path) == ["/items/0/x", "/items/1/yawDegrees", "/items/2/elevation"])
     }
 
-    @Test func itemWithNegativeElevationOrUnknownMountIsDropped() throws {
+    @Test func itemWithElevationOutsideTheRoomOrUnknownMountIsDropped() throws {
         let result = convert(
-            proposal(items: [item("sunken", elevation: -0.2), item("floating", mount: "ceiling"), item("sofa-1")]))
-        #expect(result.layout.items.map(\.id) == ["sofa-1"])
-        #expect(result.issues.map(\.path) == ["/items/0/elevation", "/items/1/mount"])
+            proposal(items: [
+                item("sunken", elevation: -0.2), item("floating", mount: "ceiling"),
+                item("attic", elevation: room.ceilingHeight + 0.01), item("sofa-1"),
+                item(
+                    "shelf", kind: "other", width: 0.6, depth: 0.2, height: 0.05, x: 0.1, z: 2, yaw: 90,
+                    elevation: room.ceilingHeight - 0.05, mount: "wall"),
+            ]))
+        #expect(result.layout.items.map(\.id) == ["sofa-1", "shelf"])
+        #expect(result.issues.map(\.path) == ["/items/0/elevation", "/items/1/mount", "/items/2/elevation"])
     }
 
     @Test func yawIsNormalized() throws {
@@ -238,6 +244,24 @@ struct ProposalConversionTests {
         #expect(result.layout.item("armchair-kept") == kept)
         #expect(result.droppedItemIDs == ["armchair-kept"])
         #expect(result.issues.map(\.path) == ["/items/1/id"])
+        _ = try result.layout.validated(in: room)
+    }
+
+    @Test func keptItemsAreForcedLockedAndUserPlacedAndDeduplicated() throws {
+        let unlocked = PlacedItem(
+            id: "lamp-kept", kind: .floorLamp, name: "Lamp", size: ItemSize(width: 0.4, depth: 0.4, height: 1.6),
+            position: Vec2(x: 0.3, z: 0.3), yawDegrees: 0, locked: false, placedBy: .designer)
+        var duplicate = unlocked
+        duplicate.position = Vec2(x: 3.9, z: 4.5)
+        var brief = self.brief
+        brief.keptItems = [unlocked, duplicate]
+        let result = convert(proposal(items: [item("sofa-1")]), brief: brief)
+        #expect(result.layout.items.map(\.id) == ["lamp-kept", "sofa-1"])
+        let lamp = try #require(result.layout.item("lamp-kept"))
+        #expect(lamp.locked)
+        #expect(lamp.placedBy == .user)
+        #expect(lamp.position == Vec2(x: 0.3, z: 0.3))
+        #expect(result.issues.map(\.path) == ["/keptItems/1/id"])
         _ = try result.layout.validated(in: room)
     }
 
