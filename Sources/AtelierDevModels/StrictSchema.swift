@@ -2,7 +2,8 @@
     import Foundation
 
     /// Converts an encoded `GenerationSchema` into what both vendors' strict structured outputs accept: every object
-    /// lists all of its properties as required and sets `additionalProperties: false`, and FoundationModels' own
+    /// (even one without properties) lists all of its properties as required and sets `additionalProperties: false`,
+    /// and FoundationModels' own
     /// `x-order` and `title` keywords are dropped (Claude's strict validator rejects them).
     public enum StrictSchema {
         /// The strict form of `json`, or `json` unchanged if it does not parse.
@@ -34,6 +35,10 @@
             }
             if let properties = schema["properties"] as? [String: Any] {
                 schema["required"] = properties.keys.sorted()
+                schema["additionalProperties"] = false
+            } else if schema["type"] as? String == "object" {
+                // An object with no declared properties is closed too: strict validators want both keys everywhere.
+                schema["required"] = [String]()
                 schema["additionalProperties"] = false
             }
             return schema

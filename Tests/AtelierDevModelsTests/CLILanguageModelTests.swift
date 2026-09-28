@@ -75,6 +75,20 @@
             }
         }
 
+        @Test func claudeParseRejectsProseWhenASchemaWasRequested() throws {
+            let output = Data(
+                #"{"type":"result","subtype":"success","is_error":false,"result":"Blue is a primary color."}"#.utf8)
+            #expect(try ClaudeCodeLanguageModel.parse(output: output).text == "Blue is a primary color.")
+            #expect {
+                try ClaudeCodeLanguageModel.parse(output: output, schemaRequested: true)
+            } throws: { error in
+                "\(error)".contains("structured output")
+            }
+            let structured = try ClaudeCodeLanguageModel.parse(
+                output: try recording("claude-code-structured"), schemaRequested: true)
+            #expect(structured.text == #"{"color":"Blue"}"#)
+        }
+
         @Test func claudeModelRunsThroughASessionWithGuidedGeneration() async throws {
             let runner = FakeSubprocess(stdout: try recording("claude-code-structured"))
             let model = ClaudeCodeLanguageModel(model: "claude-sonnet-5", runner: runner)
@@ -214,6 +228,34 @@
             #expect(result.cachedInputTokens == 0)
             #expect(result.outputTokens == 15)
             #expect(result.reasoningTokens == 0)
+        }
+
+        @Test func codexParseToleratesAnErrorEventThatTheTurnRecoversFrom() throws {
+            let output = Data(
+                """
+                {"type":"turn.started"}
+                {"type":"error","message":"Reconnecting... 1/5"}
+                {"type":"item.completed","item":{"id":"item_0","type":"agent_message","text":"{\\"color\\":\\"red\\"}"}}
+                {"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}
+
+                """.utf8)
+            let result = try CodexLanguageModel.parse(output: output)
+            #expect(result.text == #"{"color":"red"}"#)
+            #expect(result.inputTokens == 10)
+        }
+
+        @Test func codexParseFailsOnAnErrorEventWithNoAnswer() throws {
+            let output = Data(
+                """
+                {"type":"turn.started"}
+                {"type":"error","message":"stream disconnected before completion"}
+
+                """.utf8)
+            #expect {
+                try CodexLanguageModel.parse(output: output)
+            } throws: { error in
+                "\(error)".contains("stream disconnected")
+            }
         }
 
         @Test func codexParseSurfacesTurnFailed() throws {

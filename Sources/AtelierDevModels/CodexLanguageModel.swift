@@ -83,17 +83,18 @@
                 try Data(StrictSchema.from(schema).utf8).write(to: scratch.appending(path: "schema.json"))
             }
             for (index, image) in request.images.enumerated() {
-                guard let png = CLIGeneration.pngData(image) else {
-                    throw CLIModelError.unsupported("an image that cannot be encoded as PNG")
-                }
-                try png.write(to: scratch.appending(path: "image-\(index + 1).png"))
+                try CLIGeneration.png(image).write(to: scratch.appending(path: "image-\(index + 1).png"))
             }
         }
 
         /// The answer and usage from `codex exec --json` output: the last agent message and the turn's usage.
+        ///
+        /// `turn.failed` fails the call. An `error` event does too, but only when the turn never completes with an
+        /// answer: Codex reports recoverable trouble, such as a reconnect, as `error` and then carries on.
         public static func parse(output: Data) throws -> CLIResult {
             var text: String?
-            var usage: [String: Any] = [:]
+            var usage: [String: Any]?
+            var lastError: [String: Any]?
             for event in jsonEvents(in: output) {
                 switch event["type"] as? String {
                 case "item.completed":
@@ -102,13 +103,18 @@
                     }
                 case "turn.completed":
                     usage = event["usage"] as? [String: Any] ?? [:]
-                case "turn.failed", "error":
+                case "turn.failed":
                     throw CLIModelError.failed(status: 0, stderr: "\(event)")
+                case "error":
+                    lastError = event
                 default:
                     continue
                 }
             }
-            guard let text else { throw CLIModelError.unparseable(String(decoding: output, as: UTF8.self)) }
+            guard let text, let usage else {
+                if let lastError { throw CLIModelError.failed(status: 0, stderr: "\(lastError)") }
+                throw CLIModelError.unparseable(String(decoding: output, as: UTF8.self))
+            }
             return CLIResult(
                 text: text, inputTokens: usage["input_tokens"] as? Int ?? 0,
                 cachedInputTokens: usage["cached_input_tokens"] as? Int ?? 0,

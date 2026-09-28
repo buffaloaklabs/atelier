@@ -64,7 +64,7 @@
         public static func standardInput(for request: CLIRequest) throws -> Data {
             var content: [[String: Any]] = [["type": "text", "text": request.prompt]]
             for image in request.images {
-                guard let png = CLIGeneration.pngData(image) else { continue }
+                let png = try CLIGeneration.png(image)
                 content.append([
                     "type": "image",
                     "source": ["type": "base64", "media_type": "image/png", "data": png.base64EncodedString()],
@@ -77,8 +77,9 @@
         }
 
         /// The answer and usage from `claude --output-format stream-json` output: the `result` event's structured
-        /// output when there is one, else its text.
-        public static func parse(output: Data) throws -> CLIResult {
+        /// output when there is one, else its text. When `schemaRequested`, a result without structured output is an
+        /// error rather than prose passed off as the answer.
+        public static func parse(output: Data, schemaRequested: Bool = false) throws -> CLIResult {
             guard let event = jsonEvents(in: output).first(where: { $0["type"] as? String == "result" }) else {
                 throw CLIModelError.unparseable(String(decoding: output, as: UTF8.self))
             }
@@ -88,6 +89,9 @@
             let text: String
             if let structured = event["structured_output"] {
                 text = String(decoding: try JSONSerialization.data(withJSONObject: structured), as: UTF8.self)
+            } else if schemaRequested {
+                throw CLIModelError.unparseable(
+                    "a schema was requested but the result has no structured output: \(event["result"] ?? event)")
             } else {
                 text = event["result"] as? String ?? ""
             }
@@ -128,7 +132,7 @@
                 stdin: try Self.standardInput(for: request),
                 workingDirectory: scratch,
                 environment: environment)
-            return try Self.parse(output: try checkedOutput(output))
+            return try Self.parse(output: try checkedOutput(output), schemaRequested: request.schema != nil)
         }
     }
 #endif

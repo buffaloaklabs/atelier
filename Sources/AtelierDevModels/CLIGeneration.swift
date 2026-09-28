@@ -92,15 +92,17 @@
             }
         }
 
-        /// `image` encoded as PNG, or nil if it cannot be.
-        static func pngData(_ image: CGImage) -> Data? {
+        /// `image` encoded as PNG. An image that cannot be encoded fails the call rather than being left out.
+        static func png(_ image: CGImage) throws -> Data {
             let data = NSMutableData()
             guard
                 let destination = CGImageDestinationCreateWithData(
                     data, UTType.png.identifier as CFString, 1, nil)
-            else { return nil }
+            else { throw CLIModelError.unsupported("an image that cannot be encoded as PNG") }
             CGImageDestinationAddImage(destination, image, nil)
-            guard CGImageDestinationFinalize(destination) else { return nil }
+            guard CGImageDestinationFinalize(destination) else {
+                throw CLIModelError.unsupported("an image that cannot be encoded as PNG")
+            }
             return data as Data
         }
 

@@ -85,6 +85,15 @@
             #expect(Set(properties.keys) == ["title", "name", "shade"])
         }
 
+        @Test func strictSchemaClosesObjectsWithoutProperties() throws {
+            let strict = StrictSchema.from(#"{"type":"object","properties":{"empty":{"type":"object"}}}"#)
+            let root = try #require(try JSONSerialization.jsonObject(with: Data(strict.utf8)) as? [String: Any])
+            let properties = try #require(root["properties"] as? [String: Any])
+            let empty = try #require(properties["empty"] as? [String: Any])
+            #expect(empty["additionalProperties"] as? Bool == false)
+            #expect(empty["required"] as? [String] == [])
+        }
+
         @Test func strictSchemaPassesUnparseableTextThrough() {
             #expect(StrictSchema.from("not json") == "not json")
         }
