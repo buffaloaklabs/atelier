@@ -18,12 +18,15 @@ struct SVGPlanWriterTests {
         ("living-l-shaped", "tv-over-fireplace"),
     ]
 
-    private func fixtureSVG(_ room: String, _ variant: String) throws -> String {
+    private func fixtureScene(_ room: String, _ variant: String) throws -> PlanScene {
         let validRoom = try fixtureCatalog.room(room)
         let layout = try fixtureCatalog.layout(room: room, variant: variant)
         let report = RuleCatalog.standard.evaluate(room: validRoom, layout: layout)
-        let scene = PlanSceneBuilder.build(room: validRoom, layout: layout, report: report, options: PlanOptions())
-        return SVGPlanWriter.svg(scene)
+        return PlanSceneBuilder.build(room: validRoom, layout: layout, report: report, options: PlanOptions())
+    }
+
+    private func fixtureSVG(_ room: String, _ variant: String) throws -> String {
+        SVGPlanWriter.svg(try fixtureScene(room, variant))
     }
 
     @Test func svgIsDeterministic() throws {
@@ -42,7 +45,8 @@ struct SVGPlanWriterTests {
         let svg = try fixtureSVG("living-rect", "good")
         #expect(svg.components(separatedBy: "<style>").count == 2)
         #expect(svg.contains("@media (prefers-color-scheme: dark)"))
-        for style in PlanScene.StyleClass.allCases {
+        let scene = try fixtureScene("living-rect", "good")
+        for style in Set(scene.elements.map(\.style)) {
             #expect(svg.contains(".\(style.rawValue)"), "no rule for \(style)")
         }
     }

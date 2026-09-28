@@ -236,26 +236,22 @@ private struct SceneBuilder {
         let endX = px(Vec2(x: box.max.x, z: box.min.z)).x
         let startY = px(box.min).z
         let endY = px(Vec2(x: box.min.x, z: box.max.z)).z
-        layers.furniture.append(
-            PlanScene.Element(
-                .polyline([PlanScene.Point(x: startX, y: topY), PlanScene.Point(x: endX, y: topY)]), style: .ruler))
-        layers.furniture.append(
-            PlanScene.Element(
-                .polyline([PlanScene.Point(x: leftX, y: startY), PlanScene.Point(x: leftX, y: endY)]), style: .ruler))
         placer.barriers.append(Segment(a: Vec2(x: startX, z: topY), b: Vec2(x: endX, z: topY)))
         placer.barriers.append(Segment(a: Vec2(x: leftX, z: startY), b: Vec2(x: leftX, z: endY)))
 
+        // Each ruler is one line that steps out and back for every tick.
         for (low, high, horizontal) in [(box.min.x, box.max.x, true), (box.min.z, box.max.z, false)] {
+            var points = [horizontal ? PlanScene.Point(x: startX, y: topY) : PlanScene.Point(x: leftX, y: startY)]
             var value = (low * 2).rounded(.up) / 2
             while value <= high + 1e-9 {
                 let whole = abs(value - value.rounded()) < 1e-9
                 let length = whole ? 7.0 : 4.0
                 if horizontal {
                     let x = px(Vec2(x: value, z: box.min.z)).x
-                    layers.furniture.append(
-                        PlanScene.Element(
-                            .polyline([PlanScene.Point(x: x, y: topY), PlanScene.Point(x: x, y: topY + length)]),
-                            style: .ruler))
+                    points += [
+                        PlanScene.Point(x: x, y: topY), PlanScene.Point(x: x, y: topY + length),
+                        PlanScene.Point(x: x, y: topY),
+                    ]
                     if whole {
                         addFixedText(
                             [SceneBuilder.meters(value)], at: PlanScene.Point(x: x, y: topY - 8), anchor: .middle,
@@ -263,10 +259,10 @@ private struct SceneBuilder {
                     }
                 } else {
                     let y = px(Vec2(x: box.min.x, z: value)).z
-                    layers.furniture.append(
-                        PlanScene.Element(
-                            .polyline([PlanScene.Point(x: leftX, y: y), PlanScene.Point(x: leftX + length, y: y)]),
-                            style: .ruler))
+                    points += [
+                        PlanScene.Point(x: leftX, y: y), PlanScene.Point(x: leftX + length, y: y),
+                        PlanScene.Point(x: leftX, y: y),
+                    ]
                     if whole {
                         addFixedText(
                             [SceneBuilder.meters(value)], at: PlanScene.Point(x: leftX - 4, y: y), anchor: .end,
@@ -275,6 +271,8 @@ private struct SceneBuilder {
                 }
                 value += 0.5
             }
+            points.append(horizontal ? PlanScene.Point(x: endX, y: topY) : PlanScene.Point(x: leftX, y: endY))
+            layers.furniture.append(PlanScene.Element(.polyline(points), style: .ruler))
         }
         addFixedText(
             ["x (m)"], at: PlanScene.Point(x: endX + 8, y: topY), anchor: .start, size: 8, bold: false, style: .ruler)

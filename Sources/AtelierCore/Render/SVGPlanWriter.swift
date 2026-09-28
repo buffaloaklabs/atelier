@@ -19,18 +19,27 @@ public enum SVGPlanWriter {
         lines.append(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"\(rootClass)\" width=\"\(width)\" "
                 + "height=\"\(height)\" viewBox=\"0 0 \(width) \(height)\" font-family=\"\(fontFamily)\">")
+        // Rules only for the classes this plan draws, and text rules only for the classes it writes text in.
+        let classes = PlanScene.StyleClass.allCases.filter { styleClass in
+            scene.elements.contains { $0.style == styleClass }
+        }
+        let textClasses = Set(
+            scene.elements.compactMap { element -> PlanScene.StyleClass? in
+                if case .text = element.shape { return element.style }
+                return nil
+            })
         lines.append("<style>")
-        lines += structureRules()
+        lines += structureRules(classes)
         switch scene.theme {
         case .automatic:
-            lines += colorRules(PlanTheme.light)
+            lines += colorRules(PlanTheme.light, classes, textClasses)
             lines.append("@media (prefers-color-scheme: dark) {")
-            lines += colorRules(PlanTheme.dark)
+            lines += colorRules(PlanTheme.dark, classes, textClasses)
             lines.append("}")
         case .light:
-            lines += colorRules(PlanTheme.light)
+            lines += colorRules(PlanTheme.light, classes, textClasses)
         case .dark:
-            lines += colorRules(PlanTheme.dark)
+            lines += colorRules(PlanTheme.dark, classes, textClasses)
         }
         lines.append("</style>")
         lines.append("<rect class=\"background\" x=\"0\" y=\"0\" width=\"\(width)\" height=\"\(height)\"/>")
@@ -42,7 +51,7 @@ public enum SVGPlanWriter {
     }
 
     /// Rules that do not depend on the theme: line widths, dashes, and which shapes are filled.
-    static func structureRules() -> [String] {
+    static func structureRules(_ classes: [PlanScene.StyleClass]) -> [String] {
         let root = ".\(rootClass)"
         var rules = [
             "\(root) polyline,\(root) path{fill:none;stroke-linejoin:round}",
@@ -50,7 +59,7 @@ public enum SVGPlanWriter {
             "\(root) text{stroke-width:\(number(PlanTheme.haloWidth))px;stroke-linejoin:round;paint-order:stroke;"
                 + "stroke-dasharray:none}",
         ]
-        for styleClass in PlanScene.StyleClass.allCases {
+        for styleClass in classes {
             let style = PlanTheme.light.style(styleClass)
             var rule = "\(root) .\(styleClass.rawValue){stroke-width:\(number(style.lineWidth))px"
             if !style.dash.isEmpty {
@@ -63,18 +72,22 @@ public enum SVGPlanWriter {
 
     /// One theme's colors: strokes, the fills of filled classes, and text with a halo in the background color.
     /// `text.<class>` outranks `.<class>`, so text takes the halo rather than the class's stroke.
-    static func colorRules(_ theme: PlanTheme) -> [String] {
+    static func colorRules(
+        _ theme: PlanTheme,
+        _ classes: [PlanScene.StyleClass],
+        _ textClasses: Set<PlanScene.StyleClass>
+    ) -> [String] {
         let root = ".\(rootClass)"
         let background = theme.background.css
         var rules = ["\(root) .background{fill:\(background)}"]
-        for styleClass in PlanScene.StyleClass.allCases {
+        for styleClass in classes {
             let style = theme.style(styleClass)
             let name = styleClass.rawValue
             rules.append("\(root) .\(name){stroke:\(style.stroke?.css ?? "none")}")
             if let fill = style.fill {
                 rules.append("\(root) polygon.\(name),\(root) circle.\(name){fill:\(fill.css)}")
             }
-            if let text = style.text ?? style.stroke {
+            if textClasses.contains(styleClass), let text = style.text ?? style.stroke {
                 rules.append("\(root) text.\(name){fill:\(text.css);stroke:\(background)}")
             }
         }
@@ -104,10 +117,19 @@ public enum SVGPlanWriter {
             return "<path \(attributes) d=\"M \(number(start.x)) \(number(start.y)) "
                 + "A \(r) \(r) 0 \(largeArc) \(sweepFlag) \(number(end.x)) \(number(end.y))\"/>"
         case .text(let lines, let position, let anchor, let fontSize, let bold):
-            var text = "<text \(attributes) x=\"\(number(position.x))\" font-size=\"\(number(fontSize))\""
-            text += " text-anchor=\"\(anchor.rawValue)\""
+            var text = "<text \(attributes) x=\"\(number(position.x))\""
+            // One line needs no `<tspan>`: its baseline goes on the `<text>` itself.
+            if lines.count == 1 {
+                let baseline = PlanScene.baseline(line: 0, of: 1, centerY: position.y, fontSize: fontSize)
+                text += " y=\"\(number(baseline))\""
+            }
+            text += " font-size=\"\(number(fontSize))\""
+            if anchor != .start { text += " text-anchor=\"\(anchor.rawValue)\"" }
             if bold { text += " font-weight=\"bold\"" }
             text += ">"
+            if lines.count == 1 {
+                return text + escaped(lines[0]) + "</text>"
+            }
             for (index, line) in lines.enumerated() {
                 let baseline = PlanScene.baseline(
                     line: index, of: lines.count, centerY: position.y, fontSize: fontSize)

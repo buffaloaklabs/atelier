@@ -186,12 +186,18 @@ struct PlanSceneBuilderTests {
         for (index, number) in left.enumerated() {
             #expect(isClose(number.y, origin.y + Double(index) * 100, within: 0.01))
         }
-        // Ticks every half meter: 9 along 4.27 m, 10 along 4.88 m, the two ruler lines, and the origin marker's cross.
-        let lines = scene.elements.filter { element in
-            guard element.style == .ruler, case .polyline = element.shape else { return false }
-            return true
+        // Each ruler is one line stepping out and back for a tick every half meter: 9 along 4.27 m, 10 along 4.88 m.
+        let rulers = scene.elements.compactMap { element -> [PlanScene.Point]? in
+            guard element.style == .ruler, case .polyline(let points) = element.shape, points.count > 2 else {
+                return nil
+            }
+            return points
         }
-        #expect(lines.count == 9 + 10 + 2 + 2)
+        #expect(rulers.map(\.count) == [2 + 3 * 9, 2 + 3 * 10])
+        if let top = rulers.first {
+            let ticks = Set(top.map(\.x)).subtracting([top.last?.x ?? 0])
+            #expect(ticks.sorted() == stride(from: 150.0, through: 550, by: 50).map { $0 })
+        }
         let text = scene.allText
         #expect(text.contains("x (m)") && text.contains("z (m)"))
         let marker = scene.elements.contains { element in
