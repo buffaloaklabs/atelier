@@ -27,6 +27,41 @@ struct BudgetLedgerTests {
         #expect(await BudgetLedger(url: url, cap: nil).subscriptionCallsUsed == 3)
     }
 
+    @Test func twoLedgersOnOneFileHoldTheCap() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "ledger.json")
+        // Two instances stand in for two processes: each keeps its own state, and only the file is shared.
+        let ledgers = [BudgetLedger(url: url, cap: 5), BudgetLedger(url: url, cap: 5)]
+        let granted = await withTaskGroup(of: Bool.self) { group in
+            for index in 0..<10 {
+                group.addTask {
+                    (try? await ledgers[index % 2].reserve(model: "codex:gpt-6-astra", billing: .subscription)) != nil
+                }
+            }
+            return await group.reduce(0) { $0 + ($1 ? 1 : 0) }
+        }
+        #expect(granted == 5)
+        #expect(await BudgetLedger(url: url, cap: 5).subscriptionCallsUsed == 5)
+        #expect(await ledgers[0].subscriptionCallsUsed == 5)
+        #expect(await ledgers[1].entries.count == 5)
+    }
+
+    @Test func settlingThroughOneLedgerKeepsTheOthersEntries() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "ledger.json")
+        let first = BudgetLedger(url: url, cap: nil)
+        let second = BudgetLedger(url: url, cap: nil)
+        let a = try await first.reserve(model: "a", billing: .subscription)
+        let b = try await second.reserve(model: "b", billing: .subscription)
+        await first.settle(a, succeeded: true)
+        await second.settle(b, succeeded: false)
+        let entries = await BudgetLedger(url: url, cap: nil).entries
+        #expect(entries.map(\.model) == ["a", "b"])
+        #expect(entries.map(\.outcome) == [.succeeded, .failed])
+    }
+
     @Test func ledgerCountsFailedCalls() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

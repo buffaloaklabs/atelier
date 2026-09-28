@@ -6,10 +6,11 @@ import Foundation
 ///
 /// A call is counted when it is reserved, before it starts, and stays counted whether it succeeds, fails, or never
 /// finishes because the process died. Subscription calls are capped; Private Cloud Compute and API calls are counted
-/// separately and never capped. The file is rewritten atomically after every change, so a crash loses nothing that was
-/// reserved.
+/// separately and never capped.
 ///
-/// A ledger file that exists but cannot be read refuses every reservation rather than starting a new count.
+/// The file is the only shared state, so several processes can use one ledger. Every change takes an exclusive `flock`
+/// on `<ledger>.lock`, re-reads the file, applies itself (to entries by ID), writes the file atomically and releases
+/// the lock. A ledger file that exists but cannot be read refuses every change rather than starting a new count.
 public actor BudgetLedger {
     /// One counted call.
     public struct Entry: Codable, Sendable, Equatable {
@@ -36,92 +37,106 @@ public actor BudgetLedger {
         public var billing: Billing
     }
 
+    /// The file's contents. The counters are derived from the entries on every write, for a person reading the file.
     private struct File: Codable {
         var schemaVersion = 1
         var subscriptionCalls = 0
         var privateCloudComputeCalls = 0
         var apiCalls = 0
         var entries: [Entry] = []
+
+        func count(_ billing: Billing) -> Int {
+            entries.filter { $0.billing == billing }.count
+        }
+
+        mutating func recount() {
+            subscriptionCalls = count(.subscription)
+            privateCloudComputeCalls = count(.privateCloudCompute)
+            apiCalls = count(.api)
+        }
     }
 
     public let url: URL
     /// The most subscription calls ever allowed, or nil for no cap.
     public let cap: Int?
-    private var file: File
-    private let loadError: String?
 
     public init(url: URL, cap: Int?) {
         self.url = url
         self.cap = cap
-        var file = File()
-        var loadError: String?
-        if FileManager.default.fileExists(atPath: url.path) {
-            do {
-                file = try ContractCoding.decoder.decode(File.self, from: Data(contentsOf: url))
-            } catch {
-                loadError = String(describing: error)
-            }
-        }
-        self.file = file
-        self.loadError = loadError
     }
 
-    public var subscriptionCallsUsed: Int { file.subscriptionCalls }
-    public var privateCloudComputeCallsUsed: Int { file.privateCloudComputeCalls }
-    public var apiCallsUsed: Int { file.apiCalls }
+    public var subscriptionCallsUsed: Int { (try? read().count(.subscription)) ?? 0 }
+    public var privateCloudComputeCallsUsed: Int { (try? read().count(.privateCloudCompute)) ?? 0 }
+    public var apiCallsUsed: Int { (try? read().count(.api)) ?? 0 }
     /// Every counted call, oldest first.
-    public var entries: [Entry] { file.entries }
+    public var entries: [Entry] { (try? read().entries) ?? [] }
 
     /// Counts a call before it starts. Throws `BudgetError.capReached` when a subscription call would go past the cap,
     /// and `BudgetError.unusable` when the ledger cannot be read or written.
     public func reserve(model: String, billing: Billing) throws -> Reservation {
-        if let loadError { throw BudgetError.unusable(path: url.path, reason: loadError) }
-        if billing == .subscription, let cap, file.subscriptionCalls >= cap {
-            throw BudgetError.capReached(used: file.subscriptionCalls, cap: cap)
+        let entry = Entry(id: UUID(), model: model, billing: billing, reservedAt: Date(), outcome: .inFlight, note: nil)
+        try update { file in
+            if billing == .subscription, let cap, file.count(.subscription) >= cap {
+                throw BudgetError.capReached(used: file.count(.subscription), cap: cap)
+            }
+            file.entries.append(entry)
         }
-        let entry = Entry(
-            id: UUID(), model: model, billing: billing, reservedAt: Date(), outcome: .inFlight, note: nil)
-        try add(entry)
         return Reservation(id: entry.id, model: model, billing: billing)
     }
 
     /// Records how a reserved call ended. The call stays counted either way.
     public func settle(_ reservation: Reservation, succeeded: Bool) {
-        guard let index = file.entries.firstIndex(where: { $0.id == reservation.id }) else { return }
-        file.entries[index].outcome = succeeded ? .succeeded : .failed
         // The call is already counted; a failed write here loses only its outcome.
-        try? save()
+        try? update { file in
+            guard let index = file.entries.firstIndex(where: { $0.id == reservation.id }) else { return }
+            file.entries[index].outcome = succeeded ? .succeeded : .failed
+        }
     }
 
     /// Counts a call made outside the runner, such as a manual probe of a CLI. It is counted even past the cap.
     public func recordManual(model: String, billing: Billing, note: String, at date: Date = Date()) throws {
-        if let loadError { throw BudgetError.unusable(path: url.path, reason: loadError) }
-        try add(Entry(id: UUID(), model: model, billing: billing, reservedAt: date, outcome: .succeeded, note: note))
+        try update { file in
+            file.entries.append(
+                Entry(id: UUID(), model: model, billing: billing, reservedAt: date, outcome: .succeeded, note: note))
+        }
     }
 
-    private func add(_ entry: Entry) throws {
-        var updated = file
-        updated.entries.append(entry)
-        switch entry.billing {
-        case .subscription: updated.subscriptionCalls += 1
-        case .privateCloudCompute: updated.privateCloudComputeCalls += 1
-        case .api: updated.apiCalls += 1
-        case .none: break
-        }
-        let previous = file
-        file = updated
+    /// Applies `change` to the file under the lock and writes the result, unless `change` throws.
+    private func update(_ change: (inout File) throws -> Void) throws {
+        let lockPath = url.path + ".lock"
         do {
-            try save()
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         } catch {
-            file = previous
+            throw BudgetError.unusable(path: url.path, reason: String(describing: error))
+        }
+        let descriptor = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else {
+            throw BudgetError.unusable(path: lockPath, reason: String(cString: strerror(errno)))
+        }
+        defer { close(descriptor) }
+        guard flock(descriptor, LOCK_EX) == 0 else {
+            throw BudgetError.unusable(path: lockPath, reason: String(cString: strerror(errno)))
+        }
+        defer { flock(descriptor, LOCK_UN) }
+        var file = try read()
+        try change(&file)
+        file.recount()
+        do {
+            try ContractCoding.encoder.encode(file).write(to: url, options: .atomic)
+        } catch {
             throw BudgetError.unusable(path: url.path, reason: String(describing: error))
         }
     }
 
-    private func save() throws {
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try ContractCoding.encoder.encode(file).write(to: url, options: .atomic)
+    /// The file as it is now: empty when it does not exist yet.
+    private func read() throws -> File {
+        guard FileManager.default.fileExists(atPath: url.path) else { return File() }
+        do {
+            return try ContractCoding.decoder.decode(File.self, from: Data(contentsOf: url))
+        } catch {
+            throw BudgetError.unusable(path: url.path, reason: String(describing: error))
+        }
     }
 }
 
