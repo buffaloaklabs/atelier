@@ -128,4 +128,45 @@ struct ClearanceFieldTests {
             _ = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: [], cellSize: 0)
         }
     }
+
+    // MARK: Diagonal saddles (review round 2, I-1)
+
+    /// Two blocks whose corners face each other across a diagonal gap of `trueGap`, centered on (2, 2) + `shift`.
+    private func saddle(trueGap: Double, shift: Vec2) -> ClearanceField {
+        let reach = trueGap / 2 / 2.squareRoot()
+        let a = 2 + reach
+        let b = 2 - reach
+        return ClearanceField(
+            outline: rectangle(width: 4, depth: 4),
+            obstacles: [
+                box(a + shift.x, 0, 4, b + shift.z), box(0, a + shift.z, b + shift.x, 4),
+            ])
+    }
+
+    @Test(arguments: [
+        (0.585, Vec2(x: 0, z: 0)), (0.585, Vec2(x: 0.013, z: 0.027)), (0.585, Vec2(x: 0.025, z: 0.025)),
+        (0.315, Vec2(x: 0, z: 0)), (0.315, Vec2(x: 0.013, z: 0.027)), (0.315, Vec2(x: 0.025, z: 0.025)),
+    ])
+    func gapBetweenCornersIsMeasuredWithinHalfACell(trueGap: Double, shift: Vec2) {
+        let field = saddle(trueGap: trueGap, shift: shift)
+        let measured = field.widestPath(
+            from: Vec2(x: 1, z: 1) + shift, to: Vec2(x: 3, z: 3) + shift, snapRadius: 0)
+        #expect(abs(measured - trueGap) <= 0.025, "measured \(measured)")
+        let requirement = trueGap > 0.5 ? 0.61 : 0.35
+        #expect(measured < requirement, "measured \(measured)")
+    }
+
+    @Test func diagonalCorridorOfSixtyTwoCentimetersIsMeasuredWithinHalfACell() {
+        let offset = 0.62 / 2 + 0.25
+        let direction = Vec2(x: 1, z: 1).normalized
+        let across = Vec2(x: 1, z: -1).normalized
+        let center = Vec2(x: 2, z: 2)
+        let walls = [1.0, -1.0].map { side in
+            OrientedBox(center: center + across * (side * offset), width: 0.5, depth: 6, yawDegrees: 45).shape
+        }
+        let field = ClearanceField(outline: rectangle(width: 4, depth: 4), obstacles: walls)
+        let measured = field.widestPath(
+            from: center - direction * 1.2, to: center + direction * 1.2, snapRadius: 0)
+        #expect(abs(measured - 0.62) <= 0.025, "measured \(measured)")
+    }
 }
