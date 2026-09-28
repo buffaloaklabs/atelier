@@ -183,7 +183,6 @@
 <text class="label" data-id="wall-4" x="625" font-size="10" text-anchor="middle"><tspan x="625" y="305.5">wall-4</tspan><tspan x="625" y="317.5">8′ 2½″</tspan></text>
 <text class="label" data-id="wall-5" x="530" font-size="10"><tspan x="530" y="247.5">wall-5</tspan><tspan x="530" y="259.5">6′ 6½″</tspan></text>
 <text class="label" data-id="wall-6" x="325" font-size="10" text-anchor="middle"><tspan x="325" y="105.5">wall-6</tspan><tspan x="325" y="117.5">11′ 6″</tspan></text>
-<text class="label" data-id="fireplace-1" x="450" y="628.5" font-size="10" text-anchor="middle">FIREPLACE fireplace-1</text>
 <text class="label" data-id="sofa-1" x="494" y="401" font-size="10" text-anchor="middle">sofa-1</text>
 <text class="label" data-id="armchair-1" x="270" y="563.5" font-size="10" text-anchor="middle">armchair-1</text>
 <text class="label" data-id="armchair-2" x="630" y="563.5" font-size="10" text-anchor="middle">armchair-2</text>
@@ -193,4 +192,5 @@
 <text class="label" data-id="bookshelf-1" x="223.83" y="329.83" font-size="10" text-anchor="middle">bookshelf-1</text>
 <text class="label" data-id="plant-1" x="229.45" y="618.5" font-size="10" text-anchor="middle">plant-1</text>
 <text class="label" data-id="ceiling-light-1" x="499.86" y="463.36" font-size="10" text-anchor="middle">ceiling-light-1</text>
+<text class="label" data-id="fireplace-1" x="420" font-size="10" text-anchor="middle"><tspan x="420" y="627.5">FIREPLACE</tspan><tspan x="420" y="639.5">fireplace-1</tspan></text>
 </svg>

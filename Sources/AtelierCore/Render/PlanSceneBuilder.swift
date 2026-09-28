@@ -59,8 +59,9 @@ public struct PlanOptions: Sendable, Equatable {
 /// axis marker and a title. With a report it also shows clearance zones and walkways, and draws in the violation style
 /// the items named by failing hard findings and the overlays of every failing finding.
 ///
-/// Labels never overlap each other. An item at least 0.5 m on its short side is labeled inside its outline when the
-/// text fits clear of other items; any other item gets its label outside, joined to it by a leader line.
+/// Labels are placed clear of each other whenever a spot exists; one that cannot be is drawn at the best spot found and
+/// listed in `PlanScene.unplacedLabels`. An item at least 0.5 m on its short side is labeled inside its outline when
+/// the text fits clear of other items; any other item gets its label outside, joined to it by a leader line.
 public enum PlanSceneBuilder {
     public static func build(room: Room, layout: Layout?, report: RuleReport?, options: PlanOptions) -> PlanScene {
         var builder = SceneBuilder(room: room, layout: layout, report: report, options: options)
@@ -80,9 +81,13 @@ private struct SceneBuilder {
 
     var placer: LabelPlacer
     var layers = Layers()
+    /// Subjects whose labels had to be placed without a clean spot.
+    var unplacedLabels: [String] = []
 
     static let labelSize = 10.0
     static let smallestLabelSize = 8.0
+    /// The label sizes to try, largest first, before placing a label where it overlaps.
+    static let labelSizes = [10.0, 9.0, 8.0]
     static let minimumInsideLabelSide = 0.5
 
     struct Layers {
@@ -152,9 +157,12 @@ private struct SceneBuilder {
         addItems()
         addOpeningLabels()
         addWallLabels()
-        addFeatureLabels()
+        // Items before features: a feature is large and can take its label wherever an item's leader leaves room,
+        // while a wall-mounted item over it (a TV over a fireplace) has only one way out.
         addItemLabels()
-        return PlanScene(bounds: bounds, elements: layers.all, theme: options.theme)
+        addFeatureLabels()
+        return PlanScene(
+            bounds: bounds, elements: layers.all, theme: options.theme, unplacedLabels: orderedUnique(unplacedLabels))
     }
 
     // MARK: Title, scale bar, axis marker
@@ -657,6 +665,7 @@ private struct SceneBuilder {
                             subject: wall.id))
                 }
                 placer.barriers.append(Segment(a: px(a), b: px(b)))
+                placer.dimensionLines.append(Segment(a: px(a), b: px(b)))
             }
         }
         guard options.showWallIDs else { return }
@@ -681,10 +690,43 @@ private struct SceneBuilder {
         outward: Vec2,
         slides: [Double]
     ) {
-        let size = SceneBuilder.labelSize
+        var fallback: LabelPlacer.Candidate?
+        for size in SceneBuilder.labelSizes {
+            let options = outsideCandidates(
+                lines, size: size, middle: middle, along: along, outward: outward, slides: slides)
+            fallback = fallback ?? options.first
+            if let chosen = placer.choose(options, owner: nil) {
+                addLabel(chosen, subject: subject)
+                return
+            }
+        }
+        guard let fallback else { return }
+        unplacedLabels.append(subject)
+        addLabel(fallback, subject: subject)
+    }
+
+    mutating func addLabel(_ chosen: LabelPlacer.Candidate, subject: String) {
+        placer.claim(chosen.box)
+        layers.text.append(
+            PlanScene.Element(
+                .text(
+                    lines: chosen.lines, position: chosen.position, anchor: chosen.anchor, fontSize: chosen.fontSize,
+                    bold: false), style: .label, subject: subject))
+    }
+
+    /// Spots beyond a wall, nearest first; `choose` takes the first free one with the least covered, so covering
+    /// nothing beats being close.
+    func outsideCandidates(
+        _ lines: [String],
+        size: Double,
+        middle: Vec2,
+        along: Vec2,
+        outward: Vec2,
+        slides: [Double]
+    ) -> [LabelPlacer.Candidate] {
         let height = Double(lines.count) * PlanScene.lineHeight * size
         var candidates: [(cost: Double, position: PlanScene.Point, anchor: PlanScene.TextAnchor)] = []
-        for offset in [0.3, 0.5, 0.75, 1.0] {
+        for offset in [0.3, 0.5, 0.75, 1.0, 1.25] {
             for slide in slides {
                 let base = px(middle + along * slide + outward * offset)
                 let anchor: PlanScene.TextAnchor
@@ -698,20 +740,11 @@ private struct SceneBuilder {
                 candidates.append((abs(slide) + (offset - 0.3) * 1.5, position, anchor))
             }
         }
-        // Nearest first; `choose` then takes the first free spot with the least covered, so covering nothing beats
-        // being close.
         candidates.sort { $0.cost < $1.cost }
-        let options = candidates.map { candidate in
+        return candidates.map { candidate in
             LabelPlacer.Candidate(
                 lines: lines, position: candidate.position, anchor: candidate.anchor, fontSize: size, cost: 0)
         }
-        let chosen = placer.choose(options, owner: nil) ?? options[0]
-        placer.claim(chosen.box)
-        layers.text.append(
-            PlanScene.Element(
-                .text(
-                    lines: chosen.lines, position: chosen.position, anchor: chosen.anchor, fontSize: chosen.fontSize,
-                    bold: false), style: .label, subject: subject))
     }
 
     static func words(for kind: Opening.Kind) -> String {
@@ -851,16 +884,64 @@ private struct SceneBuilder {
         return false
     }
 
-    /// Puts the label beside `box` and joins it to the box's center with a leader line.
+    /// Puts the label beside `box` and joins it to the box's center with a leader line. Tries ever larger gaps, then
+    /// smaller type; a label with no clean spot is placed at the best one found and listed in `unplacedLabels`.
     mutating func placeLeader(_ lines: [String], subject: String, box: OrientedBox) {
         let center = px(box.center)
+        var fallback: LabelPlacer.Candidate?
+        for size in SceneBuilder.labelSizes {
+            let (candidates, unfiltered) = leaderCandidates(lines, subject: subject, box: box, size: size)
+            fallback = fallback ?? candidates.min { $0.cost < $1.cost } ?? unfiltered.first
+            if let chosen = placer.choose(candidates, owner: subject) {
+                addLeader(chosen, subject: subject, from: center)
+                return
+            }
+        }
+        guard let fallback else { return }
+        unplacedLabels.append(subject)
+        addLeader(fallback, subject: subject, from: center)
+    }
+
+    mutating func addLeader(_ chosen: LabelPlacer.Candidate, subject: String, from center: Vec2) {
+        placer.claim(chosen.box)
+        let end = SceneBuilder.nearestPoint(on: chosen.box, to: center)
+        // Labels placed later keep off this leader.
+        placer.leaders.append(Segment(a: center, b: end))
+        layers.leaders.append(
+            PlanScene.Element(.polyline([point(center), point(end)]), style: .label, subject: subject))
+        layers.leaders.append(
+            PlanScene.Element(.circle(center: point(center), radius: 1.8), style: .label, subject: subject))
+        layers.text.append(
+            PlanScene.Element(
+                .text(
+                    lines: chosen.lines, position: chosen.position, anchor: .middle, fontSize: chosen.fontSize,
+                    bold: false), style: .label, subject: subject))
+    }
+
+    /// Spots around `box` in 16 directions at growing gaps, scored. A spot is dropped when the label would cover the
+    /// box, or its leader would cross a wall or a ruler or run along a dimension line within 0.15 m. The score adds the
+    /// gap, a cost for sitting outside the room (more near a dimension line), and a cost per dimension line, label,
+    /// leader, item or feature the leader crosses.
+    /// Also returns every spot before filtering, nearest first, so a label always has somewhere to go.
+    func leaderCandidates(
+        _ lines: [String],
+        subject: String,
+        box: OrientedBox,
+        size: Double
+    ) -> (usable: [LabelPlacer.Candidate], unfiltered: [LabelPlacer.Candidate]) {
+        let center = px(box.center)
         let own = ConvexShape(vertices: box.corners.map(px))
-        let size = SceneBuilder.labelSize
-        var candidates: [LabelPlacer.Candidate] = []
         let estimate = PlanScene.textBox(lines: lines, at: point(center), anchor: .middle, fontSize: size)
         let halfWidth = (estimate.maxX - estimate.minX) / 2
         let halfHeight = (estimate.maxY - estimate.minY) / 2
-        for gap in [0.08, 0.2, 0.35, 0.55, 0.8, 1.1] {
+        let room = Polygon(vertices: self.room.outline.map(px))
+        let alongLimit = 0.15 * scale
+        // A leader may cross a dimension line (at a cost), but never a wall or a ruler.
+        let dimensionLines = Set(placer.dimensionLines)
+        let walls = placer.barriers.filter { !dimensionLines.contains($0) }
+        var candidates: [LabelPlacer.Candidate] = []
+        var unfiltered: [LabelPlacer.Candidate] = []
+        for gap in [0.08, 0.2, 0.35, 0.55, 0.8, 1.1, 1.5, 2.0] {
             for step in 0..<16 {
                 let angle = Double(step) * 22.5
                 let direction = Vec2(x: sin(angle * .pi / 180), z: cos(angle * .pi / 180))
@@ -869,38 +950,42 @@ private struct SceneBuilder {
                 let reach =
                     (abs(direction.dot(box.right)) * box.width + abs(direction.dot(box.forward)) * box.depth) / 2
                 let position = center + direction * (reach * scale + gap * scale + extent)
-                candidates.append(
-                    LabelPlacer.Candidate(
-                        lines: lines, position: point(position), anchor: .middle, fontSize: size,
-                        cost: gap * 100 + Double(step % 2) * 3))
+                var candidate = LabelPlacer.Candidate(
+                    lines: lines, position: point(position), anchor: .middle, fontSize: size,
+                    cost: gap * 100 + Double(step % 2) * 3)
+                unfiltered.append(candidate)
+                let labelBox = candidate.box
+                guard !own.overlaps(labelBox.expanded(by: 1).shape) else { continue }
+                let leader = Segment(a: center, b: SceneBuilder.nearestPoint(on: labelBox, to: center))
+                guard !walls.contains(where: { leader.intersects($0) }) else { continue }
+                let runsAlong = placer.dimensionLines.contains { line in
+                    leader.length > 1 && abs(leader.direction.cross(line.direction)) < 0.35
+                        && leader.distance(to: line) < alongLimit
+                }
+                guard !runsAlong else { continue }
+                candidate.cost += 30 * Double(placer.dimensionLines.filter { leader.intersects($0) }.count)
+                if !room.contains(Vec2(x: labelBox.center.x, z: labelBox.center.y)) {
+                    candidate.cost += 60
+                    if placer.dimensionLines.contains(where: { LabelPlacer.distance($0, labelBox) < 0.25 * scale }) {
+                        candidate.cost += 40
+                    }
+                }
+                // Crossing a label costs less than covering an item: a crossed label still reads.
+                for placed in placer.placed where LabelPlacer.crosses(leader, placed.expanded(by: 1)) {
+                    candidate.cost += 40
+                }
+                for other in placer.leaders where other.a.distance(to: center) > 1 && other.intersects(leader) {
+                    candidate.cost += 60
+                }
+                for obstacle in placer.obstacles where obstacle.weight >= 100 && obstacle.owner != subject {
+                    if !obstacle.shape.contains(center), SceneBuilder.crosses(leader, obstacle.shape) {
+                        candidate.cost += 60
+                    }
+                }
+                candidates.append(candidate)
             }
         }
-        let room = Polygon(vertices: self.room.outline.map(px))
-        let usable = candidates.filter { candidate in
-            let shape = candidate.box.expanded(by: 1).shape
-            guard !own.overlaps(shape) else { return false }
-            let end = SceneBuilder.nearestPoint(on: candidate.box, to: center)
-            return !placer.barriers.contains { Segment(a: center, b: end).intersects($0) }
-        }.map { candidate -> LabelPlacer.Candidate in
-            var scored = candidate
-            if !room.contains(Vec2(x: candidate.box.center.x, z: candidate.box.center.y)) { scored.cost += 60 }
-            let leader = Segment(a: center, b: SceneBuilder.nearestPoint(on: candidate.box, to: center))
-            for obstacle in placer.obstacles where obstacle.weight >= 100 && obstacle.owner != subject {
-                if !obstacle.shape.contains(center), SceneBuilder.crosses(leader, obstacle.shape) { scored.cost += 60 }
-            }
-            return scored
-        }
-        let chosen = placer.choose(usable, owner: subject) ?? usable.first ?? candidates[0]
-        placer.claim(chosen.box)
-        let end = SceneBuilder.nearestPoint(on: chosen.box, to: center)
-        layers.leaders.append(
-            PlanScene.Element(.polyline([point(center), point(end)]), style: .label, subject: subject))
-        layers.leaders.append(
-            PlanScene.Element(.circle(center: point(center), radius: 1.8), style: .label, subject: subject))
-        layers.text.append(
-            PlanScene.Element(
-                .text(lines: chosen.lines, position: chosen.position, anchor: .middle, fontSize: size, bold: false),
-                style: .label, subject: subject))
+        return (candidates, unfiltered)
     }
 
     /// Whether the segment enters the shape.

@@ -297,6 +297,72 @@ struct PlanSceneBuilderTests {
         #expect(scene.leaders(for: "plant-1").count == 1)
     }
 
+    /// Every fixture room and layout, each layout with its report.
+    static let everyFixture: [(String, String?)] = {
+        fixtureCatalog.rooms().flatMap { room in
+            [(room, nil)] + fixtureCatalog.layouts(forRoom: room).map { (room, $0) }
+        }
+    }()
+
+    @Test func everyFixtureLabelIsPlacedCleanly() throws {
+        for (room, variant) in Self.everyFixture {
+            let scene = try fixtureScene(room, variant, withReport: variant != nil)
+            #expect(scene.unplacedLabels.isEmpty, "\(room)/\(variant ?? "room"): \(scene.unplacedLabels)")
+        }
+    }
+
+    @Test func aCrowdedPlanReportsTheLabelsItCouldNotPlace() {
+        let room = makeRoom(outline: rectangle(width: 1.2, depth: 1.2).vertices)
+        let items = (0..<16).map { index in
+            makeItem(
+                id: "very-long-item-name-\(index)", kind: .plant, width: 0.25, depth: 0.25,
+                position: Vec2(x: 0.15 + Double(index % 4) * 0.3, z: 0.15 + Double(index / 4) * 0.3))
+        }
+        let scene = PlanSceneBuilder.build(
+            room: room, layout: makeLayout(items: items), report: nil, options: PlanOptions(margin: 0.6))
+        #expect(!scene.unplacedLabels.isEmpty)
+        for item in items {
+            #expect(scene.labels(for: item.id).count == 1, "every item still gets a label")
+        }
+    }
+
+    @Test func tvLeaderDoesNotCrossTheFireplaceLabel() throws {
+        let scene = try fixtureScene("living-l-shaped", "tv-over-fireplace", withReport: true)
+        let fireplace = try #require(scene.labels(for: "fireplace-1").first)
+        for leader in scene.leaders(for: "tv-1") {
+            guard case .polyline(let points) = leader.shape, let a = points.first, let b = points.last else { continue }
+            let segment = Segment(a: Vec2(x: a.x, z: a.y), b: Vec2(x: b.x, z: b.y))
+            let corners = fireplace.box.corners.map { Vec2(x: $0.x, z: $0.y) }
+            let crosses = corners.indices.contains { index in
+                segment.intersects(Segment(a: corners[index], b: corners[(index + 1) % corners.count]))
+            }
+            #expect(!crosses)
+        }
+    }
+
+    @Test func leadersNeverRunAlongADimensionLine() throws {
+        func segments(_ scene: PlanScene, _ style: PlanScene.StyleClass, minimumLength: Double) -> [Segment] {
+            scene.elements.flatMap { element -> [Segment] in
+                guard element.style == style, case .polyline(let points) = element.shape else { return [] }
+                return zip(points, points.dropFirst()).map {
+                    Segment(a: Vec2(x: $0.x, z: $0.y), b: Vec2(x: $1.x, z: $1.y))
+                }.filter { $0.length >= minimumLength }
+            }
+        }
+        for (room, variant) in Self.everyFixture where variant != nil {
+            let scene = try fixtureScene(room, variant, withReport: true)
+            let dimensions = segments(scene, .dimension, minimumLength: 20)
+            for leader in segments(scene, .label, minimumLength: 1) {
+                for dimension in dimensions {
+                    let parallel = abs(leader.direction.cross(dimension.direction)) < 0.35
+                    #expect(
+                        !(parallel && leader.distance(to: dimension) < 15),
+                        "\(room)/\(variant ?? ""): a leader runs along a dimension line")
+                }
+            }
+        }
+    }
+
     @Test func unannotatedDoorDrawsBothSwingsAndSlidingDoorNone() throws {
         let room = Samples.room
         let scene = PlanSceneBuilder.build(room: room, layout: nil, report: nil, options: PlanOptions())

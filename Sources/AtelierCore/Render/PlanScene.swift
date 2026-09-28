@@ -131,11 +131,20 @@ public struct PlanScene: Sendable, Equatable {
     public var elements: [Element]
     /// The colors an SVG of this scene uses; the PNG is always light.
     public var theme: PlanOptions.Theme
+    /// The subjects whose labels could not be placed clear of every other label, wall and dimension line. Each is
+    /// still drawn, at the best spot found; callers and tests can see which.
+    public var unplacedLabels: [String]
 
-    public init(bounds: Size, elements: [Element], theme: PlanOptions.Theme = .automatic) {
+    public init(
+        bounds: Size,
+        elements: [Element],
+        theme: PlanOptions.Theme = .automatic,
+        unplacedLabels: [String] = []
+    ) {
         self.bounds = bounds
         self.elements = elements
         self.theme = theme
+        self.unplacedLabels = unplacedLabels
     }
 
     /// How thick walls are drawn, in scene units.

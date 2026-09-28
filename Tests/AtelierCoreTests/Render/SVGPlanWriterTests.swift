@@ -102,6 +102,18 @@ struct SVGPlanWriterTests {
         #expect(SVGPlanWriter.svg(scene).contains("a &lt; b &amp; &quot;c&quot;"))
     }
 
+    @Test func contractTextIsEscapedEndToEnd() {
+        let room = makeRoom(outline: rectangle(width: 4, depth: 4).vertices)
+        var layout = makeLayout(items: [makeItem(id: "a<b&\"c\"", width: 1.5, depth: 1.5)])
+        layout.name = "Tom & Jerry's <best> \"plan\""
+        let svg = SVGPlanWriter.svg(
+            PlanSceneBuilder.build(room: room, layout: layout, report: nil, options: PlanOptions()))
+        #expect(svg.contains("data-id=\"a&lt;b&amp;&quot;c&quot;\""))
+        #expect(svg.contains("a&lt;b&amp;&quot;c&quot;</"))
+        #expect(svg.contains("Tom &amp; Jerry's &lt;best&gt; &quot;plan&quot;"))
+        #expect(!svg.contains("a<b"))
+    }
+
     @Test(arguments: goldenCases)
     func goldenSVGsMatch(_ room: String, _ variant: String) throws {
         let svg = try fixtureSVG(room, variant)

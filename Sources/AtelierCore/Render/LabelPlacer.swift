@@ -27,6 +27,10 @@ struct LabelPlacer {
     /// Walls, the outline and dimension lines, which no label may cross.
     var barriers: [Segment] = []
     var obstacles: [Obstacle] = []
+    /// The wall dimension lines, also in `barriers`; leaders keep off them and labels outside the room keep away.
+    var dimensionLines: [Segment] = []
+    /// Leader lines already drawn: no label box may cover one, and a new leader that crosses one costs more.
+    var leaders: [Segment] = []
 
     init(canvas: PlanScene.Rect) {
         self.canvas = canvas
@@ -41,7 +45,9 @@ struct LabelPlacer {
         let padded = box.expanded(by: 2)
         guard canvas.contains(box) else { return false }
         guard !placed.contains(where: { $0.intersects(padded) }) else { return false }
-        return !barriers.contains { LabelPlacer.crosses($0, box.expanded(by: PlanScene.wallThickness / 2 + 2)) }
+        guard !barriers.contains(where: { LabelPlacer.crosses($0, box.expanded(by: PlanScene.wallThickness / 2 + 2)) })
+        else { return false }
+        return !leaders.contains { LabelPlacer.crosses($0, box.expanded(by: 1)) }
     }
 
     /// The summed weight of the obstacles the box covers, other than `owner`'s own. With `hardOnly`, only obstacles
@@ -65,6 +71,15 @@ struct LabelPlacer {
             }
         }
         return best?.candidate
+    }
+
+    /// The distance from `segment` to the rectangle, 0 when it touches or enters it.
+    static func distance(_ segment: Segment, _ rect: PlanScene.Rect) -> Double {
+        if crosses(segment, rect) { return 0 }
+        let corners = rect.corners.map { Vec2(x: $0.x, z: $0.y) }
+        return corners.indices.map { index in
+            segment.distance(to: Segment(a: corners[index], b: corners[(index + 1) % corners.count]))
+        }.min() ?? 0
     }
 
     static func crosses(_ segment: Segment, _ rect: PlanScene.Rect) -> Bool {

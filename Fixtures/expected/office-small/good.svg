@@ -134,8 +134,6 @@
 <circle class="ruler" cx="150" cy="150" r="4"/>
 <polyline class="ruler" points="143,150 157,150"/>
 <polyline class="ruler" points="150,143 150,157"/>
-<polyline class="label" data-id="radiator-1" points="300,479 300,465"/>
-<circle class="label" data-id="radiator-1" cx="300" cy="479" r="1.8"/>
 <polyline class="label" data-id="table-lamp-1" points="175,250 181.33,220.02"/>
 <circle class="label" data-id="table-lamp-1" cx="175" cy="250" r="1.8"/>
 <polyline class="label" data-id="bookshelf-1" points="437.5,295 411.52,247.17"/>
@@ -144,6 +142,8 @@
 <circle class="label" data-id="floor-lamp-1" cx="435" cy="465" r="1.8"/>
 <polyline class="label" data-id="ceiling-light-1" points="302.5,317.5 302.5,350.5"/>
 <circle class="label" data-id="ceiling-light-1" cx="302.5" cy="317.5" r="1.8"/>
+<polyline class="label" data-id="radiator-1" points="300,479 300,465"/>
+<circle class="label" data-id="radiator-1" cx="300" cy="479" r="1.8"/>
 <text class="label" x="25" y="29.55" font-size="13" font-weight="bold">Home office, small — Desk on the side wall</text>
 <text class="label" x="25" y="45.85" font-size="11">VALID · soft score 1.00</text>
 <text class="scaleBar" x="25" y="590.15" font-size="9" text-anchor="middle">0</text>
@@ -168,7 +168,6 @@
 <text class="label" data-id="wall-2" x="302.5" font-size="10" text-anchor="middle"><tspan x="302.5" y="544.5">wall-2</tspan><tspan x="302.5" y="556.5">10′ 0″</tspan></text>
 <text class="label" data-id="wall-3" x="485" font-size="10"><tspan x="485" y="315">wall-3</tspan><tspan x="485" y="327">11′ 0″</tspan></text>
 <text class="label" data-id="wall-4" x="302.5" font-size="10" text-anchor="middle"><tspan x="302.5" y="105.5">wall-4</tspan><tspan x="302.5" y="117.5">10′ 0″</tspan></text>
-<text class="label" data-id="radiator-1" x="300" y="462.5" font-size="10" text-anchor="middle">RADIATOR radiator-1</text>
 <text class="label" data-id="desk-1" x="185" y="308.5" font-size="10" text-anchor="middle">desk-1</text>
 <text class="label" data-id="armchair-1" x="418" y="403.5" font-size="10" text-anchor="middle">armchair-1</text>
 <text class="label" data-id="desk-chair-1" x="261" font-size="9" text-anchor="middle"><tspan x="261" y="302.75">desk-</tspan><tspan x="261" y="313.55">chair-1</tspan></text>
@@ -176,4 +175,5 @@
 <text class="label" data-id="bookshelf-1" x="383.67" y="244.67" font-size="10" text-anchor="middle">bookshelf-1</text>
 <text class="label" data-id="floor-lamp-1" x="383.4" y="468.5" font-size="10" text-anchor="middle">floor-lamp-1</text>
 <text class="label" data-id="ceiling-light-1" x="302.5" y="360" font-size="10" text-anchor="middle">ceiling-light-1</text>
+<text class="label" data-id="radiator-1" x="300" y="462.5" font-size="10" text-anchor="middle">RADIATOR radiator-1</text>
 </svg>
