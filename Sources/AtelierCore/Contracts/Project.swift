@@ -50,19 +50,30 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 
 /// One applied edit, as a line of a project's `history.jsonl`.
 public struct HistoryEntry: Codable, Sendable, Equatable {
+    public static let currentSchemaVersion = 1
+
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
         case designer
         case solver
     }
 
+    /// Carried on every line, since each line of `history.jsonl` stands alone.
+    public var schemaVersion: Int
     public var timestamp: Date
     /// The `name` of the variant the edit was applied to.
     public var variant: String
     public var operation: EditOperation
     public var actor: Actor
 
-    public init(timestamp: Date, variant: String, operation: EditOperation, actor: Actor) {
+    public init(
+        schemaVersion: Int = HistoryEntry.currentSchemaVersion,
+        timestamp: Date,
+        variant: String,
+        operation: EditOperation,
+        actor: Actor
+    ) {
+        self.schemaVersion = schemaVersion
         self.timestamp = timestamp
         self.variant = variant
         self.operation = operation

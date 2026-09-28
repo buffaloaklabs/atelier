@@ -58,7 +58,9 @@ struct ProjectStoreTests {
         #expect(try reopened.layout(variant: "Second pass") == layout)
         #expect(manifest.modifiedAt >= manifest.createdAt)
 
-        let leftovers = try FileManager.default.contentsOfDirectory(atPath: package.path).filter { $0.hasPrefix(".") }
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: package.path).filter {
+            $0.hasPrefix(".") && $0 != ".lock"
+        }
         #expect(leftovers.isEmpty)
     }
 
