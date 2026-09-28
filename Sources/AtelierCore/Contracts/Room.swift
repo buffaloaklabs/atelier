@@ -111,10 +111,14 @@ public struct CaptureProvenance: Codable, Sendable, Equatable {
     public var source: Source
     public var capturedAt: Date
     public var notes: String?
+    /// For a captured room, the sixteen values of the 4 × 4 matrix, column-major, that maps room coordinates to the
+    /// capture's world frame. `nil` for a hand-authored room.
+    public var worldFromRoom: [Double]?
 
-    public init(source: Source, capturedAt: Date, notes: String? = nil) {
+    public init(source: Source, capturedAt: Date, notes: String? = nil, worldFromRoom: [Double]? = nil) {
         self.source = source
         self.capturedAt = capturedAt
         self.notes = notes
+        self.worldFromRoom = worldFromRoom
     }
 }

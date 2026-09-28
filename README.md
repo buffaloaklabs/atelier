@@ -23,6 +23,7 @@ swift run atelier check living-rect good     # evaluate the design rules on a fi
 swift run atelier render living-rect chair-in-door-swing --report --output plan.svg   # draw the plan
 swift run atelier fixtures                   # load, validate and evaluate every fixture
 swift run atelier rules                      # list the design rules
+swift run atelier capture --help            # extract rooms from captures and compare them with ground truth
 ```
 
 ## Commands

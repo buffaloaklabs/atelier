@@ -12,6 +12,7 @@ public struct AtelierCommand: ParsableCommand {
             CheckCommand.self,
             FixturesCommand.self,
             RulesCommand.self,
+            CaptureCommand.self,
         ]
     )
 

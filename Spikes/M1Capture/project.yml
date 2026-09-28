@@ -1,0 +1,80 @@
+# M1 capture spike: two thin recorders that export raw capture data for `atelier capture extract`.
+# Generate with `xcodegen generate --spec Spikes/M1Capture/project.yml`, or run `just capture-apps`.
+# Info.plist keys live only here: XcodeGen writes each target's Info.plist on generate, and git ignores it.
+# CFBundleVersion is CURRENT_PROJECT_VERSION, which `just install-capture` sets to the build time so that every install
+# upgrades the app in place and keeps its Documents.
+name: M1Capture
+options:
+  bundleIdPrefix: com.buffaloak.Atelier
+  deploymentTarget:
+    visionOS: "27.0"
+    iOS: "27.0"
+packages:
+  Atelier:
+    path: ../..
+settings:
+  base:
+    DEVELOPMENT_TEAM: 2T9N6267MP
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  VisionCapture:
+    type: application
+    platform: visionOS
+    sources:
+      - VisionCapture
+      - Shared
+    dependencies:
+      - package: Atelier
+        product: AtelierCore
+    info:
+      path: VisionCapture/Info.plist
+      properties:
+        CFBundleDisplayName: Drawing Room Capture
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSWorldSensingUsageDescription: >-
+          Drawing Room Capture records the walls, floor, ceiling, doors and windows it detects so you can measure the room on your Mac.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UIApplicationPreferredDefaultSceneSessionRole: UIWindowSceneSessionRoleApplication
+          UISceneConfigurations: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.VisionCapture
+        PRODUCT_NAME: VisionCapture
+        TARGETED_DEVICE_FAMILY: "7"
+  PhoneCapture:
+    type: application
+    platform: iOS
+    sources:
+      - PhoneCapture
+      - Shared
+    dependencies:
+      - package: Atelier
+        product: AtelierCore
+    info:
+      path: PhoneCapture/Info.plist
+      properties:
+        CFBundleDisplayName: Drawing Room Capture
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSCameraUsageDescription: >-
+          Drawing Room Capture uses the camera and LiDAR scanner to scan the room's walls, doors and windows.
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities: [arm64]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.PhoneCapture
+        PRODUCT_NAME: PhoneCapture
+        TARGETED_DEVICE_FAMILY: "1"

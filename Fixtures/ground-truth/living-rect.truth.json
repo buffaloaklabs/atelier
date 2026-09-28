@@ -1,0 +1,53 @@
+{
+  "ceilingHeight" : 2.44,
+  "notes" : "Made-up example for the living-rect fixture: tape readings in feet and inches, converted to meters. Walls run counterclockwise from above, starting at the front door's wall (wall-4 in the fixture).",
+  "openings" : [
+    {
+      "height" : 2.032,
+      "kind" : "door",
+      "label" : "front door",
+      "offsetFromWallStart" : 0.3,
+      "sillHeight" : 0,
+      "wallLabel" : "A",
+      "width" : 0.9096
+    },
+    {
+      "height" : 1.37,
+      "kind" : "window",
+      "label" : "left window",
+      "offsetFromWallStart" : 1.4986,
+      "sillHeight" : 0.7604,
+      "wallLabel" : "B",
+      "width" : 1.2002
+    },
+    {
+      "height" : 1.37,
+      "kind" : "window",
+      "label" : "right window",
+      "offsetFromWallStart" : 1.8002,
+      "sillHeight" : 0.7604,
+      "wallLabel" : "D",
+      "width" : 1.0001
+    }
+  ],
+  "roomName" : "Living room (rectangular)",
+  "schemaVersion" : 1,
+  "walls" : [
+    {
+      "label" : "A",
+      "length" : 4.2704
+    },
+    {
+      "label" : "B",
+      "length" : 4.88
+    },
+    {
+      "label" : "C",
+      "length" : 4.2704
+    },
+    {
+      "label" : "D",
+      "length" : 4.88
+    }
+  ]
+}

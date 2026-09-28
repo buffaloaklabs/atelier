@@ -3,7 +3,7 @@ import Foundation
 /// The subset of JSON Schema (draft 2020-12) the contracts need.
 public indirect enum JSONSchema: Sendable, Equatable {
     case object(properties: [String: JSONSchema], required: [String], additionalProperties: Bool, description: String?)
-    case array(items: JSONSchema, minItems: Int?)
+    case array(items: JSONSchema, minItems: Int?, maxItems: Int? = nil)
     case string(enum: [String]?, pattern: String?, description: String?)
     /// A number within the given bounds. `minimum` and `maximum` are inclusive; `exclusiveMinimum` and
     /// `exclusiveMaximum` exclude the bound itself.
@@ -51,7 +51,7 @@ public indirect enum JSONSchema: Sendable, Equatable {
     private var references: [String] {
         switch self {
         case .object(let properties, _, _, _): properties.values.flatMap(\.references)
-        case .array(let items, _): items.references
+        case .array(let items, _, _): items.references
         case .oneOf(let alternatives): alternatives.flatMap(\.references)
         case .ref(let name): [name]
         case .string, .number, .integer, .boolean, .const: []
@@ -74,9 +74,10 @@ public indirect enum JSONSchema: Sendable, Equatable {
             if !required.isEmpty { object["required"] = .array(required.sorted().map(JSONValue.string)) }
             if let description { object["description"] = .string(description) }
             return object
-        case .array(let items, let minItems):
+        case .array(let items, let minItems, let maxItems):
             var object: [String: JSONValue] = ["type": .string("array"), "items": items.jsonValue]
             if let minItems { object["minItems"] = .number(Double(minItems)) }
+            if let maxItems { object["maxItems"] = .number(Double(maxItems)) }
             return object
         case .string(let values, let pattern, let description):
             var object: [String: JSONValue] = ["type": .string("string")]

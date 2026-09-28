@@ -9,6 +9,7 @@ public enum ContractSchemas {
         (DesignIntent.schemaName, DesignIntent.jsonSchema),
         (EditOperation.schemaName, EditOperation.jsonSchema),
         (ProjectManifest.schemaName, ProjectManifest.jsonSchema),
+        (GroundTruth.schemaName, GroundTruth.jsonSchema),
         (HistoryEntry.schemaName, HistoryEntry.jsonSchema),
     ]
 
@@ -21,7 +22,10 @@ public enum ContractSchemas {
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HistoryEntry.self,
         ]
-        return types.reduce(into: [:]) { $0[$1.schemaName] = $1.jsonSchema }
+        let captureTypes: [any SchemaDescribed.Type] = [
+            GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
+        ]
+        return (types + captureTypes).reduce(into: [:]) { $0[$1.schemaName] = $1.jsonSchema }
     }()
 
     /// Each top-level contract's schema file: `<Name>.schema.json` and its bytes.
@@ -158,7 +162,18 @@ extension FixedFeature: SchemaDescribed {
 extension CaptureProvenance: SchemaDescribed {
     public static let schemaName = "CaptureProvenance"
     public static var jsonSchema: JSONSchema {
-        .record(["source": .cases(of: Source.self), "capturedAt": .date, "notes": .text], optional: ["notes"])
+        .record(
+            [
+                "source": .cases(of: Source.self),
+                "capturedAt": .date,
+                "notes": .text,
+                "worldFromRoom": .array(
+                    items: .number(
+                        minimum: nil, maximum: nil,
+                        description: "One of 16 values, column-major, of the room-to-world 4 × 4 matrix."),
+                    minItems: 16, maxItems: 16),
+            ],
+            optional: ["notes", "worldFromRoom"])
     }
 }
 

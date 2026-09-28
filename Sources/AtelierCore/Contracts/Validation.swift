@@ -52,6 +52,7 @@ extension Room {
         issues.checkSchemaVersion(schemaVersion, current: Room.currentSchemaVersion)
         issues.checkID(id, at: "/id")
         issues.checkPositive(ceilingHeight, at: "/ceilingHeight")
+        issues.checkTransform(provenance.worldFromRoom, at: "/provenance/worldFromRoom")
 
         let polygon = validatedOutline(into: &issues)
         let usableWalls = validatedWallIndices(into: &issues)
@@ -433,6 +434,16 @@ struct IssueList {
             return false
         }
         return true
+    }
+
+    /// Checks that an optional 4 × 4 matrix has sixteen finite values.
+    mutating func checkTransform(_ matrix: [Double]?, at path: String) {
+        guard let matrix else { return }
+        if matrix.count != 16 {
+            add(path, "has \(matrix.count) values; a 4 × 4 matrix needs 16")
+        } else if !matrix.allSatisfy(\.isFinite) {
+            add(path, "has a value that is not finite")
+        }
     }
 
     @discardableResult

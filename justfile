@@ -6,11 +6,11 @@ help:
 
 # Lint Swift sources without changing them.
 lint:
-    xcrun swift format lint --strict --recursive Sources Tests
+    xcrun swift format lint --strict --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared
 
 # Format Swift sources in place.
 format:
-    xcrun swift format format --in-place --recursive Sources Tests
+    xcrun swift format format --in-place --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared
 
 # Run the unit tests.
 test:
@@ -50,3 +50,123 @@ render-all:
             done
         done
     done
+
+# Generate the M1 capture spike's Xcode project and build both apps for a generic device.
+capture-apps:
+    xcodegen generate --spec Spikes/M1Capture/project.yml
+    xcodebuild -project Spikes/M1Capture/M1Capture.xcodeproj -scheme VisionCapture -configuration Release -destination 'generic/platform=visionOS' -derivedDataPath Spikes/M1Capture/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+    xcodebuild -project Spikes/M1Capture/M1Capture.xcodeproj -scheme PhoneCapture -configuration Release -destination 'generic/platform=iOS' -derivedDataPath Spikes/M1Capture/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration build
+
+# Build one capture app and install (not launch) it on the owner's device: `vision` or `phone`. Every build gets a
+# new, higher build number, so installing upgrades the app in place and keeps its Documents, where the captures are.
+# The device comes from ATELIER_VISION_DEVICE or ATELIER_PHONE_DEVICE, or else that line (KEY=value) in the gitignored
+# `.atelier-devices`. The recipe finds the device's row in `xcrun devicectl list devices` by this exact value, so use
+# the UDID from that list's Identifier column: the value before "(UDID)".
+# Build and install a capture app (vision or phone) on the device whose UDID is in ATELIER_*_DEVICE or `.atelier-devices`.
+install-capture which:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    case "{{ which }}" in
+        vision) scheme=VisionCapture; platform=visionOS; products=Release-xros; variable=ATELIER_VISION_DEVICE ;;
+        phone) scheme=PhoneCapture; platform=iOS; products=Release-iphoneos; variable=ATELIER_PHONE_DEVICE ;;
+        *) echo "Use 'vision' or 'phone'." >&2; exit 2 ;;
+    esac
+    # The device identifier: the environment variable, or else its line in the gitignored `.atelier-devices`.
+    device="${!variable:-}"
+    if [ -z "$device" ] && [ -f .atelier-devices ]; then
+        while IFS='=' read -r key value || [ -n "$key" ]; do
+            key="${key//[[:space:]]/}"
+            if [ "$key" = "$variable" ]; then
+                device="${value//[[:space:]\"\']/}"
+            fi
+        done < .atelier-devices
+    fi
+    if [ -z "$device" ]; then
+        echo "No device is set for {{ which }}. Find its UDID in the Identifier column of the list this prints (the" >&2
+        echo "value before \"(UDID)\"):" >&2
+        echo "  xcrun devicectl list devices" >&2
+        echo "Then either run: export $variable=<identifier>" >&2
+        echo "or add the line $variable=<identifier> to .atelier-devices in the repo's root, and run this again." >&2
+        exit 2
+    fi
+
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+
+    # Build first, so the device is needed only at the end. A generic build is signed for every device registered to
+    # the team. The build number is the time in seconds since 1970: ten digits, higher than any earlier build's so the
+    # install upgrades, and below 2^31 until 2038, so no installer that reads it as a 32-bit integer can overflow.
+    build_number=$(date +%s)
+    xcodegen generate --spec Spikes/M1Capture/project.yml
+    xcodebuild -project Spikes/M1Capture/M1Capture.xcodeproj -scheme "$scheme" -configuration Release -destination "generic/platform=$platform" -derivedDataPath Spikes/M1Capture/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration CURRENT_PROJECT_VERSION="$build_number" build
+    app="Spikes/M1Capture/build/Build/Products/$products/$scheme.app"
+    bundle_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Info.plist")
+    built_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$app/Info.plist")
+    if [ "$built_version" != "$build_number" ]; then
+        echo "The built app's CFBundleVersion is $built_version, not $build_number; stopping without installing." >&2
+        exit 1
+    fi
+
+    # The list shows each device's UDID in its Identifier column, so the device's row is the one holding this exact
+    # value. Then any state that says available but not unavailable, such as "available (paired)".
+    devices=$(xcrun devicectl list devices 2>/dev/null || true)
+    row=$(grep --fixed-strings -- "$device" <<<"$devices" || true)
+    if [ -z "$row" ]; then
+        echo "Device $device is not in the list from 'xcrun devicectl list devices':" >&2
+        echo "$devices" >&2
+        echo "Connect it and run this again. If it is listed above under another identifier, set $variable to the" >&2
+        echo "UDID in its Identifier column (the value before \"(UDID)\")." >&2
+        exit 1
+    fi
+    if ! grep --quiet "available" <<<"$row" || grep --quiet "unavailable" <<<"$row"; then
+        echo "Device $device is not available:" >&2
+        echo "$row" >&2
+        echo "Unlock it and connect it, then run this again." >&2
+        exit 1
+    fi
+    # devicectl reports "passcodeRequired: true" for a locked device. Wait a minute for it to be unlocked, then try
+    # anyway: the install itself says clearly if the device is still locked.
+    waited=0
+    while xcrun devicectl device info lockState --device "$device" --json-output "$work/lock.json" >/dev/null 2>&1 \
+        && [ "$(plutil -extract result.passcodeRequired raw -o - "$work/lock.json" 2>/dev/null)" = true ]; do
+        if [ "$waited" -eq 0 ]; then
+            echo "Device $device reports that it is locked. Unlock it and keep it unlocked; waiting up to 60 seconds." >&2
+        fi
+        if [ "$waited" -ge 60 ]; then
+            echo "It still reports locked; trying the install anyway." >&2
+            break
+        fi
+        sleep 3
+        waited=$((waited + 3))
+    done
+
+    if ! xcrun devicectl device install app --device "$device" "$app" 2>"$work/errors"; then
+        cat "$work/errors" >&2
+        echo "Installing $app failed; devicectl's output is above. If it says the device is locked, unlock it and run this again." >&2
+        exit 1
+    fi
+
+    # Check what landed: the device must list the app with the build number just built.
+    if ! xcrun devicectl device info apps --device "$device" --bundle-id "$bundle_id" --json-output "$work/apps.json" >"$work/listing" 2>"$work/errors"; then
+        cat "$work/errors" >&2
+        echo "The install reported success, but listing the device's apps failed (devicectl's output is above), so the installed version is unchecked. Unlock the device and run: xcrun devicectl device info apps --device $device --bundle-id $bundle_id" >&2
+        exit 1
+    fi
+    cat "$work/listing"
+    if ! plutil -extract result.apps.0 json -o /dev/null "$work/apps.json" 2>/dev/null; then
+        echo "$bundle_id is not in the device's app list after installing." >&2
+        exit 1
+    fi
+    installed_version=$(plutil -extract result.apps.0.bundleVersion raw -o - "$work/apps.json" 2>/dev/null || true)
+    if [ -z "$installed_version" ]; then
+        echo "devicectl's raw listing for $bundle_id:" >&2
+        cat "$work/apps.json" >&2
+        echo "The device lists $bundle_id but not its bundleVersion, so the installed version could not be confirmed as build $built_version (the raw listing is above). Unlock the device and run this recipe again." >&2
+        exit 1
+    elif [ "$installed_version" != "$built_version" ]; then
+        echo "The device reports $bundle_id at build $installed_version, not the $built_version just built: the install did not replace the app." >&2
+        echo "Copy captures off the device first (runbook step 3 or 4). Then uninstall the app by hand and run this recipe again; uninstalling deletes the app's files." >&2
+        exit 1
+    else
+        echo "Installed $bundle_id build $installed_version on $device."
+    fi

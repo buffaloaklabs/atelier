@@ -12,6 +12,7 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, clearance field
   Units/                  `Length`: meters to feet and inches and back
   Contracts/              Room, Layout, DesignIntent, EditOperation, ProjectManifest; validation; JSON coding
+  Capture/                Vision Pro and RoomPlan capture mirrors, their extractors, synthetic captures, ground truth
   Schema/                 `JSONSchema`, its validator, and every contract's schema
   Rules/                  The design rules: engine, `RuleConstants`, `RuleContext`, access points; `Hard/`, `Soft/`
   Render/                 `PlanScene`, `PlanSceneBuilder`, `SVGPlanWriter`, `CGPlanRasterizer`, the themes
@@ -24,8 +25,11 @@ Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Fixtures/rooms/           Eight made-up rooms, `<name>.room.json`
 Fixtures/layouts/         Made-up layouts, `<room>/<variant>.layout.json`: `good` ones and deliberately broken ones
 Fixtures/expected/        Golden rule reports, `<room>/<variant>.report.json`, and golden plans, `<room>/<variant>.svg`
+Fixtures/ground-truth/    Made-up tape-measure ground truth, `<name>.truth.json`
 schemas/                  Generated JSON Schemas, one per top-level contract; never edit by hand
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
+Spikes/M1Capture/         M1 capture apps (XcodeGen): VisionCapture (visionOS) and PhoneCapture (iOS) export raw captures
+docs/m1-capture-runbook.md  The owner's steps for the M1 capture spike: tape, both captures, extract, compare
 ```
 
 ## Architecture summary
@@ -40,6 +44,7 @@ Spikes/                   Earlier throwaway experiments (Private Cloud Compute p
 - Enums with associated values (`FocalPoint`, `Relationship`, `EditOperation`, `AlternativeScope`) encode as `{"type": "<case>", …fields}`.
 - Run `Room.validated()` before using a room and `Layout.validated(in:)` before using a layout. Validation normalizes the outline (drops a repeated closing vertex and collinear vertices, turns it counterclockwise from above, rebuilds walls and moves openings to match) and reports every other problem as a `ValidationIssue` with a JSON Pointer path, including an outline vertex more than 1000 m from the origin, a `mainEntryID` that names no door or passage, and a zone whose focal point is one of its own seats. Files store yaw in [0, 360) and validation reports anything else; normalize a model's yaw with `Angle.normalized(_:)` before building a contract. Geometry helpers such as `Opening.segment(in:)` return `nil` when the opening names an unknown wall.
 - `schemas/` is generated from the `SchemaDescribed` conformances in `Sources/AtelierCore/Schema/ContractSchemas.swift`. After changing a contract, update its conformance and run `just schema`; `just check` fails on a stale schema.
+- Captures are read only through the Codable mirrors in `Capture/` (`VisionCaptureBundle`, `RoomPlanCapture`); both extractors end in the same assembly, so nothing downstream depends on the source. Every wall an extractor closes, squares or infers, every opening it snaps and every plane it discards goes into the `ExtractionLog`.
 - An `OrientedBox`'s `right` is local +x: the right side as seen by someone standing in front of the item looking at its front.
 
 ## Design rules
@@ -76,8 +81,8 @@ Spikes/                   Earlier throwaway experiments (Private Cloud Compute p
 | Command | Does |
 |---|---|
 | `just help` | List recipes. |
-| `just lint` | `swift format lint --strict` over `Sources` and `Tests`. |
-| `just format` | Format `Sources` and `Tests` in place. |
+| `just lint` | `swift format lint --strict` over `Sources`, `Tests` and the capture apps' sources. |
+| `just format` | Format the same sources in place. |
 | `just test` | `swift test`. |
 | `just check` | Everything that must pass before a commit: lint, tests, schema currency, fixtures. |
 | `just schema` | Regenerate `schemas/` (`swift run atelier schema --output schemas`). |
@@ -88,6 +93,9 @@ Spikes/                   Earlier throwaway experiments (Private Cloud Compute p
 | `swift run atelier render <room> [<layout>] --output <file.svg\|file.png> [--report]` | Draw a plan. |
 | `swift run atelier rules --markdown` | The rule table in `ARCHITECTURE.md`; a test fails when that table is stale. |
 | `swift run atelier --help` | The CLI's command list. |
+| `swift run atelier capture --help` | Extract rooms from Vision Pro or RoomPlan captures, convert a tape-measure worksheet, compare, synthesize. |
+| `just capture-apps` | Generate `Spikes/M1Capture/M1Capture.xcodeproj` and build both capture apps for a generic visionOS and iOS device (output in `Spikes/M1Capture/build`). |
+| `just install-capture <vision\|phone>` | Build one capture app with the current time in seconds since 1970 (`date +%s`) as its build number, then install (not launch) it on the owner's device, which upgrades it in place and keeps its captures, and check the device lists that build. The device identifier, the UDID from the Identifier column of `xcrun devicectl list devices`, comes from `ATELIER_VISION_DEVICE` / `ATELIER_PHONE_DEVICE` or the gitignored `.atelier-devices`; never commit one. The device must be unlocked at the end. |
 
 ## Architecture rules
 
@@ -172,3 +180,4 @@ Spikes/                   Earlier throwaway experiments (Private Cloud Compute p
 49. **`noOverlap` tolerates 1 cm (2026-09-28).** Two items whose footprints penetrate by at most `containmentTolerance` do not overlap, measured as depth, not area. `bedroom-bay/good` failed `noOverlap` when its room was turned 0.1° with the items keeping round yaws, as a captured room's walls will be, and a model that places a nightstand 1 mm into a bed should not get an invalid layout. Items may now interpenetrate by up to 1 cm.
 50. **A doorless room fails whatever the layout holds (2026-09-28).** Entry 38's exception for a layout with nothing to reach is dropped, as the ruling behind it said: a coffee table and a plant in a room whose capture missed the door were valid, and every layout in such a room is invalid until an entry is added. A layout with no items at all still gets `notApplicable` from every rule, since there is nothing to judge.
 51. **Closet doors are openings, not a feature's front (2026-09-28).** Entry 46 is reversed by the owner: `doorApproachClear` covers doors, passages and closet-door openings only and no longer reads fixed features, and `bedroom-bay` models its closet's doors as a sliding `closetDoor` in `wall-1` spanning the closet's front (offset 0.6 m, 1.8 m wide), as `bedroom-rect` does, with the `closet` feature removed. A fixed feature's front is derived from its box's rotation, several descriptions draw the same rectangle with different fronts, and a captured room will not know which face has the doors; an opening has a position on a wall and a width and can only face into the room. The closet is now a recess behind the wall, so the room gains 0.6 m of floor along it, and `dresser-before-closet` moves its dresser to 0.1 m from the doors to keep failing as its rationale says.
+52. **M1 capture code ready, decision pending (2026-09-28).** Both extractors, the comparison, the CLI (`atelier capture extract` has `--no-squaring` to score captures without wall squaring, and `--passage` to add an open archway that Vision Pro can only report as a possible passage), and the two capture apps are built; the apps record each plane's own mesh vertices, which the Vision extractor prefers over the plane extent because Apple does not document the extent's axes. Neither app has run on a device yet. The choice between Vision Pro and RoomPlan waits for the owner's run of `docs/m1-capture-runbook.md` on a real room.

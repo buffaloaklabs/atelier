@@ -10,6 +10,10 @@ DerivedData/
 Enterprise.license
 .env
 
+# The owner's device identifiers for `just install-capture` (KEY=value lines; use the value from the UDID column, the
+# Identifier column of `xcrun devicectl list devices` without its "(UDID)" note); the repo may become public
+.atelier-devices
+
 # Plan scratch for agent workflows
 .superpowers/
 

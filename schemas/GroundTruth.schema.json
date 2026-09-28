@@ -1,0 +1,109 @@
+{
+  "$defs" : {
+    "OpeningTruth" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "kind" : {
+          "enum" : [
+            "door",
+            "window",
+            "passage",
+            "closetDoor"
+          ],
+          "type" : "string"
+        },
+        "label" : {
+          "type" : "string"
+        },
+        "offsetFromWallStart" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "sillHeight" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "wallLabel" : {
+          "type" : "string"
+        },
+        "width" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "kind",
+        "label",
+        "offsetFromWallStart",
+        "wallLabel",
+        "width"
+      ],
+      "type" : "object"
+    },
+    "WallTruth" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "label" : {
+          "type" : "string"
+        },
+        "length" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "label",
+        "length"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "A room measured with a tape measure: walls counterclockwise from above, starting at the main door's wall.",
+  "properties" : {
+    "ceilingHeight" : {
+      "description" : "Meters, greater than zero.",
+      "exclusiveMinimum" : 0,
+      "type" : "number"
+    },
+    "notes" : {
+      "type" : "string"
+    },
+    "openings" : {
+      "items" : {
+        "$ref" : "#/$defs/OpeningTruth"
+      },
+      "type" : "array"
+    },
+    "roomName" : {
+      "type" : "string"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    },
+    "walls" : {
+      "items" : {
+        "$ref" : "#/$defs/WallTruth"
+      },
+      "minItems" : 3,
+      "type" : "array"
+    }
+  },
+  "required" : [
+    "openings",
+    "roomName",
+    "schemaVersion",
+    "walls"
+  ],
+  "type" : "object"
+}

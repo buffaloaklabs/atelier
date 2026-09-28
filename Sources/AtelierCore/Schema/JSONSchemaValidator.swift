@@ -47,10 +47,13 @@ public enum JSONSchemaValidator {
                 }
             }
 
-        case .array(let items, let minItems):
+        case .array(let items, let minItems, let maxItems):
             guard case .array(let elements) = value else { return add("must be an array, not \(value.kindName)") }
             if let minItems, elements.count < minItems {
                 add("must have at least \(minItems) items, not \(elements.count)")
+            }
+            if let maxItems, elements.count > maxItems {
+                add("must have at most \(maxItems) items, not \(elements.count)")
             }
             for (index, element) in elements.enumerated() {
                 check(element, against: items, at: "\(path)/\(index)", definitions: definitions, into: &issues)
