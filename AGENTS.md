@@ -14,6 +14,8 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Contracts/              Room, Layout, DesignIntent, EditOperation, ProjectManifest; validation; JSON coding
   Schema/                 `JSONSchema`, its validator, and every contract's schema
   Rules/                  The design rules: engine, `RuleConstants`, `RuleContext`, access points; `Hard/`, `Soft/`
+  Render/                 `PlanScene`, `PlanSceneBuilder`, `SVGPlanWriter`, `CGPlanRasterizer`, the themes
+  Persistence/            `ProjectStore`: the `.atelier` project package
   Fixtures/               `FixtureCatalog`, which finds fixtures by name
 Sources/AtelierCLIKit/    ArgumentParser commands; `AtelierCommand` is the root
 Sources/atelier/          Three-line executable that runs `AtelierCommand`
@@ -21,7 +23,7 @@ Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Fixtures/rooms/           Eight made-up rooms, `<name>.room.json`
 Fixtures/layouts/         Made-up layouts, `<room>/<variant>.layout.json`: `good` ones and deliberately broken ones
-Fixtures/expected/        Golden rule reports, `<room>/<variant>.report.json`
+Fixtures/expected/        Golden rule reports, `<room>/<variant>.report.json`, and golden plans, `<room>/<variant>.svg`
 schemas/                  Generated JSON Schemas, one per top-level contract; never edit by hand
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
 ```
@@ -51,6 +53,20 @@ Spec section 6 defines them and `Sources/AtelierCore/Rules/` holds them, one rul
 - Every rule returns at least one finding; `notApplicable` when there is nothing to check, and for every rule when the layout has no items.
 - A finding's `message` shows lengths in feet and inches; its `measurements` are in meters or degrees.
 
+## Plan renderer
+
+Spec section 7 defines it and `Sources/AtelierCore/Render/` holds it.
+
+- `PlanSceneBuilder.build(room:layout:report:options:)` does all the measuring and placing; the writers only draw. Scene units are 100 per meter by default, +x right and +z down the page with no flip.
+- Every plan shows wall IDs with their lengths in feet and inches, openings as "DOOR door-1", features as "FIREPLACE fireplace-1", each item's ID and a front marker on its front edge, a scale bar and a +x/+z axis marker. With a report it adds clearances and walkways, and violations in red: the items of failing hard findings and the overlays of every failing finding.
+- Labels never overlap. An item at least 0.5 m on its short side is labeled inside itself when the text fits clear of other items; otherwise its label sits beside it with a leader line.
+- The PNG is what models see: always the light theme. `CGPlanRasterizer` is the only code in Core that imports more than Foundation (CoreGraphics, CoreText, ImageIO), behind `#if canImport`.
+- After changing the renderer, look at the output: `just render-all` writes every fixture to `build/plans/`, and a PNG opens with the Read tool.
+
+## Projects
+
+`ProjectStore` reads and writes `<Name>.atelier/`: `project.json` (`ProjectManifest`), `room.json`, `designs/<variant>.json`, `history.jsonl` (one `HistoryEntry` per line) and `captures/`. Writes go through a temporary file and a rename. A file with a newer `schemaVersion` is refused with an error that says so.
+
 ## Commands
 
 | Command | Does |
@@ -59,14 +75,19 @@ Spec section 6 defines them and `Sources/AtelierCore/Rules/` holds them, one rul
 | `just lint` | `swift format lint --strict` over `Sources` and `Tests`. |
 | `just format` | Format `Sources` and `Tests` in place. |
 | `just test` | `swift test`. |
-| `just check` | Everything that must pass before a commit: lint, tests, schema currency. |
+| `just check` | Everything that must pass before a commit: lint, tests, schema currency, fixtures. |
 | `just schema` | Regenerate `schemas/` (`swift run atelier schema --output schemas`). |
 | `just schema-check` | Fail if `schemas/` is stale (`swift run atelier schema --check schemas`). |
+| `just fixtures` | Load, schema-check, validate and evaluate every fixture (`swift run atelier fixtures`). |
+| `just render-all` | Draw every fixture room and layout to `build/plans/` as SVG and PNG. |
+| `swift run atelier check <room> <layout>` | Print a layout's rule report; exit 0 valid, 1 invalid, 2 on a usage or load error. |
+| `swift run atelier render <room> [<layout>] --output <file.svg\|file.png> [--report]` | Draw a plan. |
+| `swift run atelier rules --markdown` | The rule table in `ARCHITECTURE.md`; a test fails when that table is stale. |
 | `swift run atelier --help` | The CLI's command list. |
 
 ## Architecture rules
 
-- `AtelierCore` imports Foundation only, plus CoreGraphics inside `#if canImport(CoreGraphics)` for the rasterizer. Never UIKit, AppKit, RealityKit, ARKit, USDKit or FoundationModels.
+- `AtelierCore` imports Foundation only, plus CoreGraphics, CoreText and ImageIO inside `#if canImport(…)` for the PNG rasterizer. Never UIKit, AppKit, RealityKit, ARKit, USDKit or FoundationModels.
 - One coordinate frame everywhere, with no conversions: right-handed, Y up, meters, floor at y = 0. In plan view +x points right and **+z points down the page**. `yawDegrees` is counterclockwise as seen from above, in [0, 360); an item's front is its local +z, so yaw 0 faces +z and yaw 90 faces +x. `Vec2(x: 0, z: 1).rotated(byDegrees: 90)` is `(1, 0)`.
 - Because +z points down the page, "counterclockwise as seen from above" is a **negative** shoelace sum over (x, z), and `Vec2.cross` is negative for a counterclockwise turn.
 - Models never measure. Every number a model sees is computed by Core, and every number a model returns is re-measured by Core.
@@ -86,7 +107,7 @@ Spec section 6 defines them and `Sources/AtelierCore/Rules/` holds them, one rul
 - Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
 - `swift test --filter <name>` while iterating; `just check` before every commit.
 - Fixture rooms under `Fixtures/rooms/` and layouts under `Fixtures/layouts/` are made up and hand-authored, with coordinates to a few decimals and furniture sizes inside `FurnitureKind.typicalSize`. A broken variant breaks one thing on purpose; its `rationale` says what.
-- `goldenReportsMatch` compares every fixture layout's report with `Fixtures/expected/`. After an intended change to a rule or a fixture, rewrite the goldens with `ATELIER_UPDATE_GOLDENS=1 swift test --filter goldenReportsMatch` and review the diff before committing. `FixtureCatalog` finds `Fixtures/` through `ATELIER_FIXTURES_DIR` or by walking up from the current directory.
+- `goldenReportsMatch` compares every fixture layout's report with `Fixtures/expected/`. After an intended change to a rule or a fixture, rewrite the goldens with `ATELIER_UPDATE_GOLDENS=1 swift test --filter goldenReportsMatch` and review the diff before committing. `goldenSVGsMatch` does the same for the plans of every `good` layout and three broken ones: `ATELIER_UPDATE_GOLDENS=1 swift test --filter goldenSVGsMatch`, then look at the changed plans before committing. `FixtureCatalog` finds `Fixtures/` through `ATELIER_FIXTURES_DIR` or by walking up from the current directory.
 
 ## Commits
 

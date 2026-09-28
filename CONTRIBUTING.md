@@ -30,6 +30,12 @@ Rule reports for the fixture layouts are checked against goldens in `Fixtures/ex
 ATELIER_UPDATE_GOLDENS=1 swift test --filter goldenReportsMatch
 ```
 
+Plans of every `good` layout and three broken ones are checked against golden SVGs the same way. After an intended renderer change, rewrite them, render the fixtures (`just render-all`) and look at the result before committing:
+
+```bash
+ATELIER_UPDATE_GOLDENS=1 swift test --filter goldenSVGsMatch
+```
+
 ## Pull request process
 
 1. Branch from `main`.

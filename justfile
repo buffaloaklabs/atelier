@@ -17,7 +17,7 @@ test:
     swift test
 
 # Everything that must pass before a commit.
-check: lint test schema-check
+check: lint test schema-check fixtures
 
 # Regenerate the checked-in JSON Schemas under `schemas/`.
 schema:
@@ -29,7 +29,7 @@ schema-check:
 
 # Load, validate and evaluate every fixture.
 fixtures:
-    @echo "The fixtures command arrives with the CLI task."
+    swift run atelier fixtures
 
 # Render every fixture room and layout, with its rule report, to SVG and PNG under `build/plans/`.
 render-all:
