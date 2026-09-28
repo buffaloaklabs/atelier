@@ -2,7 +2,7 @@
 
 Drawing Room (codename Atelier) is a personal tool for designing room layouts that are checked by deterministic design rules.
 
-This repo holds the Swift package: `AtelierCore`, a Foundation-only library for plan geometry, room contracts, the design rules, the plan renderer and project files, and the `atelier` command-line tool built on it.
+This repo holds the Swift package: `AtelierCore`, a Foundation-only library for plan geometry, room contracts, the design rules, the plan renderer and project files; `AtelierDesigner`, which asks a language model for a layout; `AtelierDevModels`, which runs the `claude` and `codex` CLIs as models billed to their subscriptions; `AtelierEvals`, the eval harness; and the `atelier` command-line tool built on them.
 
 ## Installation
 
@@ -24,6 +24,8 @@ swift run atelier render living-rect chair-in-door-swing --report --output plan.
 swift run atelier fixtures                   # load, validate and evaluate every fixture
 swift run atelier rules                      # list the design rules
 swift run atelier capture --help            # extract rooms from captures and compare them with ground truth
+swift run atelier models list                # the models the design and eval commands can name
+just eval run --models codex:gpt-6-astra,pcc --cases 'living-rect--*'   # run eval cases through the signed CLI
 ```
 
 ## Commands
@@ -32,7 +34,11 @@ swift run atelier capture --help            # extract rooms from captures and co
 |---|---|
 | `atelier check <room> <layout> [--json] [--verbose]` | Evaluates every design rule and prints the report: `VALID` or `INVALID` with the soft score, hard failures first, then soft rules by score lost, with measurements in feet and inches and in meters. Exits 0 when valid, 1 when a hard rule fails, 2 on a usage or load error. `--json` prints the `RuleReport`. |
 | `atelier render <room> [<layout>] --output <file.svg\|file.png> [--report] [--all-clearances] [--no-dimensions] [--no-ticks] [--scale <n>]` | Draws the top-down plan. `--report` adds violations in red, the clearance zones and walkways of findings that did not pass (every one with `--all-clearances`), and a legend. PNG is drawn at `--scale` (default 2) times 100 pixels per meter. |
-| `atelier fixtures [--root <dir>]` | Loads every fixture room and layout, checks it against its JSON Schema, validates it and evaluates it, one line each. Exits 1 if anything fails to load or validate, or if the directory is missing or empty. |
+| `atelier fixtures [--root <dir>] [--evals <dir>]` | Loads every fixture room and layout, checks it against its JSON Schema, validates it and evaluates it, one line each, then checks that every eval case loads and its reference layout passes it. Exits 1 if anything fails to load or validate, or if the directory is missing or empty. |
+| `atelier models list` / `models probe <name>` | Lists model names with their billing, or makes one tiny counted call and prints the answer, latency and tokens. |
+| `atelier design <room> --brief <file\|text> --model <name> [--output <layout.json>] [--plan <file.svg>] [--no-image]` | Asks one model for one layout and prints its rule report. |
+| `atelier eval run --models <a,b> [--cases <glob,glob>] [--name <name>] [--cap <n>] [--no-image] [--resume <run-dir>]` | Runs eval cases against models into a run directory under `ATELIER_DATA_DIR/evals/` and writes an HTML report. Exits 0 when complete, 3 when stopped at the budget, 4 when some calls failed, 130 when interrupted. |
+| `atelier eval report\|compare\|summary\|import-ratings\|ledger\|record-manual` | Rewrites a run's report, compares two runs, writes a Markdown summary, imports ratings, prints the call ledger, or counts a call made by hand. |
 | `atelier rules [--markdown]` | Lists the design rules in catalog order. |
 | `atelier schema --output <dir>` / `--check <dir>` | Writes the contracts' JSON Schemas, or checks that a directory holds the current ones. |
 
@@ -59,6 +65,11 @@ Made-up rooms under `Fixtures/rooms/` and layouts under `Fixtures/layouts/<room>
 |---|---|---|
 | `ATELIER_FIXTURES_DIR` | `Fixtures/`, found by walking up from the current directory | Where the fixture rooms and layouts live. |
 | `ATELIER_DATA_DIR` | `~/Library/Application Support/Atelier` | Where real scans, eval runs and ratings live. Nothing under it goes into git. |
+| `ATELIER_EVAL_CALL_CAP` | 100 | The most subscription-billed model calls the ledger allows. |
+| `ATELIER_EVALS_DIR` | `Evals/` beside the fixtures | Where the eval cases and their reference layouts live. |
+| `ATELIER_CLAUDE_PATH`, `ATELIER_CODEX_PATH` | `~/.local/bin/claude`, `codex` on the login shell's PATH | The CLIs the subscription-billed models run. |
+
+Private Cloud Compute (`pcc`) needs the entitlement only a signed app carries: `just signed-cli` builds one and `just eval …` runs `atelier eval …` through it. Eval summaries worth keeping go in `docs/evals/`.
 
 ## License
 
