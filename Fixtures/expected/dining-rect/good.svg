@@ -1,115 +1,117 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="635" height="727" viewBox="0 0 635 727" font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" class="atelier-plan" width="635" height="727" viewBox="0 0 635 727" font-family="-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif">
 <style>
-  .background { fill: #ffffff; }
-  polyline, path { fill: none; stroke-linejoin: round; }
-  polygon, circle { stroke-linejoin: round; }
-  text { stroke-linejoin: round; paint-order: stroke; }
-  .floor { stroke: none; stroke-width: 1px; }
-  polygon.floor, circle.floor { fill: #f6f3ec; }
-  .wall { stroke: #1c1c1c; stroke-width: 6px; }
-  polygon.wall, circle.wall { fill: none; }
-  text.wall { fill: #1c1c1c; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .opening { stroke: #1c1c1c; stroke-width: 2px; }
-  polygon.opening, circle.opening { fill: none; }
-  text.opening { fill: #1c1c1c; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .doorSwing { stroke: #5f6670; stroke-width: 1px; stroke-dasharray: 4 3; }
-  polygon.doorSwing, circle.doorSwing { fill: none; }
-  text.doorSwing { fill: #5f6670; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .window { stroke: #1f6fb2; stroke-width: 1.5px; }
-  polygon.window, circle.window { fill: none; }
-  text.window { fill: #1f6fb2; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .feature { stroke: #6b5b45; stroke-width: 1.5px; }
-  polygon.feature, circle.feature { fill: #d8cfbf; }
-  text.feature { fill: #6b5b45; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .item { stroke: #2f3b4a; stroke-width: 1.5px; }
-  polygon.item, circle.item { fill: #e4ecf4; }
-  text.item { fill: #2f3b4a; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .raisedItem { stroke: #2f3b4a; stroke-width: 1.2px; stroke-dasharray: 5 3; }
-  polygon.raisedItem, circle.raisedItem { fill: rgba(201,214,227,0.55); }
-  text.raisedItem { fill: #2f3b4a; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .itemFront { stroke: #2f3b4a; stroke-width: 3px; }
-  polygon.itemFront, circle.itemFront { fill: #2f3b4a; }
-  text.itemFront { fill: #2f3b4a; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .rug { stroke: #b39b74; stroke-width: 1px; stroke-dasharray: 2 2; }
-  polygon.rug, circle.rug { fill: #efe2cb; }
-  text.rug { fill: #b39b74; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .label { stroke: #4a5563; stroke-width: 0.8px; }
-  polygon.label, circle.label { fill: #4a5563; }
-  text.label { fill: #111827; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .dimension { stroke: #7a828c; stroke-width: 0.8px; }
-  polygon.dimension, circle.dimension { fill: none; }
-  text.dimension { fill: #4a5563; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .clearance { stroke: rgba(46,139,87,0.80); stroke-width: 1px; stroke-dasharray: 3 3; }
-  polygon.clearance, circle.clearance { fill: rgba(46,139,87,0.10); }
-  text.clearance { fill: rgba(46,139,87,0.80); stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .walkway { stroke: rgba(43,123,214,0.45); stroke-width: 2.5px; stroke-dasharray: 7 5; }
-  polygon.walkway, circle.walkway { fill: none; }
-  text.walkway { fill: rgba(43,123,214,0.45); stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .violation { stroke: #d62828; stroke-width: 2.5px; }
-  polygon.violation, circle.violation { fill: rgba(214,40,40,0.22); }
-  text.violation { fill: #b91c1c; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .axis { stroke: #333a44; stroke-width: 1.5px; }
-  polygon.axis, circle.axis { fill: #333a44; }
-  text.axis { fill: #333a44; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  .scaleBar { stroke: #333a44; stroke-width: 1px; }
-  polygon.scaleBar, circle.scaleBar { fill: #333a44; }
-  text.scaleBar { fill: #333a44; stroke: #ffffff; stroke-width: 3px; stroke-dasharray: none; }
-  @media (prefers-color-scheme: dark) {
-    .background { fill: #15181d; }
-    polyline, path { fill: none; stroke-linejoin: round; }
-    polygon, circle { stroke-linejoin: round; }
-    text { stroke-linejoin: round; paint-order: stroke; }
-    .floor { stroke: none; stroke-width: 1px; }
-    polygon.floor, circle.floor { fill: #21262e; }
-    .wall { stroke: #e8eaed; stroke-width: 6px; }
-    polygon.wall, circle.wall { fill: none; }
-    text.wall { fill: #e8eaed; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .opening { stroke: #e8eaed; stroke-width: 2px; }
-    polygon.opening, circle.opening { fill: none; }
-    text.opening { fill: #e8eaed; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .doorSwing { stroke: #9aa3ae; stroke-width: 1px; stroke-dasharray: 4 3; }
-    polygon.doorSwing, circle.doorSwing { fill: none; }
-    text.doorSwing { fill: #9aa3ae; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .window { stroke: #6cb4f0; stroke-width: 1.5px; }
-    polygon.window, circle.window { fill: none; }
-    text.window { fill: #6cb4f0; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .feature { stroke: #c2b294; stroke-width: 1.5px; }
-    polygon.feature, circle.feature { fill: #4a4336; }
-    text.feature { fill: #c2b294; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .item { stroke: #c5d0dc; stroke-width: 1.5px; }
-    polygon.item, circle.item { fill: #2c3746; }
-    text.item { fill: #c5d0dc; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .raisedItem { stroke: #c5d0dc; stroke-width: 1.2px; stroke-dasharray: 5 3; }
-    polygon.raisedItem, circle.raisedItem { fill: rgba(58,74,94,0.55); }
-    text.raisedItem { fill: #c5d0dc; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .itemFront { stroke: #c5d0dc; stroke-width: 3px; }
-    polygon.itemFront, circle.itemFront { fill: #c5d0dc; }
-    text.itemFront { fill: #c5d0dc; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .rug { stroke: #9c8763; stroke-width: 1px; stroke-dasharray: 2 2; }
-    polygon.rug, circle.rug { fill: #3b3326; }
-    text.rug { fill: #9c8763; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .label { stroke: #aab3bf; stroke-width: 0.8px; }
-    polygon.label, circle.label { fill: #aab3bf; }
-    text.label { fill: #f1f3f5; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .dimension { stroke: #8a939e; stroke-width: 0.8px; }
-    polygon.dimension, circle.dimension { fill: none; }
-    text.dimension { fill: #c0c7cf; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .clearance { stroke: rgba(95,201,142,0.80); stroke-width: 1px; stroke-dasharray: 3 3; }
-    polygon.clearance, circle.clearance { fill: rgba(95,201,142,0.12); }
-    text.clearance { fill: rgba(95,201,142,0.80); stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .walkway { stroke: rgba(90,166,245,0.65); stroke-width: 3px; stroke-dasharray: 7 5; }
-    polygon.walkway, circle.walkway { fill: none; }
-    text.walkway { fill: rgba(90,166,245,0.65); stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .violation { stroke: #ff5a5a; stroke-width: 2.5px; }
-    polygon.violation, circle.violation { fill: rgba(255,90,90,0.25); }
-    text.violation { fill: #ff7b7b; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .axis { stroke: #d5dae0; stroke-width: 1.5px; }
-    polygon.axis, circle.axis { fill: #d5dae0; }
-    text.axis { fill: #d5dae0; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-    .scaleBar { stroke: #d5dae0; stroke-width: 1px; }
-    polygon.scaleBar, circle.scaleBar { fill: #d5dae0; }
-    text.scaleBar { fill: #d5dae0; stroke: #15181d; stroke-width: 3px; stroke-dasharray: none; }
-  }
+.atelier-plan polyline,.atelier-plan path{fill:none;stroke-linejoin:round}
+.atelier-plan polygon,.atelier-plan circle{fill:none;stroke-linejoin:round}
+.atelier-plan text{stroke-width:3px;stroke-linejoin:round;paint-order:stroke;stroke-dasharray:none}
+.atelier-plan .floor{stroke-width:1px}
+.atelier-plan .wall{stroke-width:6px}
+.atelier-plan .opening{stroke-width:2px}
+.atelier-plan .doorSwing{stroke-width:1px;stroke-dasharray:4 3}
+.atelier-plan .window{stroke-width:1.5px}
+.atelier-plan .feature{stroke-width:1.5px}
+.atelier-plan .item{stroke-width:1.5px}
+.atelier-plan .raisedItem{stroke-width:1.2px;stroke-dasharray:5 3}
+.atelier-plan .itemFront{stroke-width:3px}
+.atelier-plan .rug{stroke-width:1px;stroke-dasharray:2 2}
+.atelier-plan .label{stroke-width:0.8px}
+.atelier-plan .dimension{stroke-width:0.8px}
+.atelier-plan .clearance{stroke-width:1px;stroke-dasharray:3 3}
+.atelier-plan .walkway{stroke-width:2.5px;stroke-dasharray:7 5}
+.atelier-plan .violation{stroke-width:2.5px}
+.atelier-plan .axis{stroke-width:1.5px}
+.atelier-plan .scaleBar{stroke-width:1px}
+.atelier-plan .background{fill:#ffffff}
+.atelier-plan .floor{stroke:none}
+.atelier-plan polygon.floor,.atelier-plan circle.floor{fill:#f6f3ec}
+.atelier-plan .wall{stroke:#1c1c1c}
+.atelier-plan text.wall{fill:#1c1c1c;stroke:#ffffff}
+.atelier-plan .opening{stroke:#1c1c1c}
+.atelier-plan text.opening{fill:#1c1c1c;stroke:#ffffff}
+.atelier-plan .doorSwing{stroke:#5f6670}
+.atelier-plan text.doorSwing{fill:#5f6670;stroke:#ffffff}
+.atelier-plan .window{stroke:#1f6fb2}
+.atelier-plan text.window{fill:#1f6fb2;stroke:#ffffff}
+.atelier-plan .feature{stroke:#6b5b45}
+.atelier-plan polygon.feature,.atelier-plan circle.feature{fill:#d8cfbf}
+.atelier-plan text.feature{fill:#6b5b45;stroke:#ffffff}
+.atelier-plan .item{stroke:#2f3b4a}
+.atelier-plan polygon.item,.atelier-plan circle.item{fill:#e4ecf4}
+.atelier-plan text.item{fill:#2f3b4a;stroke:#ffffff}
+.atelier-plan .raisedItem{stroke:#2f3b4a}
+.atelier-plan polygon.raisedItem,.atelier-plan circle.raisedItem{fill:rgba(201,214,227,0.55)}
+.atelier-plan text.raisedItem{fill:#2f3b4a;stroke:#ffffff}
+.atelier-plan .itemFront{stroke:#2f3b4a}
+.atelier-plan polygon.itemFront,.atelier-plan circle.itemFront{fill:#2f3b4a}
+.atelier-plan text.itemFront{fill:#2f3b4a;stroke:#ffffff}
+.atelier-plan .rug{stroke:#b39b74}
+.atelier-plan polygon.rug,.atelier-plan circle.rug{fill:#efe2cb}
+.atelier-plan text.rug{fill:#b39b74;stroke:#ffffff}
+.atelier-plan .label{stroke:#4a5563}
+.atelier-plan polygon.label,.atelier-plan circle.label{fill:#4a5563}
+.atelier-plan text.label{fill:#111827;stroke:#ffffff}
+.atelier-plan .dimension{stroke:#7a828c}
+.atelier-plan text.dimension{fill:#4a5563;stroke:#ffffff}
+.atelier-plan .clearance{stroke:rgba(46,139,87,0.80)}
+.atelier-plan polygon.clearance,.atelier-plan circle.clearance{fill:rgba(46,139,87,0.10)}
+.atelier-plan text.clearance{fill:rgba(46,139,87,0.80);stroke:#ffffff}
+.atelier-plan .walkway{stroke:rgba(43,123,214,0.45)}
+.atelier-plan text.walkway{fill:rgba(43,123,214,0.45);stroke:#ffffff}
+.atelier-plan .violation{stroke:#d62828}
+.atelier-plan polygon.violation,.atelier-plan circle.violation{fill:rgba(214,40,40,0.22)}
+.atelier-plan text.violation{fill:#b91c1c;stroke:#ffffff}
+.atelier-plan .axis{stroke:#333a44}
+.atelier-plan polygon.axis,.atelier-plan circle.axis{fill:#333a44}
+.atelier-plan text.axis{fill:#333a44;stroke:#ffffff}
+.atelier-plan .scaleBar{stroke:#333a44}
+.atelier-plan polygon.scaleBar,.atelier-plan circle.scaleBar{fill:#333a44}
+.atelier-plan text.scaleBar{fill:#333a44;stroke:#ffffff}
+@media (prefers-color-scheme: dark) {
+.atelier-plan .background{fill:#15181d}
+.atelier-plan .floor{stroke:none}
+.atelier-plan polygon.floor,.atelier-plan circle.floor{fill:#21262e}
+.atelier-plan .wall{stroke:#e8eaed}
+.atelier-plan text.wall{fill:#e8eaed;stroke:#15181d}
+.atelier-plan .opening{stroke:#e8eaed}
+.atelier-plan text.opening{fill:#e8eaed;stroke:#15181d}
+.atelier-plan .doorSwing{stroke:#9aa3ae}
+.atelier-plan text.doorSwing{fill:#9aa3ae;stroke:#15181d}
+.atelier-plan .window{stroke:#6cb4f0}
+.atelier-plan text.window{fill:#6cb4f0;stroke:#15181d}
+.atelier-plan .feature{stroke:#c2b294}
+.atelier-plan polygon.feature,.atelier-plan circle.feature{fill:#4a4336}
+.atelier-plan text.feature{fill:#c2b294;stroke:#15181d}
+.atelier-plan .item{stroke:#c5d0dc}
+.atelier-plan polygon.item,.atelier-plan circle.item{fill:#2c3746}
+.atelier-plan text.item{fill:#c5d0dc;stroke:#15181d}
+.atelier-plan .raisedItem{stroke:#c5d0dc}
+.atelier-plan polygon.raisedItem,.atelier-plan circle.raisedItem{fill:rgba(58,74,94,0.55)}
+.atelier-plan text.raisedItem{fill:#c5d0dc;stroke:#15181d}
+.atelier-plan .itemFront{stroke:#c5d0dc}
+.atelier-plan polygon.itemFront,.atelier-plan circle.itemFront{fill:#c5d0dc}
+.atelier-plan text.itemFront{fill:#c5d0dc;stroke:#15181d}
+.atelier-plan .rug{stroke:#9c8763}
+.atelier-plan polygon.rug,.atelier-plan circle.rug{fill:#3b3326}
+.atelier-plan text.rug{fill:#9c8763;stroke:#15181d}
+.atelier-plan .label{stroke:#aab3bf}
+.atelier-plan polygon.label,.atelier-plan circle.label{fill:#aab3bf}
+.atelier-plan text.label{fill:#f1f3f5;stroke:#15181d}
+.atelier-plan .dimension{stroke:#8a939e}
+.atelier-plan text.dimension{fill:#c0c7cf;stroke:#15181d}
+.atelier-plan .clearance{stroke:rgba(95,201,142,0.80)}
+.atelier-plan polygon.clearance,.atelier-plan circle.clearance{fill:rgba(95,201,142,0.12)}
+.atelier-plan text.clearance{fill:rgba(95,201,142,0.80);stroke:#15181d}
+.atelier-plan .walkway{stroke:rgba(90,166,245,0.65)}
+.atelier-plan text.walkway{fill:rgba(90,166,245,0.65);stroke:#15181d}
+.atelier-plan .violation{stroke:#ff5a5a}
+.atelier-plan polygon.violation,.atelier-plan circle.violation{fill:rgba(255,90,90,0.25)}
+.atelier-plan text.violation{fill:#ff7b7b;stroke:#15181d}
+.atelier-plan .axis{stroke:#d5dae0}
+.atelier-plan polygon.axis,.atelier-plan circle.axis{fill:#d5dae0}
+.atelier-plan text.axis{fill:#d5dae0;stroke:#15181d}
+.atelier-plan .scaleBar{stroke:#d5dae0}
+.atelier-plan polygon.scaleBar,.atelier-plan circle.scaleBar{fill:#d5dae0}
+.atelier-plan text.scaleBar{fill:#d5dae0;stroke:#15181d}
+}
 </style>
 <rect class="background" x="0" y="0" width="635" height="727"/>
 <polygon class="floor" points="150,150 150,577 485,577 485,150"/>
@@ -135,10 +137,10 @@
 <polyline class="itemFront" data-id="sideboard-1" points="195,565 195,445"/>
 <polygon class="itemFront" data-id="sideboard-1" points="195,505 181,493.8 181,516.2"/>
 <polygon class="item" data-id="plant-1" points="435,530 475,530 475,490 435,490"/>
-<polygon class="raisedItem" data-id="ceiling-light-1" points="287.5,390 347.5,390 347.5,330 287.5,330"/>
 <polygon class="feature" data-id="built-in-1" points="408,537 228,537 228,577 408,577"/>
 <polyline class="itemFront" data-id="built-in-1" points="408,537 228,537"/>
 <polygon class="itemFront" data-id="built-in-1" points="318,537 306.8,551 329.2,551"/>
+<polygon class="raisedItem" data-id="ceiling-light-1" points="287.5,390 347.5,390 347.5,330 287.5,330"/>
 <polyline class="wall" points="285,150 150,150 150,200"/>
 <polyline class="wall" points="150,300 150,577 485,577 485,427"/>
 <polyline class="wall" points="485,307 485,150 385,150"/>

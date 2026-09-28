@@ -4,7 +4,7 @@ import Testing
 @testable import AtelierCore
 
 struct SVGPlanWriterTests {
-    /// Every `good` layout, plus three broken ones whose violations the plan must show.
+    /// Every `good` layout, three broken ones whose violations the plan must show, and a TV mounted over a fireplace.
     static let goldenCases: [(room: String, variant: String)] = [
         ("bedroom-rect", "good"),
         ("dining-rect", "good"),
@@ -15,6 +15,7 @@ struct SVGPlanWriterTests {
         ("living-rect", "chair-in-door-swing"),
         ("living-l-shaped", "armchair-in-notch"),
         ("living-dining-open", "sideboard-on-column"),
+        ("living-l-shaped", "tv-over-fireplace"),
     ]
 
     private func fixtureSVG(_ room: String, _ variant: String) throws -> String {
@@ -39,12 +40,49 @@ struct SVGPlanWriterTests {
 
     @Test func svgHasLightAndDarkThemesAndOneStyleBlock() throws {
         let svg = try fixtureSVG("living-rect", "good")
-        #expect(svg.hasPrefix("<svg xmlns=\"http://www.w3.org/2000/svg\""))
         #expect(svg.components(separatedBy: "<style>").count == 2)
         #expect(svg.contains("@media (prefers-color-scheme: dark)"))
         for style in PlanScene.StyleClass.allCases {
             #expect(svg.contains(".\(style.rawValue)"), "no rule for \(style)")
         }
+    }
+
+    /// The selectors of every rule in the SVG's stylesheet, `@media` wrappers aside.
+    private func selectors(_ svg: String) throws -> [String] {
+        let start = try #require(svg.range(of: "<style>"))
+        let end = try #require(svg.range(of: "</style>"))
+        let css = svg[start.upperBound..<end.lowerBound]
+        return css.split(separator: "}").flatMap { block -> [String] in
+            guard let brace = block.lastIndex(of: "{") else { return [] }
+            let head = block[..<brace].components(separatedBy: "{").last ?? ""
+            return head.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        }.filter { !$0.isEmpty }
+    }
+
+    @Test func everyStyleRuleIsScopedToThePlan() throws {
+        let svg = try fixtureSVG("living-rect", "good")
+        #expect(svg.hasPrefix("<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"atelier-plan\""))
+        let selectors = try selectors(svg)
+        #expect(selectors.count > 20)
+        for selector in selectors {
+            #expect(selector.hasPrefix(".atelier-plan"), "\(selector)")
+        }
+    }
+
+    @Test func themeOptionPicksTheStylesheet() throws {
+        let room = try fixtureCatalog.room("office-small")
+        func svg(_ theme: PlanOptions.Theme) -> String {
+            SVGPlanWriter.svg(
+                PlanSceneBuilder.build(room: room, layout: nil, report: nil, options: PlanOptions(theme: theme)))
+        }
+        let light = svg(.light)
+        let dark = svg(.dark)
+        let automatic = svg(.automatic)
+        #expect(!light.contains("prefers-color-scheme") && !dark.contains("prefers-color-scheme"))
+        #expect(automatic.contains("@media (prefers-color-scheme: dark)"))
+        #expect(light.contains(PlanTheme.light.background.css) && !light.contains(PlanTheme.dark.background.css))
+        #expect(dark.contains(PlanTheme.dark.background.css) && !dark.contains(PlanTheme.light.background.css))
+        #expect(try selectors(dark).allSatisfy { $0.hasPrefix(".atelier-plan") })
     }
 
     @Test func textIsEscaped() {

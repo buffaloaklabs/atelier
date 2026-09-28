@@ -126,10 +126,13 @@ public struct PlanScene: Sendable, Equatable {
     public var bounds: Size
     /// Back to front.
     public var elements: [Element]
+    /// The colors an SVG of this scene uses; the PNG is always light.
+    public var theme: PlanOptions.Theme
 
-    public init(bounds: Size, elements: [Element]) {
+    public init(bounds: Size, elements: [Element], theme: PlanOptions.Theme = .automatic) {
         self.bounds = bounds
         self.elements = elements
+        self.theme = theme
     }
 
     /// How thick walls are drawn, in scene units.

@@ -2,6 +2,14 @@ import Foundation
 
 /// What a plan shows and how large it is drawn.
 public struct PlanOptions: Sendable, Equatable {
+    /// Which colors the SVG uses. The PNG always uses `light`, since models read it.
+    public enum Theme: String, Sendable, CaseIterable {
+        /// Light, and dark under `prefers-color-scheme: dark`.
+        case automatic
+        case light
+        case dark
+    }
+
     /// Draw a report's clearance zones and walkways. Violations are drawn whenever the report has failures.
     public var showClearances: Bool
     /// Draw a dimension line along every wall and put its length in feet and inches under the wall's ID.
@@ -11,19 +19,22 @@ public struct PlanOptions: Sendable, Equatable {
     /// Meters of canvas on every side of the room's outline, which holds the wall and opening labels, the title, the
     /// scale bar and the axis marker.
     public var margin: Double
+    public var theme: Theme
 
     public init(
         showClearances: Bool = true,
         showDimensions: Bool = true,
         showWallIDs: Bool = true,
         pixelsPerMeter: Double = 100,
-        margin: Double = 1.5
+        margin: Double = 1.5,
+        theme: Theme = .automatic
     ) {
         self.showClearances = showClearances
         self.showDimensions = showDimensions
         self.showWallIDs = showWallIDs
         self.pixelsPerMeter = pixelsPerMeter
         self.margin = margin
+        self.theme = theme
     }
 }
 
@@ -76,7 +87,7 @@ private struct SceneBuilder {
         var text: [PlanScene.Element] = []
 
         var all: [PlanScene.Element] {
-            floor + clearances + rugs + items + raisedItems + features + walls + walkways + violations + dimensions
+            floor + clearances + rugs + items + features + raisedItems + walls + walkways + violations + dimensions
                 + furniture + leaders + text
         }
     }
@@ -127,7 +138,7 @@ private struct SceneBuilder {
         addWallLabels()
         addFeatureLabels()
         addItemLabels()
-        return PlanScene(bounds: bounds, elements: layers.all)
+        return PlanScene(bounds: bounds, elements: layers.all, theme: options.theme)
     }
 
     // MARK: Title, scale bar, axis marker
@@ -334,12 +345,15 @@ private struct SceneBuilder {
     mutating func addOverlays() {
         guard let report else { return }
         var seen = Set<PlanScene.Shape>()
-        var violatedItems: [String] = []
+        let violatedItems = orderedUnique(
+            report.findings.filter { $0.status == .fail && $0.severity == .hard }.flatMap(\.itemIDs))
+        // An overlay that is just a violated item's footprint is drawn once, as that item's.
+        let footprints = Set(
+            violatedItems.compactMap { layout?.item($0) }.map {
+                SceneBuilder.outlineKey($0.footprint.corners.map(scenePoint))
+            })
         for finding in report.findings {
             let failing = finding.status == .fail
-            if failing && finding.severity == .hard {
-                violatedItems += finding.itemIDs
-            }
             for overlay in finding.overlays {
                 let style: PlanScene.StyleClass
                 switch overlay.kind {
@@ -367,6 +381,11 @@ private struct SceneBuilder {
                     shape = .polyline([scenePoint(segment.a), scenePoint(segment.b)])
                 }
                 guard seen.insert(shape).inserted else { continue }
+                if case .polygon(let points) = shape, style == .violation,
+                    footprints.contains(SceneBuilder.outlineKey(points))
+                {
+                    continue
+                }
                 let element = PlanScene.Element(shape, style: style)
                 switch style {
                 case .clearance: layers.clearances.append(element)
@@ -375,7 +394,7 @@ private struct SceneBuilder {
                 }
             }
         }
-        for id in orderedUnique(violatedItems) {
+        for id in violatedItems {
             guard let item = layout?.item(id) else { continue }
             layers.violations.append(
                 PlanScene.Element(.polygon(item.footprint.corners.map(scenePoint)), style: .violation, subject: id))
@@ -723,6 +742,11 @@ private struct SceneBuilder {
     /// Whether the segment enters the shape.
     static func crosses(_ segment: Segment, _ shape: ConvexShape) -> Bool {
         shape.contains(segment.a) || shape.contains(segment.b) || shape.edges.contains { $0.intersects(segment) }
+    }
+
+    /// A polygon's corners to 0.1 scene units, in no particular order, to spot the same outline drawn twice.
+    static func outlineKey(_ points: [PlanScene.Point]) -> Set<String> {
+        Set(points.map { "\(Int(($0.x * 10).rounded())),\(Int(($0.y * 10).rounded()))" })
     }
 
     static func nearestPoint(on rect: PlanScene.Rect, to point: Vec2) -> Vec2 {

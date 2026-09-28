@@ -60,6 +60,8 @@ Spec section 7 defines it and `Sources/AtelierCore/Render/` holds it.
 - `PlanSceneBuilder.build(room:layout:report:options:)` does all the measuring and placing; the writers only draw. Scene units are 100 per meter by default, +x right and +z down the page with no flip.
 - Every plan shows wall IDs with their lengths in feet and inches, openings as "DOOR door-1", features as "FIREPLACE fireplace-1", each item's ID and a front marker on its front edge, a scale bar and a +x/+z axis marker. With a report it adds clearances and walkways, and violations in red: the items of failing hard findings and the overlays of every failing finding.
 - Labels never overlap. An item at least 0.5 m on its short side is labeled inside itself when the text fits clear of other items; otherwise its label sits beside it with a leader line.
+- The SVG's `<style>` is scoped under the root class `atelier-plan`, so plans inlined in an HTML page style only themselves; `PlanOptions.theme` picks `.automatic` (light, dark under `prefers-color-scheme`), `.light` or `.dark`.
+- Draw order, back to front: floor, clearances, rugs, floor items, fixed features, raised (wall and surface) items, walls and openings, walkways, violations, dimensions, leaders, text.
 - The PNG is what models see: always the light theme. `CGPlanRasterizer` is the only code in Core that imports more than Foundation (CoreGraphics, CoreText, ImageIO), behind `#if canImport`.
 - After changing the renderer, look at the output: `just render-all` writes every fixture to `build/plans/`, and a PNG opens with the Read tool.
 

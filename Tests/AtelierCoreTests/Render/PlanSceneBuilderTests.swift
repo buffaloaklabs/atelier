@@ -81,6 +81,32 @@ struct PlanSceneBuilderTests {
         #expect(unchecked.elements(style: .clearance).isEmpty)
     }
 
+    @Test func wallMountedTVIsDrawnAboveTheFireplace() throws {
+        let scene = try fixtureScene("living-l-shaped", "tv-over-fireplace")
+        let fireplace = try #require(
+            scene.elements.firstIndex { $0.style == .feature && $0.subject == "fireplace-1" })
+        let tv = try #require(scene.elements.firstIndex { $0.style == .raisedItem && $0.subject == "tv-1" })
+        #expect(tv > fireplace)
+        #expect(scene.labels(for: "tv-1").count == 1)
+    }
+
+    @Test(arguments: [
+        ("living-rect", "sofa-through-wall", "sofa-1"), ("living-rect", "chair-in-door-swing", "armchair-1"),
+        ("living-l-shaped", "armchair-in-notch", "armchair-2"),
+        ("living-dining-open", "sideboard-on-column", "sideboard-1"),
+        ("living-rect", "table-overlaps-sofa", "coffee-table-1"),
+    ])
+    func hardFailureFootprintIsDrawnOnce(_ room: String, _ variant: String, _ item: String) throws {
+        let scene = try fixtureScene(room, variant, withReport: true)
+        let footprint = try #require(scene.polygons(style: .item, subject: item).first)
+        let key = Set(footprint.map { "\(Int(($0.x * 10).rounded())),\(Int(($0.y * 10).rounded()))" })
+        let copies = scene.elements.filter { element in
+            guard element.style == .violation, case .polygon(let points) = element.shape else { return false }
+            return Set(points.map { "\(Int(($0.x * 10).rounded())),\(Int(($0.y * 10).rounded()))" }) == key
+        }
+        #expect(copies.count == 1)
+    }
+
     @Test func dimensionsAreInFeetAndInches() throws {
         let scene = try fixtureScene("living-rect", nil)
         #expect(scene.labels(for: "wall-1").first?.lines == ["wall-1", "16′ 0″"])

@@ -3,22 +3,35 @@ import Foundation
 /// Writes a `PlanScene` as a standalone SVG document: the debug view and the plan in eval reports.
 ///
 /// The output is deterministic: coordinates have at most two decimals, elements keep the scene's order, and one
-/// `<style>` block keyed by style class carries a light theme and a dark one under `prefers-color-scheme`.
+/// `<style>` block keyed by style class and scoped under `rootClass` carries the scene's theme: light, dark, or light
+/// with dark under `prefers-color-scheme`.
 public enum SVGPlanWriter {
     public static let fontFamily = "-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+
+    /// The class on the `<svg>` element. Every style rule is scoped under it, so an SVG inlined into an HTML page (the
+    /// eval report) styles only itself.
+    public static let rootClass = "atelier-plan"
 
     public static func svg(_ scene: PlanScene) -> String {
         let width = number(scene.bounds.width)
         let height = number(scene.bounds.height)
         var lines: [String] = []
         lines.append(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"\(width)\" height=\"\(height)\" "
-                + "viewBox=\"0 0 \(width) \(height)\" font-family=\"\(fontFamily)\">")
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"\(rootClass)\" width=\"\(width)\" "
+                + "height=\"\(height)\" viewBox=\"0 0 \(width) \(height)\" font-family=\"\(fontFamily)\">")
         lines.append("<style>")
-        lines += rules(PlanTheme.light).map { "  \($0)" }
-        lines.append("  @media (prefers-color-scheme: dark) {")
-        lines += rules(PlanTheme.dark).map { "    \($0)" }
-        lines.append("  }")
+        lines += structureRules()
+        switch scene.theme {
+        case .automatic:
+            lines += colorRules(PlanTheme.light)
+            lines.append("@media (prefers-color-scheme: dark) {")
+            lines += colorRules(PlanTheme.dark)
+            lines.append("}")
+        case .light:
+            lines += colorRules(PlanTheme.light)
+        case .dark:
+            lines += colorRules(PlanTheme.dark)
+        }
         lines.append("</style>")
         lines.append("<rect class=\"background\" x=\"0\" y=\"0\" width=\"\(width)\" height=\"\(height)\"/>")
         for element in scene.elements {
@@ -28,28 +41,41 @@ public enum SVGPlanWriter {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// The CSS rules of one theme, one per line.
-    static func rules(_ theme: PlanTheme) -> [String] {
+    /// Rules that do not depend on the theme: line widths, dashes, and which shapes are filled.
+    static func structureRules() -> [String] {
+        let root = ".\(rootClass)"
         var rules = [
-            ".background { fill: \(theme.background.css); }",
-            "polyline, path { fill: none; stroke-linejoin: round; }",
-            "polygon, circle { stroke-linejoin: round; }",
-            "text { stroke-linejoin: round; paint-order: stroke; }",
+            "\(root) polyline,\(root) path{fill:none;stroke-linejoin:round}",
+            "\(root) polygon,\(root) circle{fill:none;stroke-linejoin:round}",
+            "\(root) text{stroke-width:\(number(PlanTheme.haloWidth))px;stroke-linejoin:round;paint-order:stroke;"
+                + "stroke-dasharray:none}",
         ]
-        // The halo: text is stroked in the background color under its fill. `text.<class>` outranks `.<class>`.
-        let halo =
-            "stroke: \(theme.background.css); stroke-width: \(number(PlanTheme.haloWidth))px; stroke-dasharray: none;"
+        for styleClass in PlanScene.StyleClass.allCases {
+            let style = PlanTheme.light.style(styleClass)
+            var rule = "\(root) .\(styleClass.rawValue){stroke-width:\(number(style.lineWidth))px"
+            if !style.dash.isEmpty {
+                rule += ";stroke-dasharray:\(style.dash.map(number).joined(separator: " "))"
+            }
+            rules.append(rule + "}")
+        }
+        return rules
+    }
+
+    /// One theme's colors: strokes, the fills of filled classes, and text with a halo in the background color.
+    /// `text.<class>` outranks `.<class>`, so text takes the halo rather than the class's stroke.
+    static func colorRules(_ theme: PlanTheme) -> [String] {
+        let root = ".\(rootClass)"
+        let background = theme.background.css
+        var rules = ["\(root) .background{fill:\(background)}"]
         for styleClass in PlanScene.StyleClass.allCases {
             let style = theme.style(styleClass)
-            var stroke = "stroke: \(style.stroke?.css ?? "none"); stroke-width: \(number(style.lineWidth))px;"
-            if !style.dash.isEmpty {
-                stroke += " stroke-dasharray: \(style.dash.map(number).joined(separator: " "));"
+            let name = styleClass.rawValue
+            rules.append("\(root) .\(name){stroke:\(style.stroke?.css ?? "none")}")
+            if let fill = style.fill {
+                rules.append("\(root) polygon.\(name),\(root) circle.\(name){fill:\(fill.css)}")
             }
-            rules.append(".\(styleClass.rawValue) { \(stroke) }")
-            rules.append(
-                "polygon.\(styleClass.rawValue), circle.\(styleClass.rawValue) { fill: \(style.fill?.css ?? "none"); }")
             if let text = style.text ?? style.stroke {
-                rules.append("text.\(styleClass.rawValue) { fill: \(text.css); \(halo) }")
+                rules.append("\(root) text.\(name){fill:\(text.css);stroke:\(background)}")
             }
         }
         return rules
