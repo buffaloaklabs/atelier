@@ -60,8 +60,12 @@ public struct RuleReport: Codable, Sendable, Equatable {
     public static func ruleScore(_ scores: [Double]) -> Double? {
         guard let worst = scores.min() else { return nil }
         let mean = scores.reduce(0, +) / Double(scores.count)
-        return 0.75 * worst + 0.25 * mean
+        return worstFindingWeight * worst + (1 - worstFindingWeight) * mean
     }
+
+    /// The share of a soft rule's score that comes from its worst finding, 0.75; the mean of its findings carries the
+    /// rest. Prompts quote it from here.
+    public static let worstFindingWeight = 0.75
 
     /// The report for `rules`, where `findings[i]` holds what `rules[i]` found.
     init(rules: [any DesignRule], findings: [[RuleFinding]]) {

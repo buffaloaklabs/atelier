@@ -231,6 +231,100 @@ struct PromptTests {
         #expect(line.contains("acceptably at least 0.00 m"))
     }
 
+    /// The digest line for `ruleID` under `constants`.
+    private func digestLine(_ ruleID: String, constants: RuleConstants = .standard) throws -> Substring {
+        let text = RuleDigest.text(catalog: .standard, constants: constants)
+        return try #require(text.split(separator: "\n").first { $0.hasPrefix("- \(ruleID) ") })
+    }
+
+    @Test func digestDescribesReachingAnItemInTwoStages() throws {
+        var constants = RuleConstants.standard
+        constants.minimumPassageWidth = 0.64
+        constants.accessZoneDepth = 0.57
+        constants.sidleWidth = 0.37
+        constants.wideBedWidth = 1.33
+        let line = try digestLine("passageConnectivity", constants: constants)
+        #expect(line.contains("at least 0.64 m wide"), "\(line)")
+        // Stage one arrives within half a path's width of the use zone.
+        #expect(line.contains("within 0.320 m of"), "\(line)")
+        #expect(line.contains("0.57 m deep"), "\(line)")
+        #expect(line.contains("as narrow as 0.37 m"), "\(line)")
+        #expect(line.contains("only inside"), "\(line)")
+        #expect(line.contains("anywhere else"), "\(line)")
+        #expect(line.contains("a bed at least 1.33 m wide cannot have a long side against a wall"), "\(line)")
+        #expect(line.contains("a doorway's own width does not limit"), "\(line)")
+        #expect(line.contains("no door or passage"), "\(line)")
+    }
+
+    @Test func digestExplainsHowARuleWithSeveralFindingsScores() throws {
+        let text = RuleDigest.text(catalog: .standard, constants: .standard)
+        let weight = RuleReport.worstFindingWeight
+        #expect(text.contains(String(format: "%.2f × its worst finding + %.2f × the mean", weight, 1 - weight)))
+        // Per-window, per-desk and per-zone findings are no longer the whole rule's pass or fail.
+        #expect(!text.contains("Pass or fail per"))
+        let windows = try digestLine("windowBlocking")
+        #expect(windows.contains("Each window scores 1 or 0"), "\(windows)")
+    }
+
+    @Test func digestAsksForAMarginAboveEveryRequiredWidth() throws {
+        var constants = RuleConstants.standard
+        constants.gridCellSize = 0.04
+        let text = RuleDigest.text(catalog: .standard, constants: constants)
+        #expect(text.contains("to within ±0.020 m"))
+        #expect(text.contains("leave at least 0.04 m more than each required width"))
+    }
+
+    @Test func digestSaysWalkwaysAreMeasuredInsideTheRoom() throws {
+        let walkway = try digestLine("primaryWalkway")
+        #expect(walkway.contains("a doorway's own width does not limit"), "\(walkway)")
+        #expect(walkway.contains("the main entry the room description names"), "\(walkway)")
+    }
+
+    @Test func digestDescribesAlignmentToNearbyWallsAndTheRoom() throws {
+        var constants = RuleConstants.standard
+        constants.alignmentWallReach = 1.25
+        let line = try digestLine("alignment", constants: constants)
+        #expect(line.contains("any wall within 1.25 m of its footprint"), "\(line)")
+        #expect(line.contains("the room's dominant wall direction"), "\(line)")
+    }
+
+    @Test func digestSaysAWallItemMayNotCrossAnOpening() throws {
+        let line = try digestLine("containment")
+        #expect(line.contains("overlap a door, passage or window in that wall"), "\(line)")
+    }
+
+    @Test func digestSaysItemsTouchOrStandApartButNeverOverlap() throws {
+        var constants = RuleConstants.standard
+        constants.containmentTolerance = 0.02
+        let line = try digestLine("noOverlap", constants: constants)
+        #expect(line.contains("by at most 0.02 m"), "\(line)")
+        #expect(line.contains("touching or apart, never overlapping"), "\(line)")
+    }
+
+    @Test func digestSaysClosetDoorsAreOpeningsAndClosetFeaturesHaveNoProtectedFront() throws {
+        let feature = try digestLine("fixedFeatureClear")
+        #expect(feature.contains("closet"), "\(feature)")
+        #expect(feature.contains("its front is not kept clear"), "\(feature)")
+        let approach = try digestLine("doorApproachClear")
+        #expect(approach.contains("closet door"), "\(approach)")
+    }
+
+    @Test func digestSaysHowADoorWithoutASwingIsTreated() throws {
+        let line = try digestLine("doorSwingClear")
+        #expect(line.contains("either end"), "\(line)")
+        for style in ["sliding", "pocket", "bifold", "swing outward"] {
+            #expect(line.contains(style), "\(style): \(line)")
+        }
+    }
+
+    @Test func descriptionNamesTheMainEntryWhenTheRoomHasOne() throws {
+        var room = try catalog.room("living-rect")
+        #expect(!RoomDescriber.describe(room).contains("Main entry"))
+        room.mainEntryID = "door-1"
+        let text = RoomDescriber.describe(room)
+        #expect(text.contains("Main entry: door-1."))
+    }
+
     @Test func digestDescribesEveryStandardRule() {
         let text = RuleDigest.text(catalog: .standard, constants: .standard)
         for rule in RuleCatalog.standard.rules {

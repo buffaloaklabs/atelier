@@ -15,6 +15,12 @@ enum PromptFormat {
         "\(number(value)) m"
     }
 
+    /// `0.305` → `"0.305 m"`: three decimals, for a value two would round, such as half a path's width.
+    static func preciseMeters(_ value: Double) -> String {
+        let rounded = (value * 1000).rounded() / 1000
+        return String(format: "%.3f m", rounded == 0 ? 0 : rounded)
+    }
+
     /// A point as `(x, z)`.
     static func point(_ point: Vec2) -> String {
         "(\(number(point.x)), \(number(point.z)))"

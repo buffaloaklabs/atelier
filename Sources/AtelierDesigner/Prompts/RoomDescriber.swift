@@ -5,7 +5,8 @@ import Foundation
 /// derive one (spec section 2, principle 3).
 public enum RoomDescriber {
     /// Deterministic text, meters to two decimals: the room's size and type, the outline, one line per wall, opening
-    /// and fixed feature, the floor area, and the areas the rules keep clear. `room` must already be validated.
+    /// and fixed feature, the main entry when the room names one, the floor area, and the areas the rules keep clear.
+    /// `room` must already be validated.
     ///
     /// The "Keep clear" areas come from the same Core helpers the rules use (`Opening.swingSectors(in:)`,
     /// `DoorApproachClearRule.approachArea`, `FireplaceClearRule.clearArea`, `WindowBlockingRule.zone`), with the
@@ -26,6 +27,9 @@ public enum RoomDescriber {
         lines += room.walls.map(wallLine)
         lines += ["", "Openings. Offsets run along each wall from its start; head is the top of the opening:"]
         lines += room.openings.isEmpty ? ["- none"] : room.openings.map { openingLine($0, in: room) }
+        if let mainEntryID = room.mainEntryID {
+            lines.append("Main entry: \(mainEntryID).")
+        }
         lines += ["", "Fixed features (nothing may be placed on one that blocks the floor):"]
         lines += room.fixedFeatures.isEmpty ? ["- none"] : room.fixedFeatures.map(featureLine)
         lines += [
