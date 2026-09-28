@@ -24,7 +24,7 @@
             let cases = (1...10).map { livingRectCase("living-rect--\($0)") }
             let runner = EvalRunner(
                 cases: cases, models: [model], fixtures: fixtures, store: store, ledger: ledger, attachPlanImage: false)
-            let status = await runner.run { _ in }
+            let status = try await runner.run { _ in }
             #expect(status == .completedWithErrors)
             #expect(try await ledger.subscriptionCallsUsed == 0)
             #expect(try await ledger.entries.isEmpty)
@@ -33,7 +33,7 @@
             #expect(outcomes.allSatisfy { $0.setupFailed && $0.record.failure?.beforeModelCall == true })
 
             // A setup failure is not retried.
-            _ = await runner.run { _ in }
+            _ = try await runner.run { _ in }
             #expect(store.outcomes().allSatisfy { $0.attempt == 1 })
         }
     }

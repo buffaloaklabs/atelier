@@ -167,7 +167,7 @@ struct ReportTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try EvalRunStore.newRun(in: directory, name: "report")
         let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
-        _ = await EvalRunner(
+        _ = try await EvalRunner(
             cases: [livingRectCase("living-rect--a")], models: [descriptor("m", model: scriptedModel())],
             fixtures: fixtures, store: store, ledger: ledger, attachPlanImage: false, planSVG: FakePlanSVG()
         ).run { _ in }

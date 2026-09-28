@@ -36,7 +36,7 @@ struct EvalRunnerTests {
         let ledger = BudgetLedger(url: directory.appending(path: "evals/ledger.json"), cap: 10)
         let model = scriptedModel()
         let seen = Mutex<[String]>([])
-        let status = await runner(
+        let status = try await runner(
             cases: [livingRectCase("living-rect--a"), livingRectCase("living-rect--b")],
             models: [descriptor("scripted:one", model: model)], store: store, ledger: ledger
         ).run { outcome in seen.withLock { $0.append(outcome.caseID) } }
@@ -68,12 +68,12 @@ struct EvalRunnerTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try EvalRunStore.newRun(in: directory, name: "merge")
         let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
-        _ = await runner(
+        _ = try await runner(
             cases: [livingRectCase("living-rect--a")], models: [descriptor("m1", model: scriptedModel())], store: store,
             ledger: ledger
         ).run { _ in }
         let startedAt = try store.runInfo().startedAt
-        _ = await runner(
+        _ = try await runner(
             cases: [livingRectCase("living-rect--b"), livingRectCase("living-rect--a")],
             models: [descriptor("m2", model: scriptedModel())], store: store, ledger: ledger
         ).run { _ in }
@@ -83,13 +83,41 @@ struct EvalRunnerTests {
         #expect(info.startedAt == startedAt)
     }
 
+    @Test func rerunWithADifferentPlanImageSettingIsRefused() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "settings")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let cases = [livingRectCase("living-rect--a"), livingRectCase("living-rect--b")]
+        _ = try await EvalRunner(
+            cases: [cases[0]], models: [descriptor("m", model: scriptedModel())], fixtures: fixtures, store: store,
+            ledger: ledger, attachPlanImage: false
+        ).run { _ in }
+        let model = scriptedModel()
+        let rerun = EvalRunner(
+            cases: cases, models: [descriptor("m", model: model)], fixtures: fixtures, store: store, ledger: ledger,
+            attachPlanImage: true)
+        await #expect {
+            _ = try await rerun.run { _ in }
+        } throws: { error in
+            guard case EvalRunError.settingDiffers(let setting, let recorded, let requested) = error else {
+                return false
+            }
+            return setting == "attachPlanImage" && recorded == "false" && requested == "true"
+                && "\(error)".contains("false") && "\(error)".contains("true")
+        }
+        #expect(model.requests.isEmpty)
+        #expect(try store.runInfo().attachPlanImage == false)
+        #expect(try await ledger.subscriptionCallsUsed == 1)
+    }
+
     @Test func runnerRecordsFailureAndContinues() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try EvalRunStore.newRun(in: directory, name: "failure")
         let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
         let model = scriptedModel()
-        let status = await runner(
+        let status = try await runner(
             cases: [
                 livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "FAIL"),
                 livingRectCase("living-rect--c"),
@@ -117,7 +145,7 @@ struct EvalRunnerTests {
         let store = try EvalRunStore.newRun(in: directory, name: "unmakeable")
         let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
         let broken = ModelDescriptor(name: "broken", billing: .subscription, concurrency: 1) { throw ModelFailure() }
-        let status = await runner(
+        let status = try await runner(
             cases: [livingRectCase("living-rect--a")],
             models: [broken, descriptor("scripted:one", model: scriptedModel())], store: store, ledger: ledger
         ).run { _ in }
@@ -137,7 +165,7 @@ struct EvalRunnerTests {
 
         let first = scriptedModel()
         #expect(
-            await runner(cases: cases, models: [descriptor("m", model: first)], store: store, ledger: ledger).run {
+            try await runner(cases: cases, models: [descriptor("m", model: first)], store: store, ledger: ledger).run {
                 _ in
             } == .completedWithErrors)
         #expect(first.requests.count == 2)
@@ -145,7 +173,7 @@ struct EvalRunnerTests {
         // The rerun makes only the call that failed; the case that has a layout is not asked again.
         let second = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
         #expect(
-            await runner(cases: cases, models: [descriptor("m", model: second)], store: store, ledger: ledger).run {
+            try await runner(cases: cases, models: [descriptor("m", model: second)], store: store, ledger: ledger).run {
                 _ in
             } == .completed)
         #expect(second.requests.count == 1)
@@ -157,7 +185,7 @@ struct EvalRunnerTests {
         // A third run has nothing left to do.
         let third = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
         #expect(
-            await runner(cases: cases, models: [descriptor("m", model: third)], store: store, ledger: ledger).run {
+            try await runner(cases: cases, models: [descriptor("m", model: third)], store: store, ledger: ledger).run {
                 _ in
             } == .completed)
         #expect(third.requests.isEmpty)
@@ -182,8 +210,10 @@ struct EvalRunnerTests {
             }
         }
         let first = model()
-        let status = await runner(cases: cases, models: [descriptor("m", model: first)], store: store, ledger: ledger)
-            .run { _ in }
+        let status = try await runner(
+            cases: cases, models: [descriptor("m", model: first)], store: store, ledger: ledger
+        )
+        .run { _ in }
         #expect(status == .completed)
         let prose = try #require(store.outcomes().first { $0.caseID == "living-rect--b" })
         #expect(!prose.generated && !prose.passed)
@@ -191,7 +221,7 @@ struct EvalRunnerTests {
         #expect(prose.record.rawJSON == "Sure! Put the sofa by the wall.")
 
         let second = model()
-        _ = await runner(cases: cases, models: [descriptor("m", model: second)], store: store, ledger: ledger).run {
+        _ = try await runner(cases: cases, models: [descriptor("m", model: second)], store: store, ledger: ledger).run {
             _ in
         }
         #expect(second.requests.isEmpty)
@@ -211,7 +241,7 @@ struct EvalRunnerTests {
         for _ in 0..<3 {
             let model = scriptedModel()
             statuses.append(
-                await runner(cases: cases, models: [descriptor("m", model: model)], store: store, ledger: ledger)
+                try await runner(cases: cases, models: [descriptor("m", model: model)], store: store, ledger: ledger)
                     .run { _ in })
             requests.append(model.requests.count)
         }
@@ -237,7 +267,7 @@ struct EvalRunnerTests {
         }
         let cases = (1...10).map { livingRectCase("living-rect--\($0)") }
         let seen = Mutex(0)
-        let status = await runner(
+        let status = try await runner(
             cases: cases, models: [descriptor("m", model: model, concurrency: concurrency)], store: store,
             ledger: ledger
         ).run { _ in
@@ -274,7 +304,7 @@ struct EvalRunnerTests {
         let model = ScriptedLanguageModel { request in
             request.prompt.contains("FAIL") ? .failure(NotLaunched()) : .text(ScriptedProposals.livingRect)
         }
-        _ = await runner(
+        _ = try await runner(
             cases: [livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "FAIL")],
             models: [descriptor("m", model: model)], store: store, ledger: ledger
         ).run { _ in }
@@ -290,7 +320,7 @@ struct EvalRunnerTests {
         let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: 3)
         let model = scriptedModel()
         let cases = (1...5).map { livingRectCase("living-rect--\($0)") }
-        let status = await runner(
+        let status = try await runner(
             cases: cases, models: [descriptor("m", model: model, concurrency: 2)], store: store, ledger: ledger
         ).run { _ in }
         #expect(status == .stoppedAtBudget)
@@ -307,7 +337,7 @@ struct EvalRunnerTests {
         let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: 0)
         let pcc = scriptedModel()
         let subscription = scriptedModel()
-        let status = await runner(
+        let status = try await runner(
             cases: [livingRectCase("living-rect--a"), livingRectCase("living-rect--b")],
             models: [
                 descriptor("pcc", model: pcc, billing: .privateCloudCompute),
@@ -326,7 +356,7 @@ struct EvalRunnerTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try EvalRunStore.newRun(in: directory, name: "no-svg")
         let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
-        _ = await runner(
+        _ = try await runner(
             cases: [livingRectCase("living-rect--a")], models: [descriptor("m", model: scriptedModel())], store: store,
             ledger: ledger, planSVG: nil
         ).run { _ in }

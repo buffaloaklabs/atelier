@@ -8,6 +8,20 @@ public protocol PlanSVGProviding: Sendable {
     func svg(room: Room, layout: Layout, report: RuleReport) -> String
 }
 
+/// Why a run cannot start.
+public enum EvalRunError: Error, Equatable, CustomStringConvertible {
+    /// The run directory was started with a different value of a setting that shapes every call.
+    case settingDiffers(setting: String, recorded: String, requested: String)
+
+    public var description: String {
+        switch self {
+        case .settingDiffers(let setting, let recorded, let requested):
+            "This run was started with \(setting) = \(recorded), but the rerun asks for \(setting) = \(requested). "
+                + "Rerun with \(setting) = \(recorded), or start a new run."
+        }
+    }
+}
+
 /// How a pass over a run ended.
 public enum RunStatus: String, Codable, Sendable {
     /// Every outcome is in the store, and no call failed in this pass.
@@ -86,9 +100,16 @@ public struct EvalRunner: Sendable {
     /// are stored, cases that never started get no outcome, and the status is `cancelled`. A reservation made just as
     /// the task was cancelled is released, not counted. Layouts are scored inside the child tasks, off the caller's actor,
     /// once each. At the end, `report.html` is written from every outcome the store holds.
-    public func run(progress: @Sendable (CaseOutcome) -> Void) async -> RunStatus {
+    ///
+    /// A rerun must use the settings `run.json` records (`attachPlanImage`); a different value throws
+    /// `EvalRunError.settingDiffers` before anything is run or recorded.
+    public func run(progress: @Sendable (CaseOutcome) -> Void) async throws(EvalRunError) -> RunStatus {
         let latest = Dictionary(store.outcomes().map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
         let previous = try? store.runInfo()
+        if let previous, previous.attachPlanImage != attachPlanImage {
+            throw .settingDiffers(
+                setting: "attachPlanImage", recorded: "\(previous.attachPlanImage)", requested: "\(attachPlanImage)")
+        }
         // A rerun may bring other models or cases; the run's record keeps everything it has run.
         var mergedCases = previous?.cases ?? []
         for evalCase in cases {
