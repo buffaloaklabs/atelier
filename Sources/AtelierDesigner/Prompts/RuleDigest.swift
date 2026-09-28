@@ -7,11 +7,10 @@ import Foundation
 /// code. A rule this file does not know is described by its name and rationale.
 public enum RuleDigest {
     /// Hard rules first, then soft rules by weight (heaviest first, catalog order within a weight), one line each, with
-    /// thresholds in meters, degrees or percentages. Rules that cannot apply to `roomType` are left out.
+    /// thresholds in meters, degrees or percentages. Every rule in `catalog` is listed whatever `roomType` is, since
+    /// Core scores every rule in every room; `roomType` is kept for room-specific wording later.
     public static func text(for roomType: RoomType, catalog: RuleCatalog, constants: RuleConstants) -> String {
-        let rules = catalog.rules.filter { rule in
-            applicableRoomTypes[rule.id.rawValue].map { $0.contains(roomType) } ?? true
-        }
+        let rules = catalog.rules
         let hard = rules.filter { $0.severity == .hard }
         let soft = rules.enumerated().filter { $0.element.severity != .hard }
             .sorted { ($0.element.severity.weight ?? 0, -$0.offset) > ($1.element.severity.weight ?? 0, -$1.offset) }
@@ -35,18 +34,6 @@ public enum RuleDigest {
         }
         return lines.joined(separator: "\n")
     }
-
-    /// The room types a rule can apply to, for rules whose subject a room of another type does not hold. A rule not
-    /// listed applies to every room type.
-    static let applicableRoomTypes: [String: Set<RoomType>] = [
-        "bedSideAccess": [.bedroom, .other],
-        "nightstandPairing": [.bedroom, .other],
-        "diningClearance": [.diningRoom, .livingRoom, .other],
-        "deskChairClearance": [.homeOffice, .bedroom, .livingRoom, .other],
-        "deskGlare": [.homeOffice, .bedroom, .livingRoom, .other],
-        "coffeeTableGap": [.livingRoom, .homeOffice, .other],
-        "tvViewingDistance": [.livingRoom, .bedroom, .homeOffice, .other],
-    ]
 
     private static func sentence(for rule: any DesignRule, constants c: RuleConstants) -> String {
         sentences[rule.id.rawValue]?(c) ?? rule.rationale
@@ -138,14 +125,19 @@ public enum RuleDigest {
         },
         "rugSizing": { c in
             "a rug under a dining table's center runs past the table on every side by ideally "
-                + "\(M.meters(c.rugPastDiningTableIdeal)) (acceptably \(M.meters(c.rugPastDiningTableAcceptable))); a "
-                + "rug under a bed runs past its sides by ideally \(M.meters(c.rugPastBedIdeal)) (acceptably "
-                + "\(M.meters(c.rugPastBedAcceptable))); any other rug belongs to the lounge seats of its zone and runs "
-                + "under each seat's front edge by ideally \(M.meters(c.rugUnderSeatIdeal)) and past each end of a "
-                + "sofa by ideally \(M.meters(c.rugPastSofaIdeal)). Every rug leaves bare floor to the nearest wall or "
-                + "built-in of ideally \(M.meters(c.rugBorderIdeal)) (acceptably \(M.meters(c.rugBorderAcceptable))), "
-                + "and a room-size rug (every side within \(M.meters(c.roomRugReach)) of a wall) at most "
-                + "\(M.number(c.roomRugBorderIdeal.upperBound)) m ideally. The worst measurement counts."
+                + "\(M.meters(c.rugPastDiningTableIdeal)) (acceptably \(M.meters(c.rugPastDiningTableAcceptable))). "
+                + "Otherwise a rug that overlaps a bed is that bed's rug and runs past the bed's sides, measured at the "
+                + "middle and the foot of each side, by ideally \(M.meters(c.rugPastBedIdeal)) (acceptably "
+                + "\(M.meters(c.rugPastBedAcceptable))). Otherwise the rug belongs to the lounge seats of its zone, or, "
+                + "with no zone, to the lounge seats standing on it: it runs under each seat's front edge by ideally "
+                + "\(M.meters(c.rugUnderSeatIdeal)) (acceptably \(M.meters(c.rugUnderSeatAcceptable))) and past each "
+                + "end of a sofa, loveseat or sectional by ideally \(M.meters(c.rugPastSofaIdeal)) (acceptably "
+                + "\(M.meters(c.rugPastSofaAcceptable))). Every rug leaves bare floor to the nearest wall or fixed "
+                + "feature that blocks the floor of ideally \(M.meters(c.rugBorderIdeal)) (acceptably "
+                + "\(M.meters(c.rugBorderAcceptable))); a room-size rug (every side within "
+                + "\(M.meters(c.roomRugReach)) of a wall) leaves on its widest side ideally "
+                + "\(M.meters(c.roomRugBorderIdeal)) (acceptably \(M.meters(c.roomRugBorderAcceptable))). A rug under "
+                + "none of these is not judged. The worst measurement counts."
         },
         "furnitureScale": { c in
             "a sofa, loveseat or sectional spans ideally \(M.percent(c.sofaToWallIdeal)) and acceptably "

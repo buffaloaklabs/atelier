@@ -50,12 +50,10 @@ enum PromptFormat {
     }
 
     private static func bounded(_ range: ClosedRange<Double>, format: (Double) -> String) -> String {
-        switch (range.lowerBound > 0 && range.lowerBound.isFinite, range.upperBound.isFinite) {
-        case (true, false): "at least \(format(range.lowerBound))"
-        case (false, true): "at most \(format(range.upperBound))"
-        case (true, true): "\(format(range.lowerBound))–\(format(range.upperBound))"
-        case (false, false): "any"
-        }
+        let lower = range.lowerBound
+        let upper = range.upperBound
+        if !upper.isFinite { return lower.isFinite ? "at least \(format(lower))" : "any" }
+        return lower > 0 && lower.isFinite ? "\(format(lower))–\(format(upper))" : "at most \(format(upper))"
     }
 
     /// The yaw that faces along `direction` (yaw 0 faces +z, yaw 90 faces +x), in [0, 360).

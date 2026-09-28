@@ -106,16 +106,26 @@ struct PromptTests {
         #expect(ids.first == "containment")
     }
 
-    @Test func digestOmitsBedRulesForLivingRoom() {
-        let living = RuleDigest.text(for: .livingRoom, catalog: .standard, constants: .standard)
-        #expect(!living.contains("bedSideAccess"))
-        #expect(!living.contains("nightstandPairing"))
-        let bedroom = RuleDigest.text(for: .bedroom, catalog: .standard, constants: .standard)
-        #expect(bedroom.contains("bedSideAccess"))
-        #expect(bedroom.contains("nightstandPairing"))
-        let dining = RuleDigest.text(for: .diningRoom, catalog: .standard, constants: .standard)
-        #expect(!dining.contains("deskGlare"))
-        #expect(dining.contains("diningClearance"))
+    @Test func digestIncludesEveryRuleInTheCatalog() {
+        // Core scores every rule whatever the room type, so every room's prompt lists every rule.
+        for type in RoomType.allCases {
+            let text = RuleDigest.text(for: type, catalog: .standard, constants: .standard)
+            let listed = text.split(separator: "\n").filter { $0.hasPrefix("- ") }
+            #expect(listed.count == RuleCatalog.standard.rules.count, "\(type)")
+            for rule in RuleCatalog.standard.rules {
+                #expect(text.contains("- \(rule.id.rawValue) "), "\(type): \(rule.id)")
+            }
+        }
+    }
+
+    @Test func digestDescribesRugSizingAsTheRuleMeasuresIt() throws {
+        let text = RuleDigest.text(for: .livingRoom, catalog: .standard, constants: .standard)
+        let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("- rugSizing ") })
+        #expect(line.contains("the nearest wall or fixed feature that blocks the floor"))
+        #expect(!line.contains("built-in"))
+        #expect(line.contains("overlaps a bed"))
+        #expect(line.contains("with no zone, to the lounge seats standing on it"))
+        #expect(line.contains("acceptably at least 0.00 m"))
     }
 
     @Test func digestDescribesEveryStandardRule() {
