@@ -6,6 +6,8 @@ Drawing Room lets a person design a room with an AI designer and review the resu
 
 Models are advisory. They propose layouts, but `AtelierCore` measures everything — distances, clearances, rule results — and re-measures any number a model returns. The scanned room is geometric truth: nothing moves walls, doors, windows or the ceiling.
 
+This document is normative for what the code does. The owner keeps a longer design document outside the repo; everything it decided that the code depends on is written down here, and the decisions behind it are logged in `AGENTS.md`.
+
 ## Directory structure
 
 ```
@@ -29,20 +31,45 @@ schemas/                 Generated JSON Schemas, checked for currency by `just c
 Spikes/                  Earlier experiments, kept for reference
 ```
 
-## Key design decisions
+## Coordinate frame
 
-- **One coordinate frame.** Core, the model-facing types and RealityKit share one frame: right-handed, Y up, meters. In plan view +x points right and +z points down the page, and yaw is counterclockwise as seen from above. There is no conversion layer to get wrong.
-- **Core imports Foundation only** (the PNG rasterizer aside, see below). It builds and tests with `swift test` on macOS, and the same code runs on visionOS and iOS.
-- **Validation normalizes what it safely can and reports the rest.** A clockwise outline, a repeated closing vertex or a collinear vertex is fixed on load; anything else wrong comes back as a list of issues with JSON Pointer paths, all at once.
-- **Rules measure on one shared context.** `RuleContext` derives footprints, entries and access points once, builds a clearance field on first use (for each 5 cm cell, the exact distance to the nearest wall or obstacle), and every rule measures through it. Widths are bottleneck searches over that field, accurate to half a cell. Reaching an item has two stages: a 0.61 m walkway to the item's use zone, then a last step of at least 0.35 m inside it.
-- **Thresholds live in one place.** `RuleConstants` holds every number a rule uses, with its source, so prompts can quote the validator's own values.
-- **Typed contracts in meters.** Stages talk through `Codable` contracts with JSON Schemas and made-up fixtures. The schemas are generated from Swift, so they cannot drift from the types; they document the file formats and check fixtures, and models get `@Generable` wire types instead. Feet and inches appear only in text shown to a person.
-- **One plan, two back ends.** `PlanSceneBuilder` measures and places everything (walls with gaps at openings, door swings, labels, overlays from a rule report) into a `PlanScene` display list; `SVGPlanWriter` and `CGPlanRasterizer` only draw it. The SVG, for people, carries a light and a dark theme; the PNG, for models, is always light. The rasterizer is the one place Core imports anything beyond Foundation: CoreGraphics, CoreText for text and ImageIO for PNG encoding, all behind `#if canImport`.
-- **Projects are directories of small files.** A `.atelier` package keeps the manifest, the room, each design variant and the edit history in separate files, so a sync conflict stays local to what changed. Writes are atomic, and a file from a newer schema version is refused rather than guessed at.
+One frame is used by Core, by the model-facing wire types and by RealityKit, with no conversion between them.
+
+- Right-handed, Y up, meters. The floor is the X–Z plane at y = 0.
+- Plan views look down from above: **+x points right and +z points down the page.**
+- `yawDegrees` is rotation about +Y, counterclockwise as seen from above, stored in [0, 360). An item's **front** faces its local +z, so yaw 0 faces +z (down the page), 90 faces +x (right), 180 faces −z (up the page) and 270 faces −x (left). `Angle.normalized(_:)` brings any yaw into range.
+- An item's `width` runs along its local x, `depth` along its local z (front to back) and `height` along y. `position` is the center of its footprint. An `OrientedBox`'s `right` is local +x: the right side as seen by someone standing in front of the item looking at its front.
+- Room outlines are stored counterclockwise as seen from above. Because +z points down the page, that is a **negative** shoelace sum over (x, z), and `Vec2.cross` is negative for a counterclockwise turn.
+- Walls and openings are referenced by ID; compass directions are not part of any contract.
+- Every contract and computation is in meters and degrees. Text shown to a person is in feet and inches, rounded to the nearest half inch (`Length.feetAndInches`).
+
+## Contracts and files
+
+Stages talk through `Codable`, `Sendable`, `Equatable` contracts in `Sources/AtelierCore/Contracts/`.
+
+| Contract | What it is | On disk |
+|---|---|---|
+| `Room` | `id`, `name`, `roomType`, `outline` (a simple polygon), `ceilingHeight`, `walls` (one per outline edge, in order, `wall-1`…), `openings` (door, window, passage or closet door: `wallID`, `offset` from the wall's start to the near edge, `width`, `sillHeight`, `height`, optional `swing`), `fixedFeatures` (fireplace, radiator, built-in, column, closet, vent, outlet: an `OrientedBox` footprint, `height`, `blocksFloor`), `provenance`, and an optional `mainEntryID`. | `Fixtures/rooms/<name>.room.json`; `room.json` in a project |
+| `Layout` | `id`, `roomID`, `name`, `items` (`PlacedItem`: `kind`, `size`, `position`, `yawDegrees`, `elevation`, `mount` of `floor`, `wall` or `surface`, `locked`, `placedBy`, optional `zoneID` and `rationale`), `zones` (`purpose` and an optional `focalPoint`: an item, opening, feature or point on a wall), optional `style`, `rationale`, `provenance`. | `Fixtures/layouts/<room>/<variant>.layout.json`; `designs/<variant>.json` in a project |
+| `DesignIntent` | Zones, items with size ranges, and relationships (`faces`, `againstWall`, `centeredOn`, `inFrontOf`, `beside`, `flanking`, `onRug`, `near`, `awayFrom`, `around`) before any coordinates. | not stored yet |
+| `EditOperation` | `move`, `rotate`, `swap`, `add`, `remove`, `restyle`, `changeZoneIntent`, `lock`, `unlock`, `tryAlternative`. | inside history lines |
+| `ProjectManifest` | A project's name and variants (`VariantInfo`: name, file, date, note) and which one is active. | `project.json` |
+| `HistoryEntry` | One applied edit: timestamp, variant, operation, actor. | one line of `history.jsonl` |
+
+- `Room`, `Layout`, `DesignIntent`, `ProjectManifest` and `HistoryEntry` carry `schemaVersion` at the top level, since each stands alone in its own file or line. A file with a newer version than the code knows is refused, never guessed at.
+- JSON is written through `ContractCoding`: sorted keys, pretty-printed (history lines compact), dates in ISO 8601 UTC with milliseconds and read with or without fractional seconds. Enums with associated values encode as `{"type": "<case>", …fields}`.
+- `schemas/` holds a JSON Schema per top-level contract, generated from the Swift types (`SchemaDescribed`); `just check` fails when it is stale. The schemas document the file formats and check fixtures; models are given separate `@Generable` wire types.
+- `Room.validated()` and `Layout.validated(in:)` are the only way in. Validation normalizes what it safely can (a repeated closing vertex, collinear vertices and a clockwise outline, rebuilding walls and moving openings to match) and reports everything else at once as `ValidationIssue`s with JSON Pointer paths: non-finite or non-positive numbers, a yaw outside [0, 360), crossing outline edges, openings that do not fit their wall or overlap, unknown IDs, an outline vertex more than 1000 m from the origin (re-center the room), a `mainEntryID` that names no door or passage, and a zone whose focal point is one of its own seats.
+- The main entry is the room's `mainEntryID`, else its first door, else its first passage. Doors and passages are entries; closet doors and windows are not.
+- A hinged door without a `swing` annotation is treated as swinging inward from either hinge (both sectors).
+
+## Floor occupancy
+
+An item occupies the floor when its `mount` is `floor` and its kind is not `rug`. Rugs never collide. Two items collide only when their footprints intersect and their height ranges, `elevation ..< elevation + height`, intersect, so a TV hung above a console clears it. Wall-mounted items hang flat on a wall; surface items rest on another item (a lamp on a table) or on the ceiling (a ceiling light).
 
 ## Design rules
 
-The table is `atelier rules --markdown`; a test fails when it is out of date.
+`RuleCatalog.standard.evaluate(room:layout:)` runs every rule in catalog order over one shared `RuleContext` and returns a `RuleReport`: every `RuleFinding` (status `pass`, `fail` or `notApplicable`, the items, openings and features involved, measurements with their ideal and acceptable ranges, a score for soft findings, a message in feet and inches, and overlay geometry for the plan), `isValid` (no hard failure), `softScore`, and one summary per rule. The same input always encodes to the same bytes. The table is `atelier rules --markdown`; a test fails when it is out of date.
 
 | ID | Name | Severity | Rationale |
 |---|---|---|---|
@@ -72,6 +99,71 @@ The table is `atelier rules --markdown`; a test fails when it is out of date.
 | `deskGlare` | Desk glare | soft, weight 1 | Facing a bright window strains the eyes against a screen; a window behind puts glare on it. Side light is best. |
 | `diningClearance` | Dining clearance | soft, weight 3 | Diners need room to pull their chairs out and sit down, and others to walk behind them. |
 | `lightingLayers` | Lighting layers | soft, weight 1 | A room needs general light to move around in, and task light where people read or work. |
+
+Every threshold lives in `RuleConstants`, with its imperial value and its source; a value chosen where the design left it open says "interpretation". Prompts quote thresholds from `RuleConstants`, so prompts and validator cannot drift apart. Each rule's doc comment states exactly what it measures and any reading it had to choose. A few that are easy to get wrong:
+
+- `containment` allows a floor item to poke up to 1 cm (`containmentTolerance`) through the outline. A wall-mounted item must face out of a wall within 5° with its back within 5 cm of it, and fails when its span along the wall and its height range both overlap a door, passage or window in that wall; art above a door's head passes.
+- `doorApproachClear` keeps the area 0.76 m deep in front of every door, passage and closet door clear across its width, clipped to the room. A closet built into the room as a fixed feature has its doors on its front face, which counts as a closet door.
+- `alignment` accepts an item that is parallel or perpendicular (within 3° ideal, 8° acceptable) to its nearest wall, to any wall within 1.0 m of its footprint, or to the room's dominant wall direction (the length-weighted wall direction modulo 90°), and measures the smallest of those turns. Plants and floor lamps are not judged.
+- Measurements that sweep an item's edge to the nearest wall or item (`wallAnchoring`, `bedSideAccess`, `deskChairClearance`, `diningClearance`, the rug border, a narrow bed's side) treat a barrier the edge has already crossed by at most `containmentTolerance` as touching, so an item a few millimeters into a wall is measured as if flush.
+- `passageConnectivity` fails, with one finding that says so, when the room has no door or passage and the layout has anything to reach.
+
+### Access points
+
+Where a person stands to use an item, 0.3 m (`accessPointOffset`) out from the middle of the edge used: seating (sofa, loveseat, sectional, armchair, bench) from its front; a bed from both long sides when it is at least 1.3 m wide, and from its more open side otherwise; dining and desk chairs from behind; a desk from its chair side (behind a desk chair within 1 m of its front); a TV stand, sideboard, bookshelf, dresser or wardrobe from its front. Other kinds have none.
+
+### Reaching an item
+
+A person walks to a piece of furniture and then steps in to use it, and the last step is narrower than a walkway: the ideal gap between a sofa and its coffee table is 0.41–0.46 m, which no 0.61 m walkway fits through. So access has two stages.
+
+- An item's **use zone** is the rectangle along its accessed edge, as long as that edge and 0.60 m (`accessZoneDepth`) deep, clipped to the room. Its **grown zone** is every grid cell any part of whose square lies within half a walkway (0.305 m) of the use zone.
+- **Stage one.** From every door and passage, a walkway at least 0.61 m (`minimumPassageWidth`) wide must arrive in the grown zone: the walkway's center comes within 0.305 m of the use zone. A cell only partly within reach is credited only with the clearance its part within reach offers, so arrival does not depend on where the item sits against the grid.
+- **Stage two.** From the arrival cells to the access point (snapped to the widest cell of the grown zone within 0.175 m of it), the way may narrow to 0.35 m (`sidleWidth`), but only inside the grown zone. A narrow gap anywhere else is a blocked walkway.
+- Consequences: a bed 1.3 m or wider with one long side against a wall is invalid, since that side cannot be reached at all; with 0.36 m beside it the layout is valid and `bedSideAccess` scores 0. A dresser whose only approach is a 0.51 m gap through a barrier 0.3 m deep is invalid once the barrier's near face is more than about 0.44 m from the dresser's front, since the walkway has to come within 0.905 m of the front.
+- A walkway starts 0.30 m inside the room from the middle of its door or passage (`Opening.interiorPoint(in:)`), charged the exact clearance there. The doorway's own width does not limit a route: the scan fixes door widths, and a layout is not marked down for them. Every door and passage is open floor for every route.
+- `primaryWalkway` and `deadZone` use the same measure: the widest walkway between each pair of entries, and from the main entry into the grown zone of each zone's best access point (its main item's, or its chairs' when the main item has none, like a dining table).
+
+### Measuring widths
+
+Path rules run on a `ClearanceField`: a 5 cm grid (`gridCellSize`) over the room where each cell holds the exact distance from its center to the nearest wall, floor-occupying footprint or floor-blocking feature, computed from the geometry rather than from rasterized cells. A cell outside the room or inside an obstacle holds 0; a point exactly on the outline counts as inside on every side, so a doorway line is open floor.
+
+- The widest route between two places is a bottleneck search (a Dijkstra variant over eight neighbors that maximizes the smallest clearance along the route). A route's measured width is twice the smallest clearance it is charged.
+- Each cell's clearance is refined to the best point inside the cell, and a route is also charged where it crosses between cells: a diagonal move the exact clearance at the shared corner, an orthogonal move an upper bound on the best point of the shared edge. Crossings that cannot lower a route are skipped, but only between cells clear of every doorway, where clearance changes by at most the distance moved; a test checks that skipping never changes a width.
+- **Accuracy demonstrated:** measured widths are within ± half a cell (2.5 cm) of the true width in every case tried, over sweeps of 100 to 144 grid positions per case. The worst found were 1.7 cm wide (a gap between two obstacle corners at 45°) and 1.8 cm narrow (a corridor at 30°); corridors whose walls run along the axes measure exactly. A route passes a width requirement when its measured width is at least the requirement, so a hard rule can pass a gap up to 2.5 cm under its threshold. An obstacle thinner than a cell is never crossed by a route wider than about two cells.
+- Results do not depend on where the room sits in the frame: grid positions round a point within 1e-9 of a cell boundary into the cell above it, and ties that pick a route break by cell index counted from the room's corner. Rooms more than 1000 m from the origin are rejected.
+- Evaluating a typical fixture takes about 7 ms (`living-rect`) to 16 ms (`living-dining-open`) in a release build.
+
+### Scoring
+
+- A soft finding scores 1 inside its ideal range, falls linearly to 0 at the edge of its acceptable range, and is 0 outside it (`SoftScore.score`); with several measurements it scores the lowest. It passes while its score is above 0. A pass-or-fail soft rule scores 1 or 0.
+- A soft rule with several findings (one per item, window or pair) scores `0.75 × its worst finding + 0.25 × the mean of its findings` (`RuleReport.ruleScore`), so one serious offender is not averaged away and fixing the others still counts.
+- `softScore` is the weight-weighted mean of the soft rules that have an applicable finding, and 1 when none does.
+- Every rule returns at least one finding: `notApplicable` when there is nothing to check, and for every rule when the layout is empty. A measurement that comes out infinite or NaN fails its finding and says "Could not measure".
+
+## Plan renderer
+
+`PlanSceneBuilder.build(room:layout:report:options:)` measures and places everything into a `PlanScene`, a display list of polylines, polygons, arcs, circles and text, each with a style class, in scene units (100 per meter by default; +x right and +z down the page, no flip). `SVGPlanWriter` (the debug view and eval reports) and `CGPlanRasterizer` (PNG, which models read) only draw it.
+
+- Every plan shows the title and, with a report, `VALID` or `INVALID, fails <rules>` and the soft score; walls with gaps at openings and door swings; wall IDs with their lengths in feet and inches; openings as "DOOR door-1" and features as "FIREPLACE fireplace-1"; each item's outline, ID and a front marker on its front edge (items with no front, such as plants, lamps, rugs and ceiling lights, have none); a ceiling light as a circle with a cross through it; a wall-mounted item as a bar on the room side of its wall, at least 4 px deep; a scale bar in feet and meters; rulers in meters along the top and left of the room (a tick every 0.5 m, a number every 1 m), with the margin grown to fit their widest number; a marker at the origin when it is on the canvas; and a +x/+z axis marker.
+- With a report: the clearance zones and walkways of findings that did not pass (`PlanOptions.showClearances`: `.failing` by default, `.all`, `.none`); **hard failures** in solid red with a heavier stroke, each with a tag beside it naming the rule and the measured value in feet and inches ("passageConnectivity: 1′ 8″"); **soft failures** in amber, dashed, with no tag (the report carries the detail). A failing `passageConnectivity` finding draws the widest route it found from the entry toward the access point and marks the narrowest point with its measured width, or marks the access point "no way in" when no route leaves the entry; a failing `primaryWalkway` marks its narrowest point the same way. The legend names each kind drawn, hard and soft failures apart.
+- Labels are placed clear of each other, walls, rulers, dimension lines and earlier leaders whenever a spot exists, trying larger gaps and then smaller type; one with no clean spot is drawn at the best spot found and listed in `PlanScene.unplacedLabels`. An item at least 0.5 m on its short side is labeled inside itself when the text fits; otherwise with a leader.
+- Draw order, back to front: floor, clearances, rugs, floor items, fixed features, surface items, front markers, walls and openings, wall-mounted items, walkways, soft failures, hard failures, dimensions, scale bar and rulers, leaders, text.
+- The SVG carries a light and a dark theme (`PlanOptions.theme`: `.automatic` switches with `prefers-color-scheme`), with every style rule scoped under the root class `atelier-plan`. The PNG is always light, and legible at 100 px per meter.
+
+## Projects
+
+A project is a directory package `<Name>.atelier/`: `project.json`, `room.json`, `designs/<variant>.json`, `history.jsonl` and `captures/`. Separate files keep a sync conflict local to the part that changed. `ProjectStore` writes every file but the history through a flushed temporary file and a rename; appends each history line with one appending write under an `flock`, after cutting away any fragment an interrupted append left (and refusing to append when it cannot read where the last line ends), and truncates back on a failed or unflushed write; and holds an `flock` on `<package>/.lock` for every read-modify-write of the manifest. Variant files must be `designs/<stem>.json` inside the package; `history.jsonl` and `.lock` are never followed through a symbolic link, and `history.jsonl` must be a regular file. Sync services can still make conflict copies; nothing resolves them yet.
+
+## Key design decisions
+
+- **One coordinate frame.** Core, the model-facing types and RealityKit share one frame, so there is no conversion layer to get wrong.
+- **Core imports Foundation only** (CoreGraphics, CoreText and ImageIO in the PNG rasterizer aside, behind `#if canImport`). It builds and tests with `swift test` on macOS, and the same code builds for visionOS and iOS.
+- **Validation normalizes what it safely can and reports the rest**, all at once, with JSON Pointer paths.
+- **Rules measure on one shared context.** `RuleContext` derives footprints, entries and access points once and builds the clearance field on first use; every rule measures through it.
+- **Thresholds live in one place**, `RuleConstants`, with their sources.
+- **Typed contracts in meters**, with generated JSON Schemas and made-up fixtures. Feet and inches appear only in text shown to a person.
+- **One plan, two back ends.** The scene builder measures and places; the writers only draw.
+- **Projects are directories of small files**, written atomically, and a file from a newer schema version is refused rather than guessed at.
 
 ## Data flow
 
