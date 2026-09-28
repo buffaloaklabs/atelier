@@ -2,6 +2,7 @@
   "ceilingHeight" : 2.44,
   "fixedFeatures" : [],
   "id" : "living-narrow",
+  "mainEntryID" : "door-1",
   "name" : "Living room, narrow",
   "openings" : [
     {

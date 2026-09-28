@@ -174,4 +174,45 @@ struct RoomValidationTests {
         #expect(error.description.contains("/outline: is self-intersecting"))
         #expect(error.description.contains("/ceilingHeight: must be greater than zero"))
     }
+
+    // MARK: Main entry (final review, finding 10)
+
+    private func roomWithTwoEntries(mainEntryID: String?) -> Room {
+        var room = makeRoom(
+            outline: square,
+            openings: [
+                door(on: "wall-4", offset: 0.5),
+                Opening(
+                    id: "passage-1", kind: .passage, wallID: "wall-1", offset: 1.0, width: 1.0, sillHeight: 0,
+                    height: 2.1, swing: nil),
+                Opening(
+                    id: "window-1", kind: .window, wallID: "wall-2", offset: 1.0, width: 1.2, sillHeight: 0.8,
+                    height: 1.2, swing: nil),
+            ])
+        room.mainEntryID = mainEntryID
+        return room
+    }
+
+    @Test func mainEntryNamesTheEntryPeopleComeInBy() throws {
+        let room = try roomWithTwoEntries(mainEntryID: "passage-1").validated()
+        #expect(room.mainEntryID == "passage-1")
+        #expect(RuleContext(room: room, layout: makeLayout(roomID: room.id)).mainEntry?.id == "passage-1")
+        let unnamed = try roomWithTwoEntries(mainEntryID: nil).validated()
+        #expect(RuleContext(room: unnamed, layout: makeLayout(roomID: unnamed.id)).mainEntry?.id == "door-1")
+    }
+
+    @Test(arguments: ["window-1", "door-9"])
+    func mainEntryMustNameADoorOrPassage(id: String) {
+        let found = issues(roomWithTwoEntries(mainEntryID: id))
+        #expect(found.map(\.path) == ["/mainEntryID"], "\(found)")
+    }
+
+    @Test func mainEntryIsOptionalInTheFile() throws {
+        let room = roomWithTwoEntries(mainEntryID: "passage-1")
+        let data = try ContractCoding.encoder.encode(room)
+        #expect(try ContractCoding.decoder.decode(Room.self, from: data) == room)
+        let without = try ContractCoding.encoder.encode(roomWithTwoEntries(mainEntryID: nil))
+        #expect(!String(decoding: without, as: UTF8.self).contains("mainEntryID"))
+        #expect(try ContractCoding.decoder.decode(Room.self, from: without).mainEntryID == nil)
+    }
 }

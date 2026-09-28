@@ -18,6 +18,7 @@
     }
   ],
   "id" : "living-l-shaped",
+  "mainEntryID" : "door-1",
   "name" : "Living room, L-shaped",
   "openings" : [
     {

@@ -255,6 +255,10 @@
       "pattern" : "^\\S+$",
       "type" : "string"
     },
+    "mainEntryID" : {
+      "pattern" : "^\\S+$",
+      "type" : "string"
+    },
     "name" : {
       "type" : "string"
     },

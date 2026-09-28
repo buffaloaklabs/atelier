@@ -63,6 +63,11 @@ extension Room {
         let movedOpenings = validatedOpenings(
             usableWalls: usableWalls, placements: placements, rebuiltWalls: rebuiltWalls, into: &issues)
         let features = validatedFeatures(inside: polygon, into: &issues)
+        if let mainEntryID,
+            !openings.contains(where: { $0.id == mainEntryID && ($0.kind == .door || $0.kind == .passage) })
+        {
+            issues.add("/mainEntryID", "names unknown door or passage '\(mainEntryID)'")
+        }
 
         guard issues.isEmpty, let polygon else { throw ValidationError(issues: issues.items) }
         var room = self

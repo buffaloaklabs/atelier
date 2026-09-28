@@ -16,6 +16,9 @@ public struct Room: Codable, Sendable, Equatable {
     public var openings: [Opening]
     public var fixedFeatures: [FixedFeature]
     public var provenance: CaptureProvenance
+    /// The door or passage people mostly come in by. When absent, the first door is the main entry, or the first
+    /// passage when there is no door.
+    public var mainEntryID: String?
 
     public init(
         schemaVersion: Int = Room.currentSchemaVersion,
@@ -27,7 +30,8 @@ public struct Room: Codable, Sendable, Equatable {
         walls: [Wall],
         openings: [Opening],
         fixedFeatures: [FixedFeature],
-        provenance: CaptureProvenance
+        provenance: CaptureProvenance,
+        mainEntryID: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -39,6 +43,7 @@ public struct Room: Codable, Sendable, Equatable {
         self.openings = openings
         self.fixedFeatures = fixedFeatures
         self.provenance = provenance
+        self.mainEntryID = mainEntryID
     }
 
     public var outlinePolygon: Polygon {

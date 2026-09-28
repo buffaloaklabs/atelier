@@ -176,7 +176,9 @@ extension Room: SchemaDescribed {
                 "openings": .array(items: Opening.reference, minItems: nil),
                 "fixedFeatures": .array(items: FixedFeature.reference, minItems: nil),
                 "provenance": CaptureProvenance.reference,
+                "mainEntryID": .identifier,
             ],
+            optional: ["mainEntryID"],
             description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
     }
 }

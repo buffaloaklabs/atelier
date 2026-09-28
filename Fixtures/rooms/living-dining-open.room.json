@@ -18,6 +18,7 @@
     }
   ],
   "id" : "living-dining-open",
+  "mainEntryID" : "door-1",
   "name" : "Open living and dining",
   "openings" : [
     {

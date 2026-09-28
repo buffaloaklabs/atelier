@@ -223,9 +223,10 @@ public struct RuleContext: Sendable {
         paths.field
     }
 
-    /// The main entry: the first door, or the first passage when there is no door.
+    /// The main entry: the room's `mainEntryID`, or else the first door, or the first passage when there is no door.
     public var mainEntry: Opening? {
-        entries.first { $0.kind == .door } ?? entries.first
+        if let id = room.mainEntryID, let named = entries.first(where: { $0.id == id }) { return named }
+        return entries.first { $0.kind == .door } ?? entries.first
     }
 
     /// How an entry reaches an access point: the widest walkway into the item's grown use zone, and, once a walkway

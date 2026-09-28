@@ -18,6 +18,7 @@
     }
   ],
   "id" : "dining-rect",
+  "mainEntryID" : "passage-1",
   "name" : "Dining room, rectangular",
   "openings" : [
     {
