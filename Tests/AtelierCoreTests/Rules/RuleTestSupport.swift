@@ -64,3 +64,59 @@ func makeItem(
         id: id, kind: kind, name: id, size: size, position: position, yawDegrees: yawDegrees, elevation: elevation,
         mount: mount, placedBy: .designer, zoneID: zoneID)
 }
+
+/// A rule report reduced for a golden file: the header, one line per rule summary (the rule's ID, status, score and
+/// counts; its name and severity come from the catalog), and one line per finding that did not pass, with its
+/// measurements and without overlays. Full reports come from `atelier check --json`.
+func goldenText(_ report: RuleReport) throws -> String {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+    func line(_ object: some Encodable) throws -> String {
+        String(decoding: try encoder.encode(object), as: UTF8.self)
+    }
+    struct Summary: Encodable {
+        var ruleID: RuleID
+        var status: RuleFinding.Status
+        var score: Double?
+        var findings: Int
+        var failures: Int
+    }
+    struct Finding: Encodable {
+        var ruleID: RuleID
+        var status: RuleFinding.Status
+        var score: Double?
+        var itemIDs: [String]?
+        var openingIDs: [String]?
+        var featureIDs: [String]?
+        var message: String
+        var measurements: [AtelierCore.Measurement]?
+    }
+    let summaries = try report.summaries.map { summary in
+        try line(
+            Summary(
+                ruleID: summary.ruleID, status: summary.status, score: summary.score,
+                findings: summary.findingCount, failures: summary.failureCount))
+    }
+    let findings = try report.findings.filter { $0.status != .pass }.map { finding in
+        try line(
+            Finding(
+                ruleID: finding.ruleID, status: finding.status, score: finding.score,
+                itemIDs: finding.itemIDs.isEmpty ? nil : finding.itemIDs,
+                openingIDs: finding.openingIDs.isEmpty ? nil : finding.openingIDs,
+                featureIDs: finding.featureIDs.isEmpty ? nil : finding.featureIDs, message: finding.message,
+                measurements: finding.measurements.isEmpty ? nil : finding.measurements))
+    }
+    func list(_ lines: [String]) -> String {
+        lines.isEmpty ? "[]" : "[\n    " + lines.joined(separator: ",\n    ") + "\n  ]"
+    }
+    return """
+        {
+          "hardFailureCount" : \(report.hardFailureCount),
+          "isValid" : \(report.isValid),
+          "softScore" : \(try line(report.softScore)),
+          "summaries" : \(list(summaries)),
+          "findings" : \(list(findings))
+        }
+
+        """
+}

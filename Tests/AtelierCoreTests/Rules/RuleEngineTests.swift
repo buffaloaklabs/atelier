@@ -238,7 +238,7 @@ struct RuleEngineTests {
         var checked = 0
         for room in fixtureCatalog.rooms() {
             for variant in fixtureCatalog.layouts(forRoom: room) {
-                let data = try ContractCoding.encoder.encode(try fixtureReport(room, variant)) + Data("\n".utf8)
+                let data = Data(try goldenText(try fixtureReport(room, variant)).utf8)
                 let url = expected.appendingPathComponent(room).appendingPathComponent("\(variant).report.json")
                 if update {
                     try FileManager.default.createDirectory(
@@ -254,5 +254,17 @@ struct RuleEngineTests {
             }
         }
         #expect(checked >= 13)
+    }
+
+    @Test func goldenReportsAreSmall() throws {
+        let expected = fixturesRoot.appendingPathComponent("expected")
+        let files = try FileManager.default.subpathsOfDirectory(atPath: expected.path)
+        let bytes = try files.reduce(0) { total, file in
+            let attributes = try FileManager.default.attributesOfItem(
+                atPath: expected.appendingPathComponent(file).path)
+            return total
+                + ((attributes[.type] as? FileAttributeType) == .typeRegular ? (attributes[.size] as? Int ?? 0) : 0)
+        }
+        #expect(bytes < 300_000, "Fixtures/expected/ holds \(bytes) bytes")
     }
 }
