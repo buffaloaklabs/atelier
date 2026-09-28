@@ -256,14 +256,26 @@
         return name
     }
 
-    /// The output of a finished CLI call, or the error it exited with.
-    /// Exit 126 and 127 are the shell saying it could not run or find the command: a launch failure, not a failed call.
-    func checkedOutput(_ output: SubprocessOutput) throws -> Data {
+    /// The output of a finished CLI call to parse, or the error the call failed with.
+    ///
+    /// A CLI reports most failures in its output and then exits non-zero (the installed `claude` exits 1 on every error
+    /// result), so when stdout holds one of the `terminalEvents` the output is returned for the parser to classify,
+    /// whatever the exit status. Otherwise a non-zero exit fails the call:
+    /// - 126 or 127 with no JSON events at all is the shell saying it could not run or find the command, a launch
+    ///   failure that never reached the model;
+    /// - output that `CLIModelError.classify` reads as `setup`, such as a login or unknown-model message, is setup;
+    /// - anything else is a transport failure.
+    func checkedOutput(_ output: SubprocessOutput, terminalEvents: Set<String> = []) throws -> Data {
+        let events = jsonEvents(in: output.stdout)
+        if events.contains(where: { terminalEvents.contains($0["type"] as? String ?? "") }) { return output.stdout }
         guard output.status == 0 else {
             let detail =
                 String(decoding: output.stderr, as: UTF8.self)
                 + String(decoding: output.stdout.suffix(1500), as: UTF8.self)
-            if output.status == 126 || output.status == 127 { throw CLIModelError.launch(detail) }
+            if (output.status == 126 || output.status == 127) && events.isEmpty { throw CLIModelError.launch(detail) }
+            if CLIModelError.classify(subtype: nil, message: detail) == .setup {
+                throw CLIModelError.reported(kind: .setup, subtype: nil, message: detail)
+            }
             throw CLIModelError.failed(status: output.status, stderr: detail)
         }
         return output.stdout

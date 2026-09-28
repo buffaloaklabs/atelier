@@ -76,18 +76,31 @@
             }
         }
 
-        /// The kind of an error a CLI reports in its output, from the Claude result `subtype` when there is one and
-        /// the message: structured-output retries or turns exhausted are the model's answer; a prompt that does not
-        /// fit is setup; everything else, rate and usage limits included, is transport.
+        /// The kind of an error a CLI reports, from the Claude result `subtype` when there is one and the message:
+        /// structured-output retries or turns exhausted are the model's answer; a prompt that does not fit, a missing
+        /// or rejected login and an unknown model will recur and are setup; everything else, rate and usage limits
+        /// and overloads included, is transport.
+        ///
+        /// The subtypes come from Claude Code's documented result subtypes. The message phrases are assumed from the
+        /// CLIs' documented and commonly reported wording, not seen in a recorded failure; the first real runs should
+        /// confirm them (see `setupPhrases`).
         static func classify(subtype: String?, message: String) -> GenerationRecord.Failure.Kind {
-            let text = message.lowercased()
             if subtype == "error_max_structured_output_retries" || subtype == "error_max_turns" { return .answer }
-            let tooLong = [
-                "prompt is too long", "context window", "context length", "maximum context", "too many tokens",
-            ]
-            if tooLong.contains(where: text.contains) { return .setup }
-            return .transport
+            let text = message.lowercased()
+            return setupPhrases.contains(where: text.contains) ? .setup : .transport
         }
+
+        /// Lowercased phrases that mark a failure that will recur. Assumed wording, to be confirmed by real runs.
+        static let setupPhrases = [
+            // The prompt does not fit the model's context.
+            "prompt is too long", "context window", "context length", "maximum context", "too many tokens",
+            // No login, or a rejected one.
+            "not logged in", "please run /login", "invalid api key", "authentication_error", "401 unauthorized",
+            "unauthorized", "oauth token has expired", "permission_error", "403 forbidden",
+            // A model that does not exist or is not available to this account.
+            "not_found_error", "model_not_found", "does not exist", "unknown model", "invalid model",
+            "may not exist or you may not have access",
+        ]
     }
 
     extension CLIModelError: GenerationFailureClassifying {

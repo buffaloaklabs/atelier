@@ -139,7 +139,8 @@
                 stdin: try Self.standardInput(for: request),
                 workingDirectory: scratch,
                 environment: environment)
-            return try Self.parse(output: try checkedOutput(output), schemaRequested: request.schema != nil)
+            return try Self.parse(
+                output: try checkedOutput(output, terminalEvents: ["result"]), schemaRequested: request.schema != nil)
         }
     }
 #endif

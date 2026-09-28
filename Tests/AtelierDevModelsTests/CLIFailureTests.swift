@@ -1,0 +1,131 @@
+#if os(macOS)
+    import AtelierDesigner
+    import Foundation
+    import FoundationModels
+    import Testing
+
+    @testable import AtelierDevModels
+
+    /// How a CLI call that fails is classified, through `run` with the exit status the CLI gives: the installed `claude`
+    /// exits 1 on every error result, so classification must read the output before the exit status.
+    struct CLIFailureTests {
+        private let request = CLIRequest(
+            instructions: "You lay out rooms.", prompt: "Lay out the room.", images: [],
+            schema: #"{"type":"object","properties":{"color":{"type":"string"}}}"#, reasoning: nil)
+
+        /// The error `run` throws for a CLI that prints `stdout` and `stderr` and exits with `status`.
+        private func claudeFailure(_ stdout: String, stderr: String = "", status: Int32) async -> CLIModelError? {
+            let runner = FakeSubprocess(stdout: Data(stdout.utf8), stderr: Data(stderr.utf8), status: status)
+            let model = ClaudeCodeLanguageModel(model: "claude-sonnet-5", runner: runner, environment: [:])
+            do {
+                _ = try await model.run(request)
+                return nil
+            } catch {
+                return error as? CLIModelError
+            }
+        }
+
+        private func codexFailure(_ stdout: String, stderr: String = "", status: Int32) async -> CLIModelError? {
+            let runner = FakeSubprocess(stdout: Data(stdout.utf8), stderr: Data(stderr.utf8), status: status)
+            let model = CodexLanguageModel(model: "gpt-6-astra", runner: runner, environment: [:])
+            do {
+                _ = try await model.run(request)
+                return nil
+            } catch {
+                return error as? CLIModelError
+            }
+        }
+
+        private let claudeInit = #"{"type":"system","subtype":"init"}"#
+
+        @Test func claudeErrorResultsAreClassifiedDespiteExitStatus1() async throws {
+            let cases: [(String, GenerationRecord.Failure.Kind)] = [
+                (
+                    #"{"type":"result","subtype":"error_max_structured_output_retries","is_error":true,"result":"Failed to provide valid structured output after 5 attempts"}"#,
+                    .answer
+                ),
+                (#"{"type":"result","subtype":"success","is_error":true,"result":"Prompt is too long"}"#, .setup),
+                (
+                    #"{"type":"result","subtype":"success","is_error":true,"result":"Invalid API key · Please run /login"}"#,
+                    .setup
+                ),
+                (
+                    #"{"type":"result","subtype":"success","is_error":true,"result":"API Error: 404 {\"type\":\"error\",\"error\":{\"type\":\"not_found_error\",\"message\":\"model: claude-nonexistent\"}}"}"#,
+                    .setup
+                ),
+                (
+                    #"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"API Error: 529 overloaded"}"#,
+                    .transport
+                ),
+            ]
+            for (result, kind) in cases {
+                let error = try #require(await claudeFailure(claudeInit + "\n" + result + "\n", status: 1), "\(result)")
+                #expect(error.failureKind == kind, "\(result)")
+                guard case .reported = error else {
+                    Issue.record("expected a reported error, got \(error)")
+                    continue
+                }
+            }
+        }
+
+        @Test func codexFailedTurnsAreClassifiedDespiteExitStatus1() async throws {
+            let cases: [(String, GenerationRecord.Failure.Kind)] = [
+                (
+                    #"{"type":"turn.failed","error":{"message":"Your input exceeds the context window of this model. Please adjust your input and try again."}}"#,
+                    .setup
+                ),
+                (
+                    #"{"type":"turn.failed","error":{"message":"Rate limit reached for gpt-6-astra. Please try again in 20s."}}"#,
+                    .transport
+                ),
+                (#"{"type":"error","message":"stream disconnected before completion"}"#, .transport),
+                (#"{"type":"error","message":"unexpected status 401 Unauthorized: Not logged in"}"#, .setup),
+            ]
+            for (event, kind) in cases {
+                let stdout = #"{"type":"thread.started"}"# + "\n" + #"{"type":"turn.started"}"# + "\n" + event + "\n"
+                let error = try #require(await codexFailure(stdout, status: 1), "\(event)")
+                #expect(error.failureKind == kind, "\(event)")
+            }
+        }
+
+        @Test func exitStatus1WithNoTerminalEventIsATransportFailure() async throws {
+            for stdout in ["", claudeInit + "\n"] {
+                let error = try #require(await claudeFailure(stdout, stderr: "killed", status: 1))
+                #expect(error.failureKind == .transport, "\(stdout)")
+            }
+            for stdout in ["", #"{"type":"turn.started"}"# + "\n"] {
+                let error = try #require(await codexFailure(stdout, stderr: "killed", status: 1))
+                #expect(error.failureKind == .transport, "\(stdout)")
+            }
+        }
+
+        @Test func aCompletedAnswerIsReadEvenWhenTheExitStatusIsNotZero() async throws {
+            let runner = FakeSubprocess(stdout: try recording("claude-code-structured"), status: 1)
+            let model = ClaudeCodeLanguageModel(model: "claude-sonnet-5", runner: runner, environment: [:])
+            #expect(try await model.run(request).text == #"{"color":"Blue"}"#)
+        }
+
+        @Test func exit127IsALaunchFailureOnlyWhenTheCLIPrintedNoEvents() async throws {
+            let missing = try #require(await claudeFailure("", stderr: "zsh: no such file or directory", status: 127))
+            guard case .launch = missing else {
+                Issue.record("expected launch, got \(missing)")
+                return
+            }
+            #expect(missing.precedesModelCall)
+            // The CLI printed events, so it ran and a request may have been sent: not a launch failure.
+            let ran = try #require(await claudeFailure(claudeInit + "\n", stderr: "exit 127", status: 127))
+            #expect(!ran.precedesModelCall)
+            #expect(ran.failureKind == .transport)
+        }
+
+        @Test func authenticationAndUnknownModelMessagesOnStderrAreSetup() async throws {
+            let loggedOut = try #require(
+                await claudeFailure("", stderr: "Invalid API key · Please run /login", status: 1))
+            #expect(loggedOut.failureKind == .setup)
+            let unknown = try #require(
+                await codexFailure(
+                    "", stderr: "Error: model 'gpt-9' does not exist or you do not have access to it", status: 1))
+            #expect(unknown.failureKind == .setup)
+        }
+    }
+#endif

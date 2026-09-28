@@ -158,7 +158,8 @@
                 stdin: Data(request.prompt.utf8),
                 workingDirectory: scratch,
                 environment: environment)
-            return try Self.parse(output: try checkedOutput(output))
+            return try Self.parse(
+                output: try checkedOutput(output, terminalEvents: ["turn.completed", "turn.failed", "error"]))
         }
     }
 #endif
