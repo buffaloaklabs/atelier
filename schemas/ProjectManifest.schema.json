@@ -1,0 +1,73 @@
+{
+  "$defs" : {
+    "VariantInfo" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "createdAt" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        },
+        "file" : {
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "note" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "createdAt",
+        "file",
+        "name"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "project.json in a <Name>.atelier project package.",
+  "properties" : {
+    "activeVariant" : {
+      "type" : "string"
+    },
+    "createdAt" : {
+      "description" : "ISO 8601 date and time.",
+      "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "type" : "string"
+    },
+    "id" : {
+      "pattern" : "^\\S+$",
+      "type" : "string"
+    },
+    "modifiedAt" : {
+      "description" : "ISO 8601 date and time.",
+      "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "type" : "string"
+    },
+    "name" : {
+      "type" : "string"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    },
+    "variants" : {
+      "items" : {
+        "$ref" : "#/$defs/VariantInfo"
+      },
+      "type" : "array"
+    }
+  },
+  "required" : [
+    "activeVariant",
+    "createdAt",
+    "id",
+    "modifiedAt",
+    "name",
+    "schemaVersion",
+    "variants"
+  ],
+  "type" : "object"
+}

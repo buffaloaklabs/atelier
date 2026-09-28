@@ -1,0 +1,422 @@
+{
+  "$defs" : {
+    "FocalPoint" : {
+      "oneOf" : [
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "id" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "item"
+            }
+          },
+          "required" : [
+            "id",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "id" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "opening"
+            }
+          },
+          "required" : [
+            "id",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "id" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "feature"
+            }
+          },
+          "required" : [
+            "id",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "offset" : {
+              "description" : "Meters, zero or more.",
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "type" : {
+              "const" : "wallPoint"
+            },
+            "wallID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "offset",
+            "type",
+            "wallID"
+          ],
+          "type" : "object"
+        }
+      ]
+    },
+    "ItemSize" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "depth" : {
+          "description" : "Meters, greater than zero.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "width" : {
+          "description" : "Meters, greater than zero.",
+          "minimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "depth",
+        "height",
+        "width"
+      ],
+      "type" : "object"
+    },
+    "LayoutProvenance" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "createdAt" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        },
+        "model" : {
+          "type" : "string"
+        },
+        "path" : {
+          "enum" : [
+            "handAuthored",
+            "direct",
+            "intent",
+            "edited"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "createdAt",
+        "path"
+      ],
+      "type" : "object"
+    },
+    "LightingLayers" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "accent" : {
+          "type" : "string"
+        },
+        "ambient" : {
+          "type" : "string"
+        },
+        "task" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "accent",
+        "ambient",
+        "task"
+      ],
+      "type" : "object"
+    },
+    "NamedColor" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "hex" : {
+          "description" : "#RRGGBB",
+          "pattern" : "^#[0-9A-Fa-f]{6}$",
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "hex",
+        "name"
+      ],
+      "type" : "object"
+    },
+    "Palette" : {
+      "additionalProperties" : false,
+      "description" : "A 60/30/10 palette.",
+      "properties" : {
+        "accent" : {
+          "$ref" : "#/$defs/NamedColor"
+        },
+        "dominant" : {
+          "$ref" : "#/$defs/NamedColor"
+        },
+        "secondary" : {
+          "$ref" : "#/$defs/NamedColor"
+        }
+      },
+      "required" : [
+        "accent",
+        "dominant",
+        "secondary"
+      ],
+      "type" : "object"
+    },
+    "PlacedItem" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "elevation" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "kind" : {
+          "enum" : [
+            "sofa",
+            "loveseat",
+            "sectional",
+            "armchair",
+            "ottoman",
+            "bench",
+            "coffeeTable",
+            "sideTable",
+            "consoleTable",
+            "tvStand",
+            "tv",
+            "bookshelf",
+            "rug",
+            "floorLamp",
+            "tableLamp",
+            "ceilingLight",
+            "plant",
+            "bed",
+            "nightstand",
+            "dresser",
+            "wardrobe",
+            "desk",
+            "deskChair",
+            "diningTable",
+            "diningChair",
+            "sideboard",
+            "wallArt",
+            "mirror",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "locked" : {
+          "type" : "boolean"
+        },
+        "mount" : {
+          "enum" : [
+            "floor",
+            "wall",
+            "surface"
+          ],
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "placedBy" : {
+          "enum" : [
+            "designer",
+            "solver",
+            "user"
+          ],
+          "type" : "string"
+        },
+        "position" : {
+          "$ref" : "#/$defs/Vec2"
+        },
+        "rationale" : {
+          "type" : "string"
+        },
+        "size" : {
+          "$ref" : "#/$defs/ItemSize"
+        },
+        "yawDegrees" : {
+          "description" : "Degrees counterclockwise as seen from above, in [0, 360).",
+          "maximum" : 360,
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "zoneID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "elevation",
+        "id",
+        "kind",
+        "locked",
+        "mount",
+        "name",
+        "placedBy",
+        "position",
+        "size",
+        "yawDegrees"
+      ],
+      "type" : "object"
+    },
+    "StyleDirection" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "lightingLayers" : {
+          "$ref" : "#/$defs/LightingLayers"
+        },
+        "materials" : {
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "palette" : {
+          "$ref" : "#/$defs/Palette"
+        }
+      },
+      "required" : [
+        "lightingLayers",
+        "materials",
+        "name",
+        "palette"
+      ],
+      "type" : "object"
+    },
+    "Vec2" : {
+      "additionalProperties" : false,
+      "description" : "A point on the floor plane in meters: +x points right and +z points down the page.",
+      "properties" : {
+        "x" : {
+          "description" : "Meters.",
+          "type" : "number"
+        },
+        "z" : {
+          "description" : "Meters.",
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "x",
+        "z"
+      ],
+      "type" : "object"
+    },
+    "Zone" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "focalPoint" : {
+          "$ref" : "#/$defs/FocalPoint"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "purpose" : {
+          "enum" : [
+            "conversation",
+            "media",
+            "sleeping",
+            "work",
+            "dining",
+            "reading",
+            "storage",
+            "entry"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "id",
+        "purpose"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "One design for a room: the items placed in it and the zones they serve.",
+  "properties" : {
+    "id" : {
+      "pattern" : "^\\S+$",
+      "type" : "string"
+    },
+    "items" : {
+      "items" : {
+        "$ref" : "#/$defs/PlacedItem"
+      },
+      "type" : "array"
+    },
+    "name" : {
+      "type" : "string"
+    },
+    "provenance" : {
+      "$ref" : "#/$defs/LayoutProvenance"
+    },
+    "rationale" : {
+      "type" : "string"
+    },
+    "roomID" : {
+      "pattern" : "^\\S+$",
+      "type" : "string"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    },
+    "style" : {
+      "$ref" : "#/$defs/StyleDirection"
+    },
+    "zones" : {
+      "items" : {
+        "$ref" : "#/$defs/Zone"
+      },
+      "type" : "array"
+    }
+  },
+  "required" : [
+    "id",
+    "items",
+    "name",
+    "provenance",
+    "roomID",
+    "schemaVersion",
+    "zones"
+  ],
+  "type" : "object"
+}

@@ -1,0 +1,606 @@
+{
+  "$defs" : {
+    "FocalPoint" : {
+      "oneOf" : [
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "id" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "item"
+            }
+          },
+          "required" : [
+            "id",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "id" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "opening"
+            }
+          },
+          "required" : [
+            "id",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "id" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "feature"
+            }
+          },
+          "required" : [
+            "id",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "offset" : {
+              "description" : "Meters, zero or more.",
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "type" : {
+              "const" : "wallPoint"
+            },
+            "wallID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "offset",
+            "type",
+            "wallID"
+          ],
+          "type" : "object"
+        }
+      ]
+    },
+    "ItemIntent" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "depthRange" : {
+          "$ref" : "#/$defs/LengthRange"
+        },
+        "heightRange" : {
+          "$ref" : "#/$defs/LengthRange"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "isAnchor" : {
+          "type" : "boolean"
+        },
+        "kind" : {
+          "enum" : [
+            "sofa",
+            "loveseat",
+            "sectional",
+            "armchair",
+            "ottoman",
+            "bench",
+            "coffeeTable",
+            "sideTable",
+            "consoleTable",
+            "tvStand",
+            "tv",
+            "bookshelf",
+            "rug",
+            "floorLamp",
+            "tableLamp",
+            "ceilingLight",
+            "plant",
+            "bed",
+            "nightstand",
+            "dresser",
+            "wardrobe",
+            "desk",
+            "deskChair",
+            "diningTable",
+            "diningChair",
+            "sideboard",
+            "wallArt",
+            "mirror",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "mount" : {
+          "enum" : [
+            "floor",
+            "wall",
+            "surface"
+          ],
+          "type" : "string"
+        },
+        "required" : {
+          "type" : "boolean"
+        },
+        "widthRange" : {
+          "$ref" : "#/$defs/LengthRange"
+        },
+        "zoneID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "depthRange",
+        "heightRange",
+        "id",
+        "isAnchor",
+        "kind",
+        "mount",
+        "required",
+        "widthRange",
+        "zoneID"
+      ],
+      "type" : "object"
+    },
+    "LengthRange" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "max" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "min" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "max",
+        "min"
+      ],
+      "type" : "object"
+    },
+    "LightingLayers" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "accent" : {
+          "type" : "string"
+        },
+        "ambient" : {
+          "type" : "string"
+        },
+        "task" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "accent",
+        "ambient",
+        "task"
+      ],
+      "type" : "object"
+    },
+    "NamedColor" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "hex" : {
+          "description" : "#RRGGBB",
+          "pattern" : "^#[0-9A-Fa-f]{6}$",
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "hex",
+        "name"
+      ],
+      "type" : "object"
+    },
+    "Palette" : {
+      "additionalProperties" : false,
+      "description" : "A 60/30/10 palette.",
+      "properties" : {
+        "accent" : {
+          "$ref" : "#/$defs/NamedColor"
+        },
+        "dominant" : {
+          "$ref" : "#/$defs/NamedColor"
+        },
+        "secondary" : {
+          "$ref" : "#/$defs/NamedColor"
+        }
+      },
+      "required" : [
+        "accent",
+        "dominant",
+        "secondary"
+      ],
+      "type" : "object"
+    },
+    "Relationship" : {
+      "oneOf" : [
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "distanceRange" : {
+              "$ref" : "#/$defs/LengthRange"
+            },
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "target" : {
+              "$ref" : "#/$defs/FocalPoint"
+            },
+            "type" : {
+              "const" : "faces"
+            }
+          },
+          "required" : [
+            "item",
+            "target",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "againstWall"
+            },
+            "wallID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "item",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "target" : {
+              "$ref" : "#/$defs/FocalPoint"
+            },
+            "type" : {
+              "const" : "centeredOn"
+            }
+          },
+          "required" : [
+            "item",
+            "target",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "gapRange" : {
+              "$ref" : "#/$defs/LengthRange"
+            },
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "target" : {
+              "$ref" : "#/$defs/FocalPoint"
+            },
+            "type" : {
+              "const" : "inFrontOf"
+            }
+          },
+          "required" : [
+            "item",
+            "target",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "gapRange" : {
+              "$ref" : "#/$defs/LengthRange"
+            },
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "side" : {
+              "enum" : [
+                "left",
+                "right",
+                "either"
+              ],
+              "type" : "string"
+            },
+            "target" : {
+              "$ref" : "#/$defs/FocalPoint"
+            },
+            "type" : {
+              "const" : "beside"
+            }
+          },
+          "required" : [
+            "item",
+            "side",
+            "target",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "items" : {
+              "items" : {
+                "pattern" : "^\\S+$",
+                "type" : "string"
+              },
+              "minItems" : 1,
+              "type" : "array"
+            },
+            "target" : {
+              "$ref" : "#/$defs/FocalPoint"
+            },
+            "type" : {
+              "const" : "flanking"
+            }
+          },
+          "required" : [
+            "items",
+            "target",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "items" : {
+              "items" : {
+                "pattern" : "^\\S+$",
+                "type" : "string"
+              },
+              "minItems" : 1,
+              "type" : "array"
+            },
+            "legs" : {
+              "enum" : [
+                "all",
+                "front",
+                "off"
+              ],
+              "type" : "string"
+            },
+            "rug" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "onRug"
+            }
+          },
+          "required" : [
+            "items",
+            "legs",
+            "rug",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "maxDistance" : {
+              "description" : "Meters, zero or more.",
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "target" : {
+              "$ref" : "#/$defs/FocalPoint"
+            },
+            "type" : {
+              "const" : "near"
+            }
+          },
+          "required" : [
+            "item",
+            "maxDistance",
+            "target",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "minDistance" : {
+              "description" : "Meters, zero or more.",
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "target" : {
+              "$ref" : "#/$defs/FocalPoint"
+            },
+            "type" : {
+              "const" : "awayFrom"
+            }
+          },
+          "required" : [
+            "item",
+            "minDistance",
+            "target",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "items" : {
+              "items" : {
+                "pattern" : "^\\S+$",
+                "type" : "string"
+              },
+              "minItems" : 1,
+              "type" : "array"
+            },
+            "target" : {
+              "$ref" : "#/$defs/FocalPoint"
+            },
+            "type" : {
+              "const" : "around"
+            }
+          },
+          "required" : [
+            "items",
+            "target",
+            "type"
+          ],
+          "type" : "object"
+        }
+      ]
+    },
+    "StyleDirection" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "lightingLayers" : {
+          "$ref" : "#/$defs/LightingLayers"
+        },
+        "materials" : {
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "palette" : {
+          "$ref" : "#/$defs/Palette"
+        }
+      },
+      "required" : [
+        "lightingLayers",
+        "materials",
+        "name",
+        "palette"
+      ],
+      "type" : "object"
+    },
+    "ZoneIntent" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "focalPoint" : {
+          "$ref" : "#/$defs/FocalPoint"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "purpose" : {
+          "enum" : [
+            "conversation",
+            "media",
+            "sleeping",
+            "work",
+            "dining",
+            "reading",
+            "storage",
+            "entry"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "id",
+        "purpose"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "What a design should contain and how its items relate, without coordinates.",
+  "properties" : {
+    "items" : {
+      "items" : {
+        "$ref" : "#/$defs/ItemIntent"
+      },
+      "type" : "array"
+    },
+    "rationale" : {
+      "type" : "string"
+    },
+    "relationships" : {
+      "items" : {
+        "$ref" : "#/$defs/Relationship"
+      },
+      "type" : "array"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    },
+    "style" : {
+      "$ref" : "#/$defs/StyleDirection"
+    },
+    "zones" : {
+      "items" : {
+        "$ref" : "#/$defs/ZoneIntent"
+      },
+      "type" : "array"
+    }
+  },
+  "required" : [
+    "items",
+    "rationale",
+    "relationships",
+    "schemaVersion",
+    "zones"
+  ],
+  "type" : "object"
+}

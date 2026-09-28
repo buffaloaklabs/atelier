@@ -18,6 +18,7 @@ swift build
 
 ```bash
 swift run atelier --help
+swift run atelier schema --output schemas   # write the contracts' JSON Schemas
 ```
 
 ## Configuration

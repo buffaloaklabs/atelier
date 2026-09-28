@@ -1,0 +1,161 @@
+import Foundation
+
+/// Checks JSON against a `JSONSchema`, for exactly the keywords `JSONSchema` can express.
+public enum JSONSchemaValidator {
+    /// Every place `json` breaks `schema`, with JSON Pointer paths. Malformed JSON is one issue at the root path `""`.
+    public static func validate(
+        _ json: Data,
+        against schema: JSONSchema,
+        definitions: [String: JSONSchema]
+    ) -> [ValidationIssue] {
+        let value: JSONValue
+        do {
+            value = try JSONDecoder().decode(JSONValue.self, from: json)
+        } catch {
+            return [ValidationIssue(path: "", problem: "is not valid JSON")]
+        }
+        var issues: [ValidationIssue] = []
+        check(value, against: schema, at: "", definitions: definitions, into: &issues)
+        return issues
+    }
+
+    private static func check(
+        _ value: JSONValue,
+        against schema: JSONSchema,
+        at path: String,
+        definitions: [String: JSONSchema],
+        into issues: inout [ValidationIssue]
+    ) {
+        func add(_ problem: String) {
+            issues.append(ValidationIssue(path: path, problem: problem))
+        }
+
+        switch schema {
+        case .object(let properties, let required, let additionalProperties, _):
+            guard case .object(let object) = value else { return add("must be an object, not \(value.kindName)") }
+            for name in required.sorted() where object[name] == nil {
+                issues.append(ValidationIssue(path: "\(path)/\(escape(name))", problem: "is required but missing"))
+            }
+            for name in object.keys.sorted() {
+                guard let member = object[name] else { continue }
+                if let propertySchema = properties[name] {
+                    check(
+                        member, against: propertySchema, at: "\(path)/\(escape(name))", definitions: definitions,
+                        into: &issues)
+                } else if !additionalProperties {
+                    issues.append(ValidationIssue(path: "\(path)/\(escape(name))", problem: "is not an allowed field"))
+                }
+            }
+
+        case .array(let items, let minItems):
+            guard case .array(let elements) = value else { return add("must be an array, not \(value.kindName)") }
+            if let minItems, elements.count < minItems {
+                add("must have at least \(minItems) items, not \(elements.count)")
+            }
+            for (index, element) in elements.enumerated() {
+                check(element, against: items, at: "\(path)/\(index)", definitions: definitions, into: &issues)
+            }
+
+        case .string(let allowed, let pattern, _):
+            guard case .string(let text) = value else { return add("must be a string, not \(value.kindName)") }
+            if let allowed, !allowed.contains(text) {
+                add("is '\(text)', which is not one of: \(allowed.joined(separator: ", "))")
+            }
+            if let pattern, !matches(text, pattern: pattern) {
+                add("is '\(text)', which does not match \(pattern)")
+            }
+
+        case .number(let minimum, let maximum, _):
+            guard case .number(let number) = value else { return add("must be a number, not \(value.kindName)") }
+            if let minimum, number < minimum { add("is \(number), less than the minimum \(minimum)") }
+            if let maximum, number > maximum { add("is \(number), more than the maximum \(maximum)") }
+
+        case .integer:
+            guard case .number(let number) = value, number.rounded() == number else {
+                return add("must be an integer, not \(value.kindName)")
+            }
+
+        case .boolean:
+            guard case .bool = value else { return add("must be true or false, not \(value.kindName)") }
+
+        case .const(let expected):
+            guard case .string(let text) = value, text == expected else {
+                return add("must be '\(expected)'")
+            }
+
+        case .ref(let name):
+            guard let definition = definitions[name] else {
+                return add("cannot be checked: the schema refers to an unknown definition '\(name)'")
+            }
+            check(value, against: definition, at: path, definitions: definitions, into: &issues)
+
+        case .oneOf(let alternatives):
+            let results = alternatives.map { alternative in
+                var found: [ValidationIssue] = []
+                check(value, against: alternative, at: path, definitions: definitions, into: &found)
+                return found
+            }
+            let matching = results.filter(\.isEmpty).count
+            if matching > 1 {
+                add("matches \(matching) alternatives; it must match exactly one")
+            } else if matching == 0 {
+                // For a tagged union, report against the alternative whose `type` matches; otherwise against the
+                // alternative that came closest.
+                if case .object(let object) = value, case .string(let tag) = object["type"],
+                    let tagged = alternatives.firstIndex(where: { $0.typeTag(definitions: definitions) == tag })
+                {
+                    issues.append(contentsOf: results[tagged])
+                } else if case .object(let object) = value, object["type"] != nil,
+                    alternatives.contains(where: { $0.typeTag(definitions: definitions) != nil })
+                {
+                    let tags = alternatives.compactMap { $0.typeTag(definitions: definitions) }
+                    issues.append(
+                        ValidationIssue(
+                            path: "\(path)/type", problem: "must be one of: \(tags.joined(separator: ", "))"))
+                } else if let closest = results.min(by: { $0.count < $1.count }) {
+                    issues.append(contentsOf: closest)
+                }
+            }
+        }
+    }
+
+    private static func matches(_ text: String, pattern: String) -> Bool {
+        guard let expression = try? NSRegularExpression(pattern: pattern) else { return false }
+        let range = NSRange(text.startIndex..., in: text)
+        return expression.firstMatch(in: text, range: range) != nil
+    }
+
+    /// Escapes a property name for a JSON Pointer (RFC 6901).
+    private static func escape(_ name: String) -> String {
+        name.replacingOccurrences(of: "~", with: "~0").replacingOccurrences(of: "/", with: "~1")
+    }
+}
+
+extension JSONSchema {
+    /// The `const` value of an object schema's `type` property, which tags one alternative of a tagged union.
+    fileprivate func typeTag(definitions: [String: JSONSchema]) -> String? {
+        switch self {
+        case .object(let properties, _, _, _):
+            if case .const(let tag) = properties["type"] { return tag }
+            return nil
+        case .ref(let name):
+            guard case .object = definitions[name] else { return nil }
+            return definitions[name]?.typeTag(definitions: definitions)
+        default:
+            return nil
+        }
+    }
+}
+
+extension JSONValue {
+    fileprivate var kindName: String {
+        switch self {
+        case .null: "null"
+        case .bool: "a boolean"
+        case .number: "a number"
+        case .string: "a string"
+        case .array: "an array"
+        case .object: "an object"
+        }
+    }
+}

@@ -17,11 +17,15 @@ test:
     swift test
 
 # Everything that must pass before a commit.
-check: lint test
+check: lint test schema-check
 
 # Regenerate the checked-in JSON Schemas under `schemas/`.
 schema:
-    @echo "The schema generator arrives with the JSON Schema task."
+    swift run atelier schema --output schemas
+
+# Fail if the checked-in JSON Schemas are not what the code generates.
+schema-check:
+    swift run atelier schema --check schemas
 
 # Load, validate and evaluate every fixture.
 fixtures:

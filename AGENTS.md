@@ -12,12 +12,14 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, occupancy grid
   Units/                  `Length`: meters to feet and inches and back
   Contracts/              Room, Layout, DesignIntent, EditOperation, ProjectManifest; validation; JSON coding
+  Schema/                 `JSONSchema`, its validator, and every contract's schema
   Fixtures/               `FixtureCatalog`, which finds fixtures by name
 Sources/AtelierCLIKit/    ArgumentParser commands; `AtelierCommand` is the root
 Sources/atelier/          Three-line executable that runs `AtelierCommand`
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Fixtures/rooms/           Eight made-up rooms, `<name>.room.json`
+schemas/                  Generated JSON Schemas, one per top-level contract; never edit by hand
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
 ```
 
@@ -32,6 +34,7 @@ Spec section 5 defines them, and `Sources/AtelierCore/Contracts/` holds them: `R
 - Read and write contract JSON only through `ContractCoding.encoder` and `.decoder` (sorted keys, pretty-printed, ISO 8601 dates).
 - Enums with associated values (`FocalPoint`, `Relationship`, `EditOperation`, `AlternativeScope`) encode as `{"type": "<case>", …fields}`.
 - Run `Room.validated()` before using a room and `Layout.validated(in:)` before using a layout. Validation normalizes the outline (drops a repeated closing vertex and collinear vertices, turns it counterclockwise from above, rebuilds walls and moves openings to match) and reports every other problem as a `ValidationIssue` with a JSON Pointer path. Geometry helpers such as `Opening.segment(in:)` assume a validated room.
+- `schemas/` is generated from the `SchemaDescribed` conformances in `Sources/AtelierCore/Schema/ContractSchemas.swift`. After changing a contract, update its conformance and run `just schema`; `just check` fails on a stale schema.
 - An `OrientedBox`'s `right` is local +x: the right side as seen by someone standing in front of the item looking at its front.
 
 ## Commands
@@ -42,7 +45,9 @@ Spec section 5 defines them, and `Sources/AtelierCore/Contracts/` holds them: `R
 | `just lint` | `swift format lint --strict` over `Sources` and `Tests`. |
 | `just format` | Format `Sources` and `Tests` in place. |
 | `just test` | `swift test`. |
-| `just check` | Everything that must pass before a commit. |
+| `just check` | Everything that must pass before a commit: lint, tests, schema currency. |
+| `just schema` | Regenerate `schemas/` (`swift run atelier schema --output schemas`). |
+| `just schema-check` | Fail if `schemas/` is stale (`swift run atelier schema --check schemas`). |
 | `swift run atelier --help` | The CLI's command list. |
 
 ## Architecture rules

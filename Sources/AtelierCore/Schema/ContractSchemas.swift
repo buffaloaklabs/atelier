@@ -1,0 +1,431 @@
+import Foundation
+
+/// The JSON Schemas of every contract, generated into `schemas/`.
+public enum ContractSchemas {
+    /// The top-level contracts, one schema file each.
+    public static let all: [(name: String, schema: JSONSchema)] = [
+        (Room.schemaName, Room.jsonSchema),
+        (Layout.schemaName, Layout.jsonSchema),
+        (DesignIntent.schemaName, DesignIntent.jsonSchema),
+        (EditOperation.schemaName, EditOperation.jsonSchema),
+        (ProjectManifest.schemaName, ProjectManifest.jsonSchema),
+    ]
+
+    /// Every schema-described type by name, for resolving `ref`s.
+    public static let definitions: [String: JSONSchema] = {
+        let types: [any SchemaDescribed.Type] = [
+            Vec2.self, OrientedBox.self, Wall.self, DoorSwing.self, Opening.self, FixedFeature.self,
+            CaptureProvenance.self, Room.self, ItemSize.self, PlacedItem.self, FocalPoint.self, Zone.self,
+            LayoutProvenance.self, NamedColor.self, Palette.self, LightingLayers.self, StyleDirection.self, Layout.self,
+            LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
+            AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self,
+        ]
+        return types.reduce(into: [:]) { $0[$1.schemaName] = $1.jsonSchema }
+    }()
+
+    /// Each top-level contract's schema file: `<Name>.schema.json` and its bytes.
+    public static func files() -> [(name: String, data: Data)] {
+        all.map { ("\($0.name).schema.json", $0.schema.encoded(definitions: definitions)) }
+    }
+}
+
+// MARK: - Building blocks
+
+extension SchemaDescribed {
+    static var reference: JSONSchema {
+        .ref(schemaName)
+    }
+}
+
+extension JSONSchema {
+    /// An object whose every property is required except those in `optional`, with no other properties allowed.
+    static func record(
+        _ properties: [String: JSONSchema],
+        optional: Set<String> = [],
+        description: String? = nil
+    ) -> JSONSchema {
+        .object(
+            properties: properties,
+            required: properties.keys.filter { !optional.contains($0) }.sorted(),
+            additionalProperties: false,
+            description: description)
+    }
+
+    /// One alternative of a tagged union: `{"type": tag, …properties}`.
+    static func tagged(_ tag: String, _ properties: [String: JSONSchema] = [:], optional: Set<String> = [])
+        -> JSONSchema
+    {
+        var properties = properties
+        properties["type"] = .const(tag)
+        return record(properties, optional: optional)
+    }
+
+    static func cases<Value: CaseIterable & RawRepresentable>(
+        of type: Value.Type,
+        description: String? = nil
+    ) -> JSONSchema where Value.RawValue == String {
+        .string(enum: type.allCases.map(\.rawValue), pattern: nil, description: description)
+    }
+
+    static let identifier = JSONSchema.string(enum: nil, pattern: "^\\S+$", description: nil)
+    static let text = JSONSchema.string(enum: nil, pattern: nil, description: nil)
+    static let date = JSONSchema.string(
+        enum: nil, pattern: "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+        description: "ISO 8601 date and time.")
+    static let meters = JSONSchema.number(minimum: nil, maximum: nil, description: "Meters.")
+    static let positiveMeters = JSONSchema.number(minimum: 0, maximum: nil, description: "Meters, greater than zero.")
+    static let nonNegativeMeters = JSONSchema.number(minimum: 0, maximum: nil, description: "Meters, zero or more.")
+    static let yaw = JSONSchema.number(
+        minimum: 0, maximum: 360, description: "Degrees counterclockwise as seen from above, in [0, 360).")
+    static let schemaVersion = JSONSchema.integer
+}
+
+// MARK: - Geometry
+
+extension Vec2: SchemaDescribed {
+    public static let schemaName = "Vec2"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["x": .meters, "z": .meters],
+            description: "A point on the floor plane in meters: +x points right and +z points down the page.")
+    }
+}
+
+extension OrientedBox: SchemaDescribed {
+    public static let schemaName = "OrientedBox"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["center": Vec2.reference, "width": .positiveMeters, "depth": .positiveMeters, "yawDegrees": .yaw],
+            description: "A footprint: width along local x, depth along local z, front facing local +z.")
+    }
+}
+
+// MARK: - Room
+
+extension Wall: SchemaDescribed {
+    public static let schemaName = "Wall"
+    public static var jsonSchema: JSONSchema {
+        .record(["id": .identifier, "start": Vec2.reference, "end": Vec2.reference, "height": .positiveMeters])
+    }
+}
+
+extension DoorSwing: SchemaDescribed {
+    public static let schemaName = "DoorSwing"
+    public static var jsonSchema: JSONSchema {
+        .record([
+            "style": .cases(of: Style.self),
+            "hinge": .cases(of: Hinge.self, description: "Which end of the opening the hinge is on."),
+            "direction": .cases(of: Direction.self),
+        ])
+    }
+}
+
+extension Opening: SchemaDescribed {
+    public static let schemaName = "Opening"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "id": .identifier,
+                "kind": .cases(of: Kind.self),
+                "wallID": .identifier,
+                "offset": .number(
+                    minimum: 0, maximum: nil, description: "Meters from the wall's start to the opening's near edge."),
+                "width": .positiveMeters,
+                "sillHeight": .nonNegativeMeters,
+                "height": .positiveMeters,
+                "swing": DoorSwing.reference,
+            ],
+            optional: ["swing"])
+    }
+}
+
+extension FixedFeature: SchemaDescribed {
+    public static let schemaName = "FixedFeature"
+    public static var jsonSchema: JSONSchema {
+        .record([
+            "id": .identifier,
+            "kind": .cases(of: Kind.self),
+            "footprint": OrientedBox.reference,
+            "height": .positiveMeters,
+            "blocksFloor": .boolean,
+        ])
+    }
+}
+
+extension CaptureProvenance: SchemaDescribed {
+    public static let schemaName = "CaptureProvenance"
+    public static var jsonSchema: JSONSchema {
+        .record(["source": .cases(of: Source.self), "capturedAt": .date, "notes": .text], optional: ["notes"])
+    }
+}
+
+extension Room: SchemaDescribed {
+    public static let schemaName = "Room"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "schemaVersion": .schemaVersion,
+                "id": .identifier,
+                "name": .text,
+                "roomType": .cases(of: RoomType.self),
+                "outline": .array(items: Vec2.reference, minItems: 3),
+                "ceilingHeight": .positiveMeters,
+                "walls": .array(items: Wall.reference, minItems: 3),
+                "openings": .array(items: Opening.reference, minItems: nil),
+                "fixedFeatures": .array(items: FixedFeature.reference, minItems: nil),
+                "provenance": CaptureProvenance.reference,
+            ],
+            description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
+    }
+}
+
+// MARK: - Layout
+
+extension ItemSize: SchemaDescribed {
+    public static let schemaName = "ItemSize"
+    public static var jsonSchema: JSONSchema {
+        .record(["width": .positiveMeters, "depth": .positiveMeters, "height": .positiveMeters])
+    }
+}
+
+extension PlacedItem: SchemaDescribed {
+    public static let schemaName = "PlacedItem"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "id": .identifier,
+                "kind": .cases(of: FurnitureKind.self),
+                "name": .text,
+                "size": ItemSize.reference,
+                "position": Vec2.reference,
+                "yawDegrees": .yaw,
+                "elevation": .nonNegativeMeters,
+                "mount": .cases(of: Mount.self),
+                "locked": .boolean,
+                "placedBy": .cases(of: PlacedBy.self),
+                "zoneID": .identifier,
+                "rationale": .text,
+            ],
+            optional: ["zoneID", "rationale"])
+    }
+}
+
+extension FocalPoint: SchemaDescribed {
+    public static let schemaName = "FocalPoint"
+    public static var jsonSchema: JSONSchema {
+        .oneOf([
+            .tagged(Tag.item.rawValue, ["id": .identifier]),
+            .tagged(Tag.opening.rawValue, ["id": .identifier]),
+            .tagged(Tag.feature.rawValue, ["id": .identifier]),
+            .tagged(Tag.wallPoint.rawValue, ["wallID": .identifier, "offset": .nonNegativeMeters]),
+        ])
+    }
+}
+
+extension Zone: SchemaDescribed {
+    public static let schemaName = "Zone"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["id": .identifier, "purpose": .cases(of: ZonePurpose.self), "focalPoint": FocalPoint.reference],
+            optional: ["focalPoint"])
+    }
+}
+
+extension LayoutProvenance: SchemaDescribed {
+    public static let schemaName = "LayoutProvenance"
+    public static var jsonSchema: JSONSchema {
+        .record(["path": .cases(of: Path.self), "model": .text, "createdAt": .date], optional: ["model"])
+    }
+}
+
+extension NamedColor: SchemaDescribed {
+    public static let schemaName = "NamedColor"
+    public static var jsonSchema: JSONSchema {
+        .record(["name": .text, "hex": .string(enum: nil, pattern: hexPattern, description: "#RRGGBB")])
+    }
+}
+
+extension Palette: SchemaDescribed {
+    public static let schemaName = "Palette"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["dominant": NamedColor.reference, "secondary": NamedColor.reference, "accent": NamedColor.reference],
+            description: "A 60/30/10 palette.")
+    }
+}
+
+extension LightingLayers: SchemaDescribed {
+    public static let schemaName = "LightingLayers"
+    public static var jsonSchema: JSONSchema {
+        .record(["ambient": .text, "task": .text, "accent": .text])
+    }
+}
+
+extension StyleDirection: SchemaDescribed {
+    public static let schemaName = "StyleDirection"
+    public static var jsonSchema: JSONSchema {
+        .record([
+            "name": .text,
+            "palette": Palette.reference,
+            "materials": .array(items: .text, minItems: nil),
+            "lightingLayers": LightingLayers.reference,
+        ])
+    }
+}
+
+extension Layout: SchemaDescribed {
+    public static let schemaName = "Layout"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "schemaVersion": .schemaVersion,
+                "id": .identifier,
+                "roomID": .identifier,
+                "name": .text,
+                "items": .array(items: PlacedItem.reference, minItems: nil),
+                "zones": .array(items: Zone.reference, minItems: nil),
+                "style": StyleDirection.reference,
+                "rationale": .text,
+                "provenance": LayoutProvenance.reference,
+            ],
+            optional: ["style", "rationale"],
+            description: "One design for a room: the items placed in it and the zones they serve.")
+    }
+}
+
+// MARK: - Design intent
+
+extension LengthRange: SchemaDescribed {
+    public static let schemaName = "LengthRange"
+    public static var jsonSchema: JSONSchema {
+        .record(["min": .nonNegativeMeters, "max": .nonNegativeMeters])
+    }
+}
+
+extension ZoneIntent: SchemaDescribed {
+    public static let schemaName = "ZoneIntent"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["id": .identifier, "purpose": .cases(of: ZonePurpose.self), "focalPoint": FocalPoint.reference],
+            optional: ["focalPoint"])
+    }
+}
+
+extension ItemIntent: SchemaDescribed {
+    public static let schemaName = "ItemIntent"
+    public static var jsonSchema: JSONSchema {
+        .record([
+            "id": .identifier,
+            "kind": .cases(of: FurnitureKind.self),
+            "zoneID": .identifier,
+            "widthRange": LengthRange.reference,
+            "depthRange": LengthRange.reference,
+            "heightRange": LengthRange.reference,
+            "required": .boolean,
+            "isAnchor": .boolean,
+            "mount": .cases(of: Mount.self),
+        ])
+    }
+}
+
+extension Relationship: SchemaDescribed {
+    public static let schemaName = "Relationship"
+    public static var jsonSchema: JSONSchema {
+        let items = JSONSchema.array(items: .identifier, minItems: 1)
+        let target = FocalPoint.reference
+        let range = LengthRange.reference
+        return .oneOf([
+            .tagged(
+                Tag.faces.rawValue, ["item": .identifier, "target": target, "distanceRange": range],
+                optional: ["distanceRange"]),
+            .tagged(Tag.againstWall.rawValue, ["item": .identifier, "wallID": .identifier], optional: ["wallID"]),
+            .tagged(Tag.centeredOn.rawValue, ["item": .identifier, "target": target]),
+            .tagged(
+                Tag.inFrontOf.rawValue, ["item": .identifier, "target": target, "gapRange": range],
+                optional: ["gapRange"]),
+            .tagged(
+                Tag.beside.rawValue,
+                ["item": .identifier, "target": target, "side": .cases(of: Side.self), "gapRange": range],
+                optional: ["gapRange"]),
+            .tagged(Tag.flanking.rawValue, ["items": items, "target": target]),
+            .tagged(Tag.onRug.rawValue, ["items": items, "rug": .identifier, "legs": .cases(of: RugLegs.self)]),
+            .tagged(Tag.near.rawValue, ["item": .identifier, "target": target, "maxDistance": .nonNegativeMeters]),
+            .tagged(Tag.awayFrom.rawValue, ["item": .identifier, "target": target, "minDistance": .nonNegativeMeters]),
+            .tagged(Tag.around.rawValue, ["items": items, "target": target]),
+        ])
+    }
+}
+
+extension DesignIntent: SchemaDescribed {
+    public static let schemaName = "DesignIntent"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "schemaVersion": .schemaVersion,
+                "zones": .array(items: ZoneIntent.reference, minItems: nil),
+                "items": .array(items: ItemIntent.reference, minItems: nil),
+                "relationships": .array(items: Relationship.reference, minItems: nil),
+                "style": StyleDirection.reference,
+                "rationale": .text,
+            ],
+            optional: ["style"],
+            description: "What a design should contain and how its items relate, without coordinates.")
+    }
+}
+
+// MARK: - Edits
+
+extension AlternativeScope: SchemaDescribed {
+    public static let schemaName = "AlternativeScope"
+    public static var jsonSchema: JSONSchema {
+        .oneOf([
+            .tagged(Tag.item.rawValue, ["id": .identifier]),
+            .tagged(Tag.zone.rawValue, ["id": .identifier]),
+            .tagged(Tag.room.rawValue),
+        ])
+    }
+}
+
+extension EditOperation: SchemaDescribed {
+    public static let schemaName = "EditOperation"
+    public static var jsonSchema: JSONSchema {
+        .oneOf([
+            .tagged(Tag.move.rawValue, ["itemID": .identifier, "position": Vec2.reference]),
+            .tagged(Tag.rotate.rawValue, ["itemID": .identifier, "yawDegrees": .yaw]),
+            .tagged(Tag.swap.rawValue, ["itemID": .identifier, "constraint": .text]),
+            .tagged(Tag.add.rawValue, ["item": ItemIntent.reference]),
+            .tagged(Tag.remove.rawValue, ["itemID": .identifier]),
+            .tagged(Tag.restyle.rawValue, ["instruction": .text]),
+            .tagged(Tag.changeZoneIntent.rawValue, ["zoneID": .identifier, "purpose": .cases(of: ZonePurpose.self)]),
+            .tagged(Tag.lock.rawValue, ["itemID": .identifier]),
+            .tagged(Tag.unlock.rawValue, ["itemID": .identifier]),
+            .tagged(Tag.tryAlternative.rawValue, ["scope": AlternativeScope.reference]),
+        ])
+    }
+}
+
+// MARK: - Project
+
+extension VariantInfo: SchemaDescribed {
+    public static let schemaName = "VariantInfo"
+    public static var jsonSchema: JSONSchema {
+        .record(["name": .text, "file": .text, "createdAt": .date, "note": .text], optional: ["note"])
+    }
+}
+
+extension ProjectManifest: SchemaDescribed {
+    public static let schemaName = "ProjectManifest"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "schemaVersion": .schemaVersion,
+                "id": .identifier,
+                "name": .text,
+                "createdAt": .date,
+                "modifiedAt": .date,
+                "activeVariant": .text,
+                "variants": .array(items: VariantInfo.reference, minItems: nil),
+            ],
+            description: "project.json in a <Name>.atelier project package.")
+    }
+}

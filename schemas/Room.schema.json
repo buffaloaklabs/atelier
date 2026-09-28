@@ -1,0 +1,311 @@
+{
+  "$defs" : {
+    "CaptureProvenance" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "capturedAt" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        },
+        "notes" : {
+          "type" : "string"
+        },
+        "source" : {
+          "enum" : [
+            "handAuthored",
+            "visionPro",
+            "roomPlan"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "capturedAt",
+        "source"
+      ],
+      "type" : "object"
+    },
+    "DoorSwing" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "direction" : {
+          "enum" : [
+            "inward",
+            "outward"
+          ],
+          "type" : "string"
+        },
+        "hinge" : {
+          "description" : "Which end of the opening the hinge is on.",
+          "enum" : [
+            "nearStart",
+            "nearEnd"
+          ],
+          "type" : "string"
+        },
+        "style" : {
+          "enum" : [
+            "hinged",
+            "sliding",
+            "pocket",
+            "bifold"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "direction",
+        "hinge",
+        "style"
+      ],
+      "type" : "object"
+    },
+    "FixedFeature" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "blocksFloor" : {
+          "type" : "boolean"
+        },
+        "footprint" : {
+          "$ref" : "#/$defs/OrientedBox"
+        },
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "kind" : {
+          "enum" : [
+            "fireplace",
+            "radiator",
+            "builtIn",
+            "column",
+            "closet",
+            "vent",
+            "outlet",
+            "other"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "blocksFloor",
+        "footprint",
+        "height",
+        "id",
+        "kind"
+      ],
+      "type" : "object"
+    },
+    "Opening" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "kind" : {
+          "enum" : [
+            "door",
+            "window",
+            "passage",
+            "closetDoor"
+          ],
+          "type" : "string"
+        },
+        "offset" : {
+          "description" : "Meters from the wall's start to the opening's near edge.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "sillHeight" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "swing" : {
+          "$ref" : "#/$defs/DoorSwing"
+        },
+        "wallID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "width" : {
+          "description" : "Meters, greater than zero.",
+          "minimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "height",
+        "id",
+        "kind",
+        "offset",
+        "sillHeight",
+        "wallID",
+        "width"
+      ],
+      "type" : "object"
+    },
+    "OrientedBox" : {
+      "additionalProperties" : false,
+      "description" : "A footprint: width along local x, depth along local z, front facing local +z.",
+      "properties" : {
+        "center" : {
+          "$ref" : "#/$defs/Vec2"
+        },
+        "depth" : {
+          "description" : "Meters, greater than zero.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "width" : {
+          "description" : "Meters, greater than zero.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "yawDegrees" : {
+          "description" : "Degrees counterclockwise as seen from above, in [0, 360).",
+          "maximum" : 360,
+          "minimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "center",
+        "depth",
+        "width",
+        "yawDegrees"
+      ],
+      "type" : "object"
+    },
+    "Vec2" : {
+      "additionalProperties" : false,
+      "description" : "A point on the floor plane in meters: +x points right and +z points down the page.",
+      "properties" : {
+        "x" : {
+          "description" : "Meters.",
+          "type" : "number"
+        },
+        "z" : {
+          "description" : "Meters.",
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "x",
+        "z"
+      ],
+      "type" : "object"
+    },
+    "Wall" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "end" : {
+          "$ref" : "#/$defs/Vec2"
+        },
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "start" : {
+          "$ref" : "#/$defs/Vec2"
+        }
+      },
+      "required" : [
+        "end",
+        "height",
+        "id",
+        "start"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.",
+  "properties" : {
+    "ceilingHeight" : {
+      "description" : "Meters, greater than zero.",
+      "minimum" : 0,
+      "type" : "number"
+    },
+    "fixedFeatures" : {
+      "items" : {
+        "$ref" : "#/$defs/FixedFeature"
+      },
+      "type" : "array"
+    },
+    "id" : {
+      "pattern" : "^\\S+$",
+      "type" : "string"
+    },
+    "name" : {
+      "type" : "string"
+    },
+    "openings" : {
+      "items" : {
+        "$ref" : "#/$defs/Opening"
+      },
+      "type" : "array"
+    },
+    "outline" : {
+      "items" : {
+        "$ref" : "#/$defs/Vec2"
+      },
+      "minItems" : 3,
+      "type" : "array"
+    },
+    "provenance" : {
+      "$ref" : "#/$defs/CaptureProvenance"
+    },
+    "roomType" : {
+      "enum" : [
+        "livingRoom",
+        "bedroom",
+        "homeOffice",
+        "diningRoom",
+        "other"
+      ],
+      "type" : "string"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    },
+    "walls" : {
+      "items" : {
+        "$ref" : "#/$defs/Wall"
+      },
+      "minItems" : 3,
+      "type" : "array"
+    }
+  },
+  "required" : [
+    "ceilingHeight",
+    "fixedFeatures",
+    "id",
+    "name",
+    "openings",
+    "outline",
+    "provenance",
+    "roomType",
+    "schemaVersion",
+    "walls"
+  ],
+  "type" : "object"
+}
