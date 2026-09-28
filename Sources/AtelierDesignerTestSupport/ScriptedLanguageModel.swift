@@ -32,25 +32,58 @@ public enum ScriptedLanguageModelError: Error, Equatable, CustomStringConvertibl
     }
 }
 
-/// A `LanguageModel` for tests: it answers each request with the next scripted reply and records what it was asked.
+/// Token counts a scripted reply reports, as a CLI-backed model would.
+public struct ScriptedUsage: Sendable, Equatable {
+    public var inputTokens: Int
+    public var cachedInputTokens: Int
+    public var outputTokens: Int
+    public var reasoningTokens: Int
+
+    public init(inputTokens: Int, cachedInputTokens: Int = 0, outputTokens: Int, reasoningTokens: Int = 0) {
+        self.inputTokens = inputTokens
+        self.cachedInputTokens = cachedInputTokens
+        self.outputTokens = outputTokens
+        self.reasoningTokens = reasoningTokens
+    }
+}
+
+/// A `LanguageModel` for tests: it answers each request with the next scripted reply, or with what a responder
+/// returns for it, and records what it was asked.
 ///
 /// A text reply is sent as the whole response, so for guided generation it must be JSON that decodes to the requested
-/// type. Copies share one script and one request log.
+/// type; its usage, when given, is reported after it. Copies share one script and one request log.
 public struct ScriptedLanguageModel: LanguageModel, Hashable {
     public enum Reply: Sendable {
-        case text(String)
+        case text(String, usage: ScriptedUsage? = nil)
         case failure(any Error)
     }
 
     private let script: Script
 
-    public init(_ replies: [Reply]) {
-        script = Script(replies: replies)
+    /// A model that gives `replies` in order and fails once they run out. By default it has vision and guided
+    /// generation.
+    public init(
+        _ replies: [Reply],
+        capabilities: LanguageModelCapabilities = LanguageModelCapabilities([.vision, .guidedGeneration])
+    ) {
+        script = Script(source: .queue(replies), capabilities: capabilities)
     }
 
     /// A model that answers with `responses`, in order.
-    public init(responses: [String]) {
-        self.init(responses.map(Reply.text))
+    public init(
+        responses: [String],
+        capabilities: LanguageModelCapabilities = LanguageModelCapabilities([.vision, .guidedGeneration])
+    ) {
+        self.init(responses.map { .text($0) }, capabilities: capabilities)
+    }
+
+    /// A model that answers each request with what `responder` returns for it, for tests whose requests arrive
+    /// concurrently in no fixed order.
+    public init(
+        capabilities: LanguageModelCapabilities = LanguageModelCapabilities([.vision, .guidedGeneration]),
+        responder: @escaping @Sendable (ScriptedRequest) async -> Reply
+    ) {
+        script = Script(source: .responder(responder), capabilities: capabilities)
     }
 
     /// Every request received so far, in order.
@@ -59,7 +92,7 @@ public struct ScriptedLanguageModel: LanguageModel, Hashable {
     }
 
     public var capabilities: LanguageModelCapabilities {
-        LanguageModelCapabilities([.vision, .guidedGeneration])
+        script.capabilities
     }
 
     public var executorConfiguration: ScriptedLanguageModel { self }
@@ -80,9 +113,18 @@ public struct ScriptedLanguageModel: LanguageModel, Hashable {
             model: ScriptedLanguageModel,
             streamingInto channel: LanguageModelExecutorGenerationChannel
         ) async throws {
-            switch model.script.next(recording: ScriptedRequest(request)) {
-            case .text(let text):
-                await channel.send(.response(action: .appendText(text, tokenCount: 0)))
+            switch await model.script.next(recording: ScriptedRequest(request)) {
+            case .text(let text, let usage):
+                await channel.send(.response(action: .appendText(text, tokenCount: usage?.outputTokens ?? 0)))
+                if let usage {
+                    await channel.send(
+                        .response(
+                            action: .updateUsage(
+                                input: .init(
+                                    totalTokenCount: usage.inputTokens, cachedTokenCount: usage.cachedInputTokens),
+                                output: .init(
+                                    totalTokenCount: usage.outputTokens, reasoningTokenCount: usage.reasoningTokens))))
+                }
             case .failure(let error):
                 throw error
             }
@@ -90,27 +132,42 @@ public struct ScriptedLanguageModel: LanguageModel, Hashable {
     }
 }
 
-/// The replies still to give and the requests seen, shared by every copy of one model.
+/// The replies still to give, or the responder, and the requests seen, shared by every copy of one model.
 private final class Script: Sendable {
+    enum Source {
+        case queue([ScriptedLanguageModel.Reply])
+        case responder(@Sendable (ScriptedRequest) async -> ScriptedLanguageModel.Reply)
+    }
+
     struct State {
-        var replies: [ScriptedLanguageModel.Reply]
+        var source: Source
         var requests: [ScriptedRequest] = []
     }
 
     let state: Mutex<State>
+    let capabilities: LanguageModelCapabilities
 
-    init(replies: [ScriptedLanguageModel.Reply]) {
-        state = Mutex(State(replies: replies))
+    init(source: Source, capabilities: LanguageModelCapabilities) {
+        state = Mutex(State(source: source))
+        self.capabilities = capabilities
     }
 
-    func next(recording request: ScriptedRequest) -> ScriptedLanguageModel.Reply {
-        state.withLock { state in
+    func next(recording request: ScriptedRequest) async -> ScriptedLanguageModel.Reply {
+        let reply: ScriptedLanguageModel.Reply? = state.withLock { state in
             state.requests.append(request)
-            guard !state.replies.isEmpty else {
+            guard case .queue(var replies) = state.source else { return nil }
+            guard !replies.isEmpty else {
                 return .failure(ScriptedLanguageModelError.exhausted(requestNumber: state.requests.count))
             }
-            return state.replies.removeFirst()
+            let reply = replies.removeFirst()
+            state.source = .queue(replies)
+            return reply
         }
+        if let reply { return reply }
+        guard case .responder(let responder) = state.withLock({ $0.source }) else {
+            return .failure(ScriptedLanguageModelError.exhausted(requestNumber: 0))
+        }
+        return await responder(request)
     }
 }
 
