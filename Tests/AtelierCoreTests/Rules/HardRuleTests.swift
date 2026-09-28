@@ -244,6 +244,35 @@ struct HardRuleTests {
         }
     }
 
+    @Test func aRoomWithNoDoorOrPassageFailsPassageConnectivity() throws {
+        let room = try makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 4, z: 4), Vec2(x: 4, z: 0)],
+            openings: [
+                Opening(
+                    id: "window-1", kind: .window, wallID: "wall-1", offset: 1, width: 1.2, sillHeight: 0.8,
+                    height: 1.2, swing: nil)
+            ]
+        ).validated()
+        let sofa = makeItem(
+            id: "sofa-1", kind: .sofa, size: ItemSize(width: 2.0, depth: 0.9, height: 0.85),
+            position: Vec2(x: 2, z: 3.5), yawDegrees: 180)
+        let report = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: [sofa], roomID: room.id))
+        let findings = report.findings("passageConnectivity")
+        #expect(findings.count == 1)
+        let finding = try #require(findings.first)
+        #expect(finding.status == .fail)
+        #expect(finding.itemIDs == ["sofa-1"])
+        #expect(finding.message.contains("the room has no door or passage"), "\(finding.message)")
+        #expect(!report.isValid)
+
+        // With nothing to reach there is nothing to judge.
+        let plant = makeItem(
+            id: "plant-1", kind: .plant, size: ItemSize(width: 0.4, depth: 0.4, height: 1.0),
+            position: Vec2(x: 0.5, z: 0.5))
+        let decor = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: [plant], roomID: room.id))
+        #expect(decor.findings("passageConnectivity").map(\.status) == [.notApplicable])
+    }
+
     @Test func narrowWalkwayFailsPassageConnectivityAtTheSofa() throws {
         let report = try fixtureReport("living-rect", "walkway-20-inches")
         let failures = report.failures("passageConnectivity")
