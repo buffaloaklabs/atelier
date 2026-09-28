@@ -1,0 +1,30 @@
+name: PCCProbe
+options:
+  bundleIdPrefix: com.buffaloak.Atelier
+  deploymentTarget:
+    macOS: "27.0"
+settings:
+  base:
+    DEVELOPMENT_TEAM: 2T9N6267MP
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_HARDENED_RUNTIME: NO
+targets:
+  PCCProbe:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Drawing Room PCC Probe
+        LSUIElement: true
+    entitlements:
+      path: Sources/PCCProbe.entitlements
+      properties:
+        com.apple.developer.private-cloud-compute: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.PCCProbe
