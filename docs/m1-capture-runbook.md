@@ -4,25 +4,19 @@ This runbook decides how Drawing Room captures rooms: with Apple Vision Pro (ARK
 
 Allow about an hour: 20–30 minutes for the tape, 5–10 minutes for each capture, 10 minutes on the Mac.
 
-You need a tape measure, a pencil, the Vision Pro, the iPhone (Razor's Edge), the Mac with this repo, and the room with its lights on.
+You need a tape measure, a pencil, the Vision Pro, the iPhone, the Mac with this repo, and the room with its lights on.
 
-All commands run in Terminal from the repo's root (`~/code/atelier` once M1 is merged; until then `~/code/worktrees/atelier/m1-capture`):
+All commands run in Terminal from the repo's root:
 
 ```sh
-cd ~/code/worktrees/atelier/m1-capture
+cd ~/code/atelier
 ```
 
 ## 0. Install the two apps
 
 Both apps are named **Drawing Room Capture**. Both were installed for the five-minute check on 2026-09-28. Install again whenever the apps have changed since, as they have for the fixes that check led to.
 
-The commands find each device's identifier in the file `.atelier-devices` in the repo's root. It is kept out of git. It already exists in the worktree, `~/code/worktrees/atelier/m1-capture`, but not in `~/code/atelier`: once M1 is merged and you run these commands from `~/code/atelier`, copy it there first:
-
-```sh
-cp ~/code/worktrees/atelier/m1-capture/.atelier-devices ~/code/atelier/.atelier-devices
-```
-
-It holds two lines of this form (values elided here):
+The commands find each device's identifier in the file `.atelier-devices` in the repo's root. It is kept out of git, so a fresh clone does not have it. It holds two lines of this form (values elided here):
 
 ```text
 ATELIER_VISION_DEVICE=<the Vision Pro's UDID>
