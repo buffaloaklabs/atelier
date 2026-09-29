@@ -59,7 +59,8 @@ let package = Package(
                 "AtelierEvals", "AtelierDesignerTestSupport",
                 // For the end-to-end test of a CLI-backed model whose binary is missing; macOS only.
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
-            ]
+            ],
+            exclude: ["Degenerate"]
         ),
         .testTarget(
             name: "AtelierDevModelsTests",

@@ -36,6 +36,13 @@
     "schemaVersion" : 1,
     "text" : "My desk was made to fit that wall and it isn't moving. I need a good chair for it, shelves for books and binders, and a comfortable chair with a lamp for reading when I'm away from the computer."
   },
+  "expectedRules" : [
+    "deskChairClearance",
+    "deskGlare",
+    "wallAnchoring",
+    "lightingLayers",
+    "primaryWalkway"
+  ],
   "id" : "office-small--keeping-the-desk",
   "minimumSoftScore" : 0.7,
   "room" : "office-small",

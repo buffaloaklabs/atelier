@@ -1,8 +1,6 @@
 {
   "brief" : {
-    "keptItems" : [
-
-    ],
+    "keptItems" : [],
     "requiredKinds" : [
       "sofa",
       "tv",
@@ -17,6 +15,15 @@
     "schemaVersion" : 1,
     "text" : "We watch movies together most nights, so the TV is really the heart of this room. I'd love a comfortable sofa that looks straight at the screen, a coffee table for snacks, and a rug to soften things up. Please keep a clear path from the door so nobody trips over anything in the dark."
   },
+  "expectedRules" : [
+    "tvViewingDistance",
+    "seatingFacesFocal",
+    "coffeeTableGap",
+    "rugSizing",
+    "focalPointDefined",
+    "wallAnchoring",
+    "primaryWalkway"
+  ],
   "id" : "living-rect--family-movie-nights",
   "minimumSoftScore" : 0.7,
   "room" : "living-rect",

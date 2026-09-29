@@ -2,7 +2,8 @@ import AtelierCore
 import AtelierDesigner
 import Foundation
 
-/// One eval case: a fixture room, a brief, and the soft score a layout must reach (spec section 9).
+/// One eval case: a fixture room, a brief, the soft score a layout must reach, and the soft rules that must judge it
+/// (spec section 9).
 public struct EvalCase: Codable, Sendable, Equatable {
     public static let currentSchemaVersion = 1
 
@@ -13,19 +14,39 @@ public struct EvalCase: Codable, Sendable, Equatable {
     public var room: String
     public var brief: DesignBrief
     public var minimumSoftScore: Double
+    /// Soft rules that must have an applicable finding: the rules that judge how the pieces the brief asks for relate,
+    /// such as `tvViewingDistance` for a sofa and a TV. A rule that judges a relation applies only when the layout
+    /// declares it (by zone, or by standing in a set relation), so without this list a layout that declares fewer
+    /// relations is judged by fewer rules and can score higher. Each case's list is a subset of the rules that apply to
+    /// its reference layout, chosen from the brief's required kinds and zones; `EvalReferenceTests` keeps the two in
+    /// step. A case file written without the list expects none.
+    public var expectedRules: [RuleID]
 
     public init(
         schemaVersion: Int = EvalCase.currentSchemaVersion,
         id: String,
         room: String,
         brief: DesignBrief,
-        minimumSoftScore: Double
+        minimumSoftScore: Double,
+        expectedRules: [RuleID] = []
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
         self.room = room
         self.brief = brief
         self.minimumSoftScore = minimumSoftScore
+        self.expectedRules = expectedRules
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            schemaVersion: try container.decode(Int.self, forKey: .schemaVersion),
+            id: try container.decode(String.self, forKey: .id),
+            room: try container.decode(String.self, forKey: .room),
+            brief: try container.decode(DesignBrief.self, forKey: .brief),
+            minimumSoftScore: try container.decode(Double.self, forKey: .minimumSoftScore),
+            expectedRules: try container.decodeIfPresent([RuleID].self, forKey: .expectedRules) ?? [])
     }
 
     /// The room's type. `EvalSuite.load` checks that it matches the fixture room's.

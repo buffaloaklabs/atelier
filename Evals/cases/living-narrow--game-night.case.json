@@ -15,6 +15,14 @@
     "schemaVersion" : 1,
     "text" : "We host game nights for four to six people, so seats that face each other matter more to us than a TV. A coffee table big enough for a board game would be ideal. It would also be nice to have a console table near the door for keys and mail."
   },
+  "expectedRules" : [
+    "seatingFacesFocal",
+    "conversationDistance",
+    "coffeeTableGap",
+    "focalPointDefined",
+    "wallAnchoring",
+    "primaryWalkway"
+  ],
   "id" : "living-narrow--game-night",
   "minimumSoftScore" : 0.7,
   "room" : "living-narrow",

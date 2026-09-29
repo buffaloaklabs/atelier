@@ -18,6 +18,16 @@
     "schemaVersion" : 1,
     "text" : "It's one big open room with the living area on one side and dining on the other. We need a sofa and a TV for everyday lounging, and a table that seats four for dinner. Please make the two areas feel distinct without blocking the sliding door."
   },
+  "expectedRules" : [
+    "tvViewingDistance",
+    "seatingFacesFocal",
+    "coffeeTableGap",
+    "rugSizing",
+    "diningClearance",
+    "focalPointDefined",
+    "wallAnchoring",
+    "primaryWalkway"
+  ],
   "id" : "living-dining-open--everyday-open-plan",
   "minimumSoftScore" : 0.7,
   "room" : "living-dining-open",

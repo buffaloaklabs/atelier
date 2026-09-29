@@ -14,6 +14,14 @@
     "schemaVersion" : 1,
     "text" : "This is our guest room. Guests need a comfortable bed, somewhere to set a suitcase, and a lamp for reading at night. Keep it simple and uncluttered."
   },
+  "expectedRules" : [
+    "bedSideAccess",
+    "nightstandPairing",
+    "focalPointDefined",
+    "wallAnchoring",
+    "lightingLayers",
+    "primaryWalkway"
+  ],
   "id" : "bedroom-rect--calm-guest-room",
   "minimumSoftScore" : 0.7,
   "room" : "bedroom-rect",

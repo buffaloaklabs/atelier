@@ -210,6 +210,12 @@ public enum HTMLReport {
         if !outcome.missingKinds.isEmpty {
             reasons.append("Missing kinds: \(outcome.missingKinds.joined(separator: ", "))")
         }
+        if !outcome.unzonedKinds.isEmpty {
+            reasons.append("Kinds in no zone: \(outcome.unzonedKinds.joined(separator: ", "))")
+        }
+        if !outcome.missingRules.isEmpty {
+            reasons.append("Expected rules that did not apply: \(outcome.missingRules.joined(separator: ", "))")
+        }
         if !outcome.meetsThreshold, let score = outcome.softScore {
             let minimum = minimumSoftScore.map { String(format: " below the minimum %.2f", $0) } ?? " below the minimum"
             reasons.append("Soft score \(String(format: "%.2f", score))\(minimum)")

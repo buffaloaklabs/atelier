@@ -16,6 +16,14 @@
     "schemaVersion" : 1,
     "text" : "This room is long and skinny, and every layout I try ends up feeling like a hallway. Could you split it into a TV end and a spot to read by the window? The walk from the door to the other opening needs to stay clear."
   },
+  "expectedRules" : [
+    "tvViewingDistance",
+    "seatingFacesFocal",
+    "focalPointDefined",
+    "wallAnchoring",
+    "lightingLayers",
+    "primaryWalkway"
+  ],
   "id" : "living-narrow--long-and-lean",
   "minimumSoftScore" : 0.7,
   "room" : "living-narrow",

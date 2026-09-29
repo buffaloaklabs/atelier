@@ -14,6 +14,13 @@
     "schemaVersion" : 1,
     "text" : "I'm on video calls all day, so I want a good lamp that lights my face evenly and a tidy background behind me. The room is tiny: just a desk, a chair, a bookshelf and a lamp."
   },
+  "expectedRules" : [
+    "deskChairClearance",
+    "deskGlare",
+    "wallAnchoring",
+    "lightingLayers",
+    "primaryWalkway"
+  ],
   "id" : "office-small--video-calls",
   "minimumSoftScore" : 0.7,
   "room" : "office-small",

@@ -34,6 +34,14 @@
     "schemaVersion" : 1,
     "text" : "I just bought a big gray sofa and it's staying right where it is, along the back wall. Please build the rest of the room around it. I want a couple of friends to be able to come over and actually face each other while we talk, with a coffee table in reach and some good lamps."
   },
+  "expectedRules" : [
+    "seatingFacesFocal",
+    "conversationDistance",
+    "coffeeTableGap",
+    "focalPointDefined",
+    "lightingLayers",
+    "primaryWalkway"
+  ],
   "id" : "living-rect--keeping-the-sofa",
   "minimumSoftScore" : 0.7,
   "room" : "living-rect",

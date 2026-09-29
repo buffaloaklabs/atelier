@@ -95,6 +95,49 @@ struct CaseOutcomeTests {
         #expect(outcome.missingKinds == ["rug"])
     }
 
+    @Test func anExpectedRuleWithNoApplicableFindingFailsTheCase() {
+        var expecting = evalCase
+        expecting.expectedRules = ["tvViewingDistance", "seatingFacesFocal"]
+        var result = generated()
+        result.report?.findings += [
+            RuleFinding(ruleID: "tvViewingDistance", status: .pass, severity: .soft(weight: 2), message: "fine"),
+            RuleFinding(
+                ruleID: "seatingFacesFocal", status: .notApplicable, severity: .soft(weight: 3), message: "no seat"),
+        ]
+        let outcome = CaseOutcome(evalCase: expecting, generated: result)
+        #expect(outcome.missingRules == ["seatingFacesFocal"])
+        #expect(outcome.hardValid && outcome.meetsThreshold && !outcome.passed)
+
+        let last = (result.report?.findings.count ?? 0) - 1
+        result.report?.findings[last].status = .fail
+        #expect(CaseOutcome(evalCase: expecting, generated: result).missingRules.isEmpty)
+        #expect(CaseOutcome(evalCase: expecting, generated: result).passed)
+    }
+
+    @Test func aRequiredKindInNoZoneFailsTheCase() {
+        var result = generated()
+        result.layout?.items[1].zoneID = nil
+        let outcome = CaseOutcome(evalCase: evalCase, generated: result)
+        #expect(outcome.unzonedKinds == ["tv"])
+        #expect(outcome.requiredKindsPresent && !outcome.passed)
+        // One item of the kind in a zone is enough.
+        let tv = PlacedItem(
+            id: "tv-2", kind: .tv, name: "tv", size: ItemSize(width: 1, depth: 0.1, height: 0.6),
+            position: Vec2(x: 2, z: 1), yawDegrees: 0, placedBy: .designer, zoneID: "media")
+        result.layout?.items.append(tv)
+        #expect(CaseOutcome(evalCase: evalCase, generated: result).passed)
+    }
+
+    @Test func outcomeWrittenBeforeTheNewChecksDecodesWithNoneMissing() throws {
+        let outcome = CaseOutcome(evalCase: evalCase, generated: generated())
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: ContractCoding.encoder.encode(outcome)) as? [String: Any])
+        object["missingRules"] = nil
+        object["unzonedKinds"] = nil
+        let older = try JSONSerialization.data(withJSONObject: object)
+        #expect(try ContractCoding.decoder.decode(CaseOutcome.self, from: older) == outcome)
+    }
+
     @Test func outcomeWithoutAnAttemptReadsAsTheFirst() throws {
         var outcome = CaseOutcome(evalCase: evalCase, generated: generated(), attempt: 2)
         var object = try #require(

@@ -34,6 +34,12 @@
     "schemaVersion" : 1,
     "text" : "We're keeping our dining table; it was my grandmother's. Please add chairs for four, a rug underneath, and a sideboard for dishes and table linens."
   },
+  "expectedRules" : [
+    "diningClearance",
+    "rugSizing",
+    "wallAnchoring",
+    "primaryWalkway"
+  ],
   "id" : "dining-rect--keeping-the-table",
   "minimumSoftScore" : 0.7,
   "room" : "dining-rect",

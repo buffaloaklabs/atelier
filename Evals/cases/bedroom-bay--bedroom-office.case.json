@@ -15,6 +15,16 @@
     "schemaVersion" : 1,
     "text" : "I work from home a few days a week, and this bedroom has to double as my office. I need a real desk and a good chair, but I'd rather not stare at my work from bed. A full or queen bed is fine."
   },
+  "expectedRules" : [
+    "bedSideAccess",
+    "nightstandPairing",
+    "focalPointDefined",
+    "wallAnchoring",
+    "deskChairClearance",
+    "deskGlare",
+    "lightingLayers",
+    "primaryWalkway"
+  ],
   "id" : "bedroom-bay--bedroom-office",
   "minimumSoftScore" : 0.7,
   "room" : "bedroom-bay",

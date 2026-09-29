@@ -1,0 +1,115 @@
+{
+  "id": "degenerate-1",
+  "items": [
+    {
+      "elevation": 0,
+      "id": "desk-1",
+      "kind": "desk",
+      "locked": false,
+      "mount": "floor",
+      "name": "desk-1",
+      "placedBy": "designer",
+      "position": {
+        "x": 0.3,
+        "z": 2.2
+      },
+      "size": {
+        "depth": 0.6,
+        "height": 0.74,
+        "width": 1.2
+      },
+      "yawDegrees": 90
+    },
+    {
+      "elevation": 0,
+      "id": "chair-1",
+      "kind": "deskChair",
+      "locked": false,
+      "mount": "floor",
+      "name": "chair-1",
+      "placedBy": "designer",
+      "position": {
+        "x": 0.4,
+        "z": 0.4
+      },
+      "size": {
+        "depth": 0.6,
+        "height": 0.9,
+        "width": 0.6
+      },
+      "yawDegrees": 180,
+      "zoneID": "work"
+    },
+    {
+      "elevation": 0,
+      "id": "shelf-1",
+      "kind": "bookshelf",
+      "locked": false,
+      "mount": "floor",
+      "name": "shelf-1",
+      "placedBy": "designer",
+      "position": {
+        "x": 2.875,
+        "z": 2.2
+      },
+      "size": {
+        "depth": 0.35,
+        "height": 1.8,
+        "width": 0.9
+      },
+      "yawDegrees": 270
+    },
+    {
+      "elevation": 0.74,
+      "id": "lamp-1",
+      "kind": "tableLamp",
+      "locked": false,
+      "mount": "surface",
+      "name": "lamp-1",
+      "placedBy": "designer",
+      "position": {
+        "x": 1.5,
+        "z": 1.2
+      },
+      "size": {
+        "depth": 0.3,
+        "height": 0.5,
+        "width": 0.3
+      },
+      "yawDegrees": 0
+    },
+    {
+      "elevation": 2.1,
+      "id": "ceiling-1",
+      "kind": "ceilingLight",
+      "locked": false,
+      "mount": "surface",
+      "name": "ceiling-1",
+      "placedBy": "designer",
+      "position": {
+        "x": 1.5,
+        "z": 1.7
+      },
+      "size": {
+        "depth": 0.5,
+        "height": 0.3,
+        "width": 0.5
+      },
+      "yawDegrees": 0
+    }
+  ],
+  "name": "degenerate-1",
+  "provenance": {
+    "createdAt": "2026-09-28T12:00:00.000Z",
+    "path": "handAuthored"
+  },
+  "rationale": "Written by the final review of M0.5 to pass the case by declaring few relations: the desk chair faces the wall in the far corner, 1.5 m from the desk, the table lamp hangs over bare floor, and only the chair is in the work zone. It was valid with a soft score of 0.83 and passed the case.",
+  "roomID": "office-small",
+  "schemaVersion": 1,
+  "zones": [
+    {
+      "id": "work",
+      "purpose": "work"
+    }
+  ]
+}

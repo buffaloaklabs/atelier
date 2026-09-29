@@ -35,6 +35,14 @@
     "schemaVersion" : 1,
     "text" : "The bed stays exactly where it is; it took two people to get it up the stairs. I need matching nightstands with lamps and a dresser for clothes. Anything that makes the room feel more restful is welcome."
   },
+  "expectedRules" : [
+    "bedSideAccess",
+    "nightstandPairing",
+    "focalPointDefined",
+    "wallAnchoring",
+    "lightingLayers",
+    "primaryWalkway"
+  ],
   "id" : "bedroom-rect--keeping-the-bed",
   "minimumSoftScore" : 0.7,
   "room" : "bedroom-rect",

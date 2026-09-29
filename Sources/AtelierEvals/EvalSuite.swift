@@ -6,8 +6,8 @@ import Foundation
 public enum EvalSuite {
     /// Every case in `directory`, sorted by ID.
     ///
-    /// Each case must name a fixture room, match its room type, have a minimum soft score in 0…1, and have its file
-    /// named after its ID. Its kept items must be valid in the room: a layout of only those items passes validation and
+    /// Each case must name a fixture room, match its room type, have a minimum soft score in 0…1, list only soft rules
+    /// in `expectedRules`, and have its file named after its ID. Its kept items must be valid in the room: a layout of only those items passes validation and
     /// every hard rule.
     public static func load(from directory: URL, fixtures: FixtureCatalog) throws -> [EvalCase] {
         let names: [String]
@@ -46,6 +46,15 @@ public enum EvalSuite {
         }
         if !(0...1).contains(evalCase.minimumSoftScore) {
             problems.append("minimumSoftScore is \(evalCase.minimumSoftScore), outside 0 to 1")
+        }
+        let severities = Dictionary(
+            RuleCatalog.standard.rules.map { ($0.id, $0.severity) }, uniquingKeysWith: { first, _ in first })
+        for rule in evalCase.expectedRules {
+            switch severities[rule] {
+            case nil: problems.append("expectedRules names \(rule), which is not a rule")
+            case .hard?: problems.append("expectedRules names \(rule), a hard rule; list only soft rules")
+            case .soft?: continue
+            }
         }
         guard problems.isEmpty else { throw EvalSuiteError.invalidCase(id: id, problems: problems) }
 

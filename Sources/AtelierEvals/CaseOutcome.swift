@@ -20,10 +20,17 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     public var missingZones: [String]
     /// The required item kinds the layout lacks.
     public var missingKinds: [String]
+    /// The case's expected rules (`EvalCase.expectedRules`) that have no applicable finding: relations the layout does
+    /// not declare, so the rules that judge them did not run.
+    public var missingRules: [String]
+    /// The required item kinds the layout has, but with no item of the kind assigned to a zone, so no rule that reads
+    /// zones judges them.
+    public var unzonedKinds: [String]
     /// Proposed items the conversion left out.
     public var droppedItems: Int
     public var meetsThreshold: Bool
-    /// Generated, hard valid, zones covered, kinds present and the soft score at or above the case's minimum.
+    /// Generated, hard valid, zones covered, kinds present and each in a zone, every expected rule applied, and the soft
+    /// score at or above the case's minimum.
     public var passed: Bool
     public var record: GenerationRecord
     /// The layout's rule report without overlay geometry, which only the plan drawing needs.
@@ -45,6 +52,8 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         requiredKindsPresent: Bool,
         missingZones: [String],
         missingKinds: [String],
+        missingRules: [String] = [],
+        unzonedKinds: [String] = [],
         droppedItems: Int,
         meetsThreshold: Bool,
         passed: Bool,
@@ -64,6 +73,8 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         self.requiredKindsPresent = requiredKindsPresent
         self.missingZones = missingZones
         self.missingKinds = missingKinds
+        self.missingRules = missingRules
+        self.unzonedKinds = unzonedKinds
         self.droppedItems = droppedItems
         self.meetsThreshold = meetsThreshold
         self.passed = passed
@@ -83,6 +94,12 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         let kinds = Set(layout?.items.map(\.kind) ?? [])
         let missingZones = evalCase.brief.requiredZones.filter { !purposes.contains($0) }.map(\.rawValue)
         let missingKinds = evalCase.brief.requiredKinds.filter { !kinds.contains($0) }.map(\.rawValue)
+        let zoneIDs = Set(layout?.zones.map(\.id) ?? [])
+        let zonedKinds = Set(layout?.items.filter { $0.zoneID.map(zoneIDs.contains) == true }.map(\.kind) ?? [])
+        let unzonedKinds = evalCase.brief.requiredKinds.filter { kinds.contains($0) && !zonedKinds.contains($0) }
+            .map(\.rawValue)
+        let applied = Set(report?.findings.filter { $0.status != .notApplicable }.map(\.ruleID) ?? [])
+        let missingRules = evalCase.expectedRules.filter { !applied.contains($0) }.map(\.rawValue)
         var failures: [String: Int] = [:]
         for finding in report?.findings ?? [] where finding.severity == .hard && finding.status == .fail {
             failures[finding.ruleID.rawValue, default: 0] += 1
@@ -95,8 +112,10 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
             hardValid: hardValid, hardFailuresByRule: failures, softScore: generated ? report?.softScore : nil,
             requiredZonesCovered: generated && missingZones.isEmpty,
             requiredKindsPresent: generated && missingKinds.isEmpty, missingZones: missingZones,
-            missingKinds: missingKinds, droppedItems: result.droppedItemIDs.count, meetsThreshold: meetsThreshold,
-            passed: hardValid && missingZones.isEmpty && missingKinds.isEmpty && meetsThreshold,
+            missingKinds: missingKinds, missingRules: missingRules, unzonedKinds: unzonedKinds,
+            droppedItems: result.droppedItemIDs.count, meetsThreshold: meetsThreshold,
+            passed: hardValid && missingZones.isEmpty && missingKinds.isEmpty && missingRules.isEmpty
+                && unzonedKinds.isEmpty && meetsThreshold,
             record: result.record, report: report?.withoutOverlays, rationale: layout?.rationale, attempt: attempt)
     }
 
@@ -153,7 +172,8 @@ extension CaseOutcome {
 
 extension CaseOutcome {
     /// Decodes every field as written, except that a line without `attempt`, written before retries were recorded,
-    /// reads as the first attempt rather than being run again.
+    /// reads as the first attempt rather than being run again, and a line without `missingRules` or `unzonedKinds`,
+    /// written before those checks existed, reads as missing none (its `passed` is kept as recorded).
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -168,6 +188,8 @@ extension CaseOutcome {
             requiredKindsPresent: try container.decode(Bool.self, forKey: .requiredKindsPresent),
             missingZones: try container.decode([String].self, forKey: .missingZones),
             missingKinds: try container.decode([String].self, forKey: .missingKinds),
+            missingRules: try container.decodeIfPresent([String].self, forKey: .missingRules) ?? [],
+            unzonedKinds: try container.decodeIfPresent([String].self, forKey: .unzonedKinds) ?? [],
             droppedItems: try container.decode(Int.self, forKey: .droppedItems),
             meetsThreshold: try container.decode(Bool.self, forKey: .meetsThreshold),
             passed: try container.decode(Bool.self, forKey: .passed),

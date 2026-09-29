@@ -20,6 +20,37 @@ struct EvalReferenceTests {
         }
     }
 
+    @Test func everyCaseExpectsRulesItsReferenceIsJudgedBy() throws {
+        let cases = try EvalSuite.load(from: casesDirectory, fixtures: fixtures)
+        for evalCase in cases {
+            #expect(!evalCase.expectedRules.isEmpty, "\(evalCase.id)")
+            let room = try fixtures.room(evalCase.room)
+            let layout = try EvalReference.load(for: evalCase, from: referenceDirectory, room: room)
+            let outcome = EvalReference.outcome(of: layout, for: evalCase, in: room)
+            #expect(outcome.missingRules.isEmpty, "\(evalCase.id): \(outcome.missingRules)")
+            #expect(outcome.unzonedKinds.isEmpty, "\(evalCase.id): \(outcome.unzonedKinds)")
+        }
+    }
+
+    /// Layouts the final review of M0.5 wrote to pass a case while declaring as few relations as possible, so the rules
+    /// that judge how pieces relate did not apply. Each must fail its case, and say why.
+    @Test(arguments: [
+        ("living-rect--family-movie-nights", "degenerate-2"), ("living-rect--family-movie-nights", "degenerate-3"),
+        ("office-small--video-calls", "degenerate-1"),
+    ])
+    func aLayoutThatDeclaresFewRelationsFailsItsCase(caseID: String, name: String) throws {
+        let cases = try EvalSuite.load(from: casesDirectory, fixtures: fixtures)
+        let evalCase = try #require(cases.first { $0.id == caseID })
+        let room = try fixtures.room(evalCase.room)
+        let url = repositoryRoot.appending(path: "Tests/AtelierEvalsTests/Degenerate/\(caseID)--\(name).layout.json")
+        let layout = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: url)).validated(in: room)
+        let outcome = EvalReference.outcome(of: layout, for: evalCase, in: room)
+        #expect(!outcome.passed)
+        #expect(!outcome.missingRules.isEmpty || !outcome.unzonedKinds.isEmpty, "\(outcome)")
+        let problems = EvalReference.problems(with: layout, for: evalCase, in: room)
+        #expect(problems.contains { $0.contains("not judged by") || $0.contains("in no zone") }, "\(problems)")
+    }
+
     @Test func aLayoutThatMovesAKeptItemIsRefused() throws {
         let cases = try EvalSuite.load(from: casesDirectory, fixtures: fixtures)
         let evalCase = try #require(cases.first { !$0.brief.keptItems.isEmpty })

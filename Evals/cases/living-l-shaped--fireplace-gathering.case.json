@@ -14,6 +14,14 @@
     "schemaVersion" : 1,
     "text" : "The fireplace is the best thing about this room, and I want the seating arranged around it. There should be room for four or five people to sit and talk, with a coffee table in the middle and a rug to pull it together. No TV in here, please."
   },
+  "expectedRules" : [
+    "seatingFacesFocal",
+    "conversationDistance",
+    "coffeeTableGap",
+    "rugSizing",
+    "focalPointDefined",
+    "primaryWalkway"
+  ],
   "id" : "living-l-shaped--fireplace-gathering",
   "minimumSoftScore" : 0.7,
   "room" : "living-l-shaped",

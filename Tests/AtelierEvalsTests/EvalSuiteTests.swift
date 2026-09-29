@@ -40,6 +40,30 @@ struct EvalSuiteTests {
             to: directory.appending(path: "\(evalCase.id).case.json"))
     }
 
+    @Test func suiteRejectsACaseExpectingAnUnknownOrHardRule() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var evalCase = livingRectCase("living-rect--rules")
+        evalCase.expectedRules = ["tvViewingDistance", "sofaHappiness", "noOverlap"]
+        try write(evalCase, to: directory)
+        #expect {
+            try EvalSuite.load(from: directory, fixtures: fixtures)
+        } throws: { error in
+            guard case EvalSuiteError.invalidCase(let id, let problems) = error else { return false }
+            return id == "living-rect--rules" && problems.count == 2
+                && problems.contains { $0.contains("sofaHappiness") } && problems.contains { $0.contains("noOverlap") }
+        }
+    }
+
+    @Test func caseWrittenWithoutExpectedRulesExpectsNone() throws {
+        let evalCase = livingRectCase("living-rect--older")
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: ContractCoding.encoder.encode(evalCase)) as? [String: Any])
+        object["expectedRules"] = nil
+        let older = try JSONSerialization.data(withJSONObject: object)
+        #expect(try ContractCoding.decoder.decode(EvalCase.self, from: older) == evalCase)
+    }
+
     @Test func suiteRejectsCaseWithUnknownRoom() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

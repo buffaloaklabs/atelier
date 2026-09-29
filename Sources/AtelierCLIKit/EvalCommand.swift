@@ -149,6 +149,12 @@ public struct EvalCommand: AsyncParsableCommand {
             if !outcome.missingKinds.isEmpty {
                 parts.append("missing kinds: " + outcome.missingKinds.joined(separator: ", "))
             }
+            if !outcome.unzonedKinds.isEmpty {
+                parts.append("in no zone: " + outcome.unzonedKinds.joined(separator: ", "))
+            }
+            if !outcome.missingRules.isEmpty {
+                parts.append("expected rules not applied: " + outcome.missingRules.joined(separator: ", "))
+            }
             parts.append(String(format: "%.0f s", outcome.record.latencySeconds))
             return parts.joined(separator: "  ")
         }

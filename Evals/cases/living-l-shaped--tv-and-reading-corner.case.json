@@ -17,6 +17,14 @@
     "schemaVersion" : 1,
     "text" : "Two things happen in this room: evenings in front of the TV and quiet mornings reading with coffee. I'd like a proper TV area, plus a separate reading chair with its own lamp and a bookshelf close by."
   },
+  "expectedRules" : [
+    "tvViewingDistance",
+    "seatingFacesFocal",
+    "focalPointDefined",
+    "wallAnchoring",
+    "lightingLayers",
+    "primaryWalkway"
+  ],
   "id" : "living-l-shaped--tv-and-reading-corner",
   "minimumSoftScore" : 0.7,
   "room" : "living-l-shaped",
