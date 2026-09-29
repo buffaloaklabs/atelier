@@ -73,6 +73,14 @@ public struct ModelsCommand: AsyncParsableCommand {
         func run(console: Console) async throws {
             let environment = CommandEnvironment.current
             let descriptor = try environment.descriptor(name)
+            // A model that cannot be made never reaches a call, so nothing is reserved for it, as in `EvalRunner`.
+            let model: any LanguageModel
+            do {
+                model = try descriptor.make()
+            } catch {
+                console.error("\(name) failed (\(GenerationRecord.Failure.Kind.setup.rawValue)): \(error)")
+                throw ExitCode.failure
+            }
             let ledger = try environment.ledger(cap: cap)
             let reservation: BudgetLedger.Reservation
             do {
@@ -84,7 +92,7 @@ public struct ModelsCommand: AsyncParsableCommand {
             let clock = ContinuousClock()
             let start = clock.now
             do {
-                let session = LanguageModelSession(model: try descriptor.make(), instructions: Self.instructions)
+                let session = LanguageModelSession(model: model, instructions: Self.instructions)
                 let response = try await session.respond(to: Self.prompt, generating: ProbeAnswer.self)
                 let seconds = ModelsCommand.seconds(clock.now - start)
                 await ledger.settle(reservation, succeeded: true)

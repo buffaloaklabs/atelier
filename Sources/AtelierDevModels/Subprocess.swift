@@ -293,6 +293,8 @@
     /// whatever the exit status. Otherwise a non-zero exit fails the call:
     /// - 126 or 127 with no JSON events at all is the shell saying it could not run or find the command, a launch
     ///   failure that never reached the model;
+    /// - no JSON events at all and a usage error on stderr (`rejectedArgumentPhrases`) is a CLI that refused its
+    ///   command line, such as one too old to know a flag: a setup failure that never reached the model;
     /// - output that `CLIModelError.classify` reads as `setup`, such as a login or unknown-model message, is setup;
     /// - anything else is a transport failure.
     func checkedOutput(_ output: SubprocessOutput, terminalEvents: Set<String> = []) throws -> Data {
@@ -302,6 +304,9 @@
             let stderr = String(decoding: output.stderr, as: UTF8.self)
             let detail = stderr + String(decoding: output.stdout.suffix(1500), as: UTF8.self)
             if (output.status == 126 || output.status == 127) && events.isEmpty { throw CLIModelError.launch(detail) }
+            if events.isEmpty && rejectedArgumentPhrases.contains(where: stderr.contains) {
+                throw CLIModelError.rejectedArguments(detail)
+            }
             // Only stderr is read for setup wording: stdout can hold the model's own text.
             if CLIModelError.classify(subtype: nil, message: stderr) == .setup {
                 throw CLIModelError.reported(kind: .setup, subtype: nil, message: detail)
@@ -310,6 +315,11 @@
         }
         return output.stdout
     }
+
+    /// How the CLIs start a usage error for an unknown flag: `claude` (commander) prints "error: unknown option '…'"
+    /// and `codex` (clap) "error: unexpected argument '…' found". Read from the installed binaries' strings (`claude`
+    /// 2.1.284, `codex` 0.153.4), not from a real failure.
+    let rejectedArgumentPhrases = ["error: unknown option '", "error: unexpected argument '"]
 
     /// Each line of `output` that parses as a JSON object.
     func jsonEvents(in output: Data) -> [[String: Any]] {

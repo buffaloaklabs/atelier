@@ -51,6 +51,8 @@
     public enum CLIModelError: Error, CustomStringConvertible {
         /// The CLI could not be started, or the shell could not find or run it (exit 126 or 127).
         case launch(String)
+        /// The CLI refused its command line before starting a session, as one too old to know a flag does.
+        case rejectedArguments(String)
         /// The CLI exited non-zero.
         case failed(status: Int32, stderr: String)
         /// The output ended without the result it should end with.
@@ -65,6 +67,7 @@
         public var description: String {
             switch self {
             case .launch(let message): "could not launch CLI: \(message)"
+            case .rejectedArguments(let message): "CLI refused its arguments: \(message.suffix(800))"
             case .failed(let status, let stderr): "CLI exited \(status): \(stderr.suffix(800))"
             case .truncated(let output): "CLI output ended without a result: \(output.suffix(800))"
             case .unparseable(let text):
@@ -114,7 +117,7 @@
     extension CLIModelError: GenerationFailureClassifying {
         public var failureKind: GenerationRecord.Failure.Kind {
             switch self {
-            case .launch, .unsupported: .setup
+            case .launch, .rejectedArguments, .unsupported: .setup
             case .failed, .truncated: .transport
             case .timedOut: .timeout
             case .unparseable: .answer
@@ -127,10 +130,11 @@
             return nil
         }
 
-        /// A CLI that could not be launched, or a request it cannot take, never reached the model.
+        /// A CLI that could not be launched, that refused its arguments, or a request it cannot take, never reached the
+        /// model.
         public var precedesModelCall: Bool {
             switch self {
-            case .launch, .unsupported: true
+            case .launch, .rejectedArguments, .unsupported: true
             default: false
             }
         }

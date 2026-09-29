@@ -90,6 +90,28 @@ struct ModelCommandsTests {
         #expect(try ledgerCount(data) == 1)
     }
 
+    @Test func probeOfAModelThatCannotBeMadeCountsNoCall() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        struct Unmakeable: Error, CustomStringConvertible {
+            var description: String { "no such model" }
+        }
+        let environment = CommandEnvironment(
+            variables: ["ATELIER_DATA_DIR": data.path], knownModels: [],
+            resolveModel: { name in
+                ModelDescriptor(name: name, billing: .subscription, concurrency: 1) { throw Unmakeable() }
+            })
+        let captured = CapturedConsole()
+        await #expect(throws: ExitCode.failure) {
+            try await CommandEnvironment.$current.withValue(environment) {
+                try await ModelsCommand.Probe.parse(["broken"]).run(console: captured.console)
+            }
+        }
+        #expect(captured.errorText.contains("setup"), "\(captured.errorText)")
+        #expect(captured.errorText.contains("no such model"))
+        #expect(!FileManager.default.fileExists(atPath: data.appendingPathComponent("evals/ledger.json").path))
+    }
+
     @Test func designCommandWritesLayoutAndPrintsReport() async throws {
         let data = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: data) }

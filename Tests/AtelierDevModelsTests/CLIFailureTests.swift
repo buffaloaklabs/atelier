@@ -172,5 +172,24 @@
                     "", stderr: "Error: model 'gpt-9' does not exist or you do not have access to it", status: 1))
             #expect(unknown.failureKind == .setup)
         }
+
+        /// A CLI too old to know a flag stops before it starts a session: no event, a usage error on stderr.
+        @Test func aCLIThatRejectsAnArgumentNeverReachedTheModel() async throws {
+            let claude = try #require(
+                await claudeFailure("", stderr: "error: unknown option '--json-schema'\n", status: 1))
+            let codex = try #require(
+                await codexFailure(
+                    "",
+                    stderr: "error: unexpected argument '--output-schema' found\n\nUsage: codex exec [OPTIONS]\n",
+                    status: 2))
+            for error in [claude, codex] {
+                #expect(error.failureKind == .setup, "\(error)")
+                #expect(error.precedesModelCall, "\(error)")
+            }
+            // Once the CLI has started a session, the same words on stderr are not taken for a usage error.
+            let started = try #require(
+                await claudeFailure(claudeInit + "\n", stderr: "error: unknown option '--json-schema'\n", status: 1))
+            #expect(!started.precedesModelCall)
+        }
     }
 #endif
