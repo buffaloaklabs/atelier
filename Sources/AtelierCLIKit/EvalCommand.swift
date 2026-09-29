@@ -186,7 +186,8 @@ public struct EvalCommand: AsyncParsableCommand {
                     summary.model, "passed \(EvalMetrics.rateText(summary.passed, of: summary.scored))",
                     "hard-valid \(EvalMetrics.rateText(summary.hardValid, of: summary.scored))",
                     "soft \(summary.meanSoftScore.map { String(format: "%.2f", $0) } ?? "—")",
-                    "transport errors \(summary.transportErrors)", "setup errors \(summary.setupErrors)",
+                    "timeouts \(summary.timeouts)", "transport errors \(summary.transportErrors)",
+                    "setup errors \(summary.setupErrors)",
                 ].joined(separator: "  ")
             }
         }

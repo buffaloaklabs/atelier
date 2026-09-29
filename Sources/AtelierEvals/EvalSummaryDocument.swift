@@ -13,12 +13,12 @@ public enum EvalSummaryDocument {
             "",
             promptLine(run),
             "",
-            "Rates count only the outcomes that are the model's doing: its layouts and its unusable answers. Transport "
-                + "and setup errors are counted apart.",
+            "Rates count only the outcomes that are the model's doing: its layouts, its unusable answers and its calls "
+                + "that ran to the time limit (Timeouts). Transport and setup errors are counted apart.",
             "",
             "| Model | Path | Cases | Passed | Generated | Hard-valid | Coverage | Mean soft score | Median latency | "
-                + "Mean tokens in / out | Transport errors | Setup errors |",
-            "|---|---|---|---|---|---|---|---|---|---|---|---|",
+                + "Mean tokens in / out | Timeouts | Transport errors | Setup errors |",
+            "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
         ]
         for summary in summaries {
             let cells = [
@@ -30,7 +30,7 @@ public enum EvalSummaryDocument {
                 summary.meanSoftScore.map { String(format: "%.2f", $0) } ?? "—",
                 summary.medianLatencySeconds.map { String(format: "%.1f s", $0) } ?? "—",
                 "\(Int(summary.meanInputTokens.rounded())) / \(Int(summary.meanOutputTokens.rounded()))",
-                "\(summary.transportErrors)", "\(summary.setupErrors)",
+                "\(summary.timeouts)", "\(summary.transportErrors)", "\(summary.setupErrors)",
             ]
             lines.append("| " + cells.joined(separator: " | ") + " |")
         }

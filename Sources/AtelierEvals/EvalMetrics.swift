@@ -2,15 +2,16 @@ import Foundation
 
 /// One model's results on one path across a run's cases (spec section 9's metrics).
 ///
-/// The rates are over the outcomes that are the model's doing (`scored`): layouts it produced and answers it got
-/// wrong. Final transport failures and setup failures say nothing about the model, so they are left out of every rate
-/// and counted in `transportErrors` and `setupErrors`.
+/// The rates are over the outcomes that are the model's doing (`scored`, `CaseOutcome.countsForModel`): layouts it
+/// produced, answers it got wrong, and calls that ran to the time limit. Final transport failures and setup failures
+/// say nothing about the model, so they are left out of every rate and counted in `transportErrors` and `setupErrors`.
 public struct ModelSummary: Codable, Sendable, Equatable {
     public var model: String
     public var path: String
     /// Cases attempted.
     public var cases: Int
-    /// Cases whose outcome is the model's doing: a layout, or an `answer` failure. The denominator of every rate.
+    /// Cases whose outcome is the model's doing: a layout, an `answer` failure or a `timeout`. The denominator of every
+    /// rate.
     public var scored: Int
     /// Cases that produced a layout.
     public var generated: Int
@@ -23,6 +24,8 @@ public struct ModelSummary: Codable, Sendable, Equatable {
     public var transportErrors: Int
     /// Cases the harness or the request could not run.
     public var setupErrors: Int
+    /// Cases whose call ran to the time limit; counted in `scored`, as neither generated nor passed.
+    public var timeouts: Int
     /// `passed / scored`, or nil when nothing was scored; likewise the other rates.
     public var passRate: Double?
     public var generatedRate: Double?
@@ -61,7 +64,7 @@ public enum EvalMetrics {
     }
 
     private static func summary(key: GroupKey, outcomes: [CaseOutcome]) -> ModelSummary {
-        let scored = outcomes.filter { !$0.transportFailed && !$0.setupFailed }
+        let scored = outcomes.filter(\.countsForModel)
         let generated = scored.filter(\.generated)
         let valid = scored.filter(\.hardValid)
         let passed = scored.filter(\.passed).count
@@ -80,7 +83,7 @@ public enum EvalMetrics {
             model: key.model, path: key.path, cases: outcomes.count, scored: scored.count, generated: generated.count,
             passed: passed, hardValid: valid.count, covered: covered,
             transportErrors: outcomes.filter(\.transportFailed).count,
-            setupErrors: outcomes.filter(\.setupFailed).count,
+            setupErrors: outcomes.filter(\.setupFailed).count, timeouts: outcomes.filter(\.timedOut).count,
             passRate: rate(passed), generatedRate: rate(generated.count), hardValidRate: rate(valid.count),
             coverageRate: rate(covered), meanSoftScore: mean(valid.compactMap(\.softScore)),
             hardFailuresByRule: failures, medianLatencySeconds: median(generated.map(\.record.latencySeconds)),

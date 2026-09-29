@@ -195,6 +195,7 @@ public enum HTMLReport {
             guard let failure = outcome.record.failure else { return ["No layout."] }
             switch failure.kind {
             case .transport: return ["The call failed (attempt \(outcome.attempt)): \(failure.message)"]
+            case .timeout: return ["The call ran to the time limit: \(failure.message)"]
             case .answer: return ["The answer was unusable: \(failure.message)"]
             case .setup: return ["The call could not be made as set up: \(failure.message)"]
             }

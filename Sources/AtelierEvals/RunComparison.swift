@@ -101,7 +101,7 @@ public enum RunComparison {
         let before = Dictionary(uniqueKeysWithValues: EvalMetrics.summarize(a).map { ("\($0.model)|\($0.path)", $0) })
         let after = Dictionary(uniqueKeysWithValues: EvalMetrics.summarize(b).map { ("\($0.model)|\($0.path)", $0) })
         // Only outcomes that are the model's doing can flip: a transport or setup failure says nothing about it.
-        let scored = { (outcome: CaseOutcome) in !outcome.transportFailed && !outcome.setupFailed }
+        let scored = { (outcome: CaseOutcome) in outcome.countsForModel }
         let passedBefore = Dictionary(
             a.filter(scored).map { ($0.key, $0.passed) }, uniquingKeysWith: { _, last in last })
         let passedAfter = Dictionary(

@@ -414,6 +414,46 @@ struct EvalRunnerTests {
         #expect(try await ledger.subscriptionCallsUsed == 3)
     }
 
+    /// A call that ran to the harness's time limit, as a CLI-backed model reports it.
+    private struct RanToTheLimit: GenerationFailureClassifying, CustomStringConvertible {
+        var failureKind: GenerationRecord.Failure.Kind { .timeout }
+        var rawAnswer: String? { nil }
+        var description: String { "CLI did not finish within 1200.0 seconds" }
+    }
+
+    @Test func aCallThatRunsToTheTimeLimitIsTheModelsResultAndIsNotRetried() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "timeout")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let cases = [livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "SLOW")]
+        func model() -> ScriptedLanguageModel {
+            ScriptedLanguageModel { request in
+                request.prompt.contains("SLOW") ? .failure(RanToTheLimit()) : .text(ScriptedProposals.livingRect)
+            }
+        }
+        let status = try await runner(
+            cases: cases, models: [descriptor("m", model: model())], store: store, ledger: ledger
+        )
+        .run { _ in }
+        // A timeout is a result, not an error of the run.
+        #expect(status == .completed)
+        let slow = try #require(store.outcomes().first { $0.caseID == "living-rect--b" })
+        #expect(slow.record.failure?.kind == .timeout)
+        #expect(slow.timedOut && !slow.needsRetry && slow.countsForModel)
+        #expect(try await ledger.entries.map(\.outcome).sorted { $0.rawValue < $1.rawValue } == [.failed, .succeeded])
+
+        let second = model()
+        _ = try await runner(cases: cases, models: [descriptor("m", model: second)], store: store, ledger: ledger)
+            .run { _ in }
+        #expect(second.requests.isEmpty)
+
+        // It stays in the denominator: one pass of two cases attempted.
+        let summary = try #require(EvalMetrics.summarize(store.outcomes()).first)
+        #expect(summary.scored == 2 && summary.timeouts == 1 && summary.transportErrors == 0)
+        #expect(summary.passRate == 0.5)
+    }
+
     @Test(arguments: [1, 3])
     func cancellingARunSpendsOnlyTheCallsThatStarted(concurrency: Int) async throws {
         let directory = try temporaryDirectory()

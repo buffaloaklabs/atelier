@@ -44,8 +44,8 @@
         /// The shell that runs each command; tests point it at a missing file to make launches fail.
         let shell: URL
 
-        /// 20 minutes: a direct-layout call with long reasoning has taken over 8 (Sonnet 5, 514 s), and a call that
-        /// times out is counted and then retried.
+        /// 20 minutes: a direct-layout call with long reasoning has taken over 8 (Sonnet 5, 514 s). A call that runs
+        /// this long is counted as the model's result (a `timeout` failure) and is not retried.
         public static let defaultTimeout: Duration = .seconds(1200)
 
         public init(timeout: Duration = SystemSubprocess.defaultTimeout) {

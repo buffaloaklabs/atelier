@@ -115,7 +115,8 @@
         public var failureKind: GenerationRecord.Failure.Kind {
             switch self {
             case .launch, .unsupported: .setup
-            case .failed, .truncated, .timedOut: .transport
+            case .failed, .truncated: .transport
+            case .timedOut: .timeout
             case .unparseable: .answer
             case .reported(let kind, _, _): kind
             }

@@ -371,7 +371,8 @@
             #expect(CLIModelError.launch("no such file").failureKind == .setup)
             #expect(CLIModelError.unsupported("tools").failureKind == .setup)
             #expect(CLIModelError.failed(status: 1, stderr: "boom").failureKind == .transport)
-            #expect(CLIModelError.timedOut(.seconds(600)).failureKind == .transport)
+            // A call that runs to the time limit is the model still working, not a network failure.
+            #expect(CLIModelError.timedOut(.seconds(600)).failureKind == .timeout)
             #expect(CLIModelError.truncated("…").failureKind == .transport)
             #expect(CLIModelError.unparseable("prose").failureKind == .answer)
             #expect(CLIModelError.unparseable("prose").rawAnswer == "prose")

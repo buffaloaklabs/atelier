@@ -6,7 +6,8 @@
 
     @Suite(.serialized) struct SubprocessTests {
         @Test func defaultTimeoutOutlastsALongReasoningCall() {
-            // Sonnet 5 took 514 s on a direct-layout call in the smoke run; a timeout counts the call and then retries it.
+            // Sonnet 5 took 514 s on a direct-layout call in the smoke run; a call that runs to the limit is counted as
+            // the model's result and not retried.
             #expect(SystemSubprocess.defaultTimeout == .seconds(1200))
             #expect(SystemSubprocess().timeout == SystemSubprocess.defaultTimeout)
         }

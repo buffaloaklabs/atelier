@@ -139,6 +139,17 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         record.failure?.kind == .setup
     }
 
+    /// Whether the call ran to the harness's time limit (a `timeout` failure), which counts against the model.
+    public var timedOut: Bool {
+        record.failure?.kind == .timeout
+    }
+
+    /// Whether the outcome is the model's doing and so counts in its rates: a layout, an unusable answer or a call
+    /// that ran to the time limit. Transport and setup failures say nothing about the model.
+    public var countsForModel: Bool {
+        !transportFailed && !setupFailed
+    }
+
     /// The most attempts a case and model get in one run directory: the first, and one retry after a transport
     /// failure.
     public static let maximumAttempts = 2

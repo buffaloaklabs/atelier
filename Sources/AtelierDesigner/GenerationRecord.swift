@@ -60,10 +60,14 @@ extension GenerationRecord {
             /// language or capability is unsupported, the model cannot be made, the room cannot be loaded, or the CLI
             /// cannot be launched. Never retried; does not count against the model.
             case setup
-            /// The call did not complete and may on a retry: a non-zero exit, a timeout, cancellation, a rate or quota
-            /// limit, the network, the service, concurrent requests, missing assets, or a truncated CLI stream.
-            /// Retried once per case and model in a run.
+            /// The call did not complete and may on a retry: a non-zero exit, a service's own timeout, cancellation, a
+            /// rate or quota limit, the network, the service, concurrent requests, missing assets, or a truncated CLI
+            /// stream. Retried once per case and model in a run.
             case transport
+            /// The call ran to the harness's time limit (`SystemSubprocess.timeout`) with the model still working: the
+            /// model's result, like `answer`. Counts against the model, is counted in the ledger as a failed call, and
+            /// is never retried.
+            case timeout
         }
 
         public var kind: Kind

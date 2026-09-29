@@ -344,7 +344,8 @@ public struct EvalRunner: Sendable {
             // No request reached the model, so nothing was spent.
             await ledger.release(reservation)
         } else {
-            await ledger.settle(reservation, succeeded: generated.record.failure?.kind != .transport)
+            let kind = generated.record.failure?.kind
+            await ledger.settle(reservation, succeeded: kind != .transport && kind != .timeout)
         }
         let outcome = CaseOutcome(evalCase: work.evalCase, generated: generated, attempt: work.attempt)
         var svg: String?
