@@ -50,15 +50,16 @@ public struct PassageConnectivityRule: DesignRule {
                     name: "widest step to the access point", value: step, unit: .meters,
                     acceptable: constants.sidleWidth...Double.infinity)
                 detail =
-                    "a walkway arrives, but the last step to it is \(feetAndInches(step)) wide, under "
-                    + "\(feetAndInches(constants.sidleWidth))"
+                    "a walkway arrives, but the last step to it is "
+                    + Self.shortfall(
+                        step, under: constants.sidleWidth, accuracy: constants.gridCellSize / 2, wide: true)
             } else {
                 measurement = RuleMeasurement(
                     name: "widest path from \(first.entry.id)", value: first.reach.walkwayWidth, unit: .meters,
                     acceptable: walkway...Double.infinity)
                 detail =
-                    "the widest walkway to it from \(first.entry.id) is \(feetAndInches(first.reach.walkwayWidth)), "
-                    + "under \(feetAndInches(walkway))"
+                    "the widest walkway to it from \(first.entry.id) is "
+                    + Self.shortfall(first.reach.walkwayWidth, under: walkway, accuracy: constants.gridCellSize / 2)
             }
             var overlays = [Overlay(.shape(point.useZone.shape), kind: .violation)]
             if let route = context.widestRoute(from: first.entry, to: point) {
@@ -95,4 +96,22 @@ func marker(at point: Vec2) -> ConvexShape {
         point + Vec2(x: 0, z: -size), point + Vec2(x: size, z: 0), point + Vec2(x: 0, z: size),
         point + Vec2(x: -size, z: 0),
     ])
+}
+
+extension PassageConnectivityRule {
+    /// "`measured`, under `required`" for a message, with " wide" after `measured` when `wide`: in feet and inches, or,
+    /// when the two read the same in feet and inches, in meters with as many decimals as tell them apart. A shortfall
+    /// of at most `accuracy`, the measurement's own error, says so, since the true width may meet the requirement.
+    static func shortfall(_ measured: Double, under required: Double, accuracy: Double, wide: Bool = false) -> String {
+        var (a, b) = (feetAndInches(measured), feetAndInches(required))
+        if a == b {
+            let digits =
+                (2...4).first { String(format: "%.\($0)f", measured) != String(format: "%.\($0)f", required) } ?? 4
+            (a, b) = (String(format: "%.\(digits)f m", measured), String(format: "%.\(digits)f m", required))
+        }
+        let within =
+            required - measured <= accuracy + 1e-9
+            ? ", within the measurement's ±\(String(format: "%g", accuracy * 100)) cm" : ""
+        return "\(a)\(wide ? " wide" : ""), under \(b)\(within)"
+    }
 }

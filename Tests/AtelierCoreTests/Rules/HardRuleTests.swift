@@ -387,6 +387,19 @@ struct HardRuleTests {
 
     // MARK: passageConnectivity
 
+    @Test func aShortfallWithinTheMeasurementsErrorSaysSoAndShowsTheDifference() {
+        let accuracy = RuleConstants.standard.gridCellSize / 2
+        func text(_ measured: Double, _ required: Double) -> String {
+            PassageConnectivityRule.shortfall(measured, under: required, accuracy: accuracy)
+        }
+        // Equal in feet and inches: meters, with as many decimals as tell the two apart.
+        #expect(text(0.6065, 0.61) == "0.607 m, under 0.610 m, within the measurement's ±2.5 cm")
+        #expect(text(0.6096, 0.61) == "0.6096 m, under 0.6100 m, within the measurement's ±2.5 cm")
+        #expect(text(0.5987, 0.61) == "1′ 11½″, under 2′ 0″, within the measurement's ±2.5 cm")
+        #expect(text(0.51, 0.61) == "1′ 8″, under 2′ 0″")
+        #expect(text(0.30, 0.35) == "1′ 0″, under 1′ 2″")
+    }
+
     @Test func passageConnectivityPassesOnGoodLayouts() throws {
         for room in ["living-rect", "bedroom-rect", "office-small", "dining-rect"] {
             expectAllPass(try fixtureReport(room, "good"), "passageConnectivity")

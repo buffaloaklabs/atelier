@@ -33,7 +33,7 @@
   "findings" : [
     {"message":"No fixed feature blocks the floor.","ruleID":"fixedFeatureClear","status":"notApplicable"},
     {"message":"No fireplace.","ruleID":"fireplaceClear","status":"notApplicable"},
-    {"itemIDs":["bed-1"],"measurements":[{"acceptable":{"min":0.61},"name":"widest path from door-1","unit":"meters","value":0.5987}],"message":"Queen bed (right) cannot be reached from door-1: the widest walkway to it from door-1 is 1′ 11½″, under 2′ 0″.","openingIDs":["door-1"],"ruleID":"passageConnectivity","status":"fail"},
+    {"itemIDs":["bed-1"],"measurements":[{"acceptable":{"min":0.61},"name":"widest path from door-1","unit":"meters","value":0.5987}],"message":"Queen bed (right) cannot be reached from door-1: the widest walkway to it from door-1 is 1′ 11½″, under 2′ 0″, within the measurement's ±2.5 cm.","openingIDs":["door-1"],"ruleID":"passageConnectivity","status":"fail"},
     {"message":"No coffee table in front of a sofa.","ruleID":"coffeeTableGap","status":"notApplicable"},
     {"message":"No seats face each other in a conversation or media zone.","ruleID":"conversationDistance","status":"notApplicable"},
     {"message":"No TV with a seat in its zone.","ruleID":"tvViewingDistance","status":"notApplicable"},
