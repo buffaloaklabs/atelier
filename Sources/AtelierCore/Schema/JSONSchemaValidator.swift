@@ -110,7 +110,8 @@ public enum JSONSchemaValidator {
             } else if matching == 0 {
                 // For a tagged union, report against the alternative whose `type` matches; for another union
                 // discriminated by a constant, such as a hinged door's `style`, against the alternative whose constant
-                // matches; otherwise against the alternative that came closest.
+                // matches, or, when the value is none any alternative allows, name every allowed value; otherwise
+                // against the alternative that came closest.
                 if case .object(let object) = value, case .string(let tag) = object["type"],
                     let tagged = alternatives.firstIndex(where: { $0.typeTag(definitions: definitions) == tag })
                 {
@@ -128,6 +129,14 @@ public enum JSONSchemaValidator {
                     })
                 {
                     issues.append(contentsOf: results[discriminated])
+                } else if case .object(let object) = value,
+                    let (name, allowed) = JSONSchema.discriminator(of: alternatives, definitions: definitions),
+                    case .string(let text) = object[name], !allowed.contains(text)
+                {
+                    issues.append(
+                        ValidationIssue(
+                            path: "\(path)/\(escape(name))",
+                            problem: "is '\(text)', which is not one of: \(allowed.joined(separator: ", "))"))
                 } else if let closest = results.min(by: { $0.count < $1.count }) {
                     issues.append(contentsOf: closest)
                 }
@@ -164,6 +173,46 @@ extension JSONSchema {
 }
 
 extension JSONSchema {
+    /// The property that tells a union's object alternatives apart, and every value any alternative allows for it, in
+    /// order: a property that is a `const` in at least one alternative and a `const` or a string `enum` in all of them.
+    /// `nil` when there is none, or an alternative is not an object.
+    fileprivate static func discriminator(
+        of alternatives: [JSONSchema],
+        definitions: [String: JSONSchema]
+    ) -> (name: String, allowed: [String])? {
+        let objects = alternatives.map { $0.resolvedProperties(definitions: definitions) }
+        guard let first = objects.first, let firstProperties = first, objects.allSatisfy({ $0 != nil }) else {
+            return nil
+        }
+        for name in firstProperties.keys.sorted() {
+            var allowed: [String] = []
+            var hasConstant = false
+            var constrainedEverywhere = true
+            for properties in objects.compactMap({ $0 }) {
+                switch properties[name] {
+                case .const(let value):
+                    hasConstant = true
+                    if !allowed.contains(value) { allowed.append(value) }
+                case .string(let values?, _, _):
+                    allowed += values.filter { !allowed.contains($0) }
+                default:
+                    constrainedEverywhere = false
+                }
+            }
+            if hasConstant && constrainedEverywhere { return (name, allowed) }
+        }
+        return nil
+    }
+
+    /// The properties of an object schema, through a `ref`; `nil` for any other schema.
+    fileprivate func resolvedProperties(definitions: [String: JSONSchema]) -> [String: JSONSchema]? {
+        switch self {
+        case .object(let properties, _, _, _): properties
+        case .ref(let name): definitions[name]?.resolvedProperties(definitions: definitions)
+        default: nil
+        }
+    }
+
     /// Whether this is an object schema with a `const` property that `object` holds the same string for.
     fileprivate func matchesConstant(in object: [String: JSONValue], definitions: [String: JSONSchema]) -> Bool {
         switch self {
