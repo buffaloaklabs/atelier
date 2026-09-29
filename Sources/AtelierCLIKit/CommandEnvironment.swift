@@ -125,6 +125,14 @@ public struct CommandEnvironment: Sendable {
     }
 }
 
+/// What `Interrupt.cancellingOnSignal` shares with its signal handler.
+private struct InterruptState {
+    /// Cancels the work, once it has started.
+    var cancelWork: (@Sendable () -> Void)?
+    /// How many signals have arrived.
+    var signals = 0
+}
+
 /// Cancels work when the process receives a signal, and ends the process on the second.
 public enum Interrupt {
     /// Runs `work` in a task and cancels that task when the process receives `signalNumber` (SIGINT, Ctrl-C, by
@@ -142,20 +150,22 @@ public enum Interrupt {
         onRepeat: (@Sendable () -> Void)? = nil,
         _ work: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
-        let task = Task { try await work() }
+        // The source is registered before the work starts, so a signal that arrives at once is not lost, and a signal
+        // that arrives before the task exists cancels it as soon as it does.
+        let state = Mutex(InterruptState())
         let previous = signal(signalNumber, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .global())
-        let received = Mutex(0)
         let repeatAction = onRepeat ?? { quit(status: 128 + signalNumber) }
         source.setEventHandler {
             // One event may stand for several signals that arrived together.
-            let count = received.withLock { count in
-                count += Int(source.data)
-                return count
+            let received = Int(source.data)
+            let (first, count) = state.withLock { state in
+                state.signals += received
+                return (state.signals == received, state.signals)
             }
-            if count == Int(source.data) {
+            if first {
                 onSignal()
-                task.cancel()
+                state.withLock { $0.cancelWork?() }
                 if count > 1 { repeatAction() }
             } else {
                 repeatAction()
@@ -165,6 +175,11 @@ public enum Interrupt {
         defer {
             source.cancel()
             signal(signalNumber, previous)
+        }
+        let task = Task { try await work() }
+        state.withLock { state in
+            state.cancelWork = { task.cancel() }
+            if state.signals > 0 { task.cancel() }
         }
         return try await withTaskCancellationHandler {
             try await task.value
