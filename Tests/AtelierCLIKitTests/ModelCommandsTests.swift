@@ -245,7 +245,7 @@ struct ModelCommandsTests {
                 }
                 try await Task.sleep(for: .seconds(120))
             }
-            Issue.record("the work was not cancelled")
+            Issue.record("the work was not canceled")
         } catch {
             #expect(error is CancellationError)
         }

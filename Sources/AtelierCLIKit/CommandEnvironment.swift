@@ -141,8 +141,8 @@ public enum Interrupt {
     /// signal's default action is off, so the process does not die of it; the previous action is restored afterwards.
     /// The default `onRepeat` is `quit(status:)`.
     ///
-    /// Cancelling `work` cancels its child tasks, and a CLI-backed model call terminates its CLI's whole process group
-    /// when cancelled (`SystemSubprocess`). The terminal's Ctrl-C does not reach those CLIs itself: each leads its own
+    /// Canceling `work` cancels its child tasks, and a CLI-backed model call terminates its CLI's whole process group
+    /// when canceled (`SystemSubprocess`). The terminal's Ctrl-C does not reach those CLIs itself: each leads its own
     /// process group.
     public static func cancellingOnSignal<Value: Sendable>(
         _ signalNumber: Int32 = SIGINT,

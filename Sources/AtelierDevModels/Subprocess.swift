@@ -33,7 +33,7 @@
     /// (see `script`), so a startup file cannot put them back.
     ///
     /// No call blocks a thread of Swift's cooperative pool: output is read by dispatch-source handlers, stdin is
-    /// written on a dispatch queue, and exit is observed through the process's termination handler. Cancelling the
+    /// written on a dispatch queue, and exit is observed through the process's termination handler. Canceling the
     /// calling task terminates the child and throws `CancellationError`; a call that runs longer than `timeout`
     /// terminates the child and throws `CLIModelError.timedOut`. Terminating signals the child's whole process group
     /// (the child leads its own), so helpers the CLI started end too; whatever ignores SIGTERM gets SIGKILL five
@@ -139,7 +139,7 @@
                 state.continuation = continuation
                 return state.stopReason != nil
             }
-            // Cancelled before anything launched: nothing to terminate.
+            // Canceled before anything launched: nothing to terminate.
             guard !cancelledEarly else { return finish() }
 
             process.standardInput = input

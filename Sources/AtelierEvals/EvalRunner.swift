@@ -56,7 +56,7 @@ public enum RunStatus: String, Codable, Sendable {
     /// A model's usage limit was reached: no further call went to that model, and its remaining cases were recorded
     /// as not run. A resume after the limit resets runs them, without counting a retry.
     case stoppedAtLimit
-    /// The run's task was cancelled: the calls in flight were stopped (their CLIs terminated), counted, and left without
+    /// The run's task was canceled: the calls in flight were stopped (their CLIs terminated), counted, and left without
     /// an outcome, and no other call started. A resume runs every case that has no outcome.
     case cancelled
 }
@@ -115,7 +115,7 @@ public struct EvalRunner: Sendable {
         var outcome: CaseOutcome
         var layout: Layout?
         var svg: String?
-        /// Whether the call was stopped because the run was cancelled; its outcome is not stored.
+        /// Whether the call was stopped because the run was canceled; its outcome is not stored.
         var interrupted = false
     }
 
@@ -133,11 +133,11 @@ public struct EvalRunner: Sendable {
     /// `record.failure` set, and the run goes on. The status is `completedWithErrors` when any case and model ends with
     /// a transport or setup failure or an outcome could not be stored.
     ///
-    /// Cancelling the calling task stops the run promptly: no new call is reserved or started, and the calls in flight
-    /// are cancelled too, which terminates their CLIs. A call stopped that way stays counted in the ledger (the model
+    /// Canceling the calling task stops the run promptly: no new call is reserved or started, and the calls in flight
+    /// are canceled too, which terminates their CLIs. A call stopped that way stays counted in the ledger (the model
     /// may have done work) but gets no outcome, like a case that never started, so a resume runs it again as the same
     /// attempt; a call that had already produced its layout is stored. The status is `cancelled`. A reservation made
-    /// just as the task was cancelled is released, not counted. Layouts are scored inside the child tasks, off the caller's actor,
+    /// just as the task was canceled is released, not counted. Layouts are scored inside the child tasks, off the caller's actor,
     /// once each. At the end, `report.html` is written from every outcome the store holds.
     ///
     /// A rerun must use the settings `run.json` records (`attachPlanImage`) and, for every case id it records, the same
@@ -210,7 +210,7 @@ public struct EvalRunner: Sendable {
         // The models whose usage limit was reached in this pass.
         var limited = Set<Int>()
         var stoppedAtBudget = false
-        var cancelled = false
+        var canceled = false
         var storeFailed = false
         func keep(_ finished: Finished) {
             guard !finished.interrupted else { return }
@@ -227,8 +227,8 @@ public struct EvalRunner: Sendable {
 
         await withTaskGroup(of: Finished.self) { group in
             while true {
-                if Task.isCancelled && !cancelled {
-                    cancelled = true
+                if Task.isCancelled && !canceled {
+                    canceled = true
                     for index in queues.indices { queues[index].removeAll() }
                 }
                 for index in models.indices {
@@ -293,7 +293,7 @@ public struct EvalRunner: Sendable {
             keys.contains($0.key) && ($0.transportFailed || $0.setupFailed)
         }
         let status: RunStatus =
-            if cancelled {
+            if canceled {
                 .cancelled
             } else if stoppedAtBudget {
                 .stoppedAtBudget
@@ -356,7 +356,7 @@ public struct EvalRunner: Sendable {
         reservation: BudgetLedger.Reservation
     ) async -> Finished {
         let generated = await generator.generate(room: room, brief: work.evalCase.brief)
-        // A call that failed while the run was being cancelled was stopped by the cancellation: it says nothing about
+        // A call that failed while the run was being canceled was stopped by the cancellation: it says nothing about
         // the model or the service.
         let interrupted = Task.isCancelled && generated.record.failure != nil
         if generated.record.failure?.beforeModelCall == true {
