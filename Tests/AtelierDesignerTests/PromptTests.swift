@@ -428,6 +428,14 @@ struct PromptTests {
         #expect(deadZone.contains("the routes primaryWalkway measures"))
     }
 
+    @Test func passageConnectivitySaysWhatNarrowsAPath() throws {
+        let lines = RuleDigest.text(catalog: .standard, constants: .standard).split(separator: "\n")
+        let rule = try #require(lines.first { $0.hasPrefix("- passageConnectivity ") })
+        #expect(
+            rule.contains("walls, fixed features that block the floor and every floor item, however small"), "\(rule)")
+        #expect(rule.contains("rugs, wall-mounted items and surface items do not"), "\(rule)")
+    }
+
     @Test func procedureSaysAZoneCannotFaceItsOwnSeat() throws {
         let room = try catalog.room("living-rect")
         let procedure = try #require(

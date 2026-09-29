@@ -98,7 +98,10 @@ public enum RuleDigest {
                 + "\(M.preciseMeters(c.minimumPassageWidth / 2)) of the use zone (the grown zone). Then the last step "
                 + "to the access point may pass through a gap as narrow as \(M.meters(c.sidleWidth)), such as between "
                 + "a sofa and its coffee table, but only inside that grown zone; a gap under \(M.meters(c.minimumPassageWidth)) "
-                + "anywhere else blocks the way. Paths are measured from just inside each door or passage, so a "
+                + "anywhere else blocks the way. A path's width is the clear floor between walls, fixed features that "
+                + "block the floor and every floor item, however small: a side table, an ottoman, a plant or a floor "
+                + "lamp narrows a path as much as a sofa does, while rugs, wall-mounted items and surface items do not. "
+                + "Paths are measured from just inside each door or passage, so a "
                 + "doorway's own width does not limit them. A room with no door or passage makes every layout invalid."
         },
         // Soft rules.
