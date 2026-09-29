@@ -53,6 +53,13 @@ public struct EvalCommand: AsyncParsableCommand {
         @Option(help: "Resume the run in this directory instead of starting a new one.")
         var resume: String?
 
+        @Flag(
+            help: """
+                With --resume, go on although the prompt differs from the one the run recorded, or the run recorded \
+                none; the run then records both prompts.
+                """)
+        var allowPromptChange = false
+
         public init() {}
 
         public func run() async throws {
@@ -117,7 +124,8 @@ public struct EvalCommand: AsyncParsableCommand {
                     + "subscription calls used.")
             let runner = EvalRunner(
                 cases: selected, models: descriptors, fixtures: fixtures, store: store, ledger: ledger,
-                attachPlanImage: !noImage, planImages: RenderedPlanImages(), planSVG: RenderedPlanSVG())
+                attachPlanImage: !noImage, planImages: RenderedPlanImages(), planSVG: RenderedPlanSVG(),
+                commit: SourceCommit.current(), allowPromptChange: allowPromptChange)
             let status: RunStatus
             do {
                 status = try await runner.run { outcome in console.output(Self.line(outcome)) }
@@ -213,7 +221,9 @@ public struct EvalCommand: AsyncParsableCommand {
         public func run() async throws {
             let first = try EvalCommand.store(before)
             let second = try EvalCommand.store(after)
-            print(RunComparison.compare(first.outcomes(), second.outcomes()).markdown, terminator: "")
+            let report = RunComparison.compare(
+                first.outcomes(), second.outcomes(), firstRun: try? first.runInfo(), secondRun: try? second.runInfo())
+            print(report.markdown, terminator: "")
         }
     }
 

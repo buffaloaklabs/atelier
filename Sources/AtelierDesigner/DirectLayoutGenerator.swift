@@ -65,7 +65,7 @@ public struct DirectLayoutGenerator: Sendable {
         let image = planImage(room: room, brief: brief)
         let prompt = Prompt {
             if let image {
-                text + "\n\nThe attached image is the plan above, seen from above, with the same IDs."
+                text + "\n\n" + DirectLayoutPrompt.imageNote
                 Attachment(image)
             } else {
                 text

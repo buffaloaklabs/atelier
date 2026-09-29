@@ -12,6 +12,10 @@ public struct RunInfo: Codable, Sendable, Equatable {
     public var attachPlanImage: Bool
     /// How the last pass over the run ended; nil while it is running.
     public var status: RunStatus?
+    /// The prompts the run's passes used, oldest first. A resume with a different prompt is refused unless it is
+    /// allowed, and then adds a record, so more than one means the run mixes outcomes from several prompts. Empty for
+    /// a run made before prompts were recorded.
+    public var prompts: [PromptRecord]
 
     public init(
         schemaVersion: Int = 1,
@@ -20,7 +24,8 @@ public struct RunInfo: Codable, Sendable, Equatable {
         models: [String],
         cases: [EvalCase],
         attachPlanImage: Bool,
-        status: RunStatus? = nil
+        status: RunStatus? = nil,
+        prompts: [PromptRecord] = []
     ) {
         self.schemaVersion = schemaVersion
         self.name = name
@@ -29,11 +34,27 @@ public struct RunInfo: Codable, Sendable, Equatable {
         self.cases = cases
         self.attachPlanImage = attachPlanImage
         self.status = status
+        self.prompts = prompts
+    }
+
+    /// Decodes every field as written; a `run.json` written before prompts were recorded has none.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            schemaVersion: try container.decode(Int.self, forKey: .schemaVersion),
+            name: try container.decode(String.self, forKey: .name),
+            startedAt: try container.decode(Date.self, forKey: .startedAt),
+            models: try container.decode([String].self, forKey: .models),
+            cases: try container.decode([EvalCase].self, forKey: .cases),
+            attachPlanImage: try container.decode(Bool.self, forKey: .attachPlanImage),
+            status: try container.decodeIfPresent(RunStatus.self, forKey: .status),
+            prompts: try container.decodeIfPresent([PromptRecord].self, forKey: .prompts) ?? [])
     }
 }
 
 /// One eval run's directory: `<data>/evals/<timestamp>-<name>/` with `run.json`, `results.jsonl` (one outcome per
-/// line), `layouts/<case>--<model>.layout.json`, `plans/<case>--<model>.svg` and `report.html`.
+/// line), `layouts/<case>--<model>.layout.json`, `plans/<case>--<model>.svg`, `report.html`, and the prompts it used,
+/// `prompts/template-<digest>.txt` and `prompts/<case>-<digest>.txt` (the digest's first 12 hex digits).
 ///
 /// Writes are not synchronized: one writer at a time, which is how `EvalRunner` uses it.
 public struct EvalRunStore: Sendable {
@@ -76,6 +97,31 @@ public struct EvalRunStore: Sendable {
 
     public func planURL(for outcome: CaseOutcome) -> URL {
         root.appending(path: "plans/\(outcome.fileStem).svg")
+    }
+
+    /// Where the prompt template `record` names is stored.
+    public func promptTemplateURL(for record: PromptRecord) -> URL {
+        root.appending(path: "prompts/template-\(PromptRecord.short(record.templateDigest)).txt")
+    }
+
+    /// Where the prompt of case `caseID` with `digest` is stored.
+    public func casePromptURL(caseID: String, digest: String) -> URL {
+        root.appending(path: "prompts/\(caseID)-\(PromptRecord.short(digest)).txt")
+    }
+
+    /// Writes the prompt template and each case's prompt text, `texts` by case ID, where `record` names them. A file
+    /// already there holds the same text, since its name carries the digest, and is left alone.
+    public func writePrompts(_ record: PromptRecord, template: String, texts: [String: String]) throws {
+        var files = [(promptTemplateURL(for: record), template)]
+        for (caseID, text) in texts {
+            guard let digest = record.caseDigests[caseID] else { continue }
+            files.append((casePromptURL(caseID: caseID, digest: digest), text))
+        }
+        try FileManager.default.createDirectory(
+            at: root.appending(path: "prompts"), withIntermediateDirectories: true)
+        for (url, text) in files where !FileManager.default.fileExists(atPath: url.path) {
+            try Data(text.utf8).write(to: url, options: .atomic)
+        }
     }
 
     public func writeRunInfo(_ info: RunInfo) throws {

@@ -27,6 +27,8 @@ public struct ComparisonReport: Sendable, Equatable {
     public var casesOnlyInSecond: [String]
     /// How many cases both runs have.
     public var sharedCases: Int
+    /// Whether the two runs used the same prompt, as their `run.json` records say, or nil when the runs were not given.
+    public var promptNote: String?
 
     /// A table of each model's pass rate and mean soft score before and after, then the cases that flipped.
     public var markdown: String {
@@ -51,6 +53,9 @@ public struct ComparisonReport: Sendable, Equatable {
             "Compared the \(sharedCases) cases in both runs; left out \(casesOnlyInFirst.count) only in the first run and "
                 + "\(casesOnlyInSecond.count) only in the second.", at: 0)
         lines.insert("", at: 1)
+        if let promptNote {
+            lines.insert(contentsOf: [promptNote, ""], at: 2)
+        }
         lines += ["", flipped.isEmpty ? "No case changed between pass and fail." : "Cases that flipped:"]
         for change in flipped {
             var parts: [String] = []
@@ -80,8 +85,14 @@ public struct ComparisonReport: Sendable, Equatable {
 
 public enum RunComparison {
     /// The change from run `a` to run `b`, for every model and path in either, over only the cases both runs have, so
-    /// a case added to or dropped from the suite does not move the rates.
-    public static func compare(_ first: [CaseOutcome], _ second: [CaseOutcome]) -> ComparisonReport {
+    /// a case added to or dropped from the suite does not move the rates. Given the runs' `run.json` records, the report
+    /// also says whether the two used the same prompt.
+    public static func compare(
+        _ first: [CaseOutcome],
+        _ second: [CaseOutcome],
+        firstRun: RunInfo? = nil,
+        secondRun: RunInfo? = nil
+    ) -> ComparisonReport {
         let firstCases = Set(first.map(\.caseID))
         let secondCases = Set(second.map(\.caseID))
         let shared = firstCases.intersection(secondCases)
@@ -112,6 +123,41 @@ public enum RunComparison {
         }
         return ComparisonReport(
             models: changes, casesOnlyInFirst: firstCases.subtracting(shared).sorted(),
-            casesOnlyInSecond: secondCases.subtracting(shared).sorted(), sharedCases: shared.count)
+            casesOnlyInSecond: secondCases.subtracting(shared).sorted(), sharedCases: shared.count,
+            promptNote: promptNote(firstRun, secondRun, sharedCases: shared))
+    }
+
+    /// One sentence on whether two runs used the same prompt, from their prompt records.
+    static func promptNote(_ first: RunInfo?, _ second: RunInfo?, sharedCases: Set<String>) -> String? {
+        guard let first, let second else { return nil }
+        let short = { (digest: String) in "`\(PromptRecord.short(digest))`" }
+        var unrecorded: [String] = []
+        if first.prompts.isEmpty { unrecorded.append("The first run") }
+        if second.prompts.isEmpty { unrecorded.append("The second run") }
+        if !unrecorded.isEmpty {
+            let who = unrecorded.count == 2 ? "Neither run" : unrecorded[0]
+            return unrecorded.count == 2
+                ? "\(who) recorded its prompt, so whether they used the same prompt is unknown."
+                : "\(who) did not record its prompt, so whether the two used the same prompt is unknown."
+        }
+        var mixed: [String] = []
+        if first.prompts.count > 1 { mixed.append("the first") }
+        if second.prompts.count > 1 { mixed.append("the second") }
+        if !mixed.isEmpty {
+            return "Warning: \(mixed.joined(separator: " and ")) run mixes outcomes from more than one prompt, so a "
+                + "change may come from the prompt."
+        }
+        let (a, b) = (first.prompts[0], second.prompts[0])
+        let cases = a.casesDiffering(from: b).filter(sharedCases.contains)
+        if a.templateDigest != b.templateDigest {
+            return "Warning: the two runs used different prompts (template \(short(a.templateDigest)) and "
+                + "\(short(b.templateDigest))), so a change may come from the prompt."
+        }
+        if !cases.isEmpty {
+            return
+                "Warning: the two runs used different prompts for \(cases.joined(separator: ", ")), so a change there "
+                + "may come from the prompt."
+        }
+        return "Both runs used the same prompt (template \(short(a.templateDigest)))."
     }
 }

@@ -142,6 +142,134 @@ struct EvalRunnerTests {
             .run { _ in }
     }
 
+    @Test func runRecordsItsPromptAndCommit() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "prompt")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        var runner = runner(
+            cases: [livingRectCase("living-rect--a"), livingRectCase("living-rect--b")],
+            models: [descriptor("m", model: scriptedModel())], store: store, ledger: ledger)
+        runner.commit = "0123456789abcdef"
+        _ = try await runner.run { _ in }
+
+        let prompts = try store.runInfo().prompts
+        #expect(prompts.count == 1)
+        let prompt = try #require(prompts.first)
+        #expect(prompt.commit == "0123456789abcdef")
+        #expect(prompt.templateDigest == PromptRecord.digest(DirectLayoutPrompt.templateText))
+        #expect(prompt.templateDigest.count == 64)
+        let template = try String(contentsOf: store.promptTemplateURL(for: prompt), encoding: .utf8)
+        #expect(template == DirectLayoutPrompt.templateText)
+        #expect(template.contains(DirectLayoutPrompt.instructions))
+        #expect(template.contains(DirectLayoutPrompt.schemaText))
+        #expect(prompt.caseDigests.keys.sorted() == ["living-rect--a", "living-rect--b"])
+        let room = try fixtures.room("living-rect")
+        let caseText = DirectLayoutPrompt.caseText(room: room, brief: livingRectCase("living-rect--a").brief)
+        #expect(prompt.caseDigests["living-rect--a"] == PromptRecord.digest(caseText))
+        let stored = try String(
+            contentsOf: store.casePromptURL(
+                caseID: "living-rect--a", digest: try #require(prompt.caseDigests["living-rect--a"])),
+            encoding: .utf8)
+        #expect(stored == caseText)
+    }
+
+    /// Rewrites the run's latest prompt record with `change`, as a run made with another prompt would have left it.
+    private func alterRecordedPrompt(_ store: EvalRunStore, _ change: (inout PromptRecord) -> Void) throws {
+        var info = try store.runInfo()
+        change(&info.prompts[info.prompts.count - 1])
+        try store.writeRunInfo(info)
+    }
+
+    @Test func resumeWithAChangedPromptIsRefusedUnlessAllowed() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "changed-prompt")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let cases = [livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "FAIL")]
+        _ = try await runner(
+            cases: cases, models: [descriptor("m", model: scriptedModel())], store: store, ledger: ledger
+        )
+        .run { _ in }
+        let current = try #require(try store.runInfo().prompts.last)
+        try alterRecordedPrompt(store) { $0.templateDigest = String(repeating: "0", count: 64) }
+
+        let model = scriptedModel()
+        await #expect {
+            _ = try await runner(cases: cases, models: [descriptor("m", model: model)], store: store, ledger: ledger)
+                .run { _ in }
+        } throws: { error in
+            guard case EvalRunError.promptDiffers = error else { return false }
+            let text = "\(error)"
+            return text.contains("000000000000") && text.contains(String(current.templateDigest.prefix(12)))
+                && text.contains("--allow-prompt-change")
+        }
+        #expect(model.requests.isEmpty)
+
+        // A changed case prompt is refused too, and names the case.
+        try alterRecordedPrompt(store) {
+            $0.templateDigest = current.templateDigest
+            $0.caseDigests["living-rect--b"] = String(repeating: "1", count: 64)
+        }
+        await #expect {
+            _ = try await runner(cases: cases, models: [descriptor("m", model: model)], store: store, ledger: ledger)
+                .run { _ in }
+        } throws: { error in
+            guard case EvalRunError.promptDiffers(_, _, let changed) = error else { return false }
+            return changed == ["living-rect--b"]
+        }
+        #expect(model.requests.isEmpty)
+
+        // Allowed, the resume runs and records the prompt it used beside the earlier one.
+        var allowed = runner(cases: cases, models: [descriptor("m", model: model)], store: store, ledger: ledger)
+        allowed.allowPromptChange = true
+        _ = try await allowed.run { _ in }
+        #expect(model.requests.count == 1)
+        let prompts = try store.runInfo().prompts
+        #expect(prompts.count == 2)
+        #expect(prompts.last?.caseDigests == current.caseDigests)
+    }
+
+    @Test func resumeOfARunThatRecordedNoPromptIsRefusedUnlessAllowed() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "no-prompt")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let cases = [livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "FAIL")]
+        _ = try await runner(
+            cases: cases, models: [descriptor("m", model: scriptedModel())], store: store, ledger: ledger
+        )
+        .run { _ in }
+        var info = try store.runInfo()
+        info.prompts = []
+        try store.writeRunInfo(info)
+
+        let model = scriptedModel()
+        await #expect {
+            _ = try await runner(cases: cases, models: [descriptor("m", model: model)], store: store, ledger: ledger)
+                .run { _ in }
+        } throws: { error in
+            guard case EvalRunError.promptUnrecorded = error else { return false }
+            return "\(error)".contains("--allow-prompt-change")
+        }
+        #expect(model.requests.isEmpty)
+        var allowed = runner(cases: cases, models: [descriptor("m", model: model)], store: store, ledger: ledger)
+        allowed.allowPromptChange = true
+        _ = try await allowed.run { _ in }
+        #expect(model.requests.count == 1)
+        #expect(try store.runInfo().prompts.count == 1)
+    }
+
+    @Test func runInfoWrittenBeforePromptsWereRecordedDecodes() throws {
+        let info = RunInfo(
+            name: "old", startedAt: Date(timeIntervalSince1970: 0), models: [], cases: [], attachPlanImage: false)
+        var object = try #require(
+            try JSONSerialization.jsonObject(with: ContractCoding.encoder.encode(info)) as? [String: Any])
+        object["prompts"] = nil
+        let older = try JSONSerialization.data(withJSONObject: object)
+        #expect(try ContractCoding.decoder.decode(RunInfo.self, from: older) == info)
+    }
+
     @Test func runnerRecordsFailureAndContinues() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

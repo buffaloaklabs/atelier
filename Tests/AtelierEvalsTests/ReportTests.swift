@@ -300,6 +300,29 @@ struct ReportTests {
         #expect(markdown.contains("No case changed between pass and fail."))
     }
 
+    @Test func comparisonSaysWhetherTheRunsUsedTheSamePrompt() {
+        let outcomes = [outcome("living-rect--a", model: "m")]
+        func run(_ digests: [String]) -> RunInfo {
+            var info = self.run()
+            info.prompts = digests.map {
+                PromptRecord(
+                    templateDigest: $0, caseDigests: [:], commit: nil, recordedAt: Date(timeIntervalSince1970: 0))
+            }
+            return info
+        }
+        let a = String(repeating: "a", count: 64)
+        let b = String(repeating: "b", count: 64)
+        let same = RunComparison.compare(outcomes, outcomes, firstRun: run([a]), secondRun: run([a]))
+        #expect(same.markdown.contains("Both runs used the same prompt"), "\(same.markdown)")
+        let different = RunComparison.compare(outcomes, outcomes, firstRun: run([a]), secondRun: run([b]))
+        #expect(different.markdown.contains("different prompts"), "\(different.markdown)")
+        #expect(different.markdown.contains("aaaaaaaaaaaa") && different.markdown.contains("bbbbbbbbbbbb"))
+        let unknown = RunComparison.compare(outcomes, outcomes, firstRun: run([]), secondRun: run([a]))
+        #expect(unknown.markdown.contains("did not record its prompt"), "\(unknown.markdown)")
+        let mixed = RunComparison.compare(outcomes, outcomes, firstRun: run([a]), secondRun: run([a, b]))
+        #expect(mixed.markdown.contains("more than one prompt"), "\(mixed.markdown)")
+    }
+
     @Test func summaryMarkdownHasOneRowPerModel() {
         let outcomes = [
             outcome("living-rect--a", model: "claude-code:claude-opus-5-5"),
@@ -316,5 +339,15 @@ struct ReportTests {
         #expect(rows.contains { $0.hasSuffix("| 1 | 0 |") })
         #expect(markdown.contains("| Transport errors | Setup errors |"))
         #expect(markdown.hasPrefix("# Eval run 20260921-141320-test"))
+        #expect(markdown.contains("The run did not record its prompt."))
+
+        var recorded = run()
+        recorded.prompts = [
+            PromptRecord(
+                templateDigest: String(repeating: "c", count: 64), caseDigests: [:], commit: "abcdef0123456789",
+                recordedAt: started)
+        ]
+        let withPrompt = EvalSummaryDocument.markdown(run: recorded, summaries: EvalMetrics.summarize(outcomes))
+        #expect(withPrompt.contains("Prompt template `cccccccccccc`, built from commit `abcdef0123456789`."))
     }
 }

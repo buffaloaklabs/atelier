@@ -63,6 +63,14 @@ public enum DirectLayoutPrompt {
         sections += [
             PromptSection(id: "brief", title: "The brief", body: brief.text),
             PromptSection(id: "requirements", title: "Requirements", body: requirements(brief)),
+        ]
+        return sections + fixedSections
+    }
+
+    /// The sections every case's prompt ends with, the same whatever the room and brief: `rules`, `furniture` and
+    /// `procedure`.
+    public static var fixedSections: [PromptSection] {
+        [
             PromptSection(
                 id: "rules", title: "Design rules",
                 body: RuleDigest.text(catalog: .standard, constants: .standard)),
@@ -71,7 +79,23 @@ public enum DirectLayoutPrompt {
                 body: FurnitureTable.text(kinds: FurnitureKind.allCases.filter { $0 != .other })),
             PromptSection(id: "procedure", title: "How to work", body: procedure),
         ]
-        return sections
+    }
+
+    /// The sentence added after the prompt when the plan image is attached.
+    public static let imageNote = "The attached image is the plan above, seen from above, with the same IDs."
+
+    /// Everything a direct-layout call tells the model that does not depend on the case: the instructions, the fixed
+    /// sections, the image note and the answer format's schema. An eval run stores it, with its digest, so runs made
+    /// with different prompts can be told apart.
+    public static var templateText: String {
+        "=== instructions ===\n\(instructions)\n=== fixed sections ===\n\(PromptSection.render(fixedSections))\n"
+            + "=== image note ===\n\(imageNote)\n=== schema ===\n\(schemaText)\n"
+    }
+
+    /// The instructions and prompt one case sends, as an eval run stores them.
+    public static func caseText(room: Room, brief: DesignBrief) -> String {
+        let (instructions, prompt) = build(room: room, brief: brief)
+        return "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
     }
 
     private static func kept(_ items: [PlacedItem]) -> String {

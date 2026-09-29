@@ -2,7 +2,7 @@ import Foundation
 
 /// The short summary of a notable run that is committed under `docs/evals/` (spec section 9).
 public enum EvalSummaryDocument {
-    /// A title, what was run, one table row per model and path, and the hard failures by rule.
+    /// A title, what was run and with which prompt, one table row per model and path, and the hard failures by rule.
     public static func markdown(run: RunInfo, summaries: [ModelSummary]) -> String {
         let rooms = Set(run.cases.map(\.room)).count
         var lines = [
@@ -10,6 +10,8 @@ public enum EvalSummaryDocument {
             "",
             "Started \(run.startedAt.formatted(.iso8601)). \(run.cases.count) cases in \(rooms) fixture rooms; plan "
                 + "image \(run.attachPlanImage ? "attached" : "not attached").",
+            "",
+            promptLine(run),
             "",
             "Rates count only the outcomes that are the model's doing: its layouts and its unusable answers. Transport "
                 + "and setup errors are counted apart.",
@@ -42,5 +44,16 @@ public enum EvalSummaryDocument {
             }
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Which prompt the run used and the commit it was built from, as far as `run.json` records them.
+    static func promptLine(_ run: RunInfo) -> String {
+        guard !run.prompts.isEmpty else { return "The run did not record its prompt." }
+        let parts = run.prompts.map { prompt in
+            "Prompt template `\(PromptRecord.short(prompt.templateDigest))`, "
+                + (prompt.commit.map { "built from commit `\($0)`." } ?? "built from an unknown commit.")
+        }
+        guard parts.count > 1 else { return parts[0] }
+        return "The run mixes outcomes from \(parts.count) prompts, in order: " + parts.joined(separator: " ")
     }
 }

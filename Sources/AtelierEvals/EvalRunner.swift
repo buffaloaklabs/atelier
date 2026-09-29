@@ -14,6 +14,12 @@ public enum EvalRunError: Error, Equatable, CustomStringConvertible {
     case settingDiffers(setting: String, recorded: String, requested: String)
     /// A case has the id of one the run recorded, but different content: its outcomes would mix two cases.
     case caseDiffers(id: String, parts: [String])
+    /// The prompt differs from the one the run recorded: its template (digests `recorded` and `current`), or the
+    /// prompts of `cases`. Its outcomes would mix two prompts.
+    case promptDiffers(recorded: String, current: String, cases: [String])
+    /// The run recorded no prompt, having been made before prompts were recorded, so a resume cannot tell whether
+    /// the prompt changed.
+    case promptUnrecorded
 
     public var description: String {
         switch self {
@@ -23,6 +29,16 @@ public enum EvalRunError: Error, Equatable, CustomStringConvertible {
         case .caseDiffers(let id, let parts):
             "Case \(id) differs from the one this run recorded (\(parts.joined(separator: ", "))). Restore it, give the "
                 + "changed case a new id, or start a new run."
+        case .promptDiffers(let recorded, let current, let cases):
+            (recorded == current
+                ? "The prompt of \(cases.joined(separator: ", ")) differs from the one this run recorded. "
+                : "The prompt differs from the one this run recorded: template \(PromptRecord.short(recorded)) then, "
+                    + "\(PromptRecord.short(current)) now. ")
+                + "Its results would mix two prompts. Start a new run, or rerun with --allow-prompt-change to go on "
+                + "and record both."
+        case .promptUnrecorded:
+            "This run did not record its prompt, so whether the prompt has changed is unknown. Start a new run, or "
+                + "rerun with --allow-prompt-change to go on and record the current prompt."
         }
     }
 }
@@ -54,6 +70,10 @@ public struct EvalRunner: Sendable {
     public var planImages: (any PlanImageProviding)?
     /// Draws each layout's plan for the report; nil stores no plan, and the report says the plan is unavailable.
     public var planSVG: (any PlanSVGProviding)?
+    /// The commit the CLI was built from, when known, recorded with the prompt.
+    public var commit: String?
+    /// Whether a resume may go on with a prompt that differs from the run's, or of a run that recorded none.
+    public var allowPromptChange: Bool
 
     public init(
         cases: [EvalCase],
@@ -63,7 +83,9 @@ public struct EvalRunner: Sendable {
         ledger: BudgetLedger,
         attachPlanImage: Bool,
         planImages: (any PlanImageProviding)? = nil,
-        planSVG: (any PlanSVGProviding)? = nil
+        planSVG: (any PlanSVGProviding)? = nil,
+        commit: String? = nil,
+        allowPromptChange: Bool = false
     ) {
         self.cases = cases
         self.models = models
@@ -73,6 +95,8 @@ public struct EvalRunner: Sendable {
         self.attachPlanImage = attachPlanImage
         self.planImages = planImages
         self.planSVG = planSVG
+        self.commit = commit
+        self.allowPromptChange = allowPromptChange
     }
 
     /// One case for one model, not yet run.
@@ -115,7 +139,10 @@ public struct EvalRunner: Sendable {
     ///
     /// A rerun must use the settings `run.json` records (`attachPlanImage`) and, for every case id it records, the same
     /// room, brief and thresholds; otherwise `EvalRunError.settingDiffers` or `.caseDiffers` is thrown before anything
-    /// is run or recorded.
+    /// is run or recorded. Every pass records the prompt it uses (`RunInfo.prompts`) and stores its texts. A rerun whose
+    /// prompt differs from the run's latest record, in its template or in a recorded case's text, throws
+    /// `.promptDiffers`, and a rerun of a run that recorded no prompt throws `.promptUnrecorded`, unless
+    /// `allowPromptChange` is set; then the new prompt is recorded after the earlier one.
     public func run(progress: @Sendable (CaseOutcome) -> Void) async throws(EvalRunError) -> RunStatus {
         let latest = Dictionary(store.outcomes().map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
         let previous = try? store.runInfo()
@@ -146,9 +173,16 @@ public struct EvalRunner: Sendable {
         }
         var mergedModels = previous?.models ?? []
         mergedModels += models.map(\.name).filter { !mergedModels.contains($0) }
+
+        var rooms: [String: Result<Room, any Error>] = [:]
+        for evalCase in cases where rooms[evalCase.room] == nil {
+            rooms[evalCase.room] = Result { try fixtures.room(evalCase.room) }
+        }
+        let prompts = try recordPrompts(previous: previous, rooms: rooms)
+
         var info = RunInfo(
             name: previous?.name ?? store.root.lastPathComponent, startedAt: previous?.startedAt ?? Date(),
-            models: mergedModels, cases: mergedCases, attachPlanImage: attachPlanImage)
+            models: mergedModels, cases: mergedCases, attachPlanImage: attachPlanImage, prompts: prompts)
         try? store.writeRunInfo(info)
 
         var queues = models.indices.map { index in
@@ -165,11 +199,6 @@ public struct EvalRunner: Sendable {
                     descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages)
             }
         }
-        var rooms: [String: Result<Room, any Error>] = [:]
-        for evalCase in cases where rooms[evalCase.room] == nil {
-            rooms[evalCase.room] = Result { try fixtures.room(evalCase.room) }
-        }
-
         var inFlight = Array(repeating: 0, count: models.count)
         var stoppedAtBudget = false
         var cancelled = false
@@ -260,6 +289,45 @@ public struct EvalRunner: Sendable {
         try? store.writeRunInfo(info)
         try? store.writeReport()
         return status
+    }
+
+    /// The run's prompt records after this pass, with the prompt texts stored; throws when the prompt differs from the
+    /// one a resumed run recorded and that is not allowed.
+    private func recordPrompts(
+        previous: RunInfo?,
+        rooms: [String: Result<Room, any Error>]
+    ) throws(EvalRunError) -> [PromptRecord] {
+        let template = DirectLayoutPrompt.templateText
+        var texts: [String: String] = [:]
+        for evalCase in cases {
+            // A case whose room cannot be loaded is not run, so it has no prompt.
+            guard case .success(let room)? = rooms[evalCase.room] else { continue }
+            texts[evalCase.id] = DirectLayoutPrompt.caseText(room: room, brief: evalCase.brief)
+        }
+        var current = PromptRecord(
+            templateDigest: PromptRecord.digest(template), caseDigests: texts.mapValues(PromptRecord.digest),
+            commit: commit, recordedAt: Date())
+        var records = previous?.prompts ?? []
+        if previous != nil, records.isEmpty, !allowPromptChange {
+            throw .promptUnrecorded
+        }
+        if let last = records.last {
+            let changedCases = current.casesDiffering(from: last)
+            if last.templateDigest == current.templateDigest && changedCases.isEmpty {
+                // The same prompt: add the digests of cases this pass brings.
+                records[records.count - 1].caseDigests.merge(current.caseDigests) { recorded, _ in recorded }
+                current = records[records.count - 1]
+            } else if !allowPromptChange {
+                throw .promptDiffers(
+                    recorded: last.templateDigest, current: current.templateDigest, cases: changedCases)
+            } else {
+                records.append(current)
+            }
+        } else {
+            records.append(current)
+        }
+        try? store.writePrompts(current, template: template, texts: texts)
+        return records
     }
 
     private func perform(
