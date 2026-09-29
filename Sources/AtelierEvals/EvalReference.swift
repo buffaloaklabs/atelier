@@ -60,6 +60,9 @@ public enum EvalReference {
         if !outcome.unzonedKinds.isEmpty {
             problems.append("every item of kind " + outcome.unzonedKinds.joined(separator: ", ") + " is in no zone")
         }
+        for focalPoint in outcome.missingFocalPoints {
+            problems.append("no zone with items is \(focalPoint)")
+        }
         if !outcome.missingRules.isEmpty {
             problems.append("not judged by expected rules " + outcome.missingRules.joined(separator: ", "))
         }

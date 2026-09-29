@@ -26,11 +26,14 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     /// The required item kinds the layout has, but with no item of the kind assigned to a zone, so no rule that reads
     /// zones judges them.
     public var unzonedKinds: [String]
+    /// The case's required focal points (`EvalCase.requiredFocalPoints`) that no zone of the purpose, with an item in
+    /// it, names.
+    public var missingFocalPoints: [String]
     /// Proposed items the conversion left out.
     public var droppedItems: Int
     public var meetsThreshold: Bool
-    /// Generated, hard valid, zones covered, kinds present and each in a zone, every expected rule applied, and the soft
-    /// score at or above the case's minimum.
+    /// Generated, hard valid, zones covered, kinds present and each in a zone, every expected rule applied, every
+    /// required focal point named, and the soft score at or above the case's minimum.
     public var passed: Bool
     public var record: GenerationRecord
     /// The layout's rule report without overlay geometry, which only the plan drawing needs.
@@ -54,6 +57,7 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         missingKinds: [String],
         missingRules: [String] = [],
         unzonedKinds: [String] = [],
+        missingFocalPoints: [String] = [],
         droppedItems: Int,
         meetsThreshold: Bool,
         passed: Bool,
@@ -75,6 +79,7 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         self.missingKinds = missingKinds
         self.missingRules = missingRules
         self.unzonedKinds = unzonedKinds
+        self.missingFocalPoints = missingFocalPoints
         self.droppedItems = droppedItems
         self.meetsThreshold = meetsThreshold
         self.passed = passed
@@ -100,6 +105,10 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
             .map(\.rawValue)
         let applied = Set(report?.findings.filter { $0.status != .notApplicable }.map(\.ruleID) ?? [])
         let missingRules = evalCase.expectedRules.filter { !applied.contains($0) }.map(\.rawValue)
+        let usedZones = layout?.zones.filter { usedZoneIDs.contains($0.id) } ?? []
+        let missingFocalPoints = evalCase.requiredFocalPoints.filter { required in
+            !usedZones.contains { $0.purpose == required.purpose && $0.focalPoint == required.focalPoint }
+        }.map(\.description)
         var failures: [String: Int] = [:]
         for finding in report?.findings ?? [] where finding.severity == .hard && finding.status == .fail {
             failures[finding.ruleID.rawValue, default: 0] += 1
@@ -113,9 +122,10 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
             requiredZonesCovered: generated && missingZones.isEmpty,
             requiredKindsPresent: generated && missingKinds.isEmpty, missingZones: missingZones,
             missingKinds: missingKinds, missingRules: missingRules, unzonedKinds: unzonedKinds,
+            missingFocalPoints: missingFocalPoints,
             droppedItems: result.droppedItemIDs.count, meetsThreshold: meetsThreshold,
             passed: hardValid && missingZones.isEmpty && missingKinds.isEmpty && missingRules.isEmpty
-                && unzonedKinds.isEmpty && meetsThreshold,
+                && unzonedKinds.isEmpty && missingFocalPoints.isEmpty && meetsThreshold,
             record: result.record, report: report?.withoutOverlays, rationale: layout?.rationale, attempt: attempt)
     }
 
@@ -190,6 +200,7 @@ extension CaseOutcome {
             missingKinds: try container.decode([String].self, forKey: .missingKinds),
             missingRules: try container.decodeIfPresent([String].self, forKey: .missingRules) ?? [],
             unzonedKinds: try container.decodeIfPresent([String].self, forKey: .unzonedKinds) ?? [],
+            missingFocalPoints: try container.decodeIfPresent([String].self, forKey: .missingFocalPoints) ?? [],
             droppedItems: try container.decode(Int.self, forKey: .droppedItems),
             meetsThreshold: try container.decode(Bool.self, forKey: .meetsThreshold),
             passed: try container.decode(Bool.self, forKey: .passed),

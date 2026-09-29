@@ -55,11 +55,26 @@ struct EvalSuiteTests {
         }
     }
 
+    @Test func suiteRejectsARequiredFocalPointTheRoomLacks() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var evalCase = livingRectCase("living-rect--focal")
+        evalCase.requiredFocalPoints = [RequiredFocalPoint(purpose: .media, focalPoint: .feature(id: "fireplace-9"))]
+        try write(evalCase, to: directory)
+        #expect {
+            try EvalSuite.load(from: directory, fixtures: fixtures)
+        } throws: { error in
+            guard case EvalSuiteError.invalidCase(_, let problems) = error else { return false }
+            return problems.contains { $0.contains("fireplace-9") }
+        }
+    }
+
     @Test func caseWrittenWithoutExpectedRulesExpectsNone() throws {
         let evalCase = livingRectCase("living-rect--older")
         var object = try #require(
             try JSONSerialization.jsonObject(with: ContractCoding.encoder.encode(evalCase)) as? [String: Any])
         object["expectedRules"] = nil
+        object["requiredFocalPoints"] = nil
         let older = try JSONSerialization.data(withJSONObject: object)
         #expect(try ContractCoding.decoder.decode(EvalCase.self, from: older) == evalCase)
     }

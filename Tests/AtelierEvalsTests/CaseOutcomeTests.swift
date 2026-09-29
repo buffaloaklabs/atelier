@@ -128,12 +128,27 @@ struct CaseOutcomeTests {
         #expect(CaseOutcome(evalCase: evalCase, generated: result).passed)
     }
 
+    @Test func aZoneWithoutTheRequiredFocalPointFailsTheCase() {
+        var facing = evalCase
+        facing.requiredFocalPoints = [RequiredFocalPoint(purpose: .media, focalPoint: .item(id: "item-1"))]
+        let without = CaseOutcome(evalCase: facing, generated: generated())
+        #expect(without.missingFocalPoints == ["a media zone facing item item-1"])
+        #expect(!without.passed)
+
+        var result = generated()
+        result.layout?.zones[0].focalPoint = .item(id: "item-1")
+        let with = CaseOutcome(evalCase: facing, generated: result)
+        #expect(with.missingFocalPoints.isEmpty)
+        #expect(with.passed)
+    }
+
     @Test func outcomeWrittenBeforeTheNewChecksDecodesWithNoneMissing() throws {
         let outcome = CaseOutcome(evalCase: evalCase, generated: generated())
         var object = try #require(
             try JSONSerialization.jsonObject(with: ContractCoding.encoder.encode(outcome)) as? [String: Any])
         object["missingRules"] = nil
         object["unzonedKinds"] = nil
+        object["missingFocalPoints"] = nil
         let older = try JSONSerialization.data(withJSONObject: object)
         #expect(try ContractCoding.decoder.decode(CaseOutcome.self, from: older) == outcome)
     }

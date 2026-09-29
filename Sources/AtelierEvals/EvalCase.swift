@@ -21,6 +21,10 @@ public struct EvalCase: Codable, Sendable, Equatable {
     /// its reference layout, chosen from the brief's required kinds and zones; `EvalReferenceTests` keeps the two in
     /// step. A case file written without the list expects none.
     public var expectedRules: [RuleID]
+    /// Focal points the brief asks for: for each, some zone of that purpose with an item in it must name that focal
+    /// point, such as a conversation zone arranged around the fireplace. A case file written without the list requires
+    /// none.
+    public var requiredFocalPoints: [RequiredFocalPoint]
 
     public init(
         schemaVersion: Int = EvalCase.currentSchemaVersion,
@@ -28,7 +32,8 @@ public struct EvalCase: Codable, Sendable, Equatable {
         room: String,
         brief: DesignBrief,
         minimumSoftScore: Double,
-        expectedRules: [RuleID] = []
+        expectedRules: [RuleID] = [],
+        requiredFocalPoints: [RequiredFocalPoint] = []
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -36,6 +41,7 @@ public struct EvalCase: Codable, Sendable, Equatable {
         self.brief = brief
         self.minimumSoftScore = minimumSoftScore
         self.expectedRules = expectedRules
+        self.requiredFocalPoints = requiredFocalPoints
     }
 
     public init(from decoder: any Decoder) throws {
@@ -46,11 +52,36 @@ public struct EvalCase: Codable, Sendable, Equatable {
             room: try container.decode(String.self, forKey: .room),
             brief: try container.decode(DesignBrief.self, forKey: .brief),
             minimumSoftScore: try container.decode(Double.self, forKey: .minimumSoftScore),
-            expectedRules: try container.decodeIfPresent([RuleID].self, forKey: .expectedRules) ?? [])
+            expectedRules: try container.decodeIfPresent([RuleID].self, forKey: .expectedRules) ?? [],
+            requiredFocalPoints: try container.decodeIfPresent(
+                [RequiredFocalPoint].self, forKey: .requiredFocalPoints) ?? [])
     }
 
     /// The room's type. `EvalSuite.load` checks that it matches the fixture room's.
     public var roomType: RoomType {
         brief.roomType
+    }
+}
+
+/// A focal point a case requires of a zone: some zone of `purpose` must name `focalPoint`.
+public struct RequiredFocalPoint: Codable, Sendable, Equatable {
+    public var purpose: ZonePurpose
+    public var focalPoint: FocalPoint
+
+    public init(purpose: ZonePurpose, focalPoint: FocalPoint) {
+        self.purpose = purpose
+        self.focalPoint = focalPoint
+    }
+
+    /// Such as "a conversation zone facing feature fireplace-1".
+    public var description: String {
+        let target =
+            switch focalPoint {
+            case .item(let id): "item \(id)"
+            case .opening(let id): "opening \(id)"
+            case .feature(let id): "feature \(id)"
+            case .wallPoint(let wallID, let offset): "\(wallID) at \(String(format: "%.2f", offset)) m"
+            }
+        return "a \(purpose.rawValue) zone facing \(target)"
     }
 }

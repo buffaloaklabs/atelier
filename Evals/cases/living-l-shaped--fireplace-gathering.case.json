@@ -24,6 +24,15 @@
   ],
   "id" : "living-l-shaped--fireplace-gathering",
   "minimumSoftScore" : 0.7,
+  "requiredFocalPoints" : [
+    {
+      "focalPoint" : {
+        "id" : "fireplace-1",
+        "type" : "feature"
+      },
+      "purpose" : "conversation"
+    }
+  ],
   "room" : "living-l-shaped",
   "schemaVersion" : 1
 }

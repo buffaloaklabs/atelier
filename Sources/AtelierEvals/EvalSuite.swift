@@ -64,6 +64,17 @@ public enum EvalSuite {
         } catch {
             throw EvalSuiteError.unknownRoom(id: id, room: evalCase.room)
         }
+        for required in evalCase.requiredFocalPoints {
+            let exists =
+                switch required.focalPoint {
+                case .item: true
+                case .opening(let openingID): room.opening(openingID) != nil
+                case .feature(let featureID): room.fixedFeature(featureID) != nil
+                case .wallPoint(let wallID, _): room.wall(wallID) != nil
+                }
+            if !exists { problems.append("requiredFocalPoints names \(required.description), which the room lacks") }
+        }
+        guard problems.isEmpty else { throw EvalSuiteError.invalidCase(id: id, problems: problems) }
         if room.roomType != evalCase.brief.roomType {
             throw EvalSuiteError.invalidCase(
                 id: id,

@@ -213,6 +213,9 @@ public enum HTMLReport {
         if !outcome.unzonedKinds.isEmpty {
             reasons.append("Kinds in no zone: \(outcome.unzonedKinds.joined(separator: ", "))")
         }
+        if !outcome.missingFocalPoints.isEmpty {
+            reasons.append("Missing focal points: \(outcome.missingFocalPoints.joined(separator: "; "))")
+        }
         if !outcome.missingRules.isEmpty {
             reasons.append("Expected rules that did not apply: \(outcome.missingRules.joined(separator: ", "))")
         }

@@ -169,6 +169,9 @@ public struct EvalCommand: AsyncParsableCommand {
             if !outcome.unzonedKinds.isEmpty {
                 parts.append("in no zone: " + outcome.unzonedKinds.joined(separator: ", "))
             }
+            if !outcome.missingFocalPoints.isEmpty {
+                parts.append("missing focal points: " + outcome.missingFocalPoints.joined(separator: "; "))
+            }
             if !outcome.missingRules.isEmpty {
                 parts.append("expected rules not applied: " + outcome.missingRules.joined(separator: ", "))
             }
