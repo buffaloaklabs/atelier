@@ -35,7 +35,8 @@
     /// No call blocks a thread of Swift's cooperative pool: output is read by dispatch-source handlers, stdin is
     /// written on a dispatch queue, and exit is observed through the process's termination handler. Cancelling the
     /// calling task terminates the child and throws `CancellationError`; a call that runs longer than `timeout`
-    /// terminates the child and throws `CLIModelError.timedOut`. A child that ignores SIGTERM gets SIGKILL five
+    /// terminates the child and throws `CLIModelError.timedOut`. Terminating signals the child's whole process group
+    /// (the child leads its own), so helpers the CLI started end too; whatever ignores SIGTERM gets SIGKILL five
     /// seconds later. A stopped call returns as soon as the child exits, even if a grandchild still holds its output
     /// pipes open.
     public struct SystemSubprocess: SubprocessRunning {
@@ -155,6 +156,8 @@
             }
             process.terminationHandler = { [self] process in
                 let status = process.terminationStatus
+                let pid = process.processIdentifier
+                runningGroups.withLock { _ = $0.remove(pid) }
                 state.withLock { $0.status = status }
                 finish()
             }
@@ -163,6 +166,8 @@
             } catch {
                 return fail(CLIModelError.launch(String(describing: error)))
             }
+            let pid = process.processIdentifier
+            runningGroups.withLock { _ = $0.insert(pid) }
             let stoppedWhileLaunching = state.withLock { state in
                 state.launched = true
                 return state.stopReason != nil
@@ -191,12 +196,15 @@
             finish()
         }
 
+        /// Sends SIGTERM to the child's process group, so the helpers a CLI starts end with it, and SIGKILL five seconds
+        /// later to whatever of the group is left.
         private func terminate() {
             guard process.isRunning else { return }
-            process.terminate()
             let pid = process.processIdentifier
+            signalGroup(of: pid, SIGTERM)
             DispatchQueue.global().asyncAfter(deadline: .now() + 5) { [process] in
-                if process.isRunning { kill(pid, SIGKILL) }
+                // The group outlives its leader while a helper is still in it.
+                if process.isRunning || kill(-pid, 0) == 0 { signalGroup(of: pid, SIGKILL) }
             }
         }
 
@@ -248,6 +256,24 @@
                 output.fileHandleForWriting, errors.fileHandleForReading, errors.fileHandleForWriting,
             ] {
                 try? handle.close()
+            }
+        }
+    }
+
+    /// The process groups of the children `SystemSubprocess` has running: each child leads its own group.
+    private let runningGroups = Mutex(Set<pid_t>())
+
+    /// Sends `signal` to the process group `pid` leads, or to `pid` alone when it leads none.
+    private func signalGroup(of pid: pid_t, _ signal: Int32) {
+        if kill(-pid, signal) != 0 { kill(pid, signal) }
+    }
+
+    extension SystemSubprocess {
+        /// Kills every child process group this process has running, at once and without waiting: for a process that
+        /// is about to exit, such as on a second Ctrl-C, so no CLI outlives it.
+        public static func killAllRunning() {
+            for pid in runningGroups.withLock({ $0 }) {
+                signalGroup(of: pid, SIGKILL)
             }
         }
     }

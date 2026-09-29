@@ -314,9 +314,12 @@ struct EvalRunnerTests {
         let started = model.requests.count
         #expect(started >= 2 && started <= 1 + concurrency, "\(started) calls started")
         #expect(try await ledger.subscriptionCallsUsed == started)
-        #expect(try await ledger.entries.allSatisfy { $0.outcome == .succeeded })
-        // Calls in flight finished and were stored; cases that never started have no outcome.
-        #expect(store.outcomes().count == started)
+        // A call in flight either finished with its layout, which is stored, or was stopped by the cancellation, which
+        // leaves no outcome; cases that never started have none either. `StandInCLITests` covers stopped CLIs.
+        let outcomes = store.outcomes()
+        #expect(outcomes.count >= 2 && outcomes.count <= started)
+        #expect(outcomes.allSatisfy { $0.generated })
+        #expect(try await ledger.entries.filter { $0.outcome == .succeeded }.count == outcomes.count)
         #expect(try store.runInfo().status == .cancelled)
     }
 

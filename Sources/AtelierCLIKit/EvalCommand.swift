@@ -27,9 +27,10 @@ public struct EvalCommand: AsyncParsableCommand {
             abstract: "Run eval cases against models on the direct path and write the HTML report.",
             discussion: """
                 Exits 0 when every case and model has a result, 3 when the budget stopped the run, 4 when some \
-                calls failed for transport or setup reasons, and 130 when interrupted (Ctrl-C cancels the calls in \
-                flight and terminates their CLIs). --resume on the same run directory runs only what is missing and \
-                retries each transport failure once.
+                calls failed for transport or setup reasons, and 130 when interrupted. Ctrl-C terminates the CLIs of \
+                the calls in flight, which stay counted but get no result, and ends the run; a second Ctrl-C quits at \
+                once. --resume on the same run directory runs only what is missing and retries each transport \
+                failure once.
                 """
         )
 
@@ -56,7 +57,15 @@ public struct EvalCommand: AsyncParsableCommand {
 
         public func run() async throws {
             let status = try await Interrupt.cancellingOnSignal(
-                onSignal: { Console.standard.error("Interrupted: stopping the calls in flight.") },
+                onSignal: {
+                    Console.standard.error(
+                        "Interrupted: terminating the calls in flight and ending the run. Press Ctrl-C again to quit "
+                            + "at once.")
+                },
+                onRepeat: {
+                    Console.standard.error("Interrupted again: quitting.")
+                    Interrupt.quit(status: 130)
+                },
                 { try await execute(console: .standard) })
             let code = Self.exitCode(for: status)
             if code != .success { throw code }

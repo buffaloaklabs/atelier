@@ -201,4 +201,30 @@ struct ModelCommandsTests {
         }
         #expect(clock.now - start < .seconds(10))
     }
+
+    @Test func aSecondInterruptEndsTheWaitAtOnce() async throws {
+        // Work that ignores cancellation, as a run does while its calls in flight wind down. The first signal cancels
+        // it; the second calls `onRepeat`, which in the CLI ends the process. SIGUSR2 stands in for SIGINT.
+        let waiting = Mutex<CheckedContinuation<Int, Never>?>(nil)
+        let signals = Mutex(0)
+        let work: @Sendable () async -> Int = {
+            Task.detached {
+                try? await Task.sleep(for: .milliseconds(200))
+                kill(getpid(), SIGUSR2)
+                try? await Task.sleep(for: .milliseconds(200))
+                kill(getpid(), SIGUSR2)
+            }
+            return await withCheckedContinuation { continuation in waiting.withLock { $0 = continuation } }
+        }
+        let value = try await Interrupt.cancellingOnSignal(
+            SIGUSR2, onSignal: { signals.withLock { $0 += 1 } },
+            onRepeat: {
+                waiting.withLock { waiting in
+                    waiting?.resume(returning: 2)
+                    waiting = nil
+                }
+            }, work)
+        #expect(value == 2)
+        #expect(signals.withLock { $0 } == 1)
+    }
 }

@@ -92,6 +92,71 @@
             #expect(kill(child, 0) == -1)
         }
 
+        /// Waits up to five seconds for every process in `pids` to be gone.
+        private func allExit(_ pids: [pid_t]) async throws -> Bool {
+            for _ in 0..<100 {
+                if pids.allSatisfy({ kill($0, 0) == -1 }) { return true }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return false
+        }
+
+        @Test func cancellingTerminatesTheChildsWholeProcessGroup() async throws {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-group-\(UUID())")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let pidFile = directory.appending(path: "pids")
+
+            // A CLI that starts a helper of its own, as `claude` and `codex` do, and waits for it.
+            let task = Task {
+                try await self.shell(
+                    "sleep 30 & echo $$ $! > pids.tmp; mv pids.tmp pids; wait", workingDirectory: directory)
+            }
+            var pids: [pid_t] = []
+            for _ in 0..<100 where pids.isEmpty {
+                try await Task.sleep(for: .milliseconds(50))
+                let text = (try? String(contentsOf: pidFile, encoding: .utf8)) ?? ""
+                pids = text.split(separator: " ").compactMap {
+                    pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
+            #expect(pids.count == 2)
+            let child = try #require(pids.first)
+            // The child leads its own process group, so the terminal's Ctrl-C does not reach it; the harness must.
+            #expect(getpgid(child) == child)
+            task.cancel()
+            await #expect(throws: CancellationError.self) { _ = try await task.value }
+            #expect(try await allExit(pids), "\(pids)")
+        }
+
+        @Test func aProcessGroupThatIgnoresSIGTERMGetsSIGKILL() async throws {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-kill-\(UUID())")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let pidFile = directory.appending(path: "pids")
+            let task = Task {
+                try await self.shell(
+                    "trap '' TERM; sleep 30 & echo $$ $! > pids.tmp; mv pids.tmp pids; wait",
+                    workingDirectory: directory)
+            }
+            var pids: [pid_t] = []
+            for _ in 0..<100 where pids.isEmpty {
+                try await Task.sleep(for: .milliseconds(50))
+                let text = (try? String(contentsOf: pidFile, encoding: .utf8)) ?? ""
+                pids = text.split(separator: " ").compactMap {
+                    pid_t($0.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
+            }
+            #expect(pids.count == 2)
+            task.cancel()
+            await #expect(throws: CancellationError.self) { _ = try await task.value }
+            // SIGKILL follows five seconds after SIGTERM.
+            for _ in 0..<40 where !pids.allSatisfy({ kill($0, 0) == -1 }) {
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            #expect(pids.allSatisfy { kill($0, 0) == -1 }, "\(pids)")
+        }
+
         /// The number of file descriptors this process has open.
         private func openDescriptorCount() throws -> Int {
             try FileManager.default.contentsOfDirectory(atPath: "/dev/fd").count

@@ -3,6 +3,7 @@ import AtelierCore
 import AtelierDesigner
 import AtelierEvals
 import Foundation
+import Synchronization
 
 #if os(macOS)
     import AtelierDevModels
@@ -124,23 +125,41 @@ public struct CommandEnvironment: Sendable {
     }
 }
 
-/// Cancels work when the process receives a signal.
+/// Cancels work when the process receives a signal, and ends the process on the second.
 public enum Interrupt {
     /// Runs `work` in a task and cancels that task when the process receives `signalNumber` (SIGINT, Ctrl-C, by
-    /// default), calling `onSignal` first. While `work` runs the signal's default action is off, so the process does
-    /// not die; the previous action is restored afterwards. Cancelling `work` cancels its child tasks, and a CLI-backed
-    /// model call terminates its child process when cancelled (`SystemSubprocess`).
+    /// default), calling `onSignal` first. A second signal while `work` is still winding down calls `onRepeat`, which
+    /// by default ends the process at once with status 128 + `signalNumber` (130 for Ctrl-C). While `work` runs the
+    /// signal's default action is off, so the process does not die of it; the previous action is restored afterwards.
+    /// The default `onRepeat` is `quit(status:)`.
+    ///
+    /// Cancelling `work` cancels its child tasks, and a CLI-backed model call terminates its CLI's whole process group
+    /// when cancelled (`SystemSubprocess`). The terminal's Ctrl-C does not reach those CLIs itself: each leads its own
+    /// process group.
     public static func cancellingOnSignal<Value: Sendable>(
         _ signalNumber: Int32 = SIGINT,
         onSignal: @escaping @Sendable () -> Void = {},
+        onRepeat: (@Sendable () -> Void)? = nil,
         _ work: @escaping @Sendable () async throws -> Value
     ) async throws -> Value {
         let task = Task { try await work() }
         let previous = signal(signalNumber, SIG_IGN)
         let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .global())
+        let received = Mutex(0)
+        let repeatAction = onRepeat ?? { quit(status: 128 + signalNumber) }
         source.setEventHandler {
-            onSignal()
-            task.cancel()
+            // One event may stand for several signals that arrived together.
+            let count = received.withLock { count in
+                count += Int(source.data)
+                return count
+            }
+            if count == Int(source.data) {
+                onSignal()
+                task.cancel()
+                if count > 1 { repeatAction() }
+            } else {
+                repeatAction()
+            }
         }
         source.resume()
         defer {
@@ -152,5 +171,13 @@ public enum Interrupt {
         } onCancel: {
             task.cancel()
         }
+    }
+
+    /// Kills every CLI this process has running, with its helpers, and exits with `status` at once.
+    public static func quit(status: Int32) -> Never {
+        #if os(macOS)
+            SystemSubprocess.killAllRunning()
+        #endif
+        exit(status)
     }
 }
