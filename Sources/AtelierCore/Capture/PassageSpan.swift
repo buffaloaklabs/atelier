@@ -82,7 +82,7 @@ extension ExtractedRoom {
             }
             let opening = Opening(
                 id: "passage-\(number)", kind: .passage, wallID: wall.id, offset: passage.offset, width: passage.width,
-                sillHeight: 0, height: wall.height)
+                sillHeight: 0, height: wall.height, origin: .annotated)
             room.openings.append(opening)
             // A possible passage this covers is resolved: no longer listed, and its warning becomes a note.
             let resolved = (log.possiblePassages ?? []).filter { $0.overlapsMostly(passage) }

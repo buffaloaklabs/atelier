@@ -21,12 +21,19 @@ public struct FixedFeature: Codable, Sendable, Equatable {
     public var height: Double
     /// Whether floor items must stay off the footprint.
     public var blocksFloor: Bool
+    /// Whether a person entered or confirmed this feature, or where else it came from; `nil` when unknown. Nothing that
+    /// measures reads it.
+    public var origin: ElementOrigin?
 
-    public init(id: String, kind: Kind, footprint: OrientedBox, height: Double, blocksFloor: Bool) {
+    public init(
+        id: String, kind: Kind, footprint: OrientedBox, height: Double, blocksFloor: Bool,
+        origin: ElementOrigin? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.footprint = footprint
         self.height = height
         self.blocksFloor = blocksFloor
+        self.origin = origin
     }
 }

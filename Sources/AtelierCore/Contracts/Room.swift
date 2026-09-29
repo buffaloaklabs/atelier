@@ -77,12 +77,16 @@ public struct Wall: Codable, Sendable, Equatable {
     public var start: Vec2
     public var end: Vec2
     public var height: Double
+    /// Whether the capture observed this wall, the extractor inferred it, or a person entered or confirmed it; `nil`
+    /// when unknown. Nothing that measures reads it.
+    public var origin: ElementOrigin?
 
-    public init(id: String, start: Vec2, end: Vec2, height: Double) {
+    public init(id: String, start: Vec2, end: Vec2, height: Double, origin: ElementOrigin? = nil) {
         self.id = id
         self.start = start
         self.end = end
         self.height = height
+        self.origin = origin
     }
 
     public var segment: Segment {

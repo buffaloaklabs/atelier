@@ -152,7 +152,7 @@ public enum OpeningProjector {
                     log.append(leaf.warning(observation, wallID: walls[leaf.wallIndex].id))
                     place(
                         observation, onWall: leaf.wallIndex, offset: leaf.offset, width: observation.width,
-                        swing: nil, walls: walls, placed: &placed, log: &log)
+                        origin: .inferred, walls: walls, placed: &placed, log: &log)
                     continue
                 }
                 if wallIndex != nil, distance > maximumDistance {
@@ -181,7 +181,7 @@ public enum OpeningProjector {
                     value: distance))
             place(
                 observation, onWall: wallIndex, offset: along - observation.width / 2, width: observation.width,
-                swing: nil, walls: walls, placed: &placed, log: &log)
+                origin: .detected, walls: walls, placed: &placed, log: &log)
             // A door open about square near a corner lies parallel to the neighboring wall and snaps onto it as a
             // closed door. It is kept there, but the other reading is named.
             let alternatives = walls.indices.filter { $0 != wallIndex }.compactMap {
@@ -212,13 +212,14 @@ public enum OpeningProjector {
     }
 
     /// Clips `observation`, placed at `offset` and `width` along wall `wallIndex`, to its wall, and adds it to `placed`
-    /// unless nothing usable is left or it duplicates an opening already there.
+    /// with `origin` unless nothing usable is left or it duplicates an opening already there. The opening gets no
+    /// `swing`: capture never supplies one.
     private static func place(
         _ observation: OpeningObservation,
         onWall wallIndex: Int,
         offset startOffset: Double,
         width startWidth: Double,
-        swing: DoorSwing?,
+        origin: ElementOrigin,
         walls: [Wall],
         placed: inout [(wallIndex: Int, opening: Opening, sourceID: String)],
         log: inout [ExtractionLog.Entry]
@@ -274,7 +275,7 @@ public enum OpeningProjector {
 
         let opening = Opening(
             id: subject, kind: observation.kind, wallID: wallID, offset: offset, width: width, sillHeight: sill,
-            height: top - sill, swing: swing)
+            height: top - sill, origin: origin)
         placed.append((wallIndex, opening, subject))
     }
 
@@ -305,6 +306,8 @@ public enum OpeningProjector {
                     merged.sillHeight = min(a.opening.sillHeight, b.opening.sillHeight)
                     merged.height = max(top(a.opening), top(b.opening)) - merged.sillHeight
                     merged.swing = a.opening.swing ?? b.opening.swing
+                    // Merged with a door read from an open leaf, the result is still only inferred.
+                    merged.origin = [a.opening.origin, b.opening.origin].contains(.inferred) ? .inferred : .detected
                     let relation = shared >= 0 ? "overlapping by \(meters(shared))" : "\(meters(-shared)) apart"
                     log.append(
                         .warning(

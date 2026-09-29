@@ -55,12 +55,15 @@ struct CaptureAssembly {
         let frame = RoomFrame.choose(outlineInWorld: loop.outline, floorY: floorY)
         let (outline, order) = frame.roomOutline(fromWorld: loop.outline)
         let count = outline.count
+        let sourceIDs = CaptureAssembly.loopWallIndices(roomVertexOrder: order).map { loop.walls[$0].sourceIDs }
+        // A wall built from observed planes or surfaces, including ones the room anchor does not list, was detected;
+        // one that closes the outline where nothing was observed was inferred.
         let roomWalls = (0..<count).map { index in
             Wall(
-                id: "wall-\(index + 1)", start: outline[index], end: outline[(index + 1) % count], height: ceilingHeight
-            )
+                id: "wall-\(index + 1)", start: outline[index], end: outline[(index + 1) % count],
+                height: ceilingHeight,
+                origin: sourceIDs[index].isEmpty ? .inferred : .detected)
         }
-        let sourceIDs = CaptureAssembly.loopWallIndices(roomVertexOrder: order).map { loop.walls[$0].sourceIDs }
 
         var entries = log + loop.log
         if let floorSource {

@@ -775,6 +775,66 @@ struct VisionCaptureExtractorTests {
         #expect(extracted.log.warnings.contains { $0.message.contains("used the largest, \(floor.id)") })
     }
 
+    // MARK: Origins
+
+    @Test(arguments: fixtureRoomNames)
+    func marksEverythingInACleanCaptureDetected(_ name: String) throws {
+        let fixture = try fixtureRoom(name)
+        let room = try extractor.extract(cleanBundle(fixture), name: fixture.name).room
+        #expect(room.walls.allSatisfy { $0.origin == .detected }, "\(room.walls)")
+        #expect(room.openings.allSatisfy { $0.origin == .detected }, "\(room.openings)")
+    }
+
+    @Test func marksAWallThatClosesTheOutlineInferred() throws {
+        let (_, bundle) = try missingWall4(keepAnchorGeometry: false)
+        let extracted = try extractor.extract(bundle, name: "L")
+        let logged = Set(
+            extracted.log.warnings.filter { $0.message.hasPrefix("inferred: no plane") }.map(\.subject))
+        try #require(logged.count == 1)
+        for wall in extracted.room.walls {
+            #expect(wall.origin == (logged.contains(wall.id) ? .inferred : .detected), "\(wall.id)")
+        }
+    }
+
+    /// A wall fitted to a plane the room anchor does not list, or to the anchor's classified geometry, was observed.
+    @Test(arguments: [false, true])
+    func marksAWallFromAnUnlistedPlaneOrAnchorGeometryDetected(fromAnchorGeometry: Bool) throws {
+        let (fixture, capture) = try missingWall4(keepAnchorGeometry: fromAnchorGeometry)
+        var bundle = capture
+        if !fromAnchorGeometry {
+            let wall = try #require(fixture.wall("wall-4"))
+            bundle.planes.append(unlistedWallPlane(on: wall, from: 0.3, to: wall.length - 0.4))
+        }
+        let room = try extractor.extract(bundle, name: "L").room
+        #expect(room.walls.allSatisfy { $0.origin == .detected }, "\(room.walls)")
+    }
+
+    @Test func marksADoorReadFromAnOpenLeafInferred() throws {
+        let fixture = try fixtureRoom("living-rect")
+        let wall = fixture.walls[1]
+        let hinge = wall.segment.point(at: 1.5) + wall.inwardNormal * 0.02
+        let radians = 40 * Double.pi / 180
+        let free = hinge + (wall.segment.direction * cos(radians) + wall.inwardNormal * sin(radians)) * 0.8
+        let room = try extractor.extract(
+            adding(
+                verticalPlane(id: "open-leaf", classification: "door", from: hinge, to: free, bottom: 0.01, top: 2),
+                to: cleanBundle(fixture)), name: "Living"
+        ).room
+        let leaf = try #require(room.openings.first { $0.kind == .door && isClose($0.width, 0.8, within: 1e-6) })
+        #expect(leaf.origin == .inferred)
+        #expect(room.openings.filter { $0.id != leaf.id }.allSatisfy { $0.origin == .detected })
+    }
+
+    @Test func marksAPassageAddedByHandAnnotated() throws {
+        let fixture = try fixtureRoom("living-rect")
+        let extracted = try extractor.extract(cleanBundle(fixture), name: "Living")
+        let wall = try #require(
+            extracted.room.walls.first { wall in !extracted.room.openings.contains { $0.wallID == wall.id } })
+        let added = try extracted.addingPassages([PassageSpan(wallID: wall.id, offset: 1.0, width: 0.9)])
+        let passage = try #require(added.room.openings.first { $0.kind == .passage })
+        #expect(passage.origin == .annotated)
+    }
+
     @Test func bundleRoundTripsThroughContractCoding() throws {
         let bundle = SyntheticCapture.visionBundle(
             from: try fixtureRoom("living-rect"), worldFromRoom: awkwardPlacement, noise: briefNoise, seed: 3)

@@ -19,6 +19,9 @@ public struct Opening: Codable, Sendable, Equatable {
     public var height: Double
     /// How a door moves. Capture never supplies it; the user annotates it.
     public var swing: DoorSwing?
+    /// Whether the capture observed this opening, the extractor inferred it, or a person entered or confirmed it;
+    /// `nil` when unknown. Nothing that measures reads it.
+    public var origin: ElementOrigin?
 
     public init(
         id: String,
@@ -28,7 +31,8 @@ public struct Opening: Codable, Sendable, Equatable {
         width: Double,
         sillHeight: Double,
         height: Double,
-        swing: DoorSwing? = nil
+        swing: DoorSwing? = nil,
+        origin: ElementOrigin? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -38,6 +42,7 @@ public struct Opening: Codable, Sendable, Equatable {
         self.sillHeight = sillHeight
         self.height = height
         self.swing = swing
+        self.origin = origin
     }
 
     /// Whether this opening is a door or a closet door, the kinds that can carry a `swing`.

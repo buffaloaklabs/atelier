@@ -132,6 +132,15 @@
             "other"
           ],
           "type" : "string"
+        },
+        "origin" : {
+          "description" : "Where the element came from: detected by the capture, inferred by the extractor, or annotated (entered or confirmed) by a person. Absent when unknown. Nothing that measures reads it.",
+          "enum" : [
+            "detected",
+            "inferred",
+            "annotated"
+          ],
+          "type" : "string"
         }
       },
       "required" : [
@@ -168,6 +177,15 @@
           "description" : "Meters from the wall's start to the opening's near edge.",
           "minimum" : 0,
           "type" : "number"
+        },
+        "origin" : {
+          "description" : "Where the element came from: detected by the capture, inferred by the extractor, or annotated (entered or confirmed) by a person. Absent when unknown. Nothing that measures reads it.",
+          "enum" : [
+            "detected",
+            "inferred",
+            "annotated"
+          ],
+          "type" : "string"
         },
         "sillHeight" : {
           "description" : "Meters, zero or more.",
@@ -262,6 +280,15 @@
         },
         "id" : {
           "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "origin" : {
+          "description" : "Where the element came from: detected by the capture, inferred by the extractor, or annotated (entered or confirmed) by a person. Absent when unknown. Nothing that measures reads it.",
+          "enum" : [
+            "detected",
+            "inferred",
+            "annotated"
+          ],
           "type" : "string"
         },
         "start" : {

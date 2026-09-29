@@ -85,6 +85,10 @@ extension JSONSchema {
         minimum: 0, maximum: nil, exclusiveMaximum: 360,
         description: "Degrees counterclockwise as seen from above, in [0, 360).")
     static let schemaVersion = JSONSchema.integer
+    static let origin = JSONSchema.cases(
+        of: ElementOrigin.self,
+        description: "Where the element came from: detected by the capture, inferred by the extractor, or annotated "
+            + "(entered or confirmed) by a person. Absent when unknown. Nothing that measures reads it.")
 }
 
 // MARK: - Geometry
@@ -112,7 +116,12 @@ extension OrientedBox: SchemaDescribed {
 extension Wall: SchemaDescribed {
     public static let schemaName = "Wall"
     public static var jsonSchema: JSONSchema {
-        .record(["id": .identifier, "start": Vec2.reference, "end": Vec2.reference, "height": .positiveMeters])
+        .record(
+            [
+                "id": .identifier, "start": Vec2.reference, "end": Vec2.reference, "height": .positiveMeters,
+                "origin": .origin,
+            ],
+            optional: ["origin"])
     }
 }
 
@@ -152,21 +161,25 @@ extension Opening: SchemaDescribed {
                 "sillHeight": .nonNegativeMeters,
                 "height": .positiveMeters,
                 "swing": DoorSwing.reference,
+                "origin": .origin,
             ],
-            optional: ["swing"])
+            optional: ["swing", "origin"])
     }
 }
 
 extension FixedFeature: SchemaDescribed {
     public static let schemaName = "FixedFeature"
     public static var jsonSchema: JSONSchema {
-        .record([
-            "id": .identifier,
-            "kind": .cases(of: Kind.self),
-            "footprint": OrientedBox.reference,
-            "height": .positiveMeters,
-            "blocksFloor": .boolean,
-        ])
+        .record(
+            [
+                "id": .identifier,
+                "kind": .cases(of: Kind.self),
+                "footprint": OrientedBox.reference,
+                "height": .positiveMeters,
+                "blocksFloor": .boolean,
+                "origin": .origin,
+            ],
+            optional: ["origin"])
     }
 }
 

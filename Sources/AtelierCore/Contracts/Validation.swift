@@ -158,7 +158,10 @@ extension Room {
                         + "to \(describe(edge.b))")
             }
             let id = walls[first].id
-            rebuilt.append(Wall(id: id, start: edge.a, end: edge.b, height: walls[first].height))
+            // A merged wall keeps its first piece's origin, unless a piece was inferred: merging must not hide a wall
+            // a person still has to confirm.
+            let origin = pieces.contains { walls[$0].origin == .inferred } ? .inferred : walls[first].origin
+            rebuilt.append(Wall(id: id, start: edge.a, end: edge.b, height: walls[first].height, origin: origin))
             for index in pieces {
                 placed.insert(index)
                 let wall = walls[index]
