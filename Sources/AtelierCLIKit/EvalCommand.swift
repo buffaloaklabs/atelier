@@ -59,7 +59,7 @@ public struct EvalCommand: AsyncParsableCommand {
         @Flag(
             help: """
                 With --resume, go on although the prompt differs from the one the run recorded, or the run recorded \
-                none; the run then records both prompts.
+                none; the run then records both prompts. It does not let a resume go on when a case's checks differ.
                 """)
         var allowPromptChange = false
 

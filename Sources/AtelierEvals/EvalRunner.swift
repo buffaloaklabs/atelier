@@ -14,6 +14,10 @@ public enum EvalRunError: Error, Equatable, CustomStringConvertible {
     case settingDiffers(setting: String, recorded: String, requested: String)
     /// A case has the id of one the run recorded, but different content: its outcomes would mix two cases.
     case caseDiffers(id: String, parts: [String])
+    /// A case's checks (`parts`, from `expectedRules` and `requiredFocalPoints`) differ from the ones the run recorded,
+    /// so its verdicts would come from two sets of checks. `recordedBeforeChecks` when the run was started before cases
+    /// recorded their checks. Never overridden: start a new run.
+    case checksDiffer(id: String, parts: [String], recordedBeforeChecks: Bool)
     /// The prompt differs from the one the run recorded: its template (digests `recorded` and `current`), or the
     /// prompts of `cases`. Its outcomes would mix two prompts.
     case promptDiffers(recorded: String, current: String, cases: [String])
@@ -29,6 +33,13 @@ public enum EvalRunError: Error, Equatable, CustomStringConvertible {
         case .caseDiffers(let id, let parts):
             "Case \(id) differs from the one this run recorded (\(parts.joined(separator: ", "))). Restore it, give the "
                 + "changed case a new id, or start a new run."
+        case .checksDiffer(let id, let parts, let recordedBeforeChecks):
+            (recordedBeforeChecks
+                ? "This run was started before cases recorded their checks, so its case \(id) has none. "
+                : "")
+                + "The checks of case \(id) differ from the ones this run recorded (\(parts.joined(separator: ", "))). "
+                + "Verdicts from two sets of checks cannot be mixed in one run: start a new run, or resume this one "
+                + "with the build that started it."
         case .promptDiffers(let recorded, let current, let cases):
             (recorded == current
                 ? "The prompt of \(cases.joined(separator: ", ")) differs from the one this run recorded. "
@@ -141,8 +152,9 @@ public struct EvalRunner: Sendable {
     /// once each. At the end, `report.html` is written from every outcome the store holds.
     ///
     /// A rerun must use the settings `run.json` records (`attachPlanImage`) and, for every case id it records, the same
-    /// room, brief and thresholds; otherwise `EvalRunError.settingDiffers` or `.caseDiffers` is thrown before anything
-    /// is run or recorded. Every pass records the prompt it uses (`RunInfo.prompts`) and stores its texts. A rerun whose
+    /// room, brief, thresholds and checks; otherwise `EvalRunError.settingDiffers`, `.caseDiffers` or, when the checks
+    /// differ, `.checksDiffer` is thrown before anything is run or recorded. `allowPromptChange` does not override
+    /// `.checksDiffer`. Every pass records the prompt it uses (`RunInfo.prompts`) and stores its texts. A rerun whose
     /// prompt differs from the run's latest record, in its template or in a recorded case's text, throws
     /// `.promptDiffers`, and a rerun of a run that recorded no prompt throws `.promptUnrecorded`, unless
     /// `allowPromptChange` is set; then the new prompt is recorded after the earlier one.
@@ -162,8 +174,15 @@ public struct EvalRunner: Sendable {
                 ("schemaVersion", recorded.schemaVersion != evalCase.schemaVersion),
                 ("room", recorded.room != evalCase.room), ("brief", recorded.brief != evalCase.brief),
                 ("minimumSoftScore", recorded.minimumSoftScore != evalCase.minimumSoftScore),
-            ]
-            throw .caseDiffers(id: evalCase.id, parts: parts.filter(\.1).map(\.0))
+                ("expectedRules", recorded.expectedRules != evalCase.expectedRules),
+                ("requiredFocalPoints", recorded.requiredFocalPoints != evalCase.requiredFocalPoints),
+            ].filter(\.1).map(\.0)
+            if parts.contains("expectedRules") || parts.contains("requiredFocalPoints") {
+                // A run that recorded no prompt was written before this wave, when cases had no checks either.
+                throw .checksDiffer(
+                    id: evalCase.id, parts: parts, recordedBeforeChecks: previous?.prompts.isEmpty ?? false)
+            }
+            throw .caseDiffers(id: evalCase.id, parts: parts)
         }
         // A rerun may bring other models or cases; the run's record keeps everything it has run.
         var mergedCases = previous?.cases ?? []

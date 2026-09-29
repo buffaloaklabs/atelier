@@ -270,6 +270,87 @@ struct EvalRunnerTests {
         #expect(try ContractCoding.decoder.decode(RunInfo.self, from: older) == info)
     }
 
+    @Test func resumeWithChangedChecksIsRefusedEvenWhenAPromptChangeIsAllowed() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "changed-checks")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let original = livingRectCase("living-rect--a")
+        _ = try await runner(
+            cases: [original], models: [descriptor("m", model: scriptedModel())], store: store, ledger: ledger
+        )
+        .run { _ in }
+        var changed = original
+        changed.expectedRules = ["tvViewingDistance"]
+        changed.requiredFocalPoints = [RequiredFocalPoint(purpose: .media, focalPoint: .opening(id: "window-1"))]
+        let model = scriptedModel()
+        for allow in [false, true] {
+            var rerun = runner(cases: [changed], models: [descriptor("m", model: model)], store: store, ledger: ledger)
+            rerun.allowPromptChange = allow
+            await #expect {
+                _ = try await rerun.run { _ in }
+            } throws: { error in
+                guard case EvalRunError.checksDiffer(let id, let parts, let recordedBeforeChecks) = error else {
+                    return false
+                }
+                let text = "\(error)"
+                return id == "living-rect--a" && parts == ["expectedRules", "requiredFocalPoints"]
+                    && !recordedBeforeChecks && text.contains("expectedRules, requiredFocalPoints")
+                    && text.contains("two sets of checks") && text.contains("start a new run")
+                    && !text.contains("--allow-prompt-change")
+            }
+        }
+        #expect(model.requests.isEmpty)
+    }
+
+    @Test func resumeOfARunWrittenBeforeChecksWereRecordedIsRefusedAndSaysSo() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "before-checks")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        var current = livingRectCase("living-rect--a")
+        current.expectedRules = ["tvViewingDistance"]
+        // A `run.json` from before this wave: its cases have neither list, and it recorded no prompt.
+        var older = current
+        older.expectedRules = []
+        try store.writeRunInfo(
+            RunInfo(name: "old", startedAt: Date(), models: ["m"], cases: [older], attachPlanImage: false))
+        let model = scriptedModel()
+        var rerun = runner(cases: [current], models: [descriptor("m", model: model)], store: store, ledger: ledger)
+        rerun.allowPromptChange = true
+        await #expect {
+            _ = try await rerun.run { _ in }
+        } throws: { error in
+            guard case EvalRunError.checksDiffer(_, let parts, let recordedBeforeChecks) = error else { return false }
+            return parts == ["expectedRules"] && recordedBeforeChecks
+                && "\(error)".contains("was started before cases recorded their checks")
+        }
+        #expect(model.requests.isEmpty)
+    }
+
+    @Test func aChangedBriefStillNamesItsPart() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "brief")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let original = livingRectCase("living-rect--a")
+        _ = try await runner(
+            cases: [original], models: [descriptor("m", model: scriptedModel())], store: store, ledger: ledger
+        )
+        .run { _ in }
+        var changed = original
+        changed.room = "living-narrow"
+        await #expect {
+            _ = try await runner(
+                cases: [changed], models: [descriptor("m", model: scriptedModel())], store: store, ledger: ledger
+            )
+            .run { _ in }
+        } throws: { error in
+            guard case EvalRunError.caseDiffers(_, let parts) = error else { return false }
+            return parts == ["room"]
+        }
+    }
+
     @Test func runnerRecordsFailureAndContinues() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
