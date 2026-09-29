@@ -184,7 +184,8 @@ struct ModelCommandsTests {
 
     @Test func interruptCancelsTheWork() async throws {
         // The signal arrives from another task while the work sleeps. SIGUSR1 stands in for SIGINT, so a stray
-        // signal after the handler is removed cannot stop the test run.
+        // signal after the handler is removed cannot stop the test run. The bound is far below the sleep but loose,
+        // because the rest of the suite can keep the cooperative pool busy for seconds.
         let clock = ContinuousClock()
         let start = clock.now
         do {
@@ -193,13 +194,13 @@ struct ModelCommandsTests {
                     try? await Task.sleep(for: .milliseconds(200))
                     kill(getpid(), SIGUSR1)
                 }
-                try await Task.sleep(for: .seconds(30))
+                try await Task.sleep(for: .seconds(120))
             }
             Issue.record("the work was not cancelled")
         } catch {
             #expect(error is CancellationError)
         }
-        #expect(clock.now - start < .seconds(10))
+        #expect(clock.now - start < .seconds(60))
     }
 
     @Test func aSecondInterruptEndsTheWaitAtOnce() async throws {

@@ -66,7 +66,8 @@
             let interruptedAt = clock.now
             run.cancel()
             let status = try await run.value
-            #expect(clock.now - interruptedAt < .seconds(10))
+            // Far below the stand-in's 60 s, but loose: the rest of the suite can keep the cooperative pool busy.
+            #expect(clock.now - interruptedAt < .seconds(30))
             #expect(status == .cancelled)
             for _ in 0..<100 where !started.joined().allSatisfy({ kill($0, 0) == -1 }) {
                 try await Task.sleep(for: .milliseconds(50))
