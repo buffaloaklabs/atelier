@@ -1,11 +1,11 @@
 #if os(macOS)
     import ArgumentParser
     import AtelierDesigner
-    import AtelierDevModels
     import Foundation
     import Testing
 
     @testable import AtelierCLIKit
+    @testable import AtelierDevModels
 
     /// `eval run` through its own interruptible path against stand-in CLIs, shell scripts that make no model call: no
     /// process the run started may outlive it.
@@ -114,6 +114,30 @@
             await #expect(throws: ExitCode(130)) { try await run.value }
             // Checked the moment the command returns: nothing is left to finish on its own.
             #expect(alive(started).isEmpty, "\(mode): \(alive(started)) of \(started) alive")
+            for pid in alive(started) { kill(pid, SIGKILL) }
+        }
+
+        /// Ctrl-C while a call is between launching its CLI and registering the CLI's process group, a window a busy
+        /// machine can hold open: the canceled call returns at once, and the model session does not wait for it, so the
+        /// run ends while that launch is still in progress. The hook holds both launches in that window.
+        @Test func anInterruptDuringALaunchLeavesNoProcessBehind() async throws {
+            let runner = SystemSubprocess(shell: URL(filePath: "/bin/zsh"), afterLaunch: { _ in usleep(2_000_000) })
+            let setup = try setup(.leaderIgnoresTerm, runner: runner)
+            defer { try? FileManager.default.removeItem(at: setup.directory) }
+            let command = try command()
+            let run = Task {
+                try await CommandEnvironment.$current.withValue(setup.environment) {
+                    try await command.runInterruptibly(console: CapturedConsole().console, signalNumber: SIGINT)
+                }
+            }
+            for _ in 0..<200 where pids(in: setup.directory).count < 4 {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            let started = pids(in: setup.directory)
+            #expect(started.count == 4, "\(started)")
+            kill(getpid(), SIGINT)
+            await #expect(throws: ExitCode(130)) { try await run.value }
+            #expect(alive(started).isEmpty, "\(alive(started)) of \(started) alive")
             for pid in alive(started) { kill(pid, SIGKILL) }
         }
 

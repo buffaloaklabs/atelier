@@ -47,6 +47,9 @@
         let shell: URL
         /// How long a call whose child has exited waits for its output pipes to close.
         let pipeGrace: Duration
+        /// Runs just after the child launches and before its process group is registered. Tests stall it to hold a
+        /// launch in that window, where a busy machine can hold one.
+        let afterLaunch: @Sendable (pid_t) -> Void
 
         /// 20 minutes: a direct-layout call with long reasoning has taken over 8 (Sonnet 5, 514 s). A call that runs
         /// this long is counted as the model's result (a `timeout` failure) and is not retried.
@@ -56,10 +59,16 @@
             self.init(timeout: timeout, shell: URL(filePath: "/bin/zsh"))
         }
 
-        init(timeout: Duration = SystemSubprocess.defaultTimeout, shell: URL, pipeGrace: Duration = .seconds(3)) {
+        init(
+            timeout: Duration = SystemSubprocess.defaultTimeout,
+            shell: URL,
+            pipeGrace: Duration = .seconds(3),
+            afterLaunch: @escaping @Sendable (pid_t) -> Void = { _ in }
+        ) {
             self.timeout = timeout
             self.shell = shell
             self.pipeGrace = pipeGrace
+            self.afterLaunch = afterLaunch
         }
 
         /// The `-c` script. It first unsets every variable the CLI-backed models keep out of the child's environment,
@@ -85,7 +94,8 @@
             process.arguments = ["--login", "-c", Self.script, executable] + arguments
             process.currentDirectoryURL = workingDirectory
             process.environment = environment
-            let call = RunningProcess(process: process, stdin: stdin, timeout: timeout, pipeGrace: pipeGrace)
+            let call = RunningProcess(
+                process: process, stdin: stdin, timeout: timeout, pipeGrace: pipeGrace, afterLaunch: afterLaunch)
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { continuation in
                     call.start(continuation)
@@ -122,25 +132,36 @@
         private let stdin: Data
         private let timeout: Duration
         private let pipeGrace: Duration
+        private let afterLaunch: @Sendable (pid_t) -> Void
         private let input = Pipe()
         private let output = Pipe()
         private let errors = Pipe()
         private let state = Mutex(State())
 
-        init(process: Process, stdin: Data, timeout: Duration, pipeGrace: Duration) {
+        init(
+            process: Process, stdin: Data, timeout: Duration, pipeGrace: Duration,
+            afterLaunch: @escaping @Sendable (pid_t) -> Void
+        ) {
             self.process = process
             self.stdin = stdin
             self.timeout = timeout
             self.pipeGrace = pipeGrace
+            self.afterLaunch = afterLaunch
         }
 
         func start(_ continuation: CheckedContinuation<SubprocessOutput, any Error>) {
+            // Counted before the check for an early stop, so `ProcessGroups.terminateAll` either waits for this launch
+            // to register its group or runs after the call was stopped, when nothing will launch.
+            ProcessGroups.beginLaunch()
             let cancelledEarly = state.withLock { state in
                 state.continuation = continuation
                 return state.stopReason != nil
             }
             // Canceled before anything launched: nothing to terminate.
-            guard !cancelledEarly else { return finish() }
+            guard !cancelledEarly else {
+                ProcessGroups.endLaunch()
+                return finish()
+            }
 
             process.standardInput = input
             process.standardOutput = output
@@ -173,10 +194,12 @@
             do {
                 try process.run()
             } catch {
+                ProcessGroups.endLaunch()
                 return fail(CLIModelError.launch(String(describing: error)))
             }
             let pid = process.processIdentifier
-            ProcessGroups.track(pid)
+            afterLaunch(pid)
+            ProcessGroups.endLaunch(tracking: pid)
             let stoppedWhileLaunching = state.withLock { state in
                 state.launched = true
                 return state.stopReason != nil
@@ -297,14 +320,30 @@
     }
 
     /// The process groups `SystemSubprocess` started, each led by one CLI. A group stays tracked until no process in
-    /// it is left, not only until its leader exits, so a helper that outlives its CLI is still reached.
+    /// it is left, not only until its leader exits, so a helper that outlives its CLI is still reached. A call counts
+    /// as launching from the moment it starts until its group is tracked, or until it has stopped without launching,
+    /// so that `terminateAll` does not miss a group whose CLI is already running but not yet tracked.
     public enum ProcessGroups {
-        private static let tracked = Mutex(Set<pid_t>())
+        private struct State {
+            var groups = Set<pid_t>()
+            var launching = 0
+        }
 
-        static func track(_ pgid: pid_t) {
-            tracked.withLock { groups in
-                groups = groups.filter(exists)
-                groups.insert(pgid)
+        private static let state = Mutex(State())
+
+        /// A call is about to launch its CLI, unless it finds it was stopped first.
+        static func beginLaunch() {
+            state.withLock { $0.launching += 1 }
+        }
+
+        /// A call counted by `beginLaunch` is done launching: it tracks `pgid`, or launched nothing when it is nil.
+        static func endLaunch(tracking pgid: pid_t? = nil) {
+            state.withLock { state in
+                if let pgid {
+                    state.groups = state.groups.filter(exists)
+                    state.groups.insert(pgid)
+                }
+                state.launching -= 1
             }
         }
 
@@ -315,10 +354,14 @@
 
         /// The tracked groups that still hold a process.
         public static var alive: [pid_t] {
-            tracked.withLock { groups in
-                groups = groups.filter(exists)
-                return Array(groups)
+            state.withLock { state in
+                state.groups = state.groups.filter(exists)
+                return Array(state.groups)
             }
+        }
+
+        private static var launching: Bool {
+            state.withLock { $0.launching > 0 }
         }
 
         /// Sends SIGKILL to every tracked group at once, without waiting: for a process about to exit, as on a second
@@ -327,15 +370,25 @@
             for pgid in alive { signalGroup(of: pgid, SIGKILL) }
         }
 
-        /// Ends every tracked group and returns once none is left: SIGTERM to each, up to `grace` for them to exit,
-        /// then SIGKILL to what remains, and a wait of up to a second more to confirm. Runs on a dispatch queue, and
-        /// finishes even when the calling task is canceled.
+        /// Ends every tracked group and returns once none is left: up to `grace` for the calls still launching to
+        /// track their groups, then SIGTERM to each group, up to `grace` for them to exit, then SIGKILL to what
+        /// remains, and a wait of up to a second more to confirm. Runs on a dispatch queue, and finishes even when the
+        /// calling task is canceled.
+        ///
+        /// A canceled call returns as soon as it is stopped, and a `LanguageModelSession` whose task is canceled
+        /// returns without waiting for its model's call, so a run can end while a call is between launching its CLI
+        /// and tracking the CLI's group. That call has already been stopped and terminates the group itself once it is
+        /// tracked, but nothing would wait for it.
         public static func terminateAll(grace: Duration = .seconds(5)) async {
-            let groups = alive
-            guard !groups.isEmpty else { return }
+            guard launching || !alive.isEmpty else { return }
             let seconds = Double(grace.components.seconds) + Double(grace.components.attoseconds) / 1e18
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 DispatchQueue.global().async {
+                    let deadline = Date().addingTimeInterval(seconds)
+                    while launching && Date() < deadline {
+                        usleep(20_000)
+                    }
+                    let groups = alive
                     for pgid in groups { signalGroup(of: pgid, SIGTERM) }
                     waitUntilGone(groups, seconds: seconds)
                     for pgid in groups where exists(pgid) { signalGroup(of: pgid, SIGKILL) }
