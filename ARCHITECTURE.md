@@ -49,7 +49,7 @@ Stages talk through `Codable`, `Sendable`, `Equatable` contracts in `Sources/Ate
 
 | Contract | What it is | On disk |
 |---|---|---|
-| `Room` | `id`, `name`, `roomType`, `outline` (a simple polygon), `ceilingHeight`, `walls` (one per outline edge, in order, `wall-1`…), `openings` (door, window, passage or closet door: `wallID`, `offset` from the wall's start to the near edge, `width`, `sillHeight`, `height`, optional `swing`), `fixedFeatures` (fireplace, radiator, built-in, column, closet, vent, outlet: an `OrientedBox` footprint, `height`, `blocksFloor`), `provenance`, and an optional `mainEntryID`. | `Fixtures/rooms/<name>.room.json`; `room.json` in a project |
+| `Room` | `id`, `name`, `roomType` (`livingRoom`, `bedroom`, `homeOffice`, `diningRoom`, `other`, or `unspecified` when nobody has chosen), `outline` (a simple polygon), `ceilingHeight`, `walls` (one per outline edge, in order, `wall-1`…), `openings` (door, window, passage or closet door: `wallID`, `offset` from the wall's start to the near edge, `width`, `sillHeight`, `height`, optional `swing` of `style` and, for a hinged door, `hinge` and `direction`), `fixedFeatures` (fireplace, radiator, built-in, column, closet, vent, outlet: an `OrientedBox` footprint, `height`, `blocksFloor`), `provenance`, and an optional `mainEntryID`. Every wall, opening and fixed feature has an optional `origin`: `detected`, `inferred` or `annotated`. | `Fixtures/rooms/<name>.room.json`; `room.json` in a project |
 | `Layout` | `id`, `roomID`, `name`, `items` (`PlacedItem`: `kind`, `size`, `position`, `yawDegrees`, `elevation`, `mount` of `floor`, `wall` or `surface`, `locked`, `placedBy`, optional `zoneID` and `rationale`), `zones` (`purpose` and an optional `focalPoint`: an item, opening, feature or point on a wall), optional `style`, `rationale`, `provenance`. | `Fixtures/layouts/<room>/<variant>.layout.json`; `designs/<variant>.json` in a project |
 | `DesignIntent` | Zones, items with size ranges, and relationships (`faces`, `againstWall`, `centeredOn`, `inFrontOf`, `beside`, `flanking`, `onRug`, `near`, `awayFrom`, `around`) before any coordinates. | not stored yet |
 | `EditOperation` | `move`, `rotate`, `swap`, `add`, `remove`, `restyle`, `changeZoneIntent`, `lock`, `unlock`, `tryAlternative`. | inside history lines |
@@ -61,7 +61,28 @@ Stages talk through `Codable`, `Sendable`, `Equatable` contracts in `Sources/Ate
 - `schemas/` holds a JSON Schema per top-level contract, generated from the Swift types (`SchemaDescribed`); `just check` fails when it is stale. The schemas document the file formats and check fixtures; models are given separate `@Generable` wire types.
 - `Room.validated()` and `Layout.validated(in:)` are the only way in. Validation normalizes what it safely can (a repeated closing vertex, collinear vertices and a clockwise outline, rebuilding walls and moving openings to match) and reports everything else at once as `ValidationIssue`s with JSON Pointer paths: non-finite or non-positive numbers, a yaw outside [0, 360), crossing outline edges, openings that do not fit their wall or overlap, unknown IDs, an outline vertex more than 1000 m from the origin (re-center the room), a `mainEntryID` that names no door or passage, and a zone whose focal point is one of its own seats.
 - The main entry is the room's `mainEntryID`, else its first door, else its first passage. Doors and passages are entries; closet doors and windows are not.
-- A hinged door without a `swing` annotation is treated as swinging inward from either hinge (both sectors).
+- A hinged door without a `swing` annotation is treated as swinging inward from either hinge (both sectors). A `swing` of style `hinged` must have a `hinge` and a `direction`; on a sliding, pocket or bifold door either may be absent, and is ignored when present (the plan draws a bifold door folding out of the room when `direction` is `outward`).
+- `RoomType.unspecified` is treated exactly as `other` everywhere; it says only that nobody has chosen.
+- `origin` is read by nothing that measures: no rule, score, plan or prompt. `nil` means unknown, as in every hand-authored room.
+
+### Capture and the owner
+
+Capture supplies a room's geometry; the owner supplies what capture cannot tell, and nothing is inferred in its place. This is the contract between the two capture sources and the person:
+
+| Room field | iPhone (RoomPlan) | Vision Pro (ARKit) | A person |
+|---|---|---|---|
+| Outline, walls, ceiling height | Detected | Detected | Confirms inferred walls |
+| Door and window position and size | Detected | Detected, less reliable | Checks against the tape |
+| Door or closet door | Not supplied | Not supplied | Chooses |
+| Door style, hinge, direction | Not supplied | Not supplied | Chooses |
+| Passage | Detected as an opening | Flagged as a gap in a wall | Confirms |
+| Fixed features | Not supplied | Not supplied | Adds |
+| Room type | Not supplied | Not supplied | Chooses |
+| Main entry | Not supplied | Not supplied | Chooses |
+
+- Capture reports every door as `door`, writes no `swing`, no fixed features and `roomType` `unspecified`, and sets each element's `origin`. A wall fitted to observed planes or surfaces (including a plane the room anchor does not list) is `detected`, and one that closes the outline with nothing observed along it is `inferred`. An opening placed from an observed door, window or opening, including merged fragments, is `detected`; a door read from a surface standing out from a wall is `inferred`. A passage added with `--passage` is `annotated`.
+- `Room.annotationGaps` lists what a person still has to supply, in a stable order: the room type if `unspecified`; no door or passage; more than one door or passage and no `mainEntryID`; each wall, opening or fixed feature whose origin is `inferred` (a person confirms or corrects it, which makes it `annotated`); and each door or closet door without a `swing`, which is also where a person says whether it is a closet door. A captured room is ready to design in when the list is empty. The list is not validation: a room with gaps validates and evaluates, and the rules treat a door without a swing as above. `atelier capture extract` prints it after its warnings.
+- **A `Room` carries no furniture, and never will.** Furniture already in a room, which a later milestone will use to suggest matching pieces, will be its own data model, the same one used for furniture suggestions, and may have its own capture path on the iPhone. It is not designed yet.
 
 ## Floor occupancy
 

@@ -1,11 +1,18 @@
 import Foundation
 
 /// A door, window, passage or closet door in one wall.
+///
+/// Capture reports every door as `door`: neither device can tell a closet door from a door, or how a door moves. A
+/// person says which doors are closet doors, and how each door moves (`swing`); `Room.annotationGaps` lists every door
+/// still without a swing.
 public struct Opening: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
+        /// A door into the room. Capture reports every door as this kind.
         case door
         case window
+        /// An open way in with no door, such as an archway.
         case passage
+        /// A door into a closet, as a person says; capture never reports one.
         case closetDoor
     }
 
@@ -17,7 +24,7 @@ public struct Opening: Codable, Sendable, Equatable {
     public var width: Double
     public var sillHeight: Double
     public var height: Double
-    /// How a door moves. Capture never supplies it; the user annotates it.
+    /// How a door moves. Capture never supplies it; a person annotates it.
     public var swing: DoorSwing?
     /// Whether the capture observed this opening, the extractor inferred it, or a person entered or confirmed it;
     /// `nil` when unknown. Nothing that measures reads it.
