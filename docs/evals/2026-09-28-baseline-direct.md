@@ -84,7 +84,7 @@ One rule accounted for 9 of the 11 hard-failing layouts from subscription models
 
 Sonnet now passed `living-narrow--long-and-lean`, `living-rect--family-movie-nights` and `living-rect--keeping-the-sofa`. Opus now passed `living-narrow--long-and-lean` but failed `living-l-shaped--fireplace-gathering` and `living-narrow--game-night`. Opus regressed, so the step was not kept. With one sample per case, one flip is within the noise of a rerun, so the run does not show that the step helps Sonnet either.
 
-A second change was kept: step 1 of "How to work" now says a zone's focal point may not be one of its own seats. It targeted the two answers `pcc` lost to that validation error, and in `direct-prompt-v2` both of those cases produced layouts. It changes no subscription model's result in this run.
+A second change was kept: step 1 of "How to work" now says a zone's focal point may not be one of its own seats. It targeted the two answers `pcc` lost to that validation error in the baseline, `living-l-shaped--tv-and-reading-corner` and `office-small--keeping-the-desk`. `direct-prompt-v2` ran only the second of those cases, where `pcc` produced a layout (hard-invalid); the first was not run. The sentence and the discarded step were in the same prompt, so this run does not show what the sentence changes on its own, for `pcc` or for any subscription model. The baseline above ran on the prompt without the sentence.
 
 ## Recommendation for `ModelRoles`
 
