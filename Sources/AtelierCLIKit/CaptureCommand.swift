@@ -27,7 +27,8 @@ public struct CaptureCommand: ParsableCommand {
             abstract: "Extract a room from a Vision Pro bundle or a RoomPlan export.",
             discussion: """
                 Writes the room as JSON, and the extraction log (every wall closed, opening snapped and plane \
-                discarded) when --log is given. A RoomPlan export records no capture date, so the input file's \
+                discarded) when --log is given. After any warnings it lists what is still to supply by hand, such as \
+                the room's type and how each door moves, or says the room is ready to design in. A RoomPlan export records no capture date, so the input file's \
                 modification date is used. If the input does not decode, the decoding error is printed in full.
                 """
         )
@@ -134,6 +135,14 @@ public struct CaptureCommand: ParsableCommand {
                 + passages.map { "  --passage \($0.argument)" }
         }
 
+        /// What is still to supply by hand, one line per `Room.annotationGaps` entry under a heading, or a line saying
+        /// the room is ready.
+        static func gapSummary(_ room: Room) -> [String] {
+            let gaps = room.annotationGaps
+            guard !gaps.isEmpty else { return ["Ready to design in: nothing is left to supply by hand."] }
+            return ["Still to supply by hand:"] + gaps.map { "  - \($0.description)" }
+        }
+
         public func run() throws {
             let url = URL(fileURLWithPath: input)
             let data = try Data(contentsOf: url)
@@ -186,6 +195,9 @@ public struct CaptureCommand: ParsableCommand {
                 for warning in warnings {
                     print("  \(warning)")
                 }
+            }
+            for line in Extract.gapSummary(room) {
+                print(line)
             }
         }
 
