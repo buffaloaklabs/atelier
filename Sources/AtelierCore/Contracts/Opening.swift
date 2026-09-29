@@ -63,14 +63,15 @@ public struct Opening: Codable, Sendable, Equatable {
     ///
     /// An annotated hinged inward door yields one sector hinged at the annotated end; a door without an annotation is
     /// treated as swinging inward from either hinge and yields both. Windows, passages, and doors that swing outward,
-    /// slide, pocket or fold yield none.
+    /// slide, pocket or fold yield none. A hinged swing missing its hinge or direction, which only an unvalidated room
+    /// can hold, is read as unannotated in the missing field: both hinges, or inward.
     public func swingSectors(in room: Room) -> [Sector]? {
         guard let span = segment(in: room), let inward = inwardNormal(in: room) else { return nil }
         guard isDoor else { return [] }
         let hinges: [DoorSwing.Hinge]
         if let swing {
-            guard swing.style == .hinged, swing.direction == .inward else { return [] }
-            hinges = [swing.hinge]
+            guard swing.style == .hinged, swing.direction != .outward else { return [] }
+            hinges = swing.hinge.map { [$0] } ?? [.nearStart, .nearEnd]
         } else {
             hinges = [.nearStart, .nearEnd]
         }
@@ -105,7 +106,11 @@ func yawDegrees(of direction: Vec2) -> Double {
     return degrees < 0 ? degrees + 360 : degrees
 }
 
-/// How a door moves, as annotated by the user.
+/// How a door moves, as annotated by a person; capture never supplies it.
+///
+/// `hinge` and `direction` mean something only for a `hinged` door, and validation requires both there. On a sliding,
+/// pocket or bifold door either may be absent; when present they are accepted and ignored, except that a bifold door
+/// folds out of the room when `direction` is `outward`.
 public struct DoorSwing: Codable, Sendable, Equatable {
     public enum Style: String, Codable, Sendable, CaseIterable {
         case hinged
@@ -126,10 +131,12 @@ public struct DoorSwing: Codable, Sendable, Equatable {
     }
 
     public var style: Style
-    public var hinge: Hinge
-    public var direction: Direction
+    /// Required when `style` is `hinged`.
+    public var hinge: Hinge?
+    /// Required when `style` is `hinged`.
+    public var direction: Direction?
 
-    public init(style: Style, hinge: Hinge, direction: Direction) {
+    public init(style: Style, hinge: Hinge? = nil, direction: Direction? = nil) {
         self.style = style
         self.hinge = hinge
         self.direction = direction

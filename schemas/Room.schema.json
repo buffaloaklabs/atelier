@@ -36,39 +36,71 @@
       "type" : "object"
     },
     "DoorSwing" : {
-      "additionalProperties" : false,
-      "properties" : {
-        "direction" : {
-          "enum" : [
-            "inward",
-            "outward"
+      "oneOf" : [
+        {
+          "additionalProperties" : false,
+          "description" : "A hinged door: hinge and direction are required.",
+          "properties" : {
+            "direction" : {
+              "enum" : [
+                "inward",
+                "outward"
+              ],
+              "type" : "string"
+            },
+            "hinge" : {
+              "description" : "Which end of the opening the hinge is on.",
+              "enum" : [
+                "nearStart",
+                "nearEnd"
+              ],
+              "type" : "string"
+            },
+            "style" : {
+              "const" : "hinged"
+            }
+          },
+          "required" : [
+            "direction",
+            "hinge",
+            "style"
           ],
-          "type" : "string"
+          "type" : "object"
         },
-        "hinge" : {
-          "description" : "Which end of the opening the hinge is on.",
-          "enum" : [
-            "nearStart",
-            "nearEnd"
+        {
+          "additionalProperties" : false,
+          "description" : "A sliding, pocket or bifold door: hinge and direction may be absent, and are ignored when present (a bifold door folds out of the room when direction is outward).",
+          "properties" : {
+            "direction" : {
+              "enum" : [
+                "inward",
+                "outward"
+              ],
+              "type" : "string"
+            },
+            "hinge" : {
+              "description" : "Which end of the opening the hinge is on.",
+              "enum" : [
+                "nearStart",
+                "nearEnd"
+              ],
+              "type" : "string"
+            },
+            "style" : {
+              "enum" : [
+                "sliding",
+                "pocket",
+                "bifold"
+              ],
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "style"
           ],
-          "type" : "string"
-        },
-        "style" : {
-          "enum" : [
-            "hinged",
-            "sliding",
-            "pocket",
-            "bifold"
-          ],
-          "type" : "string"
+          "type" : "object"
         }
-      },
-      "required" : [
-        "direction",
-        "hinge",
-        "style"
-      ],
-      "type" : "object"
+      ]
     },
     "FixedFeature" : {
       "additionalProperties" : false,

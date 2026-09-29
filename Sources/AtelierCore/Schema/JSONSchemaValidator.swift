@@ -108,8 +108,9 @@ public enum JSONSchemaValidator {
             if matching > 1 {
                 add("matches \(matching) alternatives; it must match exactly one")
             } else if matching == 0 {
-                // For a tagged union, report against the alternative whose `type` matches; otherwise against the
-                // alternative that came closest.
+                // For a tagged union, report against the alternative whose `type` matches; for another union
+                // discriminated by a constant, such as a hinged door's `style`, against the alternative whose constant
+                // matches; otherwise against the alternative that came closest.
                 if case .object(let object) = value, case .string(let tag) = object["type"],
                     let tagged = alternatives.firstIndex(where: { $0.typeTag(definitions: definitions) == tag })
                 {
@@ -121,6 +122,12 @@ public enum JSONSchemaValidator {
                     issues.append(
                         ValidationIssue(
                             path: "\(path)/type", problem: "must be one of: \(tags.joined(separator: ", "))"))
+                } else if case .object(let object) = value,
+                    let discriminated = alternatives.firstIndex(where: {
+                        $0.matchesConstant(in: object, definitions: definitions)
+                    })
+                {
+                    issues.append(contentsOf: results[discriminated])
                 } else if let closest = results.min(by: { $0.count < $1.count }) {
                     issues.append(contentsOf: closest)
                 }
@@ -152,6 +159,23 @@ extension JSONSchema {
             return definitions[name]?.typeTag(definitions: definitions)
         default:
             return nil
+        }
+    }
+}
+
+extension JSONSchema {
+    /// Whether this is an object schema with a `const` property that `object` holds the same string for.
+    fileprivate func matchesConstant(in object: [String: JSONValue], definitions: [String: JSONSchema]) -> Bool {
+        switch self {
+        case .object(let properties, _, _, _):
+            return properties.contains { name, schema in
+                guard case .const(let expected) = schema, case .string(let actual) = object[name] else { return false }
+                return actual == expected
+            }
+        case .ref(let name):
+            return definitions[name]?.matchesConstant(in: object, definitions: definitions) ?? false
+        default:
+            return false
         }
     }
 }

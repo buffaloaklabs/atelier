@@ -484,7 +484,7 @@ private struct SceneBuilder {
                 layers.walls.append(PlanScene.Element(.polyline(zigzag), style: .opening, subject: opening.id))
             case .hinged, nil:
                 let into = swing?.direction == .outward ? -inward : inward
-                let hinges: [DoorSwing.Hinge] = swing.map { [$0.hinge] } ?? [.nearStart, .nearEnd]
+                let hinges: [DoorSwing.Hinge] = swing?.hinge.map { [$0] } ?? [.nearStart, .nearEnd]
                 for hinge in hinges {
                     let hingePoint = hinge == .nearStart ? a : b
                     let closed = hinge == .nearStart ? along : -along

@@ -119,10 +119,21 @@ extension Wall: SchemaDescribed {
 extension DoorSwing: SchemaDescribed {
     public static let schemaName = "DoorSwing"
     public static var jsonSchema: JSONSchema {
-        .record([
-            "style": .cases(of: Style.self),
-            "hinge": .cases(of: Hinge.self, description: "Which end of the opening the hinge is on."),
-            "direction": .cases(of: Direction.self),
+        let hinge = JSONSchema.cases(of: Hinge.self, description: "Which end of the opening the hinge is on.")
+        let direction = JSONSchema.cases(of: Direction.self)
+        let unhinged = Style.allCases.filter { $0 != .hinged }.map(\.rawValue)
+        return .oneOf([
+            .record(
+                ["style": .const(Style.hinged.rawValue), "hinge": hinge, "direction": direction],
+                description: "A hinged door: hinge and direction are required."),
+            .record(
+                [
+                    "style": .string(enum: unhinged, pattern: nil, description: nil), "hinge": hinge,
+                    "direction": direction,
+                ],
+                optional: ["hinge", "direction"],
+                description: "A sliding, pocket or bifold door: hinge and direction may be absent, and are ignored "
+                    + "when present (a bifold door folds out of the room when direction is outward)."),
         ])
     }
 }
