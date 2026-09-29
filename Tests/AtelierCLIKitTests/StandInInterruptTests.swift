@@ -18,19 +18,32 @@
             case leaderIgnoresTerm
             /// Its helper ignores SIGTERM; it does not.
             case helperIgnoresTerm
+            /// Its helper is in its group but is the child of a holder outside it that never reaps it, so once killed
+            /// the helper stays a zombie that `atelier` cannot reap, as a helper launchd has not yet reaped does.
+            case helperReapedLate
         }
 
         /// The stand-in: starts a helper, records both process IDs as one line, and waits. `ATELIER_STAND_IN_EXIT`
-        /// set makes it print that file's lines and exit 1 instead of waiting, leaving its helper behind.
+        /// set makes it print that file's lines and exit 1 instead of waiting, leaving its helper behind. In
+        /// `helperReapedLate` the holder records the line, and its own process ID in `holders`.
         private static let script = #"""
             #!/bin/sh
             dir="$ATELIER_STAND_IN_DIR"
             case "$ATELIER_STAND_IN_MODE" in
               leaderIgnoresTerm) trap '' TERM; /bin/sleep 90 & ;;
               helperIgnoresTerm) ( trap '' TERM; exec /bin/sleep 90 ) & ;;
+              helperReapedLate) /usr/bin/perl -e '
+                  setpgrp(0, 0);
+                  my ($group, $dir) = @ARGV;
+                  my $helper = fork;
+                  if ($helper == 0) { setpgrp(0, $group); exec "/bin/sleep", "90"; }
+                  setpgrp($helper, $group);
+                  open(my $holders, ">>", "$dir/holders"); print $holders "$$\n"; close $holders;
+                  open(my $pids, ">>", "$dir/pids"); print $pids "$group $helper\n"; close $pids;
+                  sleep 60;' "$$" "$dir" < /dev/null > /dev/null 2>&1 & ;;
               *) /bin/sleep 90 & ;;
             esac
-            echo "$$ $!" >> "$dir/pids"
+            [ "$ATELIER_STAND_IN_MODE" = helperReapedLate ] || echo "$$ $!" >> "$dir/pids"
             cat > /dev/null
             if [ -n "$ATELIER_STAND_IN_EXIT" ]; then cat "$ATELIER_STAND_IN_EXIT"; exit 1; fi
             wait
@@ -78,14 +91,38 @@
             return Setup(directory: directory, environment: environment)
         }
 
-        /// Every process ID the stand-ins wrote.
-        private func pids(in directory: URL) -> [pid_t] {
-            let text = (try? String(contentsOf: directory.appending(path: "pids"), encoding: .utf8)) ?? ""
+        /// Every process ID the stand-ins wrote to `file`.
+        private func pids(in directory: URL, file: String = "pids") -> [pid_t] {
+            let text = (try? String(contentsOf: directory.appending(path: file), encoding: .utf8)) ?? ""
             return text.split(whereSeparator: \.isWhitespace).compactMap { pid_t($0) }
         }
 
+        /// Whether `pid` is a zombie, a process that has died but that its parent has not reaped, and its parent; nil
+        /// once it is gone.
+        private func status(of pid: pid_t) -> (zombie: Bool, parent: pid_t)? {
+            var info = kinfo_proc()
+            var size = MemoryLayout<kinfo_proc>.stride
+            var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+            guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+            return (Int32(info.kp_proc.p_stat) == SZOMB, info.kp_eproc.e_ppid)
+        }
+
+        /// The processes of `pids` left behind: those still running, and those that have died but that this process,
+        /// their parent, has not reaped. `kill(pid, 0)` succeeds for any zombie, but a helper whose CLI has died is
+        /// reaped by launchd, or by whatever process started it, which `atelier` cannot do or wait for.
         private func alive(_ pids: [pid_t]) -> [pid_t] {
-            pids.filter { kill($0, 0) == 0 }
+            pids.filter { pid in
+                guard let status = status(of: pid) else { return false }
+                return !status.zombie || status.parent == getpid()
+            }
+        }
+
+        /// Each of `pids` as the kernel has it, for a failure message.
+        private func describe(_ pids: [pid_t]) -> String {
+            pids.map { pid in
+                guard let status = status(of: pid) else { return "\(pid) gone" }
+                return "\(pid) \(status.zombie ? "zombie" : "running"), parent \(status.parent)"
+            }.joined(separator: "; ") + " (this process is \(getpid()))"
         }
 
         private func command() throws -> EvalCommand.Run {
@@ -113,8 +150,8 @@
             kill(getpid(), SIGINT)
             await #expect(throws: ExitCode(130)) { try await run.value }
             // Checked the moment the command returns: nothing is left to finish on its own.
-            #expect(alive(started).isEmpty, "\(mode): \(alive(started)) of \(started) alive")
-            for pid in alive(started) { kill(pid, SIGKILL) }
+            #expect(alive(started).isEmpty, "\(mode): \(alive(started)) of \(started) alive: \(describe(started))")
+            for pid in alive(started) + pids(in: setup.directory, file: "holders") { kill(pid, SIGKILL) }
         }
 
         /// Ctrl-C while a call is between launching its CLI and registering the CLI's process group, a window a busy
@@ -137,7 +174,7 @@
             #expect(started.count == 4, "\(started)")
             kill(getpid(), SIGINT)
             await #expect(throws: ExitCode(130)) { try await run.value }
-            #expect(alive(started).isEmpty, "\(alive(started)) of \(started) alive")
+            #expect(alive(started).isEmpty, "\(alive(started)) of \(started) alive: \(describe(started))")
             for pid in alive(started) { kill(pid, SIGKILL) }
         }
 
@@ -150,7 +187,7 @@
             #expect(status == .completed)
             let started = pids(in: setup.directory)
             #expect(started.count == 4, "\(started)")
-            #expect(alive(started).isEmpty, "\(alive(started)) of \(started) alive")
+            #expect(alive(started).isEmpty, "\(alive(started)) of \(started) alive: \(describe(started))")
             for pid in alive(started) { kill(pid, SIGKILL) }
         }
 
@@ -167,7 +204,7 @@
             #expect(status == .stoppedAtLimit)
             let started = pids(in: setup.directory)
             #expect(!started.isEmpty)
-            #expect(alive(started).isEmpty, "\(alive(started)) of \(started) alive")
+            #expect(alive(started).isEmpty, "\(alive(started)) of \(started) alive: \(describe(started))")
             for pid in alive(started) { kill(pid, SIGKILL) }
         }
     }
