@@ -44,7 +44,7 @@ public struct LayoutProposal: Sendable, Equatable {
 /// An area of the room organized around one purpose, with what it faces.
 @Generable(description: "An area of the room organized around one purpose")
 public struct ProposedZone: Sendable, Equatable {
-    @Guide(description: "A unique ID such as \"zone-conversation\"")
+    @Guide(description: "A unique ID such as \"conversation\"; use the ID a kept item names for its zone")
     public var id: String
     @Guide(description: "What the zone is for", .anyOf(ZonePurpose.allCases.map(\.rawValue)))
     public var purpose: String

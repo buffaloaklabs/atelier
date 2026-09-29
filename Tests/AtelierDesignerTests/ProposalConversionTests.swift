@@ -279,6 +279,46 @@ struct ProposalConversionTests {
         _ = try result.layout.validated(in: room)
     }
 
+    /// A brief's kept item names zone "conversation"; a model that follows an example ID may call it "zone-conversation".
+    @Test(arguments: [("conversation", "zone-conversation"), ("zone-conversation", "conversation")])
+    func keptItemZoneSpelledWithOrWithoutTheZonePrefixIsResolved(kept: String, proposed: String) throws {
+        var brief = self.brief
+        brief.keptItems = [
+            PlacedItem(
+                id: "gray-sofa", kind: .sofa, name: "Gray sofa", size: ItemSize(width: 2.2, depth: 0.95, height: 0.85),
+                position: Vec2(x: 1.8, z: 4.405), yawDegrees: 180, locked: true, placedBy: .user, zoneID: kept)
+        ]
+        let zone = ProposedZone(
+            id: proposed, purpose: "conversation", focalKind: "wallPoint", focalID: "wall-1", focalOffset: 2.4)
+        let result = convert(
+            proposal(items: [item("armchair-1", kind: "armchair", zoneID: proposed)], zones: [zone]), brief: brief)
+        #expect(result.layout.item("gray-sofa")?.zoneID == proposed)
+        #expect(result.issues.map(\.path) == ["/keptItems/0/zoneID"])
+        let problem = try #require(result.issues.first?.problem)
+        #expect(problem.contains("'\(kept)'") && problem.contains("'\(proposed)'"), "\(problem)")
+        _ = try result.layout.validated(in: room)
+    }
+
+    @Test func keptItemZoneThatDiffersByMoreThanThePrefixIsStillCleared() throws {
+        var brief = self.brief
+        brief.keptItems = [
+            PlacedItem(
+                id: "gray-sofa", kind: .sofa, name: "Gray sofa", size: ItemSize(width: 2.2, depth: 0.95, height: 0.85),
+                position: Vec2(x: 1.8, z: 4.405), yawDegrees: 180, locked: true, placedBy: .user,
+                zoneID: "conversation")
+        ]
+        let zone = ProposedZone(
+            id: "seating-area", purpose: "conversation", focalKind: "none", focalID: "", focalOffset: 0)
+        let result = convert(proposal(items: [item("armchair-1", kind: "armchair")], zones: [zone]), brief: brief)
+        #expect(result.layout.item("gray-sofa")?.zoneID == nil)
+    }
+
+    @Test func zoneIDGuideSuggestsTheIDsThePromptAsksFor() throws {
+        let schema = DirectLayoutPrompt.schemaText
+        #expect(!schema.contains("zone-conversation"), "\(schema)")
+        #expect(schema.contains(#"such as \"conversation\""#), "\(schema)")
+    }
+
     @Test func incompletePaletteLeavesTheStyleOut() throws {
         var partial = proposal(items: [item("sofa-1")])
         partial.palette.removeLast()

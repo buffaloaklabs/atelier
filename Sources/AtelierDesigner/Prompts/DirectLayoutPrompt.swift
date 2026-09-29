@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import FoundationModels
 
 /// One titled part of a prompt. Prompts are built as an ordered list of sections, so a later section (such as the
 /// design playbook of spec section 8) can be inserted by name without rewriting the others.
@@ -28,6 +29,15 @@ public enum DirectLayoutPrompt {
     /// conventions) and the prompt (`sections(room:brief:)`, rendered).
     public static func build(room: Room, brief: DesignBrief) -> (instructions: String, prompt: String) {
         (instructions, PromptSection.render(sections(room: room, brief: brief)))
+    }
+
+    /// The answer format as JSON Schema: `LayoutProposal`'s generation schema, whose guides the model reads, with sorted
+    /// keys. The session sends the model this schema with every call.
+    public static var schemaText: String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(LayoutProposal.generationSchema) else { return "" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// The instructions every direct-layout call carries.

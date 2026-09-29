@@ -138,8 +138,10 @@ private struct Conversion {
 
     // MARK: Items
 
-    /// The brief's kept items, unmoved but forced locked and placed by `user`. A repeated ID keeps the first item,
-    /// and a zone ID naming no proposed zone is cleared.
+    /// The brief's kept items, unmoved but forced locked and placed by `user`. A repeated ID keeps the first item. A
+    /// zone ID naming no proposed zone is resolved to the one proposed zone whose ID differs from it only by the
+    /// `zone-` prefix (a kept item's `conversation` proposed as `zone-conversation`, or the reverse), and otherwise
+    /// cleared; either records an issue.
     private mutating func keptItems(zoneIDs: Set<String>) -> [PlacedItem] {
         var seen = Set<String>()
         var result: [PlacedItem] = []
@@ -152,12 +154,32 @@ private struct Conversion {
             kept.locked = true
             kept.placedBy = .user
             if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
-                issue("/keptItems/\(index)/zoneID", "names zone '\(zoneID)', which the proposal lacks; it was cleared")
-                kept.zoneID = nil
+                if let resolved = Self.prefixVariant(of: zoneID, in: zoneIDs) {
+                    issue(
+                        "/keptItems/\(index)/zoneID",
+                        "names zone '\(zoneID)', which the proposal calls '\(resolved)'; it was assigned to that zone")
+                    kept.zoneID = resolved
+                } else {
+                    issue(
+                        "/keptItems/\(index)/zoneID", "names zone '\(zoneID)', which the proposal lacks; it was cleared"
+                    )
+                    kept.zoneID = nil
+                }
             }
             result.append(kept)
         }
         return result
+    }
+
+    /// The prefix a model may put before a zone's purpose to make its ID, as the answer format's example once did.
+    static let zonePrefix = "zone-"
+
+    /// The ID in `zoneIDs` that differs from `zoneID` only by `zonePrefix`, when there is exactly one.
+    static func prefixVariant(of zoneID: String, in zoneIDs: Set<String>) -> String? {
+        var candidates = [zonePrefix + zoneID]
+        if zoneID.hasPrefix(zonePrefix) { candidates.append(String(zoneID.dropFirst(zonePrefix.count))) }
+        let matches = candidates.filter(zoneIDs.contains)
+        return matches.count == 1 ? matches[0] : nil
     }
 
     private mutating func convertItems(zoneIDs: Set<String>) -> [PlacedItem] {

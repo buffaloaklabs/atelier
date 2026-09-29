@@ -444,7 +444,9 @@ struct PromptTests {
         let file = try ContractCoding.decoder.decode(CaseFile.self, from: Data(contentsOf: caseURL))
         let room = try catalog.room(file.room)
         let (instructions, prompt) = DirectLayoutPrompt.build(room: room, brief: file.brief)
-        let text = "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
+        let text =
+            "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n=== schema ===\n"
+            + "\(DirectLayoutPrompt.schemaText)\n"
         let golden = repositoryRoot.appending(
             path: "Tests/AtelierDesignerTests/Golden/living-rect--family-movie-nights.txt")
         if ProcessInfo.processInfo.environment["ATELIER_UPDATE_GOLDENS"] == "1" {

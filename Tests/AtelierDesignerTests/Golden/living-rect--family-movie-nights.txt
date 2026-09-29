@@ -117,3 +117,299 @@ Soft rules. Each finding scores 1 inside its ideal range and falls to 0 at the e
 2. Place the anchor pieces first (sofa, bed, desk, dining table), sized from the table above, backed against walls where the rules ask for it and facing their focal points.
 3. Place the dependent pieces: the coffee table in front of the sofa, nightstands at the head of the bed, chairs at the desk or around the table, the rug under the grouping, lamps beside the seats, then lighting and decor.
 4. Check each rule against your own coordinates before answering: work out each item's footprint corners from its center, size and yaw, keep every hard rule, and move or resize anything that breaks one.
+=== schema ===
+{
+  "$defs" : {
+    "ProposedColor" : {
+      "additionalProperties" : false,
+      "description" : "One color of a 60/30/10 palette",
+      "properties" : {
+        "hex" : {
+          "description" : "The color as #RRGGBB",
+          "type" : "string"
+        },
+        "name" : {
+          "description" : "A plain color name such as \"oat\"",
+          "type" : "string"
+        },
+        "role" : {
+          "description" : "The color's share of the room",
+          "enum" : [
+            "dominant",
+            "secondary",
+            "accent"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "role",
+        "name",
+        "hex"
+      ],
+      "title" : "ProposedColor",
+      "type" : "object",
+      "x-order" : [
+        "role",
+        "name",
+        "hex"
+      ]
+    },
+    "ProposedItem" : {
+      "additionalProperties" : false,
+      "description" : "One item placed in the room",
+      "properties" : {
+        "depth" : {
+          "description" : "Meters along the item's local z, its back to front",
+          "type" : "number"
+        },
+        "elevation" : {
+          "description" : "Meters from the floor to the item's bottom; 0 for floor items",
+          "type" : "number"
+        },
+        "height" : {
+          "description" : "Meters from the item's bottom to its top",
+          "type" : "number"
+        },
+        "id" : {
+          "description" : "A unique ID such as \"sofa-1\"",
+          "type" : "string"
+        },
+        "kind" : {
+          "description" : "What the item is",
+          "enum" : [
+            "sofa",
+            "loveseat",
+            "sectional",
+            "armchair",
+            "ottoman",
+            "bench",
+            "coffeeTable",
+            "sideTable",
+            "consoleTable",
+            "tvStand",
+            "tv",
+            "bookshelf",
+            "rug",
+            "floorLamp",
+            "tableLamp",
+            "ceilingLight",
+            "plant",
+            "bed",
+            "nightstand",
+            "dresser",
+            "wardrobe",
+            "desk",
+            "deskChair",
+            "diningTable",
+            "diningChair",
+            "sideboard",
+            "wallArt",
+            "mirror",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "mount" : {
+          "description" : "What the item rests on",
+          "enum" : [
+            "floor",
+            "wall",
+            "surface"
+          ],
+          "type" : "string"
+        },
+        "name" : {
+          "description" : "A short descriptive name",
+          "type" : "string"
+        },
+        "rationale" : {
+          "description" : "One sentence on why the item is here",
+          "type" : "string"
+        },
+        "width" : {
+          "description" : "Meters along the item's local x, its left to right",
+          "type" : "number"
+        },
+        "x" : {
+          "description" : "Footprint center x in meters; +x points right",
+          "type" : "number"
+        },
+        "yawDegrees" : {
+          "description" : "Degrees counterclockwise seen from above, in [0, 360); 0 faces +z",
+          "type" : "number"
+        },
+        "z" : {
+          "description" : "Footprint center z in meters; +z points down the page",
+          "type" : "number"
+        },
+        "zoneID" : {
+          "description" : "The ID of the zone the item serves, or none",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "id",
+        "kind",
+        "name",
+        "width",
+        "depth",
+        "height",
+        "x",
+        "z",
+        "yawDegrees",
+        "elevation",
+        "mount",
+        "zoneID",
+        "rationale"
+      ],
+      "title" : "ProposedItem",
+      "type" : "object",
+      "x-order" : [
+        "id",
+        "kind",
+        "name",
+        "width",
+        "depth",
+        "height",
+        "x",
+        "z",
+        "yawDegrees",
+        "elevation",
+        "mount",
+        "zoneID",
+        "rationale"
+      ]
+    },
+    "ProposedZone" : {
+      "additionalProperties" : false,
+      "description" : "An area of the room organized around one purpose",
+      "properties" : {
+        "focalID" : {
+          "description" : "The ID of the item, opening, feature or wall the zone faces; empty when focalKind is none",
+          "type" : "string"
+        },
+        "focalKind" : {
+          "description" : "What the zone faces: an item, an opening, a fixed feature, a point on a wall, or none",
+          "enum" : [
+            "item",
+            "opening",
+            "feature",
+            "wallPoint",
+            "none"
+          ],
+          "type" : "string"
+        },
+        "focalOffset" : {
+          "description" : "For wallPoint only: meters along the wall from its start; otherwise 0",
+          "type" : "number"
+        },
+        "id" : {
+          "description" : "A unique ID such as \"conversation\"; use the ID a kept item names for its zone",
+          "type" : "string"
+        },
+        "purpose" : {
+          "description" : "What the zone is for",
+          "enum" : [
+            "conversation",
+            "media",
+            "sleeping",
+            "work",
+            "dining",
+            "reading",
+            "storage",
+            "entry"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "id",
+        "purpose",
+        "focalKind",
+        "focalID",
+        "focalOffset"
+      ],
+      "title" : "ProposedZone",
+      "type" : "object",
+      "x-order" : [
+        "id",
+        "purpose",
+        "focalKind",
+        "focalID",
+        "focalOffset"
+      ]
+    }
+  },
+  "additionalProperties" : false,
+  "description" : "A complete furniture layout for one room",
+  "properties" : {
+    "items" : {
+      "description" : "Every item placed in the room",
+      "items" : {
+        "$ref" : "#/$defs/ProposedItem"
+      },
+      "type" : "array"
+    },
+    "lightingNotes" : {
+      "description" : "Three lighting notes, in this order: ambient, task, accent",
+      "items" : {
+        "type" : "string"
+      },
+      "maxItems" : 3,
+      "minItems" : 3,
+      "type" : "array"
+    },
+    "materials" : {
+      "description" : "The main materials, one or two words each",
+      "items" : {
+        "type" : "string"
+      },
+      "type" : "array"
+    },
+    "palette" : {
+      "description" : "Three colors: one dominant, one secondary and one accent",
+      "items" : {
+        "$ref" : "#/$defs/ProposedColor"
+      },
+      "maxItems" : 3,
+      "minItems" : 3,
+      "type" : "array"
+    },
+    "rationale" : {
+      "description" : "Two or three sentences on why the layout works",
+      "type" : "string"
+    },
+    "styleName" : {
+      "description" : "A short name for the style, such as \"warm minimal\"",
+      "type" : "string"
+    },
+    "zones" : {
+      "description" : "The zones the layout is organized into",
+      "items" : {
+        "$ref" : "#/$defs/ProposedZone"
+      },
+      "type" : "array"
+    }
+  },
+  "required" : [
+    "zones",
+    "items",
+    "styleName",
+    "palette",
+    "materials",
+    "lightingNotes",
+    "rationale"
+  ],
+  "title" : "LayoutProposal",
+  "type" : "object",
+  "x-order" : [
+    "zones",
+    "items",
+    "styleName",
+    "palette",
+    "materials",
+    "lightingNotes",
+    "rationale"
+  ]
+}
