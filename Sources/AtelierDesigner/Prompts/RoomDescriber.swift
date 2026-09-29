@@ -142,7 +142,7 @@ public enum RoomDescriber {
         case .bedroom: "bedroom"
         case .homeOffice: "home office"
         case .diningRoom: "dining room"
-        case .other: "room"
+        case .other, .unspecified: "room"
         }
     }
 

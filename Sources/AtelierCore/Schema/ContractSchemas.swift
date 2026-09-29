@@ -87,6 +87,10 @@ extension JSONSchema {
         minimum: 0, maximum: nil, exclusiveMaximum: 360,
         description: "Degrees counterclockwise as seen from above, in [0, 360).")
     static let schemaVersion = JSONSchema.integer
+    static let origin = JSONSchema.cases(
+        of: ElementOrigin.self,
+        description: "Where the element came from: detected by the capture, inferred by the extractor, or annotated "
+            + "(entered or confirmed) by a person. Absent when unknown. Nothing that measures reads it.")
 }
 
 // MARK: - Geometry
@@ -114,17 +118,33 @@ extension OrientedBox: SchemaDescribed {
 extension Wall: SchemaDescribed {
     public static let schemaName = "Wall"
     public static var jsonSchema: JSONSchema {
-        .record(["id": .identifier, "start": Vec2.reference, "end": Vec2.reference, "height": .positiveMeters])
+        .record(
+            [
+                "id": .identifier, "start": Vec2.reference, "end": Vec2.reference, "height": .positiveMeters,
+                "origin": .origin,
+            ],
+            optional: ["origin"])
     }
 }
 
 extension DoorSwing: SchemaDescribed {
     public static let schemaName = "DoorSwing"
     public static var jsonSchema: JSONSchema {
-        .record([
-            "style": .cases(of: Style.self),
-            "hinge": .cases(of: Hinge.self, description: "Which end of the opening the hinge is on."),
-            "direction": .cases(of: Direction.self),
+        let hinge = JSONSchema.cases(of: Hinge.self, description: "Which end of the opening the hinge is on.")
+        let direction = JSONSchema.cases(of: Direction.self)
+        let unhinged = Style.allCases.filter { $0 != .hinged }.map(\.rawValue)
+        return .oneOf([
+            .record(
+                ["style": .const(Style.hinged.rawValue), "hinge": hinge, "direction": direction],
+                description: "A hinged door: hinge and direction are required."),
+            .record(
+                [
+                    "style": .string(enum: unhinged, pattern: nil, description: nil), "hinge": hinge,
+                    "direction": direction,
+                ],
+                optional: ["hinge", "direction"],
+                description: "A sliding, pocket or bifold door: hinge and direction may be absent, and are ignored "
+                    + "when present (a bifold door folds out of the room when direction is outward)."),
         ])
     }
 }
@@ -143,21 +163,25 @@ extension Opening: SchemaDescribed {
                 "sillHeight": .nonNegativeMeters,
                 "height": .positiveMeters,
                 "swing": DoorSwing.reference,
+                "origin": .origin,
             ],
-            optional: ["swing"])
+            optional: ["swing", "origin"])
     }
 }
 
 extension FixedFeature: SchemaDescribed {
     public static let schemaName = "FixedFeature"
     public static var jsonSchema: JSONSchema {
-        .record([
-            "id": .identifier,
-            "kind": .cases(of: Kind.self),
-            "footprint": OrientedBox.reference,
-            "height": .positiveMeters,
-            "blocksFloor": .boolean,
-        ])
+        .record(
+            [
+                "id": .identifier,
+                "kind": .cases(of: Kind.self),
+                "footprint": OrientedBox.reference,
+                "height": .positiveMeters,
+                "blocksFloor": .boolean,
+                "origin": .origin,
+            ],
+            optional: ["origin"])
     }
 }
 

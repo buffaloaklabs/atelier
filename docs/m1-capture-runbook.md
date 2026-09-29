@@ -4,25 +4,19 @@ This runbook decides how Drawing Room captures rooms: with Apple Vision Pro (ARK
 
 Allow about an hour: 20–30 minutes for the tape, 5–10 minutes for each capture, 10 minutes on the Mac.
 
-You need a tape measure, a pencil, the Vision Pro, the iPhone (Razor's Edge), the Mac with this repo, and the room with its lights on.
+You need a tape measure, a pencil, the Vision Pro, the iPhone, the Mac with this repo, and the room with its lights on.
 
-All commands run in Terminal from the repo's root (`~/code/atelier` once M1 is merged; until then `~/code/worktrees/atelier/m1-capture`):
+All commands run in Terminal from the repo's root:
 
 ```sh
-cd ~/code/worktrees/atelier/m1-capture
+cd ~/code/atelier
 ```
 
 ## 0. Install the two apps
 
 Both apps are named **Drawing Room Capture**. Both were installed for the five-minute check on 2026-09-28. Install again whenever the apps have changed since, as they have for the fixes that check led to.
 
-The commands find each device's identifier in the file `.atelier-devices` in the repo's root. It is kept out of git. It already exists in the worktree, `~/code/worktrees/atelier/m1-capture`, but not in `~/code/atelier`: once M1 is merged and you run these commands from `~/code/atelier`, copy it there first:
-
-```sh
-cp ~/code/worktrees/atelier/m1-capture/.atelier-devices ~/code/atelier/.atelier-devices
-```
-
-It holds two lines of this form (values elided here):
+The commands find each device's identifier in the file `.atelier-devices` in the repo's root. It is kept out of git, so a fresh clone does not have it. It holds two lines of this form (values elided here):
 
 ```text
 ATELIER_VISION_DEVICE=<the Vision Pro's UDID>
@@ -357,6 +351,7 @@ Each extract prints, in order:
 - For Vision Pro only, any `Possible passage on wall-N …` lines, followed by the `--passage` value to add on a line of its own (see "Open archways" in step 3). Add it to both Vision Pro extract commands, using the value each one prints.
 - `The capture covered the whole room.` or `Incomplete: the room was completed with geometry the capture did not contain.`
 - When there are warnings, `N warning(s):` and each warning on its own line. Three of them name something the Mac filled in from evidence it would once have discarded, so check that part against the tape: `used a wall plane the room anchor does not list` or `used the room anchor's classified wall geometry` (a wall built from a plane or surface ARKit did not tie to the room, where a wall would otherwise have been inferred), `door inferred from what may be an open leaf` (see step 3.1), and `merged window fragments` (a window seen in pieces, now one window spanning them). Warnings about `planes` (vertices that do not match their extent or do not fit inside it, planes read from extents, most planes outside the current room) or about a wall that is not vertical or not flat mean the device's data is not laid out as the extractor assumes; keep the output. The warning that wall planes' vertices `do not match their extent` is, on its own, not a reason to capture again: the extractor reads the vertices, and the comparison shows whether the walls came out right.
+- `Still to supply by hand:` and one line for each thing neither device can tell and a person has to (the room's type, how each door moves and whether it is a closet door, which way in is the main one, and any wall or door the Mac inferred rather than saw), or `Ready to design in: nothing is left to supply by hand.` None of it affects the comparison, so nothing needs doing about it for this run.
 
 **Lining up `wall-N` with your worksheet's letters.** The extractor numbers walls from a corner of its own choosing, so `wall-1` is usually not A. The walls are listed in the same order as your worksheet, counterclockwise from above, so find A and read on from there:
 

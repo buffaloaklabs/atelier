@@ -1,11 +1,18 @@
 import Foundation
 
 /// A door, window, passage or closet door in one wall.
+///
+/// Capture reports every door as `door`: neither device can tell a closet door from a door, or how a door moves. A
+/// person says which doors are closet doors, and how each door moves (`swing`); `Room.annotationGaps` lists every door
+/// still without a swing.
 public struct Opening: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
+        /// A door into the room. Capture reports every door as this kind.
         case door
         case window
+        /// An open way in with no door, such as an archway.
         case passage
+        /// A door into a closet, as a person says; capture never reports one.
         case closetDoor
     }
 
@@ -17,8 +24,11 @@ public struct Opening: Codable, Sendable, Equatable {
     public var width: Double
     public var sillHeight: Double
     public var height: Double
-    /// How a door moves. Capture never supplies it; the user annotates it.
+    /// How a door moves. Capture never supplies it; a person annotates it.
     public var swing: DoorSwing?
+    /// Whether the capture observed this opening, the extractor inferred it, or a person entered or confirmed it;
+    /// `nil` when unknown. Nothing that measures reads it.
+    public var origin: ElementOrigin?
 
     public init(
         id: String,
@@ -28,7 +38,8 @@ public struct Opening: Codable, Sendable, Equatable {
         width: Double,
         sillHeight: Double,
         height: Double,
-        swing: DoorSwing? = nil
+        swing: DoorSwing? = nil,
+        origin: ElementOrigin? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -38,6 +49,7 @@ public struct Opening: Codable, Sendable, Equatable {
         self.sillHeight = sillHeight
         self.height = height
         self.swing = swing
+        self.origin = origin
     }
 
     /// Whether this opening is a door or a closet door, the kinds that can carry a `swing`.
@@ -63,14 +75,15 @@ public struct Opening: Codable, Sendable, Equatable {
     ///
     /// An annotated hinged inward door yields one sector hinged at the annotated end; a door without an annotation is
     /// treated as swinging inward from either hinge and yields both. Windows, passages, and doors that swing outward,
-    /// slide, pocket or fold yield none.
+    /// slide, pocket or fold yield none. A hinged swing missing its hinge or direction, which only an unvalidated room
+    /// can hold, is read as unannotated in the missing field: both hinges, or inward.
     public func swingSectors(in room: Room) -> [Sector]? {
         guard let span = segment(in: room), let inward = inwardNormal(in: room) else { return nil }
         guard isDoor else { return [] }
         let hinges: [DoorSwing.Hinge]
         if let swing {
-            guard swing.style == .hinged, swing.direction == .inward else { return [] }
-            hinges = [swing.hinge]
+            guard swing.style == .hinged, swing.direction != .outward else { return [] }
+            hinges = swing.hinge.map { [$0] } ?? [.nearStart, .nearEnd]
         } else {
             hinges = [.nearStart, .nearEnd]
         }
@@ -105,7 +118,11 @@ func yawDegrees(of direction: Vec2) -> Double {
     return degrees < 0 ? degrees + 360 : degrees
 }
 
-/// How a door moves, as annotated by the user.
+/// How a door moves, as annotated by a person; capture never supplies it.
+///
+/// `hinge` and `direction` mean something only for a `hinged` door, and validation requires both there. On a sliding,
+/// pocket or bifold door either may be absent; when present they are accepted and ignored, except that a bifold door
+/// folds out of the room when `direction` is `outward`.
 public struct DoorSwing: Codable, Sendable, Equatable {
     public enum Style: String, Codable, Sendable, CaseIterable {
         case hinged
@@ -126,10 +143,12 @@ public struct DoorSwing: Codable, Sendable, Equatable {
     }
 
     public var style: Style
-    public var hinge: Hinge
-    public var direction: Direction
+    /// Required when `style` is `hinged`.
+    public var hinge: Hinge?
+    /// Required when `style` is `hinged`.
+    public var direction: Direction?
 
-    public init(style: Style, hinge: Hinge, direction: Direction) {
+    public init(style: Style, hinge: Hinge? = nil, direction: Direction? = nil) {
         self.style = style
         self.hinge = hinge
         self.direction = direction

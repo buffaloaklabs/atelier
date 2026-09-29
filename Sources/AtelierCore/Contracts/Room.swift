@@ -63,12 +63,17 @@ public struct Room: Codable, Sendable, Equatable {
     }
 }
 
+/// What a room is used for. A person chooses it; capture cannot tell, and writes `unspecified`.
 public enum RoomType: String, Codable, Sendable, CaseIterable {
     case livingRoom
     case bedroom
     case homeOffice
     case diningRoom
+    /// A room that is none of the above, as a person chose.
     case other
+    /// Nobody has chosen yet, as in a room fresh from capture. Everything that reads a room's type treats it exactly
+    /// as `other`; `Room.annotationGaps` lists it until a person chooses.
+    case unspecified
 }
 
 /// One straight wall of the room, running from `start` to `end` along an outline edge.
@@ -77,12 +82,16 @@ public struct Wall: Codable, Sendable, Equatable {
     public var start: Vec2
     public var end: Vec2
     public var height: Double
+    /// Whether the capture observed this wall, the extractor inferred it, or a person entered or confirmed it; `nil`
+    /// when unknown. Nothing that measures reads it.
+    public var origin: ElementOrigin?
 
-    public init(id: String, start: Vec2, end: Vec2, height: Double) {
+    public init(id: String, start: Vec2, end: Vec2, height: Double, origin: ElementOrigin? = nil) {
         self.id = id
         self.start = start
         self.end = end
         self.height = height
+        self.origin = origin
     }
 
     public var segment: Segment {

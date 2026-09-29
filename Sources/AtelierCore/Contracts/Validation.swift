@@ -158,7 +158,10 @@ extension Room {
                         + "to \(describe(edge.b))")
             }
             let id = walls[first].id
-            rebuilt.append(Wall(id: id, start: edge.a, end: edge.b, height: walls[first].height))
+            // A merged wall keeps its first piece's origin, unless a piece was inferred: merging must not hide a wall
+            // a person still has to confirm.
+            let origin = pieces.contains { walls[$0].origin == .inferred } ? .inferred : walls[first].origin
+            rebuilt.append(Wall(id: id, start: edge.a, end: edge.b, height: walls[first].height, origin: origin))
             for index in pieces {
                 placed.insert(index)
                 let wall = walls[index]
@@ -198,6 +201,20 @@ extension Room {
                 issues.add(
                     "\(path)/swing", "is only allowed on doors and closet doors, not on a \(opening.kind.rawValue)")
             }
+            if let swing = opening.swing, swing.style == .hinged {
+                if swing.hinge == nil {
+                    issues.add(
+                        "\(path)/swing/hinge",
+                        "is missing: opening '\(opening.id)' is a hinged door, which needs a hinge (nearStart or nearEnd)"
+                    )
+                }
+                if swing.direction == nil {
+                    issues.add(
+                        "\(path)/swing/direction",
+                        "is missing: opening '\(opening.id)' is a hinged door, which needs a direction (inward or "
+                            + "outward)")
+                }
+            }
             guard let wallIndex = walls.firstIndex(where: { $0.id == opening.wallID }) else {
                 issues.add("\(path)/wallID", "names unknown wall '\(opening.wallID)'")
                 continue
@@ -222,8 +239,8 @@ extension Room {
             relocated.wallID = placement.wallID
             let offsetOnPiece = placement.reversed ? wall.length - opening.offset - opening.width : opening.offset
             relocated.offset = placement.startAlong + offsetOnPiece
-            if placement.reversed, var swing = relocated.swing {
-                swing.hinge = swing.hinge == .nearStart ? .nearEnd : .nearStart
+            if placement.reversed, var swing = relocated.swing, let hinge = swing.hinge {
+                swing.hinge = hinge == .nearStart ? .nearEnd : .nearStart
                 relocated.swing = swing
             }
             moved.append((index, relocated))

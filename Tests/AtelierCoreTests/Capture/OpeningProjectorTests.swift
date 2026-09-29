@@ -154,6 +154,32 @@ struct OpeningProjectorTests {
         #expect(isClose(warning.value ?? 0, width, within: 1e-9))
     }
 
+    @Test func marksSnappedAndMergedOpeningsDetected() throws {
+        let wall = room.walls[2]
+        let result = OpeningProjector.project(
+            [
+                flat(.window, "a", on: wall, from: 1.0, to: 1.5, bottom: 0.9, top: 2.1),
+                flat(.window, "b", on: wall, from: 1.55, to: 2.05, bottom: 0.9, top: 2.1),
+                flat(.door, "c", on: room.walls[0], from: 1.0, to: 1.9, bottom: 0, top: 2.0),
+            ], onto: room.walls)
+        #expect(result.openings.count == 2, "\(result.log)")
+        #expect(result.openings.allSatisfy { $0.origin == .detected })
+    }
+
+    /// A door read from an open leaf is inferred, and so is a door merged from it and an observed fragment.
+    @Test func marksADoorFromAnOpenLeafInferredAlsoWhenMerged() throws {
+        let wall = room.walls[1]
+        let alone = OpeningProjector.project([leaf(on: wall, hinge: 1.5, degrees: 40)], onto: room.walls)
+        let door = try #require(alone.openings.first)
+        #expect(door.origin == .inferred)
+
+        let fragment = flat(.door, "fragment", on: wall, from: 2.2, to: 2.6, bottom: 0, top: 2.0)
+        let merged = OpeningProjector.project(
+            [leaf(on: wall, hinge: 1.5, degrees: 40), fragment], onto: room.walls)
+        #expect(merged.openings.count == 1, "\(merged.log)")
+        #expect(merged.openings.first?.origin == .inferred)
+    }
+
     /// Fragments 0.05 m apart merge; the three pieces of one window merge into one.
     @Test func mergesFragmentsCloserThanTenCentimeters() throws {
         let wall = room.walls[2]

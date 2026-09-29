@@ -260,6 +260,25 @@ struct CaptureCommandTests {
         #expect(capture.walls.count == 4)
     }
 
+    /// After its warnings, `extract` lists what is still to supply by hand, or says the room is ready.
+    @Test func gapSummaryListsWhatIsLeftOrSaysTheRoomIsReady() throws {
+        let fixture = try FixtureCatalog(root: fixtures).room("living-rect")
+        let extracted = try RoomPlanExtractor(capturedAt: fixture.provenance.capturedAt).extract(
+            SyntheticCapture.roomPlan(
+                from: fixture, worldFromRoom: SyntheticCapture.examplePlacement, noise: .clean, seed: 1),
+            name: "Living")
+        let gaps = extracted.room.annotationGaps
+        #expect(gaps.contains(.roomTypeUnspecified))
+        #expect(
+            CaptureCommand.Extract.gapSummary(extracted.room)
+                == ["Still to supply by hand:"] + gaps.map { "  - \($0.description)" })
+
+        #expect(
+            CaptureCommand.Extract.gapSummary(fixture) == [
+                "Ready to design in: nothing is left to supply by hand."
+            ])
+    }
+
     @Test func rootCommandListsCapture() {
         #expect(AtelierCommand.helpMessage().contains("capture"))
         let help = CaptureCommand.helpMessage()

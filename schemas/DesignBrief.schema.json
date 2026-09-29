@@ -217,7 +217,8 @@
         "bedroom",
         "homeOffice",
         "diningRoom",
-        "other"
+        "other",
+        "unspecified"
       ],
       "type" : "string"
     },
