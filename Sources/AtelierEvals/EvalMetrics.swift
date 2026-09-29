@@ -4,7 +4,8 @@ import Foundation
 ///
 /// The rates are over the outcomes that are the model's doing (`scored`, `CaseOutcome.countsForModel`): layouts it
 /// produced, answers it got wrong, and calls that ran to the time limit. Final transport failures and setup failures
-/// say nothing about the model, so they are left out of every rate and counted in `transportErrors` and `setupErrors`.
+/// say nothing about the model, so they are left out of every rate and counted in `transportErrors` and `setupErrors`,
+/// and so are cases a usage limit stopped (`stoppedByLimit`).
 public struct ModelSummary: Codable, Sendable, Equatable {
     public var model: String
     public var path: String
@@ -26,6 +27,8 @@ public struct ModelSummary: Codable, Sendable, Equatable {
     public var setupErrors: Int
     /// Cases whose call ran to the time limit; counted in `scored`, as neither generated nor passed.
     public var timeouts: Int
+    /// Cases the vendor's usage limit stopped: the call that hit it and the cases not run after it.
+    public var stoppedByLimit: Int
     /// `passed / scored`, or nil when nothing was scored; likewise the other rates.
     public var passRate: Double?
     public var generatedRate: Double?
@@ -84,6 +87,7 @@ public enum EvalMetrics {
             passed: passed, hardValid: valid.count, covered: covered,
             transportErrors: outcomes.filter(\.transportFailed).count,
             setupErrors: outcomes.filter(\.setupFailed).count, timeouts: outcomes.filter(\.timedOut).count,
+            stoppedByLimit: outcomes.filter(\.limitStopped).count,
             passRate: rate(passed), generatedRate: rate(generated.count), hardValidRate: rate(valid.count),
             coverageRate: rate(covered), meanSoftScore: mean(valid.compactMap(\.softScore)),
             hardFailuresByRule: failures, medianLatencySeconds: median(generated.map(\.record.latencySeconds)),

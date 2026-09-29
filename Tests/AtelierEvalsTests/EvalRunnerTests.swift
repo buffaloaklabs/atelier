@@ -454,6 +454,57 @@ struct EvalRunnerTests {
         #expect(summary.passRate == 0.5)
     }
 
+    @Test func aUsageLimitStopsThatModelReleasesItsCallsAndResumesWithoutARetry() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try EvalRunStore.newRun(in: directory, name: "limit")
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+        let cases = [
+            livingRectCase("living-rect--a"), livingRectCase("living-rect--b", marker: "LIMIT"),
+            livingRectCase("living-rect--c"), livingRectCase("living-rect--d"),
+        ]
+        let limited = ScriptedLanguageModel { request in
+            request.prompt.contains("LIMIT") ? .failure(UsageLimit()) : .text(ScriptedProposals.livingRect)
+        }
+        let other = scriptedModel()
+        let status = try await runner(
+            cases: cases,
+            models: [descriptor("limited", model: limited, concurrency: 1), descriptor("other", model: other)],
+            store: store, ledger: ledger
+        ).run { _ in }
+        #expect(status == .stoppedAtLimit)
+        #expect(try store.runInfo().status == .stoppedAtLimit)
+        // After the limit, no further call to that model; the other model runs every case.
+        #expect(limited.requests.count == 2)
+        #expect(other.requests.count == 4)
+        let outcomes = Dictionary(
+            uniqueKeysWithValues: store.outcomes().filter { $0.model == "limited" }.map { ($0.caseID, $0) })
+        #expect(outcomes["living-rect--a"]?.generated == true)
+        let hit = try #require(outcomes["living-rect--b"])
+        #expect(hit.record.failure?.kind == .limit)
+        #expect(hit.record.failure?.message.contains("8:00 PM") == true)
+        for id in ["living-rect--c", "living-rect--d"] {
+            let notRun = try #require(outcomes[id])
+            #expect(notRun.limitStopped && notRun.record.failure?.beforeModelCall == true)
+            #expect(
+                notRun.record.failure?.message.contains("not run") == true, "\(notRun.record.failure?.message ?? "")")
+        }
+        // The call that hit the limit did no model work: only the other calls are counted.
+        #expect(try await ledger.subscriptionCallsUsed == 1 + 4)
+        let summary = try #require(EvalMetrics.summarize(store.outcomes()).first { $0.model == "limited" })
+        #expect(summary.scored == 1 && summary.stoppedByLimit == 3)
+
+        // A resume after the reset runs the three, each as the same attempt, not a retry.
+        let reset = scriptedModel()
+        let resumed = try await runner(
+            cases: cases, models: [descriptor("limited", model: reset, concurrency: 1)], store: store, ledger: ledger
+        ).run { _ in }
+        #expect(resumed == .completed)
+        #expect(reset.requests.count == 3)
+        let after = store.outcomes().filter { $0.model == "limited" }
+        #expect(after.allSatisfy { $0.generated && $0.attempt == 1 })
+    }
+
     @Test(arguments: [1, 3])
     func cancellingARunSpendsOnlyTheCallsThatStarted(concurrency: Int) async throws {
         let directory = try temporaryDirectory()

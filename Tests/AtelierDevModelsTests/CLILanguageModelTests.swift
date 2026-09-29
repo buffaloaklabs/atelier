@@ -314,9 +314,10 @@
                     #"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"API Error: 529 overloaded"}"#,
                     .transport
                 ),
+                // A usage limit: this wording has not been observed from the installed `claude`.
                 (
                     #"{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1790000000"}"#,
-                    .transport
+                    .limit
                 ),
                 (
                     #"{"type":"result","subtype":"error_during_execution","is_error":true,"result":"Something else went wrong"}"#,
@@ -349,7 +350,12 @@
 
         @Test func codexFailuresAreClassifiedByMessage() throws {
             let cases: [(String, GenerationRecord.Failure.Kind)] = [
-                (#"{"type":"turn.failed","error":{"message":"You've hit your usage limit."}}"#, .transport),
+                // The wording `codex` printed when the ChatGPT plan's limit was reached, on 2026-09-28.
+                (
+                    #"{"type":"turn.failed","error":{"message":"You've hit your usage limit. … try again at 8:00 PM."}}"#,
+                    .limit
+                ),
+                (#"{"type":"error","message":"You’ve hit your usage limit. … try again at 8:00 PM."}"#, .limit),
                 (
                     #"{"type":"turn.failed","error":{"message":"Your input exceeds the context window of this model."}}"#,
                     .setup

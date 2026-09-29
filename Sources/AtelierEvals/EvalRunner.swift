@@ -53,6 +53,9 @@ public enum RunStatus: String, Codable, Sendable {
     /// retried yet) or a setup failure (never retried: fix the setup and start a new run), or an outcome could not be
     /// stored. The model's unusable answers are results, not errors.
     case completedWithErrors
+    /// A model's usage limit was reached: no further call went to that model, and its remaining cases were recorded
+    /// as not run. A resume after the limit resets runs them, without counting a retry.
+    case stoppedAtLimit
     /// The run's task was cancelled: the calls in flight were stopped (their CLIs terminated), counted, and left without
     /// an outcome, and no other call started. A resume runs every case that has no outcome.
     case cancelled
@@ -188,6 +191,10 @@ public struct EvalRunner: Sendable {
         var queues = models.indices.map { index in
             cases.compactMap { evalCase -> Work? in
                 let previous = latest[CaseOutcome.key(caseID: evalCase.id, model: models[index].name, path: "direct")]
+                // A case a usage limit stopped runs again as the same attempt.
+                if let previous, previous.limitStopped {
+                    return Work(evalCase: evalCase, modelIndex: index, attempt: previous.attempt)
+                }
                 if let previous, !previous.needsRetry { return nil }
                 return Work(evalCase: evalCase, modelIndex: index, attempt: (previous?.attempt ?? 0) + 1)
             }
@@ -200,6 +207,8 @@ public struct EvalRunner: Sendable {
             }
         }
         var inFlight = Array(repeating: 0, count: models.count)
+        // The models whose usage limit was reached in this pass.
+        var limited = Set<Int>()
         var stoppedAtBudget = false
         var cancelled = false
         var storeFailed = false
@@ -265,6 +274,14 @@ public struct EvalRunner: Sendable {
                 guard let finished = await group.next() else { break }
                 inFlight[finished.modelIndex] -= 1
                 keep(finished)
+                if !finished.interrupted, finished.outcome.limitStopped, limited.insert(finished.modelIndex).inserted {
+                    // No further call to this model: its remaining cases are recorded as not run.
+                    let remaining = queues[finished.modelIndex]
+                    queues[finished.modelIndex].removeAll()
+                    for work in remaining {
+                        keep(notRun(work, descriptor: models[finished.modelIndex]))
+                    }
+                }
             }
         }
 
@@ -280,6 +297,8 @@ public struct EvalRunner: Sendable {
                 .cancelled
             } else if stoppedAtBudget {
                 .stoppedAtBudget
+            } else if !limited.isEmpty {
+                .stoppedAtLimit
             } else if failedCalls || storeFailed {
                 .completedWithErrors
             } else {
@@ -354,6 +373,21 @@ public struct EvalRunner: Sendable {
         }
         return Finished(
             modelIndex: work.modelIndex, outcome: outcome, layout: generated.layout, svg: svg, interrupted: interrupted)
+    }
+
+    /// The outcome of a case not run because its model's usage limit was reached earlier in the run.
+    private func notRun(_ work: Work, descriptor: ModelDescriptor) -> Finished {
+        let record = GenerationRecord(
+            model: descriptor.name, path: "direct", startedAt: Date(), latencySeconds: 0,
+            failure: GenerationRecord.Failure(
+                kind: .limit,
+                message: "This case was not run: the model reached its usage limit earlier in this run. A resume runs "
+                    + "it after the limit resets, without counting a retry.",
+                beforeModelCall: true))
+        let outcome = CaseOutcome(
+            evalCase: work.evalCase, generated: GeneratedLayout(layout: nil, report: nil, record: record),
+            attempt: work.attempt)
+        return Finished(modelIndex: work.modelIndex, outcome: outcome, layout: nil, svg: nil)
     }
 
     /// The outcome of a case that could not be run: its model could not be made or its room could not be loaded. It is a

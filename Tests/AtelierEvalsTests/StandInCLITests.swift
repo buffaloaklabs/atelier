@@ -10,9 +10,9 @@
     /// Runs through a CLI-backed model whose CLI is a shell script the test writes, so the runner, the model and
     /// `SystemSubprocess` run for real without calling a model.
     @Suite(.serialized) struct StandInCLITests {
-        /// Writes `body` as an executable `sh` script named `claude` in `directory` and returns its path.
-        private func standIn(_ body: String, in directory: URL) throws -> URL {
-            let url = directory.appending(path: "claude")
+        /// Writes `body` as an executable `sh` script named `name` in `directory` and returns its path.
+        private func standIn(_ body: String, in directory: URL, name: String = "claude") throws -> URL {
+            let url = directory.appending(path: name)
             try Data("#!/bin/sh\n\(body)\n".utf8).write(to: url)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: url.path)
             return url
@@ -38,6 +38,42 @@
                 }
                 return pids.count == 2 ? pids : nil
             }
+        }
+
+        @Test func aCodexUsageLimitStopsTheModelAfterOneCallAndSpendsNothing() async throws {
+            let directory = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            // What `codex exec --json` printed when the ChatGPT plan's limit was reached, and its exit status.
+            let limit = "You've hit your usage limit. … try again at 8:00 PM."
+            let events = [
+                #"{"type":"thread.started","thread_id":"t"}"#, #"{"type":"turn.started"}"#,
+                #"{"type":"error","message":"\#(limit)"}"#, #"{"type":"turn.failed","error":{"message":"\#(limit)"}}"#,
+            ]
+            try Data((events.joined(separator: "\n") + "\n").utf8).write(to: directory.appending(path: "events"))
+            let script = try standIn(
+                #"echo called >> "$ATELIER_STAND_IN_DIR/calls"; cat > /dev/null; cat "$ATELIER_STAND_IN_DIR/events"; exit 1"#,
+                in: directory, name: "codex")
+            var environment = ProcessInfo.processInfo.environment
+            environment["ATELIER_CODEX_PATH"] = script.path
+            environment["ATELIER_STAND_IN_DIR"] = directory.path
+            let fixed = environment
+            let codex = ModelDescriptor(name: "codex:stand-in", billing: .subscription, concurrency: 1) {
+                CodexLanguageModel(model: "stand-in", environment: fixed)
+            }
+            let store = try EvalRunStore.newRun(in: directory, name: "limit")
+            let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: nil)
+            let status = try await EvalRunner(
+                cases: (1...4).map { livingRectCase("living-rect--\($0)") }, models: [codex], fixtures: fixtures,
+                store: store, ledger: ledger, attachPlanImage: false
+            ).run { _ in }
+            #expect(status == .stoppedAtLimit)
+            let calls = try String(contentsOf: directory.appending(path: "calls"), encoding: .utf8)
+            #expect(calls.split(separator: "\n").count == 1)
+            #expect(try await ledger.entries.isEmpty)
+            let outcomes = store.outcomes()
+            #expect(outcomes.count == 4)
+            #expect(outcomes.allSatisfy { $0.limitStopped })
+            #expect(outcomes.filter { $0.record.failure?.message.contains("8:00 PM") == true }.count >= 1)
         }
 
         @Test func interruptingARunTerminatesTheCLIsInFlightAndEndsPromptly() async throws {

@@ -100,6 +100,26 @@
             return setupPhrases.contains(where: text.contains) ? .setup : .transport
         }
 
+        /// Lowercased phrases of `codex`'s usage-limit message. Seen in a real call on 2026-09-28: "You've hit your
+        /// usage limit. Upgrade to Pro (…), visit … to purchase more credits or try again at 8:00 PM." Matched in its
+        /// error events and on stderr, with either apostrophe.
+        static let codexLimitPhrases = ["you've hit your usage limit", "you’ve hit your usage limit"]
+
+        /// Lowercased phrases of a `claude` usage-limit message, matched only in a `result` event that carries an error.
+        /// No such message has been observed from the installed `claude`; these follow the wordings Claude Code is
+        /// known to have used ("Claude AI usage limit reached|<reset time>", "You've hit your limit · resets 8pm").
+        static let claudeLimitPhrases = [
+            "usage limit reached", "you've hit your usage limit", "you’ve hit your usage limit",
+            "you've hit your limit",
+            "you’ve hit your limit",
+        ]
+
+        /// Whether `message` holds one of `phrases`, ignoring case.
+        static func mentions(_ message: String, _ phrases: [String]) -> Bool {
+            let text = message.lowercased()
+            return phrases.contains(where: text.contains)
+        }
+
         /// Lowercased exact phrases that mark a failure that will recur. Words that also occur in unrelated errors
         /// ("unauthorized", "does not exist", "unknown model") are not enough on their own.
         static let setupPhrases = [
@@ -131,10 +151,11 @@
         }
 
         /// A CLI that could not be launched, that refused its arguments, or a request it cannot take, never reached the
-        /// model.
+        /// model, and a usage limit did no model work.
         public var precedesModelCall: Bool {
             switch self {
             case .launch, .rejectedArguments, .unsupported: true
+            case .reported(.limit, _, _): true
             default: false
             }
         }

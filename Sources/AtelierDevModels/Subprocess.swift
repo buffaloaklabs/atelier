@@ -326,9 +326,14 @@
     ///   failure that never reached the model;
     /// - no JSON events at all and a usage error on stderr (`rejectedArgumentPhrases`) is a CLI that refused its
     ///   command line, such as one too old to know a flag: a setup failure that never reached the model;
+    /// - a usage-limit message on stderr, for a CLI that passes its `limitPhrases`, is a `limit` failure;
     /// - output that `CLIModelError.classify` reads as `setup`, such as a login or unknown-model message, is setup;
     /// - anything else is a transport failure.
-    func checkedOutput(_ output: SubprocessOutput, terminalEvents: Set<String> = []) throws -> Data {
+    func checkedOutput(
+        _ output: SubprocessOutput,
+        terminalEvents: Set<String> = [],
+        limitPhrases: [String] = []
+    ) throws -> Data {
         let events = jsonEvents(in: output.stdout)
         if events.contains(where: { terminalEvents.contains($0["type"] as? String ?? "") }) { return output.stdout }
         guard output.status == 0 else {
@@ -337,6 +342,9 @@
             if (output.status == 126 || output.status == 127) && events.isEmpty { throw CLIModelError.launch(detail) }
             if events.isEmpty && rejectedArgumentPhrases.contains(where: stderr.contains) {
                 throw CLIModelError.rejectedArguments(detail)
+            }
+            if CLIModelError.mentions(stderr, limitPhrases) {
+                throw CLIModelError.reported(kind: .limit, subtype: nil, message: stderr)
             }
             // Only stderr is read for setup wording: stdout can hold the model's own text.
             if CLIModelError.classify(subtype: nil, message: stderr) == .setup {

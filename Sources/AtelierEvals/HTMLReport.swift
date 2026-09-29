@@ -72,6 +72,7 @@ public enum HTMLReport {
         switch status {
         case .completed: "completed"
         case .stoppedAtBudget: "stopped at the budget cap"
+        case .stoppedAtLimit: "stopped by a model's usage limit"
         case .completedWithErrors: "completed with errors"
         case .cancelled: "cancelled"
         }
@@ -196,6 +197,7 @@ public enum HTMLReport {
             switch failure.kind {
             case .transport: return ["The call failed (attempt \(outcome.attempt)): \(failure.message)"]
             case .timeout: return ["The call ran to the time limit: \(failure.message)"]
+            case .limit: return ["Stopped by the model's usage limit: \(failure.message)"]
             case .answer: return ["The answer was unusable: \(failure.message)"]
             case .setup: return ["The call could not be made as set up: \(failure.message)"]
             }

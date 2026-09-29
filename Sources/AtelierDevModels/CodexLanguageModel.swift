@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AtelierDesigner
     import Foundation
     import FoundationModels
 
@@ -126,8 +127,10 @@
         private static func reported(_ event: [String: Any]) -> CLIModelError {
             let message =
                 (event["error"] as? [String: Any])?["message"] as? String ?? event["message"] as? String ?? "\(event)"
-            return .reported(
-                kind: CLIModelError.classify(subtype: nil, message: message), subtype: nil, message: message)
+            let kind: GenerationRecord.Failure.Kind =
+                CLIModelError.mentions(message, CLIModelError.codexLimitPhrases)
+                ? .limit : CLIModelError.classify(subtype: nil, message: message)
+            return .reported(kind: kind, subtype: nil, message: message)
         }
 
         /// The `codex` to run.
@@ -159,7 +162,9 @@
                 workingDirectory: scratch,
                 environment: environment)
             return try Self.parse(
-                output: try checkedOutput(output, terminalEvents: ["turn.completed", "turn.failed", "error"]))
+                output: try checkedOutput(
+                    output, terminalEvents: ["turn.completed", "turn.failed", "error"],
+                    limitPhrases: CLIModelError.codexLimitPhrases))
         }
     }
 #endif

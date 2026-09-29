@@ -336,8 +336,8 @@ struct ReportTests {
         #expect(rows.contains { $0.hasPrefix("| claude-code:claude-opus-5-5 | direct | 2 | 1 of 2 (50%) |") })
         // pcc's transport failure is its own column, out of the rates.
         #expect(rows.contains { $0.hasPrefix("| pcc | direct | 2 | 1 of 1 (100%) |") })
-        #expect(rows.contains { $0.hasSuffix("| 1 | 0 |") })
-        #expect(markdown.contains("| Transport errors | Setup errors |"))
+        #expect(rows.contains { $0.hasSuffix("| 0 | 1 | 0 | 0 |") })
+        #expect(markdown.contains("| Timeouts | Transport errors | Setup errors | Usage limit |"))
         #expect(markdown.hasPrefix("# Eval run 20260921-141320-test"))
         #expect(markdown.contains("The run did not record its prompt."))
 

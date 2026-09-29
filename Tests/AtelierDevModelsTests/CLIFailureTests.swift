@@ -173,6 +173,29 @@
             #expect(unknown.failureKind == .setup)
         }
 
+        @Test func aUsageLimitIsItsOwnKindAndDidNoModelWork() async throws {
+            let limit = "You've hit your usage limit. … try again at 8:00 PM."
+            let events = [
+                #"{"type":"thread.started","thread_id":"t"}"#, #"{"type":"turn.started"}"#,
+                #"{"type":"error","message":"\#(limit)"}"#, #"{"type":"turn.failed","error":{"message":"\#(limit)"}}"#,
+            ]
+            let codex = try #require(await codexFailure(events.joined(separator: "\n") + "\n", status: 1))
+            #expect(codex.failureKind == .limit)
+            #expect(codex.precedesModelCall)
+            #expect("\(codex)".contains("8:00 PM"))
+            // Codex's wording is matched on stderr too.
+            let codexStderr = try #require(await codexFailure("", stderr: limit, status: 1))
+            #expect(codexStderr.failureKind == .limit)
+
+            // Claude's is matched only in an event that carries an error, never on stderr.
+            let claudeEvent =
+                #"{"type":"result","subtype":"success","is_error":true,"result":"Claude AI usage limit reached|1790000000"}"#
+            let claude = try #require(await claudeFailure(claudeInit + "\n" + claudeEvent + "\n", status: 1))
+            #expect(claude.failureKind == .limit)
+            let claudeStderr = try #require(await claudeFailure("", stderr: "Claude AI usage limit reached", status: 1))
+            #expect(claudeStderr.failureKind == .transport)
+        }
+
         /// A CLI too old to know a flag stops before it starts a session: no event, a usage error on stderr.
         @Test func aCLIThatRejectsAnArgumentNeverReachedTheModel() async throws {
             let claude = try #require(

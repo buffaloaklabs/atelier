@@ -144,10 +144,16 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         record.failure?.kind == .timeout
     }
 
+    /// Whether the vendor's usage limit stopped the case (a `limit` failure): the call that hit it, or a case the run
+    /// then did not run. A resume runs it again as the same attempt.
+    public var limitStopped: Bool {
+        record.failure?.kind == .limit
+    }
+
     /// Whether the outcome is the model's doing and so counts in its rates: a layout, an unusable answer or a call
-    /// that ran to the time limit. Transport and setup failures say nothing about the model.
+    /// that ran to the time limit. Transport, setup and usage-limit failures say nothing about the model.
     public var countsForModel: Bool {
-        !transportFailed && !setupFailed
+        !transportFailed && !setupFailed && !limitStopped
     }
 
     /// The most attempts a case and model get in one run directory: the first, and one retry after a transport

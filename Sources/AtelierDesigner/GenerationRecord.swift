@@ -68,6 +68,10 @@ extension GenerationRecord {
             /// model's result, like `answer`. Counts against the model, is counted in the ledger as a failed call, and
             /// is never retried.
             case timeout
+            /// The vendor's usage limit for the account is reached: the call did no model work, and every further call
+            /// to the model fails until the limit resets. Not the model's result; its reservation is released, the run
+            /// makes no further calls to that model, and a resume runs the case again without counting a retry.
+            case limit
         }
 
         public var kind: Kind

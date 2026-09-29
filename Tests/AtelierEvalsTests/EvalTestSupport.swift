@@ -34,6 +34,14 @@ func transport(_ message: String) -> GenerationRecord.Failure {
     GenerationRecord.Failure(kind: .transport, message: message)
 }
 
+/// The vendor's usage limit, as a CLI-backed model reports it: no model work was done.
+struct UsageLimit: GenerationFailureClassifying, CustomStringConvertible {
+    var failureKind: GenerationRecord.Failure.Kind { .limit }
+    var rawAnswer: String? { nil }
+    var precedesModelCall: Bool { true }
+    var description: String { "You've hit your usage limit. … try again at 8:00 PM." }
+}
+
 struct ModelFailure: Error, CustomStringConvertible {
     var description: String { "rate limited" }
 }

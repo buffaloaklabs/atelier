@@ -3,6 +3,7 @@ import AtelierCore
 import AtelierDesigner
 import AtelierEvals
 import Foundation
+import Synchronization
 
 /// `atelier eval`: run the eval cases against models and read the results (spec section 9).
 public struct EvalCommand: AsyncParsableCommand {
@@ -27,7 +28,9 @@ public struct EvalCommand: AsyncParsableCommand {
             abstract: "Run eval cases against models on the direct path and write the HTML report.",
             discussion: """
                 Exits 0 when every case and model has a result, 3 when the budget stopped the run, 4 when some \
-                calls failed for transport or setup reasons, and 130 when interrupted. Ctrl-C terminates the CLIs of \
+                calls failed for transport or setup reasons, 5 when a model's usage limit stopped its part of the \
+                run (its remaining cases are recorded as not run; --resume runs them after the limit resets, without \
+                counting a retry), and 130 when interrupted. Ctrl-C terminates the CLIs of \
                 the calls in flight, which stay counted but get no result, and ends the run; a second Ctrl-C quits at \
                 once. --resume on the same run directory runs only what is missing and retries each transport \
                 failure once.
@@ -90,6 +93,7 @@ public struct EvalCommand: AsyncParsableCommand {
             case .completed: .success
             case .stoppedAtBudget: ExitCode(3)
             case .completedWithErrors: ExitCode(4)
+            case .stoppedAtLimit: ExitCode(5)
             case .cancelled: ExitCode(130)
             }
         }
@@ -127,8 +131,19 @@ public struct EvalCommand: AsyncParsableCommand {
                 attachPlanImage: !noImage, planImages: RenderedPlanImages(), planSVG: RenderedPlanSVG(),
                 commit: SourceCommit.current(), allowPromptChange: allowPromptChange)
             let status: RunStatus
+            let limitsReported = Mutex(Set<String>())
             do {
-                status = try await runner.run { outcome in console.output(Self.line(outcome)) }
+                status = try await runner.run { outcome in
+                    // The vendor's message, with its reset time, is printed once per model.
+                    if outcome.limitStopped, limitsReported.withLock({ $0.insert(outcome.model).inserted }) {
+                        console.error(
+                            "\(outcome.model) reached its usage limit: \(outcome.record.failure?.message ?? "")")
+                        console.error(
+                            "No further calls go to \(outcome.model) in this run. After the limit resets, "
+                                + "--resume \(store.root.path) runs its remaining cases without counting a retry.")
+                    }
+                    console.output(Self.line(outcome))
+                }
             } catch {
                 console.error(error.description)
                 throw ExitCode(2)
@@ -148,6 +163,10 @@ public struct EvalCommand: AsyncParsableCommand {
         /// One outcome as a line: case, model, verdict, soft score, and what failed.
         static func line(_ outcome: CaseOutcome) -> String {
             var parts = [outcome.caseID, outcome.model]
+            if outcome.limitStopped {
+                parts.append("NOT RUN: usage limit")
+                return parts.joined(separator: "  ")
+            }
             if let failure = outcome.record.failure {
                 parts.append("ERROR \(failure.kind.rawValue): \(failure.message.prefix(300))")
                 return parts.joined(separator: "  ")
@@ -187,7 +206,7 @@ public struct EvalCommand: AsyncParsableCommand {
                     "hard-valid \(EvalMetrics.rateText(summary.hardValid, of: summary.scored))",
                     "soft \(summary.meanSoftScore.map { String(format: "%.2f", $0) } ?? "—")",
                     "timeouts \(summary.timeouts)", "transport errors \(summary.transportErrors)",
-                    "setup errors \(summary.setupErrors)",
+                    "setup errors \(summary.setupErrors)", "usage limit \(summary.stoppedByLimit)",
                 ].joined(separator: "  ")
             }
         }

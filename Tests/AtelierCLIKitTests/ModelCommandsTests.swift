@@ -188,6 +188,33 @@ struct ModelCommandsTests {
         #expect(capped == .stoppedAtBudget)
     }
 
+    @Test func evalRunStoppedByAUsageLimitPrintsTheVendorsMessageOnceAndExitsFive() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        struct UsageLimit: GenerationFailureClassifying, CustomStringConvertible {
+            var failureKind: GenerationRecord.Failure.Kind { .limit }
+            var rawAnswer: String? { nil }
+            var precedesModelCall: Bool { true }
+            var description: String { "You've hit your usage limit. … try again at 8:00 PM." }
+        }
+        let limited = ScriptedLanguageModel { _ in .failure(UsageLimit()) }
+        let captured = CapturedConsole()
+        let status = try await CommandEnvironment.$current.withValue(environment(data: data, model: limited)) {
+            try await EvalCommand.Run.parse([
+                "--cases", "living-rect--*", "--models", "scripted:one", "--name", "limit", "--no-image",
+            ]).execute(console: captured.console)
+        }
+        #expect(status == .stoppedAtLimit)
+        #expect(EvalCommand.Run.exitCode(for: status) == ExitCode(5))
+        let text = captured.outputText + captured.errorText
+        #expect(text.components(separatedBy: "try again at 8:00 PM").count - 1 == 1, "\(text)")
+        #expect(text.contains("--resume"))
+        // The calls did no model work, so none is counted.
+        if FileManager.default.fileExists(atPath: data.appendingPathComponent("evals/ledger.json").path) {
+            #expect(try ledgerCount(data) == 0)
+        }
+    }
+
     @Test func recordManualCountsACallMadeByHand() async throws {
         let data = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: data) }

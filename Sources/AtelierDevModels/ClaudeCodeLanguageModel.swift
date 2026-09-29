@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AtelierDesigner
     import Foundation
     import FoundationModels
 
@@ -90,9 +91,11 @@
                 let errors = (event["errors"] as? [String])?.joined(separator: "; ")
                 let message = event["result"] as? String ?? errors ?? "\(event)"
                 let status = event["api_error_status"] as? Int
+                let kind: GenerationRecord.Failure.Kind =
+                    CLIModelError.mentions(message, CLIModelError.claudeLimitPhrases)
+                    ? .limit : CLIModelError.classify(subtype: subtype, message: message, apiStatus: status)
                 throw CLIModelError.reported(
-                    kind: CLIModelError.classify(subtype: subtype, message: message, apiStatus: status),
-                    subtype: subtype, message: status.map { "API status \($0): \(message)" } ?? message)
+                    kind: kind, subtype: subtype, message: status.map { "API status \($0): \(message)" } ?? message)
             }
             let text: String
             if let structured = event["structured_output"] {
