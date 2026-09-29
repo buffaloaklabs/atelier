@@ -21,9 +21,15 @@ Sources/AtelierCore/     Foundation-only core library
   Render/                The plan renderer: scene builder, SVG writer, PNG rasterizer
   Persistence/           The `.atelier` project package on disk
   Fixtures/              Locates fixture files by name
+Sources/AtelierDesigner/ Model-facing wire types, their validating conversion, the direct-layout prompt and generator
+Sources/AtelierDesignerTestSupport/  `ScriptedLanguageModel`, the model unit tests use instead of a real one
+Sources/AtelierDevModels/ macOS only: the `claude` and `codex` CLIs as language models, and the model registry
+Sources/AtelierEvals/    Eval cases, the runner, the budget ledger, metrics, run storage, the HTML report, comparison
 Sources/AtelierCLIKit/   ArgumentParser commands
 Sources/atelier/         The `atelier` executable
 Tests/                   Swift Testing suites for each library
+Evals/cases/             Sixteen eval cases: a fixture room, a brief, a minimum soft score and what the brief requires
+Evals/reference/         A hand-authored layout per eval case that passes it
 Fixtures/rooms/          Eight made-up fixture rooms
 Fixtures/layouts/        Made-up layouts, good and deliberately broken
 Fixtures/expected/       Golden rule reports for every fixture layout, and golden SVG plans for some
@@ -166,6 +172,21 @@ A project is a directory package `<Name>.atelier/`: `project.json`, `room.json`,
 - **One plan, two back ends.** The scene builder measures and places; the writers only draw.
 - **Projects are directories of small files**, written atomically, and a file from a newer schema version is refused rather than guessed at.
 
+## Models and evals
+
+Models are reached only through `LanguageModelSession` (FoundationModels), so a model is any `LanguageModel`: Private Cloud Compute, Claude through `ClaudeForFoundationModels`, or, on the Mac, the `claude` and `codex` CLIs wrapped by `AtelierDevModels` and billed to their subscriptions. `ModelRegistry` turns a name such as `claude-code:claude-opus-5-5` into a `ModelDescriptor` (billing, concurrency, how to make the model).
+
+- **The direct path.** `DirectLayoutGenerator` sends `DirectLayoutPrompt`'s instructions and prompt (the room described by Core, the kept items, the brief, its requirements, the rule digest from `RuleConstants`, the furniture sizes and the procedure), with the plan image when the model can see, and asks for a `LayoutProposal`. The conversion trusts nothing: it drops or corrects what does not fit the room and records an issue for each. Core validates and scores the result.
+- **CLI calls.** `SystemSubprocess` runs each call through a login shell with the API-key variables removed, in a fresh empty directory. The child leads its own process group, so the terminal's Ctrl-C does not reach it; cancelling the call signals the whole group, and SIGKILL follows five seconds later. A call that runs past 20 minutes is stopped. Once the child has exited, the call waits at most three seconds for its output pipes, so a helper that keeps them open cannot turn a finished answer into a timeout.
+- **Failure kinds.** A call that produces no layout is one of five kinds. `answer`: the model's unusable result (not JSON, invalid, no items of its own, a refusal). `timeout`: the call ran to the 20-minute limit with the model still working. Both count against the model and are never retried. `setup`: the harness or request is at fault and will recur (no login, unknown model, a prompt too long, a CLI that cannot be launched or refuses a flag); never retried and not counted against the model. `transport`: the call did not complete and may on a retry (a dropped connection, an overload, a rate limit); retried once per case and model in a run. `limit`: the vendor's usage limit; see below.
+- **The ledger.** `BudgetLedger` (`ATELIER_DATA_DIR/evals/ledger.json`) counts every model call when it is reserved, before it starts, under an `flock`, and caps subscription calls (`ATELIER_EVAL_CALL_CAP`, default 100). A crash leaves a call counted. A call known not to have reached a model (a launch failure, a refused flag, a model that cannot be made, a usage limit) is released, not counted.
+- **A run's directory.** `ATELIER_DATA_DIR/evals/<UTC timestamp>-<name>/` holds `run.json` (the cases in full, the models, the plan-image setting, the status of the last pass, and the prompts its passes used), `results.jsonl` (one `CaseOutcome` per line, every attempt kept, the latest for each case and model read back), `layouts/`, `plans/`, `prompts/` (the prompt template and each case's prompt, named by their SHA-256 digests) and `report.html`.
+- **Passing a case.** A layout passes when it is hard-valid, has a zone with items for each required purpose, has each required kind with at least one of its items in a zone, gets an applicable finding from each of the case's `expectedRules`, names each of the case's `requiredFocalPoints` from a zone with items, and reaches the case's minimum soft score. The rules that judge how pieces relate apply only when a layout declares the relation, so without `expectedRules` a layout that declares fewer relations would be judged by fewer rules.
+- **Resuming.** `eval run --resume <dir>` runs what has no outcome, retries each `transport` failure once and reruns each `limit` case as the same attempt. It refuses a change of plan-image setting, a changed case, and a prompt whose template or case digest differs from the run's latest record, or a run that recorded no prompt, unless `--allow-prompt-change` is given; the run then records both prompts, and `eval compare` and the run's summary say so.
+- **Ctrl-C.** The first cancels the run: calls in flight are cancelled, which terminates their CLIs; they stay counted but get no outcome, so a resume runs them again. A second Ctrl-C kills every CLI's process group and exits 130 at once.
+- **A usage limit.** On a model's first `limit` failure the run makes no further call to that model, releases the failed call's reservation, records its remaining cases as not run (also `limit`), prints the vendor's message with its reset time once, and ends `stoppedAtLimit` (exit status 5). `codex`'s wording is matched in its error events and on stderr; `claude`'s only in a `result` event that carries an error, and has not been observed.
+- **Rates.** Pass, generation, validity and coverage rates are over the outcomes that are the model's doing: layouts, `answer` failures and `timeout`s. `transport`, `setup` and `limit` outcomes are counted in columns of their own.
+
 ## Data flow
 
-A room (from a scan or a hand-authored fixture) and a layout (from a designer, a solver or the user) go into Core, which validates them and evaluates the design rules. The CLI prints the result (`atelier check`) or draws it (`atelier render`), and `ProjectStore` keeps a project's room, variants and history on disk.
+A room (from a scan or a hand-authored fixture) and a layout (from a designer, a solver or the user) go into Core, which validates them and evaluates the design rules. The CLI prints the result (`atelier check`) or draws it (`atelier render`), and `ProjectStore` keeps a project's room, variants and history on disk. On the direct path, a model's proposal is converted into a layout before it reaches Core, and the eval harness stores each case's outcome, layout and plan in its run directory.
