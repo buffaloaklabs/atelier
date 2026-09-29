@@ -90,7 +90,7 @@ struct CaptureAssembly {
         entries += passages.log
 
         let room = Room(
-            id: CaptureAssembly.identifier(from: name), name: name, roomType: .other, outline: outline,
+            id: CaptureAssembly.identifier(from: name), name: name, roomType: .unspecified, outline: outline,
             ceilingHeight: ceilingHeight, walls: roomWalls, openings: projected.openings, fixedFeatures: [],
             provenance: CaptureProvenance(
                 source: source, capturedAt: capturedAt, notes: nil, worldFromRoom: frame.worldFromRoom))

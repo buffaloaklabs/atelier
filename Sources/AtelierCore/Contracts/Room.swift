@@ -63,12 +63,17 @@ public struct Room: Codable, Sendable, Equatable {
     }
 }
 
+/// What a room is used for. A person chooses it; capture cannot tell, and writes `unspecified`.
 public enum RoomType: String, Codable, Sendable, CaseIterable {
     case livingRoom
     case bedroom
     case homeOffice
     case diningRoom
+    /// A room that is none of the above, as a person chose.
     case other
+    /// Nobody has chosen yet, as in a room fresh from capture. Everything that reads a room's type treats it exactly
+    /// as `other`; `Room.annotationGaps` lists it until a person chooses.
+    case unspecified
 }
 
 /// One straight wall of the room, running from `start` to `end` along an outline edge.

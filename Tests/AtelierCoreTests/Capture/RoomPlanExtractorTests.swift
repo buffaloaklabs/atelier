@@ -41,6 +41,11 @@ struct RoomPlanExtractorTests {
         #expect(room.openings.allSatisfy { $0.origin == .detected }, "\(room.openings)")
     }
 
+    @Test func leavesTheRoomTypeUnspecified() throws {
+        let fixture = try fixtureRoom("bedroom-rect")
+        #expect(try extractor(for: fixture).extract(cleanCapture(fixture), name: "Bed").room.roomType == .unspecified)
+    }
+
     /// As for Vision Pro: over 200 seeds, every capture structurally right, at least `NoisyAccuracy.requiredShare`
     /// within the brief's bounds, and at most `NoisyAccuracy.maximumOutlierShare` beyond `NoisyAccuracy.outlierScale`
     /// times them.

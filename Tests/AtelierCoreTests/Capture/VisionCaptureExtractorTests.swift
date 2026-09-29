@@ -785,6 +785,11 @@ struct VisionCaptureExtractorTests {
         #expect(room.openings.allSatisfy { $0.origin == .detected }, "\(room.openings)")
     }
 
+    @Test func leavesTheRoomTypeUnspecified() throws {
+        let fixture = try fixtureRoom("bedroom-rect")
+        #expect(try extractor.extract(cleanBundle(fixture), name: "Bed").room.roomType == .unspecified)
+    }
+
     @Test func marksAWallThatClosesTheOutlineInferred() throws {
         let (_, bundle) = try missingWall4(keepAnchorGeometry: false)
         let extracted = try extractor.extract(bundle, name: "L")
