@@ -66,19 +66,28 @@ public struct EvalCommand: AsyncParsableCommand {
         public init() {}
 
         public func run() async throws {
+            let status = try await runInterruptibly(console: .standard, signalNumber: SIGINT)
+            let code = Self.exitCode(for: status)
+            if code != .success { throw code }
+        }
+
+        /// `execute`, canceled on `signalNumber` and ended at once by a second one. Throws the exit status of a
+        /// canceled run, so tests reach the same path as Ctrl-C with no process exit.
+        func runInterruptibly(console: Console, signalNumber: Int32) async throws -> RunStatus {
             let status = try await Interrupt.cancellingOnSignal(
+                signalNumber,
                 onSignal: {
-                    Console.standard.error(
+                    console.error(
                         "Interrupted: terminating the calls in flight and ending the run. Press Ctrl-C again to quit "
                             + "at once.")
                 },
                 onRepeat: {
-                    Console.standard.error("Interrupted again: quitting.")
+                    console.error("Interrupted again: quitting.")
                     Interrupt.quit(status: 130)
                 },
-                { try await execute(console: .standard) })
-            let code = Self.exitCode(for: status)
-            if code != .success { throw code }
+                { try await execute(console: console) })
+            if status == .cancelled { throw Self.exitCode(for: status) }
+            return status
         }
 
         /// Whether `id` matches one of the comma-separated globs in `cases`.

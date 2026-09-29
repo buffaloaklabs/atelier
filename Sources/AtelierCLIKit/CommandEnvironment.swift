@@ -143,7 +143,8 @@ public enum Interrupt {
     ///
     /// Canceling `work` cancels its child tasks, and a CLI-backed model call terminates its CLI's whole process group
     /// when canceled (`SystemSubprocess`). The terminal's Ctrl-C does not reach those CLIs itself: each leads its own
-    /// process group.
+    /// process group. Before this returns, every process group the work started is gone: SIGTERM, up to five seconds,
+    /// then SIGKILL (`ProcessGroups.terminateAll`). A second signal kills them all at once and exits.
     public static func cancellingOnSignal<Value: Sendable>(
         _ signalNumber: Int32 = SIGINT,
         onSignal: @escaping @Sendable () -> Void = {},
@@ -176,7 +177,18 @@ public enum Interrupt {
             source.cancel()
             signal(signalNumber, previous)
         }
-        let task = Task { try await work() }
+        // Before the work's result is returned, every process group it started is ended and gone, whether the work
+        // finished, failed or was canceled, so no CLI or helper outlives the command.
+        let task = Task {
+            let result: Result<Value, any Error>
+            do {
+                result = .success(try await work())
+            } catch {
+                result = .failure(error)
+            }
+            await endChildProcesses()
+            return try result.get()
+        }
         state.withLock { state in
             state.cancelWork = { task.cancel() }
             if state.signals > 0 { task.cancel() }
@@ -188,11 +200,19 @@ public enum Interrupt {
         }
     }
 
-    /// Kills every CLI this process has running, with its helpers, and exits with `status` at once.
+    /// Kills every CLI this process started that has anything left in its process group, helpers included, and exits
+    /// with `status` at once.
     public static func quit(status: Int32) -> Never {
         #if os(macOS)
-            SystemSubprocess.killAllRunning()
+            ProcessGroups.killAll()
         #endif
         exit(status)
+    }
+
+    /// Ends every process group this process started and waits until none is left (`ProcessGroups.terminateAll`).
+    static func endChildProcesses() async {
+        #if os(macOS)
+            await ProcessGroups.terminateAll()
+        #endif
     }
 }

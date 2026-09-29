@@ -239,6 +239,52 @@
             #expect(try await allExit([helper]))
         }
 
+        /// The first line of `file` as a process ID, once it exists.
+        private func pid(in file: URL) async throws -> pid_t? {
+            for _ in 0..<100 {
+                let text = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+                if let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)) { return pid }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            return nil
+        }
+
+        @Test func aGroupStaysTrackedUntilItsLastProcessIsGoneAndKillAllReachesIt() async throws {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-track-\(UUID())")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            // The CLI exits at once; its helper ignores SIGTERM and holds no pipe.
+            let output = try await shell(
+                "( trap '' TERM; exec sleep 30 ) > /dev/null 2>&1 & echo $! > helper; echo $$ > leader; exit 0",
+                workingDirectory: directory)
+            #expect(output.status == 0)
+            let helper = try #require(try await pid(in: directory.appending(path: "helper")))
+            let leader = try #require(try await pid(in: directory.appending(path: "leader")))
+            #expect(kill(leader, 0) == -1)
+            #expect(ProcessGroups.alive.contains(leader))
+            ProcessGroups.killAll()
+            #expect(try await allExit([helper]))
+            #expect(!ProcessGroups.alive.contains(leader))
+        }
+
+        @Test func cancelingInsideTheGraceEndsAHelperThatHoldsThePipes() async throws {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-grace-cancel-\(UUID())")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let runner = SystemSubprocess(
+                timeout: .seconds(30), shell: URL(filePath: "/bin/zsh"), pipeGrace: .seconds(20))
+            let task = Task {
+                try await self.shell(
+                    "sleep 30 & echo $! > helper.tmp; mv helper.tmp helper; exit 0", runner: runner,
+                    workingDirectory: directory)
+            }
+            let helper = try #require(try await pid(in: directory.appending(path: "helper")))
+            try await Task.sleep(for: .milliseconds(300))
+            task.cancel()
+            _ = try? await task.value
+            #expect(try await allExit([helper]))
+        }
+
         @Test func systemSubprocessTimesOut() async throws {
             let clock = ContinuousClock()
             let start = clock.now

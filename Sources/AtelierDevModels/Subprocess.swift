@@ -164,7 +164,6 @@
             process.terminationHandler = { [self] process in
                 let status = process.terminationStatus
                 let pid = process.processIdentifier
-                runningGroups.withLock { _ = $0.remove(pid) }
                 state.withLock { $0.status = status }
                 finish()
                 DispatchQueue.global().asyncAfter(deadline: .now() + seconds(pipeGrace)) { [self] in
@@ -177,7 +176,7 @@
                 return fail(CLIModelError.launch(String(describing: error)))
             }
             let pid = process.processIdentifier
-            runningGroups.withLock { _ = $0.insert(pid) }
+            ProcessGroups.track(pid)
             let stoppedWhileLaunching = state.withLock { state in
                 state.launched = true
                 return state.stopReason != nil
@@ -219,7 +218,7 @@
                 return true
             }
             guard pending else { return }
-            if kill(-pid, 0) == 0 { signalGroup(of: pid, SIGTERM) }
+            if ProcessGroups.exists(pid) { signalGroup(of: pid, SIGTERM) }
             finish()
         }
 
@@ -230,12 +229,13 @@
         /// Sends SIGTERM to the child's process group, so the helpers a CLI starts end with it, and SIGKILL five seconds
         /// later to whatever of the group is left.
         private func terminate() {
-            guard process.isRunning else { return }
             let pid = process.processIdentifier
+            // The leader may have exited while a helper in its group still runs.
+            guard process.isRunning || ProcessGroups.exists(pid) else { return }
             signalGroup(of: pid, SIGTERM)
             DispatchQueue.global().asyncAfter(deadline: .now() + 5) { [process] in
                 // The group outlives its leader while a helper is still in it.
-                if process.isRunning || kill(-pid, 0) == 0 { signalGroup(of: pid, SIGKILL) }
+                if process.isRunning || ProcessGroups.exists(pid) { signalGroup(of: pid, SIGKILL) }
             }
         }
 
@@ -291,20 +291,65 @@
         }
     }
 
-    /// The process groups of the children `SystemSubprocess` has running: each child leads its own group.
-    private let runningGroups = Mutex(Set<pid_t>())
-
     /// Sends `signal` to the process group `pid` leads, or to `pid` alone when it leads none.
     private func signalGroup(of pid: pid_t, _ signal: Int32) {
         if kill(-pid, signal) != 0 { kill(pid, signal) }
     }
 
-    extension SystemSubprocess {
-        /// Kills every child process group this process has running, at once and without waiting: for a process that
-        /// is about to exit, such as on a second Ctrl-C, so no CLI outlives it.
-        public static func killAllRunning() {
-            for pid in runningGroups.withLock({ $0 }) {
-                signalGroup(of: pid, SIGKILL)
+    /// The process groups `SystemSubprocess` started, each led by one CLI. A group stays tracked until no process in
+    /// it is left, not only until its leader exits, so a helper that outlives its CLI is still reached.
+    public enum ProcessGroups {
+        private static let tracked = Mutex(Set<pid_t>())
+
+        static func track(_ pgid: pid_t) {
+            tracked.withLock { groups in
+                groups = groups.filter(exists)
+                groups.insert(pgid)
+            }
+        }
+
+        /// Whether any process is left in group `pgid`.
+        static func exists(_ pgid: pid_t) -> Bool {
+            kill(-pgid, 0) == 0
+        }
+
+        /// The tracked groups that still hold a process.
+        public static var alive: [pid_t] {
+            tracked.withLock { groups in
+                groups = groups.filter(exists)
+                return Array(groups)
+            }
+        }
+
+        /// Sends SIGKILL to every tracked group at once, without waiting: for a process about to exit, as on a second
+        /// Ctrl-C.
+        public static func killAll() {
+            for pgid in alive { signalGroup(of: pgid, SIGKILL) }
+        }
+
+        /// Ends every tracked group and returns once none is left: SIGTERM to each, up to `grace` for them to exit,
+        /// then SIGKILL to what remains, and a wait of up to a second more to confirm. Runs on a dispatch queue, and
+        /// finishes even when the calling task is canceled.
+        public static func terminateAll(grace: Duration = .seconds(5)) async {
+            let groups = alive
+            guard !groups.isEmpty else { return }
+            let seconds = Double(grace.components.seconds) + Double(grace.components.attoseconds) / 1e18
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.global().async {
+                    for pgid in groups { signalGroup(of: pgid, SIGTERM) }
+                    waitUntilGone(groups, seconds: seconds)
+                    for pgid in groups where exists(pgid) { signalGroup(of: pgid, SIGKILL) }
+                    waitUntilGone(groups, seconds: 1)
+                    _ = alive
+                    continuation.resume()
+                }
+            }
+        }
+
+        private static func waitUntilGone(_ groups: [pid_t], seconds: Double) {
+            let deadline = Date().addingTimeInterval(seconds)
+            while groups.contains(where: exists) && Date() < deadline {
+                usleep(20_000)
             }
         }
     }

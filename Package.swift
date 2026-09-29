@@ -47,7 +47,14 @@ let package = Package(
         ),
         .executableTarget(name: "atelier", dependencies: ["AtelierCLIKit"]),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
-        .testTarget(name: "AtelierCLIKitTests", dependencies: ["AtelierCLIKit", "AtelierDesignerTestSupport"]),
+        .testTarget(
+            name: "AtelierCLIKitTests",
+            dependencies: [
+                "AtelierCLIKit", "AtelierDesignerTestSupport",
+                // For `eval run` against stand-in CLIs; macOS only.
+                .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
+            ]
+        ),
         .testTarget(
             name: "AtelierDesignerTests",
             dependencies: ["AtelierDesigner", "AtelierDesignerTestSupport"],
