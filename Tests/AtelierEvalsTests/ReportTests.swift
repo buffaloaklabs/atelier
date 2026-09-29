@@ -96,6 +96,67 @@ struct ReportTests {
         #expect(html.contains("<td>1 of 1 (100%)</td>"))
     }
 
+    @Test func reportOpensWithTheRatingGuideBeforeTheModels() throws {
+        let outcomes = [outcome("living-rect--a", model: "m"), outcome("living-rect--b", model: "m")]
+        let html = HTMLReport.render(
+            run: run(), summaries: EvalMetrics.summarize(outcomes), outcomes: outcomes, plans: [:])
+        #expect(html.components(separatedBy: "How to rate these layouts").count - 1 == 1)
+        let guide = try #require(html.range(of: "<section class=\"guide prose\"><details open>"))
+        let main = try #require(html.range(of: "<main>"))
+        let models = try #require(html.range(of: "<h2>Models</h2>"))
+        #expect(main.upperBound <= guide.lowerBound && guide.upperBound <= models.lowerBound)
+        #expect(html.contains("would you set this room up this way?"))
+        #expect(html.contains(".guide { margin-top: 16px;"))
+        #expect(html.contains(".guide summary { color: var(--text); }"))
+        // Whether the guide was collapsed is remembered per run, beside the ratings.
+        #expect(html.contains("\"atelier-guide:\" + document.body.dataset.run"))
+        // Two cases are too few for a list of where to start, and the guide is the owner's text as written.
+        #expect(!html.contains("A good place to start"))
+        let text = HTMLReport.ratingGuide([])
+        #expect(text.hasPrefix("<section class=\"guide prose\"><details open><summary>"))
+        #expect(text.hasSuffix("</details></section>"))
+        #expect(!text.contains("\n\n"))
+        #expect(text.contains("</ul>\n<h4>What to put in the notes</h4>"))
+    }
+
+    @Test func ratingGuideSuggestsACasePerRoomTypeAndOneWithKeptItems() throws {
+        func evalCase(_ id: String, room: String, type: RoomType, keeps: Bool = false) -> EvalCase {
+            let kept = PlacedItem(
+                id: "kept-sofa", kind: .sofa, name: "Kept sofa", size: ItemSize(width: 2, depth: 0.9, height: 0.8),
+                position: Vec2(x: 1, z: 1), yawDegrees: 0, locked: true, placedBy: .user)
+            return EvalCase(
+                id: id, room: room,
+                brief: DesignBrief(
+                    text: "A room.", roomType: type, requiredZones: [], requiredKinds: [],
+                    keptItems: keeps ? [kept] : []),
+                minimumSoftScore: 0.7)
+        }
+        let cases = [
+            evalCase("living-rect--a", room: "living-rect", type: .livingRoom),
+            evalCase("living-rect--keeps", room: "living-rect", type: .livingRoom, keeps: true),
+            evalCase("office-small--a", room: "office-small", type: .homeOffice),
+            evalCase("office-small--b", room: "office-small", type: .homeOffice),
+            // In the run but with no outcome, so it has no section to link to.
+            evalCase("dining-rect--a", room: "dining-rect", type: .diningRoom),
+            evalCase("bedroom-rect--a", room: "bedroom-rect", type: .bedroom),
+        ]
+        var info = run()
+        info.cases = cases
+        let outcomes = cases.filter { $0.id != "dining-rect--a" }.map { outcome($0.id, model: "m") }
+        let html = HTMLReport.render(
+            run: info, summaries: EvalMetrics.summarize(outcomes), outcomes: outcomes, plans: [:])
+        let intro = try #require(html.range(of: "A good place to start, cases that cover each kind of room:"))
+        let notes = try #require(html.range(of: "<h4>What to put in the notes</h4>"))
+        let which = try #require(html.range(of: "<h4>Which layouts to rate</h4>"))
+        #expect(which.upperBound <= intro.lowerBound && intro.upperBound <= notes.lowerBound)
+        let list = String(html[intro.upperBound..<notes.lowerBound])
+        let links = list.matches(of: /href="#([^"]+)"/).map { String($0.1) }
+        #expect(links == ["living-rect--a", "living-rect--keeps", "office-small--a", "bedroom-rect--a"])
+        for link in links {
+            #expect(html.contains("<section class=\"case\" id=\"\(link)\">"), "\(link)")
+        }
+    }
+
     @Test func reportShowsConversionIssuesAndUnusableAnswers() {
         var converted = outcome("living-rect--a", model: "claude-code:claude-opus-5-5")
         converted.droppedItems = 1

@@ -8,7 +8,7 @@ import Foundation
 /// is HTML-escaped. Plans are embedded as `data:` images rather than inline SVG, so nothing inside a plan can run as
 /// script whatever text it carries.
 public enum HTMLReport {
-    /// The report for `run`: the summary table, then one section per case with one card per outcome. `plans` holds
+    /// The report for `run`: the rating guide, the summary table, then one section per case with one card per outcome. `plans` holds
     /// each plan's SVG keyed by its outcome's `fileStem`; a card whose plan is missing says the plan is unavailable.
     public static func render(
         run: RunInfo,
@@ -16,6 +16,9 @@ public enum HTMLReport {
         outcomes: [CaseOutcome],
         plans: [String: String]
     ) -> String {
+        let byCase = Dictionary(grouping: outcomes, by: \.caseID)
+        var caseIDs = run.cases.map(\.id).filter { byCase[$0] != nil }
+        caseIDs += byCase.keys.filter { !caseIDs.contains($0) }.sorted()
         var html = """
             <!doctype html>
             <html lang="en">
@@ -33,14 +36,12 @@ public enum HTMLReport {
             <button id="export" type="button">Export ratings</button></div>
             </header>
             <main>
+            \(ratingGuide(startingCases(run, caseIDs: caseIDs)))
             <section><h2>Models</h2>
             \(summaryTable(summaries))
             </section>
 
             """
-        let byCase = Dictionary(grouping: outcomes, by: \.caseID)
-        var caseIDs = run.cases.map(\.id).filter { byCase[$0] != nil }
-        caseIDs += byCase.keys.filter { !caseIDs.contains($0) }.sorted()
         let order = Dictionary(uniqueKeysWithValues: run.models.enumerated().map { ($0.element, $0.offset) })
         var index = 0
         for caseID in caseIDs {
@@ -61,6 +62,87 @@ public enum HTMLReport {
     }
 
     // MARK: Parts
+
+    /// The guide to rating layouts that opens the report, the owner's text. With `startingCases`, a list of links to
+    /// them goes before "What to put in the notes".
+    static func ratingGuide(_ startingCases: [String]) -> String {
+        var start = ""
+        if !startingCases.isEmpty {
+            start =
+                "<p>A good place to start, cases that cover each kind of room:</p>\n<ul>\n"
+                + startingCases.map { "<li><a href=\"#\(escape($0))\">\(escape($0))</a></li>\n" }.joined() + "</ul>\n"
+        }
+        return ratingGuideBeforeNotes + start + ratingGuideFromNotes
+    }
+
+    /// The rating guide up to the "What to put in the notes" heading, verbatim.
+    private static let ratingGuideBeforeNotes = """
+        <section class="guide prose"><details open><summary><strong>How to rate these layouts</strong></summary>
+        <p>Rate the room, not the model and not the drawing. The question for every layout is: <strong>would you set this room up this way?</strong></p>
+        <h4>What the stars mean</h4>
+        <ul>
+        <li><strong>5</strong>: I would set the room up this way.</li>
+        <li><strong>4</strong>: Good. I would change one small thing.</li>
+        <li><strong>3</strong>: It works, but something is off.</li>
+        <li><strong>2</strong>: I would not live with this. It has a real problem.</li>
+        <li><strong>1</strong>: Unusable, or it makes no sense.</li>
+        </ul>
+        <h4>Which layouts to rate</h4>
+        <ul>
+        <li>Start with layouts marked PASS. The rules already know what is wrong with a FAIL.</li>
+        <li>Rate every PASS within a case before moving to the next case, so you compare answers to the same brief.</li>
+        <li>Rate a FAIL only when it looks fine to you. That means a rule is too strict, which is worth knowing.</li>
+        <li>Twenty ratings across six or more cases is enough to be useful. You do not need to rate everything.</li>
+        </ul>
+
+        """
+
+    /// The rating guide from the "What to put in the notes" heading on, verbatim.
+    private static let ratingGuideFromNotes = """
+        <h4>What to put in the notes</h4>
+        <p>The notes matter more than the stars. Say what is wrong in a few words, and name the item by its label on the plan.</p>
+        <ul>
+        <li>A PASS that looks wrong: "sofa-1 is turned a few degrees for no reason", "armchair-2 has its back to the room", "too much furniture".</li>
+        <li>Something missing: "nowhere to put a drink by armchair-1", "no light by the reading chair".</li>
+        <li>A rule that is too strict or too loose: "this walkway is fine at this width", "the TV is too far from the sofa and nothing flagged it".</li>
+        <li>What you like, when a layout does something the others do not.</li>
+        </ul>
+        <h4>What to ignore</h4>
+        <ul>
+        <li>Style, color and materials. The plans show none.</li>
+        <li>Exact furniture sizes. They are generic sizes for each kind of piece.</li>
+        <li>The model's name, as far as you can. Read its rationale after you have decided, not before.</li>
+        <li>The soft score. It is what your ratings will be compared with.</li>
+        </ul>
+        <h4>Reading a plan</h4>
+        <ul>
+        <li>The triangle on an item marks its front. A sofa's triangle points where a person sitting on it looks.</li>
+        <li>The rulers are in meters. Wall lengths are in feet and inches.</li>
+        <li>Solid red marks what makes a layout invalid. Dashed amber marks a softer problem.</li>
+        </ul>
+        <h4>When you are done</h4>
+        <p>Your ratings are kept in this browser as you go. Press <strong>Export ratings</strong> to download <code>ratings.json</code>, then import it with <code>atelier eval import-ratings</code>.</p>
+        </details></section>
+        """
+
+    /// The cases the guide suggests starting with, in run order, from `caseIDs` (the cases the report has a section
+    /// for): the first case of each room type, and for a room type that has a case with kept items, the first such case
+    /// too when it is not that first case. None when the report has fewer than four cases.
+    static func startingCases(_ run: RunInfo, caseIDs: [String]) -> [String] {
+        guard caseIDs.count >= 4 else { return [] }
+        let cases = caseIDs.compactMap { id in run.cases.first { $0.id == id } }
+        var types: [RoomType] = []
+        for evalCase in cases where !types.contains(evalCase.roomType) { types.append(evalCase.roomType) }
+        var chosen = Set<String>()
+        for type in types {
+            let ofType = cases.filter { $0.roomType == type }
+            chosen.insert(ofType[0].id)
+            if let keeping = ofType.first(where: { !$0.brief.keptItems.isEmpty }), keeping.id != ofType[0].id {
+                chosen.insert(keeping.id)
+            }
+        }
+        return caseIDs.filter(chosen.contains)
+    }
 
     private static func runLine(_ run: RunInfo) -> String {
         let status = run.status.map { " Status: \(words($0))." } ?? ""
@@ -346,11 +428,21 @@ public enum HTMLReport {
         textarea { display: block; width: 100%; margin-top: 4px; font: inherit; color: var(--text);
           background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 6px; }
         a { color: var(--accent); }
+        .guide { margin-top: 16px; padding: 12px 16px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+        .guide summary { color: var(--text); } .guide ul { margin: 0.25rem 0; padding-left: 1.2rem; }
         """
 
     private static let script = """
         (function () {
           var key = "atelier-ratings:" + document.body.dataset.run;
+          var guide = document.querySelector("section.guide details");
+          var guideKey = "atelier-guide:" + document.body.dataset.run;
+          if (guide) {
+            try { if (localStorage.getItem(guideKey) === "closed") { guide.open = false; } } catch (error) { }
+            guide.addEventListener("toggle", function () {
+              try { localStorage.setItem(guideKey, guide.open ? "open" : "closed"); } catch (error) { }
+            });
+          }
           var saved = {};
           try { saved = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (error) { saved = {}; }
           var cards = Array.prototype.slice.call(document.querySelectorAll("article.card"));
