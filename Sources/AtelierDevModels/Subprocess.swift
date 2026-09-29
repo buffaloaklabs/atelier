@@ -399,9 +399,14 @@
             }
         }
 
-        private static func waitUntilGone(_ groups: [pid_t], seconds: Double) {
+        /// Waits up to `seconds` until each of `groups` holds no running process and its leader has been reaped. A
+        /// process that has died but is not yet reaped is a zombie: `kill(-pgid, 0)` fails with EPERM for a group of
+        /// zombies, as it does for an empty one, while `kill(pid, 0)` still succeeds. `Process` reaps each leader, a
+        /// child of this process, on a dispatch queue, which a busy machine can delay, so the leader's own process ID is
+        /// watched too. A helper whose leader has died is reaped by launchd, which this process cannot wait for.
+        static func waitUntilGone(_ groups: [pid_t], seconds: Double) {
             let deadline = Date().addingTimeInterval(seconds)
-            while groups.contains(where: exists) && Date() < deadline {
+            while groups.contains(where: { exists($0) || kill($0, 0) == 0 }) && Date() < deadline {
                 usleep(20_000)
             }
         }

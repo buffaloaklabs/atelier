@@ -267,6 +267,31 @@
             #expect(!ProcessGroups.alive.contains(leader))
         }
 
+        /// A leader that has died but that its parent, this process, has not yet reaped is a zombie: `kill(-pgid, 0)`
+        /// then fails as for an empty group, while the leader still takes up its process ID. `Process` reaps its child
+        /// on a dispatch queue, which a busy machine can delay; here the test is the parent and reaps a second late.
+        @Test func waitingForAGroupWaitsUntilItsLeaderIsReaped() throws {
+            var attributes: posix_spawnattr_t?
+            posix_spawnattr_init(&attributes)
+            defer { posix_spawnattr_destroy(&attributes) }
+            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
+            posix_spawnattr_setpgroup(&attributes, 0)
+            let arguments: [UnsafeMutablePointer<CChar>?] = [strdup("/bin/sleep"), strdup("30"), nil]
+            defer { for argument in arguments { free(argument) } }
+            var leader: pid_t = 0
+            try #require(posix_spawn(&leader, "/bin/sleep", nil, &attributes, arguments, environ) == 0)
+            let reaped = DispatchSemaphore(value: 0)
+            DispatchQueue.global().asyncAfter(deadline: .now() + 1) { [leader] in
+                var status: Int32 = 0
+                waitpid(leader, &status, 0)
+                reaped.signal()
+            }
+            kill(leader, SIGKILL)
+            ProcessGroups.waitUntilGone([leader], seconds: 5)
+            #expect(kill(leader, 0) == -1, "the group's leader \(leader) is not yet reaped")
+            reaped.wait()
+        }
+
         @Test func cancelingInsideTheGraceEndsAHelperThatHoldsThePipes() async throws {
             let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-grace-cancel-\(UUID())")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
