@@ -217,6 +217,28 @@
             #expect(!names.contains("CLAUDE_CODE_ENTRYPOINT"))
         }
 
+        @Test func aFinishedAnswerIsReturnedWhenAHelperKeepsThePipesOpen() async throws {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-grace-\(UUID())")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            // The CLI answers and exits, but a helper it started still holds its output pipes.
+            let runner = SystemSubprocess(
+                timeout: .seconds(8), shell: URL(filePath: "/bin/zsh"), pipeGrace: .milliseconds(300))
+            let clock = ContinuousClock()
+            let start = clock.now
+            let output = try await shell(
+                "sleep 30 & echo $! > helper; echo answer; exit 0", runner: runner, workingDirectory: directory)
+            #expect(clock.now - start < .seconds(5))
+            #expect(output.status == 0)
+            #expect(String(decoding: output.stdout, as: UTF8.self) == "answer\n")
+            // The helper is terminated with the rest of the finished call's process group.
+            let helper = try #require(
+                pid_t(
+                    try String(contentsOf: directory.appending(path: "helper"), encoding: .utf8)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)))
+            #expect(try await allExit([helper]))
+        }
+
         @Test func systemSubprocessTimesOut() async throws {
             let clock = ContinuousClock()
             let start = clock.now

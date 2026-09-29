@@ -38,11 +38,15 @@
     /// terminates the child and throws `CLIModelError.timedOut`. Terminating signals the child's whole process group
     /// (the child leads its own), so helpers the CLI started end too; whatever ignores SIGTERM gets SIGKILL five
     /// seconds later. A stopped call returns as soon as the child exits, even if a grandchild still holds its output
-    /// pipes open.
+    /// pipes open. A call whose child exited on its own returns what it wrote once both pipes close, or `pipeGrace`
+    /// after the exit if a helper still holds them, terminating what is left of its process group; a timeout that
+    /// comes after the exit does not turn the finished call into a timeout.
     public struct SystemSubprocess: SubprocessRunning {
         public var timeout: Duration
         /// The shell that runs each command; tests point it at a missing file to make launches fail.
         let shell: URL
+        /// How long a call whose child has exited waits for its output pipes to close.
+        let pipeGrace: Duration
 
         /// 20 minutes: a direct-layout call with long reasoning has taken over 8 (Sonnet 5, 514 s). A call that runs
         /// this long is counted as the model's result (a `timeout` failure) and is not retried.
@@ -52,9 +56,10 @@
             self.init(timeout: timeout, shell: URL(filePath: "/bin/zsh"))
         }
 
-        init(timeout: Duration = SystemSubprocess.defaultTimeout, shell: URL) {
+        init(timeout: Duration = SystemSubprocess.defaultTimeout, shell: URL, pipeGrace: Duration = .seconds(3)) {
             self.timeout = timeout
             self.shell = shell
+            self.pipeGrace = pipeGrace
         }
 
         /// The `-c` script. It first unsets every variable the CLI-backed models keep out of the child's environment,
@@ -80,7 +85,7 @@
             process.arguments = ["--login", "-c", Self.script, executable] + arguments
             process.currentDirectoryURL = workingDirectory
             process.environment = environment
-            let call = RunningProcess(process: process, stdin: stdin, timeout: timeout)
+            let call = RunningProcess(process: process, stdin: stdin, timeout: timeout, pipeGrace: pipeGrace)
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { continuation in
                     call.start(continuation)
@@ -116,15 +121,17 @@
         private let process: Process
         private let stdin: Data
         private let timeout: Duration
+        private let pipeGrace: Duration
         private let input = Pipe()
         private let output = Pipe()
         private let errors = Pipe()
         private let state = Mutex(State())
 
-        init(process: Process, stdin: Data, timeout: Duration) {
+        init(process: Process, stdin: Data, timeout: Duration, pipeGrace: Duration) {
             self.process = process
             self.stdin = stdin
             self.timeout = timeout
+            self.pipeGrace = pipeGrace
         }
 
         func start(_ continuation: CheckedContinuation<SubprocessOutput, any Error>) {
@@ -160,6 +167,9 @@
                 runningGroups.withLock { _ = $0.remove(pid) }
                 state.withLock { $0.status = status }
                 finish()
+                DispatchQueue.global().asyncAfter(deadline: .now() + seconds(pipeGrace)) { [self] in
+                    endAfterExit(pid: pid)
+                }
             }
             do {
                 try process.run()
@@ -174,8 +184,9 @@
             }
             if stoppedWhileLaunching { terminate() }
 
-            let deadline = Double(timeout.components.seconds) + Double(timeout.components.attoseconds) / 1e18
-            DispatchQueue.global().asyncAfter(deadline: .now() + deadline) { [weak self] in self?.stop(.timedOut) }
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds(timeout)) { [weak self] in
+                self?.stop(.timedOut)
+            }
             DispatchQueue.global().async { [input, stdin] in
                 // A child that exits without reading its input must not kill this process with SIGPIPE.
                 _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
@@ -184,16 +195,36 @@
             }
         }
 
-        /// Stops the call for `reason` and terminates the child, unless the call already finished or was stopped.
+        /// Stops the call for `reason` and terminates the child, unless the call already finished or was stopped, or,
+        /// for a timeout, the child has already exited on its own.
         func stop(_ reason: StopReason) {
             let launched = state.withLock { state -> Bool? in
                 guard !state.finished, state.stopReason == nil else { return nil }
+                if reason == .timedOut && state.status != nil { return nil }
                 state.stopReason = reason
                 return state.launched
             }
             guard let launched else { return }
             if launched { terminate() }
             finish()
+        }
+
+        /// Ends a call whose child exited `pipeGrace` ago but whose output pipes a helper still holds: takes what was
+        /// read as the whole output and terminates what is left of the child's process group.
+        private func endAfterExit(pid: pid_t) {
+            let pending = state.withLock { state in
+                guard !state.finished, state.stopReason == nil else { return false }
+                state.stdoutClosed = true
+                state.stderrClosed = true
+                return true
+            }
+            guard pending else { return }
+            if kill(-pid, 0) == 0 { signalGroup(of: pid, SIGTERM) }
+            finish()
+        }
+
+        private func seconds(_ duration: Duration) -> Double {
+            Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
         }
 
         /// Sends SIGTERM to the child's process group, so the helpers a CLI starts end with it, and SIGKILL five seconds
