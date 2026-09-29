@@ -157,6 +157,15 @@ struct ReportTests {
         }
     }
 
+    @Test func reportShowsKindsInNoZoneAsInformationOnAPassingCard() {
+        var passing = outcome("living-rect--a", model: "m")
+        passing.unzonedKinds = ["bench"]
+        let html = HTMLReport.render(
+            run: run(), summaries: EvalMetrics.summarize([passing]), outcomes: [passing], plans: [:])
+        #expect(html.contains("In no zone: bench"))
+        #expect(!html.contains("<ul class=\"reasons\">"))
+    }
+
     @Test func reportShowsConversionIssuesAndUnusableAnswers() {
         var converted = outcome("living-rect--a", model: "claude-code:claude-opus-5-5")
         converted.droppedItems = 1

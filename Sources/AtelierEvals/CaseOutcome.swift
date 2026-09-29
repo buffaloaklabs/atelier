@@ -24,7 +24,7 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     /// not declare, so the rules that judge them did not run.
     public var missingRules: [String]
     /// The required item kinds the layout has, but with no item of the kind assigned to a zone, so no rule that reads
-    /// zones judges them.
+    /// zones judges them. Information only: the prompt allows an item in no zone, so it does not fail the case.
     public var unzonedKinds: [String]
     /// The case's required focal points (`EvalCase.requiredFocalPoints`) that no zone of the purpose, with an item in
     /// it, names.
@@ -32,8 +32,8 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     /// Proposed items the conversion left out.
     public var droppedItems: Int
     public var meetsThreshold: Bool
-    /// Generated, hard valid, zones covered, kinds present and each in a zone, every expected rule applied, every
-    /// required focal point named, and the soft score at or above the case's minimum.
+    /// Generated, hard valid, zones covered, kinds present, every expected rule applied, every required focal point
+    /// named, and the soft score at or above the case's minimum.
     public var passed: Bool
     public var record: GenerationRecord
     /// The layout's rule report without overlay geometry, which only the plan drawing needs.
@@ -125,7 +125,7 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
             missingFocalPoints: missingFocalPoints,
             droppedItems: result.droppedItemIDs.count, meetsThreshold: meetsThreshold,
             passed: hardValid && missingZones.isEmpty && missingKinds.isEmpty && missingRules.isEmpty
-                && unzonedKinds.isEmpty && missingFocalPoints.isEmpty && meetsThreshold,
+                && missingFocalPoints.isEmpty && meetsThreshold,
             record: result.record, report: report?.withoutOverlays, rationale: layout?.rationale, attempt: attempt)
     }
 

@@ -29,7 +29,7 @@ public enum EvalReference {
     }
 
     /// Why `layout` does not pass `evalCase`, or nothing when it does: a kept item missing or moved, a failing hard
-    /// rule, a required zone or kind missing, a required kind in no zone, an expected rule that did not apply, or a
+    /// rule, a required zone or kind missing, an expected rule that did not apply, or a
     /// soft score under the case's minimum (with the soft rules that lost
     /// score, for whoever is authoring the layout).
     public static func problems(with layout: Layout, for evalCase: EvalCase, in room: Room) -> [String] {
@@ -56,9 +56,6 @@ public enum EvalReference {
         }
         if !outcome.missingKinds.isEmpty {
             problems.append("no item of kind " + outcome.missingKinds.joined(separator: ", "))
-        }
-        if !outcome.unzonedKinds.isEmpty {
-            problems.append("every item of kind " + outcome.unzonedKinds.joined(separator: ", ") + " is in no zone")
         }
         for focalPoint in outcome.missingFocalPoints {
             problems.append("no zone with items is \(focalPoint)")

@@ -298,9 +298,6 @@ public enum HTMLReport {
         if !outcome.missingKinds.isEmpty {
             reasons.append("Missing kinds: \(outcome.missingKinds.joined(separator: ", "))")
         }
-        if !outcome.unzonedKinds.isEmpty {
-            reasons.append("Kinds in no zone: \(outcome.unzonedKinds.joined(separator: ", "))")
-        }
         if !outcome.missingFocalPoints.isEmpty {
             reasons.append("Missing focal points: \(outcome.missingFocalPoints.joined(separator: "; "))")
         }
@@ -323,6 +320,7 @@ public enum HTMLReport {
             facts.append("\(record.inputTokens) in / \(record.outputTokens) out tokens")
         }
         if outcome.droppedItems > 0 { facts.append(count(outcome.droppedItems, "item") + " dropped") }
+        if !outcome.unzonedKinds.isEmpty { facts.append("In no zone: " + outcome.unzonedKinds.joined(separator: ", ")) }
         if !record.issues.isEmpty { facts.append(count(record.issues.count, "conversion issue")) }
         return "<p class=\"facts muted\">\(escape(facts.joined(separator: " · ")))</p>\n"
     }

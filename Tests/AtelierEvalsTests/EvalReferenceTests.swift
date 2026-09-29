@@ -33,10 +33,9 @@ struct EvalReferenceTests {
     }
 
     /// Layouts the final review of M0.5 wrote to pass a case while declaring as few relations as possible, so the rules
-    /// that judge how pieces relate did not apply. Each must fail its case, and say why.
+    /// that judge how pieces relate did not apply. Each must fail its case through `expectedRules`, and say why.
     @Test(arguments: [
         ("living-rect--family-movie-nights", "degenerate-2"), ("living-rect--family-movie-nights", "degenerate-3"),
-        ("office-small--video-calls", "degenerate-1"),
     ])
     func aLayoutThatDeclaresFewRelationsFailsItsCase(caseID: String, name: String) throws {
         let cases = try EvalSuite.load(from: casesDirectory, fixtures: fixtures)
@@ -46,9 +45,26 @@ struct EvalReferenceTests {
         let layout = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: url)).validated(in: room)
         let outcome = EvalReference.outcome(of: layout, for: evalCase, in: room)
         #expect(!outcome.passed)
-        #expect(!outcome.missingRules.isEmpty || !outcome.unzonedKinds.isEmpty, "\(outcome)")
+        #expect(!outcome.missingRules.isEmpty, "\(outcome)")
         let problems = EvalReference.problems(with: layout, for: evalCase, in: room)
-        #expect(problems.contains { $0.contains("not judged by") || $0.contains("in no zone") }, "\(problems)")
+        #expect(problems.contains { $0.contains("not judged by") }, "\(problems)")
+    }
+
+    /// The review's office layout: the desk chair faces the wall in the far corner, 1.5 m from the desk, and the lamp
+    /// hangs over bare floor. Every expected rule applies to it, so the case's checks pass it; catching it needs a Core
+    /// rule relating a desk chair to its desk, parked for the solver milestone. Its desk is in no zone, which the
+    /// outcome reports without failing it.
+    @Test func theOfficeLayoutWithItsChairInACornerStillPassesItsCase() throws {
+        let cases = try EvalSuite.load(from: casesDirectory, fixtures: fixtures)
+        let evalCase = try #require(cases.first { $0.id == "office-small--video-calls" })
+        let room = try fixtures.room(evalCase.room)
+        let url = repositoryRoot.appending(
+            path: "Tests/AtelierEvalsTests/Degenerate/office-small--video-calls--degenerate-1.layout.json")
+        let layout = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: url)).validated(in: room)
+        let outcome = EvalReference.outcome(of: layout, for: evalCase, in: room)
+        #expect(outcome.passed)
+        #expect(outcome.missingRules.isEmpty)
+        #expect(outcome.unzonedKinds == ["desk", "bookshelf", "tableLamp"])
     }
 
     @Test func theFireplaceCaseNeedsSeatingThatFacesTheFireplace() throws {

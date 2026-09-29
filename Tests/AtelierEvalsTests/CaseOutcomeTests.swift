@@ -114,18 +114,19 @@ struct CaseOutcomeTests {
         #expect(CaseOutcome(evalCase: expecting, generated: result).passed)
     }
 
-    @Test func aRequiredKindInNoZoneFailsTheCase() {
+    @Test func aRequiredKindInNoZoneIsReportedButDoesNotFailTheCase() {
         var result = generated()
         result.layout?.items[1].zoneID = nil
         let outcome = CaseOutcome(evalCase: evalCase, generated: result)
         #expect(outcome.unzonedKinds == ["tv"])
-        #expect(outcome.requiredKindsPresent && !outcome.passed)
+        // The prompt allows an item in no zone, so this is information, not a failure.
+        #expect(outcome.requiredKindsPresent && outcome.passed)
         // One item of the kind in a zone is enough.
         let tv = PlacedItem(
             id: "tv-2", kind: .tv, name: "tv", size: ItemSize(width: 1, depth: 0.1, height: 0.6),
             position: Vec2(x: 2, z: 1), yawDegrees: 0, placedBy: .designer, zoneID: "media")
         result.layout?.items.append(tv)
-        #expect(CaseOutcome(evalCase: evalCase, generated: result).passed)
+        #expect(CaseOutcome(evalCase: evalCase, generated: result).unzonedKinds.isEmpty)
     }
 
     @Test func aZoneWithoutTheRequiredFocalPointFailsTheCase() {
