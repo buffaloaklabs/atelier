@@ -91,7 +91,8 @@ struct ReportTests {
         #expect(html.contains("prefers-color-scheme: dark"))
         // One summary row per model, with each rate's denominator.
         #expect(html.components(separatedBy: "<tr class=\"summary-row\"").count - 1 == 2)
-        #expect(html.contains("<th>Transport errors</th><th>Setup errors</th>"))
+        #expect(html.contains("<th>Timeouts</th><th>Transport errors</th><th>Setup errors</th><th>Usage limit</th>"))
+        #expect(html.contains("its unusable answers and its calls that ran to the time limit"))
         #expect(html.contains("<td>1 of 1 (100%)</td>"))
     }
 

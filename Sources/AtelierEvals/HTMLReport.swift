@@ -80,12 +80,14 @@ public enum HTMLReport {
 
     private static func summaryTable(_ summaries: [ModelSummary]) -> String {
         var rows = """
-            <p class="muted">Rates count only the outcomes that are the model's doing: its layouts and its unusable \
-            answers. Transport and setup errors are counted apart.</p>
+            <p class="muted">Rates count only the outcomes that are the model's doing: its layouts, its unusable answers \
+            and its calls that ran to the time limit (Timeouts). Transport and setup errors, and cases a usage limit \
+            stopped, are counted apart.</p>
             <div class="table-wrap"><table>
             <thead><tr><th>Model</th><th>Path</th><th>Cases</th><th>Passed</th><th>Generated</th><th>Hard-valid</th>\
             <th>Coverage</th><th>Mean soft score</th><th>Median latency</th><th>Mean tokens in / out</th>\
-            <th>Transport errors</th><th>Setup errors</th><th>Hard failures</th></tr></thead>
+            <th>Timeouts</th><th>Transport errors</th><th>Setup errors</th><th>Usage limit</th><th>Hard failures</th>\
+            </tr></thead>
             <tbody>
 
             """
@@ -101,7 +103,8 @@ public enum HTMLReport {
                 summary.meanSoftScore.map { String(format: "%.2f", $0) } ?? "—",
                 summary.medianLatencySeconds.map { String(format: "%.1f s", $0) } ?? "—",
                 "\(Int(summary.meanInputTokens.rounded())) / \(Int(summary.meanOutputTokens.rounded()))",
-                "\(summary.transportErrors)", "\(summary.setupErrors)", failures.isEmpty ? "—" : escape(failures),
+                "\(summary.timeouts)", "\(summary.transportErrors)", "\(summary.setupErrors)",
+                "\(summary.stoppedByLimit)", failures.isEmpty ? "—" : escape(failures),
             ]
             rows += "<tr class=\"summary-row\">" + cells.map { "<td>\($0)</td>" }.joined() + "</tr>\n"
         }
