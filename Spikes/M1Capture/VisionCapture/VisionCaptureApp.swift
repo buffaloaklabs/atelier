@@ -59,6 +59,10 @@ struct ContentView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     Toggle("Also save raw meshes (a second, much larger file)", isOn: $model.includeMeshes)
+                    if model.isRunning || model.poseCount > 0 {
+                        Text("Device poses: \(model.poseCount), saved in the raw meshes file")
+                            .foregroundStyle(.secondary)
+                    }
                 }
 
                 Section("Detected") {
@@ -90,6 +94,12 @@ struct ContentView: View {
                             Label("Share (AirDrop to the Mac)", systemImage: "square.and.arrow.up")
                         }
                         if let meshesURL = export.meshesURL {
+                            Text(meshesSummary(export, name: meshesURL.lastPathComponent))
+                                .foregroundStyle(.secondary)
+                            if export.meshUpdateLogIsFull {
+                                Text("The mesh-update log reached its memory limit; later mesh changes are not in it.")
+                                    .foregroundStyle(.orange)
+                            }
                             ShareLink(item: meshesURL) {
                                 Label("Share the mesh file", systemImage: "square.and.arrow.up")
                             }
@@ -109,6 +119,13 @@ struct ContentView: View {
                         + "Export.")
             }
         }
+    }
+
+    /// The meshes file's name, size, device poses and mesh-update log.
+    private func meshesSummary(_ export: CaptureModel.Export, name: String) -> String {
+        let size = ByteCountFormatter.string(fromByteCount: Int64(export.meshesBytes ?? 0), countStyle: .file)
+        let rate = export.poseRate.map { String(format: " (%.0f a second)", $0) } ?? ""
+        return "\(name), \(size): \(export.poseCount) device poses\(rate), \(export.meshUpdateCount) mesh updates"
     }
 
     /// ARKit can split one wall into several planes, so this can be more than the room's walls.

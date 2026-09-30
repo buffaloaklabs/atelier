@@ -223,21 +223,87 @@ enum ARKitRecords {
 
     /// The mesh anchor as a record, or `nil` (counted in `dropped`) when its transform is not finite.
     static func mesh(_ anchor: MeshAnchor, dropped: inout DroppedValues) -> VisionCaptureBundle.MeshRecord? {
-        guard anchor.originFromAnchorTransform.isFinite else {
+        mesh(MeshSnapshot(anchor), dropped: &dropped)
+    }
+
+    /// The copied mesh as a record, or `nil` (counted in `dropped`) when its transform is not finite.
+    static func mesh(_ snapshot: MeshSnapshot, dropped: inout DroppedValues) -> VisionCaptureBundle.MeshRecord? {
+        guard snapshot.originFromAnchor.isFinite else {
             dropped.anchors += 1
             return nil
         }
-        let mesh = finiteMesh(
-            anchor.geometry.vertices.float3Vectors(), triangles: anchor.geometry.faces.triangleIndices(),
-            dropped: &dropped)
-        let classifications = anchor.geometry.classifications?.integerValues()?.map { UInt8(clamping: $0) }
+        let mesh = finiteMesh(snapshot.vertices, triangles: snapshot.triangleIndices, dropped: &dropped)
         return VisionCaptureBundle.MeshRecord(
-            id: anchor.id.uuidString,
-            worldFromAnchor: anchor.originFromAnchorTransform.columnMajor,
+            id: snapshot.id.uuidString,
+            worldFromAnchor: snapshot.originFromAnchor.columnMajor,
             vertices: mesh.vertices,
             triangleIndices: mesh.indices,
-            faceClassifications: classifications.map { values in
+            faceClassifications: snapshot.classifications.map { values in
                 mesh.kept.map { kept in kept.compactMap { $0 < values.count ? values[$0] : nil } } ?? values
             })
     }
+
+    /// The logged mesh update as a record, or `nil` (counted in `dropped`) when its mesh's transform is not finite.
+    static func meshUpdate(_ entry: MeshLogEntry, dropped: inout DroppedValues) -> VisionCaptureBundle.MeshUpdateRecord?
+    {
+        var mesh: VisionCaptureBundle.MeshRecord?
+        if let snapshot = entry.snapshot {
+            guard let record = self.mesh(snapshot, dropped: &dropped) else { return nil }
+            mesh = record
+        }
+        return VisionCaptureBundle.MeshUpdateRecord(
+            anchorID: entry.anchorID.uuidString, event: entry.event, timestamp: entry.timestamp, mesh: mesh)
+    }
+
+    /// The pose sample as a record, or `nil` (counted in `dropped`) when its transform is not finite.
+    static func pose(_ sample: PoseSample, dropped: inout DroppedValues) -> VisionCaptureBundle.DevicePoseRecord? {
+        guard sample.originFromDevice.isFinite else {
+            dropped.anchors += 1
+            return nil
+        }
+        return VisionCaptureBundle.DevicePoseRecord(
+            timestamp: sample.timestamp, worldFromAnchor: sample.originFromDevice.columnMajor,
+            isTracked: sample.isTracked)
+    }
+}
+
+/// A mesh anchor's geometry copied out of ARKit's Metal buffers, compactly, so the update log holds plain memory rather
+/// than keeping ARKit's buffers alive.
+struct MeshSnapshot: Sendable {
+    var id: UUID
+    var originFromAnchor: simd_float4x4
+    var vertices: [SIMD3<Float>]
+    var triangleIndices: [UInt32]
+    /// One `SurfaceClassification` raw value per triangle, when classification ran.
+    var classifications: [UInt8]?
+
+    init(_ anchor: MeshAnchor) {
+        id = anchor.id
+        originFromAnchor = anchor.originFromAnchorTransform
+        vertices = anchor.geometry.vertices.float3Vectors()
+        triangleIndices = anchor.geometry.faces.triangleIndices()
+        classifications = anchor.geometry.classifications?.integerValues()?.map { UInt8(clamping: $0) }
+    }
+
+    /// The memory its arrays hold, roughly.
+    var bytes: Int {
+        vertices.count * MemoryLayout<SIMD3<Float>>.stride + triangleIndices.count * 4 + (classifications?.count ?? 0)
+    }
+}
+
+/// One entry of the capture's mesh-update log: `snapshot` is `nil` for a removal.
+struct MeshLogEntry: Sendable {
+    var anchorID: UUID
+    var event: VisionCaptureBundle.MeshUpdateRecord.Event
+    /// `AnchorUpdate.timestamp`.
+    var timestamp: TimeInterval
+    var snapshot: MeshSnapshot?
+}
+
+/// One `queryDeviceAnchor(atTimestamp:)` result, kept as ARKit gave it until export.
+struct PoseSample: Sendable {
+    /// The time queried, from `CACurrentMediaTime()`.
+    var timestamp: TimeInterval
+    var originFromDevice: simd_float4x4
+    var isTracked: Bool
 }

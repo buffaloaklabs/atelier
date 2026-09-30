@@ -2,11 +2,13 @@ import ARKit
 import AtelierCore
 import Foundation
 import Observation
+import QuartzCore
 import RealityKit
 import UIKit
 
-/// Runs room tracking, plane detection and scene reconstruction, keeps the latest version of every anchor, draws the
-/// detected wall, door and window planes, and exports everything as a `VisionCaptureBundle`.
+/// Runs room tracking, plane detection, scene reconstruction and world tracking, keeps the latest version of every
+/// anchor, samples the headset's pose, logs how the meshes change, draws the detected wall, door and window planes, and
+/// exports everything as a `VisionCaptureBundle`.
 @MainActor
 @Observable
 final class CaptureModel {
@@ -24,8 +26,16 @@ final class CaptureModel {
         /// The bundle without meshes: everything extraction reads.
         var url: URL
         var bytes: Int
-        /// The same bundle with scene-reconstruction meshes, when they were asked for and written.
+        /// The same bundle with scene-reconstruction meshes, the mesh-update log and the device poses, when they were
+        /// asked for and written.
         var meshesURL: URL?
+        var meshesBytes: Int?
+        /// Device poses in the meshes file, and how many a second they came at.
+        var poseCount = 0
+        var poseRate: Double?
+        /// Entries in the meshes file's mesh-update log, and whether the log stopped at its memory limit.
+        var meshUpdateCount = 0
+        var meshUpdateLogIsFull = false
         /// What `VisionCaptureExtractor` made of the export.
         var check: String
         /// What was left out because it was not finite, when anything was.
@@ -48,6 +58,22 @@ final class CaptureModel {
     private(set) var changeCount = 0
     /// `changeCount` as of the last export that was written, or `nil` when nothing has been exported since `run()`.
     private(set) var exportedChangeCount: Int?
+    /// Device poses sampled since `run()`, updated about once a second rather than with every sample.
+    private(set) var poseCount = 0
+
+    /// How often the headset's pose is sampled while a capture runs.
+    static let poseSamplesPerSecond = 30.0
+    /// The mesh-update log stops taking geometry past this many bytes of copied meshes, about four times as much in the
+    /// meshes file, so a long capture cannot run the app out of memory and lose everything it holds.
+    static let meshLogByteLimit = 200 << 20
+
+    /// Every pose sampled since `run()`, oldest first. Only the meshes file holds them.
+    @ObservationIgnored private var poses: [PoseSample] = []
+    /// The logged mesh updates since `run()`, in the order they were logged. Only the meshes file holds them.
+    @ObservationIgnored private var meshLog: [MeshLogEntry] = []
+    @ObservationIgnored private var meshLogBytes = 0
+    @ObservationIgnored private var meshLogIsFull = false
+    @ObservationIgnored private var meshThrottle = MeshUpdateThrottle<UUID, AnchorUpdate<MeshAnchor>>()
 
     /// Whether the recording in memory holds anything an export has not written; Start would discard it.
     var hasUnexportedCapture: Bool {
@@ -68,6 +94,7 @@ final class CaptureModel {
         if !RoomTrackingProvider.isSupported { missing.append("room tracking") }
         if !PlaneDetectionProvider.isSupported { missing.append("plane detection") }
         if !SceneReconstructionProvider.isSupported { missing.append("scene reconstruction") }
+        if !WorldTrackingProvider.isSupported { missing.append("world tracking") }
         return missing
     }
 
@@ -110,6 +137,12 @@ final class CaptureModel {
         planesWithoutVertices = []
         changeCount = 0
         exportedChangeCount = nil
+        poses = []
+        poseCount = 0
+        meshLog = []
+        meshLogBytes = 0
+        meshLogIsFull = false
+        meshThrottle = MeshUpdateThrottle()
         for overlay in overlays.values {
             overlay.removeFromParent()
         }
@@ -129,8 +162,10 @@ final class CaptureModel {
         let roomTracking = RoomTrackingProvider()
         let planeDetection = PlaneDetectionProvider(alignments: [.horizontal, .vertical])
         let sceneReconstruction = SceneReconstructionProvider(modes: [.classification])
+        // In the same session, so its device anchors share the world frame of the other providers' anchors.
+        let worldTracking = WorldTrackingProvider()
         do {
-            try await session.run([roomTracking, planeDetection, sceneReconstruction])
+            try await session.run([roomTracking, planeDetection, sceneReconstruction, worldTracking])
         } catch {
             if generation == current {
                 phase = .failed("The capture session did not start: \(error.localizedDescription)")
@@ -152,6 +187,20 @@ final class CaptureModel {
             Task { [weak self] in
                 for await update in sceneReconstruction.anchorUpdates { self?.apply(update) }
             },
+            // Samples the pose on a fixed schedule, skipping ahead rather than bursting when it falls behind, and
+            // logs any held mesh update whose window has passed.
+            Task { [weak self] in
+                let clock = ContinuousClock()
+                let interval = Duration.seconds(1 / Self.poseSamplesPerSecond)
+                var next = clock.now
+                while !Task.isCancelled {
+                    guard let self else { return }
+                    self.samplePose(from: worldTracking)
+                    self.log(self.meshThrottle.due(at: CACurrentMediaTime()))
+                    next = max(next + interval, clock.now)
+                    try? await Task.sleep(until: next, clock: clock)
+                }
+            },
             Task { [weak self] in
                 for await event in session.events {
                     if case .dataProviderStateChanged(_, let state, let error) = event, let error {
@@ -164,10 +213,13 @@ final class CaptureModel {
         return true
     }
 
-    /// Stops the providers and keeps every anchor received so far for export. Stopping while still starting ends idle.
+    /// Stops the providers and keeps every anchor received so far for export, logging every mesh's final state.
+    /// Stopping while still starting ends idle.
     func stop() {
         generation += 1
         stopProviders()
+        log(meshThrottle.flushAll(at: CACurrentMediaTime()))
+        poseCount = poses.count
         switch phase {
         case .running: phase = .stopped
         case .starting: phase = .idle
@@ -219,8 +271,53 @@ final class CaptureModel {
     private func apply(_ update: AnchorUpdate<MeshAnchor>) {
         changeCount += 1
         switch update.event {
-        case .added, .updated: meshes[update.anchor.id] = update.anchor
-        case .removed: meshes[update.anchor.id] = nil
+        case .added, .updated:
+            meshes[update.anchor.id] = update.anchor
+            log(meshThrottle.changed(update, for: update.anchor.id, at: CACurrentMediaTime()))
+        case .removed:
+            meshes[update.anchor.id] = nil
+            log(meshThrottle.removed(update, for: update.anchor.id))
+        }
+    }
+
+    /// Appends the updates the throttle released to the mesh-update log, copying each mesh out of ARKit's buffers.
+    /// Past `meshLogByteLimit` only removals are logged.
+    private func log(_ updates: [AnchorUpdate<MeshAnchor>]) {
+        for update in updates {
+            let event: VisionCaptureBundle.MeshUpdateRecord.Event
+            switch update.event {
+            case .added: event = .added
+            case .updated: event = .updated
+            case .removed: event = .removed
+            }
+            var snapshot: MeshSnapshot?
+            if event != .removed {
+                guard !meshLogIsFull else { continue }
+                let copy = MeshSnapshot(update.anchor)
+                guard meshLogBytes + copy.bytes <= Self.meshLogByteLimit else {
+                    meshLogIsFull = true
+                    notice =
+                        "The mesh-update log is full, so later mesh changes are not logged; the capture, the final "
+                        + "meshes and the device poses are still recorded."
+                    continue
+                }
+                meshLogBytes += copy.bytes
+                snapshot = copy
+            }
+            meshLog.append(
+                MeshLogEntry(anchorID: update.anchor.id, event: event, timestamp: update.timestamp, snapshot: snapshot))
+        }
+    }
+
+    /// Records the headset's pose now, when world tracking has one.
+    private func samplePose(from provider: WorldTrackingProvider) {
+        let time = CACurrentMediaTime()
+        guard let anchor = provider.queryDeviceAnchor(atTimestamp: time) else { return }
+        poses.append(
+            PoseSample(timestamp: time, originFromDevice: anchor.originFromAnchorTransform, isTracked: anchor.isTracked)
+        )
+        if poses.count % Int(Self.poseSamplesPerSecond) == 0 {
+            poseCount = poses.count
         }
     }
 
@@ -245,6 +342,19 @@ final class CaptureModel {
         let rooms = Array(roomAnchors.values)
         let planes = Array(planes.values)
         let meshes = includeMeshes ? Array(meshes.values) : nil
+        if includeMeshes {
+            // Exporting while the capture runs: log each mesh's latest state as of now.
+            log(meshThrottle.flushAll(at: CACurrentMediaTime()))
+        }
+        let poses = poses
+        // Oldest first; entries held by the throttle were logged after later ones.
+        let meshLog = meshLog.enumerated()
+            .sorted {
+                $0.element.timestamp != $1.element.timestamp
+                    ? $0.element.timestamp < $1.element.timestamp : $0.offset < $1.offset
+            }
+            .map(\.element)
+        let meshLogIsFull = meshLogIsFull
         let device = "\(UIDevice.current.model) (\(UIDevice.current.systemName) \(UIDevice.current.systemVersion))"
         let capturedAt = Date()
 
@@ -274,7 +384,7 @@ final class CaptureModel {
         notice = nil
 
         guard let meshes else { return }
-        let withMeshes = await Task.detached(priority: .userInitiated) { () -> Result<URL, any Error> in
+        let withMeshes = await Task.detached(priority: .userInitiated) { () -> Result<(URL, Int), any Error> in
             Result {
                 // The planes and room anchors drop exactly what they dropped above; the main export reported it.
                 var dropped = DroppedValues()
@@ -283,17 +393,33 @@ final class CaptureModel {
                     roomAnchors: rooms.compactMap { ARKitRecords.room($0, dropped: &dropped) },
                     planes: planes.compactMap { ARKitRecords.plane($0, dropped: &dropped) },
                     meshes: meshes.compactMap { ARKitRecords.mesh($0, dropped: &dropped) })
-                let encoder = ContractCoding.encoder
-                encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
                 let url = try CaptureFiles.url(
                     prefix: "vision", date: capturedAt, suffix: "-meshes", extension: "json")
-                try encoder.encode(bundle).write(to: url, options: .atomic)
-                return url
+                // The poses and the update log are converted one element at a time as they are written.
+                try bundle.writeCompact(
+                    to: url,
+                    devicePoses: poses.lazy.compactMap { sample in
+                        var ignored = DroppedValues()
+                        return ARKitRecords.pose(sample, dropped: &ignored)
+                    },
+                    meshUpdates: meshLog.lazy.compactMap { entry in
+                        var ignored = DroppedValues()
+                        return ARKitRecords.meshUpdate(entry, dropped: &ignored)
+                    })
+                let bytes = try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                return (url, bytes)
             }
         }.value
         switch withMeshes {
-        case .success(let url):
+        case .success(let (url, bytes)):
             export.meshesURL = url
+            export.meshesBytes = bytes
+            export.poseCount = poses.count
+            if let first = poses.first, let last = poses.last, last.timestamp > first.timestamp {
+                export.poseRate = Double(poses.count - 1) / (last.timestamp - first.timestamp)
+            }
+            export.meshUpdateCount = meshLog.count
+            export.meshUpdateLogIsFull = meshLogIsFull
             lastExport = export
         case .failure(let error):
             notice = "The capture was saved without meshes; the mesh file failed: \(error)"
