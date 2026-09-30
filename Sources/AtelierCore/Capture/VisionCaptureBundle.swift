@@ -7,6 +7,15 @@ import Foundation
 /// meters in the anchor's own space, which the anchor's `worldFromAnchor` maps to the world frame. Classification and
 /// alignment strings are the ARKit case names: `wall`, `floor`, `ceiling`, `door`, `window`, `table`, … and
 /// `horizontal`, `vertical`, `slanted`.
+///
+/// The world frame is ARKit's: the origin of the `ARKitSession` that ran the capture, which every anchor in the bundle
+/// (room, plane, mesh and device) shares. Timestamps are in seconds on the clock ARKit stamps anchors with, the host
+/// clock `CACurrentMediaTime()` reads: seconds since the device started, not counting time asleep. They only order
+/// events within one capture and mean nothing across captures.
+///
+/// The app writes two files. The main one, which extraction reads, holds room anchors and planes. The meshes file,
+/// written only when asked for, is the same bundle plus `meshes`, `meshUpdates` and `devicePoses`; each of those three
+/// is `nil` in the main file.
 public struct VisionCaptureBundle: Codable, Sendable, Equatable {
     public static let currentSchemaVersion = 1
 
@@ -20,6 +29,12 @@ public struct VisionCaptureBundle: Codable, Sendable, Equatable {
     public var planes: [PlaneRecord]
     /// From `SceneReconstructionProvider`, when it ran. Recorded for later work; extraction does not read it.
     public var meshes: [MeshRecord]?
+    /// The headset's pose through the capture, oldest first, from `WorldTrackingProvider`. Only in the meshes file.
+    /// Recorded for later work; extraction does not read it.
+    public var devicePoses: [DevicePoseRecord]?
+    /// How the scene-reconstruction meshes changed through the capture, oldest first. Only in the meshes file.
+    /// Recorded for later work; extraction does not read it.
+    public var meshUpdates: [MeshUpdateRecord]?
 
     public init(
         schemaVersion: Int = VisionCaptureBundle.currentSchemaVersion,
@@ -27,7 +42,9 @@ public struct VisionCaptureBundle: Codable, Sendable, Equatable {
         deviceModel: String,
         roomAnchors: [RoomAnchorRecord],
         planes: [PlaneRecord],
-        meshes: [MeshRecord]? = nil
+        meshes: [MeshRecord]? = nil,
+        devicePoses: [DevicePoseRecord]? = nil,
+        meshUpdates: [MeshUpdateRecord]? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.capturedAt = capturedAt
@@ -35,6 +52,8 @@ public struct VisionCaptureBundle: Codable, Sendable, Equatable {
         self.roomAnchors = roomAnchors
         self.planes = planes
         self.meshes = meshes
+        self.devicePoses = devicePoses
+        self.meshUpdates = meshUpdates
     }
 
     /// One `PlaneAnchor`.
@@ -147,6 +166,58 @@ public struct VisionCaptureBundle: Codable, Sendable, Equatable {
             self.vertices = vertices
             self.triangleIndices = triangleIndices
             self.faceClassifications = faceClassifications
+        }
+    }
+
+    /// One sample of `WorldTrackingProvider.queryDeviceAnchor(atTimestamp:)`: where the headset was at `timestamp`.
+    ///
+    /// The app samples it several times a second while a capture runs (the meshes file's own samples show the rate).
+    /// A query that returned no anchor, as it does before world tracking starts, is not recorded.
+    public struct DevicePoseRecord: Codable, Sendable, Equatable {
+        /// The time queried, in seconds, on ARKit's anchor clock (`CACurrentMediaTime()`), the clock of
+        /// `MeshUpdateRecord.timestamp`.
+        public var timestamp: Double
+        /// The `DeviceAnchor`'s `originFromAnchorTransform`, sixteen values column-major: it maps the device's own
+        /// space to the world frame the other anchors use, with translation in meters.
+        public var worldFromAnchor: [Double]
+        /// The `DeviceAnchor`'s `isTracked`: false when ARKit had lost tracking and the pose is only its best guess.
+        public var isTracked: Bool
+
+        public init(timestamp: Double, worldFromAnchor: [Double], isTracked: Bool) {
+            self.timestamp = timestamp
+            self.worldFromAnchor = worldFromAnchor
+            self.isTracked = isTracked
+        }
+    }
+
+    /// One change to a scene-reconstruction `MeshAnchor`.
+    ///
+    /// The app logs every `removed` event, but at most one `added` or `updated` entry per anchor every two seconds:
+    /// within that window it keeps the latest state, and an anchor's latest state is always logged before its removal
+    /// and when the capture stops. So the last entry for an anchor that was not removed is its state in `meshes`,
+    /// unless the log reached the app's memory limit, after which the app logs only removals.
+    public struct MeshUpdateRecord: Codable, Sendable, Equatable {
+        /// `AnchorUpdate.Event`'s case name.
+        public enum Event: String, Codable, Sendable, CaseIterable {
+            case added
+            case updated
+            case removed
+        }
+
+        /// `MeshAnchor.id.uuidString`, matching `MeshRecord.id`.
+        public var anchorID: String
+        public var event: Event
+        /// `AnchorUpdate.timestamp`, in seconds, on ARKit's anchor clock (`CACurrentMediaTime()`).
+        public var timestamp: Double
+        /// The anchor as of this update, recorded like `meshes` (points in meters in anchor space, and
+        /// `worldFromAnchor` to the world frame). `nil` for `removed`: the anchor's last state is its entry before.
+        public var mesh: MeshRecord?
+
+        public init(anchorID: String, event: Event, timestamp: Double, mesh: MeshRecord?) {
+            self.anchorID = anchorID
+            self.event = event
+            self.timestamp = timestamp
+            self.mesh = mesh
         }
     }
 }
