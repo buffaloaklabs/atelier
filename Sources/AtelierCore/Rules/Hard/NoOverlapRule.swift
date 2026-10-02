@@ -32,7 +32,8 @@ public struct NoOverlapRule: DesignRule {
                         .fail, "\(first.name) and \(second.name) overlap by \(feetAndInches(depth)).",
                         itemIDs: [first.id, second.id],
                         measurements: [
-                            RuleMeasurement(name: "overlap", value: depth, unit: .meters, acceptable: 0...tolerance)
+                            RuleMeasurement(
+                                key: "overlap", name: "overlap", value: depth, unit: .meters, acceptable: 0...tolerance)
                         ],
                         overlays: [Overlay(.shape(a), kind: .violation), Overlay(.shape(b), kind: .violation)]))
             }
@@ -44,5 +45,19 @@ public struct NoOverlapRule: DesignRule {
     private func heightsOverlap(_ first: PlacedItem, _ second: PlacedItem) -> Bool {
         first.elevation < second.elevation + second.size.height - 1e-9
             && second.elevation < first.elevation + first.size.height - 1e-9
+    }
+}
+
+extension NoOverlapRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "overlap", unit: .meters, acceptable: 0...c.containmentTolerance,
+                constants: ["containmentTolerance"])
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["containmentTolerance"]
     }
 }

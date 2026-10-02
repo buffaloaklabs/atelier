@@ -1,0 +1,204 @@
+{
+  "items" : [
+    {
+      "depthRange" : {
+        "max" : 2.1,
+        "min" : 2.0
+      },
+      "heightRange" : {
+        "max" : 1.1,
+        "min" : 0.9
+      },
+      "id" : "bed-1",
+      "isAnchor" : true,
+      "kind" : "bed",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.6,
+        "min" : 1.35
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.45,
+        "min" : 0.35
+      },
+      "heightRange" : {
+        "max" : 0.65,
+        "min" : 0.55
+      },
+      "id" : "nightstand-1",
+      "isAnchor" : false,
+      "kind" : "nightstand",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.55,
+        "min" : 0.45
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.45,
+        "min" : 0.35
+      },
+      "heightRange" : {
+        "max" : 0.65,
+        "min" : 0.55
+      },
+      "id" : "nightstand-2",
+      "isAnchor" : false,
+      "kind" : "nightstand",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.55,
+        "min" : 0.45
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.7,
+        "min" : 0.55
+      },
+      "heightRange" : {
+        "max" : 0.76,
+        "min" : 0.72
+      },
+      "id" : "desk-1",
+      "isAnchor" : true,
+      "kind" : "desk",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.4,
+        "min" : 1.0
+      },
+      "zoneID" : "work"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.65,
+        "min" : 0.55
+      },
+      "heightRange" : {
+        "max" : 1.1,
+        "min" : 0.9
+      },
+      "id" : "desk-chair-1",
+      "isAnchor" : false,
+      "kind" : "deskChair",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.65,
+        "min" : 0.55
+      },
+      "zoneID" : "work"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.4,
+        "min" : 0.3
+      },
+      "heightRange" : {
+        "max" : 1.7,
+        "min" : 1.5
+      },
+      "id" : "floor-lamp-1",
+      "isAnchor" : false,
+      "kind" : "floorLamp",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.4,
+        "min" : 0.3
+      },
+      "zoneID" : "work"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "heightRange" : {
+        "max" : 0.2,
+        "min" : 0.1
+      },
+      "id" : "ceiling-light-1",
+      "isAnchor" : false,
+      "kind" : "ceilingLight",
+      "mount" : "surface",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "zoneID" : "sleeping"
+    }
+  ],
+  "rationale" : "The bed and its nightstands on one wall and a real desk on another, well away from the bed, with its chair pulled up to it and a floor lamp at its side.",
+  "relationships" : [
+    {
+      "item" : "bed-1",
+      "type" : "againstWall"
+    },
+    {
+      "items" : [
+        "nightstand-1",
+        "nightstand-2"
+      ],
+      "target" : {
+        "id" : "bed-1",
+        "type" : "item"
+      },
+      "type" : "flanking"
+    },
+    {
+      "item" : "desk-1",
+      "type" : "againstWall"
+    },
+    {
+      "desk" : "desk-1",
+      "item" : "desk-chair-1",
+      "type" : "seatedAt"
+    },
+    {
+      "item" : "desk-1",
+      "minDistance" : 1.0,
+      "target" : {
+        "id" : "bed-1",
+        "type" : "item"
+      },
+      "type" : "awayFrom"
+    },
+    {
+      "item" : "floor-lamp-1",
+      "side" : "either",
+      "target" : {
+        "id" : "desk-1",
+        "type" : "item"
+      },
+      "type" : "beside"
+    }
+  ],
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "bed-1",
+        "type" : "item"
+      },
+      "id" : "sleeping",
+      "purpose" : "sleeping"
+    },
+    {
+      "id" : "work",
+      "purpose" : "work"
+    }
+  ]
+}

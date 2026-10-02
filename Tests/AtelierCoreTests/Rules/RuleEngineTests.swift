@@ -96,6 +96,8 @@ struct RuleEngineTests {
 
     /// A soft rule reporting three findings scored 0, 1 and 1.
     private struct ThreeFindings: DesignRule {
+        func thresholds(_ constants: RuleConstants) -> [RuleThreshold] { [] }
+        let constantsRead: [String] = []
         let id: RuleID = "threeFindings"
         let name = "Three findings"
         let severity = Severity.soft(weight: 2)
@@ -117,6 +119,8 @@ struct RuleEngineTests {
 
     /// A rule whose one measurement comes out as `value`.
     private struct Measuring: DesignRule {
+        func thresholds(_ constants: RuleConstants) -> [RuleThreshold] { [] }
+        let constantsRead: [String] = []
         let id: RuleID = "measuring"
         let name = "Measuring"
         let severity: Severity
@@ -125,7 +129,8 @@ struct RuleEngineTests {
 
         func evaluate(_ context: RuleContext) -> [RuleFinding] {
             let measurement = RuleMeasurement(
-                name: "gap from the sofa", value: value, unit: .meters, ideal: 0.4...0.5, acceptable: 0.3...0.6)
+                key: "gap", name: "gap from the sofa", value: value, unit: .meters, ideal: 0.4...0.5,
+                acceptable: 0.3...0.6)
             return severity == .hard
                 ? [finding(.pass, "Measured.", measurements: [measurement])]
                 : [scored("Measured.", measurements: [measurement])]
@@ -151,7 +156,7 @@ struct RuleEngineTests {
     }
 
     @Test func finiteMeasurementIsMeasured() {
-        #expect(RuleMeasurement(name: "gap", value: 0.4, unit: .meters).isMeasured)
+        #expect(RuleMeasurement(key: "gap", name: "gap", value: 0.4, unit: .meters).isMeasured)
     }
 
     @Test func reportIsDeterministic() throws {
@@ -177,7 +182,7 @@ struct RuleEngineTests {
 
     @Test func oneSidedRangesEncodeWithoutInfinity() throws {
         let measurement = RuleMeasurement(
-            name: "clear width", value: 0.5, unit: .meters, ideal: 0.91...Double.infinity,
+            key: "clearWidth", name: "clear width", value: 0.5, unit: .meters, ideal: 0.91...Double.infinity,
             acceptable: 0.61...Double.infinity)
         let data = try ContractCoding.encoder.encode(measurement)
         #expect(!String(decoding: data, as: UTF8.self).contains("inf"))

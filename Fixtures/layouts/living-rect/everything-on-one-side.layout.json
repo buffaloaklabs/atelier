@@ -16,7 +16,7 @@
       "size" : {
         "depth" : 0.45,
         "height" : 0.55,
-        "width" : 1.8
+        "width" : 1.75
       },
       "yawDegrees" : 90,
       "zoneID" : "media"
@@ -36,7 +36,7 @@
       "size" : {
         "depth" : 0.08,
         "height" : 0.95,
-        "width" : 1.65
+        "width" : 1.75
       },
       "yawDegrees" : 90,
       "zoneID" : "media"

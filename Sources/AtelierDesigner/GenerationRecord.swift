@@ -5,7 +5,9 @@ import Foundation
 public struct GenerationRecord: Codable, Sendable, Equatable {
     /// The registry name of the model, such as `claude-code:claude-opus-5-5`.
     public var model: String
-    /// Which path produced the layout: `direct` for now, `intent` from M3.
+    /// Which path produced the layout: `direct` (a model places every item), `direct-repaired` (a recorded direct
+    /// layout repaired by `LayoutRepairer`), `intent` (a model states an intent and the solver places it) or
+    /// `solver-hand-intent` (the solver places a hand-written intent, with no model call).
     public var path: String
     public var startedAt: Date
     /// Seconds from sending the request to receiving the whole answer.
@@ -16,10 +18,14 @@ public struct GenerationRecord: Codable, Sendable, Equatable {
     public var reasoningTokens: Int
     /// The answer as the model returned it, even when it does not decode; empty when no answer arrived.
     public var rawJSON: String
-    /// What the conversion rejected or corrected.
+    /// What the conversion rejected or corrected, with JSON Pointers into the answer; on the intent path, also what the
+    /// solver reported: an unplaced item's reason at `/items/<item ID>` and a note at `/solver`.
     public var issues: [ValidationIssue]
     /// Why the call produced no layout, or `nil` when it did.
     public var failure: Failure?
+    /// Seconds the solver took to place the intent, apart from the model's `latencySeconds`; `nil` when no solver ran,
+    /// as on the direct path or when the intent did not convert. Decoded as `nil` when absent.
+    public var solverSeconds: Double?
 
     public init(
         model: String,
@@ -32,7 +38,8 @@ public struct GenerationRecord: Codable, Sendable, Equatable {
         reasoningTokens: Int = 0,
         rawJSON: String = "",
         issues: [ValidationIssue] = [],
-        failure: Failure? = nil
+        failure: Failure? = nil,
+        solverSeconds: Double? = nil
     ) {
         self.model = model
         self.path = path
@@ -45,6 +52,7 @@ public struct GenerationRecord: Codable, Sendable, Equatable {
         self.rawJSON = rawJSON
         self.issues = issues
         self.failure = failure
+        self.solverSeconds = solverSeconds
     }
 }
 
@@ -124,11 +132,26 @@ public struct GeneratedLayout: Sendable {
     public var record: GenerationRecord
     /// The IDs, as the model wrote them, of proposed items the conversion left out.
     public var droppedItemIDs: [String]
+    /// On the intent path, the indices of the proposal's relations the conversion left out; `nil` on the direct path,
+    /// which has no relations.
+    public var droppedRelations: [Int]?
+    /// On the intent path, the optional items of the intent the solver left out of the layout so the rest would fit;
+    /// `nil` on the direct path or when no solver ran.
+    public var solverDroppedItemIDs: [String]?
 
-    public init(layout: Layout?, report: RuleReport?, record: GenerationRecord, droppedItemIDs: [String] = []) {
+    public init(
+        layout: Layout?,
+        report: RuleReport?,
+        record: GenerationRecord,
+        droppedItemIDs: [String] = [],
+        droppedRelations: [Int]? = nil,
+        solverDroppedItemIDs: [String]? = nil
+    ) {
         self.layout = layout
         self.report = report
         self.record = record
         self.droppedItemIDs = droppedItemIDs
+        self.droppedRelations = droppedRelations
+        self.solverDroppedItemIDs = solverDroppedItemIDs
     }
 }

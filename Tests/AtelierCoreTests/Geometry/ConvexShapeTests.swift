@@ -86,6 +86,17 @@ struct ConvexShapeTests {
         #expect(shape.boundingBox == BoundingBox(min: Vec2(x: 0, z: 1.5), max: Vec2(x: 2, z: 2.5)))
     }
 
+    /// Re-review N2: a point with a NaN or infinite coordinate is never inside, so a position computed badly before
+    /// validation cannot read as contained.
+    @Test func aNonFinitePointIsNotInside() {
+        let shape = OrientedBox(center: Vec2(x: 1, z: 2), width: 2, depth: 1, yawDegrees: 0).shape
+        #expect(!shape.contains(Vec2(x: .nan, z: 2)))
+        #expect(!shape.contains(Vec2(x: 1, z: .nan)))
+        #expect(!shape.contains(Vec2(x: .infinity, z: 2)))
+        #expect(shape.contains(Vec2(x: 1, z: 2), edges: shape.edges))
+        #expect(!shape.contains(Vec2(x: .nan, z: .nan), edges: shape.edges))
+    }
+
     @Test func clockwiseInputIsStoredCounterclockwise() {
         let clockwise = ConvexShape(vertices: [
             Vec2(x: 0, z: 0), Vec2(x: 1, z: 0), Vec2(x: 1, z: 1), Vec2(x: 0, z: 1),

@@ -22,7 +22,9 @@
     "focalPointDefined",
     "wallAnchoring",
     "lightingLayers",
-    "primaryWalkway"
+    "primaryWalkway",
+    "routeAvoidsSeating",
+    "frontIsOpen"
   ],
   "id" : "living-narrow--long-and-lean",
   "minimumSoftScore" : 0.7,

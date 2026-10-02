@@ -54,6 +54,14 @@ public enum EvalRunError: Error, Equatable, CustomStringConvertible {
     }
 }
 
+/// How a run's layouts are made: which of the prompts a model gets, and who places the items.
+public enum EvalPath: String, Codable, Sendable, CaseIterable {
+    /// The model places every item with coordinates (`DirectLayoutGenerator`).
+    case direct
+    /// The model states a design intent in the relation vocabulary (`IntentGenerator`), and Core's solver places it.
+    case intent
+}
+
 /// How a pass over a run ended.
 public enum RunStatus: String, Codable, Sendable {
     /// Every outcome is in the store, and no call failed in this pass.
@@ -72,8 +80,7 @@ public enum RunStatus: String, Codable, Sendable {
     case cancelled
 }
 
-/// Runs every case against every model on the direct path, scores each layout, and stores the outcomes (spec
-/// section 9).
+/// Runs every case against every model on one path, scores each layout, and stores the outcomes (spec section 9).
 public struct EvalRunner: Sendable {
     public var cases: [EvalCase]
     public var models: [ModelDescriptor]
@@ -88,6 +95,26 @@ public struct EvalRunner: Sendable {
     public var commit: String?
     /// Whether a resume may go on with a prompt that differs from the run's, or of a run that recorded none.
     public var allowPromptChange: Bool
+    /// Which path makes the layouts; a run keeps one path, and a resume must use the one `run.json` records.
+    public var path: EvalPath
+    /// The solver's options on the intent path. Every eval run uses the defaults; tests use small ones, since a debug
+    /// build solves far more slowly.
+    public var solverOptions: SolverOptions
+    /// Called with `true` as a solve starts and `false` as it ends, for tests that check solves never overlap.
+    var onSolve: (@Sendable (Bool) -> Void)?
+
+    /// The line a command prints before an intent-path run in a debug build, whose solves run about twenty times slower
+    /// than a release build's, so their `solverSeconds` are not comparable with anything; `nil` in a release build.
+    /// `instead` is how to run the same command in release, such as `` `swift run --configuration release atelier
+    /// design …` ``.
+    public static func debugSolverWarning(instead: String) -> String? {
+        #if DEBUG
+            "Warning: this is a debug build, which solves about twenty times slower than a release build, so the "
+                + "solver times it records are not comparable. Run the intent path from a release build: \(instead)."
+        #else
+            nil
+        #endif
+    }
 
     public init(
         cases: [EvalCase],
@@ -99,7 +126,9 @@ public struct EvalRunner: Sendable {
         planImages: (any PlanImageProviding)? = nil,
         planSVG: (any PlanSVGProviding)? = nil,
         commit: String? = nil,
-        allowPromptChange: Bool = false
+        allowPromptChange: Bool = false,
+        path: EvalPath = .direct,
+        solverOptions: SolverOptions = SolverOptions()
     ) {
         self.cases = cases
         self.models = models
@@ -111,6 +140,8 @@ public struct EvalRunner: Sendable {
         self.planSVG = planSVG
         self.commit = commit
         self.allowPromptChange = allowPromptChange
+        self.path = path
+        self.solverOptions = solverOptions
     }
 
     /// One case for one model, not yet run.
@@ -148,15 +179,23 @@ public struct EvalRunner: Sendable {
     /// are canceled too, which terminates their CLIs. A call stopped that way stays counted in the ledger (the model
     /// may have done work) but gets no outcome, like a case that never started, so a resume runs it again as the same
     /// attempt; a call that had already produced its layout is stored. The status is `cancelled`. A reservation made
-    /// just as the task was canceled is released, not counted. Layouts are scored inside the child tasks, off the caller's actor,
-    /// once each. At the end, `report.html` is written from every outcome the store holds.
+    /// just as the task was canceled is released, not counted. Layouts are scored inside the child tasks, off the
+    /// caller's actor, once each. At the end, `report.html` is written from every outcome the store holds.
     ///
-    /// A rerun must use the settings `run.json` records (`attachPlanImage`) and, for every case id it records, the same
-    /// room, brief, thresholds and checks; otherwise `EvalRunError.settingDiffers`, `.caseDiffers` or, when the checks
-    /// differ, `.checksDiffer` is thrown before anything is run or recorded. `allowPromptChange` does not override
-    /// `.checksDiffer`. Every pass records the prompt it uses (`RunInfo.prompts`) and stores its texts. A rerun whose
-    /// prompt differs from the run's latest record, in its template or in a recorded case's text, throws
-    /// `.promptDiffers`, and a rerun of a run that recorded no prompt throws `.promptUnrecorded`, unless
+    /// On the intent path each call makes a `GeneratedIntent`, and Core solves it (`GeneratedIntent.solved`, seed 1,
+    /// `solverOptions`, the case's kept items). The model calls run as concurrently as on the direct path, but the
+    /// solves run one at a time across the whole run, each at the full width `solverOptions.workers` gives it, so
+    /// `solverSeconds` measures a solve on the whole machine and never two solves sharing it; the best layout is scored
+    /// and recorded with path `intent`. An intent that does not convert, or that the solver places no layout for, is an
+    /// `answer` failure whose message gives the conversion's issues or the solver's reasons, and `record.solverSeconds`
+    /// is set whenever the solver ran.
+    ///
+    /// A rerun must use the settings `run.json` records (`attachPlanImage` and `path`) and, for every case id it
+    /// records, the same room, brief, thresholds and checks; otherwise `EvalRunError.settingDiffers`, `.caseDiffers`
+    /// or, when the checks differ, `.checksDiffer` is thrown before anything is run or recorded. `allowPromptChange`
+    /// does not override `.checksDiffer`. Every pass records the prompt it uses (`RunInfo.prompts`) and stores its
+    /// texts. A rerun whose prompt differs from the run's latest record, in its template or in a recorded case's text,
+    /// throws `.promptDiffers`, and a rerun of a run that recorded no prompt throws `.promptUnrecorded`, unless
     /// `allowPromptChange` is set; then the new prompt is recorded after the earlier one.
     public func run(progress: @Sendable (CaseOutcome) -> Void) async throws(EvalRunError) -> RunStatus {
         let latest = Dictionary(store.outcomes().map { ($0.key, $0) }, uniquingKeysWith: { _, last in last })
@@ -164,6 +203,9 @@ public struct EvalRunner: Sendable {
         if let previous, previous.attachPlanImage != attachPlanImage {
             throw .settingDiffers(
                 setting: "attachPlanImage", recorded: "\(previous.attachPlanImage)", requested: "\(attachPlanImage)")
+        }
+        if let previous, previous.path != path.rawValue {
+            throw .settingDiffers(setting: "path", recorded: previous.path, requested: path.rawValue)
         }
         // `run.json` records every case in full, so a rerun's case is compared with the recorded one field by field.
         for evalCase in cases {
@@ -204,12 +246,14 @@ public struct EvalRunner: Sendable {
 
         var info = RunInfo(
             name: previous?.name ?? store.root.lastPathComponent, startedAt: previous?.startedAt ?? Date(),
-            models: mergedModels, cases: mergedCases, attachPlanImage: attachPlanImage, prompts: prompts)
+            models: mergedModels, cases: mergedCases, attachPlanImage: attachPlanImage, prompts: prompts,
+            path: path.rawValue)
         try? store.writeRunInfo(info)
 
         var queues = models.indices.map { index in
             cases.compactMap { evalCase -> Work? in
-                let previous = latest[CaseOutcome.key(caseID: evalCase.id, model: models[index].name, path: "direct")]
+                let previous = latest[
+                    CaseOutcome.key(caseID: evalCase.id, model: models[index].name, path: path.rawValue)]
                 // A case a usage limit stopped runs again as the same attempt.
                 if let previous, previous.limitStopped {
                     return Work(evalCase: evalCase, modelIndex: index, attempt: previous.attempt)
@@ -218,11 +262,21 @@ public struct EvalRunner: Sendable {
                 return Work(evalCase: evalCase, modelIndex: index, attempt: (previous?.attempt ?? 0) + 1)
             }
         }
-        let generators = models.indices.map { index -> Result<DirectLayoutGenerator, any Error>? in
+        let solveGate = SolveGate()
+        let generators = models.indices.map { index -> Result<Generator, any Error>? in
             guard !queues[index].isEmpty else { return nil }
             return Result {
-                try DirectLayoutGenerator(
-                    descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages)
+                switch path {
+                case .direct:
+                    .direct(
+                        try DirectLayoutGenerator(
+                            descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages))
+                case .intent:
+                    .intent(
+                        try IntentGenerator(
+                            descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages),
+                        options: solverOptions, gate: solveGate, onSolve: onSolve)
+                }
             }
         }
         var inFlight = Array(repeating: 0, count: models.count)
@@ -254,7 +308,7 @@ public struct EvalRunner: Sendable {
                     let descriptor = models[index]
                     while inFlight[index] < max(1, descriptor.concurrency), !queues[index].isEmpty {
                         let work = queues[index].removeFirst()
-                        let generator: DirectLayoutGenerator
+                        let generator: Generator
                         let room: Room
                         do {
                             generator = try generators[index]!.get()
@@ -306,7 +360,7 @@ public struct EvalRunner: Sendable {
 
         let keys = Set(
             models.flatMap { model in
-                cases.map { CaseOutcome.key(caseID: $0.id, model: model.name, path: "direct") }
+                cases.map { CaseOutcome.key(caseID: $0.id, model: model.name, path: path.rawValue) }
             })
         let failedCalls = store.outcomes().contains {
             keys.contains($0.key) && ($0.transportFailed || $0.setupFailed)
@@ -335,12 +389,15 @@ public struct EvalRunner: Sendable {
         previous: RunInfo?,
         rooms: [String: Result<Room, any Error>]
     ) throws(EvalRunError) -> [PromptRecord] {
-        let template = DirectLayoutPrompt.templateText
+        let template = path == .intent ? IntentPrompt.templateText : DirectLayoutPrompt.templateText
         var texts: [String: String] = [:]
         for evalCase in cases {
             // A case whose room cannot be loaded is not run, so it has no prompt.
             guard case .success(let room)? = rooms[evalCase.room] else { continue }
-            texts[evalCase.id] = DirectLayoutPrompt.caseText(room: room, brief: evalCase.brief)
+            texts[evalCase.id] =
+                path == .intent
+                ? IntentPrompt.caseText(room: room, brief: evalCase.brief)
+                : DirectLayoutPrompt.caseText(room: room, brief: evalCase.brief)
         }
         var current = PromptRecord(
             templateDigest: PromptRecord.digest(template), caseDigests: texts.mapValues(PromptRecord.digest),
@@ -370,7 +427,7 @@ public struct EvalRunner: Sendable {
 
     private func perform(
         _ work: Work,
-        generator: DirectLayoutGenerator,
+        generator: Generator,
         room: Room,
         reservation: BudgetLedger.Reservation
     ) async -> Finished {
@@ -383,7 +440,10 @@ public struct EvalRunner: Sendable {
             await ledger.release(reservation)
         } else {
             let kind = generated.record.failure?.kind
-            await ledger.settle(reservation, succeeded: kind != .transport && kind != .timeout)
+            // A solve that ran means the model answered: its call succeeded, whatever became of the solve, even when a
+            // canceled run stopped it.
+            let answered = generated.record.solverSeconds != nil
+            await ledger.settle(reservation, succeeded: answered || (kind != .transport && kind != .timeout))
         }
         let outcome = CaseOutcome(evalCase: work.evalCase, generated: generated, attempt: work.attempt)
         var svg: String?
@@ -397,7 +457,7 @@ public struct EvalRunner: Sendable {
     /// The outcome of a case not run because its model's usage limit was reached earlier in the run.
     private func notRun(_ work: Work, descriptor: ModelDescriptor) -> Finished {
         let record = GenerationRecord(
-            model: descriptor.name, path: "direct", startedAt: Date(), latencySeconds: 0,
+            model: descriptor.name, path: path.rawValue, startedAt: Date(), latencySeconds: 0,
             failure: GenerationRecord.Failure(
                 kind: .limit,
                 message: "This case was not run: the model reached its usage limit earlier in this run. A resume runs "
@@ -413,11 +473,62 @@ public struct EvalRunner: Sendable {
     /// `setup` failure, so no call was made and none is counted.
     private func failure(_ work: Work, descriptor: ModelDescriptor, error: any Error) -> Finished {
         let record = GenerationRecord(
-            model: descriptor.name, path: "direct", startedAt: Date(), latencySeconds: 0,
+            model: descriptor.name, path: path.rawValue, startedAt: Date(), latencySeconds: 0,
             failure: GenerationRecord.Failure(kind: .setup, message: String(describing: error)))
         let outcome = CaseOutcome(
             evalCase: work.evalCase, generated: GeneratedLayout(layout: nil, report: nil, record: record),
             attempt: work.attempt)
         return Finished(modelIndex: work.modelIndex, outcome: outcome, layout: nil, svg: nil)
+    }
+}
+
+/// What makes one call's layout on the runner's path.
+private enum Generator: Sendable {
+    case direct(DirectLayoutGenerator)
+    case intent(
+        IntentGenerator, options: SolverOptions, gate: SolveGate, onSolve: (@Sendable (Bool) -> Void)?)
+
+    /// The layout for `brief` in `room`: the model's own on the direct path, the solver's placing of the model's intent
+    /// on the intent path.
+    func generate(room: Room, brief: DesignBrief) async -> GeneratedLayout {
+        switch self {
+        case .direct(let generator):
+            return await generator.generate(room: room, brief: brief)
+        case .intent(let generator, let options, let gate, let onSolve):
+            let intent = await generator.generate(room: room, brief: brief)
+            guard intent.intent != nil, intent.record.failure == nil else {
+                return await intent.solved(room: room, options: options).generated
+            }
+            await gate.acquire()
+            onSolve?(true)
+            let solved = await intent.solved(room: room, options: options)
+            onSolve?(false)
+            await gate.release()
+            return solved.generated
+        }
+    }
+}
+
+/// Lets one solve run at a time, in the order they asked: the model calls of a run overlap, its solves do not.
+actor SolveGate {
+    private var busy = false
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    /// Returns once no other solve holds the gate; the caller must `release()` it.
+    func acquire() async {
+        guard busy else {
+            busy = true
+            return
+        }
+        await withCheckedContinuation { waiting.append($0) }
+    }
+
+    /// Hands the gate to the next waiting solve, or frees it.
+    func release() {
+        if waiting.isEmpty {
+            busy = false
+        } else {
+            waiting.removeFirst().resume()
+        }
     }
 }

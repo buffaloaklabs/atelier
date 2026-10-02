@@ -12,8 +12,8 @@ public struct DoorSwingClearRule: DesignRule {
 
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let swinging = context.room.openings.compactMap { opening -> (Opening, [ConvexShape])? in
-            let sectors = opening.swingSectors(in: context.room) ?? []
-            return sectors.isEmpty ? nil : (opening, sectors.map { $0.shape() })
+            let sectors = context.prepared.swingSectors[opening.id] ?? []
+            return sectors.isEmpty ? nil : (opening, sectors)
         }
         guard !swinging.isEmpty else { return [notApplicable("No door swings into the room.")] }
         guard !context.floorItems.isEmpty else { return [notApplicable("No item occupies the floor.")] }
@@ -33,9 +33,23 @@ public struct DoorSwingClearRule: DesignRule {
                 .fail, "\(names) is in the swing of \(opening.id).", itemIDs: hits.map(\.item.id),
                 openingIDs: [opening.id],
                 measurements: [
-                    RuleMeasurement(name: "reach into the swing", value: deepest, unit: .meters, acceptable: 0...0)
+                    RuleMeasurement(
+                        key: "swingReach", name: "reach into the swing", value: deepest, unit: .meters,
+                        acceptable: 0...0)
                 ],
                 overlays: clearance + hits.map { Overlay(.shape($0.item.footprint.shape), kind: .violation) })
         }
+    }
+}
+
+extension DoorSwingClearRule {
+    public func thresholds(_ _: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(key: "swingReach", unit: .meters, acceptable: 0...0)
+        ]
+    }
+
+    public var constantsRead: [String] {
+        []
     }
 }

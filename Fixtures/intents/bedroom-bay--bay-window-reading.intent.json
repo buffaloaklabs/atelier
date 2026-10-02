@@ -1,0 +1,259 @@
+{
+  "items" : [
+    {
+      "depthRange" : {
+        "max" : 2.1,
+        "min" : 2.0
+      },
+      "heightRange" : {
+        "max" : 1.1,
+        "min" : 0.9
+      },
+      "id" : "bed-1",
+      "isAnchor" : true,
+      "kind" : "bed",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.6,
+        "min" : 1.5
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.45,
+        "min" : 0.35
+      },
+      "heightRange" : {
+        "max" : 0.65,
+        "min" : 0.55
+      },
+      "id" : "nightstand-1",
+      "isAnchor" : false,
+      "kind" : "nightstand",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.55,
+        "min" : 0.45
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.45,
+        "min" : 0.35
+      },
+      "heightRange" : {
+        "max" : 0.65,
+        "min" : 0.55
+      },
+      "id" : "nightstand-2",
+      "isAnchor" : false,
+      "kind" : "nightstand",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.55,
+        "min" : 0.45
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.35,
+        "min" : 0.25
+      },
+      "heightRange" : {
+        "max" : 0.6,
+        "min" : 0.45
+      },
+      "id" : "table-lamp-1",
+      "isAnchor" : false,
+      "kind" : "tableLamp",
+      "mount" : "surface",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.35,
+        "min" : 0.25
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.35,
+        "min" : 0.25
+      },
+      "heightRange" : {
+        "max" : 0.6,
+        "min" : 0.45
+      },
+      "id" : "table-lamp-2",
+      "isAnchor" : false,
+      "kind" : "tableLamp",
+      "mount" : "surface",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.35,
+        "min" : 0.25
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.55,
+        "min" : 0.45
+      },
+      "heightRange" : {
+        "max" : 1.0,
+        "min" : 0.8
+      },
+      "id" : "dresser-1",
+      "isAnchor" : false,
+      "kind" : "dresser",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.3,
+        "min" : 1.0
+      },
+      "zoneID" : "storage"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "heightRange" : {
+        "max" : 0.95,
+        "min" : 0.8
+      },
+      "id" : "reading-chair-1",
+      "isAnchor" : false,
+      "kind" : "armchair",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "zoneID" : "reading"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.4,
+        "min" : 0.3
+      },
+      "heightRange" : {
+        "max" : 1.7,
+        "min" : 1.5
+      },
+      "id" : "floor-lamp-1",
+      "isAnchor" : false,
+      "kind" : "floorLamp",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.4,
+        "min" : 0.3
+      },
+      "zoneID" : "reading"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "heightRange" : {
+        "max" : 0.2,
+        "min" : 0.1
+      },
+      "id" : "ceiling-light-1",
+      "isAnchor" : false,
+      "kind" : "ceilingLight",
+      "mount" : "surface",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "zoneID" : "sleeping"
+    }
+  ],
+  "rationale" : "A queen bed on a wall with nightstands at its head, a dresser on another wall, and a reading chair drawn up near the bay with a floor lamp beside it, low enough not to block the light.",
+  "relationships" : [
+    {
+      "item" : "bed-1",
+      "type" : "againstWall"
+    },
+    {
+      "items" : [
+        "nightstand-1",
+        "nightstand-2"
+      ],
+      "target" : {
+        "id" : "bed-1",
+        "type" : "item"
+      },
+      "type" : "flanking"
+    },
+    {
+      "item" : "table-lamp-1",
+      "target" : {
+        "id" : "nightstand-1",
+        "type" : "item"
+      },
+      "type" : "centeredOn"
+    },
+    {
+      "item" : "table-lamp-2",
+      "target" : {
+        "id" : "nightstand-2",
+        "type" : "item"
+      },
+      "type" : "centeredOn"
+    },
+    {
+      "item" : "dresser-1",
+      "type" : "againstWall"
+    },
+    {
+      "item" : "reading-chair-1",
+      "maxDistance" : 1.2,
+      "target" : {
+        "id" : "window-2",
+        "type" : "opening"
+      },
+      "type" : "near"
+    },
+    {
+      "item" : "floor-lamp-1",
+      "side" : "either",
+      "target" : {
+        "id" : "reading-chair-1",
+        "type" : "item"
+      },
+      "type" : "beside"
+    }
+  ],
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "bed-1",
+        "type" : "item"
+      },
+      "id" : "sleeping",
+      "purpose" : "sleeping"
+    },
+    {
+      "id" : "reading",
+      "purpose" : "reading"
+    },
+    {
+      "id" : "storage",
+      "purpose" : "storage"
+    }
+  ]
+}

@@ -11,7 +11,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 1.015,
-        "z" : 1.98
+        "z" : 2.13
       },
       "size" : {
         "depth" : 2.03,
@@ -31,7 +31,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 0.2,
-        "z" : 0.95
+        "z" : 1.1
       },
       "size" : {
         "depth" : 0.4,
@@ -51,7 +51,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 0.2,
-        "z" : 3.01
+        "z" : 3.16
       },
       "size" : {
         "depth" : 0.4,
@@ -71,7 +71,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 0.2,
-        "z" : 0.95
+        "z" : 1.1
       },
       "size" : {
         "depth" : 0.3,
@@ -91,7 +91,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 0.2,
-        "z" : 3.01
+        "z" : 3.16
       },
       "size" : {
         "depth" : 0.3,
@@ -111,7 +111,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 1.6,
-        "z" : 1.98
+        "z" : 2.13
       },
       "size" : {
         "depth" : 2.44,
@@ -131,7 +131,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 0.02,
-        "z" : 1.98
+        "z" : 2.13
       },
       "size" : {
         "depth" : 0.04,
@@ -150,15 +150,15 @@
       "name" : "Six-drawer dresser",
       "placedBy" : "designer",
       "position" : {
-        "x" : 3.41,
-        "z" : 1.5
+        "x" : 1.7,
+        "z" : 0.225
       },
       "size" : {
-        "depth" : 0.5,
+        "depth" : 0.45,
         "height" : 0.8,
-        "width" : 1.2
+        "width" : 0.9
       },
-      "yawDegrees" : 270,
+      "yawDegrees" : 0,
       "zoneID" : "storage"
     },
     {
@@ -186,7 +186,7 @@
     "createdAt" : "2026-09-28T12:00:00.000Z",
     "path" : "handAuthored"
   },
-  "rationale" : "Bed centered on the long wall with a nightstand on each side, dresser across from the foot.",
+  "rationale" : "Bed on the long wall, set 0.15 m toward the window, with a nightstand on each side, and a narrow dresser on the door's wall between the bed and the door, leaving the floor ahead of the door and the closet open. With the dresser on that wall, the furniture's weight sits left of the room's center (balance 0.64): the wall beside the closet is too short between the door's floor and the closet doors for it.",
   "roomID" : "bedroom-rect",
   "schemaVersion" : 1,
   "zones" : [

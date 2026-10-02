@@ -1,8 +1,9 @@
 import Foundation
 
-/// Finds the checked-in fixture rooms and layouts by name.
+/// Finds the checked-in fixture rooms, layouts and design intents by name.
 ///
-/// Rooms live at `<root>/rooms/<name>.room.json` and layouts at `<root>/layouts/<room>/<variant>.layout.json`.
+/// Rooms live at `<root>/rooms/<name>.room.json`, layouts at `<root>/layouts/<room>/<variant>.layout.json` and intents
+/// at `<root>/intents/<name>.intent.json`, one per eval case and named as the case.
 public struct FixtureCatalog: Sendable {
     public let root: URL
 
@@ -56,6 +57,21 @@ public struct FixtureCatalog: Sendable {
     public func layoutURL(room: String, variant: String) -> URL {
         root.appendingPathComponent("layouts").appendingPathComponent(room)
             .appendingPathComponent("\(variant).layout.json")
+    }
+
+    /// The names of every fixture intent, sorted.
+    public func intents() -> [String] {
+        names(in: root.appendingPathComponent("intents"), suffix: ".intent.json")
+    }
+
+    public func intentURL(_ name: String) -> URL {
+        root.appendingPathComponent("intents").appendingPathComponent("\(name).intent.json")
+    }
+
+    /// The named intent, decoded. It is not validated: that needs its room and kept items
+    /// (`DesignIntent.validated(in:keptItems:)`).
+    public func intent(_ name: String) throws(FixtureCatalogError) -> DesignIntent {
+        try decode(DesignIntent.self, from: intentURL(name), fixture: "intents/\(name)")
     }
 
     /// The named room, decoded and validated.

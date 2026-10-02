@@ -23,7 +23,9 @@
     "deskChairClearance",
     "deskGlare",
     "lightingLayers",
-    "primaryWalkway"
+    "primaryWalkway",
+    "deskChairAtDesk",
+    "frontIsOpen"
   ],
   "id" : "bedroom-bay--bedroom-office",
   "minimumSoftScore" : 0.7,

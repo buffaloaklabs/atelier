@@ -1,0 +1,211 @@
+{
+  "items" : [
+    {
+      "depthRange" : {
+        "max" : 0.8,
+        "min" : 0.6
+      },
+      "heightRange" : {
+        "max" : 0.46,
+        "min" : 0.4
+      },
+      "id" : "coffee-table-1",
+      "isAnchor" : false,
+      "kind" : "coffeeTable",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.4,
+        "min" : 1.1
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.95,
+        "min" : 0.85
+      },
+      "heightRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "id" : "sofa-1",
+      "isAnchor" : true,
+      "kind" : "sofa",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 2.2,
+        "min" : 1.9
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "heightRange" : {
+        "max" : 0.95,
+        "min" : 0.8
+      },
+      "id" : "armchair-1",
+      "isAnchor" : false,
+      "kind" : "armchair",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "heightRange" : {
+        "max" : 0.95,
+        "min" : 0.8
+      },
+      "id" : "armchair-2",
+      "isAnchor" : false,
+      "kind" : "armchair",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 2.8,
+        "min" : 2.2
+      },
+      "heightRange" : {
+        "max" : 0.015,
+        "min" : 0.005
+      },
+      "id" : "rug-1",
+      "isAnchor" : false,
+      "kind" : "rug",
+      "mount" : "floor",
+      "required" : false,
+      "widthRange" : {
+        "max" : 2.4,
+        "min" : 1.8
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.4,
+        "min" : 0.3
+      },
+      "heightRange" : {
+        "max" : 0.85,
+        "min" : 0.75
+      },
+      "id" : "console-1",
+      "isAnchor" : false,
+      "kind" : "consoleTable",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.2,
+        "min" : 0.9
+      },
+      "zoneID" : "entry"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "heightRange" : {
+        "max" : 0.2,
+        "min" : 0.1
+      },
+      "id" : "ceiling-light-1",
+      "isAnchor" : false,
+      "kind" : "ceilingLight",
+      "mount" : "surface",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "zoneID" : "conversation"
+    }
+  ],
+  "rationale" : "Seats that face each other around a coffee table big enough for a board game, and a console table on the wall by the door for keys and mail.",
+  "relationships" : [
+    {
+      "item" : "sofa-1",
+      "type" : "facesFocalPoint"
+    },
+    {
+      "item" : "coffee-table-1",
+      "target" : {
+        "id" : "sofa-1",
+        "type" : "item"
+      },
+      "type" : "inFrontOf"
+    },
+    {
+      "item" : "armchair-1",
+      "target" : {
+        "id" : "coffee-table-1",
+        "type" : "item"
+      },
+      "type" : "faces"
+    },
+    {
+      "item" : "armchair-2",
+      "target" : {
+        "id" : "coffee-table-1",
+        "type" : "item"
+      },
+      "type" : "faces"
+    },
+    {
+      "items" : [
+        "coffee-table-1"
+      ],
+      "legs" : "all",
+      "rug" : "rug-1",
+      "type" : "onRug"
+    },
+    {
+      "item" : "console-1",
+      "type" : "againstWall"
+    },
+    {
+      "item" : "console-1",
+      "maxDistance" : 1.0,
+      "target" : {
+        "id" : "door-1",
+        "type" : "opening"
+      },
+      "type" : "near"
+    }
+  ],
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "coffee-table-1",
+        "type" : "item"
+      },
+      "id" : "conversation",
+      "purpose" : "conversation"
+    },
+    {
+      "id" : "entry",
+      "purpose" : "entry"
+    }
+  ]
+}

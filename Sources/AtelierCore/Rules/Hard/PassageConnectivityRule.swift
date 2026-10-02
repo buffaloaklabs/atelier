@@ -47,7 +47,7 @@ public struct PassageConnectivityRule: DesignRule {
             let detail: String
             if let step = first.reach.stepWidth {
                 measurement = RuleMeasurement(
-                    name: "widest step to the access point", value: step, unit: .meters,
+                    key: "stepWidth", name: "widest step to the access point", value: step, unit: .meters,
                     acceptable: constants.sidleWidth...Double.infinity)
                 detail =
                     "a walkway arrives, but the last step to it is "
@@ -55,14 +55,17 @@ public struct PassageConnectivityRule: DesignRule {
                         step, under: constants.sidleWidth, accuracy: constants.gridCellSize / 2, wide: true)
             } else {
                 measurement = RuleMeasurement(
-                    name: "widest path from \(first.entry.id)", value: first.reach.walkwayWidth, unit: .meters,
+                    key: "walkwayWidth", name: "widest path from \(first.entry.id)", value: first.reach.walkwayWidth,
+                    unit: .meters,
                     acceptable: walkway...Double.infinity)
                 detail =
                     "the widest walkway to it from \(first.entry.id) is "
                     + Self.shortfall(first.reach.walkwayWidth, under: walkway, accuracy: constants.gridCellSize / 2)
             }
             var overlays = [Overlay(.shape(point.useZone.shape), kind: .violation)]
-            if let route = context.widestRoute(from: first.entry, to: point) {
+            if !context.buildsDetail {
+                // No overlays are kept, so the route is not drawn.
+            } else if let route = context.widestRoute(from: first.entry, to: point) {
                 overlays += route.overlays
             } else {
                 overlays.append(Overlay(.shape(marker(at: point.position)), kind: .measurement, label: "no way in"))
@@ -113,5 +116,21 @@ extension PassageConnectivityRule {
             required - measured <= accuracy + 1e-9
             ? ", within the measurement's ±\(String(format: "%g", accuracy * 100)) cm" : ""
         return "\(a)\(wide ? " wide" : ""), under \(b)\(within)"
+    }
+}
+
+extension PassageConnectivityRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "walkwayWidth", unit: .meters, acceptable: c.minimumPassageWidth...Double.infinity,
+                constants: ["minimumPassageWidth"]),
+            RuleThreshold(
+                key: "stepWidth", unit: .meters, acceptable: c.sidleWidth...Double.infinity, constants: ["sidleWidth"]),
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ContextConstants.routes
     }
 }

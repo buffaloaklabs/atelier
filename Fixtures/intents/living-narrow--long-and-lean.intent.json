@@ -1,0 +1,204 @@
+{
+  "items" : [
+    {
+      "depthRange" : {
+        "max" : 0.45,
+        "min" : 0.4
+      },
+      "heightRange" : {
+        "max" : 0.6,
+        "min" : 0.5
+      },
+      "id" : "tv-stand-1",
+      "isAnchor" : true,
+      "kind" : "tvStand",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.5,
+        "min" : 1.2
+      },
+      "zoneID" : "media"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.1,
+        "min" : 0.05
+      },
+      "heightRange" : {
+        "max" : 0.75,
+        "min" : 0.55
+      },
+      "id" : "tv-1",
+      "isAnchor" : false,
+      "kind" : "tv",
+      "mount" : "surface",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.2,
+        "min" : 0.95
+      },
+      "zoneID" : "media"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.95,
+        "min" : 0.85
+      },
+      "heightRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "id" : "sofa-1",
+      "isAnchor" : true,
+      "kind" : "sofa",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 2.2,
+        "min" : 1.9
+      },
+      "zoneID" : "media"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.6,
+        "min" : 0.5
+      },
+      "heightRange" : {
+        "max" : 0.46,
+        "min" : 0.4
+      },
+      "id" : "coffee-table-1",
+      "isAnchor" : false,
+      "kind" : "coffeeTable",
+      "mount" : "floor",
+      "required" : false,
+      "widthRange" : {
+        "max" : 1.2,
+        "min" : 1.0
+      },
+      "zoneID" : "media"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "heightRange" : {
+        "max" : 0.95,
+        "min" : 0.8
+      },
+      "id" : "reading-chair-1",
+      "isAnchor" : false,
+      "kind" : "armchair",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "zoneID" : "reading"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.4,
+        "min" : 0.3
+      },
+      "heightRange" : {
+        "max" : 1.7,
+        "min" : 1.5
+      },
+      "id" : "floor-lamp-1",
+      "isAnchor" : false,
+      "kind" : "floorLamp",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.4,
+        "min" : 0.3
+      },
+      "zoneID" : "reading"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "heightRange" : {
+        "max" : 0.2,
+        "min" : 0.1
+      },
+      "id" : "ceiling-light-1",
+      "isAnchor" : false,
+      "kind" : "ceilingLight",
+      "mount" : "surface",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "zoneID" : "media"
+    }
+  ],
+  "rationale" : "The long room split in two: a TV end with the sofa facing a console across its width, and a reading chair by the window with its own floor lamp, leaving the walk between the door and the passage open.",
+  "relationships" : [
+    {
+      "item" : "tv-stand-1",
+      "type" : "againstWall"
+    },
+    {
+      "item" : "tv-1",
+      "target" : {
+        "id" : "tv-stand-1",
+        "type" : "item"
+      },
+      "type" : "centeredOn"
+    },
+    {
+      "item" : "sofa-1",
+      "type" : "facesFocalPoint"
+    },
+    {
+      "item" : "coffee-table-1",
+      "target" : {
+        "id" : "sofa-1",
+        "type" : "item"
+      },
+      "type" : "inFrontOf"
+    },
+    {
+      "item" : "reading-chair-1",
+      "maxDistance" : 1.2,
+      "target" : {
+        "id" : "window-1",
+        "type" : "opening"
+      },
+      "type" : "near"
+    },
+    {
+      "item" : "floor-lamp-1",
+      "side" : "either",
+      "target" : {
+        "id" : "reading-chair-1",
+        "type" : "item"
+      },
+      "type" : "beside"
+    }
+  ],
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "tv-1",
+        "type" : "item"
+      },
+      "id" : "media",
+      "purpose" : "media"
+    },
+    {
+      "id" : "reading",
+      "purpose" : "reading"
+    }
+  ]
+}

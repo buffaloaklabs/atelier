@@ -32,7 +32,8 @@ public struct LightingLayersRule: DesignRule {
             if let nearest {
                 measurements.append(
                     RuleMeasurement(
-                        name: "distance from \(seat.id) to the nearest lamp", value: nearest, unit: .meters,
+                        key: "lampDistance", name: "distance from \(seat.id) to the nearest lamp", value: nearest,
+                        unit: .meters,
                         acceptable: 0...constants.lampReach))
             }
             if (nearest ?? .infinity) > constants.lampReach { unlit.append(seat) }
@@ -51,5 +52,17 @@ public struct LightingLayersRule: DesignRule {
                     : "The room has \(problems.joined(separator: " and ")).",
                 itemIDs: problems.isEmpty ? seats.map(\.id) : unlit.map(\.id), measurements: measurements)
         ]
+    }
+}
+
+extension LightingLayersRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(key: "lampDistance", unit: .meters, acceptable: 0...c.lampReach, constants: ["lampReach"])
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["lampReach"]
     }
 }

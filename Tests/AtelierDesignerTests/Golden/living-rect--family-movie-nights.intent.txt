@@ -1,0 +1,494 @@
+=== instructions ===
+You are an interior designer. You plan the furniture for one room from its measured plan, for the person described in the brief. Write the rationale in American English.
+
+You do not place anything. You state a design intent: the zones, the items with the range of sizes each may take, and how the items relate to each other and to the room, in the relations listed below. A solver then places every item, turning each to one of the room's own directions, and checks the result against the design rules. Never give coordinates or yaws. The walls, openings and fixed features are fixed. Use only the kinds, mounts, zone purposes and relations the answer format allows.
+
+Coordinates (meters and degrees):
+- The plan is seen from above. +x points right and +z points down the page. Positions are (x, z) in meters, measured in the room's own frame, and an item's position is the center of its footprint.
+- A yaw, as the room description gives one, turns an item counterclockwise as seen from above, in [0, 360). An item's front faces its local +z, so yaw 0 faces +z (down the page), yaw 90 faces +x (right), yaw 180 faces -z (up the page) and yaw 270 faces -x (left).
+- Walls, doors, windows and fixed features are referred to by their IDs, never by compass direction.
+=== prompt ===
+## The room
+
+Living room, rectangular (living room): 4.27 m wide along x by 4.88 m deep along z, from (0.00, 0.00) to (4.27, 4.88); ceiling 2.44 m; floor area 20.84 square meters.
+Outline, counterclockwise seen from above: (0.00, 0.00), (0.00, 4.88), (4.27, 4.88), (4.27, 0.00).
+
+Walls. "Faces the room at yaw N" is the yaw of an item standing with its back to that wall:
+- wall-1: from (0.00, 0.00) to (0.00, 4.88), length 4.88 m; the room lies toward +x; faces the room at yaw 90°
+- wall-2: from (0.00, 4.88) to (4.27, 4.88), length 4.27 m; the room lies toward -z; faces the room at yaw 180°
+- wall-3: from (4.27, 4.88) to (4.27, 0.00), length 4.88 m; the room lies toward -x; faces the room at yaw 270°
+- wall-4: from (4.27, 0.00) to (0.00, 0.00), length 4.27 m; the room lies toward +z; faces the room at yaw 0°
+
+Openings. Offsets run along each wall from its start; head is the top of the opening:
+- door-1, a door in wall-4: from (3.97, 0.00) to (3.06, 0.00) (offset 0.30 m from the start of wall-4), width 0.91 m, sill 0.00 m, head 2.03 m; hinged at (3.97, 0.00), it swings into the room through a quarter circle of radius 0.91 m.
+- window-1, a window in wall-1: from (0.00, 1.50) to (0.00, 2.70) (offset 1.50 m from the start of wall-1), width 1.20 m, sill 0.76 m, head 2.13 m.
+- window-2, a window in wall-3: from (4.27, 3.08) to (4.27, 2.08) (offset 1.80 m from the start of wall-3), width 1.00 m, sill 0.76 m, head 2.13 m.
+
+Fixed features (nothing may be placed on one that blocks the floor):
+- none
+
+Keep clear. A floor item is one with mount floor that is not a rug. The hard rules keep every floor item off each door's swing, off each approach and off a fireplace's clearance. Rugs are exempt from all three. The soft rule windowBlocking wants no floor item standing in a window's area to rise more than 0.10 m above its sill. Corners are (x, z), in order around each area:
+- door-1 swing, hinged at (3.97, 0.00), radius 0.91 m, sweeping from yaw 270° (closed) to yaw 0° (open); the quarter circle lies inside the square (3.97, 0.00), (3.06, 0.00), (3.06, 0.91), (3.97, 0.91)
+- door-1 approach, 0.76 m deep: (3.97, 0.00), (3.06, 0.00), (3.06, 0.76), (3.97, 0.76)
+- window-1 (sill 0.76 m; nothing here taller than 0.86 m), 0.30 m deep: (0.30, 1.50), (0.00, 1.50), (0.00, 2.70), (0.30, 2.70)
+- window-2 (sill 0.76 m; nothing here taller than 0.86 m), 0.30 m deep: (3.97, 2.08), (3.97, 3.08), (4.27, 3.08), (4.27, 2.08)
+
+## The brief
+
+We watch movies together most nights, so the TV is really the heart of this room. I'd love a comfortable sofa that looks straight at the screen, a coffee table for snacks, and a rug to soften things up. Please keep a clear path from the door so nobody trips over anything in the dark.
+
+## Requirements
+
+- Zones: media. Include a zone with each of these purposes.
+- Item kinds: sofa, tv, tvStand, coffeeTable, rug. Include at least one item of each kind, and mark it required.
+- Give every item the zoneID of one of your zones.
+
+## Design rules
+
+Terms: an item's front is its local +z side. A bed's head is its back and its foot is its front; a desk's front is where its chair goes. A floor item is one with mount floor that is not a rug. Lounge seats are sofas, loveseats, sectionals, armchairs and benches.
+
+Path widths are measured on a grid of 0.05 m cells, to within ±0.025 m, so leave at least 0.05 m more than each required width.
+
+Hard rules. A layout that breaks any of these is rejected:
+- containment (Inside the room): the footprint of every item that stands or lies on the floor (floor items and rugs) lies inside the room outline (at most 0.01 m outside). A wall-mounted item hangs flat on a wall: its back within 0.05 m of the wall, facing straight out of it within 5°, and fails when its span along the wall and its height range both overlap a door, passage or window in that wall (art above a door's head passes). Surface items, such as a table lamp or a ceiling light, are not checked.
+- noOverlap (No overlapping items): no two items other than rugs overlap in plan where their heights (elevation to elevation plus height) also overlap, whatever their mount. Rugs never collide, so furniture may stand on a rug; a TV hung on the wall clears the stand below it only when its elevation is at least the stand's height. Footprints that run into each other by at most 0.01 m are forgiven, the same allowance containment gives a wall; place items touching or apart, never overlapping.
+- fixedFeatureClear (Fixed features clear): no floor item overlaps a fixed feature that blocks the floor. This is the only rule that applies to a closet feature, and its front is not kept clear: a closet's doors are listed as closet door openings, whose approach doorApproachClear keeps clear.
+- doorSwingClear (Door swing clear): no floor item overlaps the quarter circle a door or closet door sweeps as it swings into the room. A door whose swing is not recorded is treated as swinging into the room from either end, so both quarter circles must stay clear; sliding, pocket and bifold doors and doors that swing outward sweep nothing.
+- doorApproachClear (Door approach clear): no floor item overlaps the area 0.76 m deep inside the room in front of any door, passage or closet door, across its full width.
+- fireplaceClear (Fireplace clear): no floor item stands within 0.91 m in front of a fireplace's front; a rug may.
+- passageConnectivity (Everything reachable): every access point can be reached from every door and passage, in two stages. Access points lie 0.30 m out from the middle of the edge a person uses: in front of each lounge seat, TV stand, sideboard, bookshelf, dresser and wardrobe; beside a bed (both long sides of a bed at least 1.30 m wide, the more open side of a narrower one, so a bed at least 1.30 m wide cannot have a long side against a wall); behind each dining chair and desk chair; and at a desk's chair side. The item's use zone is the rectangle along that edge, as long as it and 0.60 m deep. First, a path at least 0.61 m wide must come with its center within 0.305 m of the use zone (the grown zone). Then the last step to the access point may pass through a gap as narrow as 0.35 m, such as between a sofa and its coffee table, but only inside that grown zone; a gap under 0.61 m anywhere else blocks the way. A path's width is the clear floor between walls, fixed features that block the floor and every floor item, however small: a side table, an ottoman, a plant or a floor lamp narrows a path as much as a sofa does, while rugs, wall-mounted items and surface items do not. Paths are measured from just inside each door or passage, so a doorway's own width does not limit them. A room with no door or passage makes every layout invalid.
+
+Soft rules. Each finding scores 1 inside its ideal range and falls to 0 at the edge of its acceptable range. A rule with several findings (one per item, window, desk, zone or pair) scores 0.75 × its worst finding + 0.25 × the mean of its findings, so one bad finding costs most of the rule. The layout's score is the mean of the rules that apply, weighted as shown:
+- primaryWalkway (Primary walkways, weight 3): the widest path between each pair of doors and passages, and from the main entry (the main entry the room description names, else the first door, else the first passage) to the grown zone of the largest floor item of each zone (for a dining table, of its chairs), is ideally at least 0.91 m wide and acceptably at least 0.61 m. Paths are measured from just inside each door or passage, so a doorway's own width does not limit them.
+- seatingFacesFocal (Seating faces the focal point, weight 3): in each conversation, media and reading zone with a focal point, the primary seat (the zone's widest lounge seat) looks at the focal point. The angle between the seat's facing and the direction from the middle of its front edge to the focal point is ideally at most 15° and acceptably at most 30°, and the focal point lies to one side of the seat's center line by ideally at most 25% of the seat's width (at least 0.30 m) and acceptably at most 50% of it (at least 0.60 m). The worse of the two counts.
+- bedSideAccess (Bed side access, weight 3): beside each accessed long side of a bed, along the half toward the foot, the clear floor is ideally at least 0.61 m and acceptably at least 0.46 m; past the foot it is ideally at least 0.76 m and acceptably at least 0.61 m.
+- diningClearance (Dining clearance, weight 3): on every side of a dining table, the clear floor from its edge to the nearest wall or item other than its own dining chairs (those within 0.50 m of it) is ideally at least 0.91 m and acceptably at least 0.76 m.
+- routeAvoidsSeating (Routes avoid seating, weight 2): the route primaryWalkway draws between each pair of doors and passages does not pass between a seat and what it faces. For the primary seat of each conversation, media and reading zone with a focal point, the viewing corridor is the area between the seat's front edge and the focal item's front edge, or the focal point itself when it is not an item (a fireplace's front, an opening, a point on a wall). The longest stretch of any one route inside a corridor is ideally 0.00 m and acceptably at most 0.30 m, so run the way between entries behind the seats or beside the group. When the focal point is part of the room (a fireplace or an opening), the crossing counts only as far as the room itself, with just the seat in it, leaves a way between the two entries around the seat's view: not at all when that way is no wider than 0.35 m, fully when it is as wide as the route, in proportion between. A TV, any other focal item and a point on a wall are always judged in full. Not judged in a room with one entry.
+- coffeeTableGap (Coffee table reach, weight 2): a coffee table whose center is in front of a sofa, loveseat or sectional and within its width has its nearest corner ideally 0.36–0.46 m and acceptably 0.30–0.51 m ahead of the seat's front edge.
+- conversationDistance (Conversation distance, weight 2): in a conversation or media zone, two lounge seats whose facings differ by at least 45°, each turned toward the other rather than away, are ideally 1.20–2.10 m and acceptably 0.91–2.70 m apart, measured between their centers. Seats side by side facing the same way are not measured.
+- tvViewingDistance (TV viewing distance, weight 2): the distance from the middle of the primary seat's front edge to the middle of the TV's front, divided by the screen diagonal (the TV's width divided by 0.8716), is ideally 1.20–1.60 and acceptably 0.73–2.50. The seat is the widest lounge seat in the TV's zone: its own zoneID, else the zone whose focal point it is.
+- focalPointDefined (Focal point defined, weight 2): every conversation, media and sleeping zone names a focal point that exists: an item (a sleeping zone may name its bed), an opening, a fixed feature or a point on a wall. Each zone scores 1 or 0.
+- rugSizing (Rug sizing, weight 2): a rug under a dining table's center runs past the table on every side by ideally at least 0.61 m (acceptably at least 0.45 m). Otherwise a rug that overlaps a bed is that bed's rug and runs past the bed's sides, measured at the middle and the foot of each side, by ideally at least 0.45 m (acceptably at least 0.30 m). Otherwise the rug belongs to the lounge seats of its zone, or, with no zone, to the lounge seats standing on it: it runs under each seat's front edge by ideally at least 0.15 m (acceptably at least 0.00 m) and past each end of a sofa, loveseat or sectional by ideally at least 0.15 m (acceptably at least 0.00 m). Every rug leaves bare floor to the nearest wall or fixed feature that blocks the floor of ideally at least 0.25 m (acceptably at least 0.10 m), and none when it runs under such a feature; a room-size rug (every side within 0.90 m of a wall) leaves on its widest side ideally at most 0.60 m (acceptably at most 0.90 m), a reading that fades out linearly as the widest side goes from 0.90 m to 1.00 m from the wall. A rug under none of these is not judged. The worst measurement counts.
+- furnitureScale (Furniture scale, weight 2): a sofa, loveseat or sectional spans ideally at most 67% and acceptably at most 75% of the wall behind it; a coffee table's longer side is ideally 50–67% and acceptably 40–80% of its sofa's width; a TV stand under a TV is ideally at least 1.00 and acceptably at least 0.85 times the TV's width; floor items cover ideally 20–50% and acceptably 15–60% of the floor.
+- wallAnchoring (Anchored to the wall, weight 2): a bookshelf, dresser, TV stand, sideboard, console table or bed has its back ideally at most 0.08 m and acceptably at most 0.15 m from the wall behind it, so one standing free in the room scores 0 (a console table may back onto another piece instead). A sofa, loveseat or sectional has at most 0.15 m behind it to the nearest wall or item, or leaves clear floor behind it to walk through, ideally at least 0.91 m and acceptably at least 0.60 m deep; a gap in between fails.
+- frontIsOpen (Open in front, weight 2): straight ahead of the front edge of each floor item used from its front, the floor is clear of walls and floor items for ideally at least its use depth and acceptably at least 50% of it: 0.61 m (scoring 0 at 0.305 m) for a bookshelf, 0.91 m (scoring 0 at 0.455 m) for a dresser, 0.40 m (scoring 0 at 0.200 m) for a side table or nightstand (its drawer), and 0.60 m (scoring 0 at 0.300 m) for a sofa, loveseat, sectional, armchair, bench, TV stand, sideboard or wardrobe, so none of them faces a wall or another piece at close range. For a lounge seat, coffee tables and ottomans never count, and the TV its zone faces (with the stand under it) does not count however near, since coffeeTableGap and tvViewingDistance judge those distances; any other item the seat faces counts like anything else. Desks, chairs pulled up to a table or desk, beds and other kinds are not judged.
+- windowBlocking (Windows unblocked, weight 2): no floor item within 0.30 m in front of a window rises more than 0.10 m above its sill, counting what stands on it: a TV on a low stand or a lamp on a side table is measured to its own top. Each window scores 1 or 0.
+- deskChairClearance (Desk chair clearance, weight 2): from a desk's front edge, the floor is clear of walls and items other than the desk and its chair for ideally at least 0.91 m and acceptably at least 0.76 m.
+- deskChairAtDesk (Desk chair at its desk, weight 2): each desk chair is judged against one desk, the only desk in its zone, else the desk nearest it. The chair's center lies from the desk's seat line (the desk's front edge moved out by half the chair's depth and shortened at each end by half the chair's width) by ideally at most 0.15 m and acceptably at most 0.30 m; for a chair facing its desk that is the gap between the chair's front and the desk's edge. The chair faces the desk, turned from facing it by ideally at most 15° and acceptably at most 45°. The worse of the two counts.
+- groupOpensToEntry (Groups open to the way in, weight 1): a conversation, media or reading zone with two or more lounge seats opens toward its entry: the room's main entry, else the door or passage nearest the mean of the seats' centers. Seen from just inside that entry, the seats span an angle; the share of it covered by the backs of seats whose back faces the entry is ideally 0% and acceptably at most 50%. A seat facing its zone's focal point when that is a fixed feature or an opening (a fireplace, a window) is exempt: its back does not count while it faces the focal point within 15°, counts fully beyond 30°, and in proportion between; a TV or other focal item earns no exemption. Otherwise place no seat with its back to the way in. A zone with one seat is not judged.
+- doorwayUncrowded (Doorways uncrowded, weight 1): along the wall of each door, closet door and passage, the nearest floor item (not a rug) standing within 0.76 m of that wall is, from each edge of the opening, ideally at least 0.46 m and acceptably at least 0.15 m away, measured along the wall; one reaching in front of the opening counts as 0. A side with nothing beside it is not measured.
+- doorClearDepth (Room to move at doors, weight 1): in front of each door, closet door and passage, the floor straight into the room across the opening's width is clear of walls, fixed features that block the floor and floor items (not rugs) for ideally at least 1.22 m and acceptably at least 0.76 m (doorApproachClear separately keeps the first 0.76 m clear).
+- seatFacesRoom (Seats face the room, weight 1): every sofa, loveseat, sectional and armchair faces into the room, not a wall or a corner: straight ahead of its front edge the floor runs to the first wall or fixed feature that blocks the floor for ideally at least 1.20 m and acceptably at least 0.60 m (other items do not count here), and the room's center (the centroid of its outline) lies ideally not behind the seat (on or ahead of the line through the seat's center along its front edge) and acceptably at most 1.00 m behind it. The worse of the two counts, unless the seat faces its zone's focal point: then the angle between its facing and the direction from the middle of its front edge to the focal point, ideally at most 15° and acceptably at most 30°, counts instead when it scores better, so a seat turned to a TV on a wall, a fireplace or a window is not marked down for that wall. A window exempts a seat only when it is the zone's focal point.
+- nightstandPairing (Nightstands at the bed, weight 1): each nightstand stands beside the head of its nearest bed, its center within the 33% of the bed's length nearest the head (scoring 0 at 0.15 m past it), with a gap to the bed of ideally at most 0.05 m and acceptably at most 0.15 m.
+- alignment (Aligned to the walls, weight 1): every item that stands or lies on the floor (floor items and rugs), except plants and floor lamps, is parallel or perpendicular to its nearest wall, to any wall within 1.00 m of its footprint, or to the room's dominant wall direction, or faces one of the room's allowed directions (each wall's direction either way, its perpendicular, and the eight 45° steps from the room's main wall direction) wherever it stands, whichever it is turned least from: ideally within 3° and acceptably within 8°.
+- balance (Visual balance, weight 1): the center of the floor items, weighted by footprint area, lies from the room's center by ideally at most 10% and acceptably at most 25% of the diagonal of the room's bounding box.
+- deadZone (No dead zones, weight 1): the largest empty circle touching no item (rugs included), no wall and none of the routes primaryWalkway measures (each taken as 0.61 m wide) covers ideally at most 25% and acceptably at most 40% of the floor.
+- deskGlare (Desk glare, weight 1): seen from a desk's center, every window lies more than 30° off the desk's front-to-back line, so the desk neither faces a window nor backs onto one; light from the side is best. Each desk scores 1 or 0.
+- lightingLayers (Lighting layers, weight 1): the room has a ceiling light (kind ceilingLight, mount surface), and every desk chair and every lounge seat in a reading or work zone has a floor or table lamp within 1.20 m. Pass or fail.
+
+## Typical furniture sizes
+
+- sofa: width 1.80–2.40 m, depth 0.85–1.00 m, height 0.75–0.90 m
+- loveseat: width 1.30–1.70 m, depth 0.80–0.95 m, height 0.75–0.90 m
+- sectional: width 2.40–3.40 m, depth 1.60–2.40 m, height 0.75–0.90 m
+- armchair: width 0.70–0.95 m, depth 0.75–0.95 m, height 0.75–1.00 m
+- ottoman: width 0.45–0.90 m, depth 0.45–0.90 m, height 0.40–0.46 m
+- bench: width 1.00–1.60 m, depth 0.35–0.50 m, height 0.43–0.50 m
+- coffeeTable: width 0.90–1.40 m, depth 0.50–0.80 m, height 0.40–0.46 m
+- sideTable: width 0.40–0.60 m, depth 0.40–0.60 m, height 0.50–0.66 m
+- consoleTable: width 0.90–1.60 m, depth 0.30–0.45 m, height 0.70–0.85 m
+- tvStand: width 1.20–2.00 m, depth 0.40–0.50 m, height 0.45–0.65 m
+- tv: width 0.95–1.75 m, depth 0.03–0.10 m, height 0.55–1.00 m; mount wall, or mount surface on a TV stand with elevation at the stand's height
+- bookshelf: width 0.70–1.20 m, depth 0.30–0.40 m, height 1.50–2.10 m
+- rug: width 1.50–3.70 m, depth 1.20–2.80 m, height 0.01–0.02 m
+- floorLamp: width 0.30–0.50 m, depth 0.30–0.50 m, height 1.50–1.80 m
+- tableLamp: width 0.20–0.40 m, depth 0.20–0.40 m, height 0.40–0.70 m; mount surface, with elevation at the height of the table it stands on
+- ceilingLight: width 0.30–0.80 m, depth 0.30–0.80 m, height 0.10–0.60 m; mount surface, with elevation just below the ceiling
+- plant: width 0.30–0.80 m, depth 0.30–0.80 m, height 0.50–1.80 m
+- bed: width 1.00–2.10 m, depth 2.00–2.25 m, height 0.50–1.30 m
+- nightstand: width 0.40–0.65 m, depth 0.35–0.50 m, height 0.50–0.70 m
+- dresser: width 0.90–1.60 m, depth 0.45–0.55 m, height 0.75–1.30 m
+- wardrobe: width 0.90–2.00 m, depth 0.55–0.65 m, height 1.80–2.20 m
+- desk: width 1.00–1.60 m, depth 0.50–0.80 m, height 0.72–0.76 m
+- deskChair: width 0.55–0.70 m, depth 0.55–0.70 m, height 0.85–1.20 m
+- diningTable: width 1.20–2.40 m, depth 0.80–1.10 m, height 0.72–0.76 m
+- diningChair: width 0.42–0.55 m, depth 0.50–0.60 m, height 0.80–1.00 m
+- sideboard: width 1.20–2.00 m, depth 0.40–0.50 m, height 0.75–0.90 m
+- wallArt: width 0.40–1.50 m, depth 0.02–0.05 m, height 0.30–1.20 m; mount wall
+- mirror: width 0.40–1.00 m, depth 0.02–0.05 m, height 0.60–1.80 m; mount wall
+
+## Relations
+
+Each relation has a sense and may have preferences. The sense is a hard requirement: the solver only places an item where every relation on it holds. When no place in the room meets an item's senses, an optional item is left out of the layout and reported, and a required item leaves no layout at all, even where the rules alone would accept it. Preferences only rank the layouts the solver finds. A relation reads only the fields listed for it and ignores the rest.
+
+Targets: target names an item, an opening, a fixed feature or a point on a wall, and targetKind says which (item, opening, feature or wallPoint); for a wallPoint, targetOffset is the meters along the wall from its start. A target's front is an item's or feature's front edge, an opening's width facing into the room, or a wall point's whole wall. Left and right are as seen by someone standing in front of the target looking at its front. A gap is the shortest distance between the item's footprint and the target's footprint, opening or point. Distances are in meters, and a range needs both minimum and maximum above 0; leave both out to take the default. near takes only maximum, and awayFrom only minimum.
+
+- againstWall: fields item and walls (one wall ID, or none for any wall). Sense: the item's back runs along the wall, parallel to it, both ends of its back within 0.08 m of it. No preferences.
+- inCorner: fields item and walls (the two walls of a corner, or none for any corner). Sense: the item's back is against one of two walls that meet at a corner whose inside angle is under 180°, and its footprint is within 0.08 m of the other wall. No preferences.
+- inRoom: field item. Sense: the item stands out in the room, every point of its footprint at least 0.61 m from every wall and every fixed feature that blocks the floor. No preferences.
+- faces: fields item, target, and minimum and maximum for the distance from the middle of the item's front edge to the target. Sense: the item turns to the room direction nearest the bearing from its center to the target. Preference: that distance in the range.
+- facesFocalPoint: fields item, and minimum and maximum for the distance. Sense: as faces, toward the focal point of the item's zone (the zone needs one), with that point within 30° of the item's facing and off its center line by no more than half the item's width (or 0.60 m, whichever is more). Preferences: within 15°, and off the center line by no more than a quarter of its width (or 0.30 m, whichever is more); the distance in the range. Use it for the main seat of every conversation, media and reading zone.
+- inFrontOf: fields item, target, and minimum and maximum for the gap. Sense: the item's center lies ahead of the target's front and within its width. Preference: a gap in the range; with none, a coffee table in front of a sofa, loveseat or sectional prefers 0.36–0.46 m.
+- beside: fields item, target, side (left, right or either), and minimum and maximum for the gap. Sense: for an item, the item's center lies beyond the target's side edge on that side, alongside the target; for an opening, beyond its end along the wall, and for a wall point, to that side of the point, in either case in the room ahead of the wall; at any distance. Preference: a gap in the range; with none, at most 0.30 m, within arm's reach.
+- centeredOn: fields item and target. Sense: the item's center lies within half the target's width of the target's center line (within 0.05 m for a wall point). Preference: centered within 0.05 m.
+- seatedAt: fields item (a desk chair) and target (the desk's ID). Sense: the chair's center within 0.30 m of the line where a chair sits at the desk's front, facing the desk within 45°. Preferences: within 0.15 m and 15°.
+- flanking: fields items and target. Sense: each item stands beside a side of the target's back end (for a bed, the head's 33% of its length; otherwise its whole depth), facing the same way as the target; with two or more items, both sides are used; at any distance. Preference: each gap at most 0.05 m.
+- around: fields items (chairs) and target (a table, with targetKind item). Sense: each chair stands beyond one of the table's sides and within its length, facing straight into it, its front edge within 0.30 m of the table. Chairs go on the long sides first and at an end only when no long-side seat is free. Preference: chairs spaced evenly along each side, within 0.05 m.
+- onRug: fields items, target (the rug's ID) and legs (all, front or off). Sense: with all, every item's footprint lies on the rug; with front, each item's front edge runs at least 0.15 m onto it; with off, no footprint touches it. The solver sizes the rug, inside your range, from what stands on it, so give the rug a wide range. Preference: the rug runs past a dining table's every side by at least 0.61 m, past a bed's sides by at least 0.45 m, and past a sofa's ends by at least 0.15 m.
+- near: fields item, target and maximum (required). No sense: the item may stand anywhere. Preference: a gap of at most maximum.
+- awayFrom: fields item, target and minimum (required). No sense. Preference: a gap of at least minimum.
+
+## How to work
+
+1. Decide the zones, and choose each one's focal point: an opening, a fixed feature, a point on a wall or an item that is not one of the zone's own seats (a sleeping zone may name its bed).
+2. List the items, each in one zone, with a size range for each dimension inside the typical sizes above. Mark an item required when the design fails without it; an optional item may be left out so the rest fit. Mark the pieces each zone is built around as anchors (sofa, bed, desk, dining table, TV stand).
+3. Light every room: one ceiling light for general light, and a lamp within 1.20 m of every desk chair and every reading seat: a floor lamp beside the chair or seat, or a table lamp on the desk (centeredOn the desk). beside with no range only prefers the lamp within arm's reach, and the lighting rule judges each lamp's reach of its seat, so keep them close: give the beside a range when the room is tight.
+4. Relate every item to its anchor or to the room: anchors against a wall or facing the zone's focal point, the main seat of each conversation, media and reading zone facing its focal point, a coffee table in front of the sofa, nightstands flanking the bed, chairs around the table, a desk chair seated at its desk, lamps beside their seats or on their desks, rugs under what stands on them.
+5. State only what the room can hold. An optional item whose relations no place meets is left out of the layout, and a required one leaves no layout at all. An item placed only by beside or flanking goes nowhere else, so give it a target with free floor beside it. Do not give one item relations that contradict each other.
+=== schema ===
+{
+  "$defs" : {
+    "ProposedItemIntent" : {
+      "additionalProperties" : false,
+      "description" : "One item the design should hold, with the sizes it may take",
+      "properties" : {
+        "id" : {
+          "description" : "A unique ID such as \"sofa-1\"",
+          "type" : "string"
+        },
+        "isAnchor" : {
+          "description" : "Whether the item anchors its zone and is placed first, such as a sofa, bed, desk or dining table",
+          "type" : "boolean"
+        },
+        "kind" : {
+          "description" : "What the item is",
+          "enum" : [
+            "sofa",
+            "loveseat",
+            "sectional",
+            "armchair",
+            "ottoman",
+            "bench",
+            "coffeeTable",
+            "sideTable",
+            "consoleTable",
+            "tvStand",
+            "tv",
+            "bookshelf",
+            "rug",
+            "floorLamp",
+            "tableLamp",
+            "ceilingLight",
+            "plant",
+            "bed",
+            "nightstand",
+            "dresser",
+            "wardrobe",
+            "desk",
+            "deskChair",
+            "diningTable",
+            "diningChair",
+            "sideboard",
+            "wallArt",
+            "mirror"
+          ],
+          "type" : "string"
+        },
+        "maximumDepth" : {
+          "description" : "The largest depth, in meters",
+          "type" : "number"
+        },
+        "maximumHeight" : {
+          "description" : "The largest height, in meters",
+          "type" : "number"
+        },
+        "maximumWidth" : {
+          "description" : "The largest width, in meters",
+          "type" : "number"
+        },
+        "minimumDepth" : {
+          "description" : "The smallest depth, in meters along the item's local z, its back to front",
+          "type" : "number"
+        },
+        "minimumHeight" : {
+          "description" : "The smallest height, in meters from the item's bottom to its top",
+          "type" : "number"
+        },
+        "minimumWidth" : {
+          "description" : "The smallest width, in meters along the item's local x, its left to right",
+          "type" : "number"
+        },
+        "mount" : {
+          "description" : "What the item rests on",
+          "enum" : [
+            "floor",
+            "wall",
+            "surface"
+          ],
+          "type" : "string"
+        },
+        "required" : {
+          "description" : "Whether the design fails without it; an optional item may be left out so the rest fit",
+          "type" : "boolean"
+        },
+        "zoneID" : {
+          "description" : "The ID of the zone the item serves; every item belongs to one of the zones",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "id",
+        "kind",
+        "zoneID",
+        "minimumWidth",
+        "maximumWidth",
+        "minimumDepth",
+        "maximumDepth",
+        "minimumHeight",
+        "maximumHeight",
+        "required",
+        "isAnchor",
+        "mount"
+      ],
+      "title" : "ProposedItemIntent",
+      "type" : "object",
+      "x-order" : [
+        "id",
+        "kind",
+        "zoneID",
+        "minimumWidth",
+        "maximumWidth",
+        "minimumDepth",
+        "maximumDepth",
+        "minimumHeight",
+        "maximumHeight",
+        "required",
+        "isAnchor",
+        "mount"
+      ]
+    },
+    "ProposedRelation" : {
+      "additionalProperties" : false,
+      "description" : "One relation between items, or between an item and the room",
+      "properties" : {
+        "item" : {
+          "description" : "The item the relation places, for every kind except flanking, around and onRug; else empty",
+          "type" : "string"
+        },
+        "items" : {
+          "description" : "The items the relation places, for flanking, around and onRug; else empty",
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "kind" : {
+          "description" : "The relation's name",
+          "enum" : [
+            "faces",
+            "againstWall",
+            "centeredOn",
+            "inFrontOf",
+            "beside",
+            "flanking",
+            "onRug",
+            "near",
+            "awayFrom",
+            "around",
+            "inRoom",
+            "inCorner",
+            "facesFocalPoint",
+            "seatedAt"
+          ],
+          "type" : "string"
+        },
+        "legs" : {
+          "description" : "For onRug: which legs rest on the rug; else all",
+          "enum" : [
+            "all",
+            "front",
+            "off"
+          ],
+          "type" : "string"
+        },
+        "maximum" : {
+          "description" : "The largest distance in meters, when the relation takes one; absent otherwise",
+          "type" : "number"
+        },
+        "minimum" : {
+          "description" : "The smallest distance in meters, when the relation takes one; absent otherwise",
+          "type" : "number"
+        },
+        "side" : {
+          "description" : "For beside: which side of the target, as seen facing its front; else either",
+          "enum" : [
+            "left",
+            "right",
+            "either"
+          ],
+          "type" : "string"
+        },
+        "target" : {
+          "description" : "What the relation refers to: for faces, centeredOn, inFrontOf, beside, flanking, near, awayFrom and around an item, opening, feature or wall point, as targetKind says; for seatedAt the desk's ID; for onRug the rug's ID; else empty",
+          "type" : "string"
+        },
+        "targetKind" : {
+          "description" : "What kind of thing target names",
+          "enum" : [
+            "item",
+            "opening",
+            "feature",
+            "wallPoint",
+            "none"
+          ],
+          "type" : "string"
+        },
+        "targetOffset" : {
+          "description" : "For a wallPoint target only: meters along the wall from its start; otherwise 0",
+          "type" : "number"
+        },
+        "walls" : {
+          "description" : "Wall IDs: for againstWall one wall, or none for any wall; for inCorner the two walls of the corner, or none for any corner; else empty",
+          "items" : {
+            "type" : "string"
+          },
+          "type" : "array"
+        }
+      },
+      "required" : [
+        "kind",
+        "item",
+        "items",
+        "target",
+        "targetKind",
+        "targetOffset",
+        "walls",
+        "side",
+        "legs"
+      ],
+      "title" : "ProposedRelation",
+      "type" : "object",
+      "x-order" : [
+        "kind",
+        "item",
+        "items",
+        "target",
+        "targetKind",
+        "targetOffset",
+        "walls",
+        "side",
+        "legs",
+        "minimum",
+        "maximum"
+      ]
+    },
+    "ProposedZoneIntent" : {
+      "additionalProperties" : false,
+      "description" : "An area of the room organized around one purpose",
+      "properties" : {
+        "focalID" : {
+          "description" : "The ID of the item, opening, feature or wall the zone faces; empty when focalKind is none",
+          "type" : "string"
+        },
+        "focalKind" : {
+          "description" : "What the zone faces: an item, an opening, a fixed feature, a point on a wall, or none",
+          "enum" : [
+            "item",
+            "opening",
+            "feature",
+            "wallPoint",
+            "none"
+          ],
+          "type" : "string"
+        },
+        "focalOffset" : {
+          "description" : "For wallPoint only: meters along the wall from its start; otherwise 0",
+          "type" : "number"
+        },
+        "id" : {
+          "description" : "A unique ID such as \"conversation\"; use the ID a kept item names for its zone",
+          "type" : "string"
+        },
+        "purpose" : {
+          "description" : "What the zone is for",
+          "enum" : [
+            "conversation",
+            "media",
+            "sleeping",
+            "work",
+            "dining",
+            "reading",
+            "storage",
+            "entry"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "id",
+        "purpose",
+        "focalKind",
+        "focalID",
+        "focalOffset"
+      ],
+      "title" : "ProposedZoneIntent",
+      "type" : "object",
+      "x-order" : [
+        "id",
+        "purpose",
+        "focalKind",
+        "focalID",
+        "focalOffset"
+      ]
+    }
+  },
+  "additionalProperties" : false,
+  "description" : "A design intent for one room: zones, items with size ranges, and relations, never coordinates",
+  "properties" : {
+    "items" : {
+      "description" : "Every item the design should hold, with the sizes it may take",
+      "items" : {
+        "$ref" : "#/$defs/ProposedItemIntent"
+      },
+      "type" : "array"
+    },
+    "rationale" : {
+      "description" : "Two or three sentences on why the design works",
+      "type" : "string"
+    },
+    "relations" : {
+      "description" : "How the items relate to each other and to the room",
+      "items" : {
+        "$ref" : "#/$defs/ProposedRelation"
+      },
+      "type" : "array"
+    },
+    "styleName" : {
+      "description" : "A short name for the style, such as \"warm minimal\"",
+      "type" : "string"
+    },
+    "zones" : {
+      "description" : "The zones the design is organized into",
+      "items" : {
+        "$ref" : "#/$defs/ProposedZoneIntent"
+      },
+      "type" : "array"
+    }
+  },
+  "required" : [
+    "zones",
+    "items",
+    "relations",
+    "styleName",
+    "rationale"
+  ],
+  "title" : "IntentProposal",
+  "type" : "object",
+  "x-order" : [
+    "zones",
+    "items",
+    "relations",
+    "styleName",
+    "rationale"
+  ]
+}

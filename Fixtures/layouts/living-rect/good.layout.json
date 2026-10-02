@@ -10,13 +10,13 @@
       "name" : "Low media console",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.8,
+        "x" : 1.775,
         "z" : 0.225
       },
       "size" : {
         "depth" : 0.45,
         "height" : 0.55,
-        "width" : 1.8
+        "width" : 1.75
       },
       "yawDegrees" : 0,
       "zoneID" : "media"
@@ -30,13 +30,13 @@
       "name" : "75-inch TV",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.8,
+        "x" : 1.775,
         "z" : 0.25
       },
       "size" : {
         "depth" : 0.08,
         "height" : 0.95,
-        "width" : 1.65
+        "width" : 1.75
       },
       "yawDegrees" : 0,
       "zoneID" : "media"
@@ -90,8 +90,8 @@
       "name" : "Lounge chair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 3.825,
-        "z" : 2.5
+        "x" : 3.325,
+        "z" : 3.425
       },
       "size" : {
         "depth" : 0.85,
@@ -264,7 +264,7 @@
     "createdAt" : "2026-09-28T12:00:00.000Z",
     "path" : "handAuthored"
   },
-  "rationale" : "Sofa on the far wall facing the TV with a lounge chair turned in from the window, a reading corner by the TV wall, and books on the side wall.",
+  "rationale" : "Sofa on the back wall facing the TV, with a lounge chair at its end. The room's depth leaves the sofa 1.81 screen diagonals from the largest typical TV.",
   "roomID" : "living-rect",
   "schemaVersion" : 1,
   "zones" : [

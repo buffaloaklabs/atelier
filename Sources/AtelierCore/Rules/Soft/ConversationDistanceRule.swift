@@ -1,6 +1,6 @@
 import Foundation
 
-/// Seats in one conversation or media zone that turn toward each other are 1.8–2.7 m apart, front edge to front edge.
+/// Seats in one conversation or media zone that turn toward each other are 1.2–2.1 m apart, center to center.
 ///
 /// A pair counts when the seats' facings differ by at least 45° (facing each other or set at an angle) and each seat
 /// faces within 90° of the direction to the other. Seats side by side facing the same way, or turned away from each
@@ -10,7 +10,8 @@ public struct ConversationDistanceRule: DesignRule {
     public let name = "Conversation distance"
     public let severity = Severity.soft(weight: 2)
     public let rationale =
-        "People talk comfortably across two to three meters; closer feels crowded and farther means raising voices."
+        "People talk comfortably with 1.2 to 2.1 meters between their seats; much farther means raising voices, and "
+        + "the group stops feeling like one."
 
     public init() {}
 
@@ -28,9 +29,9 @@ public struct ConversationDistanceRule: DesignRule {
                     // Each must face within 90° of the other; seats back to back do not converse.
                     let across = b.frontEdge.midpoint - a.frontEdge.midpoint
                     guard a.forward.dot(across) > 0, b.forward.dot(-across) > 0 else { continue }
-                    let distance = a.frontEdge.midpoint.distance(to: b.frontEdge.midpoint)
+                    let distance = first.position.distance(to: second.position)
                     let measurement = RuleMeasurement(
-                        name: "distance between front edges", value: distance, unit: .meters,
+                        key: "distance", name: "distance between seat centers", value: distance, unit: .meters,
                         ideal: constants.conversationDistanceIdeal, acceptable: constants.conversationDistanceAcceptable
                     )
                     findings.append(
@@ -39,7 +40,7 @@ public struct ConversationDistanceRule: DesignRule {
                             itemIDs: [first.id, second.id], measurements: [measurement],
                             overlays: [
                                 Overlay(
-                                    .segment(Segment(a: a.frontEdge.midpoint, b: b.frontEdge.midpoint)),
+                                    .segment(Segment(a: first.position, b: second.position)),
                                     kind: .measurement)
                             ]))
                 }
@@ -47,5 +48,20 @@ public struct ConversationDistanceRule: DesignRule {
         }
         return findings.isEmpty
             ? [notApplicable("No seats face each other in a conversation or media zone.")] : findings
+    }
+}
+
+extension ConversationDistanceRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "distance", unit: .meters, ideal: c.conversationDistanceIdeal,
+                acceptable: c.conversationDistanceAcceptable,
+                constants: ["conversationDistanceIdeal", "conversationDistanceAcceptable"])
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["conversationDistanceIdeal", "conversationDistanceAcceptable", "conversationFacingAngle"]
     }
 }

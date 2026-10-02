@@ -398,6 +398,15 @@ extension Relationship: SchemaDescribed {
             .tagged(Tag.near.rawValue, ["item": .identifier, "target": target, "maxDistance": .nonNegativeMeters]),
             .tagged(Tag.awayFrom.rawValue, ["item": .identifier, "target": target, "minDistance": .nonNegativeMeters]),
             .tagged(Tag.around.rawValue, ["items": items, "target": target]),
+            .tagged(Tag.inRoom.rawValue, ["item": .identifier]),
+            .tagged(
+                Tag.inCorner.rawValue,
+                ["item": .identifier, "wallIDs": .array(items: .identifier, minItems: 2, maxItems: 2)],
+                optional: ["wallIDs"]),
+            .tagged(
+                Tag.facesFocalPoint.rawValue, ["item": .identifier, "distanceRange": range],
+                optional: ["distanceRange"]),
+            .tagged(Tag.seatedAt.rawValue, ["item": .identifier, "desk": .identifier]),
         ])
     }
 }

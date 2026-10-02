@@ -51,7 +51,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 0.2,
-        "z" : 4.2
+        "z" : 4.61
       },
       "size" : {
         "depth" : 0.4,
@@ -71,12 +71,12 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 0.2,
-        "z" : 4.2
+        "z" : 4.61
       },
       "size" : {
         "depth" : 0.08,
         "height" : 0.6,
-        "width" : 1.0
+        "width" : 1.2
       },
       "yawDegrees" : 90,
       "zoneID" : "media"
@@ -179,6 +179,26 @@
         "width" : 0.9
       },
       "yawDegrees" : 90,
+      "zoneID" : "storage"
+    },
+    {
+      "elevation" : 0,
+      "id" : "console-1",
+      "kind" : "consoleTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Entry console",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 3.0,
+        "z" : 1.6
+      },
+      "size" : {
+        "depth" : 0.4,
+        "height" : 0.8,
+        "width" : 1.2
+      },
+      "yawDegrees" : 270,
       "zoneID" : "storage"
     },
     {

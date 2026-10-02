@@ -9,13 +9,17 @@ public struct AtelierCommand: AsyncParsableCommand {
         subcommands: [
             SchemaCommand.self,
             RenderCommand.self,
+            ExportCommand.self,
             CheckCommand.self,
+            RepairCommand.self,
             FixturesCommand.self,
             RulesCommand.self,
             CaptureCommand.self,
             ModelsCommand.self,
             DesignCommand.self,
             EvalCommand.self,
+            BenchCommand.self,
+            SolveCommand.self,
         ]
     )
 

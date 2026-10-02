@@ -1,6 +1,6 @@
 import Foundation
 
-/// A coffee table sits 0.41–0.46 m from the front edge of the sofa that faces it.
+/// A coffee table sits 0.36–0.46 m from the front edge of the sofa that faces it.
 public struct CoffeeTableGapRule: DesignRule {
     public let id: RuleID = "coffeeTableGap"
     public let name = "Coffee table reach"
@@ -19,7 +19,8 @@ public struct CoffeeTableGapRule: DesignRule {
                 let front = box.frontEdge.midpoint
                 let gap = table.footprint.corners.map { ($0 - front).dot(box.forward) }.min() ?? 0
                 let measurement = RuleMeasurement(
-                    name: "gap from the sofa", value: gap, unit: .meters, ideal: constants.coffeeTableGapIdeal,
+                    key: "gap", name: "gap from the sofa", value: gap, unit: .meters,
+                    ideal: constants.coffeeTableGapIdeal,
                     acceptable: constants.coffeeTableGapAcceptable)
                 return scored(
                     "\(table.name) is \(measurement.described) from \(sofa.name).", itemIDs: [sofa.id, table.id],
@@ -27,5 +28,19 @@ public struct CoffeeTableGapRule: DesignRule {
                     overlays: [Overlay(.segment(Segment(a: front, b: front + box.forward * gap)), kind: .measurement)])
             }
         return findings.isEmpty ? [notApplicable("No coffee table in front of a sofa.")] : findings
+    }
+}
+
+extension CoffeeTableGapRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "gap", unit: .meters, ideal: c.coffeeTableGapIdeal, acceptable: c.coffeeTableGapAcceptable,
+                constants: ["coffeeTableGapIdeal", "coffeeTableGapAcceptable"])
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["coffeeTableGapIdeal", "coffeeTableGapAcceptable"]
     }
 }

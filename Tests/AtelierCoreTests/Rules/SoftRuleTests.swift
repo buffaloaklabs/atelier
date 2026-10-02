@@ -24,27 +24,51 @@ struct SoftRuleTests {
 
     static let cases: [Case] = [
         Case(
-            rule: "primaryWalkway", weight: 3, good: ("living-rect", "good"),
+            rule: "primaryWalkway", weight: 3, good: ("living-dining-open", "good"),
             broken: ("living-rect", "walkway-20-inches"),
             brokenSubject: "sofa-1", measurement: "widest path from door-1", measured: 0.51, notApplicable: nil),
+        Case(
+            rule: "routeAvoidsSeating", weight: 2, good: ("living-narrow", "good"),
+            broken: ("living-narrow", "route-through-seating"), brokenSubject: "reading-chair-1",
+            measurement: "route between reading-chair-1 and bookshelf-1", measured: 0.92,
+            notApplicable: ("living-rect", "good")),
+        Case(
+            rule: "groupOpensToEntry", weight: 1, good: ("living-rect", "good"),
+            broken: ("living-rect", "armchair-back-to-door"), brokenSubject: "armchair-1",
+            measurement: "near side of zone 'media' closed by seat backs from door-1", measured: 0.64,
+            notApplicable: ("office-small", "good")),
+        Case(
+            rule: "doorwayUncrowded", weight: 1, good: ("bedroom-bay", "good"),
+            broken: ("living-rect", "plant-beside-door"), brokenSubject: "plant-1",
+            measurement: "clear along wall-4 from door-1 to plant-1", measured: 0.005,
+            notApplicable: ("office-small", "good")),
+        Case(
+            rule: "doorClearDepth", weight: 1, good: ("living-rect", "good"),
+            broken: ("living-rect", "plant-ahead-of-door"), brokenSubject: "door-1",
+            measurement: "clear depth in front of door-1", measured: 0.88, notApplicable: nil),
         Case(
             rule: "coffeeTableGap", weight: 2, good: ("living-rect", "good"),
             broken: ("living-rect", "coffee-table-30-inches"), brokenSubject: "coffee-table-1",
             measurement: "gap from the sofa", measured: 0.76, notApplicable: ("bedroom-rect", "good")),
         Case(
             rule: "conversationDistance", weight: 2, good: ("living-rect", "good"),
-            broken: ("living-rect", "armchair-crowding-sofa"), brokenSubject: "armchair-1",
-            measurement: "distance between front edges", measured: 1.21, notApplicable: ("bedroom-rect", "good")),
+            broken: ("living-rect", "armchair-across-the-room"), brokenSubject: "armchair-1",
+            measurement: "distance between seat centers", measured: 2.78, notApplicable: ("bedroom-rect", "good")),
         Case(
-            rule: "tvViewingDistance", weight: 2, good: ("living-rect", "good"),
+            rule: "tvViewingDistance", weight: 2, good: ("living-dining-open", "good"),
             broken: ("living-rect", "tv-too-small-for-distance"),
             brokenSubject: "tv-1", measurement: "distance in screen diagonals", measured: 3.18,
             notApplicable: ("bedroom-rect", "good")),
         Case(
             rule: "seatingFacesFocal", weight: 3, good: ("living-rect", "good"),
             broken: ("living-rect", "sofa-off-center"), brokenSubject: "sofa-1",
-            measurement: "sideways offset from the focal point", measured: 0.80,
+            measurement: "sideways offset from the focal point", measured: 1.225,
             notApplicable: ("office-small", "good")),
+        Case(
+            rule: "seatFacesRoom", weight: 1, good: ("living-rect", "good"),
+            broken: ("living-rect", "reading-chair-facing-wall"), brokenSubject: "reading-chair-1",
+            measurement: "clear to the wall ahead of reading-chair-1", measured: 0.7,
+            notApplicable: ("bedroom-rect", "good")),
         Case(
             rule: "focalPointDefined", weight: 2, good: ("living-rect", "good"),
             broken: ("living-rect", "no-focal-point"), brokenSubject: "media", measurement: nil, measured: nil,
@@ -70,6 +94,10 @@ struct SoftRuleTests {
             broken: ("living-rect", "sofa-floating-awkward-gap"), brokenSubject: "sofa-1",
             measurement: "clear space behind", measured: 0.35, notApplicable: nil),
         Case(
+            rule: "frontIsOpen", weight: 2, good: ("living-rect", "good"),
+            broken: ("living-rect", "side-table-facing-wall"), brokenSubject: "side-table-1",
+            measurement: "clear in front of side-table-1", measured: 0.05, notApplicable: nil),
+        Case(
             rule: "alignment", weight: 1, good: ("living-rect", "good"), broken: ("living-rect", "armchair-askew"),
             brokenSubject: "armchair-1", measurement: "turn from the walls", measured: 12, notApplicable: nil),
         Case(
@@ -94,6 +122,10 @@ struct SoftRuleTests {
             brokenSubject: "desk-1", measurement: "angle to window-1 off the desk's axis", measured: 16.70,
             notApplicable: ("living-rect", "good")),
         Case(
+            rule: "deskChairAtDesk", weight: 2, good: ("office-small", "good"),
+            broken: ("office-small", "desk-chair-turned-away"), brokenSubject: "desk-chair-1",
+            measurement: "distance from desk-1's seat", measured: 0.74, notApplicable: ("living-rect", "good")),
+        Case(
             rule: "diningClearance", weight: 3, good: ("dining-rect", "good"),
             broken: ("dining-rect", "table-too-close-to-wall"), brokenSubject: "dining-table-1",
             measurement: "clear around the table", measured: 0.50, notApplicable: ("living-rect", "good")),
@@ -107,15 +139,19 @@ struct SoftRuleTests {
         ("living-rect", "coffee-table-30-inches"), ("living-rect", "rug-too-small"), ("living-rect", "sofa-off-center"),
         ("living-rect", "tv-too-small-for-distance"), ("living-rect", "sofa-floating-awkward-gap"),
         ("living-rect", "bookshelf-blocks-window"), ("living-rect", "everything-on-one-side"),
-        ("living-rect", "no-lamps"), ("living-rect", "armchair-crowding-sofa"), ("living-rect", "no-focal-point"),
+        ("living-rect", "no-lamps"), ("living-rect", "no-focal-point"),
         ("living-rect", "coffee-table-too-small"), ("living-rect", "armchair-askew"),
         ("bedroom-rect", "bed-against-side-wall"), ("bedroom-rect", "nightstand-adrift"),
         ("office-small", "desk-facing-window"), ("office-small", "chair-boxed-in"),
         ("dining-rect", "table-too-close-to-wall"), ("bedroom-bay", "armchair-blocks-bay-window"),
-        ("living-narrow", "rug-wall-to-wall"),
+        ("living-narrow", "rug-wall-to-wall"), ("office-small", "desk-chair-turned-away"),
+        ("living-narrow", "route-through-seating"), ("living-rect", "side-table-facing-wall"),
+        ("living-rect", "plant-beside-door"), ("living-rect", "armchair-across-the-room"),
+        ("living-rect", "plant-ahead-of-door"), ("living-rect", "reading-chair-facing-wall"),
+        ("living-rect", "armchair-back-to-door"),
     ]
 
-    @Test func catalogHasTheNineteenSoftRulesWithTheirWeights() {
+    @Test func catalogHasTheSoftRulesWithTheirWeights() {
         let soft = RuleCatalog.standard.rules.filter { $0.severity != .hard }
         #expect(soft.map(\.id) == Self.cases.map(\.rule))
         for (rule, expected) in zip(soft, Self.cases) {
@@ -322,6 +358,98 @@ struct SoftRuleTests {
         #expect(finding.status == .fail, "\(finding.message)")
         let turn = try #require(finding.measurements.first { $0.name == "turn from the walls" })
         #expect(isClose(turn.value, 20, within: 1e-6))
+    }
+
+    // MARK: Alignment to the room's allowed directions (Task 6, owner decision of 2026-09-28)
+
+    /// An armchair 0.85 m square in the middle of `living-rect`, far from every wall, turned to `yaw`.
+    private func middleChairAlignment(yaw: Double, room: String = "living-rect") throws -> RuleFinding {
+        let chair = makeItem(
+            id: "armchair-1", kind: .armchair, size: ItemSize(width: 0.85, depth: 0.85, height: 0.85),
+            position: Vec2(x: 2.1, z: 2.3), yawDegrees: yaw)
+        return try #require(try evaluate(AlignmentRule(), room: room, items: [chair]).first)
+    }
+
+    @Test func anItemOnOneOfTheRoomsFortyFiveDegreeDirectionsIsAligned() throws {
+        for yaw in [45.0, 135, 225, 315] {
+            let finding = try middleChairAlignment(yaw: yaw)
+            #expect(finding.score == 1, "\(yaw): \(finding.message)")
+            #expect(finding.message.contains("the room's directions"), "\(finding.message)")
+        }
+        // In the bay room too, far from its angled walls.
+        let bay = try bayChairAlignment(at: Vec2(x: 2.0, z: 1.5), yaw: 135)
+        #expect(bay.score == 1, "\(bay.message)")
+    }
+
+    @Test func aTurnIsMeasuredFromTheNearestAllowedDirection() throws {
+        let finding = try middleChairAlignment(yaw: 40)
+        let turn = try #require(finding.measurements.first { $0.key == "turn" })
+        #expect(isClose(turn.value, 5, within: 1e-6))
+        #expect(isClose(try #require(finding.score), 0.6, within: 1e-6))
+    }
+
+    /// Task 6: seats are measured center to center, comfortable at 1.2–2.1 m and scoring 0 from 2.7 m (Merrell,
+    /// crediting Panero and Repetto; Hall; Sommer). `living-rect/good`'s sofa and lounge chair stand 2.78 m apart.
+    @Test func conversationIsMeasuredBetweenSeatCenters() throws {
+        let c = RuleConstants.standard
+        #expect(c.conversationDistanceIdeal == 1.2...2.1 && c.conversationDistanceAcceptable == 0.91...2.7)
+        // The lounge chair against wall-3, 2.78 m from the sofa center to center, made for the purpose.
+        let far = try #require(
+            try fixtureReport("living-rect", "armchair-across-the-room").findings("conversationDistance").first)
+        #expect(isClose(try #require(far.measurements.first).value, 2.78, within: 0.005))
+        #expect(far.score == 0)
+        // At the sofa's end, 1.81 m away: comfortable.
+        let good = try #require(try fixtureReport("living-rect", "good").findings("conversationDistance").first)
+        #expect(isClose(try #require(good.measurements.first).value, 1.81, within: 0.005))
+        #expect(good.score == 1)
+    }
+
+    /// Task 6: a coffee table is ideally 0.36–0.46 m from its sofa and scores 0 under 0.30 m and over 0.51 m (Merrell,
+    /// crediting Panero and Repetto). The 0.36 m legroom that fell short before is now ideal; 0.30 m scores 0.
+    @Test func theCoffeeTableGapFollowsThePublishedRange() throws {
+        let c = RuleConstants.standard
+        #expect(c.coffeeTableGapIdeal == 0.36...0.46 && c.coffeeTableGapAcceptable == 0.30...0.51)
+        #expect(try fixtureReport("living-rect", "legroom-36-cm").score("coffeeTableGap") == 1)
+        #expect(try fixtureReport("living-rect", "legroom-30-cm").score("coffeeTableGap") == 0)
+        #expect(try fixtureReport("living-rect", "good").score("coffeeTableGap") == 1)
+    }
+
+    /// Task 6: the primary seat is ideally 1.2–1.6 screen diagonals from the TV and scores 0 under 0.73 and over 2.5
+    /// (SMPTE, THX, ITU-R BT.500). `living-rect/good`'s sofa is 1.81 diagonals from its screen.
+    @Test func theTVViewingDistanceFollowsThePublishedRange() throws {
+        let c = RuleConstants.standard
+        #expect(c.tvViewingIdeal == 1.2...1.6 && c.tvViewingAcceptable == 0.73...2.5)
+        let good = try #require(try fixtureReport("living-rect", "good").findings("tvViewingDistance").first)
+        let ratio = try #require(good.measurements.first { $0.key == "diagonals" }).value
+        #expect(isClose(ratio, 1.81, within: 0.005))
+        #expect(isClose(try #require(good.score), (2.5 - ratio) / 0.9, within: 1e-3))
+        #expect(try fixtureReport("living-dining-open", "good").score("tvViewingDistance") ?? 0 >= 0.9)
+    }
+
+    /// Task 6 (controller's ruling of 2026-09-29): the focal point's sideways offset is judged against the seat's width,
+    /// ideally within a quarter of it and scoring 0 at half, never tighter than 0.30 m and 0.60 m. Anyone on a sofa
+    /// faces a hearth that lies within the sofa's width.
+    @Test func theSidewaysOffsetScalesWithTheSeat() throws {
+        let zone = Zone(id: "conversation", purpose: .conversation, focalPoint: .feature(id: "fireplace-1"))
+        func finding(_ kind: FurnitureKind, width: Double, x: Double) throws -> RuleFinding {
+            let seat = makeItem(
+                id: "seat-1", kind: kind, size: ItemSize(width: width, depth: 0.9, height: 0.85),
+                position: Vec2(x: x, z: 2.2), zoneID: "conversation")
+            return try #require(
+                try evaluate(SeatingFacesFocalRule(), room: "living-l-shaped", items: [seat], zones: [zone]).first)
+        }
+        // A 2.1 m sofa with the hearth's middle (x 3.0) 0.4 m off its center line, 1.85 m away (12° off its facing):
+        // inside a quarter of its width.
+        let sofa = try finding(.sofa, width: 2.1, x: 3.4)
+        let offset = try #require(sofa.measurements.first { $0.key == "offset" })
+        #expect(isClose(offset.value, 0.4, within: 1e-4))
+        #expect(offset.ideal == 0...0.525 && offset.acceptable == 0...1.05)
+        #expect(sofa.score == 1, "\(sofa.message)")
+        // An armchair keeps the minimums: 0.4 m off scores between.
+        let chair = try finding(.armchair, width: 0.8, x: 3.4)
+        let chairOffset = try #require(chair.measurements.first { $0.key == "offset" })
+        #expect(chairOffset.ideal == 0...0.30 && chairOffset.acceptable == 0...0.60)
+        #expect(isClose(try #require(chair.score), (0.6 - 0.4) / 0.3, within: 1e-3))
     }
 
     @Test func theDominantWallDirectionIgnoresShortAngledWalls() throws {

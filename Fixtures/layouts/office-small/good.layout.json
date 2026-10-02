@@ -71,12 +71,12 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 2.875,
-        "z" : 1.45
+        "z" : 1.62
       },
       "size" : {
         "depth" : 0.35,
         "height" : 1.8,
-        "width" : 0.9
+        "width" : 0.8
       },
       "yawDegrees" : 270,
       "zoneID" : "work"

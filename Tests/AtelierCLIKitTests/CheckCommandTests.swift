@@ -23,7 +23,7 @@ struct CheckCommandTests {
     @Test func checkGoodLayoutExitsZero() throws {
         let result = try check(["living-rect", "good"])
         #expect(result.status == 0)
-        #expect(result.output.hasPrefix("VALID · soft score 1.00"))
+        #expect(result.output.hasPrefix("VALID · soft score 0.96"))
         #expect(result.errors.isEmpty)
     }
 

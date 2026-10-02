@@ -1,0 +1,221 @@
+{
+  "items" : [
+    {
+      "depthRange" : {
+        "max" : 2.1,
+        "min" : 2.0
+      },
+      "heightRange" : {
+        "max" : 1.1,
+        "min" : 0.9
+      },
+      "id" : "bed-1",
+      "isAnchor" : true,
+      "kind" : "bed",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.55,
+        "min" : 1.35
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.45,
+        "min" : 0.35
+      },
+      "heightRange" : {
+        "max" : 0.65,
+        "min" : 0.55
+      },
+      "id" : "nightstand-1",
+      "isAnchor" : false,
+      "kind" : "nightstand",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.55,
+        "min" : 0.45
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.45,
+        "min" : 0.35
+      },
+      "heightRange" : {
+        "max" : 0.65,
+        "min" : 0.55
+      },
+      "id" : "nightstand-2",
+      "isAnchor" : false,
+      "kind" : "nightstand",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.55,
+        "min" : 0.45
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.35,
+        "min" : 0.25
+      },
+      "heightRange" : {
+        "max" : 0.6,
+        "min" : 0.45
+      },
+      "id" : "table-lamp-1",
+      "isAnchor" : false,
+      "kind" : "tableLamp",
+      "mount" : "surface",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.35,
+        "min" : 0.25
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.35,
+        "min" : 0.25
+      },
+      "heightRange" : {
+        "max" : 0.6,
+        "min" : 0.45
+      },
+      "id" : "table-lamp-2",
+      "isAnchor" : false,
+      "kind" : "tableLamp",
+      "mount" : "surface",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.35,
+        "min" : 0.25
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.5,
+        "min" : 0.4
+      },
+      "heightRange" : {
+        "max" : 0.5,
+        "min" : 0.43
+      },
+      "id" : "bench-1",
+      "isAnchor" : false,
+      "kind" : "bench",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.3,
+        "min" : 1.0
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 2.6,
+        "min" : 2.2
+      },
+      "heightRange" : {
+        "max" : 0.015,
+        "min" : 0.005
+      },
+      "id" : "rug-1",
+      "isAnchor" : false,
+      "kind" : "rug",
+      "mount" : "floor",
+      "required" : false,
+      "widthRange" : {
+        "max" : 2.4,
+        "min" : 1.8
+      },
+      "zoneID" : "sleeping"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "heightRange" : {
+        "max" : 0.2,
+        "min" : 0.1
+      },
+      "id" : "ceiling-light-1",
+      "isAnchor" : false,
+      "kind" : "ceilingLight",
+      "mount" : "surface",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "zoneID" : "sleeping"
+    }
+  ],
+  "rationale" : "A calm guest room: the bed on a wall with a nightstand and reading lamp at each side of its head, a bench on another wall for a suitcase, and little else.",
+  "relationships" : [
+    {
+      "item" : "bed-1",
+      "type" : "againstWall"
+    },
+    {
+      "items" : [
+        "nightstand-1",
+        "nightstand-2"
+      ],
+      "target" : {
+        "id" : "bed-1",
+        "type" : "item"
+      },
+      "type" : "flanking"
+    },
+    {
+      "item" : "table-lamp-1",
+      "target" : {
+        "id" : "nightstand-1",
+        "type" : "item"
+      },
+      "type" : "centeredOn"
+    },
+    {
+      "item" : "table-lamp-2",
+      "target" : {
+        "id" : "nightstand-2",
+        "type" : "item"
+      },
+      "type" : "centeredOn"
+    },
+    {
+      "item" : "bench-1",
+      "type" : "againstWall"
+    },
+    {
+      "items" : [
+        "bed-1"
+      ],
+      "legs" : "front",
+      "rug" : "rug-1",
+      "type" : "onRug"
+    }
+  ],
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "bed-1",
+        "type" : "item"
+      },
+      "id" : "sleeping",
+      "purpose" : "sleeping"
+    }
+  ]
+}

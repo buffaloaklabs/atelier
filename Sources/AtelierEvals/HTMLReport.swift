@@ -214,7 +214,8 @@ public enum HTMLReport {
         var html = """
             <article class="card \(verdict)" data-case="\(escape(outcome.caseID))" \
             data-model="\(escape(outcome.model))" data-path="\(escape(outcome.path))">
-            <header><h3>\(escape(outcome.model))</h3><span class="badge \(verdict)">\(verdict.uppercased())</span></header>
+            <header><h3>\(escape(outcome.model))\(outcome.path == "direct" ? "" : " (\(escape(outcome.path)))")</h3>\
+            <span class="badge \(verdict)">\(verdict.uppercased())</span></header>
 
             """
         if let plan {
@@ -233,6 +234,7 @@ public enum HTMLReport {
             html += escape(outcome.record.rawJSON.isEmpty ? "(empty)" : outcome.record.rawJSON) + "</pre></details>\n"
         }
         html += facts(outcome)
+        if let repair = outcome.repair { html += "<p class=\"repair\">\(escape(repairSentence(repair)))</p>\n" }
         if !outcome.record.issues.isEmpty {
             html += "<details class=\"issues\"><summary>Conversion issues</summary><ul>"
             html += outcome.record.issues.map { "<li>\(escape("\($0.path): \($0.problem)"))</li>" }.joined()
@@ -323,6 +325,24 @@ public enum HTMLReport {
         if !outcome.unzonedKinds.isEmpty { facts.append("In no zone: " + outcome.unzonedKinds.joined(separator: ", ")) }
         if !record.issues.isEmpty { facts.append(count(record.issues.count, "conversion issue")) }
         return "<p class=\"facts muted\">\(escape(facts.joined(separator: " · ")))</p>\n"
+    }
+
+    /// What repair did to a recorded layout, in a sentence with lengths in feet and inches, and each soft finding it
+    /// lowered.
+    static func repairSentence(_ repair: RepairSummary) -> String {
+        let seconds = String(format: "%.2f s", repair.seconds)
+        if let rejection = repair.rejection {
+            return "Repair rejected the layout (\(seconds)): \(rejection)"
+        }
+        guard repair.itemsMoved > 0 || repair.itemsSnapped > 0 else {
+            return "Repair left the layout as it was (\(seconds))."
+        }
+        let after = repair.softScoreAfter.map { String(format: "%.2f", $0) } ?? "—"
+        return "Repair moved \(count(repair.itemsMoved, "item")) (\(Length.feetAndInches(repair.totalDisplacement)) in "
+            + "all) and turned \(count(repair.itemsSnapped, "item")) (at most "
+            + "\(String(format: "%.1f", repair.largestRotation))°); soft score "
+            + "\(String(format: "%.2f", repair.softScoreBefore)) → \(after); \(seconds)."
+            + (repair.softLosses.isEmpty ? "" : " Lowered: " + repair.softLosses.joined(separator: "; ") + ".")
     }
 
     /// Up to five soft rules, most costly first, where a rule's cost is its weight times (1 − its score), each with

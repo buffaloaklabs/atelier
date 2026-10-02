@@ -25,7 +25,8 @@ public struct ContainmentRule: DesignRule {
                 let outside = depthOutside(shape, of: context.outline)
                 let inside = context.outline.contains(shape, tolerance: tolerance)
                 let measurement = RuleMeasurement(
-                    name: "distance outside the room", value: outside, unit: .meters, acceptable: 0...tolerance)
+                    key: "outside", name: "distance outside the room", value: outside, unit: .meters,
+                    acceptable: 0...tolerance)
                 findings.append(
                     inside
                         ? finding(
@@ -55,7 +56,7 @@ public struct ContainmentRule: DesignRule {
         let nearest = gaps.min { $0.gap < $1.gap }
         let gap = nearest?.gap ?? .infinity
         let measurement = RuleMeasurement(
-            name: "gap between its back and the wall", value: gap, unit: .meters,
+            key: "wallGap", name: "gap between its back and the wall", value: gap, unit: .meters,
             acceptable: 0...context.constants.wallMountTolerance)
         if let nearest, gap <= context.constants.wallMountTolerance {
             if let blocked = openingCovered(by: item, on: nearest.wall, in: context.room) {
@@ -67,7 +68,8 @@ public struct ContainmentRule: DesignRule {
                     measurements: [
                         measurement,
                         RuleMeasurement(
-                            name: "overlap with \(blocked.opening.id) along the wall", value: blocked.overlap,
+                            key: "openingOverlap", name: "overlap with \(blocked.opening.id) along the wall",
+                            value: blocked.overlap,
                             unit: .meters, acceptable: 0...0),
                     ],
                     overlays: [Overlay(.shape(item.footprint.shape), kind: .violation)])
@@ -113,4 +115,21 @@ func depthOutside(_ shape: ConvexShape, of outline: Polygon) -> Double {
         }
     }
     return deepest
+}
+
+extension ContainmentRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "outside", unit: .meters, acceptable: 0...c.containmentTolerance,
+                constants: ["containmentTolerance"]),
+            RuleThreshold(
+                key: "wallGap", unit: .meters, acceptable: 0...c.wallMountTolerance, constants: ["wallMountTolerance"]),
+            RuleThreshold(key: "openingOverlap", unit: .meters, acceptable: 0...0),
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["containmentTolerance", "wallMountTolerance", "wallMountAngleTolerance"]
+    }
 }

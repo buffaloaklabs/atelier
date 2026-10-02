@@ -40,8 +40,11 @@ public struct RuleReport: Codable, Sendable, Equatable {
     public var hardFailureCount: Int
     /// The weighted mean of the soft rules' scores over the rules with at least one applicable finding, each rule
     /// contributing `ruleScore` of its findings (0.75 × worst + 0.25 × mean); 1 when no soft rule applies.
+    /// In `.hardOnly` and `.firstHardFailure` no soft rule runs and it is 0, which is not a score: a report that sorts by
+    /// it must first check that the soft rules ran.
     public var softScore: Double
-    /// One summary per rule, in catalog order.
+    /// One summary per rule run, in catalog order. In `.firstHardFailure` the failing rule's summary counts only the
+    /// findings kept, up to its first failure.
     public var summaries: [RuleSummary]
 
     public init(
@@ -67,8 +70,9 @@ public struct RuleReport: Codable, Sendable, Equatable {
     /// rest. Prompts quote it from here.
     public static let worstFindingWeight = 0.75
 
-    /// The report for `rules`, where `findings[i]` holds what `rules[i]` found.
-    init(rules: [any DesignRule], findings: [[RuleFinding]]) {
+    /// The report for `rules`, where `findings[i]` holds what `rules[i]` found. Without `scoresSoftRules` (an
+    /// evaluation of the hard rules alone) the soft score is 0.
+    init(rules: [any DesignRule], findings: [[RuleFinding]], scoresSoftRules: Bool = true) {
         var summaries: [RuleSummary] = []
         var weighted = 0.0
         var totalWeight = 0.0
@@ -94,6 +98,7 @@ public struct RuleReport: Codable, Sendable, Equatable {
         let hardFailures = all.filter { $0.severity == .hard && $0.status == .fail }.count
         self.init(
             findings: all, isValid: hardFailures == 0, hardFailureCount: hardFailures,
-            softScore: roundedForReport(totalWeight > 0 ? weighted / totalWeight : 1), summaries: summaries)
+            softScore: scoresSoftRules ? roundedForReport(totalWeight > 0 ? weighted / totalWeight : 1) : 0,
+            summaries: summaries)
     }
 }

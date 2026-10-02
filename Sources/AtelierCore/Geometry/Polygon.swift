@@ -98,9 +98,15 @@ public struct Polygon: Codable, Sendable, Hashable {
     public func contains(_ point: Vec2) -> Bool {
         if distanceToBoundary(from: point) <= 1e-9 { return true }
         var inside = false
-        for edge in edges where (edge.a.z > point.z) != (edge.b.z > point.z) {
-            let crossingX = edge.a.x + (point.z - edge.a.z) / (edge.b.z - edge.a.z) * (edge.b.x - edge.a.x)
-            if point.x < crossingX { inside.toggle() }
+        let count = vertices.count
+        guard count >= 2 else { return false }
+        for index in 0..<count {
+            let a = vertices[index]
+            let b = vertices[(index + 1) % count]
+            if (a.z > point.z) != (b.z > point.z) {
+                let crossingX = a.x + (point.z - a.z) / (b.z - a.z) * (b.x - a.x)
+                if point.x < crossingX { inside.toggle() }
+            }
         }
         return inside
     }
@@ -130,7 +136,13 @@ public struct Polygon: Codable, Sendable, Hashable {
     }
 
     public func distanceToBoundary(from point: Vec2) -> Double {
-        edges.map { $0.distance(to: point) }.min() ?? .infinity
+        let count = vertices.count
+        guard count >= 2 else { return .infinity }
+        var nearest = Double.infinity
+        for index in 0..<count {
+            nearest = min(nearest, Segment(a: vertices[index], b: vertices[(index + 1) % count]).distance(to: point))
+        }
+        return nearest
     }
 
     /// The part of this polygon inside the convex `shape` (Sutherland–Hodgman). The polygon may be non-convex; when the

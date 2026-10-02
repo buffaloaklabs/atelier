@@ -38,6 +38,43 @@ struct FixturesCommandTests {
         let cases = output.split(separator: "\n").filter { $0.hasPrefix("ok  case    ") }
         #expect(cases.count == 16)
         #expect(cases.contains { $0.hasPrefix("ok  case    living-rect--family-movie-nights  reference passes ") })
+        let intents = output.split(separator: "\n").filter { $0.hasPrefix("ok  intent  ") }
+        #expect(intents.count == 16)
+        #expect(intents.contains { $0.hasPrefix("ok  intent  living-rect--family-movie-nights  ") })
+    }
+
+    @Test func anIntentThatDoesNotValidateOrLacksACaseFailsTheCommand() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = "living-rect--family-movie-nights"
+        let source = fixturesRoot.deletingLastPathComponent().appendingPathComponent("Evals")
+        for directory in ["rooms", "intents", "evals/cases", "evals/reference"] {
+            try FileManager.default.createDirectory(
+                at: root.appendingPathComponent(directory), withIntermediateDirectories: true)
+        }
+        try FileManager.default.copyItem(
+            at: fixturesRoot.appendingPathComponent("rooms/living-rect.room.json"),
+            to: root.appendingPathComponent("rooms/living-rect.room.json"))
+        for file in ["cases/\(id).case.json", "reference/\(id).layout.json"] {
+            try FileManager.default.copyItem(
+                at: source.appendingPathComponent(file), to: root.appendingPathComponent("evals/\(file)"))
+        }
+        var intent = try FixtureCatalog(root: fixturesRoot).intent(id)
+        intent.relationships.append(.againstWall(item: "ghost-1", wallID: nil))
+        try ContractCoding.encoder.encode(intent).write(to: root.appendingPathComponent("intents/\(id).intent.json"))
+        try FileManager.default.copyItem(
+            at: fixturesRoot.appendingPathComponent("intents/\(id).intent.json"),
+            to: root.appendingPathComponent("intents/stray.intent.json"))
+
+        let command = try FixturesCommand.parse([
+            "--root", root.path, "--evals", root.appendingPathComponent("evals").path,
+        ])
+        var output = ""
+        var errors = ""
+        #expect(throws: ExitCode.failure) { try command.run(output: &output, errors: &errors) }
+        #expect(errors.contains("FAIL intent  \(id): "), "\(errors)")
+        #expect(errors.contains("names unknown item 'ghost-1'"), "\(errors)")
+        #expect(errors.contains("FAIL intent  stray: no eval case named 'stray'"), "\(errors)")
     }
 
     @Test func aReferenceThatDoesNotPassFailsTheCommand() throws {

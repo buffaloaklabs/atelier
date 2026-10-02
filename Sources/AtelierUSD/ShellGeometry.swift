@@ -1,0 +1,220 @@
+import AtelierCore
+import Foundation
+
+/// A point in the room's frame: meters, Y up, +x and +z as in plan.
+struct Vec3: Equatable, Sendable {
+    var x: Double
+    var y: Double
+    var z: Double
+
+    init(x: Double, y: Double, z: Double) {
+        self.x = x
+        self.y = y
+        self.z = z
+    }
+
+    init(_ plan: Vec2, y: Double) {
+        self.init(x: plan.x, y: y, z: plan.z)
+    }
+
+    static func - (lhs: Vec3, rhs: Vec3) -> Vec3 { Vec3(x: lhs.x - rhs.x, y: lhs.y - rhs.y, z: lhs.z - rhs.z) }
+
+    func dot(_ other: Vec3) -> Double { x * other.x + y * other.y + z * other.z }
+
+    func cross(_ other: Vec3) -> Vec3 {
+        Vec3(x: y * other.z - z * other.y, y: z * other.x - x * other.z, z: x * other.y - y * other.x)
+    }
+}
+
+/// A convex polygon in plan swept straight up from `bottom` to `top`: a wall piece, a fixed feature, an item's box.
+struct Prism: Equatable, Sendable {
+    var base: [Vec2]
+    var bottom: Double
+    var top: Double
+
+    /// The box of `box` from `bottom` to `top`.
+    init(_ box: OrientedBox, bottom: Double, top: Double) {
+        self.init(base: box.corners, bottom: bottom, top: top)
+    }
+
+    init(base: [Vec2], bottom: Double, top: Double) {
+        self.base = base
+        self.bottom = bottom
+        self.top = top
+    }
+}
+
+/// A polygon mesh as USD stores it: points, one normal per point, and faces as counts and indices. Every face has
+/// points of its own, so each face is shaded flat whatever the renderer does with the normals.
+struct MeshData: Equatable, Sendable {
+    var points: [Vec3] = []
+    var normals: [Vec3] = []
+    var faceVertexCounts: [Int32] = []
+    var faceVertexIndices: [Int32] = []
+
+    var isEmpty: Bool { faceVertexCounts.isEmpty }
+
+    /// Adds one planar face whose front faces `normal`. The corners are reordered, if need be, so they run
+    /// counterclockwise seen from the front, as USD's default right-handed orientation reads them.
+    mutating func addFace(_ corners: [Vec3], normal: Vec3) {
+        guard corners.count >= 3 else { return }
+        var ordered = corners
+        let winding = (corners[1] - corners[0]).cross(corners[2] - corners[0])
+        if winding.dot(normal) < 0 { ordered.reverse() }
+        let first = Int32(points.count)
+        points += ordered
+        // Adding 0 turns a negative zero into 0, so the file never reads `-0`.
+        let unit = Vec3(x: normal.x + 0, y: normal.y + 0, z: normal.z + 0)
+        normals += Array(repeating: unit, count: ordered.count)
+        faceVertexCounts.append(Int32(ordered.count))
+        faceVertexIndices += (0..<Int32(ordered.count)).map { first + $0 }
+    }
+
+    /// Adds the six (or more) faces of a prism with a convex base.
+    mutating func addPrism(_ prism: Prism) {
+        let base = prism.base
+        guard base.count >= 3, prism.top - prism.bottom > 1e-9 else { return }
+        let center = base.reduce(Vec2.zero, +) * (1 / Double(base.count))
+        addFace(base.map { Vec3($0, y: prism.top) }, normal: Vec3(x: 0, y: 1, z: 0))
+        addFace(base.map { Vec3($0, y: prism.bottom) }, normal: Vec3(x: 0, y: -1, z: 0))
+        for index in base.indices {
+            let a = base[index]
+            let b = base[(index + 1) % base.count]
+            let edge = b - a
+            guard edge.length > 1e-9 else { continue }
+            var outward = Vec2(x: edge.z, z: -edge.x).normalized
+            if outward.dot(a - center) < 0 { outward = -outward }
+            addFace(
+                [Vec3(a, y: prism.bottom), Vec3(b, y: prism.bottom), Vec3(b, y: prism.top), Vec3(a, y: prism.top)],
+                normal: Vec3(x: outward.x, y: 0, z: outward.z))
+        }
+    }
+
+    /// Adds a flat polygon at height `y`, split into triangles, facing up or down.
+    mutating func addPolygon(_ polygon: [Vec2], y: Double, facingUp: Bool) {
+        let normal = Vec3(x: 0, y: facingUp ? 1 : -1, z: 0)
+        for triangle in ShellGeometry.triangulate(polygon) {
+            addFace(triangle.map { Vec3($0, y: y) }, normal: normal)
+        }
+    }
+
+    /// The smallest and largest coordinates of the points, USD's `extent`.
+    var extent: (min: Vec3, max: Vec3) {
+        var low = Vec3(x: .infinity, y: .infinity, z: .infinity)
+        var high = Vec3(x: -.infinity, y: -.infinity, z: -.infinity)
+        for point in points {
+            low = Vec3(x: min(low.x, point.x), y: min(low.y, point.y), z: min(low.z, point.z))
+            high = Vec3(x: max(high.x, point.x), y: max(high.y, point.y), z: max(high.z, point.z))
+        }
+        return (low, high)
+    }
+}
+
+/// The room's shell as prisms and polygons, in the room's frame.
+enum ShellGeometry {
+    /// The pieces of one wall: a band `thickness` deep on the outside of the wall line, from the floor to the wall's
+    /// height, with a gap for each opening in it.
+    ///
+    /// A door, passage or closet door leaves a gap from the floor to its head (`sillHeight + height`), a window from
+    /// its sill to its head; the wall above a head and below a sill stays. At a convex corner the band runs on past
+    /// the corner by `thickness × tan(turn / 2)`, which closes the corner exactly (`thickness` at a right angle): the
+    /// line it runs along lies outside the room there. At a reflex corner, such as an L-shaped room's inner corner,
+    /// it stops at the corner, since running on would take it into the room.
+    static func wallPieces(of index: Int, in room: Room, thickness: Double) -> [Prism] {
+        let walls = room.walls
+        let wall = walls[index]
+        let length = wall.length
+        guard length > 1e-9 else { return [] }
+        let direction = wall.segment.direction
+        let outward = -wall.inwardNormal
+        let previous = walls[(index + walls.count - 1) % walls.count]
+        let next = walls[(index + 1) % walls.count]
+        let startExtension = cornerExtension(
+            incoming: previous.segment.direction, outgoing: direction, thickness: thickness)
+        let endExtension = cornerExtension(incoming: direction, outgoing: next.segment.direction, thickness: thickness)
+        let height = wall.height
+
+        func piece(from start: Double, to end: Double, bottom: Double, top: Double) -> Prism? {
+            guard end - start > 1e-9, top - bottom > 1e-9 else { return nil }
+            let a = wall.start + direction * start
+            let b = wall.start + direction * end
+            return Prism(
+                base: [a, b, b + outward * thickness, a + outward * thickness], bottom: bottom, top: top)
+        }
+
+        let openings = room.openings.filter { $0.wallID == wall.id }
+            .map { opening -> (start: Double, end: Double, opening: Opening) in
+                (max(0, opening.offset), min(length, opening.offset + opening.width), opening)
+            }
+            .filter { $0.end > $0.start }
+            .sorted { ($0.start, $0.end) < ($1.start, $1.end) }
+
+        var pieces: [Prism] = []
+        var cursor = -startExtension
+        for gap in openings {
+            if let solid = piece(from: cursor, to: gap.start, bottom: 0, top: height) { pieces.append(solid) }
+            cursor = max(cursor, gap.end)
+            let opening = gap.opening
+            let head = min(height, opening.sillHeight + opening.height)
+            if opening.kind == .window,
+                let sill = piece(from: gap.start, to: gap.end, bottom: 0, top: min(height, opening.sillHeight))
+            {
+                pieces.append(sill)
+            }
+            if let lintel = piece(from: gap.start, to: gap.end, bottom: head, top: height) { pieces.append(lintel) }
+        }
+        if let solid = piece(from: cursor, to: length + endExtension, bottom: 0, top: height) { pieces.append(solid) }
+        return pieces
+    }
+
+    /// How far a wall's band runs past a corner so it meets the next wall's band: `thickness × tan(turn / 2)` at a
+    /// convex corner, at most four times `thickness` (a corner sharper than about 28° is left partly open rather than
+    /// grown a long spike), and 0 at a reflex or straight corner.
+    static func cornerExtension(incoming: Vec2, outgoing: Vec2, thickness: Double) -> Double {
+        // Outlines run counterclockwise from above, where a counterclockwise turn has a negative cross product.
+        guard incoming.cross(outgoing) < -1e-9 else { return 0 }
+        let turn = acos(min(1, max(-1, incoming.dot(outgoing))))
+        return min(thickness * tan(turn / 2), 4 * thickness)
+    }
+
+    /// Splits a simple polygon into triangles by ear clipping, deterministically: the first ear in vertex order is cut
+    /// each time.
+    static func triangulate(_ polygon: [Vec2]) -> [[Vec2]] {
+        var remaining = polygon
+        guard remaining.count >= 3 else { return [] }
+        let orientation: Double = Polygon(vertices: polygon).signedArea < 0 ? -1 : 1
+        var triangles: [[Vec2]] = []
+        while remaining.count > 3 {
+            let count = remaining.count
+            let ear = (0..<count).first { index in
+                let a = remaining[(index + count - 1) % count]
+                let b = remaining[index]
+                let c = remaining[(index + 1) % count]
+                // A convex vertex turns the same way as the polygon runs (the shoelace sum and `cross` agree in sign).
+                guard (b - a).cross(c - b) * orientation > 1e-12 else { return false }
+                return !remaining.enumerated().contains { other, point in
+                    other != index && other != (index + count - 1) % count && other != (index + 1) % count
+                        && contains(point, triangle: a, b, c)
+                }
+            }
+            // A polygon with no ear is degenerate; cut the first vertex so the loop ends.
+            let index = ear ?? 0
+            triangles.append([
+                remaining[(index + count - 1) % count], remaining[index], remaining[(index + 1) % count],
+            ])
+            remaining.remove(at: index)
+        }
+        triangles.append(remaining)
+        return triangles
+    }
+
+    /// Whether `point` lies inside the triangle or on its edge.
+    private static func contains(_ point: Vec2, triangle a: Vec2, _ b: Vec2, _ c: Vec2) -> Bool {
+        let d1 = (b - a).cross(point - a)
+        let d2 = (c - b).cross(point - b)
+        let d3 = (a - c).cross(point - c)
+        let hasNegative = d1 < -1e-12 || d2 < -1e-12 || d3 < -1e-12
+        let hasPositive = d1 > 1e-12 || d2 > 1e-12 || d3 > 1e-12
+        return !(hasNegative && hasPositive)
+    }
+}

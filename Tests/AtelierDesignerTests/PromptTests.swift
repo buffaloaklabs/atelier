@@ -193,7 +193,7 @@ struct PromptTests {
         #expect(text.contains("0.83 m"))
         #expect(text.contains("0.67 m"))
         let standard = RuleDigest.text(catalog: .standard, constants: .standard)
-        #expect(standard.contains("0.41–0.46 m"))
+        #expect(standard.contains("ideally 0.36–0.46 m and acceptably 0.30–0.51 m"))
         #expect(standard.contains("0.76 m"))
     }
 
@@ -286,6 +286,7 @@ struct PromptTests {
         let line = try digestLine("alignment", constants: constants)
         #expect(line.contains("any wall within 1.25 m of its footprint"), "\(line)")
         #expect(line.contains("the room's dominant wall direction"), "\(line)")
+        #expect(line.contains("45° steps from the room's main wall direction"), "\(line)")
     }
 
     @Test func digestSaysAWallItemMayNotCrossAnOpening() throws {
@@ -323,6 +324,105 @@ struct PromptTests {
         room.mainEntryID = "door-1"
         let text = RoomDescriber.describe(room)
         #expect(text.contains("Main entry: door-1."))
+    }
+
+    @Test func digestStatesTheDeskChairThresholds() throws {
+        var constants = RuleConstants.standard
+        constants.deskChairDistanceIdeal = 0...0.12
+        constants.deskChairDistanceAcceptable = 0...0.33
+        constants.deskChairAngleIdeal = 0...14
+        constants.deskChairAngleAcceptable = 0...44
+        let line = try digestLine("deskChairAtDesk", constants: constants)
+        for text in [
+            "ideally at most 0.12 m", "acceptably at most 0.33 m", "ideally at most 14°", "acceptably at most 44°",
+        ] {
+            #expect(line.contains(text), "\(text): \(line)")
+        }
+        #expect(line.contains("seat line"), "\(line)")
+        #expect(!line.contains(DeskChairAtDeskRule().rationale), "\(line)")
+    }
+
+    @Test func digestStatesTheRouteThroughSeatingThresholds() throws {
+        var constants = RuleConstants.standard
+        constants.routeInCorridorAcceptable = 0...0.27
+        let line = try digestLine("routeAvoidsSeating", constants: constants)
+        #expect(line.contains("ideally 0.00 m and acceptably at most 0.27 m"), "\(line)")
+        #expect(line.contains("viewing corridor"), "\(line)")
+        #expect(line.contains("one entry"), "\(line)")
+        #expect(line.contains("a point on a wall are always judged in full"), "\(line)")
+        #expect(line.contains("no wider than 0.35 m"), "\(line)")
+    }
+
+    @Test func digestStatesTheFrontUseDepths() throws {
+        var constants = RuleConstants.standard
+        constants.frontUseDepthShelving = 0.63
+        constants.frontUseDepthDresser = 0.93
+        constants.frontUseDepthSmallTable = 0.42
+        constants.frontOpenAcceptableShare = 0.4
+        let line = try digestLine("frontIsOpen", constants: constants)
+        for text in [
+            "0.63 m (scoring 0 at 0.252 m) for a bookshelf", "0.93 m (scoring 0 at 0.372 m) for a dresser",
+            "0.42 m (scoring 0 at 0.168 m) for a side table", "0.60 m (scoring 0 at 0.240 m) for a sofa",
+            "at least 40% of it", "coffee tables and ottomans never count", "any other item the seat faces counts",
+        ] {
+            #expect(line.contains(text), "\(text): \(line)")
+        }
+    }
+
+    @Test func digestStatesTheSeatFacingTheRoomThresholds() throws {
+        var constants = RuleConstants.standard
+        constants.seatWallAheadIdeal = 1.3...Double.infinity
+        constants.seatWallAheadAcceptable = 0.7...Double.infinity
+        constants.seatCenterBehindAcceptable = 0...1.1
+        let line = try digestLine("seatFacesRoom", constants: constants)
+        #expect(line.contains("ideally at least 1.30 m and acceptably at least 0.70 m"), "\(line)")
+        #expect(line.contains("acceptably at most 1.10 m behind it"), "\(line)")
+        #expect(line.contains("ideally at most 15° and acceptably at most 30°"), "\(line)")
+    }
+
+    @Test func digestStatesTheGroupOpeningThreshold() throws {
+        var constants = RuleConstants.standard
+        constants.groupClosedShareAcceptable = 0...0.4
+        let line = try digestLine("groupOpensToEntry", constants: constants)
+        #expect(line.contains("ideally 0% and acceptably at most 40%"), "\(line)")
+    }
+
+    /// The sentence quotes `doorClearDepth`'s own two depths and, apart, `doorApproachDepth`: set to differ, each
+    /// shows its own value (fix round 2 of Task 6b).
+    @Test func digestStatesTheDoorDepthThresholds() throws {
+        var constants = RuleConstants.standard
+        constants.doorClearDepthIdeal = 1.3...Double.infinity
+        constants.doorClearDepthAcceptable = 0.8...Double.infinity
+        let line = try digestLine("doorClearDepth", constants: constants)
+        #expect(line.contains("ideally at least 1.30 m and acceptably at least 0.80 m"), "\(line)")
+        #expect(line.contains("doorApproachClear separately keeps the first 0.76 m clear"), "\(line)")
+    }
+
+    @Test func digestStatesTheDoorwayThresholds() throws {
+        var constants = RuleConstants.standard
+        constants.doorwayClearIdeal = 0.48...Double.infinity
+        constants.doorwayClearAcceptable = 0.17...Double.infinity
+        let line = try digestLine("doorwayUncrowded", constants: constants)
+        #expect(line.contains("ideally at least 0.48 m and acceptably at least 0.17 m away"), "\(line)")
+        #expect(line.contains("within 0.76 m of that wall"), "\(line)")
+    }
+
+    @Test func digestSaysConversationIsMeasuredBetweenSeatCenters() throws {
+        let line = try digestLine("conversationDistance")
+        #expect(line.contains("ideally 1.20–2.10 m and acceptably 0.91–2.70 m apart"), "\(line)")
+        #expect(line.contains("measured between their centers"), "\(line)")
+        #expect(!line.contains("front edges"), "\(line)")
+    }
+
+    @Test func digestStatesTheTVViewingRange() throws {
+        let line = try digestLine("tvViewingDistance")
+        #expect(line.contains("ideally 1.20–1.60 and acceptably 0.73–2.50"), "\(line)")
+    }
+
+    @Test func digestSaysTheSidewaysOffsetScalesWithTheSeat() throws {
+        let line = try digestLine("seatingFacesFocal")
+        #expect(line.contains("ideally at most 25% of the seat's width (at least 0.30 m)"), "\(line)")
+        #expect(line.contains("acceptably at most 50% of it (at least 0.60 m)"), "\(line)")
     }
 
     @Test func digestDescribesEveryStandardRule() {

@@ -154,7 +154,7 @@ private struct Conversion {
             kept.locked = true
             kept.placedBy = .user
             if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
-                if let resolved = Self.prefixVariant(of: zoneID, in: zoneIDs) {
+                if let resolved = ZonePrefix.variant(of: zoneID, in: zoneIDs) {
                     issue(
                         "/keptItems/\(index)/zoneID",
                         "names zone '\(zoneID)', which the proposal calls '\(resolved)'; it was assigned to that zone")
@@ -169,17 +169,6 @@ private struct Conversion {
             result.append(kept)
         }
         return result
-    }
-
-    /// The prefix a model may put before a zone's purpose to make its ID, as the answer format's example once did.
-    static let zonePrefix = "zone-"
-
-    /// The ID in `zoneIDs` that differs from `zoneID` only by `zonePrefix`, when there is exactly one.
-    static func prefixVariant(of zoneID: String, in zoneIDs: Set<String>) -> String? {
-        var candidates = [zonePrefix + zoneID]
-        if zoneID.hasPrefix(zonePrefix) { candidates.append(String(zoneID.dropFirst(zonePrefix.count))) }
-        let matches = candidates.filter(zoneIDs.contains)
-        return matches.count == 1 ? matches[0] : nil
     }
 
     private mutating func convertItems(zoneIDs: Set<String>) -> [PlacedItem] {
@@ -319,8 +308,21 @@ private struct Conversion {
     }
 }
 
+/// The prefix a model may put before a zone's purpose to make its ID, as the direct answer format's example once did.
+enum ZonePrefix {
+    static let prefix = "zone-"
+
+    /// The ID in `zoneIDs` that differs from `zoneID` only by `prefix`, when there is exactly one.
+    static func variant(of zoneID: String, in zoneIDs: Set<String>) -> String? {
+        var candidates = [prefix + zoneID]
+        if zoneID.hasPrefix(prefix) { candidates.append(String(zoneID.dropFirst(prefix.count))) }
+        let matches = candidates.filter(zoneIDs.contains)
+        return matches.count == 1 ? matches[0] : nil
+    }
+}
+
 /// Whether `value` can be a contract ID: non-empty with no whitespace.
-private func isIdentifier(_ value: String) -> Bool {
+func isIdentifier(_ value: String) -> Bool {
     !value.isEmpty && !value.contains { $0.isWhitespace }
 }
 

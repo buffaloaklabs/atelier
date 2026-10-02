@@ -12,9 +12,23 @@ lint:
 format:
     xcrun swift format format --in-place --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared
 
-# Run the unit tests.
+# Run the unit tests, at most two thirds of the cores' worth at once (`ATELIER_TEST_WIDTH` sets another number), so
+# the rest of the machine keeps some cores. With every core busy, the load average climbs far past the core count.
 test:
-    swift test
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    width="${ATELIER_TEST_WIDTH:-$(( $(getconf _NPROCESSORS_ONLN) * 2 / 3 ))}"
+    if [ "$width" -lt 1 ]; then width=1; fi
+    SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="$width" swift test
+
+# Solve every fixture intent with the default options in a release build and check the solver's targets: at least one
+# valid layout, the best scoring at least 0.80 and the case's minimum, and under 5 seconds, measured one intent at a
+# time in a process of its own while the load average is under 10 (it waits up to two minutes per intent for that, and
+# fails when it cannot measure). Then the solver's property tests over all sixteen, in a second process.
+solver-targets:
+    swift build --configuration release -Xswiftc -enable-testing --build-tests
+    ATELIER_SOLVER_TARGETS=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter solvesEveryFixtureIntent
+    swift test --configuration release -Xswiftc -enable-testing --skip-build --filter SolverIntentTests --skip solvesEveryFixtureIntent
 
 # Everything that must pass before a commit.
 check: lint test schema-check fixtures
@@ -65,6 +79,14 @@ eval *ARGS:
     set -o errexit -o nounset -o pipefail
     executable="$(just signed-cli)"
     "$executable" eval {{ ARGS }}
+
+# Run `atelier eval` with the given arguments from a release build, without the signed CLI (so not `pcc`): the intent
+# path's solves run about twenty times slower in a debug build, so its solver times are only comparable in release.
+eval-release *ARGS:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    swift build --configuration release --product atelier >&2
+    "$(swift build --configuration release --show-bin-path)/atelier" eval {{ ARGS }}
 
 # Generate the M1 capture spike's Xcode project and build both apps for a generic device.
 capture-apps:

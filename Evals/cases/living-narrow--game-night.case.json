@@ -21,7 +21,9 @@
     "coffeeTableGap",
     "focalPointDefined",
     "wallAnchoring",
-    "primaryWalkway"
+    "primaryWalkway",
+    "routeAvoidsSeating",
+    "frontIsOpen"
   ],
   "id" : "living-narrow--game-night",
   "minimumSoftScore" : 0.7,

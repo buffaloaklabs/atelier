@@ -112,13 +112,55 @@ public enum RuleDigest {
                 + "\(M.meters(c.primaryWalkwayAcceptable)). Paths are measured from just inside each door or passage, "
                 + "so a doorway's own width does not limit them."
         },
+        "routeAvoidsSeating": { c in
+            "the route primaryWalkway draws between each pair of doors and passages does not pass between a seat and "
+                + "what it faces. For the primary seat of each conversation, media and reading zone with a focal point, "
+                + "the viewing corridor is the area between the seat's front edge and the focal item's front edge, or "
+                + "the focal point itself when it is not an item (a fireplace's front, an opening, a point on a wall). "
+                + "The longest stretch of any one route inside a corridor is ideally \(M.meters(c.routeInCorridorIdeal.upperBound)) "
+                + "and acceptably \(M.meters(c.routeInCorridorAcceptable)), so run the way between entries behind the "
+                + "seats or beside the group. When the focal point is part of the room (a fireplace or an opening), the "
+                + "crossing counts only as far as the room itself, with just the seat in it, leaves a way between the "
+                + "two entries around the seat's view: not at all when that way is no wider than "
+                + "\(M.meters(c.sidleWidth)), fully when it is as wide as the route, in proportion between. A TV, any "
+                + "other focal item and a point on a wall are always judged in full. Not judged in a room with one "
+                + "entry."
+        },
+        "groupOpensToEntry": { c in
+            "a conversation, media or reading zone with two or more lounge seats opens toward its entry: the room's "
+                + "main entry, else the door or passage nearest the mean of the seats' centers. Seen from just "
+                + "inside that entry, the seats span an angle; the share of it covered by the backs "
+                + "of seats whose back faces the entry is ideally \(M.percent(c.groupClosedShareIdeal.upperBound)) "
+                + "and acceptably \(M.percent(c.groupClosedShareAcceptable)). A seat facing its zone's focal point when "
+                + "that is a fixed feature or an opening (a fireplace, a window) is exempt: its back does not count "
+                + "while it faces the focal point within \(M.degrees(c.seatingFacingAngleIdeal.upperBound)), counts "
+                + "fully beyond \(M.degrees(c.seatingFacingAngleAcceptable.upperBound)), and in proportion between; a "
+                + "TV or other focal item earns no exemption. Otherwise place no seat with its back to the way in. A "
+                + "zone with one seat is not judged."
+        },
         "seatingFacesFocal": { c in
             "in each conversation, media and reading zone with a focal point, the primary seat (the zone's widest "
                 + "lounge seat) looks at the focal point. The angle between the seat's facing and the direction from "
                 + "the middle of its front edge to the focal point is ideally \(M.degrees(c.seatingFacingAngleIdeal)) "
                 + "and acceptably \(M.degrees(c.seatingFacingAngleAcceptable)), and the focal point lies to one side "
-                + "of the seat's center line by ideally \(M.meters(c.seatingOffsetIdeal)) and acceptably "
-                + "\(M.meters(c.seatingOffsetAcceptable)). The worse of the two counts."
+                + "of the seat's center line by ideally at most \(M.percent(c.seatingOffsetIdealShare)) of the seat's "
+                + "width (at least \(M.meters(c.seatingOffsetIdeal.upperBound))) and acceptably at most "
+                + "\(M.percent(c.seatingOffsetAcceptableShare)) of it (at least "
+                + "\(M.meters(c.seatingOffsetAcceptable.upperBound))). The worse of the two counts."
+        },
+        "seatFacesRoom": { c in
+            "every sofa, loveseat, sectional and armchair faces into the room, not a wall or a corner: straight ahead "
+                + "of its front edge the floor runs to the first wall or fixed feature that blocks the floor for "
+                + "ideally \(M.meters(c.seatWallAheadIdeal)) and acceptably \(M.meters(c.seatWallAheadAcceptable)) "
+                + "(other items do not count here), and the room's center (the centroid of its outline) lies ideally "
+                + "not behind the seat (on or ahead of the line through the seat's center along its front edge) and "
+                + "acceptably \(M.meters(c.seatCenterBehindAcceptable)) behind it. The worse of the two counts, unless "
+                + "the seat "
+                + "faces its zone's focal point: then the angle between its facing and the direction from the middle "
+                + "of its front edge to the focal point, ideally \(M.degrees(c.seatingFacingAngleIdeal)) and "
+                + "acceptably \(M.degrees(c.seatingFacingAngleAcceptable)), counts instead when it scores better, so "
+                + "a seat turned to a TV on a wall, a fireplace or a window is not marked down for that wall. A window "
+                + "exempts a seat only when it is the zone's focal point."
         },
         "bedSideAccess": { c in
             "beside each accessed long side of a bed, along the half toward the foot, the clear floor is ideally "
@@ -130,6 +172,19 @@ public enum RuleDigest {
                 + "its own dining chairs (those within \(M.meters(c.diningChairReach)) of it) is ideally "
                 + "\(M.meters(c.diningClearanceIdeal)) and acceptably \(M.meters(c.diningClearanceAcceptable))."
         },
+        "doorwayUncrowded": { c in
+            "along the wall of each door, closet door and passage, the nearest floor item (not a rug) standing within "
+                + "\(M.meters(c.doorApproachDepth)) of that wall is, from each edge of the opening, ideally "
+                + "\(M.meters(c.doorwayClearIdeal)) and acceptably \(M.meters(c.doorwayClearAcceptable)) away, "
+                + "measured along the wall; one reaching in front of the opening counts as 0. A side with nothing "
+                + "beside it is not measured."
+        },
+        "doorClearDepth": { c in
+            "in front of each door, closet door and passage, the floor straight into the room across the opening's "
+                + "width is clear of walls, fixed features that block the floor and floor items (not rugs) for "
+                + "ideally \(M.meters(c.doorClearDepthIdeal)) and acceptably \(M.meters(c.doorClearDepthAcceptable)) "
+                + "(doorApproachClear separately keeps the first \(M.meters(c.doorApproachDepth)) clear)."
+        },
         "coffeeTableGap": { c in
             "a coffee table whose center is in front of a sofa, loveseat or sectional and within its width has its "
                 + "nearest corner ideally \(M.meters(c.coffeeTableGapIdeal)) and acceptably "
@@ -138,8 +193,8 @@ public enum RuleDigest {
         "conversationDistance": { c in
             "in a conversation or media zone, two lounge seats whose facings differ by at least "
                 + "\(M.degrees(c.conversationFacingAngle)), each turned toward the other rather than away, are ideally \(M.meters(c.conversationDistanceIdeal)) and "
-                + "acceptably \(M.meters(c.conversationDistanceAcceptable)) apart, measured between the middles of "
-                + "their front edges. Seats side by side facing the same way are not measured."
+                + "acceptably \(M.meters(c.conversationDistanceAcceptable)) apart, measured between their centers. "
+                + "Seats side by side facing the same way are not measured."
         },
         "tvViewingDistance": { c in
             "the distance from the middle of the primary seat's front edge to the middle of the TV's front, divided by "
@@ -162,9 +217,12 @@ public enum RuleDigest {
                 + "end of a sofa, loveseat or sectional by ideally \(M.meters(c.rugPastSofaIdeal)) (acceptably "
                 + "\(M.meters(c.rugPastSofaAcceptable))). Every rug leaves bare floor to the nearest wall or fixed "
                 + "feature that blocks the floor of ideally \(M.meters(c.rugBorderIdeal)) (acceptably "
-                + "\(M.meters(c.rugBorderAcceptable))); a room-size rug (every side within "
+                + "\(M.meters(c.rugBorderAcceptable))), and none when it runs under such a feature; a room-size rug (every "
+                + "side within "
                 + "\(M.meters(c.roomRugReach)) of a wall) leaves on its widest side ideally "
-                + "\(M.meters(c.roomRugBorderIdeal)) (acceptably \(M.meters(c.roomRugBorderAcceptable))). A rug under "
+                + "\(M.meters(c.roomRugBorderIdeal)) (acceptably \(M.meters(c.roomRugBorderAcceptable))), a "
+                + "reading that fades out linearly as the widest side goes from \(M.meters(c.roomRugReach)) to "
+                + "\(M.meters(c.roomRugReach + c.roomRugReachRamp)) from the wall. A rug under "
                 + "none of these is not judged. The worst measurement counts."
         },
         "furnitureScale": { c in
@@ -187,23 +245,53 @@ public enum RuleDigest {
         },
         "windowBlocking": { c in
             "no floor item within \(M.meters(c.windowZoneDepth)) in front of a window rises more than "
-                + "\(M.meters(c.windowSillAllowance)) above its sill (elevation plus height). Each window scores 1 or 0."
+                + "\(M.meters(c.windowSillAllowance)) above its sill, counting what stands on it: a TV on a low stand "
+                + "or a lamp on a side table is measured to its own top. Each window scores 1 or 0."
         },
         "deskChairClearance": { c in
             "from a desk's front edge, the floor is clear of walls and items other than the desk and its chair for "
                 + "ideally \(M.meters(c.deskChairClearanceIdeal)) and acceptably "
                 + "\(M.meters(c.deskChairClearanceAcceptable))."
         },
+        "deskChairAtDesk": { c in
+            "each desk chair is judged against one desk, the only desk in its zone, else the desk nearest it. The "
+                + "chair's center lies from the desk's seat line (the desk's front edge moved out by half the chair's "
+                + "depth and shortened at each end by half the chair's width) by ideally "
+                + "\(M.meters(c.deskChairDistanceIdeal)) and acceptably \(M.meters(c.deskChairDistanceAcceptable)); "
+                + "for a chair facing its desk that is the gap between the chair's front and the desk's edge. The chair "
+                + "faces the desk, turned from facing it by ideally \(M.degrees(c.deskChairAngleIdeal)) and acceptably "
+                + "\(M.degrees(c.deskChairAngleAcceptable)). The worse of the two counts."
+        },
         "nightstandPairing": { c in
             "each nightstand stands beside the head of its nearest bed, its center within the "
-                + "\(M.percent(c.nightstandHeadShare)) of the bed's length nearest the head, with a gap to the bed of "
+                + "\(M.percent(c.nightstandHeadShare)) of the bed's length nearest the head (scoring 0 at "
+                + "\(M.meters(c.nightstandHeadTolerance)) past it), with a gap to the bed of "
                 + "ideally \(M.meters(c.nightstandGapIdeal)) and acceptably \(M.meters(c.nightstandGapAcceptable))."
+        },
+        "frontIsOpen": { c in
+            let share = c.frontOpenAcceptableShare
+            func depth(_ meters: Double) -> String {
+                "\(M.meters(meters)) (scoring 0 at \(M.preciseMeters(meters * share)))"
+            }
+            return
+                "straight ahead of the front edge of each floor item used from its front, the floor is clear of walls "
+                + "and floor items for ideally at least its use depth and acceptably at least "
+                + "\(M.percent(share)) of it: \(depth(c.frontUseDepthShelving)) for a bookshelf, "
+                + "\(depth(c.frontUseDepthDresser)) for a dresser, \(depth(c.frontUseDepthSmallTable)) for a side "
+                + "table or nightstand (its drawer), and \(depth(c.accessZoneDepth)) for a sofa, loveseat, "
+                + "sectional, armchair, bench, TV stand, sideboard or wardrobe, so none of them faces a wall or another "
+                + "piece at close range. For a lounge seat, coffee tables and ottomans never count, and the TV its "
+                + "zone faces (with the stand under it) does not count however near, since coffeeTableGap and "
+                + "tvViewingDistance judge those distances; any other item the seat faces counts like anything else. "
+                + "Desks, chairs pulled up to a table or desk, beds and other kinds are not judged."
         },
         "alignment": { c in
             "every item that stands or lies on the floor (floor items and rugs), except plants and floor lamps, is "
                 + "parallel or perpendicular to its nearest wall, to any wall within "
-                + "\(M.meters(c.alignmentWallReach)) of its footprint, or to the room's dominant wall direction, "
-                + "whichever it is turned least from: ideally within \(M.degrees(c.alignmentIdeal.upperBound)) and acceptably "
+                + "\(M.meters(c.alignmentWallReach)) of its footprint, or to the room's dominant wall direction, or "
+                + "faces one of the room's allowed directions (each wall's direction either way, its perpendicular, "
+                + "and the eight 45° steps from the room's main wall direction) wherever it stands, whichever it is "
+                + "turned least from: ideally within \(M.degrees(c.alignmentIdeal.upperBound)) and acceptably "
                 + "within \(M.degrees(c.alignmentAcceptable.upperBound))."
         },
         "balance": { c in

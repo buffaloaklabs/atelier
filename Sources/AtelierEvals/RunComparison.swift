@@ -29,6 +29,9 @@ public struct ComparisonReport: Sendable, Equatable {
     public var sharedCases: Int
     /// Whether the two runs used the same prompt, as their `run.json` records say, or nil when the runs were not given.
     public var promptNote: String?
+    /// A warning when the two runs took different paths (`RunInfo.path`), or nil when they took the same one or the
+    /// runs were not given.
+    public var pathNote: String?
 
     /// A table of each model's pass rate and mean soft score before and after, then the cases that flipped.
     public var markdown: String {
@@ -53,8 +56,9 @@ public struct ComparisonReport: Sendable, Equatable {
             "Compared the \(sharedCases) cases in both runs; left out \(casesOnlyInFirst.count) only in the first run and "
                 + "\(casesOnlyInSecond.count) only in the second.", at: 0)
         lines.insert("", at: 1)
-        if let promptNote {
-            lines.insert(contentsOf: [promptNote, ""], at: 2)
+        let notes = [pathNote, promptNote].compactMap { $0 }
+        if !notes.isEmpty {
+            lines.insert(contentsOf: notes.flatMap { [$0, ""] }, at: 2)
         }
         lines += ["", flipped.isEmpty ? "No case changed between pass and fail." : "Cases that flipped:"]
         for change in flipped {
@@ -86,7 +90,7 @@ public struct ComparisonReport: Sendable, Equatable {
 public enum RunComparison {
     /// The change from run `a` to run `b`, for every model and path in either, over only the cases both runs have, so
     /// a case added to or dropped from the suite does not move the rates. Given the runs' `run.json` records, the report
-    /// also says whether the two used the same prompt.
+    /// also says whether the two used the same prompt, and warns when they took different paths.
     public static func compare(
         _ first: [CaseOutcome],
         _ second: [CaseOutcome],
@@ -124,7 +128,15 @@ public enum RunComparison {
         return ComparisonReport(
             models: changes, casesOnlyInFirst: firstCases.subtracting(shared).sorted(),
             casesOnlyInSecond: secondCases.subtracting(shared).sorted(), sharedCases: shared.count,
-            promptNote: promptNote(firstRun, secondRun, sharedCases: shared))
+            promptNote: promptNote(firstRun, secondRun, sharedCases: shared),
+            pathNote: pathNote(firstRun, secondRun))
+    }
+
+    /// One sentence when two runs took different paths, from their `run.json` records.
+    static func pathNote(_ first: RunInfo?, _ second: RunInfo?) -> String? {
+        guard let first, let second, first.path != second.path else { return nil }
+        return "Warning: the first run took the \(first.path) path and the second the \(second.path) path, so a "
+            + "change may come from the path: its prompt, and who places the items."
     }
 
     /// One sentence on whether two runs used the same prompt, from their prompt records.

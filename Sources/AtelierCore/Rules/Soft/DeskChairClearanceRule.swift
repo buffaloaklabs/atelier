@@ -20,7 +20,7 @@ public struct DeskChairClearanceRule: DesignRule {
             let ignoring = Set([desk.id] + (chair.map { [$0.id] } ?? []))
             let clear = context.clearDistance(from: box.frontEdge, direction: box.forward, ignoring: ignoring)
             let measurement = RuleMeasurement(
-                name: "clear behind the chair side", value: clear, unit: .meters,
+                key: "clearBehind", name: "clear behind the chair side", value: clear, unit: .meters,
                 ideal: constants.deskChairClearanceIdeal, acceptable: constants.deskChairClearanceAcceptable)
             return scored(
                 "\(desk.name) has \(measurement.described) clear behind its chair side.",
@@ -31,5 +31,20 @@ public struct DeskChairClearanceRule: DesignRule {
                         kind: .clearance)
                 ])
         }
+    }
+}
+
+extension DeskChairClearanceRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "clearBehind", unit: .meters, ideal: c.deskChairClearanceIdeal,
+                acceptable: c.deskChairClearanceAcceptable,
+                constants: ["deskChairClearanceIdeal", "deskChairClearanceAcceptable"])
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["deskChairClearanceIdeal", "deskChairClearanceAcceptable"] + ContextConstants.sweeps
     }
 }

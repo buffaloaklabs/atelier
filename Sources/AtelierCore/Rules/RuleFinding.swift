@@ -5,6 +5,10 @@ import Foundation
 ///
 /// Values are rounded to 0.1 mm (or 0.0001 degree or ratio) so reports are stable and readable. A one-sided range uses
 /// `.infinity` for its open end; JSON leaves that end out (`{"min": 0.61}`).
+///
+/// `key` names the kind of measurement for machines, such as `overlap` or `walkwayWidth`: the same in every finding of
+/// its rule and free of IDs, so `(ruleID, key)` names one kind and `DesignRule.thresholds(_:)` lists its ranges. The
+/// IDs stay on the finding and in `name`, the text for people.
 public struct RuleMeasurement: Codable, Sendable, Equatable {
     public enum Unit: String, Codable, Sendable {
         case meters
@@ -12,6 +16,8 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
         case ratio
     }
 
+    /// A stable machine key for the kind of measurement; empty in a report written before keys existed.
+    public var key: String
     public var name: String
     public var value: Double
     public var unit: Unit
@@ -22,12 +28,14 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
     public var isMeasured: Bool
 
     public init(
+        key: String,
         name: String,
         value: Double,
         unit: Unit,
         ideal: ClosedRange<Double>? = nil,
         acceptable: ClosedRange<Double>? = nil
     ) {
+        self.key = key
         self.name = name
         self.isMeasured = value.isFinite
         self.value = value.isFinite ? roundedForReport(value) : 0
@@ -37,6 +45,7 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
+        case key
         case name
         case value
         case unit
@@ -47,6 +56,7 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.key = try container.decodeIfPresent(String.self, forKey: .key) ?? ""
         self.name = try container.decode(String.self, forKey: .name)
         self.value = try container.decode(Double.self, forKey: .value)
         self.unit = try container.decode(Unit.self, forKey: .unit)
@@ -57,6 +67,7 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
 
     public func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(key, forKey: .key)
         try container.encode(name, forKey: .name)
         try container.encode(value, forKey: .value)
         try container.encode(unit, forKey: .unit)
@@ -66,7 +77,7 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
     }
 
     /// A range as JSON: `min` and `max`, each left out when unbounded.
-    private struct Bounds: Codable {
+    struct Bounds: Codable {
         var min: Double?
         var max: Double?
 

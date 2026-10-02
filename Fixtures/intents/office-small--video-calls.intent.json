@@ -1,0 +1,143 @@
+{
+  "items" : [
+    {
+      "depthRange" : {
+        "max" : 0.7,
+        "min" : 0.55
+      },
+      "heightRange" : {
+        "max" : 0.76,
+        "min" : 0.72
+      },
+      "id" : "desk-1",
+      "isAnchor" : true,
+      "kind" : "desk",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.4,
+        "min" : 1.0
+      },
+      "zoneID" : "work"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.65,
+        "min" : 0.55
+      },
+      "heightRange" : {
+        "max" : 1.1,
+        "min" : 0.9
+      },
+      "id" : "desk-chair-1",
+      "isAnchor" : false,
+      "kind" : "deskChair",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.65,
+        "min" : 0.55
+      },
+      "zoneID" : "work"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.38,
+        "min" : 0.3
+      },
+      "heightRange" : {
+        "max" : 1.9,
+        "min" : 1.6
+      },
+      "id" : "bookshelf-1",
+      "isAnchor" : false,
+      "kind" : "bookshelf",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.0,
+        "min" : 0.8
+      },
+      "zoneID" : "work"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.35,
+        "min" : 0.25
+      },
+      "heightRange" : {
+        "max" : 0.6,
+        "min" : 0.45
+      },
+      "id" : "table-lamp-1",
+      "isAnchor" : false,
+      "kind" : "tableLamp",
+      "mount" : "surface",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.35,
+        "min" : 0.25
+      },
+      "zoneID" : "work"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "heightRange" : {
+        "max" : 0.2,
+        "min" : 0.1
+      },
+      "id" : "ceiling-light-1",
+      "isAnchor" : false,
+      "kind" : "ceilingLight",
+      "mount" : "surface",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "zoneID" : "work"
+    }
+  ],
+  "rationale" : "The desk on a wall with its chair pulled up, a lamp on the desk in front of the face, and a bookshelf on the wall behind the chair as a tidy background.",
+  "relationships" : [
+    {
+      "item" : "desk-1",
+      "type" : "againstWall"
+    },
+    {
+      "desk" : "desk-1",
+      "item" : "desk-chair-1",
+      "type" : "seatedAt"
+    },
+    {
+      "item" : "bookshelf-1",
+      "type" : "againstWall"
+    },
+    {
+      "item" : "bookshelf-1",
+      "target" : {
+        "id" : "desk-1",
+        "type" : "item"
+      },
+      "type" : "inFrontOf"
+    },
+    {
+      "item" : "table-lamp-1",
+      "target" : {
+        "id" : "desk-1",
+        "type" : "item"
+      },
+      "type" : "centeredOn"
+    }
+  ],
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "id" : "work",
+      "purpose" : "work"
+    }
+  ]
+}

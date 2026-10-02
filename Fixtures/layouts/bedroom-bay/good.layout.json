@@ -11,7 +11,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 2.985,
-        "z" : 2.2
+        "z" : 2.5
       },
       "size" : {
         "depth" : 2.03,
@@ -31,7 +31,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 3.8,
-        "z" : 1.19
+        "z" : 1.49
       },
       "size" : {
         "depth" : 0.4,
@@ -51,7 +51,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 3.8,
-        "z" : 3.21
+        "z" : 3.51
       },
       "size" : {
         "depth" : 0.4,
@@ -71,7 +71,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 3.8,
-        "z" : 1.19
+        "z" : 1.49
       },
       "size" : {
         "depth" : 0.3,
@@ -91,7 +91,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 3.8,
-        "z" : 3.21
+        "z" : 3.51
       },
       "size" : {
         "depth" : 0.3,
@@ -111,7 +111,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 2.45,
-        "z" : 2.2
+        "z" : 2.5
       },
       "size" : {
         "depth" : 2.5,
@@ -131,7 +131,7 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 3.98,
-        "z" : 2.2
+        "z" : 2.5
       },
       "size" : {
         "depth" : 0.04,
@@ -226,7 +226,7 @@
     "createdAt" : "2026-09-28T12:00:00.000Z",
     "path" : "handAuthored"
   },
-  "rationale" : "Queen bed with its head on the right wall and a nightstand on each side, a reading chair angled out of the corner beside the bay with a lamp behind it, and the dresser beside the door, clear of the closet.",
+  "rationale" : "Queen bed with its head on the right wall, set back from the door so its nearer nightstand leaves the floor ahead of the door open, a nightstand on each side, a reading chair angled out of the corner beside the bay with a lamp behind it, and the dresser beside the door, clear of the closet.",
   "roomID" : "bedroom-bay",
   "schemaVersion" : 1,
   "zones" : [

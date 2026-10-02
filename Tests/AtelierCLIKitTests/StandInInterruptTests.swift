@@ -1,6 +1,7 @@
 #if os(macOS)
     import ArgumentParser
     import AtelierDesigner
+    import AtelierEvals
     import Foundation
     import Testing
 
@@ -125,6 +126,20 @@
             }.joined(separator: "; ") + " (this process is \(getpid()))"
         }
 
+        /// Each outcome the run stored, with its failure kind and message, for a failure message: what the stand-in did
+        /// when it did not start as expected.
+        private func outcomes(in directory: URL) -> String {
+            let evals = directory.appending(path: "data/evals")
+            let runs = (try? FileManager.default.contentsOfDirectory(atPath: evals.path))?.sorted() ?? []
+            let lines = runs.flatMap { name in
+                EvalRunStore(root: evals.appending(path: name)).outcomes().map { outcome in
+                    let failure = outcome.record.failure.map { "\($0.kind.rawValue): \($0.message)" } ?? "no failure"
+                    return "\(outcome.caseID) \(failure)"
+                }
+            }
+            return lines.isEmpty ? "no outcome stored" : lines.joined(separator: "; ")
+        }
+
         private func command() throws -> EvalCommand.Run {
             try EvalCommand.Run.parse([
                 "--cases", "living-rect--*", "--models", "stand-in", "--no-image", "--cap", "10",
@@ -146,9 +161,12 @@
                 try await Task.sleep(for: .milliseconds(50))
             }
             let started = pids(in: setup.directory)
-            #expect(started.count == 4, "\(started)")
+            #expect(started.count == 4, "\(started); outcomes so far: \(outcomes(in: setup.directory))")
             kill(getpid(), SIGINT)
             await #expect(throws: ExitCode(130)) { try await run.value }
+            if started.count != 4 {
+                Issue.record("\(mode): the run's outcomes once it returned: \(outcomes(in: setup.directory))")
+            }
             // Checked the moment the command returns: nothing is left to finish on its own.
             #expect(alive(started).isEmpty, "\(mode): \(alive(started)) of \(started) alive: \(describe(started))")
             for pid in alive(started) + pids(in: setup.directory, file: "holders") { kill(pid, SIGKILL) }

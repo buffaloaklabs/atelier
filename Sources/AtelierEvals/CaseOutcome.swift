@@ -31,6 +31,11 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     public var missingFocalPoints: [String]
     /// Proposed items the conversion left out.
     public var droppedItems: Int
+    /// On the intent path, the proposal's relations the conversion left out; `nil` on the direct path.
+    public var droppedRelations: Int?
+    /// On the intent path, the intent's optional items the solver left out of the layout so the rest would fit; `nil`
+    /// on the direct path or when no solver placed a layout.
+    public var solverDroppedItems: Int?
     public var meetsThreshold: Bool
     /// Generated, hard valid, zones covered, kinds present, every expected rule applied, every required focal point
     /// named, and the soft score at or above the case's minimum.
@@ -42,6 +47,8 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     public var rationale: String?
     /// Which attempt at this case and model this is: 1, or 2 for the one retry a transport failure gets.
     public var attempt: Int
+    /// For an outcome on the `direct-repaired` path, what `LayoutRepairer` did to the recorded layout; `nil` otherwise.
+    public var repair: RepairSummary?
 
     public init(
         caseID: String,
@@ -59,12 +66,15 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         unzonedKinds: [String] = [],
         missingFocalPoints: [String] = [],
         droppedItems: Int,
+        droppedRelations: Int? = nil,
+        solverDroppedItems: Int? = nil,
         meetsThreshold: Bool,
         passed: Bool,
         record: GenerationRecord,
         report: RuleReport?,
         rationale: String?,
-        attempt: Int = 1
+        attempt: Int = 1,
+        repair: RepairSummary? = nil
     ) {
         self.caseID = caseID
         self.model = model
@@ -81,12 +91,15 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         self.unzonedKinds = unzonedKinds
         self.missingFocalPoints = missingFocalPoints
         self.droppedItems = droppedItems
+        self.droppedRelations = droppedRelations
+        self.solverDroppedItems = solverDroppedItems
         self.meetsThreshold = meetsThreshold
         self.passed = passed
         self.record = record
         self.report = report
         self.rationale = rationale
         self.attempt = attempt
+        self.repair = repair
     }
 
     /// The checks of spec section 9 applied to what a generator returned for `evalCase`.
@@ -123,7 +136,8 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
             requiredKindsPresent: generated && missingKinds.isEmpty, missingZones: missingZones,
             missingKinds: missingKinds, missingRules: missingRules, unzonedKinds: unzonedKinds,
             missingFocalPoints: missingFocalPoints,
-            droppedItems: result.droppedItemIDs.count, meetsThreshold: meetsThreshold,
+            droppedItems: result.droppedItemIDs.count, droppedRelations: result.droppedRelations?.count,
+            solverDroppedItems: result.solverDroppedItemIDs?.count, meetsThreshold: meetsThreshold,
             passed: hardValid && missingZones.isEmpty && missingKinds.isEmpty && missingRules.isEmpty
                 && missingFocalPoints.isEmpty && meetsThreshold,
             record: result.record, report: report?.withoutOverlays, rationale: layout?.rationale, attempt: attempt)
@@ -219,11 +233,72 @@ extension CaseOutcome {
             unzonedKinds: try container.decodeIfPresent([String].self, forKey: .unzonedKinds) ?? [],
             missingFocalPoints: try container.decodeIfPresent([String].self, forKey: .missingFocalPoints) ?? [],
             droppedItems: try container.decode(Int.self, forKey: .droppedItems),
+            droppedRelations: try container.decodeIfPresent(Int.self, forKey: .droppedRelations),
+            solverDroppedItems: try container.decodeIfPresent(Int.self, forKey: .solverDroppedItems),
             meetsThreshold: try container.decode(Bool.self, forKey: .meetsThreshold),
             passed: try container.decode(Bool.self, forKey: .passed),
             record: try container.decode(GenerationRecord.self, forKey: .record),
             report: try container.decodeIfPresent(RuleReport.self, forKey: .report),
             rationale: try container.decodeIfPresent(String.self, forKey: .rationale),
-            attempt: try container.decodeIfPresent(Int.self, forKey: .attempt) ?? 1)
+            attempt: try container.decodeIfPresent(Int.self, forKey: .attempt) ?? 1,
+            repair: try container.decodeIfPresent(RepairSummary.self, forKey: .repair))
+    }
+}
+
+/// What repair did to one recorded layout (`CaseOutcome.repair`).
+public struct RepairSummary: Codable, Sendable, Equatable {
+    /// Items moved or resized.
+    public var itemsMoved: Int
+    /// Items turned onto the room's directions.
+    public var itemsSnapped: Int
+    /// The sum of the items' displacements, in meters.
+    public var totalDisplacement: Double
+    /// The largest turn any item was given, in degrees.
+    public var largestRotation: Double
+    public var softScoreBefore: Double
+    /// The repaired layout's soft score; `nil` when repair rejected the layout.
+    public var softScoreAfter: Double?
+    /// Why repair rejected the layout, as `<reason>: <message>`; `nil` when it repaired it.
+    public var rejection: String?
+    /// How long the repair took, in seconds.
+    public var seconds: Double
+    /// Snaps repair did not make because the soft score would have fallen (`RepairResult.snapsRefusedForScore`).
+    public var snapsRefusedForScore: Int
+    /// Each soft finding the repair scored lower than the input did, as "rule (items) a → b"
+    /// (`RepairResult.softLosses`); empty when it rejected the layout.
+    public var softLosses: [String]
+
+    public init(
+        itemsMoved: Int, itemsSnapped: Int, totalDisplacement: Double, largestRotation: Double,
+        softScoreBefore: Double, softScoreAfter: Double?, rejection: String?, seconds: Double,
+        snapsRefusedForScore: Int = 0, softLosses: [String] = []
+    ) {
+        self.itemsMoved = itemsMoved
+        self.itemsSnapped = itemsSnapped
+        self.totalDisplacement = totalDisplacement
+        self.largestRotation = largestRotation
+        self.softScoreBefore = softScoreBefore
+        self.softScoreAfter = softScoreAfter
+        self.rejection = rejection
+        self.seconds = seconds
+        self.snapsRefusedForScore = snapsRefusedForScore
+        self.softLosses = softLosses
+    }
+
+    /// Decodes every field as written; a summary without `snapsRefusedForScore` refused none, and one without
+    /// `softLosses` lowered none it named.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            itemsMoved: try container.decode(Int.self, forKey: .itemsMoved),
+            itemsSnapped: try container.decode(Int.self, forKey: .itemsSnapped),
+            totalDisplacement: try container.decode(Double.self, forKey: .totalDisplacement),
+            largestRotation: try container.decode(Double.self, forKey: .largestRotation),
+            softScoreBefore: try container.decode(Double.self, forKey: .softScoreBefore),
+            softScoreAfter: try container.decodeIfPresent(Double.self, forKey: .softScoreAfter),
+            rejection: try container.decodeIfPresent(String.self, forKey: .rejection),
+            seconds: try container.decode(Double.self, forKey: .seconds),
+            snapsRefusedForScore: try container.decodeIfPresent(Int.self, forKey: .snapsRefusedForScore) ?? 0,
+            softLosses: try container.decodeIfPresent([String].self, forKey: .softLosses) ?? [])
     }
 }

@@ -35,53 +35,68 @@ public struct RuleContext: Sendable {
     public let room: Room
     public let layout: Layout
     public let constants: RuleConstants
+    /// The room as prepared once for every layout evaluated in it.
+    public let prepared: PreparedRoom
     public let outline: Polygon
     /// Every item's footprint by ID.
     public let footprints: [String: OrientedBox]
     /// The items that occupy the floor (floor-mounted and not rugs), in layout order.
     public let floorItems: [PlacedItem]
     /// The footprints of `floorItems` and of the fixed features that block the floor.
-    public let obstacles: [ConvexShape]
+    let obstacles: [ConvexShape]
     /// The side of a clearance-field cell: `constants.gridCellSize` when it lies in 0.01…0.25 m, else 0.05 m.
-    public let cellSize: Double
+    let cellSize: Double
     /// The doors and passages, in room order; closet doors and windows are not entries.
     public let entries: [Opening]
     public let accessPoints: [AccessPoint]
+    /// Whether findings carry messages and overlays (`EvaluationMode.buildsDetail`). Rules skip work done only for
+    /// them, such as finding the route a failure draws, when it is false.
+    let buildsDetail: Bool
+    /// Whether the soft rules will run (`EvaluationMode.runsSoftRules`). When they will not, a route search from an
+    /// entry settles only the widths a walkway can use (see `computeReach`).
+    let runsSoftRules: Bool
 
     private let barriers: [Barrier]
     private let paths: PathCache
 
+    /// The context for `layout` in a validated `room`; it prepares the room for this one layout.
     public init(room: Room, layout: Layout, constants: RuleConstants = .standard) {
+        self.init(prepared: PreparedRoom(validated: room, constants: constants), layout: layout)
+    }
+
+    /// The context for a validated `layout` in the room `prepared` holds.
+    public init(prepared: PreparedRoom, layout: Layout) {
+        self.init(prepared: prepared, layout: layout, buildsDetail: true)
+    }
+
+    init(prepared: PreparedRoom, layout: Layout, buildsDetail: Bool, runsSoftRules: Bool = true) {
+        let room = prepared.room
+        let constants = prepared.constants
         self.room = room
         self.layout = layout
         self.constants = constants
-        let outline = room.outlinePolygon
+        self.prepared = prepared
+        self.buildsDetail = buildsDetail
+        self.runsSoftRules = runsSoftRules
+        let outline = prepared.outline
         self.outline = outline
         self.footprints = Dictionary(
             layout.items.map { ($0.id, $0.footprint) }, uniquingKeysWith: { first, _ in first })
         let floorItems = layout.items.filter(\.occupiesFloor)
         self.floorItems = floorItems
-        let blockingFeatures = room.fixedFeatures.filter(\.blocksFloor)
-        self.obstacles = floorItems.map(\.footprint.shape) + blockingFeatures.map(\.footprint.shape)
-
-        let cellSize = (0.01...0.25).contains(constants.gridCellSize) ? constants.gridCellSize : 0.05
-        self.cellSize = cellSize
-        let entries = room.openings.filter { $0.kind == .door || $0.kind == .passage }
-        self.entries = entries
-        let doorways = entries.compactMap { $0.segment(in: room) }
-        let obstacles = self.obstacles
-        self.paths = PathCache {
-            ClearanceField(outline: outline, obstacles: obstacles, openings: doorways, cellSize: cellSize)
-        }
+        let itemShapes = floorItems.map(\.footprint.shape)
+        self.obstacles = itemShapes + prepared.blockingFeatures.map(\.footprint.shape)
+        self.cellSize = prepared.cellSize
+        self.entries = prepared.entries
+        self.paths = PathCache { ClearanceField(layer: prepared.clearanceLayer, adding: itemShapes) }
 
         let barriers =
-            [Barrier(ownerID: nil, isWall: true, outline: outline.vertices)]
-            + blockingFeatures.map { Barrier(ownerID: $0.id, isWall: false, outline: $0.footprint.shape.vertices) }
+            [prepared.wallBarrier] + prepared.featureBarriers
             + floorItems.map { Barrier(ownerID: $0.id, isWall: false, outline: $0.footprint.shape.vertices) }
         self.barriers = barriers
-        let contact = Contact(constants)
+        let inset = SweepInset(constants)
         self.accessPoints = AccessPoint.points(for: layout.items, constants: constants) { edge, direction, itemID in
-            sweep(edge, direction, barriers.filter { $0.ownerID != itemID }, contact: contact)
+            sweep(edge, direction, barriers.filter { $0.ownerID != itemID }, inset: inset)
         }
     }
 
@@ -120,29 +135,22 @@ public struct RuleContext: Sendable {
     /// The room's dominant wall direction, modulo 90°: the mean of the walls' directions weighted by their lengths,
     /// with each angle multiplied by four so that directions 90° apart agree. `nil` when the walls cancel out.
     public var dominantWallDirection: Vec2? {
-        var sum = Vec2(x: 0, z: 0)
-        for wall in room.walls {
-            let span = wall.end - wall.start
-            let angle = 4 * atan2(span.z, span.x)
-            sum = sum + Vec2(x: cos(angle), z: sin(angle)) * span.length
-        }
-        guard sum.length > 1e-9 else { return nil }
-        let angle = atan2(sum.z, sum.x) / 4
-        return Vec2(x: cos(angle), z: sin(angle))
+        prepared.dominantWallDirection
     }
 
     /// How far `edge` can move along `direction` (a unit vector pointing away from the item the edge belongs to)
     /// before it runs into a wall, a floor-blocking feature or a floor-occupying item not in `ignoring`: the clear
     /// floor beyond the edge, swept across its whole length.
     ///
-    /// A barrier stops the edge only where the edge moves into it. One the edge touches, or has crossed by no more
-    /// than `containmentTolerance`, stops it at once when the edge moves into it at more than `contactGrazingAngle`,
-    /// so an item that `containment` accepts because it pokes a few millimeters into a wall is measured as if it stood
-    /// flush; below that angle the barrier runs beside the edge and does not stop it (see `sweep`).
+    /// A barrier stops the edge where it reaches into the strip the edge sweeps by its end inset or more at a side (a
+    /// tenth of the edge, 1 to 10 cm), or by `containmentTolerance` or more ahead (see `sweep`). So an item that
+    /// `containment` accepts because it pokes a few millimeters into a wall ahead is measured as if it stood flush, a
+    /// wall running beside the edge does not stop it until it cuts the inset into the strip, and the reading moves
+    /// without a step as the item moves or turns, except where a barrier's corner enters or leaves the strip.
     public func clearDistance(from edge: Segment, direction: Vec2, ignoring: Set<String>) -> Double {
         sweep(
             edge, direction, barriers.filter { $0.ownerID.map { !ignoring.contains($0) } ?? true },
-            contact: Contact(constants))
+            inset: SweepInset(constants))
     }
 
     /// How far `edge` can move along `direction` before it runs into a wall, or with `includingFeatures` a
@@ -152,16 +160,16 @@ public struct RuleContext: Sendable {
         return sweep(
             edge, direction,
             barriers.filter { $0.isWall || (includingFeatures && features.contains($0.ownerID ?? "")) },
-            contact: Contact(constants))
+            inset: SweepInset(constants))
     }
 
     /// The seats of `zone` a person lounges in: seating other than desk and dining chairs, in layout order.
-    public func loungeSeats(in zone: Zone) -> [PlacedItem] {
+    func loungeSeats(in zone: Zone) -> [PlacedItem] {
         items(in: zone).filter { $0.kind.isLoungeSeat && $0.mount == .floor }
     }
 
     /// The zone's primary seat: its widest lounge seat, the first in layout order on a tie (usually the sofa).
-    public func primarySeat(in zone: Zone) -> PlacedItem? {
+    func primarySeat(in zone: Zone) -> PlacedItem? {
         loungeSeats(in: zone).reduce(nil) { best, seat in
             guard let best, best.size.width >= seat.size.width else { return seat }
             return best
@@ -170,7 +178,7 @@ public struct RuleContext: Sendable {
 
     /// The sofa, loveseat or sectional whose front faces `table` across its width: the table's center lies in front
     /// of the seat's front edge and within its width. The nearest such seat, or `nil`.
-    public func sofa(facing table: PlacedItem) -> PlacedItem? {
+    func sofa(facing table: PlacedItem) -> PlacedItem? {
         layout.items.filter { $0.kind.isSofa && $0.mount == .floor }
             .compactMap { sofa -> (sofa: PlacedItem, ahead: Double)? in
                 let box = sofa.footprint
@@ -184,7 +192,7 @@ public struct RuleContext: Sendable {
 
     /// The item a zone is reached at: its largest floor-occupying item (the sofa of a media zone, the bed of a sleeping
     /// zone, the table of a dining zone), the first in layout order when areas are within 1 cm² of each other.
-    public func mainItem(of zone: Zone) -> PlacedItem? {
+    func mainItem(of zone: Zone) -> PlacedItem? {
         items(in: zone).filter(\.occupiesFloor).reduce(nil) { best, item in
             guard let best, best.footprint.shape.area + 1e-4 >= item.footprint.shape.area else { return item }
             return best
@@ -193,7 +201,7 @@ public struct RuleContext: Sendable {
 
     /// Where a person walks to reach a zone: its main item's access points, or, when the main item has none (a dining
     /// table), the access points of the zone's other items (its chairs). Empty when the zone has neither.
-    public func accessPoints(reaching zone: Zone) -> [AccessPoint] {
+    func accessPoints(reaching zone: Zone) -> [AccessPoint] {
         guard let main = mainItem(of: zone) else { return [] }
         let own = accessPoints.filter { $0.itemID == main.id }
         guard own.isEmpty else { return own }
@@ -203,7 +211,7 @@ public struct RuleContext: Sendable {
 
     /// The wall straight behind an item: the first wall hit by a ray from the middle of its back edge, pointing away
     /// from its front. A wall the back edge has crossed by no more than `containmentTolerance` is the wall behind.
-    public func wall(behind item: PlacedItem) -> Wall? {
+    func wall(behind item: PlacedItem) -> Wall? {
         let box = item.footprint
         let start = box.backEdge.midpoint
         let contact = Contact(constants)
@@ -253,11 +261,27 @@ public struct RuleContext: Sendable {
     /// of `sidleWidth` (see "Reaching an item").
     public func reach(from entry: Opening, to accessPoint: AccessPoint, walkway: Double? = nil) -> Reach {
         let walkway = walkway ?? constants.minimumPassageWidth
-        let key = "\(entry.id)|\(accessPoint.itemID)/\(accessPoint.side.rawValue)|\(walkway)"
+        let key = ReachKey(entryID: entry.id, point: ZoneKey(accessPoint), walkway: walkway)
         return paths.reach(for: key) { computeReach(from: entry, to: accessPoint, walkway: walkway) }
     }
 
+    /// How `entry` reaches `accessPoint`.
+    ///
+    /// When the soft rules will not run, it first searches from the entry only down to half the walkway: every cell a
+    /// walkway that wide can reach then holds its final width, so the arrival cells, the step to the access point and
+    /// the widest arrival are exactly what a full search gives. Only when no walkway arrives does it search fully, since
+    /// the widest route that falls short is then the finding's measurement. The soft rules need every cell's width
+    /// (`primaryWalkway`, `deadZone`), so with them it searches fully at once.
     private func computeReach(from entry: Opening, to accessPoint: AccessPoint, walkway: Double) -> Reach {
+        if !runsSoftRules, walkway.isFinite, let settled = widths(from: entry, settlingDownTo: walkway / 2 - 1e-9) {
+            let zone = grownZone(of: accessPoint)
+            let arrivals = zone.arrivals(settled, atLeast: walkway / 2)
+            if !arrivals.isEmpty {
+                let widest = 2 * zone.widest(settled)
+                let step = stepWidth(from: arrivals, to: accessPoint, in: zone, field: field)
+                return Reach(walkwayWidth: widest, stepWidth: step, isReached: step >= constants.sidleWidth - 1e-9)
+            }
+        }
         guard let widths = widths(from: entry) else { return Reach(walkwayWidth: 0, stepWidth: nil, isReached: false) }
         let zone = grownZone(of: accessPoint)
         let widest = 2 * zone.widest(widths)
@@ -269,12 +293,12 @@ public struct RuleContext: Sendable {
 
     /// Whether a walkway `width` wide leads from `entry` into `accessPoint`'s grown use zone and a step of
     /// `sidleWidth` from there to the access point.
-    public func reaches(from entry: Opening, to accessPoint: AccessPoint, width: Double) -> Bool {
+    func reaches(from entry: Opening, to accessPoint: AccessPoint, width: Double) -> Bool {
         reach(from: entry, to: accessPoint, walkway: width).isReached
     }
 
     /// Whether a walkway `width` wide joins two entries.
-    public func reaches(from entry: Opening, to other: Opening, width: Double) -> Bool {
+    func reaches(from entry: Opening, to other: Opening, width: Double) -> Bool {
         (widestPath(from: entry, to: other) ?? 0) >= width - 1e-9
     }
 
@@ -294,7 +318,7 @@ public struct RuleContext: Sendable {
 
     /// The access point of `zone` with the widest walkway from `entry`, and that width. Both `primaryWalkway` and
     /// `deadZone` reach a zone through this point.
-    public func bestAccess(to zone: Zone, from entry: Opening) -> (point: AccessPoint, width: Double)? {
+    func bestAccess(to zone: Zone, from entry: Opening) -> (point: AccessPoint, width: Double)? {
         // The first of the widest, with widths within 1e-9 tied, so rounding noise cannot pick the point.
         accessPoints(reaching: zone).map { (point: $0, width: widestPath(from: entry, to: $0) ?? 0) }
             .max { $0.width < $1.width - 1e-9 }
@@ -302,7 +326,7 @@ public struct RuleContext: Sendable {
 
     /// The route a walkway `width` wide takes from `entry` to where it arrives at `accessPoint`'s grown use zone (the
     /// arrival cell nearest the access point), as the points where it turns; `nil` when it does not arrive.
-    public func walkway(from entry: Opening, to accessPoint: AccessPoint, width: Double) -> [Vec2]? {
+    func walkway(from entry: Opening, to accessPoint: AccessPoint, width: Double) -> [Vec2]? {
         guard let widths = widths(from: entry), let start = seed(of: entry)?.cell else { return nil }
         let zone = grownZone(of: accessPoint)
         let field = self.field
@@ -319,27 +343,43 @@ public struct RuleContext: Sendable {
         return field.route(from: start, to: arrival, minimumWidth: width)
     }
 
+    /// The main route between two entries, the one `primaryWalkway` draws: the route a walkway as wide as the widest
+    /// path between them, and at most `minimumPassageWidth`, takes (`walkway(from:to:width:)`); `nil` when no route
+    /// joins them. Computed once per pair of entries and context, so `primaryWalkway` and `routeAvoidsSeating` share it.
+    func mainRoute(from entry: Opening, to other: Opening) -> [Vec2]? {
+        paths.route(for: RouteKey(from: entry.id, to: other.id)) {
+            widestPath(from: entry, to: other).flatMap {
+                walkway(from: entry, to: other, width: min($0, constants.minimumPassageWidth))
+            }
+        }
+    }
+
+    /// How many main routes this context has searched for, for tests that check a route is found once.
+    var mainRouteSearches: Int {
+        paths.routeSearches
+    }
+
     /// The route a walkway `width` wide takes from one entry to another, or `nil`.
-    public func walkway(from entry: Opening, to other: Opening, width: Double) -> [Vec2]? {
+    func walkway(from entry: Opening, to other: Opening, width: Double) -> [Vec2]? {
         guard let start = seed(of: entry)?.cell, let end = seed(of: other)?.cell else { return nil }
         return field.route(from: start, to: end, minimumWidth: width)
     }
 
     /// A route drawn on the plan to show why a way is too narrow: its turning points, where it is narrowest, which way
     /// it runs there, and its measured width.
-    public struct WidestRoute: Sendable, Equatable {
-        public var points: [Vec2]
-        public var narrowest: Vec2
+    struct WidestRoute: Sendable, Equatable {
+        var points: [Vec2]
+        var narrowest: Vec2
         /// The unit direction of the route at `narrowest`.
-        public var direction: Vec2
-        public var width: Double
+        var direction: Vec2
+        var width: Double
     }
 
     /// The widest way from `entry` toward `accessPoint`, for drawing a failure. When the walkway does not arrive, it is
     /// the widest walkway into the grown use zone, and its width the walkway's; when the walkway arrives but the last
     /// step is too narrow, it runs on through the grown zone to the access point, and its width is the step's. The
     /// narrowest point is the route's cell with the least room. `nil` when no route leaves the entry.
-    public func widestRoute(from entry: Opening, to accessPoint: AccessPoint) -> WidestRoute? {
+    func widestRoute(from entry: Opening, to accessPoint: AccessPoint) -> WidestRoute? {
         guard let widths = widths(from: entry), let start = seed(of: entry)?.cell else { return nil }
         let field = self.field
         let zone = grownZone(of: accessPoint)
@@ -347,7 +387,7 @@ public struct RuleContext: Sendable {
         let walkway = constants.minimumPassageWidth
         if let step = reach.stepWidth,
             let target = field.snap(
-                accessPoint.position, within: constants.sidleWidth / 2, allowed: zone.members.contains),
+                accessPoint.position, within: constants.sidleWidth / 2, allowed: { zone.members.contains($0) }),
             let cells = field.routeCells(
                 from: [start], to: target,
                 passable: { cell in
@@ -373,7 +413,7 @@ public struct RuleContext: Sendable {
     }
 
     /// The widest way between two entries, for drawing a failure; `nil` when none joins them.
-    public func widestRoute(from entry: Opening, to other: Opening) -> WidestRoute? {
+    func widestRoute(from entry: Opening, to other: Opening) -> WidestRoute? {
         guard let widths = widths(from: entry), let start = seed(of: entry)?.cell, let end = seed(of: other)?.cell,
             let width = widestPath(from: entry, to: other),
             let cells = field.routeCells(from: [start], to: end, passable: { 2 * widths[$0] >= width - 1e-9 })
@@ -400,7 +440,7 @@ public struct RuleContext: Sendable {
     }
 
     /// The part of `shape` inside the room.
-    public func clippedToRoom(_ shape: ConvexShape) -> Polygon {
+    func clippedToRoom(_ shape: ConvexShape) -> Polygon {
         outline.clipped(to: shape)
     }
 
@@ -409,20 +449,28 @@ public struct RuleContext: Sendable {
     /// Where a route from `entry` starts: the cell holding `Opening.interiorPoint(in:)`, 0.30 m inside the room from
     /// the opening's center, charged the exact clearance at that point. The doorway's width does not cap it.
     private func seed(of entry: Opening) -> (cell: Int, value: Double)? {
-        guard let start = entry.interiorPoint(in: room), let cell = field.index(of: start) else { return nil }
+        guard let start = prepared.interiorPoints[entry.id], let cell = field.index(of: start) else { return nil }
         return (cell, field.exactClearance(at: start))
     }
 
     /// For every cell, half the width of the widest route to it from `entry`; cached per entry.
     private func widths(from entry: Opening) -> [Double]? {
-        paths.widths(for: entry.id) {
+        paths.widths(for: WidthsKey(entryID: entry.id, floor: -.infinity)) {
             seed(of: entry).map { field.bottleneck(from: [($0.cell, $0.value)]) }
+        }
+    }
+
+    /// `widths(from:)` settled only down to `floor`: exact for every cell whose half width is at least `floor`, a
+    /// lower bound below it (see `ClearanceField.bottleneck(from:settlingDownTo:)`); cached per entry and floor.
+    private func widths(from entry: Opening, settlingDownTo floor: Double) -> [Double]? {
+        paths.widths(for: WidthsKey(entryID: entry.id, floor: floor)) {
+            seed(of: entry).map { field.bottleneck(from: [($0.cell, $0.value)], settlingDownTo: floor) }
         }
     }
 
     /// An access point's grown use zone (see `grownZone(for:)`); cached.
     private func grownZone(of accessPoint: AccessPoint) -> GrownZone {
-        paths.zone(for: "\(accessPoint.itemID)/\(accessPoint.side.rawValue)") { grownZone(for: accessPoint) }
+        paths.zone(for: ZoneKey(accessPoint)) { grownZone(for: accessPoint) }
     }
 
     /// The cells of `accessPoint`'s grown use zone; see `grownZone(for:)`.
@@ -443,12 +491,21 @@ public struct RuleContext: Sendable {
         let reach = constants.minimumPassageWidth / 2
         let zone = outline.clipped(to: accessPoint.useZone.shape)
         guard zone.vertices.count >= 3, zone.area > 1e-9 else {
-            return GrownZone(cells: [], members: [], partial: [], credit: CreditCache { _ in 0 })
+            return GrownZone(cells: [], columns: 1, partial: [], credit: CreditCache { _ in 0 })
         }
         let allEdges = zone.edges
+        let zoneBounds = BoundingBox(enclosing: zone.vertices)
         // `zone.contains(_:)`, without building the edge list on every call: on the boundary (within 1e-9, seams
-        // included) or inside by parity.
+        // included) or inside by parity. A point more than 1e-8 outside the zone's bounding box is more than 1e-9 from
+        // every edge, and its parity is even (a ray from it crosses every edge it straddles, or none), so it is outside
+        // without looking at the edges.
         @Sendable func inZone(_ point: Vec2) -> Bool {
+            if point.x < zoneBounds.min.x - 1e-8 || point.x > zoneBounds.max.x + 1e-8
+                || point.z < zoneBounds.min.z - 1e-8
+                || point.z > zoneBounds.max.z + 1e-8
+            {
+                return false
+            }
             var inside = false
             for edge in allEdges {
                 if edge.distance(to: point) <= 1e-9 { return true }
@@ -473,11 +530,18 @@ public struct RuleContext: Sendable {
         }
         /// The point where the line from `point` to the nearest point of the zone crosses the reach boundary.
         @Sendable func ontoReach(_ point: Vec2) -> Vec2? {
-            guard
-                let nearest = edges.map({ $0.closestPoint(to: point) }).min(by: {
-                    $0.distance(to: point) < $1.distance(to: point)
-                })
-            else { return nil }
+            // The first of the nearest closest points, as `min(by:)` over the edges in order would pick it.
+            var found: Vec2?
+            var foundDistance = Double.infinity
+            for edge in edges {
+                let candidate = edge.closestPoint(to: point)
+                let distance = candidate.distance(to: point)
+                if found == nil || distance < foundDistance {
+                    found = candidate
+                    foundDistance = distance
+                }
+            }
+            guard let nearest = found else { return nil }
             let distance = nearest.distance(to: point)
             guard distance > reach else { return nil }
             return nearest + (point - nearest) * (reach / distance)
@@ -490,14 +554,14 @@ public struct RuleContext: Sendable {
             min: bounds.min - Vec2(x: margin, z: margin), max: bounds.max + Vec2(x: margin, z: margin))
         var partial: Set<Int> = []
         let cells = field.cells(in: grown) { center in
-            let corners = [
-                center + Vec2(x: -half, z: -half), center + Vec2(x: -half, z: half), center + Vec2(x: half, z: half),
-                center + Vec2(x: half, z: -half),
-            ]
             // Most cells are settled by their center: wholly within reach, or wholly beyond it.
             let fromCenter = distanceToZone(center)
             if fromCenter > reach + half * 2.squareRoot() + 1e-9 { return false }
             if fromCenter + half * 2.squareRoot() <= reach + 1e-9 { return true }
+            let corners = [
+                center + Vec2(x: -half, z: -half), center + Vec2(x: -half, z: half), center + Vec2(x: half, z: half),
+                center + Vec2(x: half, z: -half),
+            ]
             if corners.allSatisfy({ distanceToZone($0) <= reach + 1e-9 }) { return true }
             let square = ConvexShape(vertices: corners)
             let sides = square.edges
@@ -515,7 +579,6 @@ public struct RuleContext: Sendable {
                 center + Vec2(x: -half, z: -half), center + Vec2(x: -half, z: half), center + Vec2(x: half, z: half),
                 center + Vec2(x: half, z: -half),
             ]
-            let sides = polygonEdges(corners)
             // A credit is only ever used as `min(x, credit)`, where x is at most the cell's refined clearance, or,
             // for an entry's own cell, the exact clearance at a point of it; past that bound more samples change
             // nothing.
@@ -545,13 +608,14 @@ public struct RuleContext: Sendable {
             if best < 0 {
                 // Only a sliver of the square is within reach: judge it at the square's point nearest the zone,
                 // which is a corner of the square or the projection of a zone vertex onto a side of it.
+                let sides = polygonEdges(corners)
                 let candidates = corners + zone.vertices.flatMap { vertex in sides.map { $0.closestPoint(to: vertex) } }
                 let point = candidates.min { distanceToZone($0) < distanceToZone($1) } ?? center
                 best = field.exactClearance(at: point)
             }
             return best
         }
-        return GrownZone(cells: cells, members: Set(cells), partial: partial, credit: CreditCache(credit))
+        return GrownZone(cells: cells, columns: field.columns, partial: partial, credit: CreditCache(credit))
     }
 
     /// The measured width of the widest route inside `zone` from the arrival cells to the access point.
@@ -563,36 +627,53 @@ public struct RuleContext: Sendable {
     {
         guard
             let target = field.snap(
-                accessPoint.position, within: constants.sidleWidth / 2, allowed: zone.members.contains)
+                accessPoint.position, within: constants.sidleWidth / 2, allowed: { zone.members.contains($0) })
         else { return 0 }
         // A partly reached cell is charged only the clearance its part within reach offers, so the last step cannot
         // run outside the grown zone through the rest of the cell.
         let best = field.bottleneck(
             from: arrivals.map { ($0.cell, min(field.width(ofCell: $0.cell) / 2, $0.value)) },
             to: target, within: zone.cells,
-            cellLimit: { zone.partial.contains($0) ? zone.credit.value($0) : .infinity })
+            cellLimit: { zone.isPartial($0) ? zone.credit.value($0) : .infinity })
         return 2 * best
     }
 }
 
 private struct GrownZone: Sendable {
     var cells: [Int]
-    var members: Set<Int>
+    var members: CellMask
     /// The cells only partly within reach.
-    var partial: Set<Int>
+    var partial: CellMask
     /// For a partly reached cell, the best clearance in the part within reach; computed on first use.
     var credit: CreditCache
 
-    /// Half the width a route arriving at `cell` with `routeHalfWidth` is credited with.
-    func credited(_ cell: Int, routeHalfWidth: Double) -> Double {
-        partial.contains(cell) ? min(routeHalfWidth, credit.value(cell)) : routeHalfWidth
+    /// A zone of `cells` in a field `columns` wide, `partial` of them only partly within reach.
+    init(cells: [Int], columns: Int, partial: Set<Int>, credit: CreditCache) {
+        self.cells = cells
+        self.members = CellMask(cells, columns: columns)
+        self.partial = CellMask(Array(partial), columns: columns)
+        self.credit = credit
     }
 
-    /// The widest credited arrival among `cells`, visiting them from the widest route down and computing a partial
-    /// cell's credit only while it could still raise the answer.
+    func isPartial(_ cell: Int) -> Bool {
+        partial.contains(cell)
+    }
+
+    /// Half the width a route arriving at `cell` with `routeHalfWidth` is credited with.
+    func credited(_ cell: Int, routeHalfWidth: Double) -> Double {
+        isPartial(cell) ? min(routeHalfWidth, credit.value(cell)) : routeHalfWidth
+    }
+
+    /// The widest credited arrival among `cells`: the widest route into a cell wholly within reach, then the partly
+    /// reached cells from the widest route down, computing a credit only while it could still raise the answer (a
+    /// cell's credited width is never more than its route's).
     func widest(_ halfWidths: [Double]) -> Double {
         var best = 0.0
-        for cell in cells.sorted(by: { halfWidths[$0] > halfWidths[$1] }) {
+        var partlyReached: [Int] = []
+        for cell in cells {
+            if isPartial(cell) { partlyReached.append(cell) } else { best = max(best, halfWidths[cell]) }
+        }
+        for cell in partlyReached.sorted(by: { halfWidths[$0] > halfWidths[$1] }) {
             guard halfWidths[cell] > best else { break }
             best = max(best, credited(cell, routeHalfWidth: halfWidths[cell]))
         }
@@ -606,6 +687,43 @@ private struct GrownZone: Sendable {
             let value = credited(cell, routeHalfWidth: halfWidths[cell])
             return value >= halfWidth - 1e-9 ? (cell, value) : nil
         }
+    }
+}
+
+/// A set of cells of a field `columns` wide, as flags over the rectangle of rows and columns they span.
+private struct CellMask: Sendable {
+    private let columns: Int
+    private let lowColumn: Int
+    private let lowRow: Int
+    private let width: Int
+    private let height: Int
+    private let flags: [Bool]
+
+    init(_ cells: [Int], columns: Int) {
+        self.columns = columns
+        guard let first = cells.first else {
+            (lowColumn, lowRow, width, height, flags) = (0, 0, 0, 0, [])
+            return
+        }
+        var low = (column: first % columns, row: first / columns)
+        var high = low
+        for cell in cells {
+            low = (min(low.column, cell % columns), min(low.row, cell / columns))
+            high = (max(high.column, cell % columns), max(high.row, cell / columns))
+        }
+        lowColumn = low.column
+        lowRow = low.row
+        width = high.column - low.column + 1
+        height = high.row - low.row + 1
+        var flags = Array(repeating: false, count: width * height)
+        for cell in cells { flags[(cell / columns - low.row) * width + cell % columns - low.column] = true }
+        self.flags = flags
+    }
+
+    func contains(_ cell: Int) -> Bool {
+        let column = cell % columns - lowColumn
+        let row = cell / columns - lowRow
+        return column >= 0 && column < width && row >= 0 && row < height && flags[row * width + column]
     }
 }
 
@@ -627,15 +745,47 @@ private final class CreditCache: @unchecked Sendable {
     }
 }
 
+/// An access point's grown zone, by its item and side.
+private struct ZoneKey: Hashable, Sendable {
+    var itemID: String
+    var side: AccessPoint.Side
+
+    init(_ point: AccessPoint) {
+        itemID = point.itemID
+        side = point.side
+    }
+}
+
+/// An entry's route search, full (`floor` −∞) or settled down to `floor`.
+private struct WidthsKey: Hashable, Sendable {
+    var entryID: String
+    var floor: Double
+}
+
+/// The main route between two entries.
+private struct RouteKey: Hashable, Sendable {
+    var from: String
+    var to: String
+}
+
+/// How an entry reaches an access point with a walkway of a given width.
+private struct ReachKey: Hashable, Sendable {
+    var entryID: String
+    var point: ZoneKey
+    var walkway: Double
+}
+
 /// The clearance field and each entry's bottleneck search, computed once per context on first use. Rules may run on
 /// any thread, so access is locked.
 private final class PathCache: @unchecked Sendable {
     private let lock = NSLock()
     private let build: @Sendable () -> ClearanceField
     private var builtField: ClearanceField?
-    private var widthsByEntry: [String: [Double]?] = [:]
-    private var zones: [String: GrownZone] = [:]
-    private var reaches: [String: RuleContext.Reach] = [:]
+    private var widthsByEntry: [WidthsKey: [Double]?] = [:]
+    private var zones: [ZoneKey: GrownZone] = [:]
+    private var reaches: [ReachKey: RuleContext.Reach] = [:]
+    private var routes: [RouteKey: [Vec2]?] = [:]
+    private var searchedRoutes = 0
 
     init(build: @escaping @Sendable () -> ClearanceField) {
         self.build = build
@@ -650,24 +800,38 @@ private final class PathCache: @unchecked Sendable {
         }
     }
 
-    func reach(for key: String, compute: () -> RuleContext.Reach) -> RuleContext.Reach {
+    func reach(for key: ReachKey, compute: () -> RuleContext.Reach) -> RuleContext.Reach {
         if let cached = lock.withLock({ reaches[key] }) { return cached }
         let value = compute()
         lock.withLock { reaches[key] = value }
         return value
     }
 
-    func zone(for key: String, compute: () -> GrownZone) -> GrownZone {
+    func zone(for key: ZoneKey, compute: () -> GrownZone) -> GrownZone {
         if let cached = lock.withLock({ zones[key] }) { return cached }
         let value = compute()
         lock.withLock { zones[key] = value }
         return value
     }
 
-    func widths(for entryID: String, compute: () -> [Double]?) -> [Double]? {
-        if let cached = lock.withLock({ widthsByEntry[entryID] }) { return cached }
+    func route(for key: RouteKey, compute: () -> [Vec2]?) -> [Vec2]? {
+        if let cached = lock.withLock({ routes[key] }) { return cached }
         let value = compute()
-        lock.withLock { widthsByEntry[entryID] = value }
+        lock.withLock {
+            routes[key] = value
+            searchedRoutes += 1
+        }
+        return value
+    }
+
+    var routeSearches: Int {
+        lock.withLock { searchedRoutes }
+    }
+
+    func widths(for key: WidthsKey, compute: () -> [Double]?) -> [Double]? {
+        if let cached = lock.withLock({ widthsByEntry[key] }) { return cached }
+        let value = compute()
+        lock.withLock { widthsByEntry[key] = value }
         return value
     }
 }
@@ -676,7 +840,7 @@ private final class PathCache: @unchecked Sendable {
 ///
 /// `edges[i]` runs from corner `i` to corner `i + 1`, and `into[i]` is its unit normal pointing into the barrier: out
 /// of the room for the walls, into the footprint for a feature or an item.
-private struct Barrier: Sendable {
+struct Barrier: Sendable {
     var ownerID: String?
     var isWall: Bool
     var edges: [Segment]
@@ -697,8 +861,7 @@ private struct Barrier: Sendable {
 
         /// How far the barrier reaches toward the unit `normal` from the corner: 1 when some direction into the
         /// barrier from the corner is `normal` itself, else the larger component along `normal` of its two edges. A
-        /// value no more than the sine of the grazing angle means the barrier lies beside or behind a line through the
-        /// corner square to `normal`.
+        /// value of 0 or less means the barrier lies behind a line through the corner square to `normal`, or along it.
         func reach(toward normal: Vec2) -> Double {
             let before = normal.dot(intoBefore) >= 0
             let after = normal.dot(intoAfter) >= 0
@@ -731,8 +894,9 @@ private struct Barrier: Sendable {
     }
 }
 
-/// When a barrier near a moving edge stops it at once: within `tolerance` of the barrier, and moving into it at an
-/// angle whose sine is more than `minimumApproach`.
+/// When a barrier near a moving point stops it at once: within `tolerance` of the barrier, and moving into it at an
+/// angle whose sine is more than `minimumApproach`. `wall(behind:)` casts its ray with `init(_:)`; a sweep uses
+/// `exact`, since it moves an inset edge that starts clear of every barrier (see `sweep`).
 private struct Contact: Sendable {
     var tolerance: Double
     var minimumApproach: Double
@@ -741,23 +905,86 @@ private struct Contact: Sendable {
         tolerance = constants.containmentTolerance
         minimumApproach = sin(constants.contactGrazingAngle * .pi / 180)
     }
+
+    private init(tolerance: Double, minimumApproach: Double) {
+        self.tolerance = tolerance
+        self.minimumApproach = minimumApproach
+    }
+
+    /// First contact by geometry alone: a barrier stops a point or edge the moment it moves into it, at any angle.
+    static let exact = Contact(tolerance: 0, minimumApproach: 0)
 }
 
-/// How far `edge` moves along the unit `direction`, which points away from the item the edge belongs to, before it
-/// runs into any barrier; `.infinity` when nothing is in the way.
+/// How much a sweep shortens each end of the moving edge, and how far behind its line it starts.
+struct SweepInset: Sendable {
+    /// The start offset behind the edge's line, and the smallest end inset: `containmentTolerance`.
+    var tolerance: Double
+    var share: Double
+    var maximum: Double
+
+    init(_ constants: RuleConstants) {
+        tolerance = constants.containmentTolerance
+        share = constants.sweepEndInsetShare
+        maximum = constants.sweepEndInsetMaximum
+    }
+
+    /// The end inset of an edge `length` long: `share` of it, at least `tolerance`, at most `maximum` (and never
+    /// under `tolerance`, whatever `maximum` is).
+    func end(forLength length: Double) -> Double {
+        max(tolerance, min(maximum, share * length))
+    }
+}
+
+/// How far `edge` moves along the unit `direction`, which points away from the item the edge belongs to, before a
+/// barrier reaches into the strip it sweeps; `.infinity` when nothing is in the way.
+///
+/// The edge is shortened at each end by its end inset (`SweepInset.end(forLength:)`: a tenth of its length, 1 to
+/// 10 cm), or to its midpoint when it is no longer than twice that, and started `containmentTolerance` behind its own
+/// line, back along `direction`. The reading is how far that inset edge moves before it first meets a barrier
+/// (`firstContact`), less the `containmentTolerance` it started behind, and never less than 0 (rulings of 2026-09-28
+/// and 2026-09-29 on the M0 re-review's F1 and the M2 review's finding 2). It follows that:
+///
+/// - An edge up to `containmentTolerance` into a barrier ahead, or touching it, reads 0, at any angle.
+/// - A barrier beside the strip, including one the edge's end has crossed by less than the end inset (an item poking
+///   into a side wall, a table's corner in a chair's), does not stop it. One converging on an end at an angle `a`
+///   stops it where it reaches the end inset into the strip: `(gap + inset × cos a) / sin a` for a straight wall whose
+///   line the end stands `gap` short of, which grows without a step as `a` falls to 0 and is capped by whatever lies
+///   beyond.
+/// - A barrier that reaches exactly the end inset into the strip's side, or exactly `containmentTolerance` past its
+///   start, stops it: contact is judged with 1e-9 m on the side of touching, so the tie always reads short and does not
+///   depend on the order anything is computed in.
+/// - The reading moves with the edge's position and direction without a step, except where a barrier's corner enters
+///   or leaves the strip (a wall ending beside the strip, an item's corner at its side), where the clear floor itself
+///   steps.
+/// - For a pose the hard rules accept, the inset edge starts clear of every barrier and inside the room, so the
+///   reading is finite. For a pose they reject (an item more than 1 cm into a wall or another item) it may pass
+///   through a barrier its inset edge starts inside, or read `.infinity`; such a pose's soft readings mean nothing.
+private func sweep(_ edge: Segment, _ direction: Vec2, _ barriers: [Barrier], inset: SweepInset) -> Double {
+    let along = edge.b - edge.a
+    let length = along.length
+    let back = direction * inset.tolerance
+    let end = inset.end(forLength: length)
+    let moving: Segment
+    if length > 2 * end {
+        let shortening = along * (end / length)
+        moving = Segment(a: edge.a + shortening - back, b: edge.b - shortening - back)
+    } else {
+        moving = Segment(a: edge.midpoint - back, b: edge.midpoint - back)
+    }
+    return max(0, firstContact(moving, direction, barriers) - inset.tolerance)
+}
+
+/// How far `edge` moves along the unit `direction` before it first runs into a barrier, by geometry alone; `.infinity`
+/// when nothing is in the way.
 ///
 /// The edge first meets a barrier where one of its ends meets a barrier edge, or where a barrier corner meets the
-/// edge. Either way, a barrier stops it only where it moves into the barrier:
-///
-/// - An end of the edge runs into a barrier edge only when it moves toward the barrier's side of that edge. When the
-///   end lies within `tolerance` of the edge's line, on either side, it moves into the barrier only at more than the
-///   grazing angle; less, and the barrier runs beside it and is passed over. An end past the line, over the edge, by
-///   at most `tolerance` is already touching it (distance 0), and one farther past is beyond it.
-/// - A barrier corner is run into only when the barrier reaches from it past the moving edge's line at more than the
-///   grazing angle (`Barrier.Corner.reach(toward:)`). A corner within `tolerance` of the edge's line counts only when
-///   the edge moves at more than the grazing angle to itself, and one behind the line by at most `tolerance`, over the
-///   edge, is already touching it.
-private func sweep(_ edge: Segment, _ direction: Vec2, _ barriers: [Barrier], contact: Contact) -> Double {
+/// edge. Either way, a barrier counts only where the edge moves into it: an end moving toward the barrier's side of a
+/// barrier edge, from the free side of its line or on it; or a barrier corner ahead of the edge, or on its line, from
+/// which the barrier reaches into the side the edge moves toward (`Barrier.Corner.reach(toward:)`). An end already past
+/// a barrier edge's line, or a corner behind the moving edge, is left alone: the inset edge a sweep moves starts clear
+/// of every barrier in a pose the hard rules accept.
+private func firstContact(_ edge: Segment, _ direction: Vec2, _ barriers: [Barrier]) -> Double {
+    let contact = Contact.exact
     let span = edge.b - edge.a
     var ahead = Vec2(x: -span.z, z: span.x).normalized
     if ahead.dot(direction) < 0 { ahead = -ahead }
@@ -773,7 +1000,7 @@ private func sweep(_ edge: Segment, _ direction: Vec2, _ barriers: [Barrier], co
             }
         }
         for corner in barrier.corners {
-            if let t = distance(from: edge, ahead: ahead, along: direction, to: corner, contact: contact) {
+            if let t = distance(from: edge, ahead: ahead, along: direction, to: corner) {
                 best = min(best, t)
             }
         }
@@ -782,7 +1009,11 @@ private func sweep(_ edge: Segment, _ direction: Vec2, _ barriers: [Barrier], co
 }
 
 /// How far `point` moves along the unit `direction` before it runs into the barrier edge `segment`, whose unit normal
-/// `into` points into the barrier; `nil` when it never does. See `sweep` for when contact counts.
+/// `into` points into the barrier; `nil` when it never does. A sweep passes `Contact.exact` (see `firstContact`).
+///
+/// It runs into the edge only when it moves toward the barrier's side. Within `contact.tolerance` of the edge's line,
+/// on either side, it does so only at an angle whose sine is more than `contact.minimumApproach`, and a point past the
+/// line by at most the tolerance, over the edge, is already touching it (distance 0); one farther past is beyond it.
 private func distance(from point: Vec2, along direction: Vec2, to segment: Segment, into: Vec2, contact: Contact)
     -> Double?
 {
@@ -807,23 +1038,19 @@ private func distance(from point: Vec2, along direction: Vec2, to segment: Segme
     return max(offset.cross(span) / denominator, 0)
 }
 
-/// How far `edge` moves along the unit `direction` before `corner` meets it; `nil` when it never does. `ahead` is the
-/// edge's unit normal on the side it moves to. See `sweep` for when contact counts.
-private func distance(
-    from edge: Segment, ahead: Vec2, along direction: Vec2, to corner: Barrier.Corner, contact: Contact
-) -> Double? {
+/// How far `edge` moves along the unit `direction` before `corner` meets it, by geometry alone; `nil` when it never
+/// does. `ahead` is the edge's unit normal on the side it moves to. The corner counts only when it lies ahead of the
+/// edge's line, or on it, and the barrier reaches from it into the side the edge moves toward.
+private func distance(from edge: Segment, ahead: Vec2, along direction: Vec2, to corner: Barrier.Corner) -> Double? {
     let approach = direction.dot(ahead)
-    guard approach > 0, corner.reach(toward: ahead) > contact.minimumApproach else { return nil }
-    // How far the corner lies ahead of the edge's line; negative behind it, inside the moving item.
+    guard approach > 0, corner.reach(toward: ahead) > 0 else { return nil }
+    // How far the corner lies ahead of the edge's line; negative behind it.
     let height = (corner.point - edge.a).dot(ahead)
-    guard height >= -contact.tolerance - 1e-9 else { return nil }
+    guard height >= -1e-9 else { return nil }
     let span = edge.b - edge.a
-    if height <= contact.tolerance + 1e-9 {
-        guard approach > contact.minimumApproach else { return nil }
-        if height <= 1e-9 {
-            let along = (corner.point - edge.a).dot(span) / span.dot(span)
-            return along >= -1e-9 && along <= 1 + 1e-9 ? 0 : nil
-        }
+    if height <= 1e-9 {
+        let along = (corner.point - edge.a).dot(span) / span.dot(span)
+        return along >= -1e-9 && along <= 1 + 1e-9 ? 0 : nil
     }
     let back = -direction
     let denominator = back.cross(span)
@@ -836,11 +1063,13 @@ private func distance(
 
 /// The gap between a convex shape and a segment, 0 when they touch or cross.
 func distance(from shape: ConvexShape, to segment: Segment) -> Double {
-    if shape.contains(segment.a) || shape.contains(segment.b) { return 0 }
-    if shape.edges.contains(where: { $0.intersects(segment) }) { return 0 }
-    let fromCorners = shape.vertices.map { segment.distance(to: $0) }
-    let fromEnds = shape.edges.flatMap { [$0.distance(to: segment.a), $0.distance(to: segment.b)] }
-    return (fromCorners + fromEnds).min() ?? .infinity
+    let edges = shape.edges
+    if shape.contains(segment.a, edges: edges) || shape.contains(segment.b, edges: edges) { return 0 }
+    if edges.contains(where: { $0.intersects(segment) }) { return 0 }
+    var nearest = Double.infinity
+    for vertex in shape.vertices { nearest = min(nearest, segment.distance(to: vertex)) }
+    for edge in edges { nearest = min(nearest, min(edge.distance(to: segment.a), edge.distance(to: segment.b))) }
+    return nearest
 }
 
 /// How far `axis` is turned from being parallel or perpendicular to `reference`, in [0, 45] degrees.

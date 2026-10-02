@@ -168,6 +168,41 @@ public struct FixturesCommand: ParsableCommand {
                 fail("case  ", evalCase.id, "its reference layout did not load: \(error)")
             }
         }
+        checkIntents(for: cases, catalog: catalog, total: &total, output: &output, fail: fail)
+    }
+
+    /// Checks that each eval case has a design intent in the catalog's `intents/`, named as the case, that it meets
+    /// `DesignIntent`'s JSON Schema and validates against the case's room and kept items, and that no intent lacks a
+    /// case.
+    private func checkIntents(
+        for cases: [EvalCase],
+        catalog: FixtureCatalog,
+        total: inout Int,
+        output: inout some TextOutputStream,
+        fail: (String, String, String) -> Void
+    ) {
+        for evalCase in cases {
+            total += 1
+            do {
+                let room = try catalog.room(evalCase.room)
+                let intent = try FixturesCommand.load(DesignIntent.self, from: catalog.intentURL(evalCase.id)) {
+                    try $0.validated(in: room, keptItems: evalCase.brief.keptItems)
+                }
+                let items = intent.items.count == 1 ? "1 item" : "\(intent.items.count) items"
+                let relations =
+                    intent.relationships.count == 1 ? "1 relation" : "\(intent.relationships.count) relations"
+                print("ok  intent  \(evalCase.id)  \(items), \(relations)", to: &output)
+            } catch let error as LoadError {
+                fail("intent", evalCase.id, error.description)
+            } catch {
+                fail("intent", evalCase.id, String(describing: error))
+            }
+        }
+        let caseIDs = Set(cases.map(\.id))
+        for name in catalog.intents() where !caseIDs.contains(name) {
+            total += 1
+            fail("intent", name, "no eval case named '\(name)'")
+        }
     }
 
     /// `VALID 1.00`, or `INVALID 0.77 doorSwingClear` naming the hard rules that fail.

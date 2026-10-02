@@ -30,15 +30,15 @@
       "name" : "Armchair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.2,
-        "z" : 4.1
+        "x" : 1.8,
+        "z" : 4.3
       },
       "size" : {
         "depth" : 0.85,
         "height" : 0.9,
         "width" : 0.85
       },
-      "yawDegrees" : 90,
+      "yawDegrees" : 180,
       "zoneID" : "conversation"
     },
     {
@@ -70,15 +70,15 @@
       "name" : "Side table",
       "placedBy" : "designer",
       "position" : {
-        "x" : 4.45,
-        "z" : 2.6
+        "x" : 0.8,
+        "z" : 4.55
       },
       "size" : {
         "depth" : 0.5,
         "height" : 0.6,
         "width" : 0.5
       },
-      "yawDegrees" : 0,
+      "yawDegrees" : 180,
       "zoneID" : "conversation"
     },
     {
@@ -90,8 +90,8 @@
       "name" : "Table lamp",
       "placedBy" : "designer",
       "position" : {
-        "x" : 4.45,
-        "z" : 2.6
+        "x" : 0.8,
+        "z" : 4.55
       },
       "size" : {
         "depth" : 0.3,
@@ -122,6 +122,25 @@
     },
     {
       "elevation" : 0,
+      "id" : "bookshelf-2",
+      "kind" : "bookshelf",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "Bookshelf",
+      "placedBy" : "designer",
+      "position" : {
+        "x" : 0.175,
+        "z" : 2.6
+      },
+      "size" : {
+        "depth" : 0.35,
+        "height" : 1.9,
+        "width" : 1
+      },
+      "yawDegrees" : 90
+    },
+    {
+      "elevation" : 0,
       "id" : "plant-1",
       "kind" : "plant",
       "locked" : false,
@@ -129,8 +148,8 @@
       "name" : "Rubber plant",
       "placedBy" : "designer",
       "position" : {
-        "x" : 0.35,
-        "z" : 4.65
+        "x" : 0.3,
+        "z" : 0.3
       },
       "size" : {
         "depth" : 0.4,
@@ -148,8 +167,8 @@
       "name" : "Ceiling fixture",
       "placedBy" : "designer",
       "position" : {
-        "x" : 3,
-        "z" : 2.6
+        "x" : 3.0,
+        "z" : 3.4
       },
       "size" : {
         "depth" : 0.5,

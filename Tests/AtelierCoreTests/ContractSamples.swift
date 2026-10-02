@@ -90,6 +90,12 @@ enum Samples {
         .near(item: "floor-lamp-1", target: .item(id: "armchair-1"), maxDistance: 0.5),
         .awayFrom(item: "sofa-1", target: .opening(id: "door-1"), minDistance: 1.0),
         .around(items: ["chair-1", "chair-2"], target: .item(id: "table-1")),
+        .inRoom(item: "sofa-1"),
+        .inCorner(item: "armchair-1", wallIDs: ["wall-1", "wall-2"]),
+        .inCorner(item: "armchair-1", wallIDs: nil),
+        .facesFocalPoint(item: "sofa-1", distanceRange: LengthRange(min: 1.8, max: 2.7)),
+        .facesFocalPoint(item: "armchair-1", distanceRange: nil),
+        .seatedAt(item: "desk-chair-1", desk: "desk-1"),
     ]
 
     static let intent = DesignIntent(

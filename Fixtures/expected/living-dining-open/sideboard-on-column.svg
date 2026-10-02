@@ -77,44 +77,47 @@
 <rect class="background" x="0" y="0" width="1050" height="750"/>
 <polygon class="floor" points="150,150 150,600 900,600 900,150"/>
 <polygon class="clearance" points="550,350 590,350 590,310 550,310"/>
-<polygon class="rug" data-id="rug-1" points="225,440 480,440 480,220 225,220"/>
-<polygon class="item" data-id="tv-stand-1" points="270,195 430,195 430,150 270,150"/>
-<polygon class="item" data-id="sofa-1" points="460,412.5 240,412.5 240,507.5 460,507.5"/>
-<polygon class="item" data-id="coffee-table-1" points="410,309.5 290,309.5 290,369.5 410,369.5"/>
-<polygon class="item" data-id="dining-table-1" points="790,480 790,300 700,300 700,480"/>
-<polygon class="item" data-id="dining-chair-1" points="699,367.5 699,322.5 647,322.5 647,367.5"/>
-<polygon class="item" data-id="dining-chair-2" points="699,457.5 699,412.5 647,412.5 647,457.5"/>
-<polygon class="item" data-id="dining-chair-3" points="791,322.5 791,367.5 843,367.5 843,322.5"/>
-<polygon class="item" data-id="dining-chair-4" points="791,412.5 791,457.5 843,457.5 843,412.5"/>
-<polygon class="item" data-id="sideboard-1" points="592.5,440 592.5,280 547.5,280 547.5,440"/>
+<polygon class="rug" data-id="rug-1" points="875,575 875,335 615,335 615,575"/>
+<polygon class="item" data-id="tv-stand-1" points="860,455 860,575 900,575 900,455"/>
+<polygon class="item" data-id="sofa-1" points="705.5,560 705.5,380 610.5,380 610.5,560"/>
+<polygon class="item" data-id="coffee-table-1" points="791.5,530 791.5,410 741.5,410 741.5,530"/>
+<polygon class="item" data-id="side-table-1" points="638,335 638,380 678,380 678,335"/>
+<polygon class="item" data-id="dining-table-1" points="250,405 450,405 450,305 250,305"/>
+<polygon class="item" data-id="dining-chair-1" points="277.5,300 322.5,300 322.5,248 277.5,248"/>
+<polygon class="item" data-id="dining-chair-2" points="377.5,300 422.5,300 422.5,248 377.5,248"/>
+<polygon class="item" data-id="dining-chair-3" points="322.5,410 277.5,410 277.5,462 322.5,462"/>
+<polygon class="item" data-id="dining-chair-4" points="422.5,410 377.5,410 377.5,462 422.5,462"/>
+<polygon class="item" data-id="sideboard-1" points="605,302.5 475,302.5 475,347.5 605,347.5"/>
 <polygon class="feature" data-id="column-1" points="550,350 590,350 590,310 550,310"/>
-<polygon class="raisedItem" data-id="tv-1" points="287.5,178.5 412.5,178.5 412.5,171.5 287.5,171.5"/>
-<polyline class="itemFront" data-id="tv-1" points="287.5,178.5 412.5,178.5"/>
-<polygon class="itemFront" data-id="tv-1" points="350,178.5 351.96,176.05 348.04,176.05"/>
-<circle class="raisedItem" data-id="ceiling-light-1" cx="350" cy="340" r="25"/>
-<polyline class="raisedItem" data-id="ceiling-light-1" points="332.32,322.32 367.68,357.68"/>
-<polyline class="raisedItem" data-id="ceiling-light-1" points="332.32,357.68 367.68,322.32"/>
-<circle class="raisedItem" data-id="ceiling-light-2" cx="745" cy="390" r="30"/>
-<polyline class="raisedItem" data-id="ceiling-light-2" points="723.79,368.79 766.21,411.21"/>
-<polyline class="raisedItem" data-id="ceiling-light-2" points="723.79,411.21 766.21,368.79"/>
-<polyline class="itemFront" data-id="tv-stand-1" points="270,195 430,195"/>
-<polygon class="itemFront" data-id="tv-stand-1" points="350,195 361.2,181 338.8,181"/>
-<polyline class="itemFront" data-id="sofa-1" points="460,412.5 240,412.5"/>
-<polygon class="itemFront" data-id="sofa-1" points="350,412.5 338.8,426.5 361.2,426.5"/>
-<polyline class="itemFront" data-id="coffee-table-1" points="410,309.5 290,309.5"/>
-<polygon class="itemFront" data-id="coffee-table-1" points="350,309.5 338.8,323.5 361.2,323.5"/>
-<polyline class="itemFront" data-id="dining-table-1" points="790,480 790,300"/>
-<polygon class="itemFront" data-id="dining-table-1" points="790,390 776,378.8 776,401.2"/>
-<polyline class="itemFront" data-id="dining-chair-1" points="699,367.5 699,322.5"/>
-<polygon class="itemFront" data-id="dining-chair-1" points="699,345 685,333.8 685,356.2"/>
-<polyline class="itemFront" data-id="dining-chair-2" points="699,457.5 699,412.5"/>
-<polygon class="itemFront" data-id="dining-chair-2" points="699,435 685,423.8 685,446.2"/>
-<polyline class="itemFront" data-id="dining-chair-3" points="791,322.5 791,367.5"/>
-<polygon class="itemFront" data-id="dining-chair-3" points="791,345 805,356.2 805,333.8"/>
-<polyline class="itemFront" data-id="dining-chair-4" points="791,412.5 791,457.5"/>
-<polygon class="itemFront" data-id="dining-chair-4" points="791,435 805,446.2 805,423.8"/>
-<polyline class="itemFront" data-id="sideboard-1" points="592.5,440 592.5,280"/>
-<polygon class="itemFront" data-id="sideboard-1" points="592.5,360 578.5,348.8 578.5,371.2"/>
+<polygon class="raisedItem" data-id="tv-1" points="871.5,455 871.5,575 878.5,575 878.5,455"/>
+<polyline class="itemFront" data-id="tv-1" points="871.5,455 871.5,575"/>
+<polygon class="itemFront" data-id="tv-1" points="871.5,515 873.95,516.96 873.95,513.04"/>
+<circle class="raisedItem" data-id="ceiling-light-1" cx="725" cy="470" r="25"/>
+<polyline class="raisedItem" data-id="ceiling-light-1" points="707.32,452.32 742.68,487.68"/>
+<polyline class="raisedItem" data-id="ceiling-light-1" points="707.32,487.68 742.68,452.32"/>
+<circle class="raisedItem" data-id="ceiling-light-2" cx="350" cy="355" r="30"/>
+<polyline class="raisedItem" data-id="ceiling-light-2" points="328.79,333.79 371.21,376.21"/>
+<polyline class="raisedItem" data-id="ceiling-light-2" points="328.79,376.21 371.21,333.79"/>
+<polyline class="itemFront" data-id="tv-stand-1" points="860,455 860,575"/>
+<polygon class="itemFront" data-id="tv-stand-1" points="860,515 874,526.2 874,503.8"/>
+<polyline class="itemFront" data-id="sofa-1" points="705.5,560 705.5,380"/>
+<polygon class="itemFront" data-id="sofa-1" points="705.5,470 691.5,458.8 691.5,481.2"/>
+<polyline class="itemFront" data-id="coffee-table-1" points="791.5,530 791.5,410"/>
+<polygon class="itemFront" data-id="coffee-table-1" points="791.5,470 777.5,458.8 777.5,481.2"/>
+<polyline class="itemFront" data-id="side-table-1" points="638,335 638,380"/>
+<polygon class="itemFront" data-id="side-table-1" points="638,357.5 652,368.7 652,346.3"/>
+<polyline class="itemFront" data-id="dining-table-1" points="250,405 450,405"/>
+<polygon class="itemFront" data-id="dining-table-1" points="350,405 361.2,391 338.8,391"/>
+<polyline class="itemFront" data-id="dining-chair-1" points="277.5,300 322.5,300"/>
+<polygon class="itemFront" data-id="dining-chair-1" points="300,300 311.2,286 288.8,286"/>
+<polyline class="itemFront" data-id="dining-chair-2" points="377.5,300 422.5,300"/>
+<polygon class="itemFront" data-id="dining-chair-2" points="400,300 411.2,286 388.8,286"/>
+<polyline class="itemFront" data-id="dining-chair-3" points="322.5,410 277.5,410"/>
+<polygon class="itemFront" data-id="dining-chair-3" points="300,410 288.8,424 311.2,424"/>
+<polyline class="itemFront" data-id="dining-chair-4" points="422.5,410 377.5,410"/>
+<polygon class="itemFront" data-id="dining-chair-4" points="400,410 388.8,424 411.2,424"/>
+<polyline class="itemFront" data-id="sideboard-1" points="605,302.5 475,302.5"/>
+<polygon class="itemFront" data-id="sideboard-1" points="540,302.5 528.8,316.5 551.2,316.5"/>
 <polyline class="wall" points="769,150 150,150 150,300"/>
 <polyline class="wall" points="150,420 150,600 250,600"/>
 <polyline class="wall" points="430,600 600,600"/>
@@ -140,7 +143,7 @@
 <polyline class="window" data-id="window-2" points="903,450 903,330"/>
 <polyline class="window" data-id="window-2" points="900,450 900,330"/>
 <polyline class="window" data-id="window-2" points="897,450 897,330"/>
-<polygon class="violation" data-id="sideboard-1" points="592.5,440 592.5,280 547.5,280 547.5,440"/>
+<polygon class="violation" data-id="sideboard-1" points="605,302.5 475,302.5 475,347.5 605,347.5"/>
 <polyline class="dimension" data-id="wall-1" points="135,150 135,600"/>
 <polyline class="dimension" data-id="wall-1" points="141,150 129,150"/>
 <polyline class="dimension" data-id="wall-1" points="141,600 129,600"/>
@@ -170,32 +173,32 @@
 <polyline class="ruler" points="150,143 150,157"/>
 <polygon class="clearance" points="166.92,706.5 182.92,706.5 182.92,716.5 166.92,716.5"/>
 <polygon class="violation" points="267.35,706.5 283.35,706.5 283.35,716.5 267.35,716.5"/>
-<polyline class="label" data-id="tv-stand-1" points="350,172.5 350,203"/>
-<circle class="label" data-id="tv-stand-1" cx="350" cy="172.5" r="1.8"/>
-<polyline class="label" data-id="tv-1" points="350,172.9 267.5,172.9"/>
-<circle class="label" data-id="tv-1" cx="350" cy="172.9" r="1.8"/>
-<polyline class="label" data-id="coffee-table-1" points="350,339.5 350,377.5"/>
-<circle class="label" data-id="coffee-table-1" cx="350" cy="339.5" r="1.8"/>
-<polyline class="label" data-id="dining-chair-1" points="673,345 673,298.62"/>
-<circle class="label" data-id="dining-chair-1" cx="673" cy="345" r="1.8"/>
-<polyline class="label" data-id="dining-chair-2" points="673,435 656.32,478.13"/>
-<circle class="label" data-id="dining-chair-2" cx="673" cy="435" r="1.8"/>
-<polyline class="label" data-id="dining-chair-3" points="817,345 817,391.38"/>
-<circle class="label" data-id="dining-chair-3" cx="817" cy="345" r="1.8"/>
-<polyline class="label" data-id="dining-chair-4" points="817,435 817,481.38"/>
-<circle class="label" data-id="dining-chair-4" cx="817" cy="435" r="1.8"/>
-<polyline class="label" data-id="sideboard-1" points="570,360 570,448"/>
-<circle class="label" data-id="sideboard-1" cx="570" cy="360" r="1.8"/>
-<polyline class="label" data-id="ceiling-light-1" points="350,315 367.46,296.14"/>
-<circle class="label" data-id="ceiling-light-1" cx="350" cy="315" r="1.8"/>
-<polyline class="label" data-id="ceiling-light-2" points="745,390 695,390"/>
-<circle class="label" data-id="ceiling-light-2" cx="745" cy="390" r="1.8"/>
-<polyline class="label" data-id="column-1" points="570,330 542,330"/>
+<polyline class="label" data-id="tv-stand-1" points="880,515 843.52,460.17"/>
+<circle class="label" data-id="tv-stand-1" cx="880" cy="515" r="1.8"/>
+<polyline class="label" data-id="tv-1" points="875,515 839.27,475.92"/>
+<circle class="label" data-id="tv-1" cx="875" cy="515" r="1.8"/>
+<polyline class="label" data-id="side-table-1" points="658,357.5 686,357.5"/>
+<circle class="label" data-id="side-table-1" cx="658" cy="357.5" r="1.8"/>
+<polyline class="label" data-id="dining-chair-1" points="300,274 316.68,230.87"/>
+<circle class="label" data-id="dining-chair-1" cx="300" cy="274" r="1.8"/>
+<polyline class="label" data-id="dining-chair-2" points="400,274 430.5,274"/>
+<circle class="label" data-id="dining-chair-2" cx="400" cy="274" r="1.8"/>
+<polyline class="label" data-id="dining-chair-3" points="300,436 300,470"/>
+<circle class="label" data-id="dining-chair-3" cx="300" cy="436" r="1.8"/>
+<polyline class="label" data-id="dining-chair-4" points="400,436 400,470"/>
+<circle class="label" data-id="dining-chair-4" cx="400" cy="436" r="1.8"/>
+<polyline class="label" data-id="sideboard-1" points="540,325 540,355.5"/>
+<circle class="label" data-id="sideboard-1" cx="540" cy="325" r="1.8"/>
+<polyline class="label" data-id="ceiling-light-1" points="725,470 725.36,543.09"/>
+<circle class="label" data-id="ceiling-light-1" cx="725" cy="470" r="1.8"/>
+<polyline class="label" data-id="ceiling-light-2" points="350,355 350,245"/>
+<circle class="label" data-id="ceiling-light-2" cx="350" cy="355" r="1.8"/>
+<polyline class="label" data-id="column-1" points="570,330 575.96,284.64"/>
 <circle class="label" data-id="column-1" cx="570" cy="330" r="1.8"/>
-<polyline class="label" data-id="sideboard-1" points="570,346.5 593.7,269.88"/>
-<circle class="label" data-id="sideboard-1" cx="570" cy="346.5" r="1.8"/>
+<polyline class="label" data-id="sideboard-1" points="540,311.5 558.13,244.32"/>
+<circle class="label" data-id="sideboard-1" cx="540" cy="311.5" r="1.8"/>
 <text class="label" x="25" y="29.55" font-size="13" font-weight="bold">Open living and dining — Sideboard on the column</text>
-<text class="violation" x="25" y="45.85" font-size="11">INVALID, fails fixedFeatureClear · soft score 0.94</text>
+<text class="violation" x="25" y="45.85" font-size="11">INVALID, fails fixedFeatureClear · soft score 0.83</text>
 <text class="scaleBar" x="25" y="705.15" font-size="9" text-anchor="middle">0</text>
 <text class="scaleBar" x="85.96" y="705.15" font-size="9" text-anchor="middle">2′</text>
 <text class="scaleBar" x="146.92" y="705.15" font-size="9" text-anchor="middle">4′</text>
@@ -228,19 +231,20 @@
 <text class="label" data-id="wall-2" x="525" font-size="10" text-anchor="middle"><tspan x="525" y="639.5">wall-2</tspan><tspan x="525" y="651.5">24′ 7½″</tspan></text>
 <text class="label" data-id="wall-3" x="930" font-size="10"><tspan x="930" y="342.5">wall-3</tspan><tspan x="930" y="354.5">14′ 9″</tspan></text>
 <text class="label" data-id="wall-4" x="525" font-size="10" text-anchor="middle"><tspan x="525" y="105.5">wall-4</tspan><tspan x="525" y="117.5">24′ 7½″</tspan></text>
-<text class="label" data-id="sofa-1" x="350" y="463.5" font-size="10" text-anchor="middle">sofa-1</text>
-<text class="label" data-id="dining-table-1" x="745" y="339.5" font-size="10" text-anchor="middle">dining-table-1</text>
-<text class="label" data-id="rug-1" x="352.5" y="289.5" font-size="10" text-anchor="middle">rug-1</text>
-<text class="label" data-id="tv-stand-1" x="350" y="212.5" font-size="10" text-anchor="middle">tv-stand-1</text>
-<text class="label" data-id="tv-1" x="258.15" y="178.5" font-size="10" text-anchor="middle">tv-1</text>
-<text class="label" data-id="coffee-table-1" x="350" y="387" font-size="10" text-anchor="middle">coffee-table-1</text>
-<text class="label" data-id="dining-chair-1" x="694.7" y="296.12" font-size="10" text-anchor="middle">dining-chair-1</text>
-<text class="label" data-id="dining-chair-2" x="623.87" y="487.63" font-size="10" text-anchor="middle">dining-chair-2</text>
-<text class="label" data-id="dining-chair-3" x="838.7" y="400.88" font-size="10" text-anchor="middle">dining-chair-3</text>
-<text class="label" data-id="dining-chair-4" x="838.7" y="490.88" font-size="10" text-anchor="middle">dining-chair-4</text>
-<text class="label" data-id="sideboard-1" x="570" y="457.5" font-size="10" text-anchor="middle">sideboard-1</text>
-<text class="label" data-id="ceiling-light-1" x="399.86" y="293.64" font-size="10" text-anchor="middle">ceiling-light-1</text>
-<text class="label" data-id="ceiling-light-2" x="662.6" y="393.5" font-size="10" text-anchor="middle">ceiling-light-2</text>
-<text class="label" data-id="column-1" x="496.6" y="333.5" font-size="10" text-anchor="middle">COLUMN column-1</text>
-<text class="violation" data-id="sideboard-1" x="665.52" y="267.63" font-size="9" text-anchor="middle" font-weight="bold">fixedFeatureClear: 1′ 4½″ overlap</text>
+<text class="label" data-id="dining-table-1" x="410" font-size="10" text-anchor="middle"><tspan x="410" y="352.5">dining-</tspan><tspan x="410" y="364.5">table-1</tspan></text>
+<text class="label" data-id="sofa-1" x="658" y="473.5" font-size="10" text-anchor="middle">sofa-1</text>
+<text class="label" data-id="coffee-table-1" x="771.5" font-size="10" text-anchor="middle"><tspan x="771.5" y="431.5">coffee-</tspan><tspan x="771.5" y="443.5">table-1</tspan></text>
+<text class="label" data-id="rug-1" x="719" y="434.5" font-size="10" text-anchor="middle">rug-1</text>
+<text class="label" data-id="tv-stand-1" x="819.17" y="457.67" font-size="10" text-anchor="middle">tv-stand-1</text>
+<text class="label" data-id="tv-1" x="829.92" y="473.42" font-size="10" text-anchor="middle">tv-1</text>
+<text class="label" data-id="side-table-1" x="714.2" y="361" font-size="10" text-anchor="middle">side-table-1</text>
+<text class="label" data-id="dining-chair-1" x="349.13" y="228.37" font-size="10" text-anchor="middle">dining-chair-1</text>
+<text class="label" data-id="dining-chair-2" x="462.95" y="277.5" font-size="10" text-anchor="middle">dining-chair-2</text>
+<text class="label" data-id="dining-chair-3" x="300" y="479.5" font-size="10" text-anchor="middle">dining-chair-3</text>
+<text class="label" data-id="dining-chair-4" x="400" y="479.5" font-size="10" text-anchor="middle">dining-chair-4</text>
+<text class="label" data-id="sideboard-1" x="540" y="365" font-size="10" text-anchor="middle">sideboard-1</text>
+<text class="label" data-id="ceiling-light-1" x="757.76" y="552.59" font-size="10" text-anchor="middle">ceiling-light-1</text>
+<text class="label" data-id="ceiling-light-2" x="350" y="242.5" font-size="10" text-anchor="middle">ceiling-light-2</text>
+<text class="label" data-id="column-1" x="621.36" y="282.14" font-size="10" text-anchor="middle">COLUMN column-1</text>
+<text class="violation" data-id="sideboard-1" x="626.08" y="242.07" font-size="9" text-anchor="middle" font-weight="bold">fixedFeatureClear: 1′ 3″ overlap</text>
 </svg>

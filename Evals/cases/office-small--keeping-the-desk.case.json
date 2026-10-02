@@ -41,7 +41,9 @@
     "deskGlare",
     "wallAnchoring",
     "lightingLayers",
-    "primaryWalkway"
+    "primaryWalkway",
+    "deskChairAtDesk",
+    "frontIsOpen"
   ],
   "id" : "office-small--keeping-the-desk",
   "minimumSoftScore" : 0.7,

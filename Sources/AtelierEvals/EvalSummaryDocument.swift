@@ -4,15 +4,44 @@ import Foundation
 public enum EvalSummaryDocument {
     /// A title, what was run and with which prompt, one table row per model and path, and the hard failures by rule.
     public static func markdown(run: RunInfo, summaries: [ModelSummary]) -> String {
-        let rooms = Set(run.cases.map(\.room)).count
-        var lines = [
-            "# Eval run \(run.name)",
-            "",
-            "Started \(run.startedAt.formatted(.iso8601)). \(run.cases.count) cases in \(rooms) fixture rooms; plan "
-                + "image \(run.attachPlanImage ? "attached" : "not attached").",
-            "",
-            promptLine(run),
-            "",
+        markdown(runs: [run], summaries: summaries)
+    }
+
+    /// `markdown(run:summaries:)` over several runs pooled (`RunPooling`), whose summaries count every sample. One run
+    /// reads as `markdown(run:summaries:)` always has.
+    public static func markdown(runs: [RunInfo], summaries: [ModelSummary]) -> String {
+        guard let run = runs.first else { return "# Eval runs\n\nNo runs.\n" }
+        var lines: [String]
+        if runs.count == 1 {
+            let rooms = Set(run.cases.map(\.room)).count
+            lines = [
+                "# Eval run \(run.name)",
+                "",
+                "Started \(run.startedAt.formatted(.iso8601)). \(run.cases.count) cases in \(rooms) fixture rooms; "
+                    + "plan image \(run.attachPlanImage ? "attached" : "not attached").",
+                "",
+                promptLine(run),
+                "",
+            ]
+        } else {
+            let cases = Set(runs.flatMap { $0.cases.map(\.id) })
+            let rooms = Set(runs.flatMap { $0.cases.map(\.room) }).count
+            let starts = runs.map(\.startedAt)
+            let images = Set(runs.map(\.attachPlanImage))
+            let image =
+                images.count > 1 ? "attached in some runs only" : (run.attachPlanImage ? "attached" : "not attached")
+            lines = [
+                "# Eval runs \(runs.map(\.name).joined(separator: ", "))",
+                "",
+                "\(runs.count) runs pooled, started from \(starts.min()!.formatted(.iso8601)) to "
+                    + "\(starts.max()!.formatted(.iso8601)); every sample counts. \(cases.count) cases in \(rooms) "
+                    + "fixture rooms; plan image \(image).",
+                "",
+                pooledPromptLine(runs),
+                "",
+            ]
+        }
+        lines += [
             "Rates count only the outcomes that are the model's doing: its layouts, its unusable answers and its calls "
                 + "that ran to the time limit (Timeouts). Transport and setup errors, and cases a usage limit stopped, are "
                 + "counted apart.",
@@ -46,6 +75,20 @@ public enum EvalSummaryDocument {
             }
         }
         return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Which prompt pooled runs used. `RunPooling` has checked that their latest records agree, so the first run's
+    /// stands for all; runs that recorded none are pooled on their names and dates alone.
+    static func pooledPromptLine(_ runs: [RunInfo]) -> String {
+        guard let run = runs.first(where: { !$0.prompts.isEmpty }) else {
+            return "None of these \(runs.count) runs recorded its prompt or its cases' checks, so they are pooled on "
+                + "their names and dates: they are taken to share one prompt and one set of checks."
+        }
+        return "Latest prompt of each run: "
+            + promptLine(
+                RunInfo(
+                    name: run.name, startedAt: run.startedAt, models: run.models, cases: run.cases,
+                    attachPlanImage: run.attachPlanImage, prompts: run.prompts.suffix(1)))
     }
 
     /// Which prompt the run used and the commit it was built from, as far as `run.json` records them.

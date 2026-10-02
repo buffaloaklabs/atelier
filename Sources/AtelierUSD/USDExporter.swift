@@ -1,0 +1,250 @@
+import AtelierCore
+import Foundation
+import USDKit
+
+/// Writes a room, and optionally a layout, as a USDZ file that Quick Look opens at true scale.
+///
+/// The file is in the room's own frame, unchanged: meters (`metersPerUnit` 1), Y up, floor at y = 0, +x and +z as in
+/// plan. Under the default prim `/Room`:
+///
+/// - `Floor`: the outline as a polygon mesh at y = 0, facing up. `Ceiling`, with `includeCeiling`: the same at the
+///   ceiling height, facing down.
+/// - `Walls/<wall>`: one mesh per wall, boxes `wallThickness` deep on the outside of the wall line and as high as the
+///   wall, with a gap for each opening (`ShellGeometry.wallPieces`). So the room's inside measures what the room does.
+/// - `Features/<feature>`: each fixed feature as a box from the floor to its height.
+/// - `Items/<item>`: one transform per item, at its position and elevation and turned by its yaw about +Y (USD's
+///   `rotateY`, which turns +z toward +x as `yawDegrees` does), holding a `Body` box at the item's size and, for a
+///   kind with a front (`FurnitureKind.hasFront`), a darker `Front` strip across the top of its front face. A rug is `rugHeight` high.
+/// - `Looks/<material>`: matte `UsdPreviewSurface` materials, neutral for the shell and one color per group of kinds
+///   (`Palette`).
+///
+/// A wall, feature or item prim is named by its ID made a valid USD name (`USDNames`: `sofa-1` becomes `sofa_1`), and
+/// carries the ID itself as its `displayName`. The same input always gives the same stage.
+public enum USDExporter {
+    /// How thick every wall is drawn, outside the wall line.
+    public static let wallThickness = 0.10
+
+    /// How high a rug is drawn, whatever its `size.height`.
+    public static let rugHeight = 0.01
+
+    /// Writes `room` and `layout` to `url`, which must end in `.usdz`. Both are validated first, which throws
+    /// `AtelierCore.ValidationError`; a path that is not `.usdz`, or a failed write, throws `USDExportError`. The file
+    /// is written beside `url` and renamed into place, so a failed export leaves no partial file.
+    public static func export(
+        room: Room, layout: Layout?, to url: URL, options: USDExportOptions = .standard
+    ) throws {
+        guard url.pathExtension.lowercased() == "usdz" else { throw USDExportError.notUSDZ(url.path) }
+        guard options.wallOpacity.isFinite, options.wallOpacity > 0, options.wallOpacity <= 1 else {
+            throw USDExportError.wallOpacityOutOfRange(options.wallOpacity)
+        }
+        let room = try room.validated()
+        let layout = try layout?.validated(in: room)
+        let stage = try makeStage(room: room, layout: layout, options: options)
+
+        // Checked first, so an unwritable folder is reported in our words, naming the output rather than the
+        // temporary file, and before USD prints its own error.
+        let folder = url.deletingLastPathComponent()
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue
+        else {
+            throw USDExportError.writeFailed(url.path, "the folder \(folder.path) does not exist")
+        }
+        guard FileManager.default.isWritableFile(atPath: folder.path) else {
+            throw USDExportError.writeFailed(url.path, "the folder \(folder.path) is not writable")
+        }
+
+        let temporary = folder.appendingPathComponent(
+            ".\(url.deletingPathExtension().lastPathComponent)-\(UUID().uuidString).usdz")
+        do {
+            try stage.exportPackage(to: temporary)
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            // USD's own text names the temporary file; name the output instead.
+            let text = (error as? LocalizedError)?.errorDescription ?? String(describing: error)
+            let reason = text.replacingOccurrences(of: temporary.path, with: url.path)
+            throw USDExportError.writeFailed(url.path, "USD could not write the package (\(reason))")
+        }
+        guard rename(temporary.path, url.path) == 0 else {
+            let reason = String(cString: strerror(errno))
+            try? FileManager.default.removeItem(at: temporary)
+            throw USDExportError.writeFailed(url.path, reason)
+        }
+    }
+
+    /// The stage for a validated room and layout.
+    static func makeStage(room: Room, layout: Layout?, options: USDExportOptions) throws -> USDStage {
+        let stage = USDStage()
+        stage.upAxis = USDToken("Y")
+        stage.metersPerUnit = 1
+        let writer = StageWriter(stage: stage)
+
+        let root = writer.define("/Room", type: "Xform", displayName: room.name)
+        stage.defaultPrim = root
+
+        // Materials first, in a fixed order.
+        writer.define("/Room/Looks", type: "Scope")
+        writer.material("Floor", color: Palette.floor)
+        writer.material("Wall", color: Palette.wall, opacity: options.wallOpacity)
+        if !room.fixedFeatures.isEmpty { writer.material("Feature", color: Palette.feature) }
+        if options.includeCeiling { writer.material("Ceiling", color: Palette.ceiling) }
+        let items = layout?.items ?? []
+        for group in Palette.Group.allCases {
+            let members = items.filter { Palette.group(of: $0.kind) == group }
+            guard !members.isEmpty else { continue }
+            writer.material(group.materialName, color: group.color)
+            if members.contains(where: { $0.kind.hasFront }) {
+                writer.material(group.materialName + "Front", color: group.color.darker)
+            }
+        }
+
+        var floor = MeshData()
+        floor.addPolygon(room.outline, y: 0, facingUp: true)
+        try writer.mesh("/Room/Floor", floor, material: "Floor")
+        if options.includeCeiling {
+            var ceiling = MeshData()
+            ceiling.addPolygon(room.outline, y: room.ceilingHeight, facingUp: false)
+            try writer.mesh("/Room/Ceiling", ceiling, material: "Ceiling")
+        }
+
+        writer.define("/Room/Walls", type: "Xform")
+        for (index, name) in USDNames.primNames(for: room.walls.map(\.id)).enumerated() {
+            var mesh = MeshData()
+            for piece in ShellGeometry.wallPieces(of: index, in: room, thickness: wallThickness) {
+                mesh.addPrism(piece)
+            }
+            try writer.mesh("/Room/Walls/\(name)", mesh, material: "Wall", displayName: room.walls[index].id)
+        }
+
+        if !room.fixedFeatures.isEmpty {
+            writer.define("/Room/Features", type: "Xform")
+            for (feature, name) in zip(room.fixedFeatures, USDNames.primNames(for: room.fixedFeatures.map(\.id))) {
+                var mesh = MeshData()
+                mesh.addPrism(Prism(feature.footprint, bottom: 0, top: feature.height))
+                try writer.mesh("/Room/Features/\(name)", mesh, material: "Feature", displayName: feature.id)
+            }
+        }
+
+        if let layout {
+            writer.define("/Room/Items", type: "Xform")
+            for (item, name) in zip(layout.items, USDNames.primNames(for: layout.items.map(\.id))) {
+                try addItem(item, at: "/Room/Items/\(name)", writer: writer)
+            }
+        }
+        return stage
+    }
+
+    /// An item's transform and its boxes, in its own frame: centered on the origin, front toward +z, from y = 0 up.
+    private static func addItem(_ item: PlacedItem, at path: String, writer: StageWriter) throws {
+        let prim = writer.define(path, type: "Xform", displayName: item.id)
+        prim.addTransformOperation(type: .translate)
+        prim.addTransformOperation(type: .rotateY)
+        prim.attribute(named: USDToken("xformOp:translate"))
+            .setValue(USDValue.Vec3d(item.position.x, item.elevation, item.position.z))
+        prim.attribute(named: USDToken("xformOp:rotateY")).setValue(item.yawDegrees)
+
+        let width = item.size.width
+        let depth = item.size.depth
+        let height = item.kind == .rug ? rugHeight : item.size.height
+        let group = Palette.group(of: item.kind)
+        var body = MeshData()
+        guard item.kind.hasFront else {
+            body.addPrism(Prism(box(width: width, depth: depth, centerZ: 0), bottom: 0, top: height))
+            try writer.mesh("\(path)/Body", body, material: group.materialName)
+            return
+        }
+        // The front slab, `strip` deep, is the body's color below a band across the top and the darker color in it,
+        // so the strip shows from the front and from above without a face lying on another.
+        let strip = min(0.05, depth / 4)
+        let band = min(0.10, height / 3)
+        let front = box(width: width, depth: strip, centerZ: (depth - strip) / 2)
+        body.addPrism(Prism(box(width: width, depth: depth - strip, centerZ: -strip / 2), bottom: 0, top: height))
+        body.addPrism(Prism(front, bottom: 0, top: height - band))
+        try writer.mesh("\(path)/Body", body, material: group.materialName)
+        var marker = MeshData()
+        marker.addPrism(Prism(front, bottom: height - band, top: height))
+        try writer.mesh("\(path)/Front", marker, material: group.materialName + "Front")
+    }
+
+    private static func box(width: Double, depth: Double, centerZ: Double) -> OrientedBox {
+        OrientedBox(center: Vec2(x: 0, z: centerZ), width: width, depth: depth, yawDegrees: 0)
+    }
+}
+
+/// Why an export failed.
+public enum USDExportError: Error, Sendable, Equatable, CustomStringConvertible {
+    /// The output path does not end in `.usdz`.
+    case notUSDZ(String)
+    /// `wallOpacity` is not in (0, 1].
+    case wallOpacityOutOfRange(Double)
+    /// The output's folder is missing or not writable, USDKit could not write the package, or it could not be moved
+    /// into place: the output's path and the reason.
+    case writeFailed(String, String)
+
+    public var description: String {
+        switch self {
+        case .notUSDZ(let path): "\(path) does not end in .usdz."
+        case .wallOpacityOutOfRange(let value): "The wall opacity \(value) is not greater than 0 and at most 1."
+        case .writeFailed(let path, let reason): "Could not write \(path): \(reason)"
+        }
+    }
+}
+
+/// Defines prims, meshes and materials on a stage.
+private struct StageWriter {
+    let stage: USDStage
+
+    @discardableResult
+    func define(_ path: String, type: String, displayName: String? = nil) -> USDPrim {
+        let prim = stage.definePrim(at: USDLayer.Path(path), type: USDToken(type))
+        if let displayName {
+            var object = USDStage.Object(prim)
+            object.displayName = displayName
+        }
+        return prim
+    }
+
+    /// A matte `UsdPreviewSurface` material at `/Room/Looks/<name>`.
+    func material(_ name: String, color: Palette.Color, opacity: Double = 1) {
+        let path = "/Room/Looks/\(name)"
+        let material = define(path, type: "Material")
+        let shader = define("\(path)/Surface", type: "Shader")
+        shader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
+            .setValue(USDToken("UsdPreviewSurface"))
+        shader.makeAttribute(named: USDToken("inputs:diffuseColor"), as: .color3f, custom: false)
+            .setValue(USDValue.Vec3f(Float(color.red), Float(color.green), Float(color.blue)))
+        shader.makeAttribute(named: USDToken("inputs:roughness"), as: .float, custom: false).setValue(Float(1))
+        shader.makeAttribute(named: USDToken("inputs:metallic"), as: .float, custom: false).setValue(Float(0))
+        shader.makeAttribute(named: USDToken("inputs:opacity"), as: .float, custom: false).setValue(Float(opacity))
+        shader.makeAttribute(named: USDToken("outputs:surface"), as: .token, custom: false)
+        material.makeAttribute(named: USDToken("outputs:surface"), as: .token, custom: false).connections = [
+            USDLayer.Path("\(path)/Surface.outputs:surface")
+        ]
+    }
+
+    /// A mesh at `path`, bound to the material `/Room/Looks/<material>`.
+    func mesh(_ path: String, _ data: MeshData, material: String, displayName: String? = nil) throws {
+        let prim = define(path, type: "Mesh", displayName: displayName)
+        let points = USDArray(data.points.map { USDValue.Vec3f(Float($0.x), Float($0.y), Float($0.z)) })
+        prim.makeAttribute(named: USDToken("points"), as: .point3f.array, custom: false).setValue(points)
+        let normals = prim.makeAttribute(named: USDToken("normals"), as: .normal3f.array, custom: false)
+        normals.setValue(USDArray(data.normals.map { USDValue.Vec3f(Float($0.x), Float($0.y), Float($0.z)) }))
+        try normals.setMetadata(USDToken("interpolation"), value: USDToken("vertex"))
+        prim.makeAttribute(named: USDToken("faceVertexCounts"), as: .int32.array, custom: false)
+            .setValue(USDArray(data.faceVertexCounts))
+        prim.makeAttribute(named: USDToken("faceVertexIndices"), as: .int32.array, custom: false)
+            .setValue(USDArray(data.faceVertexIndices))
+        prim.makeAttribute(named: USDToken("subdivisionScheme"), as: .token, custom: false, variability: .uniform)
+            .setValue(USDToken("none"))
+        let extent = data.extent
+        prim.makeAttribute(named: USDToken("extent"), as: .float3.array, custom: false)
+            .setValue(
+                USDArray([
+                    USDValue.Vec3f(Float(extent.min.x), Float(extent.min.y), Float(extent.min.z)),
+                    USDValue.Vec3f(Float(extent.max.x), Float(extent.max.y), Float(extent.max.z)),
+                ]))
+        try prim.applyAPISchema(USDToken("MaterialBindingAPI"))
+        prim.makeRelationship(named: USDToken("material:binding"), custom: false).targets = [
+            USDLayer.Path("/Room/Looks/\(material)")
+        ]
+    }
+}

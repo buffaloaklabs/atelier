@@ -38,7 +38,8 @@
     "diningClearance",
     "rugSizing",
     "wallAnchoring",
-    "primaryWalkway"
+    "primaryWalkway",
+    "frontIsOpen"
   ],
   "id" : "dining-rect--keeping-the-table",
   "minimumSoftScore" : 0.7,

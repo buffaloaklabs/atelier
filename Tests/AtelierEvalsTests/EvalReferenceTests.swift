@@ -51,16 +51,20 @@ struct EvalReferenceTests {
     }
 
     /// The review's office layout: the desk chair faces the wall in the far corner, 1.5 m from the desk, and the lamp
-    /// hangs over bare floor. Every expected rule applies to it, so the case's checks pass it; catching it needs a Core
-    /// rule relating a desk chair to its desk, parked for the solver milestone. Its desk is in no zone, which the
-    /// outcome reports without failing it.
-    @Test func theOfficeLayoutWithItsChairInACornerStillPassesItsCase() throws {
+    /// hangs over bare floor. `deskChairAtDesk`, one of the case's expected rules since Task 6, scores it 0, which
+    /// lowers its soft score; it stays above the case's minimum of 0.70, parked until the owner's ratings settle it
+    /// (entry 60), so the case still passes it. Its desk is in no zone, which the outcome reports without failing it.
+    @Test func theOfficeLayoutWithItsChairInACornerFailsDeskChairAtDesk() throws {
         let cases = try EvalSuite.load(from: casesDirectory, fixtures: fixtures)
         let evalCase = try #require(cases.first { $0.id == "office-small--video-calls" })
+        #expect(evalCase.expectedRules.contains("deskChairAtDesk"))
         let room = try fixtures.room(evalCase.room)
         let url = repositoryRoot.appending(
             path: "Tests/AtelierEvalsTests/Degenerate/office-small--video-calls--degenerate-1.layout.json")
         let layout = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: url)).validated(in: room)
+        let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+        #expect(report.summaries.first { $0.ruleID == "deskChairAtDesk" }?.score == 0)
+        #expect(report.softScore >= evalCase.minimumSoftScore, "\(report.softScore)")
         let outcome = EvalReference.outcome(of: layout, for: evalCase, in: room)
         #expect(outcome.passed)
         #expect(outcome.missingRules.isEmpty)

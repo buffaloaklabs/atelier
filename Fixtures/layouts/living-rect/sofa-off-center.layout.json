@@ -10,13 +10,13 @@
       "name" : "Low media console",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.8,
+        "x" : 1.775,
         "z" : 0.225
       },
       "size" : {
         "depth" : 0.45,
         "height" : 0.55,
-        "width" : 1.8
+        "width" : 1.75
       },
       "yawDegrees" : 0,
       "zoneID" : "media"
@@ -30,13 +30,13 @@
       "name" : "75-inch TV",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.8,
+        "x" : 1.775,
         "z" : 0.25
       },
       "size" : {
         "depth" : 0.08,
         "height" : 0.95,
-        "width" : 1.65
+        "width" : 1.75
       },
       "yawDegrees" : 0,
       "zoneID" : "media"
@@ -50,7 +50,7 @@
       "name" : "Three-seat sofa",
       "placedBy" : "designer",
       "position" : {
-        "x" : 2.6,
+        "x" : 3.0,
         "z" : 4.405
       },
       "size" : {
@@ -70,7 +70,7 @@
       "name" : "Coffee table",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.8,
+        "x" : 2.8,
         "z" : 3.2
       },
       "size" : {
@@ -229,8 +229,8 @@
       "name" : "Fiddle-leaf fig",
       "placedBy" : "designer",
       "position" : {
-        "x" : 3.95,
-        "z" : 4.5
+        "x" : 0.3,
+        "z" : 4.6
       },
       "size" : {
         "depth" : 0.35,
@@ -264,7 +264,7 @@
     "createdAt" : "2026-09-28T12:00:00.000Z",
     "path" : "handAuthored"
   },
-  "rationale" : "The sofa sits 0.8 m to one side of the TV.",
+  "rationale" : "The sofa and its coffee table sit to one side of the TV, the sofa 1.2 m off the TV's line, beyond half its own width, so seatingFacesFocal fails, and its front comes off the rug, so rugSizing fails too; the lounge chair stands against wall-3 and the plant moves to the other corner to make room.",
   "roomID" : "living-rect",
   "schemaVersion" : 1,
   "zones" : [

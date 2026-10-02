@@ -28,6 +28,13 @@ import Foundation
 /// gap between two obstacle corners at 45°, and 1.8 cm narrow, for a straight corridor at 30°; a corridor whose walls
 /// are parallel to an axis measures exactly. An obstacle thinner than a cell is never crossed by a route wider than
 /// about two cells, far below any walking requirement.
+///
+/// ## Layers
+///
+/// A field is built on a `ClearanceLayer`, the part that depends on the room alone: the grid, each cell's distance to
+/// the nearest wall or fixed obstacle, and those distances at grid corners and edge midpoints as searches ask for them.
+/// A layout's field adds its items to one layer, so a room prepared once (`PreparedRoom`) measures every layout without
+/// measuring its walls again. Adding items to a layer gives exactly the values measuring everything at once does.
 public struct ClearanceField: Sendable {
     /// The corner of cell (0, 0) with the smallest x and z.
     public let origin: Vec2
@@ -43,9 +50,10 @@ public struct ClearanceField: Sendable {
     /// obstacles, and a line that leaves the room through a wall passes a point of clearance 0 on the way. Across a
     /// doorway it does not hold: the floor ends at the doorway line and the clearance drops from the doorway's to 0.
     private let clearOfDoorways: [Bool]
-    private let outline: Polygon
-    private let walls: [Segment]
-    private let boxes: ObstacleIndex
+    /// The room's part of the field: walls and fixed obstacles.
+    private let layer: ClearanceLayer
+    /// The obstacles this field adds to its layer.
+    private let items: ObstacleIndex
     /// The clearances at grid corners and across shared cell edges, computed on first use.
     private let caps: CapCache
     /// Whether a search may skip a crossing that cannot lower a route (see `search`). Tests turn it off to compare.
@@ -53,36 +61,36 @@ public struct ClearanceField: Sendable {
 
     /// The field over `outline`'s bounding box. `cellSize` must be positive and finite.
     public init(outline: Polygon, obstacles: [ConvexShape], openings: [Segment] = [], cellSize: Double = 0.05) {
-        precondition(cellSize > 0 && cellSize.isFinite, "ClearanceField cell size must be positive, not \(cellSize).")
-        let bounds = outline.boundingBox
-        let origin = bounds.min
-        let columns = max(1, Int((bounds.width / cellSize - 1e-9).rounded(.up)))
-        let rows = max(1, Int((bounds.depth / cellSize - 1e-9).rounded(.up)))
-        self.origin = origin
+        self.init(
+            layer: ClearanceLayer(outline: outline, obstacles: [], openings: openings, cellSize: cellSize),
+            adding: obstacles)
+    }
+
+    /// The field of `layer` with `obstacles` added: the same values as a field built from the layer's room with the
+    /// layer's obstacles and these together.
+    init(layer: ClearanceLayer, adding obstacles: [ConvexShape]) {
+        let columns = layer.columns
+        let rows = layer.rows
+        let cellSize = layer.cellSize
+        self.origin = layer.origin
         self.cellSize = cellSize
         self.columns = columns
         self.rows = rows
-
-        let walls = wallSegments(of: outline, without: openings)
-        let boxes = ObstacleIndex(obstacles.map { Obstacle(shape: $0, bounds: $0.boundingBox, edges: $0.edges) })
-        self.outline = outline
-        self.walls = walls
-        self.boxes = boxes
+        self.layer = layer
+        let items = ObstacleIndex(obstacles.map { Obstacle(shape: $0, bounds: $0.boundingBox, edges: $0.edges) })
+        self.items = items
         self.caps = CapCache(columns: columns, rows: rows)
-        var exact = Array(repeating: 0.0, count: columns * rows)
-        var clearOfDoorways = Array(repeating: true, count: columns * rows)
-        let halfDiagonal = cellSize / 2 * 2.squareRoot()
-        for row in 0..<rows {
-            for column in 0..<columns {
+        self.clearOfDoorways = layer.clearOfDoorways
+        var exact = layer.exact
+        if !obstacles.isEmpty {
+            for index in exact.indices where exact[index] > 0 {
                 let point = Vec2(
-                    x: origin.x + (Double(column) + 0.5) * cellSize, z: origin.z + (Double(row) + 0.5) * cellSize)
-                let index = row * columns + column
-                exact[index] = geometricClearance(at: point, outline: outline, walls: walls, boxes: boxes)
-                clearOfDoorways[index] = openings.allSatisfy { $0.distance(to: point) > halfDiagonal + 1e-9 }
+                    x: origin.x + (Double(index % columns) + 0.5) * cellSize,
+                    z: origin.z + (Double(index / columns) + 0.5) * cellSize)
+                exact[index] = items.nearest(to: point, within: exact[index])
             }
         }
         self.exact = exact
-        self.clearOfDoorways = clearOfDoorways
 
         var refined = exact
         for row in 0..<rows {
@@ -102,6 +110,11 @@ public struct ClearanceField: Sendable {
         self.refined = refined
     }
 
+    /// The clearance at a point whose clearance from the layer alone is `room`: the items can only lower it.
+    private func adding(_ room: Double, at point: Vec2) -> Double {
+        room > 0 ? items.nearest(to: point, within: room) : 0
+    }
+
     // MARK: - Reading the field
 
     /// The exact clearance at the center of the cell containing `point`; 0 outside the grid, the room or an obstacle.
@@ -111,7 +124,7 @@ public struct ClearanceField: Sendable {
 
     /// The exact clearance at `point` itself, from the geometry.
     public func exactClearance(at point: Vec2) -> Double {
-        geometricClearance(at: point, outline: outline, walls: walls, boxes: boxes)
+        adding(layer.clearance(at: point), at: point)
     }
 
     /// The widest route through the cell containing `point`: twice its refined clearance.
@@ -140,7 +153,7 @@ public struct ClearanceField: Sendable {
     /// The largest disc clear of every wall and obstacle, and of `additionalObstacles`, centered on a cell center:
     /// the maximum of the field with those obstacles added.
     public func largestEmptyDisc(additionalObstacles: [ConvexShape] = []) -> (center: Vec2, radius: Double) {
-        let boxes = additionalObstacles.map { (shape: $0, bounds: $0.boundingBox) }
+        let boxes = additionalObstacles.map { (shape: $0, bounds: $0.boundingBox, edges: $0.edges) }
         var bestIndex: Int?
         var bestRadius = 0.0
         // Only a disc larger by more than rounding noise replaces the first one found, so the choice is the same wherever
@@ -149,11 +162,11 @@ public struct ClearanceField: Sendable {
             let point = center(of: index)
             var radius = exact[index]
             for box in boxes where distance(from: point, to: box.bounds) < radius {
-                if box.shape.contains(point) {
+                if box.shape.contains(point, edges: box.edges) {
                     radius = 0
                     break
                 }
-                radius = min(radius, box.shape.edges.map { $0.distance(to: point) }.min() ?? radius)
+                for edge in box.edges { radius = min(radius, edge.distance(to: point)) }
             }
             if radius > bestRadius + 1e-9 {
                 bestRadius = radius
@@ -214,14 +227,16 @@ public struct ClearanceField: Sendable {
     }
 
     /// For every cell, the largest smallest clearance over routes from any seed (starting at the seed's given value),
-    /// moving between the eight neighbors of each cell and only through cells that pass `allowed`. A route is charged
-    /// the refined clearance of each cell it enters and the clearance where it crosses into it: the exact clearance at
-    /// the shared corner for a diagonal move, and an upper bound on the best point of the shared edge for an
-    /// orthogonal one.
-    func bottleneck(from seeds: [(index: Int, value: Double)], allowed: ((Int) -> Bool)? = nil) -> [Double] {
-        var best = Array(repeating: 0.0, count: exact.count)
-        search(from: seeds, allowed: allowed, read: { best[$0] }, write: { best[$0] = $1 })
-        return best
+    /// moving between the eight neighbors of each cell. A route is charged the refined clearance of each cell it enters
+    /// and the clearance where it crosses into it: the exact clearance at the shared corner for a diagonal move, and an
+    /// upper bound on the best point of the shared edge for an orthogonal one.
+    ///
+    /// With `settlingDownTo`, the search stops once the widest route still waiting is narrower than that half width:
+    /// every cell whose value is at least it holds its final value, and the others hold a lower bound, at least 0.
+    func bottleneck(from seeds: [(index: Int, value: Double)], settlingDownTo floor: Double = -.infinity) -> [Double] {
+        var cells = GridCells(best: Array(repeating: 0.0, count: exact.count))
+        search(from: seeds, cells: &cells, stopBelow: floor)
+        return cells.best
     }
 
     /// The largest smallest clearance over routes from any seed to `target`, moving only through `cells`; the search
@@ -238,80 +253,81 @@ public struct ClearanceField: Sendable {
             low = (min(low.column, cell % columns), min(low.row, cell / columns))
             high = (max(high.column, cell % columns), max(high.row, cell / columns))
         }
-        let width = high.column - low.column + 1
-        func local(_ index: Int) -> Int { (index / columns - low.row) * width + index % columns - low.column }
-        var member = Array(repeating: false, count: width * (high.row - low.row + 1))
-        for cell in cells { member[local(cell)] = true }
-        let inside = { (index: Int) -> Bool in
-            let column = index % self.columns
-            let row = index / self.columns
-            return column >= low.column && column <= high.column && row >= low.row && row <= high.row
-                && member[local(index)]
-        }
-        guard inside(target) else { return 0 }
-        var best = Array(repeating: 0.0, count: member.count)
-        search(
-            from: seeds, allowed: inside, cellLimit: cellLimit, stopAt: target, read: { best[local($0)] },
-            write: { best[local($0)] = $1 })
-        return best[local(target)]
+        var window = WindowCells(
+            columns: columns, lowColumn: low.column, lowRow: low.row, highColumn: high.column, highRow: high.row,
+            limit: cellLimit)
+        for cell in cells { window.member[window.local(cell)] = true }
+        guard window.allows(target) else { return 0 }
+        search(from: seeds, cells: &window, stopAt: target)
+        return window[target]
     }
 
-    private func search(
-        from seeds: [(index: Int, value: Double)],
-        allowed: ((Int) -> Bool)?,
-        cellLimit: ((Int) -> Double)? = nil,
-        stopAt target: Int? = nil,
-        read: (Int) -> Double,
-        write: (Int, Double) -> Void
+    /// A bottleneck search over `cells` (see `bottleneck`), stopping when `target` is settled or when the widest route
+    /// still waiting is narrower than `stopBelow`. It holds the field's crossing cache for its whole run.
+    private func search<Cells: SearchCells>(
+        from seeds: [(index: Int, value: Double)], cells: inout Cells, stopAt target: Int? = nil,
+        stopBelow: Double = -.infinity
     ) {
-        var heap = MaxHeap()
-        for seed in seeds where (allowed?(seed.index) ?? true) && seed.value > read(seed.index) {
-            write(seed.index, seed.value)
-            heap.push(seed.value, seed.index)
+        var heap = MaxHeap(cellCount: exact.count)
+        for seed in seeds where cells.allows(seed.index) && seed.value > cells[seed.index] {
+            cells[seed.index] = seed.value
+            heap.raise(seed.index, to: seed.value)
         }
-        // Read the cached crossings as they were when this search began (a copy-on-write reference, not a copy), keep
-        // what this search computes to the side, and merge it at the end, so other searches are not held up.
-        var cache = CapLookup(shared: caps.snapshot())
-        do {
-            while let (value, index) = heap.pop() {
-                guard value >= read(index) else { continue }
-                // Popped with the largest value still waiting, the target's value is final.
-                if index == target { break }
-                let row = index / columns
-                let column = index % columns
-                for deltaRow in -1...1 {
-                    for deltaColumn in -1...1 where deltaRow != 0 || deltaColumn != 0 {
-                        let nextRow = row + deltaRow
-                        let nextColumn = column + deltaColumn
-                        guard nextRow >= 0, nextRow < rows, nextColumn >= 0, nextColumn < columns else { continue }
-                        let next = nextRow * columns + nextColumn
-                        guard allowed?(next) ?? true else { continue }
-                        var candidate = min(value, refined[next])
-                        if let cellLimit, candidate > read(next) { candidate = min(candidate, cellLimit(next)) }
-                        guard candidate > read(next) else { continue }
-                        // Away from doorways clearance changes by at most the distance moved (see
-                        // `clearOfDoorways`), so the crossing is at least the larger center clearance less the
-                        // distance to it (half a diagonal to a corner, which bounds an edge's estimate too). Below
-                        // that the crossing cannot lower the candidate; skip it.
-                        let diagonal = nextColumn != column && nextRow != row
-                        let floor = max(exact[index], exact[next]) - cellSize * (diagonal ? 0.7072 : 0.21)
-                        let skippable = skipsCrossings && clearOfDoorways[index] && clearOfDoorways[next]
-                        if !skippable || candidate > floor {
-                            candidate = min(
-                                candidate, crossing(column, row, nextColumn, nextRow, cache: &cache))
+        let target = target ?? -1
+        let columns = self.columns
+        let rows = self.rows
+        let cellSize = self.cellSize
+        let skipsCrossings = self.skipsCrossings
+        caps.withStorage { cache in
+            refined.withUnsafeBufferPointer { refined in
+                exact.withUnsafeBufferPointer { exact in
+                    clearOfDoorways.withUnsafeBufferPointer { clearOfDoorways in
+                        while let (value, index) = heap.pop() {
+                            guard value >= cells[index] else { continue }
+                            // Popped with the largest value still waiting, the target's value is final.
+                            if index == target || value < stopBelow { break }
+                            let row = index / columns
+                            let column = index % columns
+                            for deltaRow in -1...1 {
+                                for deltaColumn in -1...1 where deltaRow != 0 || deltaColumn != 0 {
+                                    let nextRow = row + deltaRow
+                                    let nextColumn = column + deltaColumn
+                                    guard nextRow >= 0, nextRow < rows, nextColumn >= 0, nextColumn < columns else {
+                                        continue
+                                    }
+                                    let next = nextRow * columns + nextColumn
+                                    guard cells.allows(next) else { continue }
+                                    let current = cells[next]
+                                    var candidate = min(value, refined[next])
+                                    if Cells.hasLimits, candidate > current {
+                                        candidate = min(candidate, cells.limit(next))
+                                    }
+                                    guard candidate > current else { continue }
+                                    // Away from doorways clearance changes by at most the distance moved (see
+                                    // `clearOfDoorways`), so the crossing is at least the larger center clearance less the
+                                    // distance to it (half a diagonal to a corner, which bounds an edge's estimate too). Below
+                                    // that the crossing cannot lower the candidate; skip it.
+                                    let diagonal = nextColumn != column && nextRow != row
+                                    let floor = max(exact[index], exact[next]) - cellSize * (diagonal ? 0.7072 : 0.21)
+                                    let skippable = skipsCrossings && clearOfDoorways[index] && clearOfDoorways[next]
+                                    if !skippable || candidate > floor {
+                                        candidate = min(
+                                            candidate, crossing(column, row, nextColumn, nextRow, cache: &cache))
+                                    }
+                                    guard candidate > current else { continue }
+                                    cells[next] = candidate
+                                    heap.raise(next, to: candidate)
+                                }
+                            }
                         }
-                        guard candidate > read(next) else { continue }
-                        write(next, candidate)
-                        heap.push(candidate, next)
                     }
                 }
             }
         }
-        caps.merge(cache.added)
     }
 
     /// The clearance a route has where it passes from one cell to a neighbor.
-    private func crossing(_ column: Int, _ row: Int, _ nextColumn: Int, _ nextRow: Int, cache: inout CapLookup)
+    private func crossing(_ column: Int, _ row: Int, _ nextColumn: Int, _ nextRow: Int, cache: inout CapStorage)
         -> Double
     {
         let cornerColumn = max(column, nextColumn)
@@ -322,30 +338,36 @@ public struct ClearanceField: Sendable {
         if column != nextColumn {
             // A vertical edge at x = cornerColumn, from row to row + 1.
             let key = row * (columns + 1) + cornerColumn
-            if let cached = cache.value(.vertical, key) { return cached }
+            let cached = cache.vertical[key]
+            if !cached.isNaN { return cached }
             let a = corner(cornerColumn, row, cache: &cache)
             let b = corner(cornerColumn, row + 1, cache: &cache)
-            let middle = exactClearance(at: point(column: Double(cornerColumn), row: Double(row) + 0.5))
+            let at = point(column: Double(cornerColumn), row: Double(row) + 0.5)
+            let middle = adding(layer.gridPoint(.vertical, key, at: at), at: at)
             let value = min((a + b + cellSize) / 2, middle + cellSize / 2)
-            cache.set(.vertical, key, value)
+            cache.vertical[key] = value
             return value
         }
         // A horizontal edge at z = cornerRow, from column to column + 1.
         let key = cornerRow * columns + column
-        if let cached = cache.value(.horizontal, key) { return cached }
+        let cached = cache.horizontal[key]
+        if !cached.isNaN { return cached }
         let a = corner(column, cornerRow, cache: &cache)
         let b = corner(column + 1, cornerRow, cache: &cache)
-        let middle = exactClearance(at: point(column: Double(column) + 0.5, row: Double(cornerRow)))
+        let at = point(column: Double(column) + 0.5, row: Double(cornerRow))
+        let middle = adding(layer.gridPoint(.horizontal, key, at: at), at: at)
         let value = min((a + b + cellSize) / 2, middle + cellSize / 2)
-        cache.set(.horizontal, key, value)
+        cache.horizontal[key] = value
         return value
     }
 
-    private func corner(_ column: Int, _ row: Int, cache: inout CapLookup) -> Double {
+    private func corner(_ column: Int, _ row: Int, cache: inout CapStorage) -> Double {
         let key = row * (columns + 1) + column
-        if let cached = cache.value(.corner, key) { return cached }
-        let value = exactClearance(at: point(column: Double(column), row: Double(row)))
-        cache.set(.corner, key, value)
+        let cached = cache.corners[key]
+        if !cached.isNaN { return cached }
+        let at = point(column: Double(column), row: Double(row))
+        let value = adding(layer.gridPoint(.corner, key, at: at), at: at)
+        cache.corners[key] = value
         return value
     }
 
@@ -433,6 +455,133 @@ public struct ClearanceField: Sendable {
     }
 }
 
+/// The part of a `ClearanceField` that depends on the room alone: its grid, and at each cell center the exact distance
+/// to the nearest wall (openings left out) or fixed obstacle, 0 outside the outline or inside an obstacle. Grid corners
+/// and edge midpoints are measured the same way when a search first asks for them, and kept for every field built on
+/// the layer. A layer is shared by fields built from many threads, so that store is locked.
+struct ClearanceLayer: Sendable {
+    let origin: Vec2
+    let cellSize: Double
+    let columns: Int
+    let rows: Int
+    /// The room's clearance at each cell center.
+    let exact: [Double]
+    /// Whether each cell's square stays clear of every doorway (see `ClearanceField.clearOfDoorways`).
+    let clearOfDoorways: [Bool]
+    private let outline: Polygon
+    private let walls: [Segment]
+    private let fixed: ObstacleIndex
+    private let points: GridPointStore
+
+    init(outline: Polygon, obstacles: [ConvexShape], openings: [Segment], cellSize: Double) {
+        precondition(cellSize > 0 && cellSize.isFinite, "ClearanceField cell size must be positive, not \(cellSize).")
+        let bounds = outline.boundingBox
+        let origin = bounds.min
+        let columns = max(1, Int((bounds.width / cellSize - 1e-9).rounded(.up)))
+        let rows = max(1, Int((bounds.depth / cellSize - 1e-9).rounded(.up)))
+        self.origin = origin
+        self.cellSize = cellSize
+        self.columns = columns
+        self.rows = rows
+        let walls = wallSegments(of: outline, without: openings)
+        let fixed = ObstacleIndex(obstacles.map { Obstacle(shape: $0, bounds: $0.boundingBox, edges: $0.edges) })
+        self.outline = outline
+        self.walls = walls
+        self.fixed = fixed
+        self.points = GridPointStore(columns: columns, rows: rows)
+        var exact = Array(repeating: 0.0, count: columns * rows)
+        var clearOfDoorways = Array(repeating: true, count: columns * rows)
+        let halfDiagonal = cellSize / 2 * 2.squareRoot()
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let point = Vec2(
+                    x: origin.x + (Double(column) + 0.5) * cellSize, z: origin.z + (Double(row) + 0.5) * cellSize)
+                let index = row * columns + column
+                exact[index] = geometricClearance(at: point, outline: outline, walls: walls, boxes: fixed)
+                clearOfDoorways[index] = openings.allSatisfy { $0.distance(to: point) > halfDiagonal + 1e-9 }
+            }
+        }
+        self.exact = exact
+        self.clearOfDoorways = clearOfDoorways
+    }
+
+    /// The room's clearance at `point`.
+    func clearance(at point: Vec2) -> Double {
+        geometricClearance(at: point, outline: outline, walls: walls, boxes: fixed)
+    }
+
+    /// The room's clearance at the grid point `at`, stored under `kind` and `key` (the numbering `ClearanceField.crossing` uses).
+    func gridPoint(_ kind: GridPointKind, _ key: Int, at point: Vec2) -> Double {
+        if let stored = points.value(kind, key) { return stored }
+        let value = clearance(at: point)
+        points.set(kind, key, value)
+        return value
+    }
+}
+
+/// `ClearanceLayer`'s clearances at grid corners and edge midpoints, stored as NaN until measured.
+///
+/// Every evaluation against one prepared room shares this store, so a solver judging many layouts at once reads it
+/// from many threads. Each slot is guarded by one of `stripeCount` locks chosen by its key, so threads reading
+/// different points rarely wait for each other; a slot's value, once set, is the same whichever thread measured it.
+private final class GridPointStore: @unchecked Sendable {
+    private static let stripeCount = 64
+    private let locks: [NSLock]
+    private let corners: UnsafeMutableBufferPointer<Double>
+    private let vertical: UnsafeMutableBufferPointer<Double>
+    private let horizontal: UnsafeMutableBufferPointer<Double>
+
+    init(columns: Int, rows: Int) {
+        locks = (0..<Self.stripeCount).map { _ in NSLock() }
+        func storage(_ count: Int) -> UnsafeMutableBufferPointer<Double> {
+            let buffer = UnsafeMutableBufferPointer<Double>.allocate(capacity: count)
+            buffer.initialize(repeating: .nan)
+            return buffer
+        }
+        corners = storage((columns + 1) * (rows + 1))
+        vertical = storage((columns + 1) * rows)
+        horizontal = storage(columns * (rows + 1))
+    }
+
+    deinit {
+        corners.deallocate()
+        vertical.deallocate()
+        horizontal.deallocate()
+    }
+
+    private func slots(_ kind: GridPointKind) -> UnsafeMutableBufferPointer<Double> {
+        switch kind {
+        case .corner: corners
+        case .vertical: vertical
+        case .horizontal: horizontal
+        }
+    }
+
+    private func lock(_ kind: GridPointKind, _ key: Int) -> NSLock {
+        let offset =
+            switch kind {
+            case .corner: 0
+            case .vertical: 1
+            case .horizontal: 2
+            }
+        return locks[(key &* 3 &+ offset) % Self.stripeCount]
+    }
+
+    func value(_ kind: GridPointKind, _ key: Int) -> Double? {
+        let slots = slots(kind)
+        // The buffers have no bounds check of their own; a key out of range traps here, in every build.
+        precondition(slots.indices.contains(key), "grid point \(key) outside the store's \(slots.count)")
+        let value = lock(kind, key).withLock { slots[key] }
+        return value.isNaN ? nil : value
+    }
+
+    func set(_ kind: GridPointKind, _ key: Int, _ value: Double) {
+        let slots = slots(kind)
+        precondition(slots.indices.contains(key), "grid point \(key) outside the store's \(slots.count)")
+        lock(kind, key).withLock { slots[key] = value }
+    }
+}
+
 private struct Obstacle: Sendable {
     var shape: ConvexShape
     var bounds: BoundingBox
@@ -483,6 +632,8 @@ private struct ObstacleIndex: Sendable {
     private let columns: Int
     private let rows: Int
     private let buckets: [[Int]]
+    /// Up to this many obstacles, `nearest` looks at each rather than walking the buckets.
+    private static let linearScanCount = 24
 
     init(_ obstacles: [Obstacle]) {
         self.obstacles = obstacles
@@ -510,9 +661,22 @@ private struct ObstacleIndex: Sendable {
     }
 
     /// The distance from `point` to the nearest obstacle, or `limit` when none is nearer; 0 inside one.
+    ///
+    /// With few obstacles it looks at each in turn, which is quicker than walking the buckets. Either way the result is
+    /// the least of `limit` and every obstacle's distance (0 inside it): an obstacle is skipped only when its bounding
+    /// box is no nearer than the nearest distance found so far, and so cannot be nearer itself.
     func nearest(to point: Vec2, within limit: Double) -> Double {
         guard !obstacles.isEmpty else { return limit.isFinite ? limit : 0 }
         var nearest = limit
+        if obstacles.count <= Self.linearScanCount {
+            for obstacle in obstacles where distance(from: point, to: obstacle.bounds) < nearest {
+                if obstacle.shape.contains(point, edges: obstacle.edges) { return 0 }
+                for edge in obstacle.edges {
+                    nearest = min(nearest, edge.distance(to: point))
+                }
+            }
+            return nearest.isFinite ? nearest : 0
+        }
         let column = Int(((point.x - origin.x) / bucketSize).rounded(.down))
         let row = Int(((point.z - origin.z) / bucketSize).rounded(.down))
         func visit(_ nextColumn: Int, _ nextRow: Int) -> Bool {
@@ -521,7 +685,7 @@ private struct ObstacleIndex: Sendable {
             for index in buckets[nextRow * columns + nextColumn] {
                 let obstacle = obstacles[index]
                 guard distance(from: point, to: obstacle.bounds) < nearest else { continue }
-                if obstacle.shape.contains(point) { return true }
+                if obstacle.shape.contains(point, edges: obstacle.edges) { return true }
                 for edge in obstacle.edges {
                     nearest = min(nearest, edge.distance(to: point))
                 }
@@ -551,73 +715,112 @@ private struct ObstacleIndex: Sendable {
     }
 }
 
-/// Corner and edge clearances, filled in as searches need them.
-private struct CapStorage {
-    var corners: [Double?]
-    var vertical: [Double?]
-    var horizontal: [Double?]
+/// Which grid point a clearance at a grid corner or an edge midpoint belongs to.
+enum GridPointKind: Sendable {
+    case corner
+    /// The midpoint of a vertical cell edge.
+    case vertical
+    /// The midpoint of a horizontal cell edge.
+    case horizontal
 }
 
-/// The cache behind `ClearanceField`'s crossings. A search works on a snapshot and merges it back, taking the lock only
-/// for those two moments.
+/// Corner and edge clearances, NaN until measured.
+private struct CapStorage {
+    var corners: [Double]
+    var vertical: [Double]
+    var horizontal: [Double]
+}
+
+/// The cache behind `ClearanceField`'s crossings, filled in as searches need them. A search holds it for its whole run,
+/// so two searches on one field take turns; each context owns its field, and its rules run one after another.
 private final class CapCache: @unchecked Sendable {
     private let lock = NSLock()
     private var storage: CapStorage
 
     init(columns: Int, rows: Int) {
         storage = CapStorage(
-            corners: Array(repeating: nil, count: (columns + 1) * (rows + 1)),
-            vertical: Array(repeating: nil, count: (columns + 1) * rows),
-            horizontal: Array(repeating: nil, count: columns * (rows + 1)))
+            corners: Array(repeating: .nan, count: (columns + 1) * (rows + 1)),
+            vertical: Array(repeating: .nan, count: (columns + 1) * rows),
+            horizontal: Array(repeating: .nan, count: columns * (rows + 1)))
     }
 
-    func snapshot() -> CapStorage {
-        lock.withLock { storage }
-    }
-
-    /// Adds the crossings a search computed.
-    func merge(_ added: [CapLookup.Key: Double]) {
-        guard !added.isEmpty else { return }
-        lock.withLock {
-            for (key, value) in added {
-                switch key.kind {
-                case .corner: storage.corners[key.index] = value
-                case .vertical: storage.vertical[key.index] = value
-                case .horizontal: storage.horizontal[key.index] = value
-                }
-            }
-        }
+    func withStorage<Result>(_ body: (inout CapStorage) -> Result) -> Result {
+        lock.withLock { body(&storage) }
     }
 }
 
-/// One search's view of the crossings: the shared values as of its start, and what it has computed since.
-private struct CapLookup {
-    enum Kind: Hashable {
-        case corner
-        case vertical
-        case horizontal
+/// What a bottleneck search reads and writes: the best value found for each cell it may enter, and any lower limit on
+/// what a cell may be charged.
+private protocol SearchCells {
+    /// Whether `limit(_:)` can lower a cell's charge; checked once per search, so the common case costs nothing.
+    static var hasLimits: Bool { get }
+    func allows(_ index: Int) -> Bool
+    func limit(_ index: Int) -> Double
+    subscript(_ index: Int) -> Double { get set }
+}
+
+/// Every cell of the field.
+private struct GridCells: SearchCells {
+    var best: [Double]
+
+    static var hasLimits: Bool { false }
+
+    @inline(__always) func allows(_ index: Int) -> Bool { true }
+
+    @inline(__always) func limit(_ index: Int) -> Double { .infinity }
+
+    subscript(_ index: Int) -> Double {
+        @inline(__always) get { best[index] }
+        @inline(__always) set { best[index] = newValue }
+    }
+}
+
+/// The member cells of a rectangular window of the field, each charged at most `limit` when one is given.
+private struct WindowCells: SearchCells {
+    let columns: Int
+    let lowColumn: Int
+    let lowRow: Int
+    let highColumn: Int
+    let highRow: Int
+    let width: Int
+    let cellLimit: ((Int) -> Double)?
+    var member: [Bool]
+    var best: [Double]
+
+    init(
+        columns: Int, lowColumn: Int, lowRow: Int, highColumn: Int, highRow: Int, limit: ((Int) -> Double)?
+    ) {
+        self.columns = columns
+        self.lowColumn = lowColumn
+        self.lowRow = lowRow
+        self.highColumn = highColumn
+        self.highRow = highRow
+        self.width = highColumn - lowColumn + 1
+        self.cellLimit = limit
+        let count = width * (highRow - lowRow + 1)
+        member = Array(repeating: false, count: count)
+        best = Array(repeating: 0.0, count: count)
     }
 
-    struct Key: Hashable {
-        var kind: Kind
-        var index: Int
+    static var hasLimits: Bool { true }
+
+    @inline(__always) func local(_ index: Int) -> Int {
+        (index / columns - lowRow) * width + index % columns - lowColumn
     }
 
-    let shared: CapStorage
-    var added: [Key: Double] = [:]
-
-    func value(_ kind: Kind, _ index: Int) -> Double? {
-        let stored: Double?
-        switch kind {
-        case .corner: stored = shared.corners[index]
-        case .vertical: stored = shared.vertical[index]
-        case .horizontal: stored = shared.horizontal[index]
-        }
-        return stored ?? added[Key(kind: kind, index: index)]
+    @inline(__always) func allows(_ index: Int) -> Bool {
+        let column = index % columns
+        let row = index / columns
+        return column >= lowColumn && column <= highColumn && row >= lowRow && row <= highRow && member[local(index)]
     }
 
-    mutating func set(_ kind: Kind, _ index: Int, _ value: Double) {
-        added[Key(kind: kind, index: index)] = value
+    func limit(_ index: Int) -> Double {
+        cellLimit?(index) ?? .infinity
+    }
+
+    subscript(_ index: Int) -> Double {
+        @inline(__always) get { best[local(index)] }
+        @inline(__always) set { best[local(index)] = newValue }
     }
 }
 
@@ -661,38 +864,70 @@ private func distance(from point: Vec2, to box: BoundingBox) -> Double {
     return (dx * dx + dz * dz).squareRoot()
 }
 
-/// A binary max-heap of (value, cell) pairs.
+/// A binary max-heap of cells by value, holding each cell at most once: raising a cell already in it moves it up in
+/// place. It is sifted by moving a hole rather than swapping.
+///
+/// Which of two equal values comes out first is not specified. A bottleneck search does not depend on it: each cell's
+/// final value is the widest bottleneck over every route to it, whatever order cells are settled in.
 private struct MaxHeap {
-    private var items: [(value: Double, index: Int)] = []
+    private var values: [Double] = []
+    private var cells: [Int] = []
+    /// Where each cell of the field sits in the heap, or −1.
+    private var positions: [Int32]
 
-    mutating func push(_ value: Double, _ index: Int) {
-        items.append((value, index))
-        var child = items.count - 1
+    init(cellCount: Int) {
+        positions = Array(repeating: -1, count: cellCount)
+        values.reserveCapacity(256)
+        cells.reserveCapacity(256)
+    }
+
+    /// Puts `cell` in the heap with `value`, or raises it to `value` if it is there with less.
+    mutating func raise(_ cell: Int, to value: Double) {
+        var child = Int(positions[cell])
+        if child < 0 {
+            values.append(value)
+            cells.append(cell)
+            child = values.count - 1
+        } else if value <= values[child] {
+            return
+        }
         while child > 0 {
             let parent = (child - 1) / 2
-            guard items[child].value > items[parent].value else { break }
-            items.swapAt(child, parent)
+            guard value > values[parent] else { break }
+            values[child] = values[parent]
+            cells[child] = cells[parent]
+            positions[cells[child]] = Int32(child)
             child = parent
         }
+        values[child] = value
+        cells[child] = cell
+        positions[cell] = Int32(child)
     }
 
     mutating func pop() -> (Double, Int)? {
-        guard let top = items.first else { return nil }
-        let last = items.removeLast()
-        if !items.isEmpty {
-            items[0] = last
+        guard let top = values.first else { return nil }
+        let topCell = cells[0]
+        positions[topCell] = -1
+        let lastValue = values.removeLast()
+        let lastCell = cells.removeLast()
+        let count = values.count
+        if count > 0 {
             var parent = 0
             while true {
                 let left = 2 * parent + 1
+                guard left < count else { break }
                 let right = left + 1
-                var largest = parent
-                if left < items.count && items[left].value > items[largest].value { largest = left }
-                if right < items.count && items[right].value > items[largest].value { largest = right }
-                guard largest != parent else { break }
-                items.swapAt(parent, largest)
-                parent = largest
+                let child = right < count && values[right] > values[left] ? right : left
+                guard values[child] > lastValue else { break }
+                values[parent] = values[child]
+                cells[parent] = cells[child]
+                positions[cells[parent]] = Int32(parent)
+                parent = child
             }
+            values[parent] = lastValue
+            cells[parent] = lastCell
+            positions[lastCell] = Int32(parent)
         }
-        return (top.value, top.index)
+        return (top, topCell)
     }
 }

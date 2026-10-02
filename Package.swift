@@ -14,6 +14,7 @@ let package = Package(
         .library(name: "AtelierDesigner", targets: ["AtelierDesigner"]),
         .library(name: "AtelierDevModels", targets: ["AtelierDevModels"]),
         .library(name: "AtelierEvals", targets: ["AtelierEvals"]),
+        .library(name: "AtelierUSD", targets: ["AtelierUSD"]),
         .library(name: "AtelierCLIKit", targets: ["AtelierCLIKit"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
@@ -26,6 +27,8 @@ let package = Package(
         .target(name: "AtelierDesigner", dependencies: ["AtelierCore"]),
         .target(name: "AtelierDesignerTestSupport", dependencies: ["AtelierDesigner"]),
         .target(name: "AtelierEvals", dependencies: ["AtelierCore", "AtelierDesigner"]),
+        // The only target that imports USDKit: a room and a layout as a USDZ file for Quick Look.
+        .target(name: "AtelierUSD", dependencies: ["AtelierCore"]),
         // macOS only: SwiftPM cannot limit a target's platforms, so its sources sit inside `#if os(macOS)`.
         .target(
             name: "AtelierDevModels",
@@ -39,7 +42,7 @@ let package = Package(
         .target(
             name: "AtelierCLIKit",
             dependencies: [
-                "AtelierCore", "AtelierDesigner", "AtelierEvals",
+                "AtelierCore", "AtelierDesigner", "AtelierEvals", "AtelierUSD",
                 // The CLI-backed models and the registry; macOS only.
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
@@ -47,6 +50,7 @@ let package = Package(
         ),
         .executableTarget(name: "atelier", dependencies: ["AtelierCLIKit"]),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
+        .testTarget(name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"]),
         .testTarget(
             name: "AtelierCLIKitTests",
             dependencies: [

@@ -18,7 +18,7 @@ struct ReportFormatterTests {
             ruleID: "primaryWalkway", status: .fail, severity: .soft(weight: 3),
             measurements: [
                 RuleMeasurement(
-                    name: "widest path", value: 0.51, unit: .meters, ideal: 0.91...(.infinity),
+                    key: "walkwayToZone", name: "widest path", value: 0.51, unit: .meters, ideal: 0.91...(.infinity),
                     acceptable: 0.61...(.infinity))
             ], score: 0, message: "Too narrow.")
         let report = RuleReport(
@@ -57,8 +57,8 @@ struct ReportFormatterTests {
     }
 
     @Test func goodLayoutSaysNothingIsLost() throws {
-        // `living-rect/good` scores 1.0; `office-small/good` loses a little to its 0.81 m door.
-        let (room, layout, report) = try fixture("living-rect", "good")
+        // `bedroom-bay/good` scores 1.0; `living-rect/good` loses a little to its TV stand beside the door (Task 6).
+        let (room, layout, report) = try fixture("bedroom-bay", "good")
         let text = ReportFormatter.text(report, room: room, layout: layout, verbose: false)
         #expect(text.contains("Every hard rule passes."))
         #expect(text.contains("No soft rule lost score."))

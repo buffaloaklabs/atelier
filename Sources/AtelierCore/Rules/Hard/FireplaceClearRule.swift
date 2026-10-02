@@ -25,9 +25,8 @@ public struct FireplaceClearRule: DesignRule {
         let fireplaces = context.room.fixedFeatures.filter { $0.kind == .fireplace }
         guard !fireplaces.isEmpty else { return [notApplicable("No fireplace.")] }
         guard !context.floorItems.isEmpty else { return [notApplicable("No item occupies the floor.")] }
-        return fireplaces.map { fireplace in
-            let box = FireplaceClearRule.facing(fireplace.footprint, in: context.room)
-            let zone = Self.clearArea(of: fireplace, in: context.room, clearance: clearance)
+        return fireplaces.compactMap { fireplace in
+            guard let (zone, box) = context.prepared.fireplaceAreas[fireplace.id] else { return nil }
             let face = box.frontEdge
             let area = Overlay(.path(zone.vertices), kind: .clearance)
             let hits = context.floorItems.compactMap { item -> (item: PlacedItem, clear: Double)? in
@@ -46,7 +45,7 @@ public struct FireplaceClearRule: DesignRule {
                 itemIDs: hits.map(\.item.id), featureIDs: [fireplace.id],
                 measurements: [
                     RuleMeasurement(
-                        name: "distance from the fireplace", value: nearest, unit: .meters,
+                        key: "clearDepth", name: "distance from the fireplace", value: nearest, unit: .meters,
                         acceptable: clearance...Double.infinity)
                 ],
                 overlays: [area] + hits.map { Overlay(.shape($0.item.footprint.shape), kind: .violation) })
@@ -70,5 +69,19 @@ public struct FireplaceClearRule: DesignRule {
                 yawDegrees: Angle.normalized(box.yawDegrees + turn))
         }
         return turns.max { $0.forward.dot(wall.inwardNormal) < $1.forward.dot(wall.inwardNormal) } ?? box
+    }
+}
+
+extension FireplaceClearRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "clearDepth", unit: .meters, acceptable: c.fireplaceClearance...Double.infinity,
+                constants: ["fireplaceClearance"])
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["fireplaceClearance"]
     }
 }

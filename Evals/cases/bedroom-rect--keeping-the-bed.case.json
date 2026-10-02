@@ -41,7 +41,8 @@
     "focalPointDefined",
     "wallAnchoring",
     "lightingLayers",
-    "primaryWalkway"
+    "primaryWalkway",
+    "frontIsOpen"
   ],
   "id" : "bedroom-rect--keeping-the-bed",
   "minimumSoftScore" : 0.7,

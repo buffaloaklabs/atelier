@@ -16,7 +16,8 @@ public struct EvalCommand: AsyncParsableCommand {
             at ATELIER_EVAL_CALL_CAP (default 100).
             """,
         subcommands: [
-            Run.self, Report.self, Compare.self, ImportRatings.self, Summary.self, RecordManual.self, Ledger.self,
+            Run.self, Report.self, Compare.self, ImportRatings.self, Summary.self, Repair.self, Solve.self,
+            Resolve.self, RecordManual.self, Ledger.self,
         ]
     )
 
@@ -25,7 +26,7 @@ public struct EvalCommand: AsyncParsableCommand {
     /// `atelier eval run`.
     public struct Run: AsyncParsableCommand, Sendable {
         public static let configuration = CommandConfiguration(
-            abstract: "Run eval cases against models on the direct path and write the HTML report.",
+            abstract: "Run eval cases against models on the direct or intent path and write the HTML report.",
             discussion: """
                 Exits 0 when every case and model has a result, 3 when the budget stopped the run, 4 when some \
                 calls failed for transport or setup reasons, 5 when a model's usage limit stopped its part of the \
@@ -33,7 +34,8 @@ public struct EvalCommand: AsyncParsableCommand {
                 counting a retry), and 130 when interrupted. Ctrl-C terminates the CLIs of \
                 the calls in flight, which stay counted but get no result, and ends the run; a second Ctrl-C quits at \
                 once. --resume on the same run directory runs only what is missing and retries each transport \
-                failure once.
+                failure once. --path intent asks each model for a design intent in the relation vocabulary and has \
+                the solver place it; a resume must use the path the run was started with.
                 """
         )
 
@@ -52,6 +54,13 @@ public struct EvalCommand: AsyncParsableCommand {
 
         @Flag(help: "Do not attach the plan image to the prompts.")
         var noImage = false
+
+        @Option(
+            help: """
+                How layouts are made: direct (the model places every item) or intent (the model states a design \
+                intent and the solver places it).
+                """)
+        var path: EvalPath = .direct
 
         @Option(help: "Resume the run in this directory instead of starting a new one.")
         var resume: String?
@@ -131,14 +140,21 @@ public struct EvalCommand: AsyncParsableCommand {
                 store = try EvalRunStore.newRun(in: environment.dataDirectory, name: name)
             }
             let ledger = try environment.ledger(cap: cap)
+            if path == .intent,
+                let warning = EvalRunner.debugSolverWarning(
+                    instead: "`swift run --configuration release atelier eval run …` or `just eval-release run …`")
+            {
+                console.error(warning)
+            }
             console.output(
-                "Running \(selected.count) cases × \(descriptors.count) models in \(store.root.path); ledger "
+                "Running \(selected.count) cases × \(descriptors.count) models on the \(path.rawValue) path in "
+                    + "\(store.root.path); ledger "
                     + "\(try await ledger.subscriptionCallsUsed) of \(ledger.cap.map(String.init) ?? "no cap") "
                     + "subscription calls used.")
             let runner = EvalRunner(
                 cases: selected, models: descriptors, fixtures: fixtures, store: store, ledger: ledger,
                 attachPlanImage: !noImage, planImages: RenderedPlanImages(), planSVG: RenderedPlanSVG(),
-                commit: SourceCommit.current(), allowPromptChange: allowPromptChange)
+                commit: SourceCommit.current(), allowPromptChange: allowPromptChange, path: path)
             let status: RunStatus
             let limitsReported = Mutex(Set<String>())
             do {
@@ -207,11 +223,12 @@ public struct EvalCommand: AsyncParsableCommand {
             return parts.joined(separator: "  ")
         }
 
-        /// A plain-text table of the summaries.
+        /// A plain-text table of the summaries; a path other than `direct` follows the model's name.
         static func table(_ summaries: [ModelSummary]) -> [String] {
             summaries.map { summary in
                 [
-                    summary.model, "passed \(EvalMetrics.rateText(summary.passed, of: summary.scored))",
+                    summary.path == "direct" ? summary.model : "\(summary.model) (\(summary.path))",
+                    "passed \(EvalMetrics.rateText(summary.passed, of: summary.scored))",
                     "hard-valid \(EvalMetrics.rateText(summary.hardValid, of: summary.scored))",
                     "soft \(summary.meanSoftScore.map { String(format: "%.2f", $0) } ?? "—")",
                     "timeouts \(summary.timeouts)", "transport errors \(summary.transportErrors)",
@@ -279,28 +296,293 @@ public struct EvalCommand: AsyncParsableCommand {
         }
     }
 
-    /// `atelier eval summary <run-dir> --output <file.md>`.
+    /// `atelier eval summary <run-dir> [<run-dir>…] --output <file.md>`.
     public struct Summary: AsyncParsableCommand {
         public static let configuration = CommandConfiguration(
-            abstract: "Write a run's summary as Markdown, the start of a docs/evals/ record.")
+            abstract: "Write a run's summary, or several runs' pooled, as Markdown, the start of a docs/evals/ record.",
+            discussion: """
+                Several runs are pooled: every sample counts. Runs whose latest prompts differ, or whose shared cases \
+                have different checks, are refused; runs that recorded no prompt pool only with each other.
+                """)
 
-        @Argument(help: "The run directory.")
-        var runDirectory: String
+        @Argument(help: "The run directories.")
+        var runDirectories: [String]
 
         @Option(help: "The Markdown file to write.")
         var output: String
 
         public init() {}
 
+        public func validate() throws {
+            guard !runDirectories.isEmpty else {
+                throw ArgumentParser.ValidationError("Name at least one run directory.")
+            }
+        }
+
         public func run() async throws {
-            let store = try EvalCommand.store(runDirectory)
+            let stores = try runDirectories.map(EvalCommand.store)
+            let pooled: (runs: [RunInfo], outcomes: [CaseOutcome])
+            do {
+                pooled = try RunPooling.pool(stores)
+            } catch {
+                throw ArgumentParser.ValidationError(error.description)
+            }
             let markdown = EvalSummaryDocument.markdown(
-                run: try store.runInfo(), summaries: EvalMetrics.summarize(store.outcomes()))
+                runs: pooled.runs, summaries: EvalMetrics.summarize(pooled.outcomes))
             let url = URL(fileURLWithPath: output)
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try Data(markdown.utf8).write(to: url, options: .atomic)
             print("Wrote \(url.path)")
+        }
+    }
+
+    /// `atelier eval repair <run-dir> [--name <name>]`.
+    public struct Repair: ParsableCommand {
+        public static let configuration = CommandConfiguration(
+            abstract: "Repair a run's recorded layouts into a new run, with no model call.",
+            discussion: """
+                Writes a new run directory under ATELIER_DATA_DIR/evals holding, for each recorded outcome, the layout \
+                rescored by this build (path direct) and repaired (path direct-repaired), each judged against the case \
+                as the source run recorded it. Prints each case and model's verdict before and after repair, the \
+                verdicts this build's rescoring changed, and the summary table. The source run is not changed, and no \
+                call is counted. Exits 0, or 2 on a usage or load error.
+                """)
+
+        @Argument(help: "The run directory whose layouts to repair.")
+        var runDirectory: String
+
+        @Option(help: "A name for the new run directory; defaults to the source's name followed by -repaired.")
+        var name: String?
+
+        public init() {}
+
+        public func run() throws {
+            try execute(console: .standard)
+        }
+
+        /// The standard options, judging one candidate per processor, since the run's repairs are made one after another.
+        var options: RepairOptions {
+            RepairOptions(batchSize: max(ProcessInfo.processInfo.activeProcessorCount, 1))
+        }
+
+        func execute(console: Console) throws {
+            let environment = CommandEnvironment.current
+            let source = try EvalCommand.store(runDirectory)
+            let fixtures = try environment.fixtures()
+            let info = try source.runInfo()
+            let runName = name ?? "\(info.name)-repaired"
+            let destination = try EvalRunStore.newRun(in: environment.dataDirectory, name: runName)
+            let result: RepairedRun.Result
+            do {
+                result = try RepairedRun.make(
+                    from: source, into: destination, fixtures: fixtures, options: options, planSVG: RenderedPlanSVG(),
+                    name: runName)
+            } catch {
+                throw ArgumentParser.ValidationError(
+                    "Could not repair \(source.root.path): \(String(describing: error))")
+            }
+            console.output("Repaired \(source.root.lastPathComponent) into \(destination.root.path).")
+            for line in Self.lines(result.outcomes) { console.output(line) }
+            console.output("")
+            if result.verdictChanges.isEmpty {
+                console.output("Verdicts that changed on rescoring: none.")
+            } else {
+                console.output("Verdicts that changed on rescoring (\(result.verdictChanges.count)):")
+                for change in result.verdictChanges {
+                    console.output(
+                        "  \(change.caseID)  \(change.model)  recorded \(change.recorded) → \(change.rescored)")
+                }
+            }
+            console.output("")
+            for line in Run.table(EvalMetrics.summarize(result.outcomes)) { console.output(line) }
+            console.output("Report: \(destination.reportURL.path)")
+        }
+
+        /// One line per case and model: the rescored verdict, the repaired one, and what repair did.
+        static func lines(_ outcomes: [CaseOutcome]) -> [String] {
+            var direct: [String: CaseOutcome] = [:]
+            var lines: [String] = []
+            for outcome in outcomes {
+                let key = "\(outcome.caseID)|\(outcome.model)"
+                if outcome.path == "direct" {
+                    direct[key] = outcome
+                    continue
+                }
+                guard let before = direct[key] else { continue }
+                var line = "\(outcome.caseID)  \(outcome.model)  \(verdict(before)) → \(verdict(outcome))"
+                if let repair = outcome.repair {
+                    if let rejection = repair.rejection {
+                        line += "  rejected: \(rejection.prefix(200))"
+                    } else {
+                        line +=
+                            "  moved \(repair.itemsMoved), turned \(repair.itemsSnapped), "
+                            + "\(Length.feetAndInches(repair.totalDisplacement))"
+                        if !repair.softLosses.isEmpty {
+                            line += ", lowered " + repair.softLosses.joined(separator: "; ")
+                        }
+                    }
+                }
+                lines.append(line)
+            }
+            return lines
+        }
+
+        private static func verdict(_ outcome: CaseOutcome) -> String {
+            outcome.passed ? "PASS" : "FAIL (\(RepairedRun.verdict(of: outcome)))"
+        }
+    }
+
+    /// `atelier eval solve [--cases <glob,glob>] [--seed <n>] [--name <name>]`.
+    public struct Solve: AsyncParsableCommand {
+        public static let configuration = CommandConfiguration(
+            abstract: "Solve the cases' hand-written intents into a new run, with no model call.",
+            discussion: """
+                The control for the intent path: each case's hand-written intent goes through the solver with the \
+                case's kept items, and the best layout is scored and recorded under model none on the path \
+                solver-hand-intent, its solve time as its latency. Writes a new run directory under \
+                ATELIER_DATA_DIR/evals; no call is made or counted. Run it from a release build \
+                (just eval-release solve …), since a debug build solves about twenty times slower. Exits 0, or 2 on \
+                a usage or load error.
+                """)
+
+        @Option(
+            help: "Which cases to solve: comma-separated globs over case IDs, such as 'living-rect--*,office-small--*'."
+        )
+        var cases = "*"
+
+        @Option(help: "The seed for every random choice; the same seed gives the same layouts.")
+        var seed: UInt64 = 1
+
+        @Option(help: "A name for the run directory.")
+        var name = SolverRun.path
+
+        /// The solver's options; every recorded run uses the defaults, and tests small ones.
+        var options = SolverOptions()
+
+        private enum CodingKeys: String, CodingKey {
+            case cases, seed, name
+        }
+
+        public init() {}
+
+        public func run() async throws {
+            try await execute(console: .standard)
+        }
+
+        func execute(console: Console) async throws {
+            let environment = CommandEnvironment.current
+            let fixtures = try environment.fixtures()
+            let all = try EvalSuite.load(
+                from: environment.evalsDirectory(fixtures: fixtures).appending(path: "cases"), fixtures: fixtures)
+            let selected = all.filter { Run.matches($0.id, cases: cases) }
+            guard !selected.isEmpty else {
+                throw ArgumentParser.ValidationError("No eval case matches '\(cases)'.")
+            }
+            if let warning = EvalRunner.debugSolverWarning(instead: "`just eval-release solve …`") {
+                console.error(warning)
+            }
+            let store = try EvalRunStore.newRun(in: environment.dataDirectory, name: name)
+            console.output("Solving \(selected.count) hand-written intents with seed \(seed) in \(store.root.path).")
+            do {
+                _ = try await SolverRun.make(
+                    cases: selected, fixtures: fixtures, into: store, seed: seed, planSVG: RenderedPlanSVG(),
+                    options: options
+                ) { outcome in
+                    var line = Run.line(outcome)
+                    if let seconds = outcome.record.solverSeconds, outcome.record.failure != nil {
+                        line += String(format: "  %.1f s", seconds)
+                    }
+                    console.output(line)
+                }
+            } catch {
+                throw ArgumentParser.ValidationError("Could not solve the intents: \(String(describing: error))")
+            }
+            console.output("")
+            for line in Run.table(EvalMetrics.summarize(store.outcomes())) { console.output(line) }
+            console.output("Report: \(store.reportURL.path)")
+        }
+    }
+
+    /// `atelier eval resolve <run-dir> [--name <name>] [--seed <n>]`.
+    public struct Resolve: AsyncParsableCommand {
+        public static let configuration = CommandConfiguration(
+            abstract: "Convert and solve an intent run's recorded answers again with this build, with no model call.",
+            discussion: """
+                Writes a new run directory under ATELIER_DATA_DIR/evals on the path intent-resolved: each recorded \
+                answer of the source run (an intent-path run) converted for its case as the source recorded it, \
+                solved with the case's kept items and the default options, scored and judged. Each outcome keeps the \
+                original call's record (model, latency, tokens) with the new solver time. No call is made or counted, \
+                and the source run is not changed. Run it from a release build (just eval-release resolve …), since a \
+                debug build solves about twenty times slower. Exits 0, or 2 on a usage or load error.
+                """)
+
+        @Argument(help: "The intent-path run directory whose answers to solve again.")
+        var runDirectory: String
+
+        @Option(
+            help:
+                "A name for the new run directory; defaults to the source's name, without its timestamp, then -resolved."
+        )
+        var name: String?
+
+        @Option(help: "The seed for every random choice; the same seed gives the same layouts.")
+        var seed: UInt64 = 1
+
+        /// The solver's options; every recorded run uses the defaults, and tests small ones.
+        var options = SolverOptions()
+
+        private enum CodingKeys: String, CodingKey {
+            case runDirectory, name, seed
+        }
+
+        public init() {}
+
+        public func run() async throws {
+            try await execute(console: .standard)
+        }
+
+        /// The new run's default name: the source's, without the timestamp its directory name starts with (the new
+        /// directory gets its own), followed by `-resolved`.
+        static func defaultName(source: String) -> String {
+            let stamp = /^\d{8}-\d{6}-/
+            return source.replacing(stamp, with: "", maxReplacements: 1) + "-resolved"
+        }
+
+        func execute(console: Console) async throws {
+            let environment = CommandEnvironment.current
+            let source = try EvalCommand.store(runDirectory)
+            let fixtures = try environment.fixtures()
+            let info = try source.runInfo()
+            guard info.path == EvalPath.intent.rawValue else {
+                throw ArgumentParser.ValidationError(
+                    "\(runDirectory) is on the \(info.path) path; eval resolve takes an intent-path run.")
+            }
+            if let warning = EvalRunner.debugSolverWarning(instead: "`just eval-release resolve …`") {
+                console.error(warning)
+            }
+            let destination = try EvalRunStore.newRun(
+                in: environment.dataDirectory, name: name ?? Self.defaultName(source: info.name))
+            console.output(
+                "Solving \(source.root.lastPathComponent)'s recorded intents again into \(destination.root.path).")
+            do {
+                _ = try await ResolvedRun.make(
+                    from: source, into: destination, fixtures: fixtures, seed: seed, options: options,
+                    planSVG: RenderedPlanSVG()
+                ) { outcome in
+                    var line = Run.line(outcome)
+                    if let seconds = outcome.record.solverSeconds {
+                        line += String(format: "  solver %.1f s", seconds)
+                    }
+                    console.output(line)
+                }
+            } catch {
+                throw ArgumentParser.ValidationError(
+                    "Could not solve \(source.root.path) again: \(String(describing: error))")
+            }
+            console.output("")
+            for line in Run.table(EvalMetrics.summarize(destination.outcomes())) { console.output(line) }
+            console.output("Report: \(destination.reportURL.path)")
         }
     }
 
@@ -380,3 +662,5 @@ public struct EvalCommand: AsyncParsableCommand {
         return store
     }
 }
+
+extension EvalPath: ExpressibleByArgument {}

@@ -23,7 +23,7 @@ public struct DoorApproachClearRule: DesignRule {
         guard !openings.isEmpty else { return [notApplicable("No doors or passages.")] }
         guard !context.floorItems.isEmpty else { return [notApplicable("No item occupies the floor.")] }
         return openings.compactMap { opening in
-            guard let approach = Self.approachArea(of: opening, in: context.room, depth: depth),
+            guard let approach = context.prepared.approachAreas[opening.id],
                 let span = opening.segment(in: context.room), let inward = opening.inwardNormal(in: context.room)
             else { return nil }
             let clearance = Overlay(.path(approach.vertices), kind: .clearance)
@@ -44,10 +44,24 @@ public struct DoorApproachClearRule: DesignRule {
                 itemIDs: hits.map(\.item.id), openingIDs: [opening.id],
                 measurements: [
                     RuleMeasurement(
-                        name: "clear depth in front of \(opening.id)", value: nearest, unit: .meters,
+                        key: "clearDepth", name: "clear depth in front of \(opening.id)", value: nearest, unit: .meters,
                         acceptable: depth...Double.infinity)
                 ],
                 overlays: [clearance] + hits.map { Overlay(.shape($0.item.footprint.shape), kind: .violation) })
         }
+    }
+}
+
+extension DoorApproachClearRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "clearDepth", unit: .meters, acceptable: c.doorApproachDepth...Double.infinity,
+                constants: ["doorApproachDepth"])
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["doorApproachDepth"]
     }
 }

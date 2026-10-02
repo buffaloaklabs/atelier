@@ -26,9 +26,23 @@ public struct FixedFeatureClearRule: DesignRule {
             return finding(
                 .fail, "\(names) stands on \(feature.id) (\(feature.kind.rawValue)).",
                 itemIDs: hits.map(\.item.id), featureIDs: [feature.id],
-                measurements: [RuleMeasurement(name: "overlap", value: deepest, unit: .meters, acceptable: 0...0)],
+                measurements: [
+                    RuleMeasurement(key: "overlap", name: "overlap", value: deepest, unit: .meters, acceptable: 0...0)
+                ],
                 overlays: [Overlay(.shape(shape), kind: .clearance)]
                     + hits.map { Overlay(.shape($0.item.footprint.shape), kind: .violation) })
         }
+    }
+}
+
+extension FixedFeatureClearRule {
+    public func thresholds(_ _: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(key: "overlap", unit: .meters, acceptable: 0...0)
+        ]
+    }
+
+    public var constantsRead: [String] {
+        []
     }
 }

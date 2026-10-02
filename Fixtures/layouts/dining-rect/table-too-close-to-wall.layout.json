@@ -70,7 +70,7 @@
       "name" : "Dining rug",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.675,
+        "x" : 1.745,
         "z" : 2.1
       },
       "size" : {
@@ -90,15 +90,15 @@
       "name" : "Sideboard",
       "placedBy" : "designer",
       "position" : {
-        "x" : 0.225,
-        "z" : 3.55
+        "x" : 3.125,
+        "z" : 0.7
       },
       "size" : {
         "depth" : 0.45,
         "height" : 0.8,
         "width" : 1.2
       },
-      "yawDegrees" : 90,
+      "yawDegrees" : 270,
       "zoneID" : "dining"
     },
     {
@@ -110,7 +110,7 @@
       "name" : "Olive tree",
       "placedBy" : "designer",
       "position" : {
-        "x" : 3.05,
+        "x" : 0.25,
         "z" : 3.6
       },
       "size" : {
@@ -129,7 +129,7 @@
       "name" : "Pendant over the table",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.675,
+        "x" : 1.745,
         "z" : 2.1
       },
       "size" : {

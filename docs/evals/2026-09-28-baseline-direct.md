@@ -59,16 +59,16 @@ By case (P passed, F failed, with the soft score; `transport` and `answer` are f
 
 Every failing layout from a subscription model met the case's soft minimum; each failed on a hard rule alone.
 
-## Failures, with one example each
+## Failures by rule
 
 Counted as layouts that failed the rule, over the layouts the model produced:
 
-- `passageConnectivity`: Sonnet 8 of 14, Opus 1 of 16, `pcc` 12 of 14. Sonnet in `living-rect--family-movie-nights`: "low media console (front) cannot be reached from door-1: the widest walkway to it from door-1 is 1′ 9½″, under 2′ 0″." Every failing finding from a subscription model (16, in 9 layouts) measured between 1′ 4½″ and 2′ 0″ (0.42–0.61 m): a walkway left just under the required 0.61 m, not a room blocked outright.
-- `noOverlap`: `pcc` 13 of 14. In `living-rect--family-movie-nights`: "Media Sofa and Reading Lamp overlap by 1′ 11½″."
-- `doorApproachClear`: Fable 1 of 16, `pcc` 9 of 14. Fable in `dining-rect--keeping-the-table`: "Dining chair, left side near entry stands 2′ 4½″ in front of passage-1; keep 2′ 6″ clear."
-- `containment`: Opus 1 of 16, `pcc` 5 of 14. Opus in `bedroom-bay--bay-window-reading`: "Arc reading floor lamp runs 0′ 2″ outside the room," into the bay.
+- `passageConnectivity`: Sonnet 8 of 14, Opus 1 of 16, `pcc` 12 of 14. Every failing finding from a subscription model (16, in 9 layouts) measured between 1′ 4½″ and 2′ 0″ (0.42–0.61 m): a walkway left just under the required 0.61 m, not a room blocked outright.
+- `noOverlap`: `pcc` 13 of 14.
+- `doorApproachClear`: Fable 1 of 16, `pcc` 9 of 14.
+- `containment`: Opus 1 of 16, `pcc` 5 of 14.
 - `doorSwingClear`: `pcc` 6 of 14. `fireplaceClear` and `fixedFeatureClear`: `pcc` 1 of 14 each.
-- Unusable answers: `pcc` 2 of 16, both a reading zone whose focal point was its own armchair, which validation rejects: "/zones/1/focalPoint: names 'armchair-1', a seat of this zone; a seat cannot face itself."
+- Unusable answers: `pcc` 2 of 16, both of failure kind `answer` (an answer whose layout validation rejects).
 
 Private Cloud Compute failed every case, mostly by stacking items on each other, which matches the bake-off's 1 of 10 on placement. It remains a candidate only for parsing.
 
@@ -84,7 +84,7 @@ One rule accounted for 9 of the 11 hard-failing layouts from subscription models
 
 Sonnet now passed `living-narrow--long-and-lean`, `living-rect--family-movie-nights` and `living-rect--keeping-the-sofa`. Opus now passed `living-narrow--long-and-lean` but failed `living-l-shaped--fireplace-gathering` and `living-narrow--game-night`. Opus regressed, so the step was not kept. With one sample per case, one flip is within the noise of a rerun, so the run does not show that the step helps Sonnet either.
 
-A second change was kept: step 1 of "How to work" now says a zone's focal point may not be one of its own seats. It targeted the two answers `pcc` lost to that validation error in the baseline, `living-l-shaped--tv-and-reading-corner` and `office-small--keeping-the-desk`. `direct-prompt-v2` ran only the second of those cases, where `pcc` produced a layout (hard-invalid); the first was not run. The sentence and the discarded step were in the same prompt, so this run does not show what the sentence changes on its own, for `pcc` or for any subscription model. The baseline above ran on the prompt without the sentence.
+A second change was kept: step 1 of "How to work" now says a zone's focal point may not be one of its own seats. It targeted `pcc`'s unusable answers in the baseline. `direct-prompt-v2` ran one of the two cases they came from; the other was not run. The sentence and the discarded step were in the same prompt, so this run does not show what the sentence changes on its own, for `pcc` or for any subscription model. The baseline above ran on the prompt without the sentence.
 
 ## Recommendation for `ModelRoles`
 

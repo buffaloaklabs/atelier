@@ -20,7 +20,9 @@
     "coffeeTableGap",
     "rugSizing",
     "focalPointDefined",
-    "primaryWalkway"
+    "primaryWalkway",
+    "frontIsOpen",
+    "routeAvoidsSeating"
   ],
   "id" : "living-l-shaped--fireplace-gathering",
   "minimumSoftScore" : 0.7,

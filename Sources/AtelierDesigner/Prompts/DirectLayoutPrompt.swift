@@ -98,7 +98,7 @@ public enum DirectLayoutPrompt {
         return "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
     }
 
-    private static func kept(_ items: [PlacedItem]) -> String {
+    static func kept(_ items: [PlacedItem]) -> String {
         let lines = items.map { item in
             var line =
                 "- \(item.id): \(item.kind.rawValue) \"\(item.name)\", \(PromptFormat.number(item.size.width)) wide, "

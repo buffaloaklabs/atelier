@@ -36,12 +36,18 @@ public struct ConvexShape: Codable, Sendable, Hashable {
         BoundingBox(enclosing: vertices)
     }
 
-    /// Whether `point` is inside the shape or on its boundary.
+    /// Whether `point` is inside the shape or on its boundary. A point with a NaN or infinite coordinate is not.
     public func contains(_ point: Vec2) -> Bool {
-        guard vertices.count >= 3 else { return false }
-        return edges.allSatisfy { edge in
-            (edge.b - edge.a).cross(point - edge.a) <= 1e-12 * max(edge.length, 1)
+        contains(point, edges: edges)
+    }
+
+    /// `contains(_:)` with the shape's `edges` already in hand, for a caller that tests many points.
+    func contains(_ point: Vec2, edges: [Segment]) -> Bool {
+        guard vertices.count >= 3, point.isFinite else { return false }
+        for edge in edges where (edge.b - edge.a).cross(point - edge.a) > 1e-12 * max(edge.length, 1) {
+            return false
         }
+        return true
     }
 
     /// Whether the interiors intersect by more than `tolerance` meters along every separating-axis candidate. Shapes
@@ -86,6 +92,55 @@ public struct ConvexShape: Codable, Sendable, Hashable {
             }
         }
         return best
+    }
+
+    /// The smallest convex shape holding every point of `points` (Andrew's monotone chain). Points on its edges are
+    /// left out; fewer than three points not on one line give a shape of fewer than three vertices, which holds nothing.
+    static func hull(of points: [Vec2]) -> ConvexShape {
+        let sorted = points.filter(\.isFinite).sorted { $0.x < $1.x || ($0.x == $1.x && $0.z < $1.z) }
+        guard sorted.count >= 3 else { return ConvexShape(vertices: sorted) }
+        func chain(_ points: [Vec2]) -> [Vec2] {
+            var chain: [Vec2] = []
+            for point in points {
+                while chain.count >= 2,
+                    (chain[chain.count - 1] - chain[chain.count - 2]).cross(point - chain[chain.count - 2]) <= 1e-12
+                {
+                    chain.removeLast()
+                }
+                chain.append(point)
+            }
+            return chain
+        }
+        let lower = chain(sorted)
+        let upper = chain(sorted.reversed())
+        return ConvexShape(vertices: Array(lower.dropLast()) + Array(upper.dropLast()))
+    }
+
+    /// The part of `segment` inside the shape or on its boundary, or `nil` when none of it is, or only a point.
+    func clipped(_ segment: Segment) -> Segment? {
+        guard vertices.count >= 3 else { return nil }
+        let direction = segment.b - segment.a
+        var low = 0.0
+        var high = 1.0
+        // Counterclockwise from above, the inside of each edge is where `edge.cross(point - edge.a)` is at most 0.
+        for edge in edges {
+            let along = edge.b - edge.a
+            let start = along.cross(segment.a - edge.a)
+            let rate = along.cross(direction)
+            if abs(rate) < 1e-15 {
+                if start > 1e-12 { return nil }
+                continue
+            }
+            let crossing = -start / rate
+            if rate > 0 { high = min(high, crossing) } else { low = max(low, crossing) }
+            if low >= high { return nil }
+        }
+        return Segment(a: segment.a + direction * low, b: segment.a + direction * high)
+    }
+
+    /// How much of `segment` lies inside the shape or on its boundary, in meters.
+    func lengthInside(_ segment: Segment) -> Double {
+        clipped(segment)?.length ?? 0
     }
 
     private func separatingAxes(with other: ConvexShape) -> [Vec2] {

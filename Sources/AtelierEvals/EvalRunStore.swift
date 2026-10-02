@@ -16,6 +16,12 @@ public struct RunInfo: Codable, Sendable, Equatable {
     /// allowed, and then adds a record, so more than one means the run mixes outcomes from several prompts. Empty for
     /// a run made before prompts were recorded.
     public var prompts: [PromptRecord]
+    /// For a run made from another run's recorded layouts rather than from model calls, such as `atelier eval repair`'s,
+    /// the source run's directory name; `nil` for a run of model calls.
+    public var derivedFrom: String?
+    /// The path the run's model calls take (`EvalPath`'s raw value): `direct` or `intent`. A resume must use it.
+    /// Decoded as `direct` when absent, since every run before the intent path was on the direct path.
+    public var path: String
 
     public init(
         schemaVersion: Int = 1,
@@ -25,7 +31,9 @@ public struct RunInfo: Codable, Sendable, Equatable {
         cases: [EvalCase],
         attachPlanImage: Bool,
         status: RunStatus? = nil,
-        prompts: [PromptRecord] = []
+        prompts: [PromptRecord] = [],
+        derivedFrom: String? = nil,
+        path: String = EvalPath.direct.rawValue
     ) {
         self.schemaVersion = schemaVersion
         self.name = name
@@ -35,9 +43,12 @@ public struct RunInfo: Codable, Sendable, Equatable {
         self.attachPlanImage = attachPlanImage
         self.status = status
         self.prompts = prompts
+        self.derivedFrom = derivedFrom
+        self.path = path
     }
 
-    /// Decodes every field as written; a `run.json` written before prompts were recorded has none.
+    /// Decodes every field as written; a `run.json` written before prompts were recorded has none, one of model calls
+    /// no `derivedFrom`, and one written before the intent path no `path`, which reads as `direct`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -48,7 +59,9 @@ public struct RunInfo: Codable, Sendable, Equatable {
             cases: try container.decode([EvalCase].self, forKey: .cases),
             attachPlanImage: try container.decode(Bool.self, forKey: .attachPlanImage),
             status: try container.decodeIfPresent(RunStatus.self, forKey: .status),
-            prompts: try container.decodeIfPresent([PromptRecord].self, forKey: .prompts) ?? [])
+            prompts: try container.decodeIfPresent([PromptRecord].self, forKey: .prompts) ?? [],
+            derivedFrom: try container.decodeIfPresent(String.self, forKey: .derivedFrom),
+            path: try container.decodeIfPresent(String.self, forKey: .path) ?? EvalPath.direct.rawValue)
     }
 }
 

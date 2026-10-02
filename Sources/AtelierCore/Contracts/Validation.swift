@@ -369,10 +369,225 @@ extension Layout {
     }
 }
 
+// MARK: - Design intent
+
+extension DesignIntent {
+    /// This intent checked against a validated `room` and the items the user keeps (`keptItems`, placed and locked). A
+    /// valid intent comes back unchanged.
+    ///
+    /// Reports every problem at once: zone and item IDs that are empty or not unique (item IDs across the intent and the
+    /// kept items); an item's `zoneID` naming no zone; a range with a bound that is not finite or not greater than zero,
+    /// or whose `min` is above its `max`; a relation naming an item that is neither in the intent nor kept; a focal point
+    /// or target naming no item, opening, feature or wall; a zone whose focal point is one of its own seats; `againstWall`
+    /// naming an unknown wall; `inCorner` whose `wallIDs` are not two adjacent walls meeting at an interior angle under
+    /// 180°; `seatedAt` whose item is not a desk chair or whose desk is not a desk; `facesFocalPoint` on an item whose zone
+    /// has no focal point; and relations on one item whose senses contradict (`againstWall` with `inRoom`, `inCorner`
+    /// with `inRoom`, `againstWall` naming two different walls, `faces` or `facesFocalPoint` toward two different
+    /// targets, `beside` left and right of the same target), reported at the later relation. Also a relation whose item
+    /// is its own target (or desk, or rug), the same item twice in `flanking`, `around` or `onRug`, an `onRug` whose rug
+    /// is not a rug, and a kept item whose `zoneID` names no zone of the intent (at `/keptItems/<i>/zoneID`, the kept
+    /// items being the case's, not the intent's).
+    public func validated(in room: Room, keptItems: [PlacedItem]) throws(ValidationError) -> DesignIntent {
+        var issues = IssueList()
+        issues.checkSchemaVersion(schemaVersion, current: DesignIntent.currentSchemaVersion)
+
+        var zoneIDs = Set<String>()
+        for (index, zone) in zones.enumerated() where issues.checkID(zone.id, at: "/zones/\(index)/id") {
+            if !zoneIDs.insert(zone.id).inserted {
+                issues.add("/zones/\(index)/id", "duplicates zone '\(zone.id)'")
+            }
+        }
+
+        var kinds: [String: FurnitureKind] = [:]
+        var itemZones: [String: String] = [:]
+        for (index, kept) in keptItems.enumerated() {
+            kinds[kept.id] = kept.kind
+            if let zoneID = kept.zoneID {
+                itemZones[kept.id] = zoneID
+                if !zoneIDs.contains(zoneID) {
+                    issues.add("/keptItems/\(index)/zoneID", "names unknown zone '\(zoneID)'")
+                }
+            }
+        }
+        for (index, item) in items.enumerated() {
+            let path = "/items/\(index)"
+            if issues.checkID(item.id, at: "\(path)/id") {
+                if keptItems.contains(where: { $0.id == item.id }) {
+                    issues.add("\(path)/id", "duplicates kept item '\(item.id)'")
+                } else if kinds[item.id] != nil {
+                    issues.add("\(path)/id", "duplicates item '\(item.id)'")
+                }
+                kinds[item.id] = kinds[item.id] ?? item.kind
+                itemZones[item.id] = itemZones[item.id] ?? item.zoneID
+            }
+            if !zoneIDs.contains(item.zoneID) {
+                issues.add("\(path)/zoneID", "names unknown zone '\(item.zoneID)'")
+            }
+            issues.checkRange(item.widthRange, at: "\(path)/widthRange")
+            issues.checkRange(item.depthRange, at: "\(path)/depthRange")
+            issues.checkRange(item.heightRange, at: "\(path)/heightRange")
+        }
+        let itemIDs = Set(kinds.keys)
+
+        for (index, zone) in zones.enumerated() {
+            guard let focalPoint = zone.focalPoint else { continue }
+            issues.checkReference(focalPoint, at: "/zones/\(index)/focalPoint", room: room, itemIDs: itemIDs)
+            if case .item(let id) = focalPoint, itemZones[id] == zone.id, kinds[id]?.isSeating == true {
+                issues.add(
+                    "/zones/\(index)/focalPoint", "names '\(id)', a seat of this zone; a seat cannot face itself")
+            }
+        }
+
+        func focalPoint(ofZoneOf item: String) -> FocalPoint? {
+            itemZones[item].flatMap { id in zones.first { $0.id == id } }?.focalPoint
+        }
+
+        for (index, relationship) in relationships.enumerated() {
+            let path = "/relationships/\(index)"
+            func checkItem(_ id: String, at field: String) {
+                if !itemIDs.contains(id) { issues.add("\(path)/\(field)", "names unknown item '\(id)'") }
+            }
+            switch relationship {
+            case .faces(let item, _, let range), .inFrontOf(let item, _, let range), .beside(let item, _, _, let range):
+                checkItem(item, at: "item")
+                if let range {
+                    let field = if case .faces = relationship { "distanceRange" } else { "gapRange" }
+                    issues.checkRange(range, at: "\(path)/\(field)")
+                }
+            case .againstWall(let item, let wallID):
+                checkItem(item, at: "item")
+                if let wallID, room.wall(wallID) == nil {
+                    issues.add("\(path)/wallID", "names unknown wall '\(wallID)'")
+                }
+            case .centeredOn(let item, _), .inRoom(let item):
+                checkItem(item, at: "item")
+            case .flanking(let members, _), .around(let members, _):
+                for (position, id) in members.enumerated() { checkItem(id, at: "items/\(position)") }
+            case .onRug(let members, let rug, _):
+                for (position, id) in members.enumerated() { checkItem(id, at: "items/\(position)") }
+                checkItem(rug, at: "rug")
+            case .near(let item, _, let distance), .awayFrom(let item, _, let distance):
+                checkItem(item, at: "item")
+                let field = if case .near = relationship { "maxDistance" } else { "minDistance" }
+                issues.checkPositive(distance, at: "\(path)/\(field)")
+            case .inCorner(let item, let wallIDs):
+                checkItem(item, at: "item")
+                if let wallIDs, RoomCorner.named(wallIDs, in: room) == nil {
+                    issues.add(
+                        "\(path)/wallIDs",
+                        "names \(wallIDs.map { "'\($0)'" }.joined(separator: " and ")), not two adjacent walls meeting "
+                            + "at an interior angle under 180°")
+                }
+            case .facesFocalPoint(let item, let range):
+                checkItem(item, at: "item")
+                if let range { issues.checkRange(range, at: "\(path)/distanceRange") }
+                if itemIDs.contains(item), focalPoint(ofZoneOf: item) == nil {
+                    issues.add("\(path)/item", "'\(item)' is in a zone with no focal point to face")
+                }
+            case .seatedAt(let item, let desk):
+                checkItem(item, at: "item")
+                checkItem(desk, at: "desk")
+                if let kind = kinds[item], kind != .deskChair {
+                    issues.add(
+                        "\(path)/item", "'\(item)' is \(article(kind.rawValue)) \(kind.rawValue), not a desk chair")
+                }
+                if let kind = kinds[desk], kind != .desk {
+                    issues.add("\(path)/desk", "'\(desk)' is \(article(kind.rawValue)) \(kind.rawValue), not a desk")
+                }
+            }
+            if let target = relationship.target {
+                issues.checkReference(target, at: "\(path)/target", room: room, itemIDs: itemIDs)
+                if case .item(let id) = target, relationship.subjects.contains(id) {
+                    issues.add("\(path)/target", "names '\(id)', the relation's own item")
+                }
+            }
+            switch relationship {
+            case .flanking(let members, _), .around(let members, _), .onRug(let members, _, _):
+                for (position, id) in members.enumerated() where members[..<position].contains(id) {
+                    issues.add("\(path)/items/\(position)", "duplicates '\(id)'")
+                }
+            default:
+                break
+            }
+            if case .onRug(let members, let rug, _) = relationship {
+                if members.contains(rug) {
+                    issues.add("\(path)/rug", "names '\(rug)', one of the items on it")
+                }
+                if let kind = kinds[rug], kind != .rug {
+                    issues.add("\(path)/rug", "'\(rug)' is \(article(kind.rawValue)) \(kind.rawValue), not a rug")
+                }
+            }
+            if case .seatedAt(let chair, let desk) = relationship, chair == desk {
+                issues.add("\(path)/desk", "names '\(desk)', the relation's own item")
+            }
+            if let conflict = contradiction(of: relationship, before: index, focalPoint: focalPoint(ofZoneOf:)) {
+                issues.add(path, conflict)
+            }
+        }
+
+        guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
+        return self
+    }
+
+    /// Why `relationship` contradicts an earlier relation on the same item, or `nil`.
+    private func contradiction(
+        of relationship: Relationship,
+        before index: Int,
+        focalPoint: (String) -> FocalPoint?
+    ) -> String? {
+        /// What one relation says about its item, reduced to what can contradict.
+        enum Claim: Equatable {
+            case wall(String?)
+            case corner
+            case room
+            case facing(FocalPoint?)
+            case side(Relationship.Side, FocalPoint)
+        }
+        func claim(_ relationship: Relationship) -> (item: String, claim: Claim)? {
+            switch relationship {
+            case .againstWall(let item, let wallID): (item, .wall(wallID))
+            case .inCorner(let item, _): (item, .corner)
+            case .inRoom(let item): (item, .room)
+            case .faces(let item, let target, _): (item, .facing(target))
+            case .facesFocalPoint(let item, _): (item, .facing(focalPoint(item)))
+            case .beside(let item, let target, let side, _): (item, .side(side, target))
+            default: nil
+            }
+        }
+        guard let (item, current) = claim(relationship) else { return nil }
+        for (earlierIndex, earlier) in relationships[..<index].enumerated() {
+            guard let (earlierItem, previous) = claim(earlier), earlierItem == item else { continue }
+            let conflict: Bool
+            switch (previous, current) {
+            case (.wall, .room), (.room, .wall), (.corner, .room), (.room, .corner):
+                conflict = true
+            case (.wall(let a?), .wall(let b?)):
+                conflict = a != b
+            case (.facing(let a?), .facing(let b?)):
+                conflict = a != b
+            case (.side(let a, let first), .side(let b, let second)):
+                conflict = first == second && Set([a, b]) == [.left, .right]
+            default:
+                conflict = false
+            }
+            if conflict {
+                return "\(relationship.tag.rawValue) on '\(item)' contradicts relationship \(earlierIndex) "
+                    + "(\(earlier.tag.rawValue))"
+            }
+        }
+        return nil
+    }
+}
+
 // MARK: - Helpers
 
 private func meters(_ value: Double) -> String {
     String(format: "%.2f m", value)
+}
+
+/// "an" before a word that starts with a vowel, else "a".
+private func article(_ word: String) -> String {
+    word.first.map { "aeiou".contains($0) } == true ? "an" : "a"
 }
 
 private func describe(_ point: Vec2) -> String {
@@ -469,6 +684,15 @@ struct IssueList {
         ok = checkPositive(box.width, at: "\(path)/width") && ok
         ok = checkPositive(box.depth, at: "\(path)/depth") && ok
         return ok
+    }
+
+    /// Checks that both bounds of `range` are finite and greater than zero and that `min` is not above `max`.
+    mutating func checkRange(_ range: LengthRange, at path: String) {
+        let lower = checkPositive(range.min, at: "\(path)/min")
+        let upper = checkPositive(range.max, at: "\(path)/max")
+        if lower && upper && range.min > range.max {
+            add(path, "has min \(range.min) above max \(range.max)")
+        }
     }
 
     /// Checks that `reference` names an item in the layout or an opening, feature or wall of the room.

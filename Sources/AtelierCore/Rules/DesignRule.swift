@@ -82,6 +82,11 @@ public protocol DesignRule: Sendable {
     /// Why the rule exists, in a sentence or two a designer would recognize.
     var rationale: String { get }
     func evaluate(_ context: RuleContext) -> [RuleFinding]
+    /// One threshold per measurement key the rule uses, with the ranges `constants` gives it.
+    func thresholds(_ constants: RuleConstants) -> [RuleThreshold]
+    /// Every `RuleConstants` property the rule's findings depend on, including those it reaches through `RuleContext`
+    /// (`ContextConstants`), by name.
+    var constantsRead: [String] { get }
 }
 
 extension DesignRule {

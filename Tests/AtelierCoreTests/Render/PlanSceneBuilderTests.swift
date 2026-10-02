@@ -153,7 +153,7 @@ struct PlanSceneBuilderTests {
     @Test(arguments: [
         ("living-rect", "table-overlaps-sofa", "noOverlap: 1′ 4½″ overlap"),
         ("living-l-shaped", "armchair-in-notch", "containment: 1′ 8½″ outside"),
-        ("living-dining-open", "sideboard-on-column", "fixedFeatureClear: 1′ 4½″ overlap"),
+        ("living-dining-open", "sideboard-on-column", "fixedFeatureClear: 1′ 3″ overlap"),
         ("living-rect", "walkway-20-inches", "passageConnectivity: 1′ 8″"),
     ])
     func aTagNamesWhatItsValueMeasuresUnlessItIsAWidth(room: String, variant: String, tag: String) throws {
@@ -312,8 +312,14 @@ struct PlanSceneBuilderTests {
     }
 
     @Test func twoItemsSharingACenterGetDistinctLeadersOnOppositeSides() throws {
-        // The open plan's ceiling light hangs over the coffee table's center.
-        let scene = try fixtureScene("living-dining-open", "good")
+        // The open plan with its ceiling light hung over the side table's center.
+        let room = try fixtureCatalog.room("living-dining-open")
+        var layout = try fixtureCatalog.layout(room: "living-dining-open", variant: "good")
+        let sideTable = try #require(layout.items.first { $0.id == "side-table-1" })
+        for index in layout.items.indices where layout.items[index].id == "ceiling-light-1" {
+            layout.items[index].position = sideTable.position
+        }
+        let scene = PlanSceneBuilder.build(room: room, layout: layout, report: nil, options: PlanOptions())
         func leader(_ subject: String) throws -> (start: PlanScene.Point, end: PlanScene.Point) {
             let element = try #require(scene.leaders(for: subject).first)
             guard case .polyline(let points) = element.shape, let start = points.first, let end = points.last else {
@@ -321,11 +327,11 @@ struct PlanSceneBuilderTests {
             }
             return (start, end)
         }
-        let table = try leader("coffee-table-1")
+        let table = try leader("side-table-1")
         let light = try leader("ceiling-light-1")
         let apart = hypot(table.start.x - light.start.x, table.start.y - light.start.y)
         #expect(apart > 5, "leaders start \(apart) px apart")
-        let tableLabel = try #require(scene.labels(for: "coffee-table-1").first).box.center
+        let tableLabel = try #require(scene.labels(for: "side-table-1").first).box.center
         let lightLabel = try #require(scene.labels(for: "ceiling-light-1").first).box.center
         let tableDirection = Vec2(x: tableLabel.x - table.start.x, z: tableLabel.y - table.start.y).normalized
         let lightDirection = Vec2(x: lightLabel.x - light.start.x, z: lightLabel.y - light.start.y).normalized

@@ -22,7 +22,8 @@
     "rugSizing",
     "focalPointDefined",
     "wallAnchoring",
-    "primaryWalkway"
+    "primaryWalkway",
+    "frontIsOpen"
   ],
   "id" : "living-rect--family-movie-nights",
   "minimumSoftScore" : 0.7,

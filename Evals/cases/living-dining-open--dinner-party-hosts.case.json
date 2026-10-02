@@ -22,7 +22,9 @@
     "seatingFacesFocal",
     "conversationDistance",
     "focalPointDefined",
-    "primaryWalkway"
+    "primaryWalkway",
+    "routeAvoidsSeating",
+    "frontIsOpen"
   ],
   "id" : "living-dining-open--dinner-party-hosts",
   "minimumSoftScore" : 0.7,

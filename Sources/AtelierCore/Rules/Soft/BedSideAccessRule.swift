@@ -25,26 +25,44 @@ public struct BedSideAccessRule: DesignRule {
                 let direction: Vec2
                 switch side {
                 case .left:
-                    footHalf = Segment(a: box.leftEdge.midpoint, b: box.leftEdge.b)
+                    footHalf = box.leftFootHalf
                     direction = -box.right
                 case .right:
-                    footHalf = Segment(a: box.rightEdge.a, b: box.rightEdge.midpoint)
+                    footHalf = box.rightFootHalf
                     direction = box.right
                 case .front, .back:
                     return nil
                 }
                 return RuleMeasurement(
-                    name: "clear beside the \(side.rawValue) side",
+                    key: "sideClearance", name: "clear beside the \(side.rawValue) side",
                     value: context.clearDistance(from: footHalf, direction: direction, ignoring: [bed.id]),
                     unit: .meters, ideal: constants.bedSideIdeal, acceptable: constants.bedSideAcceptable)
             }
             measurements.append(
                 RuleMeasurement(
-                    name: "clear at the foot",
+                    key: "footClearance", name: "clear at the foot",
                     value: context.clearDistance(from: box.frontEdge, direction: box.forward, ignoring: [bed.id]),
                     unit: .meters, ideal: constants.bedFootIdeal, acceptable: constants.bedFootAcceptable))
             let summary = measurements.map { "\($0.name) \($0.described)" }.joined(separator: "; ")
             return scored("\(bed.name): \(summary).", itemIDs: [bed.id], measurements: measurements)
         }
+    }
+}
+
+extension BedSideAccessRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "sideClearance", unit: .meters, ideal: c.bedSideIdeal, acceptable: c.bedSideAcceptable,
+                constants: ["bedSideIdeal", "bedSideAcceptable"]),
+            RuleThreshold(
+                key: "footClearance", unit: .meters, ideal: c.bedFootIdeal, acceptable: c.bedFootAcceptable,
+                constants: ["bedFootIdeal", "bedFootAcceptable"]),
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["bedSideIdeal", "bedSideAcceptable", "bedFootIdeal", "bedFootAcceptable"] + ContextConstants.accessPoints
+            + ContextConstants.sweeps
     }
 }

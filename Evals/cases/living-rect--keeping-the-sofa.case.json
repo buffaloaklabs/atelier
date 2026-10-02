@@ -40,7 +40,8 @@
     "coffeeTableGap",
     "focalPointDefined",
     "lightingLayers",
-    "primaryWalkway"
+    "primaryWalkway",
+    "frontIsOpen"
   ],
   "id" : "living-rect--keeping-the-sofa",
   "minimumSoftScore" : 0.7,

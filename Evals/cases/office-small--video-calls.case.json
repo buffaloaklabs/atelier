@@ -19,7 +19,9 @@
     "deskGlare",
     "wallAnchoring",
     "lightingLayers",
-    "primaryWalkway"
+    "primaryWalkway",
+    "deskChairAtDesk",
+    "frontIsOpen"
   ],
   "id" : "office-small--video-calls",
   "minimumSoftScore" : 0.7,

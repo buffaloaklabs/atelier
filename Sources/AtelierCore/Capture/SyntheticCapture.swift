@@ -328,34 +328,3 @@ public enum SyntheticCapture {
             classification: "wall", vertices: vertices, triangleIndices: indices)
     }
 }
-
-/// SplitMix64: a small, fast generator whose output depends only on its seed, so synthetic captures are reproducible.
-struct SeededGenerator: RandomNumberGenerator {
-    private var state: UInt64
-
-    init(seed: UInt64) {
-        state = seed
-    }
-
-    mutating func next() -> UInt64 {
-        state &+= 0x9E37_79B9_7F4A_7C15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-        return z ^ (z >> 31)
-    }
-
-    /// A uniform draw from `range`, which may be a single value.
-    mutating func uniform(_ range: ClosedRange<Double>) -> Double {
-        let unit = Double(next() >> 11) / Double(1 << 53)
-        return range.lowerBound + (range.upperBound - range.lowerBound) * unit
-    }
-
-    /// A normal draw with mean zero and standard deviation `sigma` (Box–Muller); exactly zero when `sigma` is zero.
-    mutating func gaussian(_ sigma: Double) -> Double {
-        let u1 = 1 - uniform(0...1)
-        let u2 = uniform(0...1)
-        guard sigma > 0 else { return 0 }
-        return sigma * (-2 * log(u1)).squareRoot() * cos(2 * .pi * u2)
-    }
-}

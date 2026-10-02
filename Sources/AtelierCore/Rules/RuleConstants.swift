@@ -9,16 +9,30 @@ public struct RuleConstants: Sendable, Equatable {
     // MARK: Hard rules
 
     /// How far a floor item may poke through the room outline: 0.01 m (about ⅜″). Source: spec section 6,
-    /// `containment`. `noOverlap` allows two items the same depth into each other (ruling of 2026-09-28).
+    /// `containment`. `noOverlap` allows two items the same depth into each other (ruling of 2026-09-28). A sweep from
+    /// an item's edge starts this far behind the edge's line, so a barrier stops it at once only when it reaches this or
+    /// more past the edge (rulings of 2026-09-28 and 2026-09-29, M0 re-review F1, M2 review findings 2 and 5).
     public var containmentTolerance = 0.01
 
-    /// The angle under which a sweep runs along a barrier rather than into it: 5°. A barrier that a moving edge touches
-    /// or has crossed by at most `containmentTolerance` stops the sweep at once only when the sweep moves into it at
-    /// more than this angle; below it the barrier is beside the edge and does not stop it. An item turned a fraction of
-    /// a degree against the wall it touches meets that wall at nearly 90° and reads as touching it, while a wall
-    /// running along a moving edge never does. 5° lies above `alignmentIdeal`'s 3°, so every item that `alignment`
-    /// reads as square to a wall has that wall beside the edges that run along it, and it caps what a sweep reads
-    /// against a barrier it starts within tolerance of at `containmentTolerance / sin 5°`, 0.11 m. Source:
+    /// How much of its length a swept edge loses at each end: a tenth. The inset is this share of the edge's length,
+    /// at least `containmentTolerance` and at most `sweepEndInsetMaximum`, so a wall or item beside a wide strip stops
+    /// it only where it reaches that far into the strip: a wall leaning 1° into a desk's 1.4 m chair side is 10 cm into
+    /// the strip only after 5.7 m, where with a 1 cm inset it cut the strip short after 0.57 m and the reading changed
+    /// 91 mm per millimeter at the rule's 0.91 m. The start behind the edge's line stays `containmentTolerance`, so an
+    /// item up to 1 cm into a wall ahead still reads 0. Source: interpretation (ruling of 2026-09-29, M2 chunk A review
+    /// finding 2). Cost: something less than the inset into an end of a wide strip, such as a bookshelf 9 cm into a
+    /// desk's chair side, does not stop it.
+    public var sweepEndInsetShare = 0.1
+
+    /// The largest end inset of a swept edge: 0.10 m (about 4″). See `sweepEndInsetShare`. Source: interpretation
+    /// (ruling of 2026-09-29, M2 chunk A review finding 2).
+    public var sweepEndInsetMaximum = 0.10
+
+    /// The angle under which the ray `RuleContext.wall(behind:)` casts from an item's back runs along a wall rather
+    /// than into it: 5°. A wall the ray starts within `containmentTolerance` of is the wall behind only when the ray
+    /// meets it at more than this angle. Sweeps no longer read it: since the rulings on the M0 re-review's F1 and the
+    /// M2 chunk A review's finding 2 they stop where a barrier reaches the end inset (`sweepEndInsetShare`) into the
+    /// side of the swept strip, or `containmentTolerance` past its start, at any angle. Source:
     /// interpretation (ruling of 2026-09-28, final re-review, defect N1).
     public var contactGrazingAngle = 5.0
 
@@ -68,15 +82,56 @@ public struct RuleConstants: Sendable, Equatable {
     public var primaryWalkwayIdeal = 0.91...Double.infinity
     public var primaryWalkwayAcceptable = 0.61...Double.infinity
 
-    /// `coffeeTableGap`: sofa front edge to the coffee table, ideally 0.41–0.46 m (16–18″), acceptably 0.35–0.55 m
-    /// (14–22″). Source: spec section 6.
-    public var coffeeTableGapIdeal = 0.41...0.46
-    public var coffeeTableGapAcceptable = 0.35...0.55
+    /// `routeAvoidsSeating`: how far a main route between entries runs through a seat's viewing corridor, the area
+    /// between the seat's front and what it faces: ideally not at all, acceptably at most 0.30 m (12″), which allows a
+    /// route that clips a corridor's corner. Source: Alexander, *A Pattern Language*, patterns 181 ("The Fire", the
+    /// space before the fire "not cut by paths between doors") and 185 ("Sitting Circle", seating "not cut by paths or
+    /// movement"); Wharton and Codman, *The Decoration of Houses*, chapter III; the owner's notes of 2026-09-28. The
+    /// 0.30 m allowance is interpretation.
+    public var routeInCorridorIdeal = 0.0...0.0
+    public var routeInCorridorAcceptable = 0.0...0.30
 
-    /// `conversationDistance`: between the front edges of two seats in one conversation or media zone, ideally
-    /// 1.8–2.7 m (6′–8′ 10″), acceptably 1.0–3.0 m (3′ 3″–9′ 10″). Source: spec section 6.
-    public var conversationDistanceIdeal = 1.8...2.7
-    public var conversationDistanceAcceptable = 1.0...3.0
+    /// `groupOpensToEntry`: the share of a seating group's near side, seen from its entry, that seat backs close:
+    /// ideally none, scoring 0 at one half. Source: Alexander, *A Pattern Language*, pattern 185 ("Sitting Circle", a
+    /// circle of seats with an opening toward the room), through the design sources study, and the owner's notes (a
+    /// hard way from the dining area to the seating). Measuring the near side as the angle the group spans from the
+    /// entry, and the one half, are interpretation (owner decision of 2026-09-30).
+    public var groupClosedShareIdeal = 0.0...0.0
+    public var groupClosedShareAcceptable = 0.0...0.5
+
+    /// `doorwayUncrowded`: the clear run along a door's, closet door's or passage's wall from each edge of the opening
+    /// to the nearest floor item standing within `doorApproachDepth` of that wall, ideally at least 0.46 m (18″),
+    /// scoring 0 at 0.15 m (6″). Source: the ADA Standards' 18 in of clear floor beside a door's latch on its pull side
+    /// (2010 ADA Standards, 404.2.4.1), applied to both sides of every opening and as a preference, not a requirement;
+    /// interpretation (owner decision of 2026-09-29). The 0.15 m is the controller's.
+    public var doorwayClearIdeal = 0.46...Double.infinity
+    public var doorwayClearAcceptable = 0.15...Double.infinity
+
+    /// `doorClearDepth`: the clear depth straight into the room in front of a door, closet door or passage, across its
+    /// width, to the first wall, floor-blocking fixed feature or floor item: ideally at least 1.22 m (48″), scoring 0 at
+    /// 0.76 m (30″), `doorApproachDepth`, which `doorApproachClear` already keeps clear. Source: the ADA Standards'
+    /// maneuvering clearance at doors (2010 ADA Standards, 404.2.4.1: 48 in on the push side, 60 in on the pull side);
+    /// using the smaller for every opening, and as a preference, is interpretation (owner decision of 2026-09-30). The acceptable
+    /// limit is meant to equal `doorApproachDepth`; the two are separate properties, and the digest quotes each.
+    public var doorClearDepthIdeal = 1.22...Double.infinity
+    public var doorClearDepthAcceptable = 0.76...Double.infinity
+
+    /// `coffeeTableGap`: sofa front edge to the coffee table, ideally 0.36–0.46 m (14–18″), scoring 0 under 0.30 m
+    /// (12″) and over 0.51 m (20″). Source: Merrell et al. (SIGGRAPH 2011), 16–18 in, crediting Panero and Repetto
+    /// (secondhand, through Merrell), widened to 14 in by Houzz, Apartment Therapy and Homes & Gardens, with Houzz's
+    /// "at least 12 in, less than 18–20 in" for the limits (the design sources study, B4).
+    public var coffeeTableGapIdeal = 0.36...0.46
+    public var coffeeTableGapAcceptable = 0.30...0.51
+
+    /// `conversationDistance`: between the centers of two seats in one conversation or media zone, comfortably
+    /// 1.2–2.1 m (4′–6′ 11″), scoring 0 at 0.91 m (3′) and at 2.7 m (8′ 10″) and beyond. The sources warn above
+    /// 2.44 m (8′), where the score reads 0.43. Source: Merrell et al. (SIGGRAPH 2011), "roughly four to eight feet
+    /// apart", crediting Panero and Repetto (secondhand, through Merrell); Hall's social-close zone, 1.2–2.1 m; Sommer
+    /// (1962), about 1.7 m for comfortable conversation face to face; the 2.7 m limit is the top of houseplanshelper's
+    /// head-to-head maximum and the 0.91 m floor Apartment Therapy's "no less than 3 feet" (the design sources study,
+    /// B5). Measuring between centers rather than front edges follows the study; the 0.91 m floor is interpretation.
+    public var conversationDistanceIdeal = 1.2...2.1
+    public var conversationDistanceAcceptable = 0.91...2.7
 
     /// Two seats converse when their facings differ by at least 45°; seats side by side facing the same way do not.
     /// Source: interpretation of spec section 6, `conversationDistance`.
@@ -85,20 +140,48 @@ public struct RuleConstants: Sendable, Equatable {
     /// A 16:9 screen's width over its diagonal: 0.8716. Source: spec section 6, `tvViewingDistance`.
     public var tvWidthPerDiagonal = 0.8716
 
-    /// `tvViewingDistance`: the primary seat's front edge to the screen, in screen diagonals, ideally 1.5–2.0,
-    /// acceptably 1.2–2.5. Source: spec section 6.
-    public var tvViewingIdeal = 1.5...2.0
-    public var tvViewingAcceptable = 1.2...2.5
+    /// `tvViewingDistance`: the primary seat's front edge to the screen, in screen diagonals, ideally 1.2–1.6 (a
+    /// field of view of about 40° to 30°), scoring 0 under 0.73 and over 2.5. The sources warn above 2.0, where the
+    /// score reads 0.56. Source: SMPTE's 30° field of view (1.63 diagonals, through RTINGS), THX's 40° (1.2), ITU-R
+    /// BT.500-14's design distance for 1080p (1.57) and RTINGS's 62° maximum (0.73), through the design sources study
+    /// (B6); the 2.5 limit is the popular sources' upper figure (Houzz, Homes & Gardens).
+    public var tvViewingIdeal = 1.2...1.6
+    public var tvViewingAcceptable = 0.73...2.5
 
     /// `seatingFacesFocal`: the angle between the primary seat's facing and the direction to the zone's focal point,
     /// ideally at most 15°, acceptably at most 30°. Source: spec section 6.
     public var seatingFacingAngleIdeal = 0.0...15
     public var seatingFacingAngleAcceptable = 0.0...30
 
-    /// `seatingFacesFocal`: the focal point's sideways offset from the primary seat's center line, ideally at most
-    /// 0.30 m (12″), acceptably at most 0.60 m (24″). Source: spec section 6.
+    /// `seatFacesRoom`: the clear floor straight ahead of a lounge seat's front edge to the first wall or floor-blocking
+    /// fixed feature, ideally at least 1.2 m (about 3′ 11″), scoring 0 at 0.6 m (about 2′). Source: the owner's notes
+    /// (a chair that should face the room). The values are interpretation: 1.2 m is `conversationDistanceIdeal`'s
+    /// lower bound, the nearest two seated people face each other comfortably, and 0.6 m is `accessZoneDepth`, the
+    /// floor a seat's own use takes.
+    public var seatWallAheadIdeal = 1.2...Double.infinity
+    public var seatWallAheadAcceptable = 0.6...Double.infinity
+
+    /// `seatFacesRoom`: how far the room's center (the outline's centroid) lies behind the line of a lounge seat's
+    /// front edge, along its facing: ideally not at all, scoring 0 at 1.0 m (about 3′ 3″). Source: the owner's notes (a
+    /// reading chair turned away from the room). Reading "facing into the room" as the center lying ahead of the seat,
+    /// and the 1.0 m, are interpretation.
+    public var seatCenterBehindIdeal = 0.0...0.0
+    public var seatCenterBehindAcceptable = 0.0...1.0
+
+    /// `seatingFacesFocal`: the focal point's sideways offset from the primary seat's center line is ideally at most
+    /// `seatingOffsetIdealShare` of the seat's width and acceptably at most `seatingOffsetAcceptableShare` of it, but
+    /// never less than these: 0.30 m (12″) ideally and 0.60 m (24″) acceptably. Source: spec section 6 (the fixed
+    /// figures, now the minimums); interpretation (the controller's ruling of 2026-09-29) for scaling with the seat.
     public var seatingOffsetIdeal = 0.0...0.30
     public var seatingOffsetAcceptable = 0.0...0.60
+
+    /// `seatingFacesFocal`: the share of the seat's width the focal point may lie off its center line, ideally a
+    /// quarter and scoring 0 at half, the seat's end: anyone sitting on a sofa faces a hearth that lies within the
+    /// sofa's width. A 2.1 m sofa squared to its wall with the hearth 0.4 m off its center line lost a third of the
+    /// rule's score under the fixed figures, which is why repair's snaps sat on its floor. Source: interpretation
+    /// (controller's ruling of 2026-09-29).
+    public var seatingOffsetIdealShare = 0.25
+    public var seatingOffsetAcceptableShare = 0.5
 
     /// `bedSideAccess`: clear width beside each accessed side of a bed, ideally at least 0.61 m (24″), acceptably at
     /// least 0.46 m (18″). Source: spec section 6.
@@ -118,6 +201,12 @@ public struct RuleConstants: Sendable, Equatable {
     /// `nightstandPairing`: a nightstand is beside the head end when its center lies within this share of the bed's
     /// length from the head: one third. Source: interpretation.
     public var nightstandHeadShare = 1.0 / 3
+
+    /// `nightstandPairing`: how far past `nightstandHeadShare` a nightstand's center may stand and still score, falling
+    /// to 0 there: 0.15 m (6″). Before it the head measurement's ideal and acceptable ranges were the same, so it
+    /// stepped from 1 to 0 at the edge, and a solver placed nightstands a millimeter from losing the rule. Source:
+    /// interpretation (the controller's ruling of 2026-09-30 on the Task 9 review's finding 2).
+    public var nightstandHeadTolerance = 0.15
 
     /// `rugSizing`: how far a rug runs under each seat's front edge, ideally at least 0.15 m (6″), acceptably at least
     /// 0 (the front legs on its edge). Source: spec section 6 (ideal); interpretation (acceptable).
@@ -150,6 +239,13 @@ public struct RuleConstants: Sendable, Equatable {
     public var roomRugBorderIdeal = 0.0...0.60
     public var roomRugBorderAcceptable = 0.0...0.90
     public var roomRugReach = 0.90
+
+    /// `rugSizing`: how far past `roomRugReach` the room-size reading fades out: 0.10 m (4″). At a widest side of
+    /// `roomRugReach` the rug is fully room-size; at `roomRugReach` plus this, not at all; linearly between, so the reading
+    /// does not switch on with a step (a 1 mm move changed the soft score by 0.062). Source: interpretation (the
+    /// controller's ruling of 2026-09-30, Task 6b fix round 2). The fade sits above the reach, not below it, so that every
+    /// rug the spec calls room-size is still judged fully.
+    public var roomRugReachRamp = 0.10
 
     /// `furnitureScale`: a sofa's width as a share of the wall behind it, ideally at most 2/3, acceptably at most 3/4.
     /// Source: spec section 6.
@@ -186,6 +282,24 @@ public struct RuleConstants: Sendable, Equatable {
     public var sofaWalkwayBehindIdeal = 0.91...Double.infinity
     public var sofaWalkwayBehindAcceptable = 0.60...Double.infinity
 
+    /// `frontIsOpen`: the clear floor a bookshelf or other shelving needs in front of it: 0.61 m (24″). Source:
+    /// Merrell et al., "Interactive Furniture Layout Using Interior Design Guidelines" (SIGGRAPH 2011), table 1,
+    /// crediting Panero and Repetto, *Anatomy for Interior Designers* (1975); secondhand, through Merrell.
+    public var frontUseDepthShelving = 0.61
+
+    /// `frontIsOpen`: the clear floor a dresser needs in front of it, for its drawers and the person opening them:
+    /// 0.91 m (36″). Source: Dimensions.com's dresser clearances (drawer 0.41–0.51 m, 1.07–1.22 m in all) and the
+    /// kitchen work aisle of NKBA guideline 6, by analogy, through the design sources study (B12).
+    public var frontUseDepthDresser = 0.91
+
+    /// `frontIsOpen`: the clear floor a side table or nightstand needs in front of it, for a small drawer: 0.40 m
+    /// (16″). Source: the controller's figure (rulings of 2026-09-28), unsourced; interpretation.
+    public var frontUseDepthSmallTable = 0.40
+
+    /// `frontIsOpen`: the share of an item's use depth at which the clear floor in front of it scores 0: one half.
+    /// Source: interpretation.
+    public var frontOpenAcceptableShare = 0.5
+
     /// `alignment`: how far a floor item is turned from parallel or perpendicular to the walls it lines up with,
     /// ideally at most 3°, acceptably at most 8°. Source: spec section 6.
     public var alignmentIdeal = 0.0...3
@@ -212,6 +326,12 @@ public struct RuleConstants: Sendable, Equatable {
     /// section 6.
     public var windowSillAllowance = 0.10
 
+    /// `windowBlocking` and repair (`Resting.supports`): a surface item rests on the floor or surface item whose top lies
+    /// within this of its elevation and whose footprint overlaps its own most: 0.05 m (2″). Repair carries what rests on
+    /// a moved item by the same reading. Source: interpretation (decisions-log entries 89 and 121; fix rounds 2 and 3 of
+    /// Task 6).
+    public var restingTolerance = 0.05
+
     /// `deskChairClearance`: clear floor behind a desk's chair side, ideally at least 0.91 m (36″), acceptably at
     /// least 0.76 m (30″). Source: spec section 6.
     public var deskChairClearanceIdeal = 0.91...Double.infinity
@@ -220,6 +340,21 @@ public struct RuleConstants: Sendable, Equatable {
     /// `deskGlare`: a desk faces or backs onto a window when the window lies within 30° of the desk's front-to-back
     /// axis. Source: spec section 6.
     public var deskGlareAngle = 30.0
+
+    /// `deskChairAtDesk`: how far a desk chair's center stands from its desk's seat line (the desk's front edge moved
+    /// out by half the chair's depth, where a chair pulled up to the desk has its center), which for a chair facing its
+    /// desk is the gap between the chair's front and the desk's edge: ideally at most 0.15 m (6″), acceptably at most
+    /// 0.30 m (12″). Source: inferred from the chair-zone figures of Dimensions.com (a parked chair's seat front within
+    /// about 6 in of the desk edge; the design sources study, B9), and the owner's notes of 2026-09-28; interpretation
+    /// (decisions-log entry 75 and the rulings of 2026-09-28).
+    public var deskChairDistanceIdeal = 0.0...0.15
+    public var deskChairDistanceAcceptable = 0.0...0.30
+
+    /// `deskChairAtDesk`: the angle between a desk chair's facing and its desk's facing reversed, ideally at most 15°
+    /// (`seatingFacingAngleIdeal`'s value), acceptably at most 45°, a chair swiveled halfway toward the room. Source:
+    /// interpretation (owner decision of 2026-09-28, decisions-log entry 75).
+    public var deskChairAngleIdeal = 0.0...15
+    public var deskChairAngleAcceptable = 0.0...45
 
     /// `diningClearance`: clear floor from a dining table's edge to the nearest wall or item other than its chairs,
     /// ideally at least 0.91 m (36″), acceptably at least 0.76 m (30″). Source: spec section 6.
@@ -233,6 +368,30 @@ public struct RuleConstants: Sendable, Equatable {
     /// `lightingLayers`: every reading or work seat has a floor or table lamp within 1.2 m (47″). Source: spec
     /// section 6.
     public var lampReach = 1.2
+
+    // MARK: Placement
+
+    /// `beside` without a `gapRange` prefers a gap of at most 0.30 m (12″) between the item and its target: a lamp or a
+    /// side table beside a seat is within arm's reach. The relation's sense carries no distance; this only ranks poses
+    /// and layouts. Source: interpretation (the controller's ruling of 2026-09-29 on the chunk C review's finding 2).
+    public var besideDefaultGap = 0.30
+
+    /// The solver's `around`: neighboring chairs on one side of a table keep at least 0.15 m (6″) between them, so a
+    /// diner can pull a chair out and sit; a side too short for its chairs at that gap seats fewer, and the rest are left
+    /// out. No rule reads it. Source: interpretation (the controller's ruling of 2026-10-01 on the Task 12 review's
+    /// finding 2: chairs side by side at 0.000 m came from `around`'s own spacing).
+    public var diningChairGap = 0.15
+
+    /// Where the solver hangs a wall-mounted item's center: 1.3 m (about 4′ 3″) above the floor, between a seated
+    /// viewer's eye height for a screen (about 1.07 m) and the gallery convention for art (about 1.45 m). Source:
+    /// interpretation (the controller's ruling of 2026-09-29 on the chunk C review's finding 9).
+    public var wallMountCenterHeight = 1.3
+
+    /// What the solver charges a layout for each optional item of its intent it dropped, in soft score, in every
+    /// ranking it makes: 0.05. A layout that drops an optional piece ranks as if it scored 0.05 less, so it wins only
+    /// when it scores more than that above one holding the piece. Source: interpretation (the controller's ruling of
+    /// 2026-09-30 on the Task 9 review's findings 1 and 6).
+    public var droppedItemPenalty = 0.05
 
     public init() {}
 

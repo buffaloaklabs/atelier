@@ -25,7 +25,8 @@ public struct DeskGlareRule: DesignRule {
             }
             guard let worst = angles.min(by: { $0.angle < $1.angle }) else { return nil }
             let measurement = RuleMeasurement(
-                name: "angle to \(worst.window.id) off the desk's axis", value: worst.angle, unit: .degrees,
+                key: "windowAngle", name: "angle to \(worst.window.id) off the desk's axis", value: worst.angle,
+                unit: .degrees,
                 acceptable: constants.deskGlareAngle...90)
             let passed = worst.angle > constants.deskGlareAngle
             return judged(
@@ -36,5 +37,18 @@ public struct DeskGlareRule: DesignRule {
                         + "axis.",
                 itemIDs: [desk.id], openingIDs: [worst.window.id], measurements: [measurement])
         }
+    }
+}
+
+extension DeskGlareRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "windowAngle", unit: .degrees, acceptable: c.deskGlareAngle...90, constants: ["deskGlareAngle"])
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["deskGlareAngle"]
     }
 }

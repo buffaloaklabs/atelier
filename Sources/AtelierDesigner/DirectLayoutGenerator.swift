@@ -187,7 +187,7 @@ public struct DirectLayoutGenerator: Sendable {
     }
 
     /// The text of the session's last response, which holds an answer that arrived but did not decode.
-    private static func lastResponse(in session: LanguageModelSession) -> String? {
+    static func lastResponse(in session: LanguageModelSession) -> String? {
         for entry in session.transcript.reversed() {
             guard case .response(let response) = entry else { continue }
             let text = response.segments.compactMap { segment -> String? in
@@ -203,7 +203,17 @@ public struct DirectLayoutGenerator: Sendable {
     }
 
     private func planImage(room: Room, brief: DesignBrief) -> CGImage? {
-        guard attachPlanImage, let planImages, model.capabilities.contains(.vision) else { return nil }
+        Self.planImage(
+            room: room, brief: brief, attach: attachPlanImage, planImages: planImages,
+            canSee: model.capabilities.contains(.vision))
+    }
+
+    /// The plan of the empty room with the brief's kept items, when `attach` is true, `planImages` is set and the model
+    /// `canSee`.
+    static func planImage(
+        room: Room, brief: DesignBrief, attach: Bool, planImages: (any PlanImageProviding)?, canSee: Bool
+    ) -> CGImage? {
+        guard attach, let planImages, canSee else { return nil }
         let kept = brief.keptItems.isEmpty ? nil : brief.keptItemsLayout(in: room)
         guard let data = planImages.png(room: room, layout: kept),
             let source = CGImageSourceCreateWithData(data as CFData, nil)
@@ -212,6 +222,11 @@ public struct DirectLayoutGenerator: Sendable {
     }
 
     private func seconds(_ duration: Duration) -> Double {
-        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
+        durationSeconds(duration)
     }
+}
+
+/// A duration in seconds.
+func durationSeconds(_ duration: Duration) -> Double {
+    Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
 }

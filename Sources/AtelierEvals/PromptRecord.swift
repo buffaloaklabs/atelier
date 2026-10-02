@@ -4,13 +4,14 @@ import CryptoKit
 import Foundation
 
 /// The prompt a pass over a run used, recorded in `run.json` so that runs made with different prompts are never mixed
-/// or compared unawares. The texts themselves are stored beside it in the run's `prompts/` directory.
+/// or compared unawares. The texts themselves are stored beside it in the run's `prompts/` directory. The prompt is the
+/// run's path's: `DirectLayoutPrompt` on the direct path, `IntentPrompt` on the intent path.
 public struct PromptRecord: Codable, Sendable, Equatable {
-    /// SHA-256 of `DirectLayoutPrompt.templateText`: the instructions, the sections every case shares, the image note
-    /// and the answer format's schema.
+    /// SHA-256 of the path's template text (`DirectLayoutPrompt.templateText` or `IntentPrompt.templateText`): the
+    /// instructions, the sections every case shares, the image note and the answer format's schema.
     public var templateDigest: String
-    /// SHA-256 of each case's `DirectLayoutPrompt.caseText`, which also covers the room's description and the brief,
-    /// by case ID.
+    /// SHA-256 of each case's text on the path (`DirectLayoutPrompt.caseText` or `IntentPrompt.caseText`), which also
+    /// covers the room's description and the brief, by case ID.
     public var caseDigests: [String: String]
     /// The commit the CLI was built from, when that is known (`SourceCommit`).
     public var commit: String?

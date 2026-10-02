@@ -26,3 +26,13 @@ public struct FocalPointDefinedRule: DesignRule {
         }
     }
 }
+
+extension FocalPointDefinedRule {
+    public func thresholds(_ _: RuleConstants) -> [RuleThreshold] {
+        []
+    }
+
+    public var constantsRead: [String] {
+        []
+    }
+}

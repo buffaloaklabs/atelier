@@ -1,0 +1,155 @@
+import Foundation
+
+@testable import AtelierCore
+
+/// One change to each `RuleConstants` property, for checking which rules read which property.
+///
+/// A number grows by 15% (or becomes 0.02 from 0). A range with a positive lower bound and a finite upper bound
+/// narrows by a tenth of its span at each end; one with a positive lower bound and no upper bound raises its lower
+/// bound by 15%; one from 0 lowers its finite upper bound by 13%. `RuleConstantsPerturbations.all` names every property
+/// `Mirror` finds, which a test checks.
+enum RuleConstantsPerturbations {
+    struct Perturbation: Sendable {
+        var name: String
+        var apply: @Sendable (inout RuleConstants) -> Void
+    }
+
+    static func number(_ name: String, _ path: WritableKeyPath<RuleConstants, Double> & Sendable) -> Perturbation {
+        Perturbation(name: name) { constants in
+            let value = constants[keyPath: path]
+            constants[keyPath: path] = value == 0 ? 0.02 : value * 1.15
+        }
+    }
+
+    static func range(_ name: String, _ path: WritableKeyPath<RuleConstants, ClosedRange<Double>> & Sendable)
+        -> Perturbation
+    {
+        Perturbation(name: name) { constants in
+            let range = constants[keyPath: path]
+            let lower = range.lowerBound
+            let upper = range.upperBound
+            if lower > 0 && upper.isFinite {
+                let step = (upper - lower) / 10
+                constants[keyPath: path] = (lower + step)...(upper - step)
+            } else if lower > 0 {
+                constants[keyPath: path] = (lower * 1.15)...upper
+            } else {
+                constants[keyPath: path] = lower...(upper * 0.87)
+            }
+        }
+    }
+
+    static let all: [Perturbation] = [
+        number("containmentTolerance", \.containmentTolerance),
+        number("sweepEndInsetShare", \.sweepEndInsetShare),
+        number("sweepEndInsetMaximum", \.sweepEndInsetMaximum),
+        number("contactGrazingAngle", \.contactGrazingAngle),
+        number("wallMountTolerance", \.wallMountTolerance),
+        number("wallMountAngleTolerance", \.wallMountAngleTolerance),
+        number("doorApproachDepth", \.doorApproachDepth),
+        number("fireplaceClearance", \.fireplaceClearance),
+        number("minimumPassageWidth", \.minimumPassageWidth),
+        number("gridCellSize", \.gridCellSize),
+        number("accessPointOffset", \.accessPointOffset),
+        number("accessZoneDepth", \.accessZoneDepth),
+        number("sidleWidth", \.sidleWidth),
+        number("wideBedWidth", \.wideBedWidth),
+        range("primaryWalkwayIdeal", \.primaryWalkwayIdeal),
+        range("primaryWalkwayAcceptable", \.primaryWalkwayAcceptable),
+        range("routeInCorridorIdeal", \.routeInCorridorIdeal),
+        range("routeInCorridorAcceptable", \.routeInCorridorAcceptable),
+        range("doorwayClearIdeal", \.doorwayClearIdeal),
+        range("doorwayClearAcceptable", \.doorwayClearAcceptable),
+        range("doorClearDepthIdeal", \.doorClearDepthIdeal),
+        range("doorClearDepthAcceptable", \.doorClearDepthAcceptable),
+        range("seatWallAheadIdeal", \.seatWallAheadIdeal),
+        range("seatWallAheadAcceptable", \.seatWallAheadAcceptable),
+        range("seatCenterBehindIdeal", \.seatCenterBehindIdeal),
+        range("seatCenterBehindAcceptable", \.seatCenterBehindAcceptable),
+        range("groupClosedShareIdeal", \.groupClosedShareIdeal),
+        range("groupClosedShareAcceptable", \.groupClosedShareAcceptable),
+        range("coffeeTableGapIdeal", \.coffeeTableGapIdeal),
+        range("coffeeTableGapAcceptable", \.coffeeTableGapAcceptable),
+        range("conversationDistanceIdeal", \.conversationDistanceIdeal),
+        range("conversationDistanceAcceptable", \.conversationDistanceAcceptable),
+        number("conversationFacingAngle", \.conversationFacingAngle),
+        number("tvWidthPerDiagonal", \.tvWidthPerDiagonal),
+        range("tvViewingIdeal", \.tvViewingIdeal),
+        range("tvViewingAcceptable", \.tvViewingAcceptable),
+        range("seatingFacingAngleIdeal", \.seatingFacingAngleIdeal),
+        range("seatingFacingAngleAcceptable", \.seatingFacingAngleAcceptable),
+        range("seatingOffsetIdeal", \.seatingOffsetIdeal),
+        range("seatingOffsetAcceptable", \.seatingOffsetAcceptable),
+        number("seatingOffsetIdealShare", \.seatingOffsetIdealShare),
+        number("seatingOffsetAcceptableShare", \.seatingOffsetAcceptableShare),
+        range("bedSideIdeal", \.bedSideIdeal),
+        range("bedSideAcceptable", \.bedSideAcceptable),
+        range("bedFootIdeal", \.bedFootIdeal),
+        range("bedFootAcceptable", \.bedFootAcceptable),
+        range("nightstandGapIdeal", \.nightstandGapIdeal),
+        range("nightstandGapAcceptable", \.nightstandGapAcceptable),
+        number("nightstandHeadShare", \.nightstandHeadShare),
+        number("nightstandHeadTolerance", \.nightstandHeadTolerance),
+        range("rugUnderSeatIdeal", \.rugUnderSeatIdeal),
+        range("rugUnderSeatAcceptable", \.rugUnderSeatAcceptable),
+        range("rugPastSofaIdeal", \.rugPastSofaIdeal),
+        range("rugPastSofaAcceptable", \.rugPastSofaAcceptable),
+        range("rugPastDiningTableIdeal", \.rugPastDiningTableIdeal),
+        range("rugPastDiningTableAcceptable", \.rugPastDiningTableAcceptable),
+        range("rugPastBedIdeal", \.rugPastBedIdeal),
+        range("rugPastBedAcceptable", \.rugPastBedAcceptable),
+        range("rugBorderIdeal", \.rugBorderIdeal),
+        range("rugBorderAcceptable", \.rugBorderAcceptable),
+        range("roomRugBorderIdeal", \.roomRugBorderIdeal),
+        range("roomRugBorderAcceptable", \.roomRugBorderAcceptable),
+        number("roomRugReach", \.roomRugReach),
+        number("roomRugReachRamp", \.roomRugReachRamp),
+        range("sofaToWallIdeal", \.sofaToWallIdeal),
+        range("sofaToWallAcceptable", \.sofaToWallAcceptable),
+        range("coffeeTableToSofaIdeal", \.coffeeTableToSofaIdeal),
+        range("coffeeTableToSofaAcceptable", \.coffeeTableToSofaAcceptable),
+        range("tvStandToTVIdeal", \.tvStandToTVIdeal),
+        range("tvStandToTVAcceptable", \.tvStandToTVAcceptable),
+        range("floorCoverageIdeal", \.floorCoverageIdeal),
+        range("floorCoverageAcceptable", \.floorCoverageAcceptable),
+        range("anchoredBackGapIdeal", \.anchoredBackGapIdeal),
+        range("anchoredBackGapAcceptable", \.anchoredBackGapAcceptable),
+        range("sofaAgainstWall", \.sofaAgainstWall),
+        range("sofaWalkwayBehindIdeal", \.sofaWalkwayBehindIdeal),
+        range("sofaWalkwayBehindAcceptable", \.sofaWalkwayBehindAcceptable),
+        number("frontUseDepthShelving", \.frontUseDepthShelving),
+        number("frontUseDepthDresser", \.frontUseDepthDresser),
+        number("frontUseDepthSmallTable", \.frontUseDepthSmallTable),
+        number("frontOpenAcceptableShare", \.frontOpenAcceptableShare),
+        range("alignmentIdeal", \.alignmentIdeal),
+        range("alignmentAcceptable", \.alignmentAcceptable),
+        number("alignmentWallReach", \.alignmentWallReach),
+        range("balanceIdeal", \.balanceIdeal),
+        range("balanceAcceptable", \.balanceAcceptable),
+        range("deadZoneIdeal", \.deadZoneIdeal),
+        range("deadZoneAcceptable", \.deadZoneAcceptable),
+        number("windowZoneDepth", \.windowZoneDepth),
+        number("windowSillAllowance", \.windowSillAllowance),
+        number("restingTolerance", \.restingTolerance),
+        range("deskChairClearanceIdeal", \.deskChairClearanceIdeal),
+        range("deskChairClearanceAcceptable", \.deskChairClearanceAcceptable),
+        number("deskGlareAngle", \.deskGlareAngle),
+        range("deskChairDistanceIdeal", \.deskChairDistanceIdeal),
+        range("deskChairDistanceAcceptable", \.deskChairDistanceAcceptable),
+        range("deskChairAngleIdeal", \.deskChairAngleIdeal),
+        range("deskChairAngleAcceptable", \.deskChairAngleAcceptable),
+        range("diningClearanceIdeal", \.diningClearanceIdeal),
+        range("diningClearanceAcceptable", \.diningClearanceAcceptable),
+        number("diningChairReach", \.diningChairReach),
+        number("lampReach", \.lampReach),
+        number("besideDefaultGap", \.besideDefaultGap),
+        number("diningChairGap", \.diningChairGap),
+        number("wallMountCenterHeight", \.wallMountCenterHeight),
+        number("droppedItemPenalty", \.droppedItemPenalty),
+    ]
+
+    /// Every stored property of `RuleConstants`, by `Mirror`.
+    static var propertyNames: [String] {
+        Mirror(reflecting: RuleConstants.standard).children.compactMap(\.label)
+    }
+}

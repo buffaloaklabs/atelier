@@ -28,7 +28,8 @@ public struct WallAnchoringRule: DesignRule {
                 let againstWall =
                     gap <= (constants.sofaAgainstWall.upperBound + constants.sofaWalkwayBehindAcceptable.lowerBound) / 2
                 let measurement = RuleMeasurement(
-                    name: "clear space behind", value: gap, unit: .meters,
+                    key: againstWall ? "sofaAgainstWall" : "sofaWalkwayBehind", name: "clear space behind", value: gap,
+                    unit: .meters,
                     ideal: againstWall ? constants.sofaAgainstWall : constants.sofaWalkwayBehindIdeal,
                     acceptable: againstWall ? constants.sofaAgainstWall : constants.sofaWalkwayBehindAcceptable)
                 return scored(
@@ -41,12 +42,36 @@ public struct WallAnchoringRule: DesignRule {
                 gap = min(gap, context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: [item.id]))
             }
             let measurement = RuleMeasurement(
-                name: "gap behind it", value: gap, unit: .meters, ideal: constants.anchoredBackGapIdeal,
+                key: "backGap", name: "gap behind it", value: gap, unit: .meters, ideal: constants.anchoredBackGapIdeal,
                 acceptable: constants.anchoredBackGapAcceptable)
             return scored(
                 "\(item.name) stands \(measurement.described) from the wall behind it.", itemIDs: [item.id],
                 measurements: [measurement])
         }
         return findings.isEmpty ? [notApplicable("No sofa or piece that belongs against a wall.")] : findings
+    }
+}
+
+extension WallAnchoringRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "sofaAgainstWall", unit: .meters, ideal: c.sofaAgainstWall, acceptable: c.sofaAgainstWall,
+                constants: ["sofaAgainstWall", "sofaWalkwayBehindAcceptable"]),
+            RuleThreshold(
+                key: "sofaWalkwayBehind", unit: .meters, ideal: c.sofaWalkwayBehindIdeal,
+                acceptable: c.sofaWalkwayBehindAcceptable,
+                constants: ["sofaWalkwayBehindIdeal", "sofaWalkwayBehindAcceptable", "sofaAgainstWall"]),
+            RuleThreshold(
+                key: "backGap", unit: .meters, ideal: c.anchoredBackGapIdeal, acceptable: c.anchoredBackGapAcceptable,
+                constants: ["anchoredBackGapIdeal", "anchoredBackGapAcceptable"]),
+        ]
+    }
+
+    public var constantsRead: [String] {
+        [
+            "anchoredBackGapIdeal", "anchoredBackGapAcceptable", "sofaAgainstWall", "sofaWalkwayBehindIdeal",
+            "sofaWalkwayBehindAcceptable",
+        ] + ContextConstants.sweeps
     }
 }

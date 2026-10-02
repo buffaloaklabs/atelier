@@ -45,6 +45,15 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
         self != .rug
     }
 
+    /// Whether the way this kind faces matters, so a plan draws a front marker on it and a 3D export a front strip.
+    /// Round or flat things (rugs, plants, lamps, ceiling lights) have no front.
+    public var hasFront: Bool {
+        switch self {
+        case .rug, .plant, .floorLamp, .tableLamp, .ceilingLight: false
+        default: true
+        }
+    }
+
     /// Kinds whose back belongs against a wall (spec section 6, `wallAnchoring`). The sofa has its own rule.
     public var wantsWallAnchoring: Bool {
         switch self {

@@ -20,7 +20,8 @@ public struct FurnitureScaleRule: DesignRule {
         for sofa in items where sofa.kind.isSofa && sofa.mount == .floor {
             guard let wall = context.wall(behind: sofa) else { continue }
             let share = RuleMeasurement(
-                name: "share of \(wall.id) it spans", value: sofa.size.width / wall.length, unit: .ratio,
+                key: "sofaToWall", name: "share of \(wall.id) it spans", value: sofa.size.width / wall.length,
+                unit: .ratio,
                 ideal: constants.sofaToWallIdeal, acceptable: constants.sofaToWallAcceptable)
             findings.append(
                 scored(
@@ -29,7 +30,7 @@ public struct FurnitureScaleRule: DesignRule {
         for table in items where table.kind == .coffeeTable && table.mount == .floor {
             guard let sofa = context.sofa(facing: table) else { continue }
             let share = RuleMeasurement(
-                name: "length as a share of the sofa's",
+                key: "coffeeTableToSofa", name: "length as a share of the sofa's",
                 value: max(table.size.width, table.size.depth) / sofa.size.width,
                 unit: .ratio, ideal: constants.coffeeTableToSofaIdeal, acceptable: constants.coffeeTableToSofaAcceptable
             )
@@ -47,7 +48,8 @@ public struct FurnitureScaleRule: DesignRule {
                 })
             else { continue }
             let share = RuleMeasurement(
-                name: "stand width over the TV's", value: stand.size.width / tv.size.width, unit: .ratio,
+                key: "standToTV", name: "stand width over the TV's", value: stand.size.width / tv.size.width,
+                unit: .ratio,
                 ideal: constants.tvStandToTVIdeal, acceptable: constants.tvStandToTVAcceptable)
             findings.append(
                 scored(
@@ -57,7 +59,8 @@ public struct FurnitureScaleRule: DesignRule {
         if !context.floorItems.isEmpty {
             let covered = context.floorItems.map { $0.footprint.shape.area }.reduce(0, +)
             let share = RuleMeasurement(
-                name: "share of the floor covered", value: covered / context.outline.area, unit: .ratio,
+                key: "floorCoverage", name: "share of the floor covered", value: covered / context.outline.area,
+                unit: .ratio,
                 ideal: constants.floorCoverageIdeal, acceptable: constants.floorCoverageAcceptable)
             findings.append(
                 scored(
@@ -65,5 +68,32 @@ public struct FurnitureScaleRule: DesignRule {
                     itemIDs: context.floorItems.map(\.id), measurements: [share]))
         }
         return findings.isEmpty ? [notApplicable("No furniture to size.")] : findings
+    }
+}
+
+extension FurnitureScaleRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "sofaToWall", unit: .ratio, ideal: c.sofaToWallIdeal, acceptable: c.sofaToWallAcceptable,
+                constants: ["sofaToWallIdeal", "sofaToWallAcceptable"]),
+            RuleThreshold(
+                key: "coffeeTableToSofa", unit: .ratio, ideal: c.coffeeTableToSofaIdeal,
+                acceptable: c.coffeeTableToSofaAcceptable,
+                constants: ["coffeeTableToSofaIdeal", "coffeeTableToSofaAcceptable"]),
+            RuleThreshold(
+                key: "standToTV", unit: .ratio, ideal: c.tvStandToTVIdeal, acceptable: c.tvStandToTVAcceptable,
+                constants: ["tvStandToTVIdeal", "tvStandToTVAcceptable"]),
+            RuleThreshold(
+                key: "floorCoverage", unit: .ratio, ideal: c.floorCoverageIdeal, acceptable: c.floorCoverageAcceptable,
+                constants: ["floorCoverageIdeal", "floorCoverageAcceptable"]),
+        ]
+    }
+
+    public var constantsRead: [String] {
+        [
+            "sofaToWallIdeal", "sofaToWallAcceptable", "coffeeTableToSofaIdeal", "coffeeTableToSofaAcceptable",
+            "tvStandToTVIdeal", "tvStandToTVAcceptable", "floorCoverageIdeal", "floorCoverageAcceptable",
+        ] + ContextConstants.wallBehind
     }
 }

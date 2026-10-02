@@ -21,7 +21,8 @@ public struct BalanceRule: DesignRule {
         let bounds = context.outline.boundingBox
         let diagonal = (bounds.width * bounds.width + bounds.depth * bounds.depth).squareRoot()
         let measurement = RuleMeasurement(
-            name: "offset of the furniture's center", value: center.distance(to: roomCenter) / diagonal, unit: .ratio,
+            key: "centerOffset", name: "offset of the furniture's center",
+            value: center.distance(to: roomCenter) / diagonal, unit: .ratio,
             ideal: context.constants.balanceIdeal, acceptable: context.constants.balanceAcceptable)
         return [
             scored(
@@ -30,5 +31,19 @@ public struct BalanceRule: DesignRule {
                 measurements: [measurement],
                 overlays: [Overlay(.segment(Segment(a: roomCenter, b: center)), kind: .measurement)])
         ]
+    }
+}
+
+extension BalanceRule {
+    public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
+        [
+            RuleThreshold(
+                key: "centerOffset", unit: .ratio, ideal: c.balanceIdeal, acceptable: c.balanceAcceptable,
+                constants: ["balanceIdeal", "balanceAcceptable"])
+        ]
+    }
+
+    public var constantsRead: [String] {
+        ["balanceIdeal", "balanceAcceptable"]
     }
 }

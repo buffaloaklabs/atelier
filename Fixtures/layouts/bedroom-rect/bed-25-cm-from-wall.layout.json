@@ -111,12 +111,12 @@
       "placedBy" : "designer",
       "position" : {
         "x" : 3.41,
-        "z" : 1.5
+        "z" : 1.27
       },
       "size" : {
         "depth" : 0.5,
         "height" : 0.8,
-        "width" : 1.2
+        "width" : 0.9
       },
       "yawDegrees" : 270,
       "zoneID" : "storage"

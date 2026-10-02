@@ -10,7 +10,7 @@
       "name" : "Dining table",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.675,
+        "x" : 1.745,
         "z" : 2.1
       },
       "size" : {
@@ -30,7 +30,7 @@
       "name" : "Dining chair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 0.96,
+        "x" : 1.03,
         "z" : 1.73
       },
       "size" : {
@@ -50,7 +50,7 @@
       "name" : "Dining chair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 0.96,
+        "x" : 1.03,
         "z" : 2.47
       },
       "size" : {
@@ -70,7 +70,7 @@
       "name" : "Dining chair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 2.39,
+        "x" : 2.46,
         "z" : 1.73
       },
       "size" : {
@@ -90,7 +90,7 @@
       "name" : "Dining chair",
       "placedBy" : "designer",
       "position" : {
-        "x" : 2.39,
+        "x" : 2.46,
         "z" : 2.47
       },
       "size" : {
@@ -110,7 +110,7 @@
       "name" : "Dining rug",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.675,
+        "x" : 1.745,
         "z" : 2.1
       },
       "size" : {
@@ -130,15 +130,15 @@
       "name" : "Sideboard",
       "placedBy" : "designer",
       "position" : {
-        "x" : 0.225,
-        "z" : 3.55
+        "x" : 3.125,
+        "z" : 0.7
       },
       "size" : {
         "depth" : 0.45,
         "height" : 0.8,
         "width" : 1.2
       },
-      "yawDegrees" : 90,
+      "yawDegrees" : 270,
       "zoneID" : "dining"
     },
     {
@@ -150,7 +150,7 @@
       "name" : "Olive tree",
       "placedBy" : "designer",
       "position" : {
-        "x" : 3.05,
+        "x" : 0.25,
         "z" : 3.6
       },
       "size" : {
@@ -169,7 +169,7 @@
       "name" : "Pendant over the table",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.675,
+        "x" : 1.745,
         "z" : 2.1
       },
       "size" : {
@@ -185,7 +185,7 @@
     "createdAt" : "2026-09-28T12:00:00.000Z",
     "path" : "handAuthored"
   },
-  "rationale" : "Table centered between the passages and the built-in buffet, with room to pull every chair out.",
+  "rationale" : "Table centered between the passages and the built-in buffet, with room to pull every chair out; the sideboard stands on the window wall above the window, low enough to stay under its sill.",
   "roomID" : "dining-rect",
   "schemaVersion" : 1,
   "zones" : [

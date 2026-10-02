@@ -1,0 +1,213 @@
+{
+  "items" : [
+    {
+      "depthRange" : {
+        "max" : 1.0,
+        "min" : 0.85
+      },
+      "heightRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "id" : "sofa-1",
+      "isAnchor" : true,
+      "kind" : "sofa",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 2.2,
+        "min" : 1.8
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.7,
+        "min" : 0.5
+      },
+      "heightRange" : {
+        "max" : 0.46,
+        "min" : 0.4
+      },
+      "id" : "coffee-table-1",
+      "isAnchor" : false,
+      "kind" : "coffeeTable",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 1.2,
+        "min" : 0.9
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "heightRange" : {
+        "max" : 0.95,
+        "min" : 0.8
+      },
+      "id" : "armchair-1",
+      "isAnchor" : false,
+      "kind" : "armchair",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "heightRange" : {
+        "max" : 0.95,
+        "min" : 0.8
+      },
+      "id" : "armchair-2",
+      "isAnchor" : false,
+      "kind" : "armchair",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 0.9,
+        "min" : 0.75
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 2.8,
+        "min" : 1.8
+      },
+      "heightRange" : {
+        "max" : 0.015,
+        "min" : 0.005
+      },
+      "id" : "rug-1",
+      "isAnchor" : false,
+      "kind" : "rug",
+      "mount" : "floor",
+      "required" : true,
+      "widthRange" : {
+        "max" : 3.7,
+        "min" : 2.4
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.4,
+        "min" : 0.3
+      },
+      "heightRange" : {
+        "max" : 1.7,
+        "min" : 1.5
+      },
+      "id" : "floor-lamp-1",
+      "isAnchor" : false,
+      "kind" : "floorLamp",
+      "mount" : "floor",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.4,
+        "min" : 0.3
+      },
+      "zoneID" : "conversation"
+    },
+    {
+      "depthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "heightRange" : {
+        "max" : 0.2,
+        "min" : 0.1
+      },
+      "id" : "ceiling-light-1",
+      "isAnchor" : false,
+      "kind" : "ceilingLight",
+      "mount" : "surface",
+      "required" : false,
+      "widthRange" : {
+        "max" : 0.6,
+        "min" : 0.4
+      },
+      "zoneID" : "conversation"
+    }
+  ],
+  "rationale" : "A conversation group arranged on the fireplace: the sofa faces the hearth, two armchairs turn toward the coffee table between them, and a rug holds the front legs of every seat.",
+  "relationships" : [
+    {
+      "item" : "sofa-1",
+      "type" : "facesFocalPoint"
+    },
+    {
+      "item" : "coffee-table-1",
+      "target" : {
+        "id" : "sofa-1",
+        "type" : "item"
+      },
+      "type" : "inFrontOf"
+    },
+    {
+      "item" : "armchair-1",
+      "target" : {
+        "id" : "coffee-table-1",
+        "type" : "item"
+      },
+      "type" : "faces"
+    },
+    {
+      "item" : "armchair-2",
+      "target" : {
+        "id" : "coffee-table-1",
+        "type" : "item"
+      },
+      "type" : "faces"
+    },
+    {
+      "items" : [
+        "sofa-1",
+        "armchair-1",
+        "armchair-2"
+      ],
+      "legs" : "front",
+      "rug" : "rug-1",
+      "type" : "onRug"
+    },
+    {
+      "items" : [
+        "coffee-table-1"
+      ],
+      "legs" : "all",
+      "rug" : "rug-1",
+      "type" : "onRug"
+    },
+    {
+      "item" : "floor-lamp-1",
+      "side" : "either",
+      "target" : {
+        "id" : "armchair-1",
+        "type" : "item"
+      },
+      "type" : "beside"
+    }
+  ],
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "fireplace-1",
+        "type" : "feature"
+      },
+      "id" : "conversation",
+      "purpose" : "conversation"
+    }
+  ]
+}

@@ -502,6 +502,91 @@
             "type"
           ],
           "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "inRoom"
+            }
+          },
+          "required" : [
+            "item",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "inCorner"
+            },
+            "wallIDs" : {
+              "items" : {
+                "pattern" : "^\\S+$",
+                "type" : "string"
+              },
+              "maxItems" : 2,
+              "minItems" : 2,
+              "type" : "array"
+            }
+          },
+          "required" : [
+            "item",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "distanceRange" : {
+              "$ref" : "#/$defs/LengthRange"
+            },
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "facesFocalPoint"
+            }
+          },
+          "required" : [
+            "item",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "desk" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "item" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "seatedAt"
+            }
+          },
+          "required" : [
+            "desk",
+            "item",
+            "type"
+          ],
+          "type" : "object"
         }
       ]
     },

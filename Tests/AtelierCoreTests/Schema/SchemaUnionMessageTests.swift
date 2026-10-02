@@ -57,7 +57,8 @@ struct SchemaUnionMessageTests {
     }
 
     /// Every tagged union reports exactly as it did before `DoorSwing` became a `oneOf` (recorded from `main` at
-    /// `d60d743`).
+    /// `d60d743`), with the four relations M2 added (`inRoom`, `inCorner`, `facesFocalPoint`, `seatedAt`) reported the
+    /// same way.
     @Test func taggedUnionsReportAsBefore() {
         #expect(unionMessageLines() == Self.recordedOnMain)
     }
@@ -74,10 +75,10 @@ struct SchemaUnionMessageTests {
         #"FocalPoint {"type": "wallPoint"} -> /offset: is required but missing | /wallID: is required but missing"#,
         #"FocalPoint {"type": "item", "extra": 1} -> /id: is required but missing | /extra: is not an allowed field"#,
         #"Relationship {} -> /item: is required but missing | /type: is required but missing"#,
-        #"Relationship {"type": "bogus"} -> /type: must be one of: faces, againstWall, centeredOn, inFrontOf, beside, flanking, onRug, near, awayFrom, around"#,
+        #"Relationship {"type": "bogus"} -> /type: must be one of: faces, againstWall, centeredOn, inFrontOf, beside, flanking, onRug, near, awayFrom, around, inRoom, inCorner, facesFocalPoint, seatedAt"#,
         #"Relationship "text" -> : must be an object, not a string"#,
         #"Relationship {"id": "x"} -> /item: is required but missing | /type: is required but missing | /id: is not an allowed field"#,
-        #"Relationship {"type": 3} -> /type: must be one of: faces, againstWall, centeredOn, inFrontOf, beside, flanking, onRug, near, awayFrom, around"#,
+        #"Relationship {"type": 3} -> /type: must be one of: faces, againstWall, centeredOn, inFrontOf, beside, flanking, onRug, near, awayFrom, around, inRoom, inCorner, facesFocalPoint, seatedAt"#,
         #"Relationship {"type": "faces"} -> /item: is required but missing | /target: is required but missing"#,
         #"Relationship {"type": "againstWall"} -> /item: is required but missing"#,
         #"Relationship {"type": "centeredOn"} -> /item: is required but missing | /target: is required but missing"#,
@@ -88,6 +89,10 @@ struct SchemaUnionMessageTests {
         #"Relationship {"type": "near"} -> /item: is required but missing | /maxDistance: is required but missing | /target: is required but missing"#,
         #"Relationship {"type": "awayFrom"} -> /item: is required but missing | /minDistance: is required but missing | /target: is required but missing"#,
         #"Relationship {"type": "around"} -> /items: is required but missing | /target: is required but missing"#,
+        #"Relationship {"type": "inRoom"} -> /item: is required but missing"#,
+        #"Relationship {"type": "inCorner"} -> /item: is required but missing"#,
+        #"Relationship {"type": "facesFocalPoint"} -> /item: is required but missing"#,
+        #"Relationship {"type": "seatedAt"} -> /desk: is required but missing | /item: is required but missing"#,
         #"Relationship {"type": "faces", "extra": 1} -> /item: is required but missing | /target: is required but missing | /extra: is not an allowed field"#,
         #"AlternativeScope {} -> /type: is required but missing"#,
         #"AlternativeScope {"type": "bogus"} -> /type: must be one of: item, zone, room"#,

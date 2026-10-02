@@ -10,13 +10,13 @@
       "name" : "Low media console",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.8,
+        "x" : 1.775,
         "z" : 0.225
       },
       "size" : {
         "depth" : 0.45,
         "height" : 0.55,
-        "width" : 1.8
+        "width" : 1.75
       },
       "yawDegrees" : 0,
       "zoneID" : "media"
@@ -30,13 +30,13 @@
       "name" : "75-inch TV",
       "placedBy" : "designer",
       "position" : {
-        "x" : 1.8,
+        "x" : 1.775,
         "z" : 0.25
       },
       "size" : {
         "depth" : 0.08,
         "height" : 0.95,
-        "width" : 1.65
+        "width" : 1.75
       },
       "yawDegrees" : 0,
       "zoneID" : "media"
