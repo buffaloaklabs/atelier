@@ -33,7 +33,7 @@
 
         @Test func registryAttachesTheClassifierToClaudeAPIModels() throws {
             let api = try ModelRegistry.descriptor(
-                named: "claude-api:claude-sonnet-5", environment: ["ANTHROPIC_API_KEY": "sk-ant-test"])
+                named: "claude-api:claude-sonnet-5-5", environment: ["ANTHROPIC_API_KEY": "sk-ant-test"])
             #expect(api.classifyFailure?(ClaudeError.missingCredential) == .setup)
             let code = try ModelRegistry.descriptor(named: "claude-code:claude-sonnet-5", environment: [:])
             #expect(code.classifyFailure == nil)

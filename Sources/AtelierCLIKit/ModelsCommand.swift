@@ -54,7 +54,7 @@ public struct ModelsCommand: AsyncParsableCommand {
                 """
         )
 
-        @Argument(help: "The model's name, such as claude-code:claude-sonnet-5 or pcc.")
+        @Argument(help: "The model's name, such as claude-code:claude-sonnet-5-5 or pcc.")
         var name: String
 
         @Option(help: "The subscription call cap; defaults to ATELIER_EVAL_CALL_CAP, else 100.")

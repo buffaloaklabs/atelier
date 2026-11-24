@@ -20,7 +20,7 @@ let package = Package(
     ],
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
-        .package(url: "https://github.com/anthropics/ClaudeForFoundationModels.git", exact: "0.2.1"),
+        .package(url: "https://github.com/anthropics/ClaudeForFoundationModels.git", exact: "0.2.3"),
     ],
     targets: [
         .target(name: "AtelierCore"),

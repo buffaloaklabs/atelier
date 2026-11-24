@@ -12,16 +12,20 @@
         /// The Claude API models this build knows, by ID.
         static let claudeAPIModels: [String: ClaudeModel] = [
             ClaudeModel.opus5_5.id: .opus5_5,
-            ClaudeModel.sonnet5.id: .sonnet5,
-            ClaudeModel.fable5_1.id: .fable5_1,
-            ClaudeModel.haiku4_5.id: .haiku4_5,
+            ClaudeModel.sonnet5_5.id: .sonnet5_5,
+            fableFivePointTwo.id: fableFivePointTwo,
+            ClaudeModel.haiku5_5.id: .haiku5_5,
         ]
 
-        /// Names worth listing: every form, with the model IDs the bake-off used. `claude-code:` and `codex:` accept
-        /// other model IDs too.
+        /// Fable 5.2, which `ClaudeForFoundationModels` 0.2.3 does not yet list, with Fable 5.1's capabilities.
+        static let fableFivePointTwo = ClaudeModel(
+            id: "claude-fable-5-2", capabilities: ClaudeModel.fable5_1.capabilities)
+
+        /// Names worth listing: every form, with the latest model IDs. `claude-code:` and `codex:` accept other model
+        /// IDs too, such as the earlier ones recorded runs name.
         public static let knownNames: [String] =
             ["pcc"]
-            + ["claude-opus-5-5", "claude-sonnet-5", "claude-fable-5-1"].map { "claude-code:\($0)" }
+            + ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"].map { "claude-code:\($0)" }
             + ["codex:gpt-6-astra"]
             + claudeAPIModels.keys.sorted().map { "claude-api:\($0)" }
 

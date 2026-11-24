@@ -23,7 +23,7 @@
             #expect(codex.billing == .subscription)
             #expect((try codex.make() as? CodexLanguageModel)?.model == "gpt-6-astra")
 
-            for id in ["claude-opus-5-5", "claude-sonnet-5", "claude-fable-5-1", "claude-haiku-4-5"] {
+            for id in ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-haiku-5-5"] {
                 let api = try ModelRegistry.descriptor(named: "claude-api:\(id)", environment: withKey)
                 #expect(api.name == "claude-api:\(id)")
                 #expect(api.billing == .api)
@@ -41,9 +41,9 @@
 
         @Test func registryExplainsMissingAPIKey() {
             #expect {
-                _ = try ModelRegistry.descriptor(named: "claude-api:claude-sonnet-5", environment: [:])
+                _ = try ModelRegistry.descriptor(named: "claude-api:claude-sonnet-5-5", environment: [:])
             } throws: { error in
-                error as? ModelRegistryError == .missingAPIKey(name: "claude-api:claude-sonnet-5")
+                error as? ModelRegistryError == .missingAPIKey(name: "claude-api:claude-sonnet-5-5")
                     && "\(error)".contains("ANTHROPIC_API_KEY")
             }
         }
