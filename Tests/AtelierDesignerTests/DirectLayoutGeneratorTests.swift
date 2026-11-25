@@ -390,8 +390,8 @@ struct DirectLayoutGeneratorTests {
                 .generate(room: room, brief: brief).record.failure?.kind == .transport)
     }
 
-    @Test func provisionalRolesArePlaceholders() {
-        #expect(ModelRoles.provisional.planner == "claude-code:claude-opus-5-5")
+    @Test func provisionalRolesAreTheOwnersChoice() {
+        #expect(ModelRoles.provisional.planner == "claude-code:claude-fable-5-2")
         #expect(ModelRoles.provisional.critic == "claude-code:claude-opus-5-5")
         #expect(ModelRoles.provisional.editParser == "pcc")
     }

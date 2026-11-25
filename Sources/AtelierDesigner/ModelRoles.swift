@@ -10,8 +10,9 @@ public struct ModelRoles: Codable, Sendable, Equatable {
         self.editParser = editParser
     }
 
-    /// Placeholders from the bake-off, until the eval summary under `docs/evals/` replaces them: a frontier model
-    /// plans and critiques, and Private Cloud Compute parses edits.
+    /// The owner's choice of 2026-11-25 (decisions-log entry 193): Fable 5.2 plans, on direct placement with repair,
+    /// since it passed every direct case (`docs/evals/2026-11-24-latest-models-direct.md`); Opus 5.5 critiques, so it
+    /// can judge the planner's layouts without labeling its own; Private Cloud Compute parses edits.
     public static let provisional = ModelRoles(
-        planner: "claude-code:claude-opus-5-5", critic: "claude-code:claude-opus-5-5", editParser: "pcc")
+        planner: "claude-code:claude-fable-5-2", critic: "claude-code:claude-opus-5-5", editParser: "pcc")
 }
