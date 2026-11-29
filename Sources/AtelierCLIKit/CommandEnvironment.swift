@@ -179,15 +179,19 @@ public enum Interrupt {
         }
         // Before the work's result is returned, every process group it started is ended and gone, whether the work
         // finished, failed or was canceled, so no CLI or helper outlives the command.
+        // The work runs in a process-group scope of its own, so ending its child processes reaches only the CLIs it
+        // started, never those of other work in the same process, such as another test's.
         let task = Task {
-            let result: Result<Value, any Error>
-            do {
-                result = .success(try await work())
-            } catch {
-                result = .failure(error)
+            try await inOwnScope {
+                let result: Result<Value, any Error>
+                do {
+                    result = .success(try await work())
+                } catch {
+                    result = .failure(error)
+                }
+                await endChildProcesses()
+                return try result.get()
             }
-            await endChildProcesses()
-            return try result.get()
         }
         state.withLock { state in
             state.cancelWork = { task.cancel() }
@@ -204,12 +208,22 @@ public enum Interrupt {
     /// with `status` at once.
     public static func quit(status: Int32) -> Never {
         #if os(macOS)
-            ProcessGroups.killAll()
+            ProcessGroups.killEveryGroup()
         #endif
         exit(status)
     }
 
-    /// Ends every process group this process started and waits until none is left (`ProcessGroups.terminateAll`).
+    /// Runs `body` in a new process-group scope (`ProcessGroups.withNewScope`), where the platform has one.
+    private static func inOwnScope<Value: Sendable>(_ body: () async throws -> Value) async throws -> Value {
+        #if os(macOS)
+            try await ProcessGroups.withNewScope(body)
+        #else
+            try await body()
+        #endif
+    }
+
+    /// Ends every process group the current scope started and waits until none is left
+    /// (`ProcessGroups.terminateAll`).
     static func endChildProcesses() async {
         #if os(macOS)
             await ProcessGroups.terminateAll()

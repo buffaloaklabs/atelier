@@ -672,8 +672,9 @@ struct PoseProposerTests {
         }
         let near = try F.check(beside, [chair, lamp(gap: c.besideDefaultGap - 0.01)], in: room.room)
         let far = try F.check(beside, [chair, lamp(gap: c.besideDefaultGap + 0.01)], in: room.room)
-        #expect(near.status == .holds && near.preferencesMet == 1 && near.preferencesTotal == 1)
-        #expect(far.status == .holds && far.preferencesMet == 0 && far.preferencesTotal == 1)
+        // Each also meets the preference for the front two thirds of the chair's side, level with its center.
+        #expect(near.status == .holds && near.preferencesMet == 2 && near.preferencesTotal == 2)
+        #expect(far.status == .holds && far.preferencesMet == 1 && far.preferencesTotal == 2)
 
         // Offered far first, the proposer still ranks the near pose first.
         let item = I.intentItem("lamp-1", .floorLamp)

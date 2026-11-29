@@ -26,7 +26,7 @@ public struct FixtureCatalog: Sendable {
         if let override = environment["ATELIER_FIXTURES_DIR"], !override.isEmpty {
             return URL(fileURLWithPath: override)
         }
-        var directory = start.standardizedFileURL
+        var directory = URL(fileURLWithPath: start.standardizedFileURL.path)
         while true {
             let candidate = directory.appendingPathComponent("Fixtures")
             var isDirectory: ObjCBool = false
@@ -34,8 +34,9 @@ public struct FixtureCatalog: Sendable {
             {
                 return candidate
             }
-            let parent = directory.deletingLastPathComponent()
-            if parent.path == directory.path { return nil }
+            // At the root a directory URL's parent is `/..`, so compare standardized paths and stop at `/`.
+            let parent = URL(fileURLWithPath: directory.deletingLastPathComponent().standardizedFileURL.path)
+            if parent.path == directory.path || directory.path == "/" { return nil }
             directory = parent
         }
     }

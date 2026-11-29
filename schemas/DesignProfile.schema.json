@@ -1,0 +1,293 @@
+{
+  "$defs" : {
+    "GuidanceEntry" : {
+      "additionalProperties" : false,
+      "description" : "One line of guidance; without a source ID it is unsourced.",
+      "properties" : {
+        "sourceID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "text" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "text"
+      ],
+      "type" : "object"
+    },
+    "NamedColor" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "hex" : {
+          "description" : "#RRGGBB",
+          "pattern" : "^#[0-9A-Fa-f]{6}$",
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "hex",
+        "name"
+      ],
+      "type" : "object"
+    },
+    "ProfileSelection" : {
+      "additionalProperties" : false,
+      "description" : "Which furniture a profile leans toward.",
+      "properties" : {
+        "avoidedKinds" : {
+          "items" : {
+            "enum" : [
+              "sofa",
+              "loveseat",
+              "sectional",
+              "armchair",
+              "ottoman",
+              "bench",
+              "coffeeTable",
+              "sideTable",
+              "consoleTable",
+              "tvStand",
+              "tv",
+              "bookshelf",
+              "rug",
+              "floorLamp",
+              "tableLamp",
+              "ceilingLight",
+              "plant",
+              "bed",
+              "nightstand",
+              "dresser",
+              "wardrobe",
+              "desk",
+              "deskChair",
+              "diningTable",
+              "diningChair",
+              "sideboard",
+              "wallArt",
+              "mirror",
+              "other"
+            ],
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "favoredKinds" : {
+          "items" : {
+            "enum" : [
+              "sofa",
+              "loveseat",
+              "sectional",
+              "armchair",
+              "ottoman",
+              "bench",
+              "coffeeTable",
+              "sideTable",
+              "consoleTable",
+              "tvStand",
+              "tv",
+              "bookshelf",
+              "rug",
+              "floorLamp",
+              "tableLamp",
+              "ceilingLight",
+              "plant",
+              "bed",
+              "nightstand",
+              "dresser",
+              "wardrobe",
+              "desk",
+              "deskChair",
+              "diningTable",
+              "diningChair",
+              "sideboard",
+              "wallArt",
+              "mirror",
+              "other"
+            ],
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "heightBias" : {
+          "enum" : [
+            "low",
+            "standard"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "avoidedKinds",
+        "favoredKinds"
+      ],
+      "type" : "object"
+    },
+    "ProfileSource" : {
+      "additionalProperties" : false,
+      "description" : "A work a profile draws on, cited by its ID.",
+      "properties" : {
+        "checked" : {
+          "description" : "Read in the work itself, read in another work that cites it, or not checked yet.",
+          "enum" : [
+            "source",
+            "secondhand",
+            "unverified"
+          ],
+          "type" : "string"
+        },
+        "citation" : {
+          "type" : "string"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "checked",
+        "citation",
+        "id"
+      ],
+      "type" : "object"
+    },
+    "Tendency" : {
+      "additionalProperties" : false,
+      "description" : "A profile's target for one reading of a layout: at least one bound, either open.",
+      "properties" : {
+        "maximum" : {
+          "description" : "Inclusive, in the measure's unit.",
+          "type" : "number"
+        },
+        "measure" : {
+          "enum" : [
+            "openFloor",
+            "symmetry",
+            "floated",
+            "seatingGroups",
+            "seatsServed",
+            "lowness",
+            "tallPieces",
+            "tallPiecesAgainstWalls",
+            "lampsPerTenSquareMeters",
+            "ceilingLightShare",
+            "rugs",
+            "rugsOffDirections",
+            "plants",
+            "angledPieces"
+          ],
+          "type" : "string"
+        },
+        "minimum" : {
+          "description" : "Inclusive, in the measure's unit.",
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "measure"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "A design direction: targets on how a layout is arranged, and guidance for the model that proposes one. A profile file writes every field but arrangement and avoid in its YAML front matter; those come from the body's ## Arrangement and ## Avoid sections.",
+  "properties" : {
+    "allowsAngledFurniture" : {
+      "type" : "boolean"
+    },
+    "allowsRugsOffDirections" : {
+      "type" : "boolean"
+    },
+    "arrangement" : {
+      "items" : {
+        "$ref" : "#/$defs/GuidanceEntry"
+      },
+      "type" : "array"
+    },
+    "avoid" : {
+      "items" : {
+        "$ref" : "#/$defs/GuidanceEntry"
+      },
+      "type" : "array"
+    },
+    "id" : {
+      "description" : "Lowercase letters, digits and hyphens.",
+      "pattern" : "^[a-z0-9-]{1,80}$",
+      "type" : "string"
+    },
+    "kind" : {
+      "enum" : [
+        "style",
+        "designer",
+        "book",
+        "personal"
+      ],
+      "type" : "string"
+    },
+    "living" : {
+      "type" : "boolean"
+    },
+    "materials" : {
+      "items" : {
+        "type" : "string"
+      },
+      "type" : "array"
+    },
+    "palette" : {
+      "items" : {
+        "$ref" : "#/$defs/NamedColor"
+      },
+      "type" : "array"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    },
+    "selection" : {
+      "$ref" : "#/$defs/ProfileSelection"
+    },
+    "sources" : {
+      "items" : {
+        "$ref" : "#/$defs/ProfileSource"
+      },
+      "type" : "array"
+    },
+    "summary" : {
+      "type" : "string"
+    },
+    "tendencies" : {
+      "items" : {
+        "$ref" : "#/$defs/Tendency"
+      },
+      "type" : "array"
+    },
+    "title" : {
+      "type" : "string"
+    },
+    "version" : {
+      "type" : "integer"
+    }
+  },
+  "required" : [
+    "allowsAngledFurniture",
+    "allowsRugsOffDirections",
+    "arrangement",
+    "avoid",
+    "id",
+    "kind",
+    "materials",
+    "palette",
+    "schemaVersion",
+    "selection",
+    "sources",
+    "summary",
+    "tendencies",
+    "title",
+    "version"
+  ],
+  "type" : "object"
+}

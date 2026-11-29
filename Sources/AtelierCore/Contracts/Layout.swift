@@ -143,10 +143,40 @@ public struct LayoutProvenance: Codable, Sendable, Equatable {
     /// The model that produced the layout, when one did.
     public var model: String?
     public var createdAt: Date
+    /// The design profile the layout was made under, when there was one. Absent from the encoding when `nil`, so a
+    /// layout made with no profile encodes as before.
+    public var profileID: String?
+    /// What the critique loop did to choose this layout among candidates, when it did. Absent from the encoding when
+    /// `nil`, so a layout no critic chose encodes as before.
+    public var critique: CritiqueNote?
 
-    public init(path: Path, model: String? = nil, createdAt: Date) {
+    public init(
+        path: Path, model: String? = nil, createdAt: Date, profileID: String? = nil, critique: CritiqueNote? = nil
+    ) {
         self.path = path
         self.model = model
         self.createdAt = createdAt
+        self.profileID = profileID
+        self.critique = critique
+    }
+}
+
+/// How a critic chose a layout among candidates: the critic model, how many review rounds the loop ran, the critic's
+/// reason for its choice, and whether the chosen layout was revised by a kept revision.
+public struct CritiqueNote: Codable, Sendable, Equatable {
+    /// The critic's registry name, such as `claude-code:claude-opus-5-5`.
+    public var model: String
+    /// How many review rounds the loop ran, at least 1.
+    public var rounds: Int
+    /// The critic's reason for its choice.
+    public var rationale: String
+    /// Whether a revision the loop kept changed the chosen layout.
+    public var revised: Bool
+
+    public init(model: String, rounds: Int, rationale: String, revised: Bool) {
+        self.model = model
+        self.rounds = rounds
+        self.rationale = rationale
+        self.revised = revised
     }
 }

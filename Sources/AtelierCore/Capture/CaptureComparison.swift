@@ -57,7 +57,7 @@ public enum CaptureComparison {
     }
 
     private static func compare(truth: GroundTruth, label: String, room: Room, log: ExtractionLog)
-        -> CandidateComparison
+        -> CaptureCandidateComparison
     {
         let count = room.walls.count
         var options:
@@ -82,9 +82,9 @@ public enum CaptureComparison {
         let pairs = best?.pairs ?? truth.walls.indices.map { ($0, nil) }
         let matchedIDs = Set(pairs.compactMap { $0.candidate?.wall.id })
 
-        let walls = pairs.map { pair -> CandidateComparison.WallMatch in
+        let walls = pairs.map { pair -> CaptureCandidateComparison.WallMatch in
             let truthWall = truth.walls[pair.truth]
-            return CandidateComparison.WallMatch(
+            return CaptureCandidateComparison.WallMatch(
                 truthLabel: truthWall.label, truthLength: truthWall.length, candidateWallID: pair.candidate?.wall.id,
                 candidateLength: pair.candidate?.wall.length,
                 error: pair.candidate.map { $0.wall.length - truthWall.length })
@@ -92,7 +92,7 @@ public enum CaptureComparison {
         let openings = openingMatches(truth: truth, room: room, pairs: pairs)
         let usedOpenings = Set(openings.matches.compactMap(\.candidateOpeningID))
 
-        return CandidateComparison(
+        return CaptureCandidateComparison(
             label: label, isReversed: best?.reversed ?? false, walls: walls, openings: openings.matches,
             ceilingError: truth.ceilingHeight.map { room.ceilingHeight - $0 },
             unmatchedCandidateWalls: room.walls.map(\.id).filter { !matchedIDs.contains($0) },
@@ -150,8 +150,8 @@ public enum CaptureComparison {
         truth: GroundTruth,
         room: Room,
         pairs: [(truth: Int, candidate: DirectedWall?)]
-    ) -> (matches: [CandidateComparison.OpeningMatch], cost: Double) {
-        var matches: [CandidateComparison.OpeningMatch] = []
+    ) -> (matches: [CaptureCandidateComparison.OpeningMatch], cost: Double) {
+        var matches: [CaptureCandidateComparison.OpeningMatch] = []
         var cost = 0.0
         for pair in pairs {
             let truthWall = truth.walls[pair.truth]
@@ -179,7 +179,7 @@ public enum CaptureComparison {
             options.sort { $0.cost < $1.cost }
             var usedTruth = Set<Int>()
             var usedCandidate = Set<Int>()
-            var matched: [Int: CandidateComparison.OpeningMatch] = [:]
+            var matched: [Int: CaptureCandidateComparison.OpeningMatch] = [:]
             for option in options where !usedTruth.contains(option.truth) && !usedCandidate.contains(option.candidate) {
                 usedTruth.insert(option.truth)
                 usedCandidate.insert(option.candidate)
@@ -209,7 +209,7 @@ public enum CaptureComparison {
 }
 
 /// How one extracted room compares with the ground truth.
-public struct CandidateComparison: Sendable {
+public struct CaptureCandidateComparison: Sendable {
     public struct WallMatch: Sendable, Equatable {
         public var truthLabel: String
         public var truthLength: Double
@@ -289,7 +289,7 @@ public struct CandidateComparison: Sendable {
 /// Every candidate compared with the truth, as a report and a recommendation.
 public struct ComparisonResult: Sendable {
     public var truth: GroundTruth
-    public var candidates: [CandidateComparison]
+    public var candidates: [CaptureCandidateComparison]
 
     /// Names the candidate with the smallest mean absolute wall error when it beats the next by more than 5 mm and no
     /// candidate has unmatched walls; otherwise says what prevents a call. Either way, it ends with a warning for each
@@ -325,7 +325,7 @@ public struct ComparisonResult: Sendable {
         let best = ranked[0]
         let next = ranked[1]
         let difference = next.wallErrors.mean - best.wallErrors.mean
-        let describe = { (candidate: CandidateComparison) in
+        let describe = { (candidate: CaptureCandidateComparison) in
             "\(candidate.label) \(String(format: "%.1f", candidate.wallErrors.mean * 1000)) mm"
         }
         guard difference > CaptureComparison.recommendationThreshold else {
@@ -343,7 +343,7 @@ public struct ComparisonResult: Sendable {
             guard let meters else { return "—" }
             return "\(CaptureComparison.millimeters(meters)) (\(CaptureComparison.sixteenths(meters)))"
         }
-        func unsigned(_ summary: CandidateComparison.ErrorSummary, _ value: Double) -> String {
+        func unsigned(_ summary: CaptureCandidateComparison.ErrorSummary, _ value: Double) -> String {
             summary.count == 0 ? "—" : String(format: "%.1f mm", value * 1000)
         }
         var lines: [String] = []

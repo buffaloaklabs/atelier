@@ -56,11 +56,17 @@ public struct ScoredLayout: Codable, Sendable, Equatable {
     /// How many of the intent's relation preferences the layout meets, of `preferencesTotal`.
     public var preferencesMet: Int
     public var preferencesTotal: Int
-    /// Items the end-of-solve wiggle stepped (at most 0.05 m) off a reading that jumps under a 1 mm move or a 0.1° turn.
+    /// Items the end-of-solve wiggle stepped (at most 0.05 m) off a reading of the objective that jumps under a 1 mm
+    /// move or a 0.1° turn.
     public var steppedItemIDs: [String]
-    /// Items that still move the soft score by more than 0.02 under that wiggle; a layout with any ranks after every
-    /// layout with none.
+    /// Items that still move the objective (the soft score, less the profile's term under a profile) by more than 0.02
+    /// under that wiggle; a layout with any ranks after every layout with none.
     public var unsteadyItemIDs: [String]
+    /// The layout's fit to the solve's profile; `nil` with no profile, and then left out of the JSON.
+    public var fit: ProfileFit?
+    /// What the search maximized: the soft score less `RuleConstants.profileTermWeight` × the fit's graded miss
+    /// (`ProfileFit.searchMiss`); `nil` with no profile, when it is the soft score, and then left out of the JSON.
+    public var objective: Double?
 
     public init(
         layout: Layout,
@@ -70,7 +76,9 @@ public struct ScoredLayout: Codable, Sendable, Equatable {
         preferencesMet: Int,
         preferencesTotal: Int,
         steppedItemIDs: [String] = [],
-        unsteadyItemIDs: [String] = []
+        unsteadyItemIDs: [String] = [],
+        fit: ProfileFit? = nil,
+        objective: Double? = nil
     ) {
         self.layout = layout
         self.report = report
@@ -80,6 +88,8 @@ public struct ScoredLayout: Codable, Sendable, Equatable {
         self.preferencesTotal = preferencesTotal
         self.steppedItemIDs = steppedItemIDs
         self.unsteadyItemIDs = unsteadyItemIDs
+        self.fit = fit
+        self.objective = objective
     }
 }
 

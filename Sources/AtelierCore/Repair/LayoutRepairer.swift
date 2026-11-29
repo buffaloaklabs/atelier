@@ -15,12 +15,15 @@ import Foundation
 /// **Order of work.**
 /// 1. A room with no door or passage is rejected at once (`doorlessRoom`), since the rule engine reports an empty
 ///    layout valid there and every other layout invalid.
-/// 2. Snapping, when `RepairOptions.snap`: in item order, each unlocked item `alignment` judges (floor items other than
+/// 2. Settling (decisions-log entry 196): each unlocked surface item that fails `surfaceSupported` is set on the top of
+///    the floor or surface item under its center when that top lies within `RuleConstants.settleReach` (0.15 m) below or
+///    above its elevation, judged as a clearing candidate is, and logged `shifted` with no displacement in plan.
+/// 3. Snapping, when `RepairOptions.snap`: in item order, each unlocked item `alignment` judges (floor items other than
 ///    plants and floor lamps) is turned about its center onto the room's direction nearest the normal of the wall it
 ///    stands against, or else onto the nearest of the room's directions within `RoomDirections.snapTolerance`; a
 ///    coffee table turns with the sofa it serves. The turn is kept when no hard failure appears and the soft score
 ///    stays at or above the floor.
-/// 3. Clearing, one hard failure at a time in catalog order (a failure is one rule's complaint about one item, pair,
+/// 4. Clearing, one hard failure at a time in catalog order (a failure is one rule's complaint about one item, pair,
 ///    opening or feature): candidate moves of the unlocked items it names, or for `passageConnectivity` of the unlocked
 ///    items nearest the blocked route's narrowest point on either side, are tried nearest first, on a 0.01 m grid out
 ///    to `maximumDisplacementPerItem` from where each item stood. The first that clears the failure, adds none, keeps
@@ -30,13 +33,16 @@ import Foundation
 ///    area or fireplace area across the zone's edges; for `passageConnectivity`, move across the route, away from its
 ///    narrowest point. Every one-item move is tried before any two-item move. An item that was against a wall stays
 ///    against it, and a pose already tried for an item is never tried again, so repair cannot oscillate.
-/// 4. Candidates are judged in `.hardOnly` mode, the floor in `.scores` mode, and the result in `.full` mode.
+/// 5. Candidates are judged in `.hardOnly` mode, the floor in `.scores` mode, and the result in `.full` mode.
 public enum LayoutRepairer {
-    /// Repairs a validated `layout` in the room `room` holds.
-    public static func repair(_ layout: Layout, in room: PreparedRoom, options: RepairOptions = .standard)
-        -> RepairResult
-    {
-        var session = RepairSession(layout: layout, prepared: room, options: options, budgets: .standard, probe: nil)
+    /// Repairs a validated `layout` in the room `room` holds. Under `profile`, every evaluation reads it, so its
+    /// deferrals apply to the floor, the screens and the result's report; the yaws snapping turns to are chosen by
+    /// `options` (`snapsRugs`, `extraYaws`), which a caller sets from the same profile.
+    public static func repair(
+        _ layout: Layout, in room: PreparedRoom, options: RepairOptions = .standard, profile: DesignProfile? = nil
+    ) -> RepairResult {
+        var session = RepairSession(
+            layout: layout, prepared: room, options: options, budgets: .standard, probe: nil, profile: profile)
         return session.run()
     }
 
@@ -44,12 +50,18 @@ public enum LayoutRepairer {
     /// evaluation budget, such as the solver, can charge the repair what it cost. With `evaluationCap`, the repair makes
     /// at most that many (at least the one that judges the input): before each evaluation, or each candidate (which can
     /// take three), it stops when the cap would be passed, and rejects the layout with `evaluationBudget`.
+    ///
+    /// With `accepting`, a clearing or resizing candidate that would otherwise be taken is taken only when the
+    /// predicate accepts the layout it makes; one it refuses is skipped and the next tried, and the evaluations that
+    /// judged it count as made. The solver passes "no relation that held before the repair breaks", so a repair keeps a
+    /// sofa on the wall point it is centered on and finds another move. `nil` changes nothing.
     public static func repairCounting(
-        _ layout: Layout, in room: PreparedRoom, options: RepairOptions = .standard, evaluationCap: Int? = nil
+        _ layout: Layout, in room: PreparedRoom, options: RepairOptions = .standard, evaluationCap: Int? = nil,
+        profile: DesignProfile? = nil, accepting: (@Sendable (Layout) -> Bool)? = nil
     ) -> (result: RepairResult, evaluations: Int) {
         var session = RepairSession(
             layout: layout, prepared: room, options: options, budgets: .standard, probe: nil,
-            evaluationCap: evaluationCap)
+            evaluationCap: evaluationCap, profile: profile, accepting: accepting)
         let result = session.run()
         return (result, session.evaluations.value)
     }
@@ -182,15 +194,26 @@ struct RepairSession {
     let budgets: RepairBudgets
     let inputReport: RuleReport
     let floor: Double
+    /// The design profile every evaluation reads, so its deferrals apply to the floor, the screens and the result;
+    /// `nil` for none.
+    let profile: DesignProfile?
 
     var current: Layout
-    /// For each item that others rest on, those items, directly or through another, in layout order.
-    let carried: [String: [String]]
-    /// The item each resting item rests on.
-    let restsOn: [String: String]
+    /// For each item that others rest on, those items, directly or through another, in layout order. Read again after
+    /// the settle, so a lamp set on its table moves with it.
+    var carried: [String: [String]]
+    /// The item each resting item rests on, read again after the settle.
+    var restsOn: [String: String]
     /// Each unlocked item that carries a locked rider, directly or through other riders, and that rider: it is treated
-    /// as locked, since a locked item never moves, whatever it stands on.
-    let heldBy: [String: String]
+    /// as locked, since a locked item never moves, whatever it stands on. Read again after the settle.
+    var heldBy: [String: String]
+    /// Each surface item the settle set on a piece, how far it moved up (positive) or down, and the piece.
+    var settled: [String: (rise: Double, onto: String)] = [:]
+    /// Each item that rests on a settled item and moved up or down with it, and that item.
+    var settledWith: [String: String] = [:]
+    /// Each surface item whose settle was judged and refused, and the rejection its `surfaceSupported` failure takes:
+    /// the reason and message the refused outcome gives, as for any screened candidate.
+    var settleRefusals: [String: RepairResult.Rejection] = [:]
     /// Each wall-mounted item hung over a floor piece, the piece, and how far the item's center stood from the piece's
     /// along the wall at the start.
     let hungOver: [(item: String, piece: String, offset: Double, gap: Double)]
@@ -210,11 +233,19 @@ struct RepairSession {
     var capReached = false
     /// The most evaluations judging one candidate takes: the geometric screen, the hard rules and the soft score.
     static let evaluationsPerCandidate = 3
+    /// The caller's predicate on a layout a clearing or resizing candidate makes (`LayoutRepairer.repairCounting`);
+    /// `nil` accepts every one.
+    let accepting: (@Sendable (Layout) -> Bool)?
+    /// Clearing candidates the predicate refused for the failure being cleared, for the message.
+    var refusedByPredicate = 0
 
     init(
         layout: Layout, prepared: PreparedRoom, options: RepairOptions, budgets: RepairBudgets,
-        probe: (([PlacedItem]) -> Void)?, evaluationCap: Int? = nil
+        probe: (([PlacedItem]) -> Void)?, evaluationCap: Int? = nil, profile: DesignProfile? = nil,
+        accepting: (@Sendable (Layout) -> Bool)? = nil
     ) {
+        self.accepting = accepting
+        self.profile = profile
         self.evaluationCap = evaluationCap
         self.budgets = budgets
         self.prepared = prepared
@@ -224,12 +255,21 @@ struct RepairSession {
         self.directions = RoomDirections(prepared.room)
         self.probe = probe
         let report = RuleCatalog.standard.evaluate(
-            prepared: prepared, layout: layout, mode: .full, counting: evaluations)
+            prepared: prepared, layout: layout, mode: .full, profile: profile, counting: evaluations)
         self.inputReport = report
         self.floor = options.softScoreFloor * report.softScore
         for item in layout.items { tried[item.id] = [RepairPose(item)] }
-        let resting = Self.restingItems(in: layout, tolerance: prepared.constants.restingTolerance)
-        self.restsOn = resting
+        (self.restsOn, self.carried, self.heldBy) = Self.stacks(
+            in: layout, tolerance: prepared.constants.restingTolerance)
+        self.hungOver = Self.wallItemsOverPieces(in: layout, tolerance: prepared.constants.restingTolerance)
+    }
+
+    /// What rests on what in `layout`: the item each resting item rests on; for each item others rest on, those items,
+    /// directly or through another, in layout order; and each item carrying a locked rider, with that rider.
+    static func stacks(in layout: Layout, tolerance: Double) -> (
+        restsOn: [String: String], carried: [String: [String]], heldBy: [String: String]
+    ) {
+        let resting = restingItems(in: layout, tolerance: tolerance)
         var carried: [String: [String]] = [:]
         for item in layout.items where resting[item.id] != nil {
             var support = resting[item.id]
@@ -239,7 +279,6 @@ struct RepairSession {
                 support = resting[id]
             }
         }
-        self.carried = carried
         // An item carrying a locked rider, directly or through other riders, is itself held in place.
         var heldBy: [String: String] = [:]
         for (support, riders) in carried {
@@ -247,8 +286,7 @@ struct RepairSession {
                 heldBy[support] = locked
             }
         }
-        self.heldBy = heldBy
-        self.hungOver = Self.wallItemsOverPieces(in: layout, tolerance: prepared.constants.restingTolerance)
+        return (resting, carried, heldBy)
     }
 
     // MARK: - The order of work
@@ -287,11 +325,13 @@ struct RepairSession {
                         "The room has no door or passage, so nothing in it can be reached; add one to the room before "
                         + "repairing a layout."))
         }
+        if let rejection = settle() { return rejected(rejection) }
         if options.snap { snap() }
         var passes = 0
         while true {
             guard affords(1) else { return rejected(capRejection(nil)) }
-            let report = catalog.evaluate(prepared: prepared, layout: current, mode: .hardOnly, counting: evaluations)
+            let report = catalog.evaluate(
+                prepared: prepared, layout: current, mode: .hardOnly, profile: profile, counting: evaluations)
             let failures = RepairFailure.all(in: report)
             guard let target = failures.first else { break }
             guard passes < options.maximumPasses else {
@@ -307,7 +347,8 @@ struct RepairSession {
             if let rejection = clear(target, failures: failures, report: report) { return rejected(rejection) }
         }
         guard affords(1) else { return rejected(capRejection(nil)) }
-        let report = catalog.evaluate(prepared: prepared, layout: current, mode: .full, counting: evaluations)
+        let report = catalog.evaluate(
+            prepared: prepared, layout: current, mode: .full, profile: profile, counting: evaluations)
         guard report.softScore >= floor - 1e-9 else {
             return rejected(
                 RepairResult.Rejection(
@@ -317,6 +358,158 @@ struct RepairSession {
         return finished(report)
     }
 
+    /// Sets each unlocked surface item that fails `surfaceSupported` on the piece under it, in item order: the floor or
+    /// surface item (not a rug, a ceiling light or something resting on it) whose footprint holds its center and whose
+    /// top lies within `RuleConstants.settleReach` below or above its elevation, the nearest top first, the lower ID on
+    /// a tie. What rests on the item moves up or down with it. A ceiling light, an item that carries a locked rider and
+    /// an item with no such piece under it are left for clearing, which has no move for `surfaceSupported`.
+    ///
+    /// The settled layout is judged as a clearing candidate is (`Judge`): kept only when it clears the item's failure,
+    /// adds no hard failure, keeps the soft score at the floor, zeros no soft finding the input passed, and the caller's
+    /// predicate accepts it. A settle changes elevations alone; no relation reads one. Afterwards, what rests on what is
+    /// read again, so a settled lamp moves with its table. Returns a rejection only when `evaluationCap` is reached.
+    private mutating func settle() -> RepairResult.Rejection? {
+        let reach = prepared.constants.settleReach
+        var attempted: Set<String> = []
+        while true {
+            // Nothing to settle costs no evaluation, so a repair of a layout whose surface items all rest on something
+            // makes exactly the evaluations it made before the settle existed.
+            let supports = Resting.supports(of: current.items, tolerance: prepared.constants.restingTolerance)
+            guard
+                current.items.contains(where: {
+                    $0.mount == .surface && $0.kind != .ceilingLight && !$0.locked && supports[$0.id] == nil
+                        && !attempted.contains($0.id)
+                })
+            else { break }
+            guard affords(1) else { return capRejection(nil) }
+            let report = catalog.evaluate(
+                prepared: prepared, layout: current, mode: .hardOnly, profile: profile, counting: evaluations)
+            let failures = RepairFailure.all(in: report)
+            var next: (target: RepairFailure, index: Int, top: Double, onto: String)?
+            for failure in failures where failure.ruleID == "surfaceSupported" {
+                guard let id = failure.itemIDs.first, attempted.insert(id).inserted,
+                    let index = current.items.firstIndex(where: { $0.id == id })
+                else { continue }
+                let item = current.items[index]
+                guard item.mount == .surface, item.kind != .ceilingLight, !item.locked, heldBy[id] == nil else {
+                    continue
+                }
+                let riders = Set(carried[id] ?? [])
+                let tops = current.items.compactMap { piece -> (top: Double, id: String)? in
+                    guard piece.id != id, !riders.contains(piece.id), piece.kind != .rug, piece.kind != .ceilingLight,
+                        piece.mount == .floor || piece.mount == .surface,
+                        piece.footprint.shape.contains(item.position)
+                    else { return nil }
+                    let top = piece.elevation + piece.size.height
+                    return abs(top - item.elevation) <= reach + 1e-9 ? (top, piece.id) : nil
+                }
+                guard
+                    let best = tops.min(by: {
+                        let (a, b) = (abs($0.top - item.elevation), abs($1.top - item.elevation))
+                        return a < b - 1e-9 || (abs(a - b) <= 1e-9 && $0.id < $1.id)
+                    })
+                else { continue }
+                next = (failure, index, best.top, best.id)
+                break
+            }
+            guard let next else { break }
+            let item = current.items[next.index]
+            let rise = next.top - item.elevation
+            var settledItem = item
+            settledItem.elevation = next.top
+            var items: [(index: Int, item: PlacedItem)] = [(next.index, settledItem)]
+            for riderID in carried[item.id] ?? [] {
+                guard let riderIndex = current.items.firstIndex(where: { $0.id == riderID }) else { continue }
+                var rider = current.items[riderIndex]
+                rider.elevation += rise
+                items.append((riderIndex, rider))
+            }
+            let candidate = RepairCandidate(
+                items: items, itemsMoved: 1, displacement: 0, rotation: 0, order: [next.index], reasons: [:])
+            guard affordable(1) == 1 else { return capRejection(next.target) }
+            let outcome = judge(for: next.target, counts: RepairFailure.counts(failures))(candidate, screen: true)
+            guard case .accepted = outcome else {
+                settleRefusals[item.id] = settleRefusal(outcome, item: item, onto: next.onto, target: next.target)
+                continue
+            }
+            accept(candidate)
+            settled[item.id] = (rise, next.onto)
+            for (_, rider) in items.dropFirst() where settledWith[rider.id] == nil { settledWith[rider.id] = item.id }
+            // What rests on what is read again after each settle, so an item set on a piece that still floats moves
+            // down with it when that piece settles, and a locked item now resting on the piece holds it in place.
+            (restsOn, carried, heldBy) = Self.stacks(in: current, tolerance: prepared.constants.restingTolerance)
+        }
+        return nil
+    }
+
+    /// The rejection a refused settle of `item` onto `onto` gives its `surfaceSupported` failure, by the outcome that
+    /// refused it, as a clearing move refused the same way would: `zeroedSoftFinding` naming the finding,
+    /// `softScoreFloor` with both scores, and `noMoveWithinLimit` saying the caller refused it or what hard rule it
+    /// broke.
+    private func settleRefusal(_ outcome: Outcome, item: PlacedItem, onto: String, target: RepairFailure)
+        -> RepairResult.Rejection
+    {
+        let setting = "Setting \(item.name) on \(onto) clears surfaceSupported"
+        let none = "; clearing has no other move for it. The original is kept with its failure named. "
+        switch outcome {
+        case .zeroes(let loss):
+            return RepairResult.Rejection(
+                reason: .zeroedSoftFinding, ruleID: target.ruleID, itemIDs: target.itemIDs,
+                message:
+                    "\(setting) but takes \(loss); repair never takes a soft finding from passing to 0, and clearing "
+                    + "has no other move for it. The original is kept with its failure named. " + message(of: target))
+        case .underFloor(let score, let cost):
+            return RepairResult.Rejection(
+                reason: .softScoreFloor, ruleID: target.ruleID, itemIDs: target.itemIDs,
+                message: floorMessage(after: score, clearing: target.ruleID, nearestCost: cost))
+        case .refused:
+            return RepairResult.Rejection(
+                reason: .noMoveWithinLimit, ruleID: target.ruleID, itemIDs: target.itemIDs,
+                message: "\(setting), and the caller refused the layout it makes" + none + message(of: target))
+        case .newFailures(_, _, let added):
+            let rules = Array(Set(added.map(\.ruleID.rawValue))).sorted().joined(separator: ", ")
+            return RepairResult.Rejection(
+                reason: .noMoveWithinLimit, ruleID: target.ruleID, itemIDs: target.itemIDs,
+                message: "\(setting) but breaks \(rules)" + none + message(of: target))
+        case .accepted, .rejected, .setAside:
+            return RepairResult.Rejection(
+                reason: .noMoveWithinLimit, ruleID: target.ruleID, itemIDs: target.itemIDs,
+                message: "Setting \(item.name) on \(onto) breaks another hard rule" + none + message(of: target))
+        }
+    }
+
+    /// Why a `surfaceSupported` failure that clearing reaches cannot be cleared: clearing has no move for the rule, so
+    /// the settle was the only way. A refused settle gives its own rejection (`settleRefusals`); a locked item, or one
+    /// carrying a locked rider, gives `lockedItem`; a ceiling light through the ceiling, or an item with no piece under
+    /// its center within `settleReach`, gives `noMoveWithinLimit` saying so.
+    private func surfaceRejection(_ target: RepairFailure) -> RepairResult.Rejection {
+        let id = target.itemIDs.first ?? ""
+        if let refusal = settleRefusals[id] { return refusal }
+        let item = current.item(id)
+        let name = item?.name ?? id
+        if item?.locked == true {
+            return RepairResult.Rejection(
+                reason: .lockedItem, ruleID: target.ruleID, itemIDs: [id],
+                message:
+                    "\(name) rests on nothing and is locked; repair never moves a locked item. \(message(of: target))")
+        }
+        if let rider = heldBy[id] {
+            return RepairResult.Rejection(
+                reason: .lockedItem, ruleID: target.ruleID, itemIDs: [id],
+                message:
+                    "\(name) rests on nothing and carries the locked \(rider); repair never moves a locked item. "
+                    + message(of: target))
+        }
+        let why =
+            item?.kind == .ceilingLight
+            ? "\(name) rises through the ceiling, and repair does not move a ceiling light."
+            : "No floor or surface item under the center of \(name) has its top within "
+                + "\(Length.feetAndInches(prepared.constants.settleReach)) of its elevation, so repair cannot set it "
+                + "down, and it does not carry a surface item to another piece."
+        return RepairResult.Rejection(
+            reason: .noMoveWithinLimit, ruleID: target.ruleID, itemIDs: [id], message: "\(why) \(message(of: target))")
+    }
+
     /// Turns each item a few degrees off the room's directions onto them, in item order. Items that belong together
     /// snap together: a coffee table with the sofa it serves (`RuleContext.sofa(facing:)`), so that its gap is judged
     /// after both have turned. A snap is kept when it adds no hard failure and the layout's soft score stays at or above
@@ -324,7 +517,8 @@ struct RepairSession {
     /// review's finding 5); what rests on a turned item turns with it.
     private mutating func snap() {
         guard affords(1) else { return }
-        var before = catalog.evaluate(prepared: prepared, layout: current, mode: .scores, counting: evaluations)
+        var before = catalog.evaluate(
+            prepared: prepared, layout: current, mode: .scores, profile: profile, counting: evaluations)
         let context = RuleContext(prepared: prepared, layout: current)
         var partner: [String: String] = [:]
         for table in current.items where table.kind == .coffeeTable && table.mount == .floor {
@@ -380,7 +574,8 @@ struct RepairSession {
             }
             guard !turnedAny.isEmpty else { continue }
             guard affords(1) else { return }
-            let after = catalog.evaluate(prepared: prepared, layout: layout, mode: .scores, counting: evaluations)
+            let after = catalog.evaluate(
+                prepared: prepared, layout: layout, mode: .scores, profile: profile, counting: evaluations)
             let failuresBefore = RepairFailure.counts(RepairFailure.all(in: before))
             let failuresAfter = RepairFailure.counts(RepairFailure.all(in: after))
             guard failuresAfter.allSatisfy({ $0.value <= failuresBefore[$0.key, default: 0] }) else { continue }
@@ -399,12 +594,29 @@ struct RepairSession {
     /// what stands flush on a wall stays within `RoomDirections.mergeTolerance` of it and every yaw repair sets is one
     /// of the room's directions; any other item turns to the nearest of the room's directions within
     /// `RoomDirections.snapTolerance`.
+    ///
+    /// A rug stays as it stands unless `RepairOptions.snapsRugs`. With `RepairOptions.extraYaws`, floor furniture with a
+    /// front that stands against no wall turns instead to the nearest of its `ProfileYaws` set where it stands, within
+    /// `snapTolerance`, and stays when it is already on one, so a chair on a 15° step, or turned toward its zone's focal
+    /// point, keeps its turn.
     func snapTarget(for item: PlacedItem) -> Double? {
+        if item.kind == .rug && !options.snapsRugs { return nil }
         if let wall = prepared.room.walls.first(where: {
             RoomDirections.isAgainst(item, $0, constants: prepared.constants)
         }) {
             let yaw = directions.nearest(to: RoomDirections.yaw(backTo: wall)).yaw
             return RoomDirections.difference(yaw, item.yawDegrees, period: 360) > 1e-9 ? yaw : nil
+        }
+        if options.extraYaws, ProfileYaws.gainsExtraYaws(item) {
+            let zone = item.zoneID.flatMap { current.zone($0) }
+            let yaws = ProfileYaws.yaws(for: item, zone: zone, in: prepared, layout: current, angled: true)
+            var best = (yaw: item.yawDegrees, difference: Double.infinity)
+            for yaw in yaws {
+                let difference = RoomDirections.difference(yaw, item.yawDegrees, period: 360)
+                if difference < best.difference - 1e-9 { best = (yaw, difference) }
+            }
+            guard best.difference > 1e-9, best.difference <= RoomDirections.snapTolerance + 1e-9 else { return nil }
+            return best.yaw
         }
         return directions.snapped(item.yawDegrees)
     }
@@ -413,10 +625,13 @@ struct RepairSession {
     private mutating func clear(
         _ target: RepairFailure, failures: [RepairFailure], report: RuleReport
     ) -> RepairResult.Rejection? {
+        // Clearing has no move for `surfaceSupported`; the settle was its one way, and the rejection says why it failed.
+        if target.ruleID == "surfaceSupported" { return surfaceRejection(target) }
         let counts = RepairFailure.counts(failures)
         capReached = false
         // Refused moves are counted for this failure only.
         strandedMoves = [:]
+        refusedByPredicate = 0
         let context = RuleContext(prepared: prepared, layout: current)
         let moves = candidateMoves(for: target, report: report, context: context)
         var bestUnderFloor: Double?
@@ -475,6 +690,8 @@ struct RepairSession {
                     if nearestRefusal == nil { nearestRefusal = loss }
                 case .setAside:
                     setAside.append((spent, candidate))
+                case .refused:
+                    refusedByPredicate += 1
                 case .newFailures, .rejected:
                     record(outcome, candidate, order: spent)
                 }
@@ -560,6 +777,8 @@ struct RepairSession {
                     if nearestRefusal == nil { nearestRefusal = .some(nil) }
                 case .zeroes(let loss):
                     if nearestRefusal == nil { nearestRefusal = loss }
+                case .refused:
+                    refusedByPredicate += 1
                 default:
                     break
                 }
@@ -609,7 +828,7 @@ struct RepairSession {
             message:
                 "No move of one or two items within \(Length.feetAndInches(options.maximumDisplacementPerItem)) "
                 + "clears \(target.ruleID) for \(names) without breaking another hard rule. \(message(of: target))"
-                + lockedSentence(moves.locked) + strandedSentence()
+                + lockedSentence(moves.locked) + strandedSentence() + refusedSentence()
                 + (singlesCut || pairsCut
                     ? " The search stopped at its budget of \(budgets.singles) one-item and \(2 * budgets.pairs) two-item "
                         + "moves, so a move further down the order may exist." : "")
@@ -627,6 +846,8 @@ struct RepairSession {
         case rejected
         /// Turned down by the geometric hard rules alone, before the route searches.
         case setAside
+        /// It would be taken, and the caller's predicate refuses the layout it makes.
+        case refused
     }
 
     /// The hard rules that measure geometry alone, without routes: cheap to run before the full hard evaluation.
@@ -645,6 +866,10 @@ struct RepairSession {
         /// Each soft finding of the input that scores above 0, by `RepairSession.findingKey`, with its score.
         let passingFindings: [String: Double]
         let evaluations: EvaluationCount
+        /// The design profile every evaluation reads (`RepairSession.profile`).
+        let profile: DesignProfile?
+        /// The caller's predicate on the layout a candidate that would be taken makes (`RepairSession.accepting`).
+        var accepting: (@Sendable (Layout) -> Bool)? = nil
 
         /// Whether `candidate` clears `target`, adds no hard failure, takes no soft finding from above 0 in the input
         /// to 0, and keeps the soft score at the floor.
@@ -663,7 +888,7 @@ struct RepairSession {
                 if geometric.contains(where: { $0.value > counts[$0.key, default: 0] }) { return .setAside }
             }
             let report = RuleCatalog.standard.evaluate(
-                prepared: prepared, layout: layout, mode: .hardOnly, counting: evaluations)
+                prepared: prepared, layout: layout, mode: .hardOnly, profile: profile, counting: evaluations)
             let after = RepairFailure.all(in: report)
             let afterCounts = RepairFailure.counts(after)
             let cleared = afterCounts[target.key, default: 0] < counts[target.key, default: 0]
@@ -671,7 +896,7 @@ struct RepairSession {
             guard added.isEmpty else { return cleared ? .newFailures(layout, report, added) : .rejected }
             guard cleared else { return .rejected }
             let scores = RuleCatalog.standard.evaluate(
-                prepared: prepared, layout: layout, mode: .scores, counting: evaluations)
+                prepared: prepared, layout: layout, mode: .scores, profile: profile, counting: evaluations)
             guard scores.softScore < floor - 1e-9 else {
                 // A move may not zero a soft finding the input passed, whatever it names, however much margin the
                 // floor leaves: a coffee table pushed flush against its sofa clears a walkway and costs all the
@@ -680,6 +905,7 @@ struct RepairSession {
                     guard let then = RepairSession.counterpart(of: now.finding, in: passingFindings) else { continue }
                     return .zeroes(RepairSession.loss(now.finding, from: then, to: now.score).description)
                 }
+                if let accepting, !accepting(layout) { return .refused }
                 return .accepted
             }
             // The soft rule the move costs most: its weight times the score it loses.
@@ -718,7 +944,7 @@ struct RepairSession {
             passingFindings: Dictionary(
                 Self.softFindings(in: inputReport).filter { $0.score > 1e-9 }.map { ($0.key, $0.score) },
                 uniquingKeysWith: { first, _ in first }),
-            evaluations: evaluations)
+            evaluations: evaluations, profile: profile, accepting: accepting)
     }
 
     /// A soft finding's identity across two reports: its rule and what it names.
@@ -1280,7 +1506,8 @@ struct RepairSession {
             if let evaluationCap, evaluations.value >= evaluationCap { break }
             var layout = current
             layout.items[index] = resizedItem(item, to: size)
-            let report = catalog.evaluate(prepared: prepared, layout: layout, mode: .hardOnly, counting: evaluations)
+            let report = catalog.evaluate(
+                prepared: prepared, layout: layout, mode: .hardOnly, profile: profile, counting: evaluations)
             let failing = report.findings.contains {
                 $0.severity == .hard && $0.status == .fail && $0.itemIDs.contains(itemID)
             }
@@ -1335,6 +1562,12 @@ struct RepairSession {
     }
 
     /// " 3 moves were not made because they would leave tv-1 no longer over tv-stand-1.", or nothing.
+    private func refusedSentence() -> String {
+        guard refusedByPredicate > 0 else { return "" }
+        return " \(refusedByPredicate) move\(refusedByPredicate == 1 ? " that clears it was" : "s that clear it were") "
+            + "refused by the caller."
+    }
+
     private func strandedSentence() -> String {
         guard !strandedMoves.isEmpty else { return "" }
         let parts = strandedMoves.sorted { $0.key < $1.key }.map { what, count in
@@ -1415,6 +1648,16 @@ struct RepairSession {
             let displacement = item.position.distance(to: start.position)
             let rotation = signedTurn(from: start.yawDegrees, to: item.yawDegrees)
             let turned = abs(rotation) > 1e-9
+            // Set on the piece under it by the settle, or moved up or down with what it rests on, which was.
+            // The whole vertical move, which for an item set on a piece that then settled itself is both steps.
+            var vertical: String?
+            let rise = item.elevation - start.elevation
+            let verb = "\(rise < 0 ? "Lowered" : "Raised") \(Length.feetAndInches(abs(rise)))"
+            if let settle = settled[item.id] {
+                vertical = "\(verb) onto \(settle.onto) to rest on it"
+            } else if let base = settledWith[item.id] {
+                vertical = "\(verb) with \(base), which it rests on"
+            }
             if let support = restsOn[item.id], displacement > 1e-9 || turned {
                 // It moved with what it rests on, which the support's entry counts. The reason is the moved floor item's,
                 // found by walking down the supports; a support only snapped gives `alignment`.
@@ -1424,16 +1667,26 @@ struct RepairSession {
                     base = below
                     reason = reasons[base]
                 }
-                let action: RepairEntry.Action = reason == nil ? .snapped : .shifted
                 let note =
                     reason == nil
                     ? "Moved and turned with \(support), which it rests on, as that was squared to the room "
                         + "(\(Length.feetAndInches(displacement)))."
                     : "Moved with \(support), which it rests on (\(Length.feetAndInches(displacement)))."
+                if let vertical {
+                    // Set down by the settle, or with what was: the settle's entry, whatever its support did after.
+                    if settled[item.id] != nil { moved += 1 }
+                    log.append(
+                        RepairEntry(
+                            itemID: item.id, action: .shifted, ruleID: "surfaceSupported", displacement: displacement,
+                            rotation: rotation,
+                            note: "\(vertical). Then " + note.prefix(1).lowercased() + note.dropFirst()))
+                    continue
+                }
                 log.append(
                     RepairEntry(
-                        itemID: item.id, action: action, ruleID: reason?.ruleID ?? "alignment",
-                        displacement: displacement, rotation: rotation, note: note))
+                        itemID: item.id, action: reason == nil ? .snapped : .shifted,
+                        ruleID: reason?.ruleID ?? "alignment", displacement: displacement, rotation: rotation,
+                        note: note))
                 continue
             }
             if turned { snapped += 1 }
@@ -1475,6 +1728,7 @@ struct RepairSession {
                     "Moved \(Length.feetAndInches(displacement)) \(heading(direction)) to "
                     + "\(reason?.phrase ?? "clear a hard rule")"
                 if turned { note += ", after it was \(turnNote)" }
+                if let vertical { note += ". \(vertical) first" }
                 log.append(
                     RepairEntry(
                         itemID: item.id, action: .shifted, ruleID: reason?.ruleID, displacement: displacement,
@@ -1484,6 +1738,13 @@ struct RepairSession {
                     RepairEntry(
                         itemID: item.id, action: .snapped, ruleID: "alignment", displacement: 0, rotation: rotation,
                         note: turnNote.prefix(1).uppercased() + turnNote.dropFirst() + "."))
+            } else if let vertical {
+                // A settle is a move straight up or down: shifted, with no displacement in plan.
+                if settled[item.id] != nil { moved += 1 }
+                log.append(
+                    RepairEntry(
+                        itemID: item.id, action: .shifted, ruleID: "surfaceSupported", displacement: 0, rotation: 0,
+                        note: vertical + "."))
             } else {
                 log.append(
                     RepairEntry(
@@ -1579,11 +1840,12 @@ final class EvaluationCount: @unchecked Sendable {
 }
 
 extension RuleCatalog {
-    /// `evaluate(prepared:layout:mode:)`, counted in `count`.
-    func evaluate(prepared: PreparedRoom, layout: Layout, mode: EvaluationMode, counting count: EvaluationCount)
-        -> RuleReport
-    {
+    /// `evaluate(prepared:layout:mode:profile:)`, counted in `count`.
+    func evaluate(
+        prepared: PreparedRoom, layout: Layout, mode: EvaluationMode, profile: DesignProfile? = nil,
+        counting count: EvaluationCount
+    ) -> RuleReport {
         count.add()
-        return evaluate(prepared: prepared, layout: layout, mode: mode)
+        return evaluate(prepared: prepared, layout: layout, mode: mode, profile: profile)
     }
 }

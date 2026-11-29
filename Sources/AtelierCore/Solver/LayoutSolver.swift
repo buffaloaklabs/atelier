@@ -10,8 +10,9 @@ import Foundation
 ///    scored in `.scores` mode. When every partial layout ends at a required item and optional items were placed before
 ///    it, the search runs again with the optional items placed last, so they are dropped when they leave no room.
 /// 3. Every complete layout is evaluated in `.full`; one that fails a hard rule goes through `LayoutRepairer` with
-///    `RepairOptions.standard`, and a repaired layout that breaks a relation's sense that held before the repair is
-///    discarded with its reason.
+///    `RepairOptions.standard` and a predicate that skips any clearing move breaking a relation's sense that held
+///    before the repair, so repair tries the next move; a repaired layout that still breaks one is discarded with its
+///    reason.
 /// 4. `HillClimb` refines the best valid layouts by small moves, turns and swaps, and every solver-placed item of
 ///    each is wiggled and stepped off any reading that jumps (`HillClimb.steady`). A move may not break a relation
 ///    that held before it; it may leave an already broken one broken, or mend it.
@@ -210,6 +211,76 @@ enum PlacementOrder {
             }
     }
 
+    /// What a lookahead checks for one dependent of an item about to be placed (`dependentChecks(of:in:placed:)`).
+    enum Lookahead: Equatable {
+        /// A pose for an item placed only beside or flanking it.
+        case beside
+        /// A pose for the seat's focal item at which the seat's `facesFocalPoint` holds.
+        case focal(seatID: String)
+        /// A pose for each unplaced member of an `around`, placed one after another, adding no hard failure.
+        case around
+        /// A pose for a wall-mounted item `centeredOn` it.
+        case wallPiece
+        /// A pose for a rug under the members of its `onRug` relations that stand once it is placed.
+        case rug
+    }
+
+    /// The unplaced items whose pose depends on where `item` stands, in the order a lookahead checks them, without
+    /// duplicates: those placed only beside or flanking it (`isPlacedOnlyBeside`); when `item` is a seat facing its
+    /// zone's focal point and that point is an unplaced item, that focal item (the circle case: the seat was placed
+    /// before what it faces); the unplaced members of each `around` `item` belongs to, as a member or as the table they
+    /// go around, in the relation's order; each wall-mounted item `centeredOn` `item`; and each unplaced required rug an `onRug` relation stands
+    /// `item` on. An optional rug is left out: one that finds no pose is dropped at `droppedItemPenalty`, while seats
+    /// set close for it can cost the layout more (in `dinner-party-hosts` the rug's lookahead took the best layout
+    /// from 0.97 without the rug to 0.83 with it); a required one with no pose ends the search. The rug is checked for the members standing once `item` is, not only when `item` is the last of them: the
+    /// rectangle a rug must cover only grows as members join it, so a first armchair set too far from its sofa for any
+    /// rug in range leaves no second armchair that could mend it. `placed` holds the IDs already standing, kept items
+    /// among them, and not `item`'s.
+    static func dependents(of item: ItemIntent, in intent: DesignIntent, placed: Set<String>) -> [ItemIntent] {
+        dependentChecks(of: item, in: intent, placed: placed).map(\.item)
+    }
+
+    /// `dependents(of:in:placed:)`, each with what its lookahead checks.
+    static func dependentChecks(of item: ItemIntent, in intent: DesignIntent, placed: Set<String>)
+        -> [(item: ItemIntent, check: Lookahead)]
+    {
+        let byID = Dictionary(intent.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        func unplaced(_ id: String) -> Bool { id != item.id && !placed.contains(id) && byID[id] != nil }
+        var result: [(item: ItemIntent, check: Lookahead)] = []
+        func add(_ id: String, _ check: Lookahead) {
+            guard unplaced(id), let dependent = byID[id], !result.contains(where: { $0.item.id == id }) else { return }
+            result.append((dependent, check))
+        }
+        for dependent in intent.items where isPlacedOnlyBeside(dependent, of: item.id, in: intent) {
+            add(dependent.id, .beside)
+        }
+        let facesFocal = intent.relationships.contains { relationship in
+            if case .facesFocalPoint(let id, _) = relationship { return id == item.id }
+            return false
+        }
+        if facesFocal, case .item(let focal)? = intent.zones.first(where: { $0.id == item.zoneID })?.focalPoint {
+            add(focal, .focal(seatID: item.id))
+        }
+        for relationship in intent.relationships {
+            guard case .around(let members, let target) = relationship,
+                members.contains(item.id) || target == .item(id: item.id)
+            else { continue }
+            for member in members { add(member, .around) }
+        }
+        for relationship in intent.relationships {
+            guard case .centeredOn(let id, .item(let target)) = relationship, target == item.id,
+                byID[id]?.mount == .wall
+            else { continue }
+            add(id, .wallPiece)
+        }
+        let rugs = intent.relationships.compactMap { relationship -> String? in
+            guard case .onRug(let members, let rug, _) = relationship, members.contains(item.id) else { return nil }
+            return rug
+        }
+        for rug in rugs where byID[rug]?.required == true { add(rug, .rug) }
+        return result
+    }
+
     /// Whether one of `item`'s relations refers to a placed item or to the room (an opening, a fixed feature, a point on
     /// a wall, or its zone's focal point when that is not an unplaced item).
     static func isRelatedToPlaced(_ item: ItemIntent, in intent: DesignIntent, placed: Set<String>) -> Bool {
@@ -313,7 +384,9 @@ struct SolverRun {
         var budget = EvaluationBudget(total: max(options.evaluationBudget, 0))
         let search = SolverSearch(
             intent: intent, kept: input.keptItems, room: room, options: options, workers: workers,
-            provenance: LayoutProvenance(path: .intent, model: input.model, createdAt: input.createdAt))
+            provenance: LayoutProvenance(
+                path: .intent, model: input.model, createdAt: input.createdAt, profileID: input.profile?.id),
+            profile: input.profile)
 
         // The beam search, and again with optional items last when every partial layout ended at a required item.
         let order = PlacementOrder.order(intent, kept: input.keptItems)
@@ -322,7 +395,8 @@ struct SolverRun {
         var beamShare = share
         var beam = BeamSearch(search: search).run(
             order: order, budget: &beamBudget, generator: generator.split(0))
-        budget.used += share - beamBudget
+        // The lookaheads' judging of seated `around` members is charged too, outside the beam's share.
+        budget.used += share - beamBudget + beam.lookaheadEvaluations
         if Task.isCancelled { return output(evaluations: budget.used, notes: [LayoutSolver.canceledNote]) }
         if beam.complete.isEmpty, let ended = beam.ended,
             let at = order.firstIndex(where: { $0.id == ended.itemID }),
@@ -332,9 +406,12 @@ struct SolverRun {
             let again = min(share, budget.remaining)
             beamBudget = again
             beamShare = again
+            // Its lookaheads may spend only what the search has left after the pass's own budget, so the two passes
+            // together stay within the search's budget.
             let second = BeamSearch(search: search).run(
-                order: reordered, budget: &beamBudget, generator: generator.split(1))
-            budget.used += again - beamBudget
+                order: reordered, budget: &beamBudget, generator: generator.split(1),
+                lookaheadBudget: max(budget.remaining - again, 0))
+            budget.used += again - beamBudget + second.lookaheadEvaluations
             beam = second
             if Task.isCancelled { return output(evaluations: budget.used, notes: [LayoutSolver.canceledNote]) }
         }
@@ -385,12 +462,15 @@ struct SolverRun {
             refined[index].layout.items.map(\.id).filter { !keptIDs.contains($0) }.map { (index, $0) }
         }
         let wiggleCount = HillClimb.wiggles.count
+        let objectives = refined.map { search.objective($0.report, of: $0.layout) }
         // The final reports are kept back.
         let affordable = min(checks.count, max(budget.remaining - refined.count, 0) / max(wiggleCount, 1))
         let shaky = ParallelWork.map(affordable * wiggleCount, workers: workers) { job -> Bool in
             let (index, id) = checks[job / wiggleCount]
             let candidate = refined[index]
-            return climber.moves(candidate.layout, id, by: HillClimb.wiggles[job % wiggleCount], from: candidate.report)
+            return climber.moves(
+                candidate.layout, id, by: HillClimb.wiggles[job % wiggleCount], from: candidate.report,
+                score: objectives[index])
         }
         budget.used += affordable * wiggleCount
         var suspects = Array(repeating: [String](), count: refined.count)
@@ -415,20 +495,22 @@ struct SolverRun {
         let finals = ParallelWork.map(refined.count, workers: workers) { index -> ScoredLayout in
             let candidate = refined[index]
             let steady = steadied[index]
-            let report = RuleCatalog.standard.evaluate(prepared: room, layout: steady.layout, mode: .full)
+            let report = search.evaluate(steady.layout, mode: .full)
+            let fit = search.fit(steady.layout)
             return ScoredLayout(
                 layout: steady.layout, report: report, repairLog: candidate.repairLog,
                 droppedItemIDs: candidate.dropped, preferencesMet: search.preferences(in: steady.layout),
                 preferencesTotal: search.preferencesTotal(in: steady.layout), steppedItemIDs: steady.stepped,
-                unsteadyItemIDs: steady.unsteady)
+                unsteadyItemIDs: steady.unsteady, fit: fit,
+                objective: fit.map { _ in search.objective(report, fit: fit) })
         }
         budget.used += finals.count
-        let (valid, brokenAtEnd) = search.returnable(finals)
+        let (valid, brokenAtEnd, yawReasons) = search.returnable(finals)
         // Ranked as the beam ranks, with every layout that could not be made steady after those that could.
         let byScore = LayoutSolver.rank(
             valid.map {
                 .init(
-                    hardFailures: 0, softScore: $0.report.softScore, dropped: $0.droppedItemIDs.count,
+                    hardFailures: 0, softScore: $0.objective ?? $0.report.softScore, dropped: $0.droppedItemIDs.count,
                     preferences: $0.preferencesMet, constants: room.constants)
             },
             limit: valid.count
@@ -443,6 +525,8 @@ struct SolverRun {
             chosen[index].layout.name = "Solution \(index + 1)"
         }
         var notes = finished.rejections + budgetNotes
+        // Under a profile, a layout dropped for a yaw its profile does not allow says so; none is dropped without one.
+        notes += yawReasons.prefix(3)
         if chosen.isEmpty { notes += brokenAtEnd.prefix(3).map(\.reason) }
         if chosen.count < options.count {
             let alike = ranked.count - chosen.count
@@ -523,11 +607,14 @@ struct SolverSearch: Sendable {
     let zones: [Zone]
     /// The intent's anchors, whose walls `Diversity` compares.
     let anchorIDs: Set<String>
+    /// The design profile the search works within; `nil` for none (`SolverInput.profile`).
+    let profile: DesignProfile?
 
     init(
         intent: DesignIntent, kept: [PlacedItem], room: PreparedRoom, options: SolverOptions, workers: Int,
-        provenance: LayoutProvenance
+        provenance: LayoutProvenance, profile: DesignProfile? = nil
     ) {
+        self.profile = profile
         self.intent = intent
         self.kept = kept
         self.room = room
@@ -550,12 +637,106 @@ struct SolverSearch: Sendable {
             style: intent.style, rationale: intent.rationale, provenance: provenance)
     }
 
+    /// Whether the search's profile `allowsAngledFurniture`, so `faces` and `facesFocalPoint` accept an item's
+    /// `ProfileYaws` (`RelationGeometry.check(…angledFurniture:)`); `false` with no profile.
+    var angledFurniture: Bool { profile?.allowsAngledFurniture == true }
+
+    /// `layout` judged by the rule catalog in `mode`, under the search's profile: every evaluation the search makes.
+    func evaluate(_ layout: Layout, mode: EvaluationMode) -> RuleReport {
+        RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: mode, profile: profile)
+    }
+
+    /// The fit of `layout` to the search's profile, `nil` with none. A partial layout (`complete` false) is judged on
+    /// the pose measures alone (`TendencyMeasure.isPoseMeasure`), whose value on it estimates the complete layout's;
+    /// the counts and `openFloor` read what the intent places, so they enter only on complete layouts.
+    func fit(_ layout: Layout, complete: Bool = true) -> ProfileFit? {
+        guard let profile else { return nil }
+        let readings = TendencyReadings.measure(layout, in: room)
+        return ProfileFit.fit(
+            complete ? readings : readings.poseMeasuresOnly(), profile: profile, constants: room.constants)
+    }
+
+    /// What the search maximizes for `layout`, whose report under the profile is `report`: the soft score less
+    /// `RuleConstants.profileTermWeight` × the fit's graded miss (`ProfileFit.searchMiss`, the reported miss with a
+    /// bounded tail past its cap), so the term is at most the weight × (1 + `profileMissTailShare`), 0.048, below
+    /// `droppedItemPenalty`; a term, never a screen, since a room may not meet a profile at all. With no profile it is
+    /// the soft score itself.
+    func objective(_ report: RuleReport, of layout: Layout, complete: Bool = true) -> Double {
+        objective(report, fit: fit(layout, complete: complete))
+    }
+
+    /// `objective(_:of:complete:)` with the fit already measured.
+    func objective(_ report: RuleReport, fit: ProfileFit?) -> Double {
+        guard let fit else { return report.softScore }
+        return report.softScore - room.constants.profileTermWeight * fit.searchMiss(constants: room.constants)
+    }
+
+    /// Whether `item`'s yaw is one the search may return under the profile: one of the room's allowed yaws; for a rug
+    /// under a profile that `allowsRugsOffDirections`, also one turned `profileRugTurn` either way from them; and for
+    /// floor furniture with a front under a profile that `allowsAngledFurniture`, a yaw of its `ProfileYaws` set where
+    /// it stands (the room's yaws, the 15° steps the set keeps, and for a lounge seat the yaw facing its zone's focal
+    /// point), the one set every reader checks against. Within 1e-6°.
+    func yawIsAllowed(_ item: PlacedItem, in layout: Layout) -> Bool {
+        func on(_ yaws: [Double]) -> Bool {
+            yaws.contains { RoomDirections.difference($0, item.yawDegrees, period: 360) <= 1e-6 }
+        }
+        let roomYaws = room.directions.yaws
+        if on(roomYaws) { return true }
+        guard let profile else { return false }
+        if item.kind == .rug {
+            guard profile.allowsRugsOffDirections else { return false }
+            let turn = room.constants.profileRugTurn
+            return on(roomYaws.flatMap { [$0 + turn, $0 - turn] })
+        }
+        guard profile.allowsAngledFurniture, ProfileYaws.gainsExtraYaws(item) else { return false }
+        let zone = item.zoneID.flatMap { layout.zone($0) }
+        return on(ProfileYaws.yaws(for: item, zone: zone, in: room, layout: layout, angled: true))
+    }
+
+    /// The first item not kept whose yaw `yawIsAllowed` refuses, with a reason; `nil` with no profile, which leaves
+    /// every yaw on the room's allowed directions.
+    func yawProblem(in layout: Layout) -> (itemID: String, reason: String)? {
+        guard profile != nil else { return nil }
+        let keptIDs = Set(kept.map(\.id))
+        for item in layout.items where !keptIDs.contains(item.id) && !yawIsAllowed(item, in: layout) {
+            return (
+                item.id,
+                "\(item.id) stands at " + String(format: "%.1f°", item.yawDegrees)
+                    + ", not a yaw its profile allows where it stands."
+            )
+        }
+        return nil
+    }
+
+    /// Under a profile that `allowsAngledFurniture`, turns each lounge seat not kept or locked whose yaw a move left
+    /// off its allowed yaws (one that faced its focal point from where it stood, or the focal item moved) to the yaw of
+    /// its set nearest the yaw facing the focal point from where it stands now, and adds it to `changed`; nothing with
+    /// any other profile or none. The climb, steadying and the repairs inside the search re-aim this way, and the turn
+    /// is judged with the move that caused it.
+    func reaim(_ layout: inout Layout, changed: inout [String]) {
+        guard let profile, profile.allowsAngledFurniture else { return }
+        let keptIDs = Set(kept.map(\.id))
+        for index in layout.items.indices {
+            let item = layout.items[index]
+            guard !keptIDs.contains(item.id), !item.locked, item.kind.isLoungeSeat, ProfileYaws.gainsExtraYaws(item),
+                !yawIsAllowed(item, in: layout)
+            else { continue }
+            let zone = item.zoneID.flatMap { layout.zone($0) }
+            guard let focal = ProfileYaws.focalYaw(for: item, zone: zone, in: room, layout: layout) else { continue }
+            let yaws = ProfileYaws.yaws(for: item, zone: zone, in: room, layout: layout, angled: true)
+            guard let nearest = ProfileYaws.nearest(to: focal, in: yaws) else { continue }
+            layout.items[index].yawDegrees = nearest
+            if !changed.contains(item.id) { changed.append(item.id) }
+        }
+    }
+
     /// The preferences the intent's relations meet in `layout`.
     func preferences(in layout: Layout) -> Int {
         intent.relationships.reduce(0) { total, relationship in
             total
                 + RelationGeometry.check(
-                    relationship, in: layout, room: room, directions: room.directions, constants: room.constants
+                    relationship, in: layout, room: room, directions: room.directions, constants: room.constants,
+                    angledFurniture: angledFurniture
                 ).preferencesMet
         }
     }
@@ -565,7 +746,8 @@ struct SolverSearch: Sendable {
         intent.relationships.reduce(0) { total, relationship in
             total
                 + RelationGeometry.check(
-                    relationship, in: layout, room: room, directions: room.directions, constants: room.constants
+                    relationship, in: layout, room: room, directions: room.directions, constants: room.constants,
+                    angledFurniture: angledFurniture
                 ).preferencesTotal
         }
     }
@@ -575,7 +757,8 @@ struct SolverSearch: Sendable {
     func brokenRelation(in layout: Layout) -> (index: Int, reason: String)? {
         for (index, relationship) in intent.relationships.enumerated() {
             let check = RelationGeometry.check(
-                relationship, in: layout, room: room, directions: room.directions, constants: room.constants)
+                relationship, in: layout, room: room, directions: room.directions, constants: room.constants,
+                angledFurniture: angledFurniture)
             if check.status == .broken { return (index, check.reason ?? "its sense is not met") }
         }
         return nil
@@ -584,17 +767,26 @@ struct SolverSearch: Sendable {
     /// The layouts of `finals` the solver may return, in order: valid, validated, and keeping every relation's sense
     /// (a relation broken when the layout was completed, which the climb could not mend, discards it here); and the
     /// relations the discarded ones broke, the first each broke, once per relation.
-    func returnable(_ finals: [ScoredLayout]) -> (layouts: [ScoredLayout], broken: [FailedRelationship]) {
+    func returnable(_ finals: [ScoredLayout]) -> (
+        layouts: [ScoredLayout], broken: [FailedRelationship], yawReasons: [String]
+    ) {
         var broken: [FailedRelationship] = []
+        var yawReasons: [String] = []
         let layouts = finals.filter { scored in
             guard scored.report.isValid, (try? scored.layout.validated(in: room.room)) != nil else { return false }
+            // Under a profile, every yaw the search returns is one the profile allows where the item stands.
+            if let problem = yawProblem(in: scored.layout) {
+                let line = "A refined layout was dropped: \(problem.reason)"
+                if !yawReasons.contains(line) { yawReasons.append(line) }
+                return false
+            }
             guard let relation = brokenRelation(in: scored.layout) else { return true }
             if !broken.contains(where: { $0.index == relation.index }) {
                 broken.append(FailedRelationship(index: relation.index, reason: relation.reason))
             }
             return false
         }
-        return (layouts, broken)
+        return (layouts, broken, yawReasons)
     }
 
     /// The first relation naming one of `itemIDs` (or any, when it is `nil`) whose sense `layout` breaks and `base`
@@ -606,10 +798,12 @@ struct SolverSearch: Sendable {
         for (index, relationship) in intent.relationships.enumerated() {
             if let itemIDs, !relatedIDs(of: relationship).contains(where: itemIDs.contains) { continue }
             let check = RelationGeometry.check(
-                relationship, in: layout, room: room, directions: room.directions, constants: room.constants)
+                relationship, in: layout, room: room, directions: room.directions, constants: room.constants,
+                angledFurniture: angledFurniture)
             guard check.status == .broken else { continue }
             let before = RelationGeometry.check(
-                relationship, in: base, room: room, directions: room.directions, constants: room.constants)
+                relationship, in: base, room: room, directions: room.directions, constants: room.constants,
+                angledFurniture: angledFurniture)
             if before.status != .broken { return (index, check.reason ?? "its sense is not met") }
         }
         return nil
@@ -627,6 +821,17 @@ struct SolverSearch: Sendable {
             ids.append(focal)
         }
         return ids
+    }
+
+    /// How repairs inside the search run: `RepairOptions.standard`; under a profile that `allowsRugsOffDirections`, rugs
+    /// are not snapped back onto the room's directions, and under one that `allowsAngledFurniture`, furniture snaps onto
+    /// the nearest of the profile's yaws and an item already on one stays.
+    var repairOptions: RepairOptions {
+        guard let profile else { return .standard }
+        var options = RepairOptions.standard
+        options.snapsRugs = !profile.allowsRugsOffDirections
+        options.extraYaws = profile.allowsAngledFurniture
+        return options
     }
 
     /// A complete layout that is valid, with its report and what the solver did to reach it.
@@ -651,8 +856,9 @@ struct SolverSearch: Sendable {
 
     /// Judges every complete layout in `.full`, then repairs those that fail a hard rule, with the kept items locked,
     /// best first, as many as the valid ones fall short of `wanted` (a repair that is rejected costs seconds, and the
-    /// valid layouts already fill the refinement). A repaired layout that breaks a relation's sense that held before
-    /// the repair, and one repair rejects, are discarded with the reason. A relation already broken in a complete
+    /// valid layouts already fill the refinement). Each repair skips a clearing move that breaks a relation's sense
+    /// that held before it (`LayoutRepairer.repairCounting`'s `accepting`) and tries the next. A repaired layout that
+    /// still breaks one, and one repair rejects, are discarded with the reason. A relation already broken in a complete
     /// layout does not discard it here: the climb may mend it, and the returned layouts are judged at the end. Returns
     /// the valid layouts, best first, without duplicates. The final reports of the layouts refined later, at most
     /// `wanted`, are kept back from the judging and the repairs, so the search stays within its budget once they are
@@ -662,7 +868,7 @@ struct SolverSearch: Sendable {
         budget.used += states.count
         let judged = ParallelWork.map(states.count, workers: workers) { index -> (Layout, RuleReport) in
             let layout = self.layout(states[index].items)
-            return (layout, RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .full))
+            return (layout, evaluate(layout, mode: .full))
         }
         var candidates: [Candidate] = []
         var invalid: [Int] = []
@@ -683,19 +889,24 @@ struct SolverSearch: Sendable {
         let repairs = Array(invalid.prefix(min(max(wanted - candidates.count, 0), spare)))
         // The repairs run at once, each capped at an equal share of the budget left, so together they stay within it
         // and each one's result does not depend on the others'.
-        let repairCap = repairs.isEmpty ? 0 : spare / repairs.count
+        // Under a profile that allows angled furniture, a repaired layout whose seat repair moved off the yaw facing its
+        // focal point is judged once more, out of its repair's share.
+        let rejudging = profile?.allowsAngledFurniture == true ? 1 : 0
+        let repairCap = repairs.isEmpty ? 0 : max(spare / repairs.count - rejudging, 1)
         enum Outcome: Sendable {
             case valid(Candidate)
             case repairRejected(String)
             case brokeRelation(FailedRelationship)
         }
         let keptIDs = Set(kept.map(\.id))
-        func outcome(of result: RepairResult, index: Int) -> Outcome {
+        func outcome(of result: RepairResult, index: Int) -> (Outcome, rejudged: Int) {
             guard var repaired = result.layout else {
                 let rejection = result.rejection
-                return .repairRejected(
-                    "Repair rejected a complete layout (\(rejection?.reason.rawValue ?? "unknown")"
-                        + "\(rejection?.ruleID.map { ", \($0)" } ?? "")): \(rejection?.message ?? "")")
+                return (
+                    .repairRejected(
+                        "Repair rejected a complete layout (\(rejection?.reason.rawValue ?? "unknown")"
+                            + "\(rejection?.ruleID.map { ", \($0)" } ?? "")): \(rejection?.message ?? "")"), 0
+                )
             }
             // Kept items come back exactly as given.
             for item in repaired.items.indices {
@@ -704,13 +915,32 @@ struct SolverSearch: Sendable {
                 }
             }
             if let broken = brokenRelation(in: repaired, heldIn: judged[index].0) {
-                return .brokeRelation(
-                    FailedRelationship(index: broken.index, reason: "Repair moved an item so that \(broken.reason)"))
+                return (
+                    .brokeRelation(
+                        FailedRelationship(
+                            index: broken.index, reason: "Repair moved an item so that \(broken.reason)")), 0
+                )
             }
-            return .valid(
-                Candidate(
-                    layout: repaired, report: result.report, repairLog: result.log, dropped: states[index].dropped,
-                    preferences: preferences(in: repaired)))
+            // A seat repair moved off the yaw facing its focal point faces it again, and the layout is judged again.
+            var report = result.report
+            var reaimed: [String] = []
+            reaim(&repaired, changed: &reaimed)
+            if !reaimed.isEmpty {
+                report = evaluate(repaired, mode: .full)
+                guard report.isValid else {
+                    return (
+                        .repairRejected(
+                            "Repair's layout failed a hard rule once \(reaimed.joined(separator: ", ")) faced its "
+                                + "focal point again."), 1
+                    )
+                }
+            }
+            return (
+                .valid(
+                    Candidate(
+                        layout: repaired, report: report, repairLog: result.log, dropped: states[index].dropped,
+                        preferences: preferences(in: repaired))), reaimed.isEmpty ? 0 : 1
+            )
         }
         let repaired = ParallelWork.map(repairs.count, workers: workers) { position -> (Outcome, Int) in
             let index = repairs[position]
@@ -718,9 +948,21 @@ struct SolverSearch: Sendable {
             for item in locked.items.indices where keptIDs.contains(locked.items[item].id) {
                 locked.items[item].locked = true
             }
+            // A clearing move that breaks a relation that held before the repair is skipped for the next, judged on the
+            // layout as the search would keep it (a seat re-aimed at its focal point under an angled profile), so a
+            // repair slides a sofa along its wall point's normal, or moves something else, rather than off the point.
+            let base = judged[index].0
+            let search = self
             let (result, evaluations) = LayoutRepairer.repairCounting(
-                locked, in: room, options: .standard, evaluationCap: repairCap)
-            return (outcome(of: result, index: index), evaluations)
+                locked, in: room, options: repairOptions, evaluationCap: repairCap, profile: profile,
+                accepting: { candidate in
+                    var aimed = candidate
+                    var changed: [String] = []
+                    search.reaim(&aimed, changed: &changed)
+                    return search.brokenRelation(in: aimed, heldIn: base) == nil
+                })
+            let (verdict, rejudged) = outcome(of: result, index: index)
+            return (verdict, evaluations + rejudged)
         }
         // A repair is charged the evaluations it made, at most its cap.
         budget.used += repaired.reduce(0) { $0 + $1.1 }
@@ -744,7 +986,7 @@ struct SolverSearch: Sendable {
         let order = LayoutSolver.rank(
             unique.map {
                 .init(
-                    hardFailures: 0, softScore: $0.report.softScore, dropped: $0.dropped.count,
+                    hardFailures: 0, softScore: objective($0.report, of: $0.layout), dropped: $0.dropped.count,
                     preferences: $0.preferences, constants: room.constants)
             }, limit: unique.count)
         let rejectionLines = rejections.prefix(3).map { $0 } + failed.prefix(3).map { $0.reason }

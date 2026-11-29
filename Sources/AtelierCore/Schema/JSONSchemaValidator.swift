@@ -144,7 +144,9 @@ public enum JSONSchemaValidator {
         }
     }
 
-    private static func matches(_ text: String, pattern: String) -> Bool {
+    /// Whether `text` matches `pattern` as the validator reads a schema's `pattern`, so a contract's own validation can
+    /// apply the same rule.
+    static func matches(_ text: String, pattern: String) -> Bool {
         guard let expression = try? NSRegularExpression(pattern: pattern) else { return false }
         let range = NSRange(text.startIndex..., in: text)
         return expression.firstMatch(in: text, range: range) != nil

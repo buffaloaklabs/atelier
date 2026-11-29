@@ -158,6 +158,11 @@
       },
       "type" : "array"
     },
+    "profileID" : {
+      "description" : "The design profile the design should follow, when the user named one.",
+      "pattern" : "^[a-z0-9-]{1,80}$",
+      "type" : "string"
+    },
     "requiredKinds" : {
       "items" : {
         "enum" : [

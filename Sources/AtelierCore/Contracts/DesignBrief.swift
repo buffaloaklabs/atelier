@@ -14,6 +14,9 @@ public struct DesignBrief: Codable, Sendable, Equatable {
     public var requiredKinds: [FurnitureKind]
     /// Items the user is keeping where they are: locked and placed by `user`.
     public var keptItems: [PlacedItem]
+    /// The design profile the design should follow (`DesignProfile.id`), when the user named one; `nil`, and left out
+    /// of the JSON, otherwise.
+    public var profileID: String?
 
     public init(
         schemaVersion: Int = DesignBrief.currentSchemaVersion,
@@ -21,7 +24,8 @@ public struct DesignBrief: Codable, Sendable, Equatable {
         roomType: RoomType,
         requiredZones: [ZonePurpose],
         requiredKinds: [FurnitureKind],
-        keptItems: [PlacedItem]
+        keptItems: [PlacedItem],
+        profileID: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.text = text
@@ -29,5 +33,6 @@ public struct DesignBrief: Codable, Sendable, Equatable {
         self.requiredZones = requiredZones
         self.requiredKinds = requiredKinds
         self.keptItems = keptItems
+        self.profileID = profileID
     }
 }

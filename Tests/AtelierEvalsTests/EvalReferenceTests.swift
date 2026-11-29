@@ -53,7 +53,8 @@ struct EvalReferenceTests {
     /// The review's office layout: the desk chair faces the wall in the far corner, 1.5 m from the desk, and the lamp
     /// hangs over bare floor. `deskChairAtDesk`, one of the case's expected rules since Task 6, scores it 0, which
     /// lowers its soft score; it stays above the case's minimum of 0.70, parked until the owner's ratings settle it
-    /// (entry 60), so the case still passes it. Its desk is in no zone, which the outcome reports without failing it.
+    /// (entry 60). Since Task 9 the case fails it all the same: its lamp rests on nothing, which `surfaceSupported`
+    /// makes invalid (entry 196). Its desk is in no zone, which the outcome reports without failing it.
     @Test func theOfficeLayoutWithItsChairInACornerFailsDeskChairAtDesk() throws {
         let cases = try EvalSuite.load(from: casesDirectory, fixtures: fixtures)
         let evalCase = try #require(cases.first { $0.id == "office-small--video-calls" })
@@ -66,7 +67,8 @@ struct EvalReferenceTests {
         #expect(report.summaries.first { $0.ruleID == "deskChairAtDesk" }?.score == 0)
         #expect(report.softScore >= evalCase.minimumSoftScore, "\(report.softScore)")
         let outcome = EvalReference.outcome(of: layout, for: evalCase, in: room)
-        #expect(outcome.passed)
+        #expect(!outcome.passed)
+        #expect(outcome.hardFailuresByRule == ["surfaceSupported": 1])
         #expect(outcome.missingRules.isEmpty)
         #expect(outcome.unzonedKinds == ["desk", "bookshelf", "tableLamp"])
     }

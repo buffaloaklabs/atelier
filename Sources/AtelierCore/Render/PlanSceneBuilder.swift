@@ -513,7 +513,7 @@ private struct SceneBuilder {
     /// Clearances and walkways, and failures drawn by severity: a hard failure solid red with a heavier stroke and a
     /// tag beside it naming the rule and the measured value; a soft failure amber and dashed, with no tag. A
     /// measurement overlay with a label (a walkway's width at its narrowest point) gets that label in its failure's
-    /// color.
+    /// color. A finding a profile deferred draws nothing.
     mutating func addOverlays() {
         guard let report else { return }
         var seen = Set<PlanScene.Shape>()
@@ -525,7 +525,8 @@ private struct SceneBuilder {
                 SceneBuilder.outlineKey($0.footprint.corners.map(scenePoint))
             })
         var tagged = Set<String>()
-        for finding in report.findings {
+        // A deferred finding is left to the profile, so it draws nothing, not even its clearances.
+        for finding in report.findings where finding.status != .deferred {
             let failing = finding.status == .fail
             let failureStyle: PlanScene.StyleClass = finding.severity == .hard ? .violation : .softViolation
             for overlay in finding.overlays {

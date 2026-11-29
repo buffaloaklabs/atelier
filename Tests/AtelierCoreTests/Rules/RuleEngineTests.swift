@@ -20,12 +20,12 @@ struct RuleEngineTests {
         ("living-narrow", "walkway-50-cm", "passageConnectivity"),
     ]
 
-    @Test func catalogHasTheSevenHardRulesInOrder() {
+    @Test func catalogHasTheEightHardRulesInOrder() {
         let hard = RuleCatalog.standard.rules.filter { $0.severity == .hard }.map(\.id.rawValue)
         #expect(
             hard == [
                 "containment", "noOverlap", "fixedFeatureClear", "doorSwingClear", "doorApproachClear",
-                "fireplaceClear", "passageConnectivity",
+                "fireplaceClear", "surfaceSupported", "passageConnectivity",
             ])
         #expect(Set(RuleCatalog.standard.rules.map(\.id)).count == RuleCatalog.standard.rules.count)
     }

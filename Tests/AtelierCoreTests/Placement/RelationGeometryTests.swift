@@ -173,7 +173,7 @@ struct RelationGeometryTests {
         let pair = [bed, nightstand("left", x: 0.98), nightstand("right", x: 3.02)]
         let flanked = try F.check(flanking, pair, in: room)
         #expect(flanked.status == .holds)
-        #expect(flanked.preferencesMet == 2)
+        #expect(flanked.preferencesMet == 4)
         let head = 2 * c.nightstandHeadShare
         #expect(try status(flanking, [bed, nightstand("left", x: 0.98, z: head - 0.01), pair[2]]) == .holds)
         #expect(try status(flanking, [bed, nightstand("left", x: 0.98, z: head + 0.01), pair[2]]) == .broken)

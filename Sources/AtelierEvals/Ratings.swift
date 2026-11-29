@@ -6,15 +6,20 @@ public struct Rating: Codable, Sendable, Equatable {
     public var caseID: String
     public var model: String
     public var path: String
+    /// The profile of the layout rated (`CaseOutcome.profileID`); `nil`, and absent from the file, for none.
+    public var profileID: String?
     /// 1 to 5, or 0 for a layout with notes but no rating yet.
     public var stars: Int
     public var notes: String
     public var ratedAt: Date
 
-    public init(caseID: String, model: String, path: String, stars: Int, notes: String, ratedAt: Date) {
+    public init(
+        caseID: String, model: String, path: String, profileID: String? = nil, stars: Int, notes: String, ratedAt: Date
+    ) {
         self.caseID = caseID
         self.model = model
         self.path = path
+        self.profileID = profileID
         self.stars = stars
         self.notes = notes
         self.ratedAt = ratedAt
@@ -35,7 +40,9 @@ public enum Ratings {
         }
         let keys = Set(store.outcomes().map(\.key))
         for rating in incoming {
-            guard keys.contains(CaseOutcome.key(caseID: rating.caseID, model: rating.model, path: rating.path)) else {
+            let key = CaseOutcome.key(
+                caseID: rating.caseID, model: rating.model, path: rating.path, profileID: rating.profileID)
+            guard keys.contains(key) else {
                 throw RatingsError.unknownOutcome(caseID: rating.caseID, model: rating.model, path: rating.path)
             }
             guard (0...5).contains(rating.stars) else {
@@ -64,7 +71,7 @@ public enum Ratings {
     }
 
     private static func sameLayout(_ a: Rating, _ b: Rating) -> Bool {
-        a.caseID == b.caseID && a.model == b.model && a.path == b.path
+        a.caseID == b.caseID && a.model == b.model && a.path == b.path && a.profileID == b.profileID
     }
 }
 

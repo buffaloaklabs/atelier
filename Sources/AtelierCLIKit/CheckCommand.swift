@@ -1,5 +1,6 @@
 import ArgumentParser
 import AtelierCore
+import AtelierDesigner
 import Foundation
 
 /// `atelier check`: evaluates every design rule on a layout and prints the report.
@@ -22,13 +23,20 @@ public struct CheckCommand: ParsableCommand {
     @Flag(help: "List every rule and finding, including passes and rules that do not apply.")
     var verbose = false
 
+    @Option(
+        help: ArgumentHelp(
+            "The ID of a design profile to evaluate under; without it, the layout's own profile when it names a loaded "
+                + "one.",
+            valueName: "id"))
+    var profile: String?
+
     /// Where fixture names are looked up; tests point it at the repo's fixtures.
     var fixturesRoot: URL?
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case room, layout, json, verbose
+        case room, layout, json, verbose, profile
     }
 
     public func run() throws {
@@ -49,7 +57,8 @@ public struct CheckCommand: ParsableCommand {
             print(error.description, to: &errors)
             throw ExitCode(2)
         }
-        let report = RuleCatalog.standard.evaluate(room: loadedRoom, layout: loadedLayout)
+        let chosen = try resolveProfile(for: loadedLayout, errors: &errors)
+        let report = RuleCatalog.standard.evaluate(room: loadedRoom, layout: loadedLayout, profile: chosen)
         if json {
             let data: Data
             do {
@@ -65,5 +74,38 @@ public struct CheckCommand: ParsableCommand {
                 to: &output)
         }
         if !report.isValid { throw ExitCode.failure }
+    }
+
+    /// The profile to evaluate under: `--profile`, which must name a loaded profile (else exit 2), or the layout's
+    /// `provenance.profileID` when it names one. A layout naming a profile that cannot be loaded is checked with none,
+    /// with a note on `errors`. The playbook is read only when a profile is asked for.
+    private func resolveProfile(
+        for layout: Layout, errors: inout some TextOutputStream
+    ) throws -> DesignProfile? {
+        guard let id = profile ?? layout.provenance.profileID else { return nil }
+        let given = profile != nil
+        let playbook: Playbook
+        do throws(PlaybookError) {
+            playbook = try PlaybookCommand.load(CommandEnvironment.current.variables)
+        } catch {
+            if given {
+                print(error.description, to: &errors)
+                throw ExitCode(2)
+            }
+            print(
+                "The layout names profile '\(id)', but the playbook could not be loaded (\(error.description)); "
+                    + "checking with no profile.", to: &errors)
+            return nil
+        }
+        if let found = playbook.profile(id: id) { return found }
+        let known = playbook.profiles.map(\.id).joined(separator: ", ")
+        if given {
+            print("No profile with ID '\(id)'; the profiles are \(known).", to: &errors)
+            throw ExitCode(2)
+        }
+        print(
+            "The layout names profile '\(id)', which is not loaded (the profiles are \(known)); checking with no "
+                + "profile.", to: &errors)
+        return nil
     }
 }

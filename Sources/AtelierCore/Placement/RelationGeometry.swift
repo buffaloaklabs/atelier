@@ -53,14 +53,22 @@ public struct RelationCheck: Sendable, Equatable {
 ///   pending only while its target or rug, or every one of its items, is missing.
 public enum RelationGeometry {
     /// Whether `relationship` holds in `layout`, how many of its preferences it meets, and, when broken, why.
+    ///
+    /// With `angledFurniture` (a design profile that `allowsAngledFurniture`), the facing that `faces` and
+    /// `facesFocalPoint` require may also be the yaw of the item's `ProfileYaws` set nearest the bearing to the target
+    /// (a 15° step, or for a lounge seat the yaw facing its zone's focal point); every other relation reads the room's
+    /// yaws as without it. Without it, the check is the one it was before profiles existed.
     public static func check(
         _ relationship: Relationship,
         in layout: Layout,
         room: PreparedRoom,
         directions: RoomDirections,
-        constants: RuleConstants
+        constants: RuleConstants,
+        angledFurniture: Bool = false
     ) -> RelationCheck {
-        let context = Context(layout: layout, room: room.room, prepared: room, directions: directions, c: constants)
+        let context = Context(
+            layout: layout, room: room.room, prepared: room, directions: directions, c: constants,
+            angledFurniture: angledFurniture)
         return context.check(relationship)
     }
 }
@@ -159,6 +167,8 @@ extension RelationGeometry {
         let prepared: PreparedRoom
         let directions: RoomDirections
         let c: RuleConstants
+        /// Whether `faces` and `facesFocalPoint` also accept the yaw of the item's `ProfileYaws` set toward the target.
+        var angledFurniture = false
 
         /// The outcome of judging a sense and its preferences.
         struct Verdict {
@@ -350,7 +360,18 @@ extension RelationGeometry {
             // With no range, the item prefers to be within arm's reach (`besideDefaultGap`).
             let preferred = gapRange ?? LengthRange(min: 0, max: c.besideDefaultGap)
             verdict.prefer(preferred.contains(target.gap(from: item.footprint.shape), slack: 1e-9))
+            // Beside a seat, the item prefers to stand level with the front `besideFrontShare` of its side, where a
+            // lamp lights a seated person and a table serves them, not at its back corner. Beside anything else (a
+            // bed's head, a desk, an opening, a wall point) the preference is not counted.
+            if let box = target.box, target.kind?.isSeating == true {
+                verdict.prefer(Self.isBesideFront(item.position, of: box, constants: c))
+            }
             return verdict
+        }
+
+        /// Whether `point` lies along `box`'s depth within the front `besideFrontShare` of its side.
+        static func isBesideFront(_ point: Vec2, of box: OrientedBox, constants c: RuleConstants) -> Bool {
+            (point - box.center).dot(box.forward) >= box.depth / 2 - c.besideFrontShare * box.depth - 1e-9
         }
 
         /// Whether `point` lies beyond `target`'s side edge on the side `sign` picks (+1 right, −1 left) and projects
@@ -378,8 +399,18 @@ extension RelationGeometry {
         func faces(_ item: PlacedItem, _ point: Vec2, named name: String, distanceRange: LengthRange?) -> Verdict {
             var verdict = Verdict()
             let yaw = directions.facing(from: item.position, toward: point)
+            var facing = RoomDirections.difference(item.yawDegrees, yaw, period: 360) <= 1e-6
+            if !facing && angledFurniture && ProfileYaws.gainsExtraYaws(item) {
+                // The yaw of the item's own set nearest the bearing to the target.
+                let bearing = yawDegrees(of: point - item.position)
+                let zone = item.zoneID.flatMap { layout.zone($0) }
+                let yaws = ProfileYaws.yaws(for: item, zone: zone, in: prepared, layout: layout, angled: true)
+                if let nearest = ProfileYaws.nearest(to: bearing, in: yaws) {
+                    facing = RoomDirections.difference(item.yawDegrees, nearest, period: 360) <= 1e-6
+                }
+            }
             verdict.require(
-                RoomDirections.difference(item.yawDegrees, yaw, period: 360) <= 1e-6,
+                facing,
                 "\(item.id) does not face \(name): it is turned "
                     + String(format: "%.0f°", RoomDirections.difference(item.yawDegrees, yaw, period: 360))
                     + " from the room's direction toward it.")
@@ -454,11 +485,21 @@ extension RelationGeometry {
                     "\(member.id) is not beside the back end of \(name) with its back parallel to \(name)'s back.")
                 if let side { sides.insert(side) }
                 verdict.prefer(target.gap(from: member.footprint.shape) <= c.nightstandGapIdeal.upperBound + 1e-9)
+                // Its back level with the target's back line, as a nightstand stands beside a bed's head.
+                verdict.prefer(Self.backIsLevel(member, with: target, constants: c))
             }
             if members.count >= 2 {
                 verdict.require(sides.count == 2, "The items flanking \(name) are not on both of its sides.")
             }
             return verdict
+        }
+
+        /// Whether `member`'s back lies within `nightstandGapIdeal`'s upper bound of `target`'s back line, ahead of it
+        /// or behind it: a footprint's back edge, or the wall line of an opening or a wall point.
+        static func backIsLevel(_ member: PlacedItem, with target: RelationTarget, constants c: RuleConstants) -> Bool {
+            let line = target.box?.backEdge.midpoint ?? target.point
+            let offset = (member.footprint.backEdge.midpoint - line).dot(target.forward)
+            return abs(offset) <= c.nightstandGapIdeal.upperBound + 1e-9
         }
 
         /// The side of `target` (+1 right, −1 left) whose back end `member` flanks, or `nil`: its center beyond that

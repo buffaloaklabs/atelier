@@ -250,6 +250,10 @@
         }
 
         @Test func aGroupStaysTrackedUntilItsLastProcessIsGoneAndKillAllReachesIt() async throws {
+            try await ProcessGroups.withNewScope { try await groupStaysTrackedUntilItsLastProcessIsGone() }
+        }
+
+        private func groupStaysTrackedUntilItsLastProcessIsGone() async throws {
             let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-track-\(UUID())")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: directory) }
@@ -290,6 +294,175 @@
             ProcessGroups.waitUntilGone([leader], seconds: 5)
             #expect(kill(leader, 0) == -1, "the group's leader \(leader) is not yet reaped")
             reaped.wait()
+        }
+
+        /// A run interrupted while its calls' own SIGTERM has already killed every process of a group, but before
+        /// `Process` has reaped the group's leader, as a busy machine delays: `terminateAll` must still wait for the
+        /// leader, though no process of the group is running. Here the test is the leader's parent and reaps it a
+        /// second late; the group is tracked as a call tracks its CLI's.
+        @Test func terminatingAGroupWhoseProcessesHaveDiedWaitsForItsLeaderToBeReaped() async throws {
+            try await ProcessGroups.withNewScope { try await terminatingDeadGroupWaitsForItsLeader() }
+        }
+
+        private func terminatingDeadGroupWaitsForItsLeader() async throws {
+            let leader = try spawn(["/bin/sleep", "30"])
+            ProcessGroups.beginLaunch()
+            ProcessGroups.endLaunch(tracking: leader)
+            kill(leader, SIGKILL)
+            // Dead and unreaped: the group holds no running process, and the leader keeps its process ID.
+            for _ in 0..<200 where isZombie(leader) == false {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try #require(isZombie(leader) == true)
+            #expect(!ProcessGroups.exists(leader))
+            // The leader is already a zombie, so `waitpid` returns at once.
+            let reaper = Task.detached { [leader] in
+                try? await Task.sleep(for: .seconds(1))
+                var status: Int32 = 0
+                waitpid(leader, &status, 0)
+            }
+            await ProcessGroups.terminateAll(grace: .seconds(5))
+            #expect(kill(leader, 0) == -1, "terminateAll returned before the group's leader \(leader) was reaped")
+            await reaper.value
+            #expect(!ProcessGroups.alive.contains(leader))
+        }
+
+        /// The kernel's state of `pid`: nil once it is gone, else whether it is a zombie.
+        private func isZombie(_ pid: pid_t) -> Bool? {
+            var info = kinfo_proc()
+            var size = MemoryLayout<kinfo_proc>.stride
+            var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
+            guard sysctl(&name, 4, &info, &size, nil, 0) == 0, size > 0 else { return nil }
+            return Int32(info.kp_proc.p_stat) == SZOMB
+        }
+
+        /// Spawns `arguments` in process group `group`, or in a group of its own when it is 0.
+        private func spawn(_ arguments: [String], group: pid_t = 0) throws -> pid_t {
+            var attributes: posix_spawnattr_t?
+            posix_spawnattr_init(&attributes)
+            defer { posix_spawnattr_destroy(&attributes) }
+            posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETPGROUP))
+            posix_spawnattr_setpgroup(&attributes, group)
+            let pointers: [UnsafeMutablePointer<CChar>?] = arguments.map { strdup($0) } + [nil]
+            defer { for pointer in pointers { free(pointer) } }
+            var pid: pid_t = 0
+            try #require(posix_spawn(&pid, arguments[0], nil, &attributes, pointers, environ) == 0)
+            return pid
+        }
+
+        /// A process killed with SIGKILL is skipped by `kill(-pgid, 0)` while it tears itself down, which takes longer
+        /// the more memory it holds and the busier the machine is, though the kernel still lists it as running: a
+        /// group must read as existing until each of its processes is a zombie. The helper holds 512 MB, so its exit
+        /// takes milliseconds. `exists` is read before the helper's state, so a helper that turns into a zombie
+        /// between the two reads is never taken for a miss.
+        @Test func aGroupExistsUntilEachOfItsProcessesIsAZombie() async throws {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-exiting-\(UUID())")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let ready = directory.appending(path: "ready")
+            let leader = try spawn(["/bin/sleep", "30"])
+            let helper = try spawn(
+                [
+                    "/usr/bin/perl", "-e",
+                    #"my $hold = "a" x (512 * 1024 * 1024); open(my $f, ">", $ARGV[0]); close $f; sleep 60;"#,
+                    ready.path,
+                ], group: leader)
+            for _ in 0..<1000 where !FileManager.default.fileExists(atPath: ready.path) {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            try #require(FileManager.default.fileExists(atPath: ready.path))
+            var status: Int32 = 0
+            kill(leader, SIGKILL)
+            waitpid(leader, &status, 0)
+            kill(helper, SIGKILL)
+            var misses = 0
+            var exiting = 0
+            while true {
+                let exists = ProcessGroups.exists(leader)
+                guard let zombie = isZombie(helper) else { break }
+                if zombie {
+                    waitpid(helper, &status, 0)
+                    continue
+                }
+                exiting += 1
+                if !exists { misses += 1 }
+            }
+            #expect(misses == 0, "the group read as empty \(misses) times of \(exiting) while its helper was exiting")
+        }
+
+        /// A tracked leader's ID, once reaped, can be taken by an unrelated process of the same user that leads no
+        /// group. `kill(pid, 0)` then succeeds, so the ID stays tracked, but neither `killAll` nor `terminateAll` may
+        /// signal that process: they signal process groups only. The stand-in is spawned in this process's own group,
+        /// so it leads none, and is tracked by its ID as a call tracks its CLI's.
+        @Test func aTrackedIDOfAProcessLeadingNoGroupIsNotSignaled() async throws {
+            try await ProcessGroups.withNewScope { try await trackedIDLeadingNoGroupIsNotSignaled() }
+        }
+
+        private func trackedIDLeadingNoGroupIsNotSignaled() async throws {
+            var attributes: posix_spawnattr_t?
+            posix_spawnattr_init(&attributes)
+            defer { posix_spawnattr_destroy(&attributes) }
+            let arguments: [UnsafeMutablePointer<CChar>?] = [strdup("/bin/sleep"), strdup("30"), nil]
+            defer { for argument in arguments { free(argument) } }
+            var unrelated: pid_t = 0
+            try #require(posix_spawn(&unrelated, "/bin/sleep", nil, &attributes, arguments, environ) == 0)
+            defer {
+                kill(unrelated, SIGKILL)
+                var status: Int32 = 0
+                waitpid(unrelated, &status, 0)
+            }
+            #expect(kill(-unrelated, 0) == -1 && errno == ESRCH)
+            ProcessGroups.beginLaunch()
+            ProcessGroups.endLaunch(tracking: unrelated)
+            ProcessGroups.killAll()
+            await ProcessGroups.terminateAll(grace: .milliseconds(300))
+            #expect(isZombie(unrelated) == false, "the process leading no group was signaled")
+        }
+
+        /// `killAll` and `terminateAll` reach only the groups of the scope they are called in: the tests of one test
+        /// process share `ProcessGroups`, and a test that ended every tracked group ended other tests' CLIs in flight.
+        @Test func killingAndTerminatingInAScopeSparesACallMadeOutsideIt() async throws {
+            let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-scope-\(UUID())")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let started = directory.appending(path: "started")
+            let outside = Task {
+                try await shell("touch started; sleep 3; echo finished", workingDirectory: directory)
+            }
+            // Canceling a call terminates its CLI's group, so neither call outlives a failed requirement.
+            do {
+                for _ in 0..<6000 where !FileManager.default.fileExists(atPath: started.path) {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                try #require(FileManager.default.fileExists(atPath: started.path))
+            } catch {
+                outside.cancel()
+                _ = try? await outside.value
+                throw error
+            }
+            try await ProcessGroups.withNewScope {
+                let inside = Task { try await shell("sleep 30") }
+                do {
+                    for _ in 0..<6000 where ProcessGroups.alive.isEmpty {
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                    let tracked = ProcessGroups.alive
+                    try #require(tracked.count == 1, "the scope tracks \(tracked), not its one call")
+                } catch {
+                    inside.cancel()
+                    outside.cancel()
+                    _ = try? await inside.value
+                    _ = try? await outside.value
+                    throw error
+                }
+                ProcessGroups.killAll()
+                await ProcessGroups.terminateAll(grace: .milliseconds(300))
+                let ended = try await inside.value
+                #expect(ended.status != 0, "the call inside the scope was not ended")
+            }
+            let output = try await outside.value
+            #expect(output.status == 0, "the call outside the scope ended with status \(output.status)")
+            #expect(String(decoding: output.stdout, as: UTF8.self) == "finished\n")
         }
 
         @Test func cancelingInsideTheGraceEndsAHelperThatHoldsThePipes() async throws {

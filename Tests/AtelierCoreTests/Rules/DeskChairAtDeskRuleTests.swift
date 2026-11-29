@@ -44,7 +44,9 @@ struct DeskChairAtDeskRuleTests {
             .appending(path: "Tests/AtelierEvalsTests/Degenerate/office-small--video-calls--degenerate-1.layout.json")
         let layout = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: url)).validated(in: room)
         let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
-        #expect(report.isValid)
+        // Task 9: its lamp hangs over bare floor, which `surfaceSupported` fails; nothing else is invalid.
+        let hardFailures = report.findings.filter { $0.severity == .hard && $0.status == .fail }
+        #expect(hardFailures.map(\.ruleID) == ["surfaceSupported"] && hardFailures.map(\.itemIDs) == [["lamp-1"]])
         let finding = try Self.finding(report, chair: "chair-1")
         #expect(isClose(try Self.value(finding, "chairDistance"), 1.58, within: 0.01))
         #expect(isClose(try Self.value(finding, "chairAngle"), 90, within: 1e-6))

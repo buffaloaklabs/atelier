@@ -24,6 +24,8 @@ public enum EvalRunError: Error, Equatable, CustomStringConvertible {
     /// The run recorded no prompt, having been made before prompts were recorded, so a resume cannot tell whether
     /// the prompt changed.
     case promptUnrecorded
+    /// A profile the run is asked to design under is not in its playbook, or there is no playbook to find it in.
+    case unknownProfile(id: String, known: [String])
 
     public var description: String {
         switch self {
@@ -50,6 +52,10 @@ public enum EvalRunError: Error, Equatable, CustomStringConvertible {
         case .promptUnrecorded:
             "This run did not record its prompt, so whether the prompt has changed is unknown. Start a new run, or "
                 + "rerun with --allow-prompt-change to go on and record the current prompt."
+        case .unknownProfile(let id, let known):
+            known.isEmpty
+                ? "Profile '\(id)' needs the playbook, which this run does not use (--playbook on)."
+                : "No profile with ID '\(id)'; the profiles are \(known.joined(separator: ", "))."
         }
     }
 }
@@ -100,8 +106,17 @@ public struct EvalRunner: Sendable {
     /// The solver's options on the intent path. Every eval run uses the defaults; tests use small ones, since a debug
     /// build solves far more slowly.
     public var solverOptions: SolverOptions
+    /// The design playbook whose selection and profiles go into every prompt (`--playbook on`); `nil` sends the prompts
+    /// as they were before the playbook existed (`--playbook off`).
+    public var playbook: Playbook?
+    /// The design profile each case is run under, in order, `nil` for none: one call per case, model and profile. The
+    /// default, `[nil]`, is a run without profiles, whose outcomes, keys and `run.json` are as before profiles existed.
+    public var profileIDs: [String?]
     /// Called with `true` as a solve starts and `false` as it ends, for tests that check solves never overlap.
     var onSolve: (@Sendable (Bool) -> Void)?
+
+    /// Whether the run designs under profiles: every outcome then carries its profile and its fit.
+    var runsProfiles: Bool { profileIDs != [nil] }
 
     /// The line a command prints before an intent-path run in a debug build, whose solves run about twenty times slower
     /// than a release build's, so their `solverSeconds` are not comparable with anything; `nil` in a release build.
@@ -128,7 +143,9 @@ public struct EvalRunner: Sendable {
         commit: String? = nil,
         allowPromptChange: Bool = false,
         path: EvalPath = .direct,
-        solverOptions: SolverOptions = SolverOptions()
+        solverOptions: SolverOptions = SolverOptions(),
+        playbook: Playbook? = nil,
+        profileIDs: [String?] = [nil]
     ) {
         self.cases = cases
         self.models = models
@@ -142,13 +159,16 @@ public struct EvalRunner: Sendable {
         self.allowPromptChange = allowPromptChange
         self.path = path
         self.solverOptions = solverOptions
+        self.playbook = playbook
+        self.profileIDs = profileIDs.isEmpty ? [nil] : profileIDs
     }
 
-    /// One case for one model, not yet run.
+    /// One case for one model under one profile, not yet run.
     private struct Work: Sendable {
         var evalCase: EvalCase
         var modelIndex: Int
         var attempt: Int
+        var profileID: String?
     }
 
     /// A finished case: its outcome, and the layout and plan to store with it.
@@ -190,7 +210,17 @@ public struct EvalRunner: Sendable {
     /// `answer` failure whose message gives the conversion's issues or the solver's reasons, and `record.solverSeconds`
     /// is set whenever the solver ran.
     ///
-    /// A rerun must use the settings `run.json` records (`attachPlanImage` and `path`) and, for every case id it
+    /// With a `playbook`, every prompt carries its selection for the case's room type; with `profileIDs` other than
+    /// `[nil]`, each case is run once per profile, its brief naming the profile, so the prompt carries the profile
+    /// (and the owner's personal profile, which wins over it) as `atelier design --profile` builds it, the layout is
+    /// scored under it (with its deferrals; `meetsThreshold` reads the score with them), and the outcome records the
+    /// profile and the layout's fit to it (its readings alone under none). A run with the playbook and no profile
+    /// records the readings too, so it can be set beside a profile run's outcomes under none. The prompt of a case under a profile is
+    /// recorded as `<case>--<profile>`; under none, as the case. Every profile must be in the playbook, or
+    /// `EvalRunError.unknownProfile` is thrown before anything is run.
+    ///
+    /// A rerun must use the settings `run.json` records (`attachPlanImage`, `path`, the playbook and the profile set;
+    /// a run recorded before the playbook reads as off with no profile) and, for every case id it
     /// records, the same room, brief, thresholds and checks; otherwise `EvalRunError.settingDiffers`, `.caseDiffers`
     /// or, when the checks differ, `.checksDiffer` is thrown before anything is run or recorded. `allowPromptChange`
     /// does not override `.checksDiffer`. Every pass records the prompt it uses (`RunInfo.prompts`) and stores its
@@ -206,6 +236,20 @@ public struct EvalRunner: Sendable {
         }
         if let previous, previous.path != path.rawValue {
             throw .settingDiffers(setting: "path", recorded: previous.path, requested: path.rawValue)
+        }
+        if let previous, previous.usesPlaybook != (playbook != nil) {
+            throw .settingDiffers(
+                setting: "playbook", recorded: previous.usesPlaybook ? "on" : "off",
+                requested: playbook != nil ? "on" : "off")
+        }
+        let profileNames = profileIDs.map { $0 ?? RunInfo.noProfile }
+        if let previous, Set(previous.profileSet) != Set(profileNames) {
+            throw .settingDiffers(
+                setting: "profiles", recorded: previous.profileSet.joined(separator: ", "),
+                requested: profileNames.joined(separator: ", "))
+        }
+        for case let id? in profileIDs where playbook?.profile(id: id) == nil {
+            throw .unknownProfile(id: id, known: playbook?.profiles.map(\.id) ?? [])
         }
         // `run.json` records every case in full, so a rerun's case is compared with the recorded one field by field.
         for evalCase in cases {
@@ -247,19 +291,25 @@ public struct EvalRunner: Sendable {
         var info = RunInfo(
             name: previous?.name ?? store.root.lastPathComponent, startedAt: previous?.startedAt ?? Date(),
             models: mergedModels, cases: mergedCases, attachPlanImage: attachPlanImage, prompts: prompts,
-            path: path.rawValue)
+            path: path.rawValue, playbook: playbook != nil ? true : nil, profiles: runsProfiles ? profileNames : nil)
         try? store.writeRunInfo(info)
 
         var queues = models.indices.map { index in
-            cases.compactMap { evalCase -> Work? in
-                let previous = latest[
-                    CaseOutcome.key(caseID: evalCase.id, model: models[index].name, path: path.rawValue)]
-                // A case a usage limit stopped runs again as the same attempt.
-                if let previous, previous.limitStopped {
-                    return Work(evalCase: evalCase, modelIndex: index, attempt: previous.attempt)
+            cases.flatMap { evalCase in
+                profileIDs.compactMap { profileID -> Work? in
+                    let previous = latest[
+                        CaseOutcome.key(
+                            caseID: evalCase.id, model: models[index].name, path: path.rawValue, profileID: profileID)]
+                    // A case a usage limit stopped runs again as the same attempt.
+                    if let previous, previous.limitStopped {
+                        return Work(
+                            evalCase: evalCase, modelIndex: index, attempt: previous.attempt, profileID: profileID)
+                    }
+                    if let previous, !previous.needsRetry { return nil }
+                    return Work(
+                        evalCase: evalCase, modelIndex: index, attempt: (previous?.attempt ?? 0) + 1,
+                        profileID: profileID)
                 }
-                if let previous, !previous.needsRetry { return nil }
-                return Work(evalCase: evalCase, modelIndex: index, attempt: (previous?.attempt ?? 0) + 1)
             }
         }
         let solveGate = SolveGate()
@@ -270,11 +320,13 @@ public struct EvalRunner: Sendable {
                 case .direct:
                     .direct(
                         try DirectLayoutGenerator(
-                            descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages))
+                            descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages,
+                            playbook: playbook))
                 case .intent:
                     .intent(
                         try IntentGenerator(
-                            descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages),
+                            descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages,
+                            playbook: playbook),
                         options: solverOptions, gate: solveGate, onSolve: onSolve)
                 }
             }
@@ -360,7 +412,11 @@ public struct EvalRunner: Sendable {
 
         let keys = Set(
             models.flatMap { model in
-                cases.map { CaseOutcome.key(caseID: $0.id, model: model.name, path: path.rawValue) }
+                cases.flatMap { evalCase in
+                    profileIDs.map {
+                        CaseOutcome.key(caseID: evalCase.id, model: model.name, path: path.rawValue, profileID: $0)
+                    }
+                }
             })
         let failedCalls = store.outcomes().contains {
             keys.contains($0.key) && ($0.transportFailed || $0.setupFailed)
@@ -394,10 +450,13 @@ public struct EvalRunner: Sendable {
         for evalCase in cases {
             // A case whose room cannot be loaded is not run, so it has no prompt.
             guard case .success(let room)? = rooms[evalCase.room] else { continue }
-            texts[evalCase.id] =
-                path == .intent
-                ? IntentPrompt.caseText(room: room, brief: evalCase.brief)
-                : DirectLayoutPrompt.caseText(room: room, brief: evalCase.brief)
+            for profileID in profileIDs {
+                let brief = brief(for: evalCase, profileID: profileID)
+                texts[Self.promptKey(caseID: evalCase.id, profileID: profileID)] =
+                    path == .intent
+                    ? IntentPrompt.caseText(room: room, brief: brief, playbook: playbook)
+                    : DirectLayoutPrompt.caseText(room: room, brief: brief, playbook: playbook)
+            }
         }
         var current = PromptRecord(
             templateDigest: PromptRecord.digest(template), caseDigests: texts.mapValues(PromptRecord.digest),
@@ -425,13 +484,40 @@ public struct EvalRunner: Sendable {
         return records
     }
 
+    /// The key a case's prompt under `profileID` is recorded by: the case's ID, followed by `--<profile>` under one.
+    static func promptKey(caseID: String, profileID: String?) -> String {
+        profileID.map { "\(caseID)--\($0)" } ?? caseID
+    }
+
+    /// The brief a case is run with under `profileID`: the case's own in a run without profiles, else the case's
+    /// naming the profile (none for `nil`).
+    private func brief(for evalCase: EvalCase, profileID: String?) -> DesignBrief {
+        var brief = evalCase.brief
+        if runsProfiles { brief.profileID = profileID }
+        return brief
+    }
+
+    /// `outcome` with the profile its work was run under and, in a run with profiles or the playbook, the layout's fit
+    /// to it (its readings alone under none). A run with neither records neither, as before profiles existed.
+    private func profiled(_ outcome: CaseOutcome, work: Work, room: Room, layout: Layout?) -> CaseOutcome {
+        guard runsProfiles || playbook != nil else { return outcome }
+        var outcome = outcome
+        outcome.profileID = work.profileID
+        if let layout, outcome.generated, let prepared = try? PreparedRoom(room) {
+            outcome.fit = ProfileFit.measure(
+                layout, in: prepared, profile: work.profileID.flatMap { playbook?.profile(id: $0) })
+        }
+        return outcome
+    }
+
     private func perform(
         _ work: Work,
         generator: Generator,
         room: Room,
         reservation: BudgetLedger.Reservation
     ) async -> Finished {
-        let generated = await generator.generate(room: room, brief: work.evalCase.brief)
+        let generated = await generator.generate(
+            room: room, brief: brief(for: work.evalCase, profileID: work.profileID))
         // A call that failed while the run was being canceled was stopped by the cancellation: it says nothing about
         // the model or the service.
         let interrupted = Task.isCancelled && generated.record.failure != nil
@@ -445,7 +531,9 @@ public struct EvalRunner: Sendable {
             let answered = generated.record.solverSeconds != nil
             await ledger.settle(reservation, succeeded: answered || (kind != .transport && kind != .timeout))
         }
-        let outcome = CaseOutcome(evalCase: work.evalCase, generated: generated, attempt: work.attempt)
+        let outcome = profiled(
+            CaseOutcome(evalCase: work.evalCase, generated: generated, attempt: work.attempt), work: work, room: room,
+            layout: generated.layout)
         var svg: String?
         if let layout = generated.layout, let report = generated.report, let planSVG {
             svg = planSVG.svg(room: room, layout: layout, report: report)
@@ -463,9 +551,10 @@ public struct EvalRunner: Sendable {
                 message: "This case was not run: the model reached its usage limit earlier in this run. A resume runs "
                     + "it after the limit resets, without counting a retry.",
                 beforeModelCall: true))
-        let outcome = CaseOutcome(
+        var outcome = CaseOutcome(
             evalCase: work.evalCase, generated: GeneratedLayout(layout: nil, report: nil, record: record),
             attempt: work.attempt)
+        if runsProfiles { outcome.profileID = work.profileID }
         return Finished(modelIndex: work.modelIndex, outcome: outcome, layout: nil, svg: nil)
     }
 
@@ -475,9 +564,10 @@ public struct EvalRunner: Sendable {
         let record = GenerationRecord(
             model: descriptor.name, path: path.rawValue, startedAt: Date(), latencySeconds: 0,
             failure: GenerationRecord.Failure(kind: .setup, message: String(describing: error)))
-        let outcome = CaseOutcome(
+        var outcome = CaseOutcome(
             evalCase: work.evalCase, generated: GeneratedLayout(layout: nil, report: nil, record: record),
             attempt: work.attempt)
+        if runsProfiles { outcome.profileID = work.profileID }
         return Finished(modelIndex: work.modelIndex, outcome: outcome, layout: nil, svg: nil)
     }
 }

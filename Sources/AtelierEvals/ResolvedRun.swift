@@ -13,6 +13,15 @@ public enum ResolvedRun {
         public var description: String
     }
 
+    /// Why a run cannot be re-solved yet, or `nil` when it can: a run made with the playbook or under profiles. The
+    /// re-solve carries neither a case's profile into the brief, the solve and the outcome, nor the playbook into the
+    /// run it writes, so it would solve every answer with no profile and let one case's profile outcomes, which share
+    /// a key and a file stem, overwrite each other. A run whose profiles are only `none` is a run with no profile.
+    public static func refusal(for info: RunInfo) -> String? {
+        guard info.usesPlaybook || info.profileSet != [RunInfo.noProfile] else { return nil }
+        return "an intent run made with the playbook or profiles cannot be re-solved yet."
+    }
+
     /// Converts and solves every latest `intent` outcome of `source` again into `destination`, a new, empty run
     /// directory, and writes its `run.json`, `results.jsonl`, layouts, plans (when `planSVG` is given) and
     /// `report.html`. Returns the outcomes in the source's order, calling `progress` with each.
@@ -24,7 +33,8 @@ public enum ResolvedRun {
     /// `intent-resolved` and this solve's `solverSeconds`, and the source's attempt. An outcome whose call produced no
     /// answer is copied with the new path. The new `run.json` copies the source's start, models, cases, plan-image
     /// setting and prompts, names the source in `derivedFrom`, and records the path `intent-resolved`. No model is
-    /// called and no ledger is read or written; the source directory is not changed.
+    /// called and no ledger is read or written; the source directory is not changed. A run made with the playbook or
+    /// under profiles is refused (`refusal(for:)`) before anything is written.
     public static func make(
         from source: EvalRunStore, into destination: EvalRunStore, fixtures: FixtureCatalog, seed: UInt64 = 1,
         options: SolverOptions = SolverOptions(), planSVG: (any PlanSVGProviding)?, name: String? = nil,
@@ -34,6 +44,9 @@ public enum ResolvedRun {
         guard info.path == EvalPath.intent.rawValue else {
             throw Failure(
                 description: "\(source.root.path) is on the \(info.path) path; only an intent run is re-solved.")
+        }
+        if let refusal = refusal(for: info) {
+            throw Failure(description: "\(source.root.path): \(refusal)")
         }
         var written = RunInfo(
             name: name ?? destination.root.lastPathComponent, startedAt: info.startedAt, models: info.models,

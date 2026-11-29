@@ -35,4 +35,23 @@ struct DesignBriefTests {
             definitions: ContractSchemas.definitions)
         #expect(found.map(\.path) == ["/requiredZones/1"])
     }
+
+    /// A brief names no profile unless the user named one: the key is left out, and every case file decodes as before.
+    @Test func aBriefsProfileIsOptional() throws {
+        let plain = String(decoding: try ContractCoding.encoder.encode(brief), as: UTF8.self)
+        #expect(!plain.contains("profileID"))
+        var named = brief
+        named.profileID = "japandi"
+        let data = try ContractCoding.encoder.encode(named)
+        #expect(try ContractCoding.decoder.decode(DesignBrief.self, from: data) == named)
+        #expect(
+            JSONSchemaValidator.validate(
+                data, against: DesignBrief.jsonSchema, definitions: ContractSchemas.definitions)
+                == [])
+        named.profileID = "Not An ID"
+        let bad = JSONSchemaValidator.validate(
+            try ContractCoding.encoder.encode(named), against: DesignBrief.jsonSchema,
+            definitions: ContractSchemas.definitions)
+        #expect(bad.map(\.path) == ["/profileID"])
+    }
 }

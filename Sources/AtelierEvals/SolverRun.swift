@@ -22,12 +22,16 @@ public enum SolverRun {
     /// `/solver`). A case the solver returns no layout for is recorded as not generated, an `answer` failure whose
     /// message gives the solver's reasons. No model is called and no ledger is read or written.
     ///
+    /// Under `profile`, each case is solved within it (`SolverInput.profile`) and the best layout scored with it, so
+    /// the report carries its deferrals and the score without them; the layout's provenance names it. Until outcomes
+    /// carry a profile of their own, a run holds one profile's solves, and the caller names it after the profile.
+    ///
     /// Throws, before anything is recorded for the case, when its room or intent cannot be loaded; outcomes already
     /// stored stay.
     public static func make(
         cases: [EvalCase], fixtures: FixtureCatalog, into store: EvalRunStore, seed: UInt64,
         planSVG: (any PlanSVGProviding)?, options: SolverOptions = SolverOptions(), name: String? = nil,
-        progress: (CaseOutcome) -> Void = { _ in }
+        profile: DesignProfile? = nil, progress: (CaseOutcome) -> Void = { _ in }
     ) async throws -> [CaseOutcome] {
         var info = RunInfo(
             name: name ?? store.root.lastPathComponent, startedAt: Date(), models: [model], cases: cases,
@@ -47,7 +51,7 @@ public enum SolverRun {
             let startedAt = Date()
             let input = SolverInput(
                 room: room, intent: intent, keptItems: evalCase.brief.keptItems, seed: seed, createdAt: startedAt,
-                options: options)
+                options: options, profile: profile)
             let clock = ContinuousClock()
             let start = clock.now
             let output = await LayoutSolver.solve(input)
@@ -60,7 +64,7 @@ public enum SolverRun {
             record.issues += output.notes.map { ValidationIssue(path: "/solver", problem: $0) }
             let generated: GeneratedLayout
             if let best = output.layouts.first {
-                let report = RuleCatalog.standard.evaluate(prepared: room, layout: best.layout)
+                let report = RuleCatalog.standard.evaluate(prepared: room, layout: best.layout, profile: profile)
                 generated = GeneratedLayout(
                     layout: best.layout, report: report, record: record, solverDroppedItemIDs: best.droppedItemIDs)
             } else {

@@ -326,11 +326,17 @@ public struct RuleConstants: Sendable, Equatable {
     /// section 6.
     public var windowSillAllowance = 0.10
 
-    /// `windowBlocking` and repair (`Resting.supports`): a surface item rests on the floor or surface item whose top lies
-    /// within this of its elevation and whose footprint overlaps its own most: 0.05 m (2″). Repair carries what rests on
-    /// a moved item by the same reading. Source: interpretation (decisions-log entries 89 and 121; fix rounds 2 and 3 of
-    /// Task 6).
+    /// `windowBlocking`, `surfaceSupported` and repair (`Resting.supports`): a surface item rests on the floor or surface
+    /// item whose top lies within this of its elevation and whose footprint overlaps its own most: 0.05 m (2″), and a
+    /// ceiling light's top lies at most this above the ceiling. Repair carries what rests on a moved item by the same
+    /// reading. Source: interpretation (decisions-log entries 89, 121 and 196; fix rounds 2 and 3 of Task 6).
     public var restingTolerance = 0.05
+
+    /// Repair's settle, before it clears (`LayoutRepairer`): an unlocked surface item that fails `surfaceSupported` is
+    /// set on the top of the floor or surface item under its center when that top lies within this below or above its
+    /// elevation: 0.15 m (6″). Source: interpretation (decisions-log entry 196): a model's elevation off by a shelf's
+    /// thickness or a rounding, not meant for a different piece.
+    public var settleReach = 0.15
 
     /// `deskChairClearance`: clear floor behind a desk's chair side, ideally at least 0.91 m (36″), acceptably at
     /// least 0.76 m (30″). Source: spec section 6.
@@ -369,12 +375,75 @@ public struct RuleConstants: Sendable, Equatable {
     /// section 6.
     public var lampReach = 1.2
 
+    // MARK: Profile tendencies
+
+    /// The tendency readings (`TendencyReadings`): a lounge seat counts as floated when its footprint stands at least
+    /// 0.30 m (12″) from every wall. No rule reads it. Source: interpretation: more than `sofaAgainstWall`'s 0.15 m,
+    /// the gap a "pulled-out" sofa leaves, so a seat counted as floated stands clearly in the room.
+    public var floatedWallClearance = 0.30
+
+    /// The tendency readings: a floor piece with a front is tall when its top stands above 1.52 m (60″). No rule reads
+    /// it. Source: interpretation: about standing eye height.
+    public var tallPieceHeight = 1.52
+
+    /// The tendency readings: a lounge seat is served by a table whose footprint is within 0.60 m (24″) of its own. No
+    /// rule reads it. Source: interpretation: a seated arm's reach, which takes in a coffee table at `coffeeTableGap`'s
+    /// acceptable distances and an end table at Merrell's 0–0.30 m.
+    public var seatTableReach = 0.60
+
+    /// The tendency readings: a piece whose mirror image across its group's axis lies this far from its best partner,
+    /// in position plus the differences in width and depth, counts as unmatched: 1.0 m (3′ 3½″). No rule reads it.
+    /// Source: interpretation.
+    public var symmetryReach = 1.0
+
+    /// `ProfileFit`: how far outside a profile's target a share (a reading from 0 to 1) must be to count as a full
+    /// miss, and the unit the distance between two layouts' shares is measured in: 0.25, a quarter of the whole.
+    /// Unitless, so no imperial value. No rule reads it. Source: interpretation.
+    public var tendencyRatioScale = 0.25
+
+    /// `ProfileFit`: the same for a count (rugs, plants, tall pieces, seating groups): 2.0 pieces. No rule reads it.
+    /// Source: interpretation.
+    public var tendencyCountScale = 2.0
+
+    /// `ProfileFit`: the same for a density, lamps per 10 m² of floor: 0.5 per 10 m² (about one lamp per 215 ft²).
+    /// No rule reads it. Source: interpretation.
+    public var tendencyDensityScale = 0.5
+
+    /// `ProfileYaws`: under a profile that allows angled furniture, the step between the extra yaws from the room's
+    /// main direction: 15°. No rule reads it. Source: interpretation: the owner's step (2026-11-24).
+    public var profileYawStep = 15.0
+
+    /// The solver under a profile: the weight of the profile's fit in what the search maximizes, the soft score less
+    /// this times the fit's mean miss (`ProfileFit.miss`), so the whole term is at most 0.04. Unitless, so no imperial
+    /// value. No rule reads it. Source: interpretation: below `droppedItemPenalty` (0.05), so no tendency can buy the
+    /// drop of an optional item, and large enough to choose between layouts within a few hundredths of each other.
+    public var profileTermWeight = 0.04
+
+    /// The solver under a profile: how much a target's miss may still rise past its cap of 1 in the search's term
+    /// (`ProfileFit.searchMiss`): 0.2, so the whole term stays under 1.2 × `profileTermWeight`, 0.048, below
+    /// `droppedItemPenalty`. Unitless, so no imperial value. No rule reads it, and the reported miss is unchanged.
+    /// Source: interpretation (the controller's ruling on the Task 6 review's I1: a reading far outside its target must
+    /// still pull the search toward it).
+    public var profileMissTailShare = 0.2
+
+    /// The solver under a profile that `allowsRugsOffDirections`: a rug is also offered turned this far either way
+    /// about its center: 20°. No rule reads it. Source: interpretation: a deliberate turn, well past `alignment`'s 8°
+    /// acceptable limit, after the research's note on layered, turned rugs in Bohemian rooms.
+    public var profileRugTurn = 20.0
+
     // MARK: Placement
 
     /// `beside` without a `gapRange` prefers a gap of at most 0.30 m (12″) between the item and its target: a lamp or a
     /// side table beside a seat is within arm's reach. The relation's sense carries no distance; this only ranks poses
     /// and layouts. Source: interpretation (the controller's ruling of 2026-09-29 on the chunk C review's finding 2).
     public var besideDefaultGap = 0.30
+
+    /// `beside` a seat (`FurnitureKind.isSeating`: sofas, loveseats, sectionals, armchairs, benches, desk and dining
+    /// chairs) prefers the item's center level with the front two thirds of the seat's side, where a lamp lights a
+    /// seated person and a table is in reach, rather than at the seat's back corner. Beside anything else, such as a
+    /// bed's head or a desk, the preference is not counted. The relation's sense is the whole side; this only ranks
+    /// poses and layouts. A share, so no imperial value. Source: interpretation (the plan's Task 10 triage).
+    public var besideFrontShare = 2.0 / 3
 
     /// The solver's `around`: neighboring chairs on one side of a table keep at least 0.15 m (6″) between them, so a
     /// diner can pull a chair out and sit; a side too short for its chairs at that gap seats fewer, and the rest are left

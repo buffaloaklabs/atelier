@@ -38,6 +38,10 @@ public struct RoomDirections: Sendable, Equatable {
 
     /// The allowed yaws, ascending in [0, 360).
     public let yaws: [Double]
+    /// Each wall group's four square yaws (its direction's yaw plus every quarter turn), ascending in [0, 360), without
+    /// the 45° steps from the main direction: a yaw an item takes when it stands square to some wall. Yaws within 1e-9°
+    /// of each other are one.
+    public let squareYaws: [Double]
     /// The main direction, in degrees in [0, 90): the main group's length-weighted direction, as an angle with +x
     /// (`atan2(z, x)`), modulo 90°.
     public let mainDirection: Double
@@ -64,6 +68,11 @@ public struct RoomDirections: Sendable, Equatable {
                 candidates.append((Self.clean(90 - cluster.angle + Double(quarter) * 90), cluster.length))
             }
         }
+        var square: [Double] = []
+        for yaw in candidates.map(\.yaw).sorted() where square.last.map({ yaw - $0 > 1e-9 }) ?? true {
+            square.append(yaw)
+        }
+        squareYaws = square
         for step in 0..<8 {
             candidates.append((Self.clean(90 - mainAngle + Double(step) * 45), main?.length ?? 0))
         }

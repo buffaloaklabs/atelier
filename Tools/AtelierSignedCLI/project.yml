@@ -1,7 +1,8 @@
 # The `atelier` CLI as a signed macOS app, because Private Cloud Compute needs the
 # com.apple.developer.private-cloud-compute entitlement, which only a signed, provisioned bundle carries.
 # Generate and build with `just signed-cli`, which prints the executable's path; `just eval …` runs `atelier eval …`
-# through it. XcodeGen writes Sources/Info.plist on generate, and git ignores it.
+# through it, with `ATELIER_PLAYBOOK_DIR` set to the repo's `Playbook/`; run the executable elsewhere with that variable set,
+# or the commands that read the playbook cannot find it. XcodeGen writes Sources/Info.plist on generate, and git ignores it.
 name: AtelierSignedCLI
 options:
   bundleIdPrefix: com.buffaloak

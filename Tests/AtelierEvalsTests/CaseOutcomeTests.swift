@@ -114,6 +114,23 @@ struct CaseOutcomeTests {
         #expect(CaseOutcome(evalCase: expecting, generated: result).passed)
     }
 
+    @Test func aDeferredFindingDoesNotSatisfyAnExpectedRule() {
+        var expecting = evalCase
+        expecting.expectedRules = ["wallAnchoring"]
+        var result = generated()
+        result.report?.findings.append(
+            RuleFinding(
+                ruleID: "wallAnchoring", status: .deferred, severity: .soft(weight: 2), score: 0.2,
+                message: "the floated sofa"))
+        let outcome = CaseOutcome(evalCase: expecting, generated: result)
+        #expect(outcome.missingRules == ["wallAnchoring"])
+        #expect(!outcome.passed)
+        // One applied finding beside the deferred one satisfies it.
+        result.report?.findings.append(
+            RuleFinding(ruleID: "wallAnchoring", status: .pass, severity: .soft(weight: 2), score: 1, message: "ok"))
+        #expect(CaseOutcome(evalCase: expecting, generated: result).missingRules.isEmpty)
+    }
+
     @Test func aRequiredKindInNoZoneIsReportedButDoesNotFailTheCase() {
         var result = generated()
         result.layout?.items[1].zoneID = nil

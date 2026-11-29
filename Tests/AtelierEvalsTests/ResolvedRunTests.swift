@@ -81,6 +81,36 @@ struct ResolvedRunTests {
         #expect(try Data(contentsOf: source.resultsURL) == sourceBefore)
     }
 
+    /// `ResolvedRun` neither carries a run's playbook nor a case's profile into the re-solve, so it refuses a run made
+    /// with either rather than solve every answer with no profile and let one case's profile outcomes overwrite each
+    /// other.
+    @Test(arguments: [(true, nil), (false, ["classical", "none"]), (true, ["japandi"])] as [(Bool, [String]?)])
+    func anIntentRunWithThePlaybookOrProfilesIsNotResolved(playbook: Bool, profiles: [String]?) async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let source = try EvalRunStore.newRun(in: data, name: "intent")
+        try source.writeRunInfo(
+            RunInfo(
+                name: "intent", startedAt: Date(), models: ["scripted:one"], cases: [officeCase("office-small--a")],
+                attachPlanImage: false, path: "intent", playbook: playbook ? true : nil, profiles: profiles))
+        let destination = try EvalRunStore.newRun(in: data, name: "resolved")
+        await #expect {
+            try await ResolvedRun.make(from: source, into: destination, fixtures: fixtures, planSVG: nil)
+        } throws: { error in
+            String(describing: error).contains("cannot be re-solved yet")
+        }
+        #expect(!FileManager.default.fileExists(atPath: destination.root.appending(path: "run.json").path))
+    }
+
+    /// A run that names only `none` was run with no profile, and is re-solved as any other.
+    @Test func anIntentRunUnderNoProfileIsResolved() async throws {
+        #expect(
+            ResolvedRun.refusal(
+                for: RunInfo(
+                    name: "intent", startedAt: Date(), models: [], cases: [], attachPlanImage: false, path: "intent",
+                    playbook: false, profiles: [RunInfo.noProfile])) == nil)
+    }
+
     @Test func aDirectRunIsNotResolved() async throws {
         let data = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: data) }

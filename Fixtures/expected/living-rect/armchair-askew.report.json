@@ -9,6 +9,7 @@
     {"failures":0,"findings":1,"ruleID":"doorSwingClear","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"doorApproachClear","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"fireplaceClear","status":"notApplicable"},
+    {"failures":0,"findings":3,"ruleID":"surfaceSupported","status":"pass"},
     {"failures":0,"findings":5,"ruleID":"passageConnectivity","status":"pass"},
     {"failures":0,"findings":2,"ruleID":"primaryWalkway","score":0.825,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"routeAvoidsSeating","status":"notApplicable"},

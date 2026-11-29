@@ -12,6 +12,7 @@ public enum ContractSchemas {
         (GroundTruth.schemaName, GroundTruth.jsonSchema),
         (HistoryEntry.schemaName, HistoryEntry.jsonSchema),
         (DesignBrief.schemaName, DesignBrief.jsonSchema),
+        (DesignProfile.schemaName, DesignProfile.jsonSchema),
     ]
 
     /// Every schema-described type by name, for resolving `ref`s.
@@ -19,10 +20,12 @@ public enum ContractSchemas {
         let types: [any SchemaDescribed.Type] = [
             Vec2.self, OrientedBox.self, Wall.self, DoorSwing.self, Opening.self, FixedFeature.self,
             CaptureProvenance.self, Room.self, ItemSize.self, PlacedItem.self, FocalPoint.self, Zone.self,
-            LayoutProvenance.self, NamedColor.self, Palette.self, LightingLayers.self, StyleDirection.self, Layout.self,
+            CritiqueNote.self, LayoutProvenance.self, NamedColor.self, Palette.self, LightingLayers.self,
+            StyleDirection.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HistoryEntry.self,
-            DesignBrief.self,
+            DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
+            DesignProfile.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -280,7 +283,24 @@ extension Zone: SchemaDescribed {
 extension LayoutProvenance: SchemaDescribed {
     public static let schemaName = "LayoutProvenance"
     public static var jsonSchema: JSONSchema {
-        .record(["path": .cases(of: Path.self), "model": .text, "createdAt": .date], optional: ["model"])
+        .record(
+            [
+                "path": .cases(of: Path.self), "model": .text, "createdAt": .date,
+                "profileID": .string(
+                    enum: nil, pattern: DesignProfile.idPattern,
+                    description: "The design profile the layout was made under, when there was one."),
+                "critique": CritiqueNote.reference,
+            ],
+            optional: ["model", "profileID", "critique"])
+    }
+}
+
+extension CritiqueNote: SchemaDescribed {
+    public static let schemaName = "CritiqueNote"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["model": .text, "rounds": .integer, "rationale": .text, "revised": .boolean],
+            description: "How a critic chose the layout among candidates, when one did.")
     }
 }
 
@@ -472,7 +492,11 @@ extension DesignBrief: SchemaDescribed {
                 "requiredZones": .array(items: .cases(of: ZonePurpose.self), minItems: nil),
                 "requiredKinds": .array(items: .cases(of: FurnitureKind.self), minItems: nil),
                 "keptItems": .array(items: PlacedItem.reference, minItems: nil),
+                "profileID": .string(
+                    enum: nil, pattern: DesignProfile.idPattern,
+                    description: "The design profile the design should follow, when the user named one."),
             ],
+            optional: ["profileID"],
             description: "What the user asked for: the brief a designer works from and an eval case checks against.")
     }
 }
@@ -515,5 +539,89 @@ extension HistoryEntry: SchemaDescribed {
                 "actor": .cases(of: Actor.self),
             ],
             description: "One line of history.jsonl in a <Name>.atelier project package: one applied edit.")
+    }
+}
+
+// MARK: - Design profile
+
+extension ProfileSource: SchemaDescribed {
+    public static let schemaName = "ProfileSource"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "id": .identifier,
+                "citation": .text,
+                "checked": .cases(
+                    of: Checked.self,
+                    description: "Read in the work itself, read in another work that cites it, or not checked yet."),
+            ],
+            description: "A work a profile draws on, cited by its ID.")
+    }
+}
+
+extension Tendency: SchemaDescribed {
+    public static let schemaName = "Tendency"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "measure": .cases(of: TendencyMeasure.self),
+                "minimum": .number(minimum: nil, maximum: nil, description: "Inclusive, in the measure's unit."),
+                "maximum": .number(minimum: nil, maximum: nil, description: "Inclusive, in the measure's unit."),
+            ],
+            optional: ["minimum", "maximum"],
+            description: "A profile's target for one reading of a layout: at least one bound, either open.")
+    }
+}
+
+extension GuidanceEntry: SchemaDescribed {
+    public static let schemaName = "GuidanceEntry"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["text": .text, "sourceID": .identifier], optional: ["sourceID"],
+            description: "One line of guidance; without a source ID it is unsourced.")
+    }
+}
+
+extension ProfileSelection: SchemaDescribed {
+    public static let schemaName = "ProfileSelection"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "favoredKinds": .array(items: .cases(of: FurnitureKind.self), minItems: nil),
+                "avoidedKinds": .array(items: .cases(of: FurnitureKind.self), minItems: nil),
+                "heightBias": .cases(of: HeightBias.self),
+            ],
+            optional: ["heightBias"],
+            description: "Which furniture a profile leans toward.")
+    }
+}
+
+extension DesignProfile: SchemaDescribed {
+    public static let schemaName = "DesignProfile"
+
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "schemaVersion": .schemaVersion,
+                "id": .string(enum: nil, pattern: idPattern, description: "Lowercase letters, digits and hyphens."),
+                "title": .text,
+                "kind": .cases(of: Kind.self),
+                "summary": .text,
+                "version": .integer,
+                "living": .boolean,
+                "sources": .array(items: ProfileSource.reference, minItems: nil),
+                "tendencies": .array(items: Tendency.reference, minItems: nil),
+                "allowsRugsOffDirections": .boolean,
+                "allowsAngledFurniture": .boolean,
+                "selection": ProfileSelection.reference,
+                "palette": .array(items: NamedColor.reference, minItems: nil),
+                "materials": .array(items: .text, minItems: nil),
+                "arrangement": .array(items: GuidanceEntry.reference, minItems: nil),
+                "avoid": .array(items: GuidanceEntry.reference, minItems: nil),
+            ],
+            optional: ["living"],
+            description: "A design direction: targets on how a layout is arranged, and guidance for the model that "
+                + "proposes one. A profile file writes every field but arrangement and avoid in its YAML front "
+                + "matter; those come from the body's ## Arrangement and ## Avoid sections.")
     }
 }

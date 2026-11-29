@@ -6,14 +6,25 @@ import Testing
 @testable import AtelierCLIKit
 
 struct SolveCommandTests {
-    /// Runs `atelier solve` and returns its exit status and what it printed.
+    /// The repository's shipped `Playbook/`.
+    private static let shipped = fixturesRoot.deletingLastPathComponent().appendingPathComponent("Playbook")
+
+    /// Runs `atelier solve` with the shipped playbook and an empty data directory, so the owner's override is never
+    /// read, and returns its exit status and what it printed.
     private func solve(_ arguments: [String]) async throws -> (status: Int32, output: String, errors: String) {
         var command = try SolveCommand.parse(arguments)
         command.fixturesRoot = fixturesRoot
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let environment = CommandEnvironment(
+            variables: ["ATELIER_PLAYBOOK_DIR": Self.shipped.path, "ATELIER_DATA_DIR": data.path],
+            knownModels: [], resolveModel: { _ in throw ArgumentParser.ValidationError("no models in these tests") })
         var output = ""
         var errors = ""
         do {
-            try await command.run(output: &output, errors: &errors)
+            try await CommandEnvironment.$current.withValue(environment) {
+                try await command.run(output: &output, errors: &errors)
+            }
             return (0, output, errors)
         } catch let exit as ExitCode {
             return (exit.rawValue, output, errors)
@@ -87,6 +98,55 @@ struct SolveCommandTests {
             } catch {
                 #expect(AtelierCommand.exitStatus(for: error) == 2, "\(arguments): \(error)")
             }
+        }
+    }
+
+    /// `--profiles all` solves within each of the four shipped profiles and then with none, each into a directory of its
+    /// own, and the table gives each layout's profile and fit share.
+    @Test func solveWithProfilesAllWritesOneDirectoryPerProfile() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let result = try await solve([
+            "office-small", "--intent", "office-small--video-calls", "--budget", "150", "--count", "1",
+            "--workers", "2", "--output", directory.path, "--profiles", "all",
+        ])
+        #expect(result.status == 0, "\(result.errors)")
+        let names = ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern", "none"]
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted() == names)
+        #expect(result.output.contains("profile             #  soft  fit         preferences"), "\(result.output)")
+        for name in names {
+            let layoutURL = directory.appendingPathComponent("\(name)/layout-1.json")
+            let layout = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: layoutURL))
+            #expect(layout.provenance.profileID == (name == "none" ? nil : name))
+            let report = try ContractCoding.decoder.decode(
+                RuleReport.self,
+                from: Data(contentsOf: directory.appendingPathComponent("\(name)/layout-1.report.json")))
+            #expect(report.profileID == layout.provenance.profileID)
+            #expect(result.output.contains("\n\(name.padding(toLength: 18, withPad: " ", startingAt: 0))  1  "))
+        }
+        #expect(result.output.contains("none                1  "), "\(result.output)")
+        // With no profile the row's fit share is a dash.
+        let noneRow = try #require(result.output.split(separator: "\n").first { $0.hasPrefix("none ") })
+        #expect(noneRow.contains("  -  "), "\(noneRow)")
+    }
+
+    @Test func solveWithAnUnknownProfileExitsTwo() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let result = try await solve([
+            "office-small", "--intent", "office-small--video-calls", "--budget", "150", "--output", directory.path,
+            "--profile", "no-such-profile",
+        ])
+        #expect(result.status == 2)
+        #expect(result.errors.contains("No profile with ID 'no-such-profile'"), "\(result.errors)")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty)
+        do {
+            _ = try AtelierCommand.parseAsRoot([
+                "solve", "office-small", "--intent", "office-small--video-calls", "--profiles", "some",
+            ])
+            Issue.record("--profiles some parsed")
+        } catch {
+            #expect(AtelierCommand.exitStatus(for: error) == 2)
         }
     }
 }

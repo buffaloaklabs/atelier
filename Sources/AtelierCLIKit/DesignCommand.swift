@@ -12,9 +12,17 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
         discussion: """
             The call is counted in the budget ledger. With --path intent the model states a design intent in the \
             relation vocabulary and the solver places it; the command prints the intent's relations, what the \
-            conversion dropped, the solver's result and the best layout's report. Exits 0 when the layout is valid, \
-            1 when a hard rule fails or the model gave no usable layout, 2 on a usage or load error, and 3 when the \
-            budget is spent.
+            conversion dropped, the solver's result and the best layout's report.
+
+            The prompt carries the design playbook's selection for the brief's room type unless --playbook off, and \
+            the design profile the brief names. --profile asks for one layout per profile named, and --profiles all \
+            for one under each of the four shipped profiles and one under none; each is a call of its own, counted \
+            in the ledger, and with --output or --plan each layout goes into that directory as <profile-id>.json or \
+            none.json (.svg for a plan). The report of a layout made under a profile carries its deferrals and its \
+            fit to the profile.
+
+            Exits 0 when every layout is valid, 1 when a hard rule fails or the model gave no usable layout, 2 on a \
+            usage or load error, and 3 when the budget is spent.
             """
     )
 
@@ -31,11 +39,29 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
     @Option(help: "The model's name, such as claude-code:claude-opus-5-5.")
     var model: String
 
-    @Option(help: "Write the layout JSON here.")
+    @Option(help: "Write the layout JSON here; with --profile or --profiles, a directory for one file per profile.")
     var output: String?
 
-    @Option(help: "Write the plan, with the rule report drawn on it, as SVG here.")
+    @Option(
+        help: """
+            Write the plan, with the rule report drawn on it, as SVG here; with --profile or --profiles, a directory \
+            for one file per profile.
+            """)
     var plan: String?
+
+    @Option(
+        name: .customLong("profile"),
+        help: ArgumentHelp("A design profile to design under, one call each; repeatable.", valueName: "id"))
+    var profileIDs: [String] = []
+
+    @Option(
+        name: .customLong("profiles"),
+        help: ArgumentHelp(
+            "'all': one call under each of the four shipped profiles and one under none.", valueName: "all"))
+    var allProfiles: String?
+
+    @Option(help: ArgumentHelp("Whether the prompt carries the design playbook.", valueName: "on|off"))
+    var playbook: PlaybookSwitch = .on
 
     @Flag(help: "Do not attach the plan image to the prompt.")
     var noImage = false
@@ -55,10 +81,31 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
 
     public init() {}
 
+    /// `--playbook on` or `--playbook off`.
+    enum PlaybookSwitch: String, ExpressibleByArgument, CaseIterable, Sendable {
+        case on
+        case off
+    }
+
     public func validate() throws {
         if let budget, budget < 1 { throw ArgumentParser.ValidationError("--budget must be at least 1.") }
         if budget != nil && path != .intent { throw ArgumentParser.ValidationError("--budget needs --path intent.") }
+        if let allProfiles, allProfiles != "all" {
+            throw ArgumentParser.ValidationError("--profiles takes 'all', not '\(allProfiles)'.")
+        }
+        if allProfiles != nil && !profileIDs.isEmpty {
+            throw ArgumentParser.ValidationError("Give --profile or --profiles all, not both.")
+        }
+        if Set(profileIDs).count != profileIDs.count {
+            throw ArgumentParser.ValidationError("--profile names a profile more than once.")
+        }
+        if playbook == .off && (allProfiles != nil || !profileIDs.isEmpty) {
+            throw ArgumentParser.ValidationError("A profile is read from the playbook, so it needs --playbook on.")
+        }
     }
+
+    /// Whether the command makes one layout per profile, writing `--output` and `--plan` as directories.
+    private var perProfile: Bool { allProfiles != nil || !profileIDs.isEmpty }
 
     public func run() async throws {
         try await Interrupt.cancellingOnSignal { try await run(console: .standard) }
@@ -74,15 +121,135 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
             throw ExitCode(2)
         }
         let designBrief = try loadBrief(for: loadedRoom)
+        let loadedPlaybook = try loadPlaybook(environment, console: console)
+        let runs = try profileRuns(brief: designBrief, playbook: loadedPlaybook, environment, console: console)
         let descriptor = try environment.descriptor(model)
         let ledger = try environment.ledger(cap: cap)
-        if path == .intent {
-            try await runIntent(
-                console: console, room: loadedRoom, brief: designBrief, descriptor: descriptor, ledger: ledger)
-            return
+        if path == .intent,
+            let warning = EvalRunner.debugSolverWarning(
+                instead: "`swift run --configuration release atelier design …`")
+        {
+            console.error(warning)
         }
+        var allValid = true
+        for (index, profileID) in runs.enumerated() {
+            // An interrupt during one call ends the command before the next is reserved, as `EvalRunner` does.
+            if Task.isCancelled {
+                console.error("Interrupted; \(runs.count - index) of \(runs.count) calls not made.")
+                throw ExitCode(130)
+            }
+            if perProfile {
+                if index > 0 { console.output("") }
+                let title = profileID.flatMap { loadedPlaybook?.profile(id: $0)?.title }
+                console.output("== \(profileID.map { "\($0) (\(title ?? $0))" } ?? "no profile") ==")
+            }
+            var brief = designBrief
+            brief.profileID = profileID
+            if let loadedPlaybook {
+                let selection = PlaybookSection.selection(
+                    for: brief, playbook: loadedPlaybook, forIntent: path == .intent)
+                if let omitted = selection.omittedPersonal {
+                    console.output(
+                        "Playbook: the personal profile '\(omitted.id)' was left out of the prompt; it does not fit "
+                            + "the playbook's budget of \(PlaybookSelection.defaultBudgetTokens) tokens.")
+                } else if selection.personalEntriesLeftOut > 0, let personal = selection.personal {
+                    console.output(
+                        "Playbook: \(selection.personalEntriesLeftOut) of the personal profile '\(personal.id)''s "
+                            + "entries were left out of the prompt to fit the playbook's budget of "
+                            + "\(PlaybookSelection.defaultBudgetTokens) tokens.")
+                }
+            }
+            let destination = Destination(
+                output: output.map { perProfile ? Self.file(in: $0, profileID: profileID, extension: "json") : $0 },
+                plan: plan.map { perProfile ? Self.file(in: $0, profileID: profileID, extension: "svg") : $0 })
+            let valid: Bool
+            if path == .intent {
+                valid = try await runIntent(
+                    console: console, room: loadedRoom, brief: brief, playbook: loadedPlaybook,
+                    descriptor: descriptor, ledger: ledger, destination: destination)
+            } else {
+                valid = try await runDirect(
+                    console: console, room: loadedRoom, brief: brief, playbook: loadedPlaybook,
+                    descriptor: descriptor, ledger: ledger, destination: destination)
+            }
+            allValid = allValid && valid
+        }
+        if !allValid { throw ExitCode.failure }
+    }
+
+    /// Where one layout and its plan are written.
+    private struct Destination {
+        var output: String?
+        var plan: String?
+    }
+
+    /// `<directory>/<profile-id>.<extension>`, or `<directory>/none.<extension>` with no profile.
+    static func file(in directory: String, profileID: String?, extension pathExtension: String) -> String {
+        URL(fileURLWithPath: directory).appendingPathComponent("\(profileID ?? "none").\(pathExtension)").path
+    }
+
+    /// The playbook with the owner's override and personal profile, or `nil` with `--playbook off`; exit 2 when it
+    /// cannot be loaded.
+    private func loadPlaybook(_ environment: CommandEnvironment, console: Console) throws -> Playbook? {
+        guard playbook == .on else { return nil }
+        do throws(PlaybookError) {
+            return try PlaybookCommand.load(environment.variables)
+        } catch {
+            console.error("\(error.description) (--playbook off designs without it)")
+            throw ExitCode(2)
+        }
+    }
+
+    /// The profile each call designs under, in order: those `--profile` names; with `--profiles all`, the four shipped
+    /// profiles in their order, then none; otherwise the brief's own, which may be none. Exit 2 when one is not
+    /// loaded.
+    private func profileRuns(
+        brief: DesignBrief, playbook: Playbook?, _ environment: CommandEnvironment, console: Console
+    ) throws -> [String?] {
+        let runs: [String?]
+        if allProfiles != nil {
+            runs = try Self.shippedProfileIDs(environment, console: console).map { $0 } + [nil]
+        } else if !profileIDs.isEmpty {
+            runs = profileIDs
+        } else {
+            runs = [brief.profileID]
+        }
+        for case let id? in runs where playbook?.profile(id: id) == nil {
+            if let playbook {
+                let known = playbook.profiles.map(\.id).joined(separator: ", ")
+                console.error("No profile with ID '\(id)'; the profiles are \(known).")
+            } else {
+                console.error("The brief names profile '\(id)', which needs --playbook on.")
+            }
+            throw ExitCode(2)
+        }
+        return runs
+    }
+
+    /// The IDs of the shipped playbook's profiles, read without the override, in file-name order; exit 2 when the
+    /// shipped playbook cannot be read.
+    static func shippedProfileIDs(_ environment: CommandEnvironment, console: Console) throws -> [String] {
+        do throws(PlaybookError) {
+            guard let shipped = Playbook.locateShipped(environment: environment.variables) else {
+                throw .unreadable(
+                    path: "Playbook/",
+                    message: "no Playbook/ directory found; set ATELIER_PLAYBOOK_DIR or run in the repo")
+            }
+            return try Playbook.load(from: shipped).profiles.map(\.id)
+        } catch {
+            console.error(error.description)
+            throw ExitCode(2)
+        }
+    }
+
+    /// The direct path: one counted call for a layout, the conversion's issues, and the layout's report. Returns
+    /// whether a valid layout came back; throws only when the budget is spent or a file cannot be written.
+    private func runDirect(
+        console: Console, room: Room, brief: DesignBrief, playbook: Playbook?, descriptor: ModelDescriptor,
+        ledger: BudgetLedger, destination: Destination
+    ) async throws -> Bool {
         let generator = try DirectLayoutGenerator(
-            descriptor: descriptor, attachPlanImage: !noImage, planImages: RenderedPlanImages())
+            descriptor: descriptor, attachPlanImage: !noImage, planImages: RenderedPlanImages(), playbook: playbook)
         let reservation: BudgetLedger.Reservation
         do {
             reservation = try await ledger.reserve(model: model, billing: descriptor.billing)
@@ -90,7 +257,7 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
             console.error(error.description)
             throw ExitCode(3)
         }
-        let result = await generator.generate(room: loadedRoom, brief: designBrief)
+        let result = await generator.generate(room: room, brief: brief)
         if result.record.failure?.beforeModelCall == true {
             await ledger.release(reservation)
         } else {
@@ -108,37 +275,46 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
             console.error(
                 "No usable layout (\(failure?.kind.rawValue ?? "answer")): \(failure?.message ?? "unknown failure")")
             if !record.rawJSON.isEmpty { console.error("Raw answer: \(record.rawJSON)") }
-            throw ExitCode.failure
+            return false
         }
-        try finish(console: console, room: loadedRoom, layout: layout, report: report)
+        return try finish(
+            console: console, room: room, layout: layout, report: report, playbook: playbook,
+            profileID: brief.profileID,
+            destination: destination)
     }
 
-    /// Writes the layout and the plan when asked, prints the report, and fails when a hard rule fails.
-    private func finish(console: Console, room: Room, layout: Layout, report: RuleReport) throws {
-        if let output {
+    /// Writes the layout and the plan when asked, prints the report and, under a profile or with one layout per
+    /// profile, the layout's fit; returns whether the layout is valid.
+    private func finish(
+        console: Console, room: Room, layout: Layout, report: RuleReport, playbook: Playbook?, profileID: String?,
+        destination: Destination
+    ) throws -> Bool {
+        if let output = destination.output {
             try write(try ContractCoding.encoder.encode(layout), to: output)
             console.output("Wrote \(output)")
         }
-        if let plan {
+        if let plan = destination.plan {
             try write(Data(RenderedPlanSVG().svg(room: room, layout: layout, report: report).utf8), to: plan)
             console.output("Wrote \(plan)")
         }
         console.output(ReportFormatter.text(report, room: room, layout: layout, verbose: false))
-        if !report.isValid { throw ExitCode.failure }
+        if profileID != nil || perProfile, let prepared = try? PreparedRoom(room) {
+            let profile = profileID.flatMap { playbook?.profile(id: $0) }
+            let fit = ProfileFit.measure(layout, in: prepared, profile: profile)
+            console.output(ProfilesCommand.Fit.table(fit, profile: profile))
+        }
+        return report.isValid
     }
 
     /// The intent path: one counted call for an intent, the conversion's issues and drops, the intent's relations,
-    /// the solver's result, and the best layout's report.
+    /// the solver's result (under the brief's profile), and the best layout's report. Returns whether a valid layout
+    /// came back; throws only when the budget is spent or a file cannot be written.
     private func runIntent(
-        console: Console, room: Room, brief: DesignBrief, descriptor: ModelDescriptor, ledger: BudgetLedger
-    ) async throws {
-        if let warning = EvalRunner.debugSolverWarning(
-            instead: "`swift run --configuration release atelier design …`")
-        {
-            console.error(warning)
-        }
+        console: Console, room: Room, brief: DesignBrief, playbook: Playbook?, descriptor: ModelDescriptor,
+        ledger: BudgetLedger, destination: Destination
+    ) async throws -> Bool {
         let generator = try IntentGenerator(
-            descriptor: descriptor, attachPlanImage: !noImage, planImages: RenderedPlanImages())
+            descriptor: descriptor, attachPlanImage: !noImage, planImages: RenderedPlanImages(), playbook: playbook)
         let reservation: BudgetLedger.Reservation
         do {
             reservation = try await ledger.reserve(model: model, billing: descriptor.billing)
@@ -170,7 +346,7 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
             console.error(
                 "No usable intent (\(failure?.kind.rawValue ?? "answer")): \(failure?.message ?? "unknown failure")")
             if !record.rawJSON.isEmpty { console.error("Raw answer: \(record.rawJSON)") }
-            throw ExitCode.failure
+            return false
         }
         console.output(
             "Intent: \(intent.zones.count) zones, \(intent.items.count) items, \(intent.relationships.count) "
@@ -190,9 +366,12 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
             let failure = solved.generated.record.failure
             console.error(
                 "No usable layout (\(failure?.kind.rawValue ?? "answer")): \(failure?.message ?? "unknown failure")")
-            throw ExitCode.failure
+            return false
         }
-        try finish(console: console, room: room, layout: layout, report: report)
+        return try finish(
+            console: console, room: room, layout: layout, report: report, playbook: playbook,
+            profileID: brief.profileID,
+            destination: destination)
     }
 
     /// A relation in one line: its kind, then its fields as the intent file writes them.
@@ -211,6 +390,12 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
 
     /// The brief from `--brief`: a `DesignBrief` JSON file, a text file, or the argument's own text.
     private func loadBrief(for room: Room) throws -> DesignBrief {
+        try Self.loadBrief(brief, for: room)
+    }
+
+    /// The brief `brief` names: a `DesignBrief` JSON file, a text file, or the argument's own text, which gets the
+    /// room's type and no required zones or kinds.
+    static func loadBrief(_ brief: String, for room: Room) throws -> DesignBrief {
         guard FileManager.default.fileExists(atPath: brief) else {
             return DesignBrief(
                 text: brief, roomType: room.roomType, requiredZones: [], requiredKinds: [], keptItems: [])

@@ -2,10 +2,12 @@ import Foundation
 
 /// How two runs differ, model by model: `atelier eval compare <run> <run>` (spec section 9).
 public struct ComparisonReport: Sendable, Equatable {
-    /// One model and path, in either run.
+    /// One model, path and profile, in either run.
     public struct ModelChange: Sendable, Equatable {
         public var model: String
         public var path: String
+        /// The profile the cases were run under; `nil` for none.
+        public var profileID: String?
         /// The model's summary over the shared cases in each run, or nil when it is not in that run.
         public var before: ModelSummary?
         public var after: ModelSummary?
@@ -47,7 +49,8 @@ public struct ComparisonReport: Sendable, Equatable {
                 String(format: "%+.2f", $0)
             }
             lines.append(
-                "| \(change.model) | \(change.path) | \(passes(change.before)) → "
+                "| \(change.model) | \(change.path)\(change.profileID.map { ", profile \($0)" } ?? "") | "
+                    + "\(passes(change.before)) → "
                     + "\(passes(change.after)) | \(passChange) | \(score(change.meanSoftScoreBefore)) → "
                     + "\(score(change.meanSoftScoreAfter)) | \(softChange) |")
         }
@@ -65,7 +68,8 @@ public struct ComparisonReport: Sendable, Equatable {
             var parts: [String] = []
             if !change.nowPassing.isEmpty { parts.append("now passing: \(change.nowPassing.joined(separator: ", "))") }
             if !change.nowFailing.isEmpty { parts.append("now failing: \(change.nowFailing.joined(separator: ", "))") }
-            lines.append("- \(change.model) (\(change.path)): \(parts.joined(separator: "; "))")
+            let profile = change.profileID.map { ", profile \($0)" } ?? ""
+            lines.append("- \(change.model) (\(change.path)\(profile)): \(parts.joined(separator: "; "))")
         }
         return lines.joined(separator: "\n") + "\n"
     }
@@ -102,8 +106,8 @@ public enum RunComparison {
         let shared = firstCases.intersection(secondCases)
         let a = first.filter { shared.contains($0.caseID) }
         let b = second.filter { shared.contains($0.caseID) }
-        let before = Dictionary(uniqueKeysWithValues: EvalMetrics.summarize(a).map { ("\($0.model)|\($0.path)", $0) })
-        let after = Dictionary(uniqueKeysWithValues: EvalMetrics.summarize(b).map { ("\($0.model)|\($0.path)", $0) })
+        let before = Dictionary(uniqueKeysWithValues: EvalMetrics.summarize(a).map { (group($0), $0) })
+        let after = Dictionary(uniqueKeysWithValues: EvalMetrics.summarize(b).map { (group($0), $0) })
         // Only outcomes that are the model's doing can flip: a transport or setup failure says nothing about it.
         let scored = { (outcome: CaseOutcome) in outcome.countsForModel }
         let passedBefore = Dictionary(
@@ -113,15 +117,17 @@ public enum RunComparison {
         let groups = Set(before.keys).union(after.keys).sorted()
         let changes = groups.map { group -> ComparisonReport.ModelChange in
             let summary = before[group] ?? after[group]!
-            let cases = Set(a.filter { "\($0.model)|\($0.path)" == group }.map(\.caseID))
-                .intersection(b.filter { "\($0.model)|\($0.path)" == group }.map(\.caseID)).sorted()
+            let cases = Set(a.filter { Self.group($0) == group }.map(\.caseID))
+                .intersection(b.filter { Self.group($0) == group }.map(\.caseID)).sorted()
             let flips = cases.compactMap { caseID -> (String, Bool)? in
-                let key = CaseOutcome.key(caseID: caseID, model: summary.model, path: summary.path)
+                let key = CaseOutcome.key(
+                    caseID: caseID, model: summary.model, path: summary.path, profileID: summary.profileID)
                 guard let was = passedBefore[key], let now = passedAfter[key], was != now else { return nil }
                 return (caseID, now)
             }
             return ComparisonReport.ModelChange(
-                model: summary.model, path: summary.path, before: before[group], after: after[group],
+                model: summary.model, path: summary.path, profileID: summary.profileID, before: before[group],
+                after: after[group],
                 nowPassing: flips.filter(\.1).map(\.0),
                 nowFailing: flips.filter { !$0.1 }.map(\.0))
         }
@@ -130,6 +136,15 @@ public enum RunComparison {
             casesOnlyInSecond: secondCases.subtracting(shared).sorted(), sharedCases: shared.count,
             promptNote: promptNote(firstRun, secondRun, sharedCases: shared),
             pathNote: pathNote(firstRun, secondRun))
+    }
+
+    /// The model, path and profile an outcome or a summary belongs to, as one string.
+    private static func group(_ outcome: CaseOutcome) -> String {
+        "\(outcome.model)|\(outcome.path)|\(outcome.profileID ?? "")"
+    }
+
+    private static func group(_ summary: ModelSummary) -> String {
+        "\(summary.model)|\(summary.path)|\(summary.profileID ?? "")"
     }
 
     /// One sentence when two runs took different paths, from their `run.json` records.

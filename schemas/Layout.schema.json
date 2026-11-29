@@ -1,5 +1,30 @@
 {
   "$defs" : {
+    "CritiqueNote" : {
+      "additionalProperties" : false,
+      "description" : "How a critic chose the layout among candidates, when one did.",
+      "properties" : {
+        "model" : {
+          "type" : "string"
+        },
+        "rationale" : {
+          "type" : "string"
+        },
+        "revised" : {
+          "type" : "boolean"
+        },
+        "rounds" : {
+          "type" : "integer"
+        }
+      },
+      "required" : [
+        "model",
+        "rationale",
+        "revised",
+        "rounds"
+      ],
+      "type" : "object"
+    },
     "FocalPoint" : {
       "oneOf" : [
         {
@@ -112,6 +137,9 @@
           "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
           "type" : "string"
         },
+        "critique" : {
+          "$ref" : "#/$defs/CritiqueNote"
+        },
         "model" : {
           "type" : "string"
         },
@@ -122,6 +150,11 @@
             "intent",
             "edited"
           ],
+          "type" : "string"
+        },
+        "profileID" : {
+          "description" : "The design profile the layout was made under, when there was one.",
+          "pattern" : "^[a-z0-9-]{1,80}$",
           "type" : "string"
         }
       },

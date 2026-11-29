@@ -130,4 +130,21 @@ struct BudgetLedgerTests {
         #expect(try await ledger.subscriptionCallsUsed == 1)
         #expect(try await ledger.entries.first?.note == "probe")
     }
+
+    @Test func countedAccountingSettlesAndReleasesInTheLedger() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: 2)
+        let accounting = CallAccounting.counted(in: ledger)
+        let succeeded = try await accounting.begin("critic", .subscription)
+        await succeeded(true)
+        let released = try await accounting.begin("critic", .subscription)
+        await released(nil)
+        let failed = try await accounting.begin("critic", .subscription)
+        await failed(false)
+        #expect(try await ledger.entries.map(\.outcome) == [.succeeded, .failed])
+        await #expect(throws: BudgetError.capReached(used: 2, cap: 2)) {
+            _ = try await accounting.begin("critic", .subscription)
+        }
+    }
 }

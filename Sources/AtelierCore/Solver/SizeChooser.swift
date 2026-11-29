@@ -10,7 +10,10 @@ public enum SizeChooser {
     /// smallest. Width, depth and height run from their largest to their smallest together. Each dimension is rounded
     /// to `step` and kept inside its range; a range too narrow to hold a multiple of the step keeps its own bound.
     /// Duplicates are left out.
-    public static func sizes(for item: ItemIntent, slots: [WallSlot]) -> [ItemSize] {
+    ///
+    /// With `lowFirst` (a profile that leans low, `prefersLow(_:)`), height runs the other way, from its smallest to
+    /// its largest, so the first size offered, the one the search tries first, has the lowest height in its range.
+    public static func sizes(for item: ItemIntent, slots: [WallSlot], lowFirst: Bool = false) -> [ItemSize] {
         let longest = slots.map(\.length).max()
         let widthCap = longest.flatMap { $0 >= item.widthRange.min - 1e-9 ? $0 : nil } ?? item.widthRange.max
         let largest = ItemSize(
@@ -25,11 +28,23 @@ public enum SizeChooser {
             width: rounded((largest.width + smallest.width) / 2, in: item.widthRange, direction: .nearest),
             depth: rounded((largest.depth + smallest.depth) / 2, in: item.depthRange, direction: .nearest),
             height: rounded((largest.height + smallest.height) / 2, in: item.heightRange, direction: .nearest))
+        var ordered = [largest, middle, smallest]
+        if lowFirst {
+            let heights = ordered.map(\.height).reversed()
+            for (index, height) in zip(ordered.indices, heights) { ordered[index].height = height }
+        }
         var result: [ItemSize] = []
-        for size in [largest, middle, smallest] where !result.contains(size) {
+        for size in ordered where !result.contains(size) {
             result.append(size)
         }
         return result
+    }
+
+    /// Whether `profile` leans low, so the sizes offer the lowest height first: its `selection.heightBias` is `low`, or
+    /// its `lowness` target's minimum is above 0.5. `false` with no profile.
+    public static func prefersLow(_ profile: DesignProfile?) -> Bool {
+        guard let profile else { return false }
+        return profile.selection.heightBias == .low || (profile.target(.lowness)?.minimum ?? 0) > 0.5
     }
 
     /// The sizes for a table that `chairs` go `around`: `sizes(for:slots:)`'s depths and heights, each with the
@@ -38,10 +53,10 @@ public enum SizeChooser {
     /// table in a room and takes floor from the walkways around it. When the range cannot hold that length, every size
     /// takes the range's largest width, and the chairs that do not fit are left out. Duplicates are left out.
     public static func tableSizes(
-        for table: ItemIntent, chairs: [ItemIntent], slots: [WallSlot], gap: Double
+        for table: ItemIntent, chairs: [ItemIntent], slots: [WallSlot], gap: Double, lowFirst: Bool = false
     ) -> [ItemSize] {
         var result: [ItemSize] = []
-        for var size in sizes(for: table, slots: slots) {
+        for var size in sizes(for: table, slots: slots, lowFirst: lowFirst) {
             let needed = seatingLength(chairs: chairs, tableDepth: size.depth, gap: gap)
             size.width = rounded(
                 min(max(needed, table.widthRange.min), table.widthRange.max), in: table.widthRange, direction: .up)

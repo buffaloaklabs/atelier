@@ -21,9 +21,11 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.8.2"),
         .package(url: "https://github.com/anthropics/ClaudeForFoundationModels.git", exact: "0.2.3"),
+        .package(url: "https://github.com/jpsim/Yams", exact: "6.2.2"),
     ],
     targets: [
-        .target(name: "AtelierCore"),
+        // Yams is imported only in `Playbook/FrontMatter.swift`, to read YAML front matter.
+        .target(name: "AtelierCore", dependencies: [.product(name: "Yams", package: "Yams")]),
         .target(name: "AtelierDesigner", dependencies: ["AtelierCore"]),
         .target(name: "AtelierDesignerTestSupport", dependencies: ["AtelierDesigner"]),
         .target(name: "AtelierEvals", dependencies: ["AtelierCore", "AtelierDesigner"]),

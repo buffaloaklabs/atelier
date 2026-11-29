@@ -22,6 +22,12 @@ public struct RunInfo: Codable, Sendable, Equatable {
     /// The path the run's model calls take (`EvalPath`'s raw value): `direct` or `intent`. A resume must use it.
     /// Decoded as `direct` when absent, since every run before the intent path was on the direct path.
     public var path: String
+    /// Whether the run's prompts carry the design playbook (`atelier eval run --playbook on`); `nil`, and absent from
+    /// the file, when they do not, which is how every run before the playbook reads.
+    public var playbook: Bool?
+    /// The design profiles each case was run under, in order, `none` for no profile (`--profile`, `--profiles all`);
+    /// `nil`, and absent from the file, for a run with no profile flag, which reads as `["none"]`.
+    public var profiles: [String]?
 
     public init(
         schemaVersion: Int = 1,
@@ -33,7 +39,9 @@ public struct RunInfo: Codable, Sendable, Equatable {
         status: RunStatus? = nil,
         prompts: [PromptRecord] = [],
         derivedFrom: String? = nil,
-        path: String = EvalPath.direct.rawValue
+        path: String = EvalPath.direct.rawValue,
+        playbook: Bool? = nil,
+        profiles: [String]? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.name = name
@@ -45,10 +53,22 @@ public struct RunInfo: Codable, Sendable, Equatable {
         self.prompts = prompts
         self.derivedFrom = derivedFrom
         self.path = path
+        self.playbook = playbook
+        self.profiles = profiles
     }
 
+    /// Whether the run's prompts carry the playbook: `playbook`, read as `false` when absent.
+    public var usesPlaybook: Bool { playbook ?? false }
+
+    /// The profiles the run's cases were run under, `none` for no profile: `profiles`, read as `["none"]` when absent.
+    public var profileSet: [String] { profiles ?? [RunInfo.noProfile] }
+
+    /// The name `profiles` gives to no profile.
+    public static let noProfile = "none"
+
     /// Decodes every field as written; a `run.json` written before prompts were recorded has none, one of model calls
-    /// no `derivedFrom`, and one written before the intent path no `path`, which reads as `direct`.
+    /// no `derivedFrom`, one written before the intent path no `path`, which reads as `direct`, and one written before
+    /// the playbook no `playbook` or `profiles`.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -61,7 +81,9 @@ public struct RunInfo: Codable, Sendable, Equatable {
             status: try container.decodeIfPresent(RunStatus.self, forKey: .status),
             prompts: try container.decodeIfPresent([PromptRecord].self, forKey: .prompts) ?? [],
             derivedFrom: try container.decodeIfPresent(String.self, forKey: .derivedFrom),
-            path: try container.decodeIfPresent(String.self, forKey: .path) ?? EvalPath.direct.rawValue)
+            path: try container.decodeIfPresent(String.self, forKey: .path) ?? EvalPath.direct.rawValue,
+            playbook: try container.decodeIfPresent(Bool.self, forKey: .playbook),
+            profiles: try container.decodeIfPresent([String].self, forKey: .profiles))
     }
 }
 

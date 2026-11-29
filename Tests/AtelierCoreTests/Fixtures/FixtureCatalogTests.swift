@@ -105,4 +105,16 @@ struct FixtureCatalogTests {
         let overridden = FixtureCatalog.locateRoot(environment: ["ATELIER_FIXTURES_DIR": "/tmp/elsewhere"])
         #expect(overridden?.path == "/tmp/elsewhere")
     }
+
+    @Test func theSearchStopsAtTheFilesystemRoot() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+            "no-fixtures-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        // A directory URL, as the current directory's is, whose parent at the root reads as `/..`.
+        #expect(FixtureCatalog.locateRoot(environment: [:], startingAt: directory) == nil)
+        #expect(
+            FixtureCatalog.locateRoot(environment: [:], startingAt: URL(fileURLWithPath: "/", isDirectory: true)) == nil
+        )
+    }
 }

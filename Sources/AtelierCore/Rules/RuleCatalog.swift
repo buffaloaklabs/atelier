@@ -8,7 +8,7 @@ public struct RuleCatalog: Sendable {
         self.rules = rules
     }
 
-    /// The rules of spec section 6: the seven hard rules, then the soft rules, in the spec's order.
+    /// The rules of spec section 6: the eight hard rules, then the soft rules, in the spec's order.
     public static let standard = RuleCatalog(rules: [
         ContainmentRule(),
         NoOverlapRule(),
@@ -16,6 +16,7 @@ public struct RuleCatalog: Sendable {
         DoorSwingClearRule(),
         DoorApproachClearRule(),
         FireplaceClearRule(),
+        SurfaceSupportedRule(),
         PassageConnectivityRule(),
         PrimaryWalkwayRule(),
         RouteAvoidsSeatingRule(),
@@ -49,38 +50,50 @@ public struct RuleCatalog: Sendable {
     /// (`Room.validated()`, `Layout.validated(in:)`). The same input always gives the same report.
     ///
     /// A layout with no items gets one `notApplicable` finding per rule, and a rule that returns no findings gets one
-    /// too, so every rule appears in the report. `mode` is as in `evaluate(prepared:layout:mode:)`.
+    /// too, so every rule appears in the report. `mode` and `profile` are as in
+    /// `evaluate(prepared:layout:mode:profile:)`.
     public func evaluate(
-        room: Room, layout: Layout, constants: RuleConstants = .standard, mode: EvaluationMode = .full
+        room: Room, layout: Layout, constants: RuleConstants = .standard, mode: EvaluationMode = .full,
+        profile: DesignProfile? = nil
     ) -> RuleReport {
-        evaluate(prepared: PreparedRoom(validated: room, constants: constants), layout: layout, mode: mode)
+        evaluate(
+            prepared: PreparedRoom(validated: room, constants: constants), layout: layout, mode: mode, profile: profile)
     }
 
     /// Runs the rules `mode` asks for on a validated `layout` in the room `prepared` holds. In `.full` the report is
     /// byte for byte what `evaluate(room:layout:constants:)` gives. See `EvaluationMode` for the others; in
     /// `.hardOnly` and `.firstHardFailure` the report's `softScore` is 0 and its `summaries` hold the hard rules run.
-    public func evaluate(prepared: PreparedRoom, layout: Layout, mode: EvaluationMode = .full) -> RuleReport {
-        guard !layout.items.isEmpty else { return emptyReport(mode: mode) }
+    ///
+    /// Under `profile`, the soft findings it defers (`Deferral`) are reported as deferred and leave the soft score, and
+    /// the report carries the profile's ID, the deferrals and the score without them; every other finding is as with
+    /// no profile. With `nil` the report is the one this method gave before profiles existed, byte for byte.
+    public func evaluate(
+        prepared: PreparedRoom, layout: Layout, mode: EvaluationMode = .full, profile: DesignProfile? = nil
+    ) -> RuleReport {
+        guard !layout.items.isEmpty else { return emptyReport(mode: mode, profile: profile) }
         let context = RuleContext(
             prepared: prepared, layout: layout, buildsDetail: mode.buildsDetail, runsSoftRules: mode.runsSoftRules)
-        return run(context, mode: mode)
+        return run(context, mode: mode, profile: profile)
     }
 
     /// Runs the rules `mode` asks for on `context`. A context built with `RuleContext.init(prepared:layout:)` builds
-    /// messages and overlays; `.scores` removes them from the report.
-    public func evaluate(context: RuleContext, mode: EvaluationMode = .full) -> RuleReport {
-        guard !context.layout.items.isEmpty else { return emptyReport(mode: mode) }
-        return run(context, mode: mode)
+    /// messages and overlays; `.scores` removes them from the report. `profile` is as in
+    /// `evaluate(prepared:layout:mode:profile:)`.
+    public func evaluate(context: RuleContext, mode: EvaluationMode = .full, profile: DesignProfile? = nil)
+        -> RuleReport
+    {
+        guard !context.layout.items.isEmpty else { return emptyReport(mode: mode, profile: profile) }
+        return run(context, mode: mode, profile: profile)
     }
 
-    /// The report on a layout with no items: one `notApplicable` finding per rule the mode runs.
-    private func emptyReport(mode: EvaluationMode) -> RuleReport {
+    /// The report on a layout with no items: one `notApplicable` finding per rule the mode runs, so nothing defers.
+    private func emptyReport(mode: EvaluationMode, profile: DesignProfile?) -> RuleReport {
         let run = rules.filter { mode.runsSoftRules || $0.severity == .hard }
         let empty = run.map { rule in [rule.notApplicable(mode.buildsDetail ? "The layout has no items." : "")] }
-        return RuleReport(rules: run, findings: empty, scoresSoftRules: mode.runsSoftRules)
+        return RuleReport(rules: run, findings: empty, scoresSoftRules: mode.runsSoftRules, profile: profile)
     }
 
-    private func run(_ context: RuleContext, mode: EvaluationMode) -> RuleReport {
+    private func run(_ context: RuleContext, mode: EvaluationMode, profile: DesignProfile?) -> RuleReport {
         var run: [any DesignRule] = []
         var findings: [[RuleFinding]] = []
         for rule in rules where mode.runsSoftRules || rule.severity == .hard {
@@ -101,6 +114,13 @@ public struct RuleCatalog: Sendable {
             }
             findings.append(found)
         }
-        return RuleReport(rules: run, findings: findings, scoresSoftRules: mode.runsSoftRules)
+        var deferrals: [RuleDeferral] = []
+        if let profile, mode.runsSoftRules {
+            deferrals = Deferral.apply(
+                to: &findings, profile: profile, layout: context.layout, room: context.prepared)
+        }
+        return RuleReport(
+            rules: run, findings: findings, scoresSoftRules: mode.runsSoftRules, profile: profile,
+            deferrals: deferrals)
     }
 }

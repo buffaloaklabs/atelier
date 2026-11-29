@@ -9,7 +9,11 @@ public enum EvalSummaryDocument {
 
     /// `markdown(run:summaries:)` over several runs pooled (`RunPooling`), whose summaries count every sample. One run
     /// reads as `markdown(run:summaries:)` always has.
-    public static func markdown(runs: [RunInfo], summaries: [ModelSummary]) -> String {
+    ///
+    /// Given `profile` (a profile's ID, or `RunInfo.noProfile`), the summaries are those of the outcomes made under
+    /// that profile alone (`RunPooling.pool(_:profile:)`), and the document says so after its prompt line, with the
+    /// profile sets the runs were made with, so a filtered table names what it left out.
+    public static func markdown(runs: [RunInfo], summaries: [ModelSummary], profile: String? = nil) -> String {
         guard let run = runs.first else { return "# Eval runs\n\nNo runs.\n" }
         var lines: [String]
         if runs.count == 1 {
@@ -41,6 +45,15 @@ public enum EvalSummaryDocument {
                 "",
             ]
         }
+        if let profile {
+            let what = profile == RunInfo.noProfile ? "made with no profile" : "made under the profile `\(profile)`"
+            let sets = runs.map { "\($0.name): \($0.profileSet.joined(separator: ", "))" }.joined(separator: "; ")
+            lines += [
+                "Filtered by profile: only the outcomes \(what) are counted. The runs were made with these profiles: "
+                    + "\(sets).",
+                "",
+            ]
+        }
         lines += [
             "Rates count only the outcomes that are the model's doing: its layouts, its unusable answers and its calls "
                 + "that ran to the time limit (Timeouts). Transport and setup errors, and cases a usage limit stopped, are "
@@ -52,7 +65,8 @@ public enum EvalSummaryDocument {
         ]
         for summary in summaries {
             let cells = [
-                summary.model, summary.path, "\(summary.cases)",
+                summary.model, summary.path + (summary.profileID.map { ", profile \($0)" } ?? ""),
+                "\(summary.cases)",
                 EvalMetrics.rateText(summary.passed, of: summary.scored),
                 EvalMetrics.rateText(summary.generated, of: summary.scored),
                 EvalMetrics.rateText(summary.hardValid, of: summary.scored),
@@ -71,7 +85,8 @@ public enum EvalSummaryDocument {
             for summary in failing {
                 let failures = summary.hardFailuresByRule.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
                     .map { "\($0.key) ×\($0.value)" }.joined(separator: ", ")
-                lines.append("- \(summary.model) (\(summary.path)): \(failures)")
+                let profile = summary.profileID.map { ", profile \($0)" } ?? ""
+                lines.append("- \(summary.model) (\(summary.path)\(profile)): \(failures)")
             }
         }
         return lines.joined(separator: "\n") + "\n"

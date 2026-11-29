@@ -1,4 +1,5 @@
 import AtelierCore
+import AtelierDesigner
 import Foundation
 import Testing
 
@@ -34,6 +35,30 @@ struct ReportFormatterTests {
         #expect(text.contains("acceptable at least 2′ 0″ (0.61 m)"))
     }
 
+    /// For a model, every length is in meters and no finding's message, with its feet and inches, is printed: over every
+    /// fixture layout, terse and verbose.
+    @Test func metersModeHasNoFeetAndInches() throws {
+        let catalog = FixtureCatalog(root: fixturesRoot)
+        for roomName in catalog.rooms() {
+            let room = try catalog.room(roomName)
+            for variant in catalog.layouts(forRoom: roomName) {
+                let layout = try catalog.layout(room: roomName, variant: variant)
+                let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+                for verbose in [false, true] {
+                    let text = ReportFormatter.text(
+                        report, room: room, layout: layout, verbose: verbose, units: .meters)
+                    #expect(!text.contains("′") && !text.contains("″"), "\(roomName)/\(variant)")
+                }
+            }
+        }
+        let (room, layout, report) = try fixture("living-rect", "walkway-20-inches")
+        let text = ReportFormatter.text(report, room: room, layout: layout, verbose: false, units: .meters)
+        #expect(text.contains("FAIL passageConnectivity (") && text.contains("): on "), "\(text)")
+        #expect(text.contains(" m; ideal at least 0.91 m"), "\(text)")
+        // The default, for a person, is unchanged.
+        #expect(ReportFormatter.text(report, room: room, layout: layout, verbose: false).contains("′"))
+    }
+
     @Test func hardFailuresComeFirstThenSoftRulesByLostScore() throws {
         let (room, layout, report) = try fixture("living-rect", "walkway-20-inches")
         let text = ReportFormatter.text(report, room: room, layout: layout, verbose: false)
@@ -62,5 +87,44 @@ struct ReportFormatterTests {
         let text = ReportFormatter.text(report, room: room, layout: layout, verbose: false)
         #expect(text.contains("Every hard rule passes."))
         #expect(text.contains("No soft rule lost score."))
+    }
+
+    @Test func verboseSaysAnAllDeferredRuleIsDeferred() throws {
+        let catalog = FixtureCatalog(root: fixturesRoot)
+        let room = try catalog.room("living-rect")
+        let layout = try catalog.layout(room: "living-rect", variant: "everything-on-one-side")
+        let shipped = fixturesRoot.deletingLastPathComponent().appendingPathComponent("Playbook")
+        // Classical symmetry's target with its minimum at 0, which every layout meets, so `balance` defers in full.
+        var profile = try #require(try Playbook.load(from: shipped).profile(id: "classical-symmetry"))
+        profile.tendencies = profile.tendencies.map { tendency in
+            tendency.measure == .symmetry ? Tendency(measure: .symmetry, minimum: 0, maximum: nil) : tendency
+        }
+        let report = RuleCatalog.standard.evaluate(room: room, layout: layout, profile: profile)
+        #expect(report.summaries.first { $0.ruleID == "balance" }?.status == .deferred)
+        let text = ReportFormatter.text(report, room: room, layout: layout, verbose: true)
+        let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("  balance  ") })
+        #expect(line == "  balance  Visual balance: deferred × weight 1, lost 0.00", "\(line)")
+        #expect(text.contains("    deferred (0.00) "), "\(text)")
+        let plain = ReportFormatter.text(
+            RuleCatalog.standard.evaluate(room: room, layout: layout), room: room, layout: layout, verbose: true)
+        #expect(!plain.contains("deferred"))
+    }
+
+    /// A `balance` finding deferred in part is shown with its share, and counts at its weight times the rest.
+    @Test func aPartlyDeferredRuleShowsItsShare() throws {
+        let catalog = FixtureCatalog(root: fixturesRoot)
+        let room = try catalog.room("living-rect")
+        let layout = try catalog.layout(room: "living-rect", variant: "good")
+        let shipped = fixturesRoot.deletingLastPathComponent().appendingPathComponent("Playbook")
+        let profile = try #require(try Playbook.load(from: shipped).profile(id: "classical-symmetry"))
+        let report = RuleCatalog.standard.evaluate(room: room, layout: layout, profile: profile)
+        let deferral = try #require(report.deferrals?.first { $0.ruleID == "balance" })
+        let share = try #require(deferral.share)
+        #expect(share > 0 && share < 1)
+        let percent = "\(Int((share * 100).rounded()))%"
+        let text = ReportFormatter.text(report, room: room, layout: layout, verbose: true)
+        #expect(text.contains("balance deferred \(percent)"), "\(text)")
+        let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("  balance  ") })
+        #expect(line.contains("deferred \(percent) × weight 1"), "\(line)")
     }
 }

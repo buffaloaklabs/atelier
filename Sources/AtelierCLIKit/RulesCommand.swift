@@ -1,5 +1,6 @@
 import ArgumentParser
 import AtelierCore
+import AtelierDesigner
 import Foundation
 
 /// `atelier rules`: lists the standard design rules, as text, as the Markdown tables the docs carry, or as JSON with

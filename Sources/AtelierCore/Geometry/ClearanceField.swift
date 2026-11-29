@@ -234,9 +234,12 @@ public struct ClearanceField: Sendable {
     /// With `settlingDownTo`, the search stops once the widest route still waiting is narrower than that half width:
     /// every cell whose value is at least it holds its final value, and the others hold a lower bound, at least 0.
     func bottleneck(from seeds: [(index: Int, value: Double)], settlingDownTo floor: Double = -.infinity) -> [Double] {
-        var cells = GridCells(best: Array(repeating: 0.0, count: exact.count))
-        search(from: seeds, cells: &cells, stopBelow: floor)
-        return cells.best
+        var best = Array(repeating: 0.0, count: exact.count)
+        best.withUnsafeMutableBufferPointer { buffer in
+            var cells = GridCells(best: buffer)
+            search(from: seeds, cells: &cells, stopBelow: floor)
+        }
+        return best
     }
 
     /// The largest smallest clearance over routes from any seed to `target`, moving only through `cells`; the search
@@ -253,13 +256,21 @@ public struct ClearanceField: Sendable {
             low = (min(low.column, cell % columns), min(low.row, cell / columns))
             high = (max(high.column, cell % columns), max(high.row, cell / columns))
         }
-        var window = WindowCells(
-            columns: columns, lowColumn: low.column, lowRow: low.row, highColumn: high.column, highRow: high.row,
-            limit: cellLimit)
-        for cell in cells { window.member[window.local(cell)] = true }
-        guard window.allows(target) else { return 0 }
-        search(from: seeds, cells: &window, stopAt: target)
-        return window[target]
+        let width = high.column - low.column + 1
+        let count = width * (high.row - low.row + 1)
+        var member = Array(repeating: false, count: count)
+        var best = Array(repeating: 0.0, count: count)
+        return member.withUnsafeMutableBufferPointer { member in
+            best.withUnsafeMutableBufferPointer { best in
+                var window = WindowCells(
+                    columns: columns, lowColumn: low.column, lowRow: low.row, highColumn: high.column,
+                    highRow: high.row, limit: cellLimit, member: member, best: best)
+                for cell in cells { member[window.local(cell)] = true }
+                guard window.allows(target) else { return 0 }
+                search(from: seeds, cells: &window, stopAt: target)
+                return window[target]
+            }
+        }
     }
 
     /// A bottleneck search over `cells` (see `bottleneck`), stopping when `target` is settled or when the widest route
@@ -268,7 +279,13 @@ public struct ClearanceField: Sendable {
         from seeds: [(index: Int, value: Double)], cells: inout Cells, stopAt target: Int? = nil,
         stopBelow: Double = -.infinity
     ) {
-        var heap = MaxHeap(cellCount: exact.count)
+        // The cells and the heap are buffers with no bounds check of their own, and a seed is the one index a caller
+        // gives them; one out of range traps here, in every build, as an array would have.
+        for seed in seeds {
+            precondition(
+                exact.indices.contains(seed.index), "seed \(seed.index) outside the field's \(exact.count) cells")
+        }
+        let heap = MaxHeap(cellCount: exact.count)
         for seed in seeds where cells.allows(seed.index) && seed.value > cells[seed.index] {
             cells[seed.index] = seed.value
             heap.raise(seed.index, to: seed.value)
@@ -724,11 +741,11 @@ enum GridPointKind: Sendable {
     case horizontal
 }
 
-/// Corner and edge clearances, NaN until measured.
+/// Corner and edge clearances, NaN until measured, in buffers `CapCache` owns (see `GridCells` for why not arrays).
 private struct CapStorage {
-    var corners: [Double]
-    var vertical: [Double]
-    var horizontal: [Double]
+    let corners: UnsafeMutableBufferPointer<Double>
+    let vertical: UnsafeMutableBufferPointer<Double>
+    let horizontal: UnsafeMutableBufferPointer<Double>
 }
 
 /// The cache behind `ClearanceField`'s crossings, filled in as searches need them. A search holds it for its whole run,
@@ -738,10 +755,21 @@ private final class CapCache: @unchecked Sendable {
     private var storage: CapStorage
 
     init(columns: Int, rows: Int) {
+        func buffer(_ count: Int) -> UnsafeMutableBufferPointer<Double> {
+            let buffer = UnsafeMutableBufferPointer<Double>.allocate(capacity: count)
+            buffer.initialize(repeating: .nan)
+            return buffer
+        }
         storage = CapStorage(
-            corners: Array(repeating: .nan, count: (columns + 1) * (rows + 1)),
-            vertical: Array(repeating: .nan, count: (columns + 1) * rows),
-            horizontal: Array(repeating: .nan, count: columns * (rows + 1)))
+            corners: buffer((columns + 1) * (rows + 1)),
+            vertical: buffer((columns + 1) * rows),
+            horizontal: buffer(columns * (rows + 1)))
+    }
+
+    deinit {
+        storage.corners.deallocate()
+        storage.vertical.deallocate()
+        storage.horizontal.deallocate()
     }
 
     func withStorage<Result>(_ body: (inout CapStorage) -> Result) -> Result {
@@ -759,9 +787,10 @@ private protocol SearchCells {
     subscript(_ index: Int) -> Double { get set }
 }
 
-/// Every cell of the field.
+/// Every cell of the field, written through a buffer the caller owns for the search: a write to an array held in a
+/// generic `inout` struct checks the array's uniqueness on every write, which was about a seventh of a solve.
 private struct GridCells: SearchCells {
-    var best: [Double]
+    let best: UnsafeMutableBufferPointer<Double>
 
     static var hasLimits: Bool { false }
 
@@ -771,11 +800,12 @@ private struct GridCells: SearchCells {
 
     subscript(_ index: Int) -> Double {
         @inline(__always) get { best[index] }
-        @inline(__always) set { best[index] = newValue }
+        @inline(__always) nonmutating set { best[index] = newValue }
     }
 }
 
-/// The member cells of a rectangular window of the field, each charged at most `limit` when one is given.
+/// The member cells of a rectangular window of the field, each charged at most `limit` when one is given, read and
+/// written through buffers the caller owns for the search (see `GridCells`).
 private struct WindowCells: SearchCells {
     let columns: Int
     let lowColumn: Int
@@ -784,11 +814,12 @@ private struct WindowCells: SearchCells {
     let highRow: Int
     let width: Int
     let cellLimit: ((Int) -> Double)?
-    var member: [Bool]
-    var best: [Double]
+    let member: UnsafeMutableBufferPointer<Bool>
+    let best: UnsafeMutableBufferPointer<Double>
 
     init(
-        columns: Int, lowColumn: Int, lowRow: Int, highColumn: Int, highRow: Int, limit: ((Int) -> Double)?
+        columns: Int, lowColumn: Int, lowRow: Int, highColumn: Int, highRow: Int, limit: ((Int) -> Double)?,
+        member: UnsafeMutableBufferPointer<Bool>, best: UnsafeMutableBufferPointer<Double>
     ) {
         self.columns = columns
         self.lowColumn = lowColumn
@@ -797,9 +828,8 @@ private struct WindowCells: SearchCells {
         self.highRow = highRow
         self.width = highColumn - lowColumn + 1
         self.cellLimit = limit
-        let count = width * (highRow - lowRow + 1)
-        member = Array(repeating: false, count: count)
-        best = Array(repeating: 0.0, count: count)
+        self.member = member
+        self.best = best
     }
 
     static var hasLimits: Bool { true }
@@ -820,7 +850,7 @@ private struct WindowCells: SearchCells {
 
     subscript(_ index: Int) -> Double {
         @inline(__always) get { best[local(index)] }
-        @inline(__always) set { best[local(index)] = newValue }
+        @inline(__always) nonmutating set { best[local(index)] = newValue }
     }
 }
 
@@ -867,27 +897,37 @@ private func distance(from point: Vec2, to box: BoundingBox) -> Double {
 /// A binary max-heap of cells by value, holding each cell at most once: raising a cell already in it moves it up in
 /// place. It is sifted by moving a hole rather than swapping.
 ///
+/// Its storage is allocated once, for every cell of the field, and written through buffers: as arrays, each write
+/// checked the array's uniqueness, a tenth of a search's time.
+///
 /// Which of two equal values comes out first is not specified. A bottleneck search does not depend on it: each cell's
 /// final value is the widest bottleneck over every route to it, whatever order cells are settled in.
-private struct MaxHeap {
-    private var values: [Double] = []
-    private var cells: [Int] = []
+private final class MaxHeap {
+    private let values: UnsafeMutableBufferPointer<Double>
+    private let cells: UnsafeMutableBufferPointer<Int>
     /// Where each cell of the field sits in the heap, or −1.
-    private var positions: [Int32]
+    private let positions: UnsafeMutableBufferPointer<Int32>
+    private var count = 0
 
     init(cellCount: Int) {
-        positions = Array(repeating: -1, count: cellCount)
-        values.reserveCapacity(256)
-        cells.reserveCapacity(256)
+        values = .allocate(capacity: cellCount)
+        cells = .allocate(capacity: cellCount)
+        positions = .allocate(capacity: cellCount)
+        positions.initialize(repeating: -1)
+    }
+
+    deinit {
+        values.deallocate()
+        cells.deallocate()
+        positions.deallocate()
     }
 
     /// Puts `cell` in the heap with `value`, or raises it to `value` if it is there with less.
-    mutating func raise(_ cell: Int, to value: Double) {
+    func raise(_ cell: Int, to value: Double) {
         var child = Int(positions[cell])
         if child < 0 {
-            values.append(value)
-            cells.append(cell)
-            child = values.count - 1
+            child = count
+            count += 1
         } else if value <= values[child] {
             return
         }
@@ -904,13 +944,14 @@ private struct MaxHeap {
         positions[cell] = Int32(child)
     }
 
-    mutating func pop() -> (Double, Int)? {
-        guard let top = values.first else { return nil }
+    func pop() -> (Double, Int)? {
+        guard count > 0 else { return nil }
+        let top = values[0]
         let topCell = cells[0]
         positions[topCell] = -1
-        let lastValue = values.removeLast()
-        let lastCell = cells.removeLast()
-        let count = values.count
+        count -= 1
+        let lastValue = values[count]
+        let lastCell = cells[count]
         if count > 0 {
             var parent = 0
             while true {

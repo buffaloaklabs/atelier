@@ -14,19 +14,24 @@ public struct IntentGenerator: Sendable {
     public var planImages: (any PlanImageProviding)?
     /// The provider's own failure classifier, consulted before the general rules.
     public var classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)?
+    /// The design playbook whose selection and profile go into the prompt (`PlaybookSection`); `nil` sends the prompt
+    /// as it was before the playbook existed.
+    public var playbook: Playbook?
 
     public init(
         modelName: String,
         model: any LanguageModel,
         reasoning: ContextOptions.ReasoningLevel? = nil,
         attachPlanImage: Bool = true,
-        planImages: (any PlanImageProviding)? = nil
+        planImages: (any PlanImageProviding)? = nil,
+        playbook: Playbook? = nil
     ) {
         self.modelName = modelName
         self.model = model
         self.reasoning = reasoning
         self.attachPlanImage = attachPlanImage
         self.planImages = planImages
+        self.playbook = playbook
     }
 
     /// A generator for the model `descriptor` makes, named by the descriptor. Throws what making the model throws.
@@ -34,11 +39,12 @@ public struct IntentGenerator: Sendable {
         descriptor: ModelDescriptor,
         reasoning: ContextOptions.ReasoningLevel? = nil,
         attachPlanImage: Bool = true,
-        planImages: (any PlanImageProviding)? = nil
+        planImages: (any PlanImageProviding)? = nil,
+        playbook: Playbook? = nil
     ) throws {
         self.init(
             modelName: descriptor.name, model: try descriptor.make(), reasoning: reasoning,
-            attachPlanImage: attachPlanImage, planImages: planImages)
+            attachPlanImage: attachPlanImage, planImages: planImages, playbook: playbook)
         classifyFailure = descriptor.classifyFailure
     }
 
@@ -47,10 +53,18 @@ public struct IntentGenerator: Sendable {
     /// with `record.failure` set, classified exactly as `DirectLayoutGenerator.generate` classifies them
     /// (`DirectLayoutGenerator.failure(for:)`, then the descriptor's `classifyFailure`). `record.path` is `intent`,
     /// `record.rawJSON` keeps the answer's text even when it does not decode, and `record.latencySeconds` covers the
-    /// model call only. The plan image is attached as on the direct path.
+    /// model call only. The plan image is attached as on the direct path, and the playbook and profile go into the
+    /// prompt as on the direct path, a `profileID` the playbook does not hold being a `setup` failure before any call;
+    /// the result carries the profile, which `GeneratedIntent.solved(room:options:seed:)` solves under.
     public func generate(room: Room, brief: DesignBrief) async -> GeneratedIntent {
         let startedAt = Date()
-        let (instructions, text) = IntentPrompt.build(room: room, brief: brief)
+        var record = GenerationRecord(model: modelName, path: "intent", startedAt: startedAt, latencySeconds: 0)
+        let (profile, refusal) = DirectLayoutGenerator.profile(for: brief, playbook: playbook)
+        if let refusal {
+            record.failure = refusal
+            return GeneratedIntent(intent: nil, keptItems: brief.keptItems, record: record)
+        }
+        let (instructions, text) = IntentPrompt.build(room: room, brief: brief, playbook: playbook)
         let image = DirectLayoutGenerator.planImage(
             room: room, brief: brief, attach: attachPlanImage, planImages: planImages,
             canSee: model.capabilities.contains(.vision))
@@ -63,7 +77,6 @@ public struct IntentGenerator: Sendable {
             }
         }
         let session = LanguageModelSession(model: model, instructions: instructions)
-        var record = GenerationRecord(model: modelName, path: "intent", startedAt: startedAt, latencySeconds: 0)
         let clock = ContinuousClock()
         let start = clock.now
         let response: LanguageModelSession.Response<IntentProposal>
@@ -77,7 +90,7 @@ public struct IntentGenerator: Sendable {
             if let kind = classifyFailure?(error) { failure.kind = kind }
             record.failure = failure
             record.rawJSON = raw ?? DirectLayoutGenerator.lastResponse(in: session) ?? ""
-            return GeneratedIntent(intent: nil, keptItems: brief.keptItems, record: record)
+            return GeneratedIntent(intent: nil, keptItems: brief.keptItems, record: record, profile: profile)
         }
         record.latencySeconds = durationSeconds(clock.now - start)
         record.inputTokens = response.usage.input.totalTokenCount
@@ -85,7 +98,9 @@ public struct IntentGenerator: Sendable {
         record.outputTokens = response.usage.output.totalTokenCount
         record.reasoningTokens = response.usage.output.reasoningTokenCount
         record.rawJSON = response.rawContent.jsonString
-        return GeneratedIntent.converting(response.content, room: room, brief: brief, record: record)
+        var generated = GeneratedIntent.converting(response.content, room: room, brief: brief, record: record)
+        generated.profile = profile
+        return generated
     }
 }
 
@@ -158,19 +173,24 @@ public struct GeneratedIntent: Sendable {
     public var droppedItemIDs: [String]
     /// The indices, in the proposal's `relations`, of the relations the conversion left out.
     public var droppedRelations: [Int]
+    /// The design profile the brief named, which the solver works within and the report is evaluated under; `nil` for
+    /// none.
+    public var profile: DesignProfile?
 
     public init(
         intent: DesignIntent?,
         keptItems: [PlacedItem],
         record: GenerationRecord,
         droppedItemIDs: [String] = [],
-        droppedRelations: [Int] = []
+        droppedRelations: [Int] = [],
+        profile: DesignProfile? = nil
     ) {
         self.intent = intent
         self.keptItems = keptItems
         self.record = record
         self.droppedItemIDs = droppedItemIDs
         self.droppedRelations = droppedRelations
+        self.profile = profile
     }
 }
 
@@ -192,7 +212,8 @@ extension GeneratedIntent {
     /// This intent placed in `room` (validated) by `LayoutSolver.solve`, with `seed`, `options`, `createdAt` the call's
     /// start and `model` the record's model, keeping the kept items.
     ///
-    /// The solver's best layout is scored with `RuleCatalog.standard`, and the record's `solverSeconds` is the solve's
+    /// The solver works within `profile`, and the best layout is scored with `RuleCatalog.standard` under it (with no
+    /// profile, as before profiles existed); the record's `solverSeconds` is the solve's
     /// time. Whenever the solver ran, what it reported is added to the record's issues: each unplaced item's reason at
     /// `/items/<item ID>` and each note at `/solver`, so a layout that left optional items out says why. A solve the
     /// task's cancellation stopped is a `transport` failure with no layout, like any call a canceled run stopped. When
@@ -219,7 +240,7 @@ extension GeneratedIntent {
         }
         let input = SolverInput(
             room: prepared, intent: intent, keptItems: keptItems, seed: seed, createdAt: record.startedAt,
-            model: record.model, options: options)
+            model: record.model, options: options, profile: profile)
         let clock = ContinuousClock()
         let start = clock.now
         let output = await LayoutSolver.solve(input)
@@ -235,7 +256,7 @@ extension GeneratedIntent {
                 kind: .answer, message: "The solver placed no layout: \(Self.reasons(output, intent: intent))")
             return SolvedIntent(generated: result(nil, nil, dropped: nil), output: output)
         }
-        let report = RuleCatalog.standard.evaluate(room: room, layout: best.layout)
+        let report = RuleCatalog.standard.evaluate(room: room, layout: best.layout, profile: profile)
         return SolvedIntent(generated: result(best.layout, report, dropped: best.droppedItemIDs), output: output)
     }
 

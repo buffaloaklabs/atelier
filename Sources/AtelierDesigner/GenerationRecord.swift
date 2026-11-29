@@ -7,7 +7,8 @@ public struct GenerationRecord: Codable, Sendable, Equatable {
     public var model: String
     /// Which path produced the layout: `direct` (a model places every item), `direct-repaired` (a recorded direct
     /// layout repaired by `LayoutRepairer`), `intent` (a model states an intent and the solver places it) or
-    /// `solver-hand-intent` (the solver places a hand-written intent, with no model call).
+    /// `solver-hand-intent` (the solver places a hand-written intent, with no model call); for the critique loop,
+    /// `critique-review` (one review of one candidate) or `critique-choice` (the choice among them).
     public var path: String
     public var startedAt: Date
     /// Seconds from sending the request to receiving the whole answer.

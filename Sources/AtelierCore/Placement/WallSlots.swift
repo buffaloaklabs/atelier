@@ -58,7 +58,7 @@ public enum WallSlots {
             if let fireplace = prepared.fireplaceAreas[feature.id] { blockers.append(fireplace.area) }
         }
         blockers += occupied.map { Polygon(vertices: $0.shape.vertices) }
-        return runs(in: room, blockers: blockers, depth: depth) { _ in [] }
+        return runs(in: room, depth: depth, blockers: { _ in blockers }, spans: { _ in [] })
     }
 
     /// The runs along each wall where a wall-mounted item `depth` deep, hanging from `bottom` to `top` above the floor,
@@ -67,29 +67,84 @@ public enum WallSlots {
     /// `bottom ..< top`.
     ///
     /// These are what `containment` and `noOverlap` read for a wall-mounted item, so the caller passes as `occupied`
-    /// only the placed items whose height range meets the item's. An opening's approach area and swing, a window's
-    /// zone, a fixed feature's footprint and a fireplace's clear area are floor blockers and do not block a piece that
-    /// hangs above them. Sorted and trimmed as `find(in:occupied:depth:height:)`'s runs are.
+    /// only the placed items whose height range meets the item's. `noOverlap` accepts two footprints that penetrate by
+    /// at most `containmentTolerance`, so a piece may hang within 1 cm of another (entry 171's difference):
+    ///
+    /// - A box square to the wall blocks where a piece in the band would penetrate it by more than the tolerance, which
+    ///   for two boxes square to each other is where they overlap by more than it both along the wall and out from it.
+    ///   Out from the wall, the band and the box must overlap by more than the tolerance, or the box blocks nothing.
+    ///   Along the wall, a box at most the tolerance long blocks nothing; one more than twice the tolerance long blocks
+    ///   its span less the tolerance at each end. One between, such as a box 1.5 cm long, still blocks a piece hung
+    ///   across it: the run before it ends at its near end plus the tolerance and the run after it starts at its far
+    ///   end less the tolerance, so the two runs overlap by less than 1 cm and no piece spans both.
+    /// - A box turned to the wall is shrunk by the tolerance on every side, or by less than half its side where that
+    ///   side is at most twice the tolerance, so it still blocks; the runs may refuse a little that the rule accepts.
+    ///
+    /// An opening's approach area and swing, a window's zone, a fixed feature's footprint and a fireplace's clear area
+    /// are floor blockers and do not block a piece that hangs above them. Sorted and trimmed as
+    /// `find(in:occupied:depth:height:)`'s runs are.
     public static func findForWallMount(
         in prepared: PreparedRoom, occupied: [OrientedBox], depth: Double, bottom: Double, top: Double
     ) -> [WallSlot] {
         let room = prepared.room
-        let blockers = occupied.map { Polygon(vertices: $0.shape.vertices) }
-        return runs(in: room, blockers: blockers, depth: depth) { wall in
-            room.openings.compactMap { opening -> ClosedRange<Double>? in
-                guard opening.wallID == wall.id else { return nil }
-                let low = max(bottom, opening.sillHeight)
-                let high = min(top, opening.sillHeight + opening.height)
-                guard high - low > 1e-9 else { return nil }
-                return opening.offset...(opening.offset + opening.width)
-            }
+        let tolerance = prepared.constants.containmentTolerance
+        func square(_ box: OrientedBox, to wall: Wall) -> Bool {
+            let direction = wall.segment.direction
+            return abs(box.right.cross(direction)) < 1e-9 || abs(box.forward.cross(direction)) < 1e-9
+        }
+        return runs(
+            in: room, depth: depth,
+            blockers: { wall in
+                occupied.filter { !square($0, to: wall) }.map { box in
+                    func inset(_ side: Double) -> Double { -min(tolerance, side / 2 - 1e-6) }
+                    let shrunk = box.expanded(
+                        front: inset(box.depth), back: inset(box.depth), left: inset(box.width),
+                        right: inset(box.width))
+                    return Polygon(vertices: shrunk.shape.vertices)
+                }
+            },
+            spans: { wall in
+                let openings = room.openings.compactMap { opening -> Blocked? in
+                    guard opening.wallID == wall.id else { return nil }
+                    let low = max(bottom, opening.sillHeight)
+                    let high = min(top, opening.sillHeight + opening.height)
+                    guard high - low > 1e-9 else { return nil }
+                    return Blocked(opening.offset, opening.offset + opening.width)
+                }
+                let boxes = occupied.filter { square($0, to: wall) }.compactMap { box -> Blocked? in
+                    let along = box.corners.map { ($0 - wall.start).dot(wall.segment.direction) }
+                    let out = box.corners.map { ($0 - wall.start).dot(wall.inwardNormal) }
+                    // How far the band and the box overlap out from the wall: the most a piece in the band can
+                    // penetrate it that way.
+                    guard min(depth, out.max()!) - max(0, out.min()!) > tolerance + 1e-9 else { return nil }
+                    let (low, high) = (along.min()!, along.max()!)
+                    let length = high - low
+                    guard length > tolerance + 1e-9 else { return nil }
+                    // More than twice the tolerance long, the run before ends where the run after would start less
+                    // its overlap; shorter, the two cross.
+                    return Blocked(low + tolerance, high - tolerance)
+                }
+                return openings + boxes
+            })
+    }
+
+    /// Where something along a wall stops the run before it (`ends`) and where the run after it may start (`resumes`),
+    /// in meters from the wall's start. `resumes` may come before `ends`: a box between the tolerance and twice it long
+    /// lets the runs on either side overlap, since a piece may reach into either end of it but not span it.
+    struct Blocked {
+        var ends: Double
+        var resumes: Double
+
+        init(_ ends: Double, _ resumes: Double) {
+            self.ends = ends
+            self.resumes = resumes
         }
     }
 
-    /// The runs of each wall's band `depth` deep left clear of `blockers`, of the other walls crossing the band, and of
-    /// the spans `spans(wall)` along it, longer than `minimumLength`.
+    /// The runs of each wall's band `depth` deep left clear of `blockers(wall)`, of the other walls crossing the band,
+    /// and of the spans `spans(wall)` along it, longer than `minimumLength`.
     private static func runs(
-        in room: Room, blockers: [Polygon], depth: Double, spans: (Wall) -> [ClosedRange<Double>]
+        in room: Room, depth: Double, blockers: (Wall) -> [Polygon], spans: (Wall) -> [Blocked]
     ) -> [WallSlot] {
         var slots: [WallSlot] = []
         for wall in room.walls where wall.length > 1e-9 && depth > 0 {
@@ -103,24 +158,26 @@ public enum WallSlots {
             let band = [a, b, b + normal * (depth - 2 * inset), a + normal * (depth - 2 * inset)]
             func along(_ point: Vec2) -> Double { (point - wall.start).dot(direction) }
             var blocked = spans(wall)
-            for blocker in blockers {
+            for blocker in blockers(wall) {
                 let shared = blocker.clipped(toConvex: band)
                 guard shared.area > 1e-9 else { continue }
                 let positions = shared.vertices.map(along)
-                blocked.append(positions.min()!...positions.max()!)
+                blocked.append(Blocked(positions.min()!, positions.max()!))
             }
             // Other walls crossing the band: the line into the room from those points would leave it.
             for other in room.walls where other.id != wall.id {
                 guard let piece = clip(other.segment, toConvex: band), piece.length > 1e-9 else { continue }
                 let positions = [along(piece.a), along(piece.b)]
-                blocked.append(positions.min()!...positions.max()!)
+                blocked.append(Blocked(positions.min()!, positions.max()!))
             }
             var cursor = 0.0
-            for range in blocked.sorted(by: { $0.lowerBound < $1.lowerBound }) {
-                if range.lowerBound - cursor >= minimumLength - 1e-9 {
-                    slots.append(WallSlot(wallID: wall.id, start: cursor, end: min(range.lowerBound, length)))
+            // The cursor is where the next run may start: past every span's `resumes` so far, which for a crossed span
+            // lies before the end of the run just closed, so the two overlap.
+            for range in blocked.sorted(by: { $0.ends < $1.ends }) {
+                if range.ends - cursor >= minimumLength - 1e-9 {
+                    slots.append(WallSlot(wallID: wall.id, start: cursor, end: min(range.ends, length)))
                 }
-                cursor = max(cursor, range.upperBound)
+                cursor = max(cursor, range.resumes)
             }
             if length - cursor >= minimumLength - 1e-9 {
                 slots.append(WallSlot(wallID: wall.id, start: cursor, end: length))

@@ -29,6 +29,23 @@ public struct PoseProposal: Sendable, Equatable {
 /// depth, and those whose line to what they face crosses a placed seat, go last; before that, those meeting more
 /// preferences go first; otherwise the generators' order stands. A surface item is kept only where `Resting.supports`
 /// reads it as resting on the piece it was set on.
+///
+/// Under a design profile (none of this runs without one): poses with equal preferences are ordered by the search's
+/// miss of the profile's pose measures (`TendencyMeasure.isPoseMeasure`, `ProfileFit.searchMiss`) on the placed items
+/// with the pose added, before the generators' order. Extra poses follow the generators' own, so their order is kept:
+///
+/// - Under a profile that `allowsAngledFurniture`, for floor furniture with a front whose only turning relations are
+///   `faces` and `facesFocalPoint` (whose senses then accept the item's `ProfileYaws`), each pose turned to the two
+///   yaws of its set beside its own (`ProfileYaws.neighboringYaws`, the 15° steps) and, for a lounge seat whose zone
+///   has a focal point, to the yaw of its set nearest the bearing to that point. An item that `around`, `seatedAt`,
+///   `flanking`, `againstWall` or `inCorner` places, or that is the target of `around`, `flanking` or `seatedAt`,
+///   keeps the room's yaws, since those senses read them.
+/// - Under a profile without it that targets `angledPieces` above 0, for such an item with no relation that sets its
+///   facing at all, each pose turned to the room's two neighboring allowed yaws.
+/// - For a rug under a profile that `allowsRugsOffDirections`, each pose turned `RuleConstants.profileRugTurn` either
+///   way about its center.
+///
+/// Every extra pose is checked as any other.
 public enum PoseProposer {
     /// How far a back stands off the wall it is placed against, and the gap between pieces placed side by side:
     /// 0.02 m (about ¾″). Source: the plan (Task 8), inside `anchoredBackGapIdeal` and `nightstandGapIdeal`.
@@ -50,11 +67,12 @@ public enum PoseProposer {
         in room: PreparedRoom,
         directions: RoomDirections,
         generator: inout SeededGenerator,
-        limit: Int
+        limit: Int,
+        profile: DesignProfile? = nil
     ) -> [Pose] {
         propose(
             for: item, size: size, relationships: relationships, zones: zones, placed: placed, in: room,
-            directions: directions, generator: &generator, limit: limit
+            directions: directions, generator: &generator, limit: limit, profile: profile
         ).poses
     }
 
@@ -62,7 +80,7 @@ public enum PoseProposer {
     ///
     /// `relationships` may be the whole intent's: only those naming the item are read. `zones` are the intent's, for
     /// `facesFocalPoint` and for facing a zone's focal point from open floor. `placed` are the items already standing,
-    /// kept items among them.
+    /// kept items among them. `profile` is the solve's design profile, `nil` for none.
     public static func propose(
         for item: ItemIntent,
         size: ItemSize,
@@ -72,11 +90,12 @@ public enum PoseProposer {
         in room: PreparedRoom,
         directions: RoomDirections,
         generator: inout SeededGenerator,
-        limit: Int
+        limit: Int,
+        profile: DesignProfile? = nil
     ) -> PoseProposal {
         let context = Proposer(
             item: item, size: size, relationships: relationships, zones: zones, placed: placed, room: room,
-            directions: directions, constants: room.constants)
+            directions: directions, constants: room.constants, profile: profile)
         let own = relationships.filter { $0.subjects.contains(item.id) }
         let naming = relationships.filter { $0.itemIDs.contains(item.id) }
         var candidates: [Pose] = []
@@ -92,6 +111,7 @@ public enum PoseProposer {
         }) {
             candidates += context.clearOfTheWalls(generator: &generator)
         }
+        candidates += context.profileExtras(candidates)
         var accepted = context.accept(candidates, checking: naming)
         // A chair around a table with no clear seat on the sides the even plan uses tries the sides it left empty.
         if accepted.poses.isEmpty {
@@ -102,7 +122,7 @@ public enum PoseProposer {
                 return context.around(target, members: ids).lastResort
             }
             if !lastResort.isEmpty {
-                let more = context.accept(lastResort, checking: naming)
+                let more = context.accept(lastResort + context.profileExtras(lastResort), checking: naming)
                 accepted.poses = more.poses
                 accepted.rejections.merge(more.rejections)
             }
@@ -133,7 +153,8 @@ public enum PoseProposer {
         // fewer poses, the proposer returns the first of the same ranking.
         if accepted.poses.filter({ !$0.demoted }).count < limit && !placedOnlyBeside {
             let fallback = context.fallback(generator: &generator)
-            let more = context.accept(fallback, checking: naming, after: accepted.poses)
+            let more = context.accept(
+                fallback + context.profileExtras(fallback), checking: naming, after: accepted.poses)
             accepted.poses += more.poses
             accepted.rejections.merge(more.rejections)
         }
@@ -169,13 +190,16 @@ struct Proposer {
     let room: PreparedRoom
     let directions: RoomDirections
     let constants: RuleConstants
+    /// The solve's design profile; `nil` for none.
+    let profile: DesignProfile?
 
     private var c: RuleConstants { constants }
 
     init(
         item: ItemIntent, size: ItemSize, relationships: [Relationship], zones: [ZoneIntent], placed: [PlacedItem],
-        room: PreparedRoom, directions: RoomDirections, constants: RuleConstants
+        room: PreparedRoom, directions: RoomDirections, constants: RuleConstants, profile: DesignProfile? = nil
     ) {
+        self.profile = profile
         self.item = item
         self.size = size
         self.relationships = relationships
@@ -248,7 +272,7 @@ struct Proposer {
     // MARK: Accepting candidates
 
     struct Accepted {
-        var poses: [(pose: Pose, preferences: Int, demoted: Bool, order: Int)] = []
+        var poses: [(pose: Pose, preferences: Int, demoted: Bool, miss: Double, order: Int)] = []
         var rejections = Rejections()
     }
 
@@ -273,7 +297,7 @@ struct Proposer {
     /// `earlier`, ordered.
     func accept(
         _ candidates: [Pose], checking relations: [Relationship],
-        after earlier: [(pose: Pose, preferences: Int, demoted: Bool, order: Int)] = []
+        after earlier: [(pose: Pose, preferences: Int, demoted: Bool, miss: Double, order: Int)] = []
     ) -> Accepted {
         var result = Accepted()
         var seen = earlier.map(\.pose)
@@ -307,7 +331,8 @@ struct Proposer {
             var broken: String?
             for relationship in relations {
                 let check = RelationGeometry.check(
-                    relationship, in: layout, room: room, directions: directions, constants: c)
+                    relationship, in: layout, room: room, directions: directions, constants: c,
+                    angledFurniture: profile?.allowsAngledFurniture == true)
                 if check.status == .broken {
                     broken = check.reason ?? relationship.tag.rawValue
                     break
@@ -319,14 +344,123 @@ struct Proposer {
                 continue
             }
             let demoted = frontBlocked(candidate) || viewBlocked(candidate, toward: facedPoints)
-            result.poses.append((pose, preferences, demoted, earlier.count + order))
+            result.poses.append((pose, preferences, demoted, poseMiss(layout), earlier.count + order))
         }
         result.poses.sort { a, b in
             if a.demoted != b.demoted { return !a.demoted }
             if a.preferences != b.preferences { return a.preferences > b.preferences }
+            if a.miss != b.miss { return a.miss < b.miss }
             return a.order < b.order
         }
         return result
+    }
+
+    /// The search's miss of the profile's pose measures on `layout` (`ProfileFit.searchMiss` with every other reading
+    /// left out, as the beam reads a partial layout); 0 with no profile, or one that targets no pose measure.
+    func poseMiss(_ layout: Layout) -> Double {
+        guard let profile, profile.tendencies.contains(where: \.measure.isPoseMeasure) else { return 0 }
+        let readings = TendencyReadings.measure(layout, in: room).poseMeasuresOnly()
+        return ProfileFit.fit(readings, profile: profile, constants: c).searchMiss(constants: c)
+    }
+
+    /// Whether a relation keeps the item on the room's yaws under a profile that allows angled furniture: one of its
+    /// own that `around`, `seatedAt`, `flanking`, `againstWall` or `inCorner` places it by, or one whose members are
+    /// squared to it as their target. `faces` and `facesFocalPoint` do not, since their senses then accept its
+    /// `ProfileYaws`.
+    var keepsTheRoomsYaws: Bool {
+        relationships.contains { relationship in
+            if relationship.subjects.contains(item.id) {
+                switch relationship {
+                case .around, .seatedAt, .flanking, .againstWall, .inCorner: return true
+                default: break
+                }
+            }
+            return isSquaredTarget(relationship)
+        }
+    }
+
+    /// Whether `relationship`'s members are squared to the item as their target (the table chairs go `around`, the
+    /// bed nightstands flank, the desk a chair is `seatedAt`).
+    func isSquaredTarget(_ relationship: Relationship) -> Bool {
+        switch relationship {
+        case .around(_, .item(let target)), .flanking(_, .item(let target)): target == item.id
+        case .seatedAt(_, let desk): desk == item.id
+        default: false
+        }
+    }
+
+    /// Whether a relation sets which way the item faces: one of its own (`faces`, `facesFocalPoint`, `around`,
+    /// `seatedAt`, `flanking`, `againstWall`, `inCorner`), or one whose members are squared to it as their target
+    /// (the table chairs go `around`, the bed nightstands flank, the desk a chair is `seatedAt`).
+    var facingIsSet: Bool {
+        relationships.contains { relationship in
+            if relationship.subjects.contains(item.id) {
+                switch relationship {
+                case .faces, .facesFocalPoint, .around, .seatedAt, .flanking, .againstWall, .inCorner: return true
+                default: break
+                }
+            }
+            return isSquaredTarget(relationship)
+        }
+    }
+
+    /// The poses a profile adds to `poses`, in their order, none already among them (see `PoseProposer`).
+    func profileExtras(_ poses: [Pose]) -> [Pose] {
+        guard let profile, !poses.isEmpty else { return [] }
+        var extra: [Pose] = []
+        func add(_ position: Vec2, _ yaw: Double) {
+            let pose = Pose(position: position, yawDegrees: RoomDirections.clean(yaw))
+            guard !poses.contains(where: { Self.same($0, pose) }), !extra.contains(where: { Self.same($0, pose) })
+            else { return }
+            extra.append(pose)
+        }
+        if item.kind == .rug {
+            guard profile.allowsRugsOffDirections else { return [] }
+            for pose in poses {
+                add(pose.position, pose.yawDegrees + c.profileRugTurn)
+                add(pose.position, pose.yawDegrees - c.profileRugTurn)
+            }
+            return extra
+        }
+        // `around` and `seatedAt` hold only on the room's yaw toward their target, and `againstWall`, `inCorner` and
+        // `flanking` only square to it, so a turned pose would break them, or leave one pending and break it once its
+        // target is placed; a table chairs go around, a bed nightstands flank or a desk turned would leave its members
+        // no pose. Under a profile that allows angled furniture `faces` and `facesFocalPoint` accept the item's set.
+        guard ProfileYaws.gainsExtraYaws(item) else { return [] }
+        if profile.allowsAngledFurniture {
+            guard !keepsTheRoomsYaws else { return [] }
+            let zone = zones.first { $0.id == item.zoneID }.map {
+                Zone(id: $0.id, purpose: $0.purpose, focalPoint: $0.focalPoint)
+            }
+            for pose in poses {
+                guard let candidate = placedItem(at: pose) else { continue }
+                let layout = layout(with: candidate)
+                for yaw in ProfileYaws.neighboringYaws(of: pose.yawDegrees, for: candidate, in: room, layout: layout) {
+                    add(pose.position, yaw)
+                }
+                guard item.kind.isLoungeSeat, zone?.focalPoint != nil else { continue }
+                guard let focal = ProfileYaws.focalYaw(for: candidate, zone: zone, in: room, layout: layout) else {
+                    continue
+                }
+                let yaws = ProfileYaws.yaws(for: candidate, zone: zone, in: room, layout: layout, angled: true)
+                if let nearest = ProfileYaws.nearest(to: focal, in: yaws) {
+                    add(pose.position, nearest)
+                }
+            }
+        } else if (profile.target(.angledPieces)?.minimum ?? 0) > 0, !facingIsSet {
+            let yaws = directions.yaws
+            guard yaws.count > 1 else { return [] }
+            for pose in poses {
+                guard
+                    let index = yaws.firstIndex(where: {
+                        RoomDirections.difference($0, pose.yawDegrees, period: 360) < 1e-6
+                    })
+                else { continue }
+                add(pose.position, yaws[(index + 1) % yaws.count])
+                add(pose.position, yaws[(index + yaws.count - 1) % yaws.count])
+            }
+        }
+        return extra
     }
 
     static func same(_ a: Pose, _ b: Pose) -> Bool {
@@ -800,8 +934,12 @@ struct Proposer {
     /// Beyond the target's side edge (both for `either`), turned as the target is, at the middle and ends of the gap
     /// range (with none, `wallGap` and `besideDefaultGap`), slid along the side: level with the target's center, with
     /// its back, with its front, then in steps of the item's width from the back, as long as its center projects onto
-    /// the side. Before an opening or wall point, back to the wall beyond each end, then a width further along.
-    func beside(_ target: RelationTarget, side: Relationship.Side, range: LengthRange?) -> [Pose] {
+    /// the side. Before an opening or wall point, back to the wall beyond each end, then a width further along. Beside a
+    /// seat, with `partitioned`, the poses whose center lies level with the front `besideFrontShare` of the side, which
+    /// `beside` prefers, come first, each group in that order; beside anything else the order stands.
+    func beside(_ target: RelationTarget, side: Relationship.Side, range: LengthRange?, partitioned: Bool = true)
+        -> [Pose]
+    {
         let signs: [Double] =
             switch side {
             case .left: [-1]
@@ -812,12 +950,20 @@ struct Proposer {
             range.map { [($0.min + $0.max) / 2, $0.min, $0.max] } ?? [PoseProposer.wallGap, c.besideDefaultGap]
         let yaw = allowed(yawDegrees(of: target.forward))
         var poses: [Pose] = []
+        var behind: [Pose] = []
         for sign in signs {
             for gap in gaps {
                 let lateral = target.right * (sign * (target.halfWidth + gap + size.width / 2))
                 if let box = target.box {
                     for offset in Self.slides(span: box.depth, item: size.depth, step: size.width) {
-                        poses.append(Pose(position: box.center + lateral + box.forward * offset, yawDegrees: yaw))
+                        let pose = Pose(position: box.center + lateral + box.forward * offset, yawDegrees: yaw)
+                        if !partitioned || target.kind?.isSeating != true
+                            || RelationGeometry.Context.isBesideFront(pose.position, of: box, constants: c)
+                        {
+                            poses.append(pose)
+                        } else {
+                            behind.append(pose)
+                        }
                     }
                 } else {
                     for extra in [0, size.width] {
@@ -829,7 +975,7 @@ struct Proposer {
                 }
             }
         }
-        return poses
+        return poses + behind
     }
 
     /// Offsets from the middle of a side `span` long for an item `item` deep sliding along it: 0, then the item's
@@ -853,8 +999,9 @@ struct Proposer {
     /// Beside the target's back end, turned as it is, `wallGap` or `nightstandGapIdeal`'s upper bound off its side,
     /// the side no placed member of the relation takes first: back level with the target's back, then in steps of the
     /// item's width toward its front, then the middle and the far end of the back end (a bed's head share), as long as
-    /// the center stays within it.
-    func flanking(_ target: RelationTarget, members: [String]) -> [Pose] {
+    /// the center stays within it. The poses whose back lies within `nightstandGapIdeal`'s upper bound of the target's
+    /// back line, which `flanking` prefers, come first, each group in that order (with `partitioned`, the default).
+    func flanking(_ target: RelationTarget, members: [String], partitioned: Bool = true) -> [Pose] {
         let yaw = allowed(yawDegrees(of: target.forward))
         let taken = Set(
             members.compactMap { id -> Double? in
@@ -864,6 +1011,7 @@ struct Proposer {
         let signs = [1.0, -1.0].sorted { !taken.contains($0) && taken.contains($1) }
         let gaps = [PoseProposer.wallGap, max(PoseProposer.wallGap, c.nightstandGapIdeal.upperBound)]
         var poses: [Pose] = []
+        var forward: [Pose] = []
         for sign in signs {
             for gap in gaps {
                 let lateral = target.right * (sign * (target.halfWidth + gap + size.width / 2))
@@ -888,12 +1036,16 @@ struct Proposer {
                 var seen: [Double] = []
                 for along in fromBack where along <= end + 1e-9 && !seen.contains(where: { abs($0 - along) <= 1e-9 }) {
                     seen.append(along)
-                    poses.append(
-                        Pose(position: box.backEdge.midpoint + lateral + box.forward * along, yawDegrees: yaw))
+                    let pose = Pose(position: box.backEdge.midpoint + lateral + box.forward * along, yawDegrees: yaw)
+                    if !partitioned || abs(along - size.depth / 2) <= c.nightstandGapIdeal.upperBound + 1e-9 {
+                        poses.append(pose)
+                    } else {
+                        forward.append(pose)
+                    }
                 }
             }
         }
-        return poses
+        return poses + forward
     }
 
     /// How many seats `length` holds side by side at `pitch` (a chair's width plus the gap): `length / pitch`, rounded

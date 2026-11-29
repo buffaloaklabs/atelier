@@ -1,0 +1,208 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+/// The fourteen readings a layout gives on the ten tendency dimensions (`TendencyReadings`).
+struct TendencyReadingsTests {
+    /// `living-rect/good`, every reading computed by hand from the fixture files.
+    ///
+    /// - `openFloor`: the nine floor items cover 0.7875 + 2.09 + 0.72 + 0.7225 + 0.25 + 0.64 + 0.1225 + 0.315 + 0.1225
+    ///   = 5.77 m² of the 4.27 × 4.88 = 20.8376 m² room: 1 − 5.77 / 20.8376 = 0.7231.
+    /// - `symmetry`: the media zone's axis is x = 1.775 through `tv-1`, which faces +z. Mismatches: `tv-stand-1` 0,
+    ///   `sofa-1` and `coffee-table-1` 0.05 each (their mirrors stand 0.05 m from themselves), `armchair-1` and
+    ///   `side-table-1` 1 (nothing within 1 m of their mirrors at x = 0.225 and 0.35): 1 − 2.1 / 5 = 0.58.
+    /// - `floated`: `armchair-1` stands 0.52 m from `wall-3`; `sofa-1` touches `wall-2` and `reading-chair-1` stands
+    ///   0.15 m from `wall-1`: 1 / 3.
+    /// - `seatingGroups`: `sofa-1` and `armchair-1` are 1.81 m apart, within 2.7 m; `reading-chair-1` is 3.67 m from the
+    ///   sofa: 2.
+    /// - `seatsServed`: the sofa has the coffee table 0.43 m away and the table lamp 0.15 m; the armchair the side table
+    ///   0.48 m and the lamp 0.58 m; the reading chair no table within 0.60 m: 2 / 3.
+    /// - `lowness`: the sofa 0.85 in 0.75…0.9 (0.6667), the coffee table 0.43 in 0.40…0.46 (0.5), each armchair 0.85 in
+    ///   0.75…1.0 (0.4), the side table 0.6 in 0.5…0.66 (0.625): 1 − 2.5917 / 5 = 0.4817.
+    /// - `tallPieces`: the 1.8 m bookshelf (the 1.6 m floor lamp has no front), against `wall-1`.
+    /// - `lampsPerTenSquareMeters`: two lamps, 2 / 20.8376 × 10 = 0.9598; `ceilingLightShare` 1 / 3.
+    @Test func livingRectGoodReadsAsComputedByHand() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let r = TendencyReadings.measure(try fixtureCatalog.layout(room: "living-rect", variant: "good"), in: room)
+        let expected: [(TendencyMeasure, Double)] = [
+            (.openFloor, 0.7231), (.symmetry, 0.58), (.floated, 1.0 / 3), (.seatingGroups, 2),
+            (.seatsServed, 2.0 / 3), (.lowness, 0.4817), (.tallPieces, 1), (.tallPiecesAgainstWalls, 1),
+            (.lampsPerTenSquareMeters, 0.9598), (.ceilingLightShare, 1.0 / 3), (.rugs, 1),
+            (.rugsOffDirections, 0), (.plants, 1), (.angledPieces, 0),
+        ]
+        for (measure, value) in expected {
+            #expect(abs(try #require(r[measure]) - value) < 0.0005, "\(measure)")
+        }
+    }
+
+    /// A TV on a stand at x = 1.775, a sofa centered on its axis and two armchairs mirrored across it.
+    @Test func aMirroredGroupReadsOne() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let axis = 1.775
+        var tv = makeItem(id: "tv-1", kind: .tv, width: 1.5, depth: 0.08, position: Vec2(x: axis, z: 0.25))
+        tv.mount = .surface
+        tv.elevation = 0.55
+        let items = [
+            makeItem(id: "tv-stand-1", kind: .tvStand, width: 1.6, depth: 0.45, position: Vec2(x: axis, z: 0.225)),
+            tv,
+            makeItem(
+                id: "sofa-1", kind: .sofa, width: 2.2, depth: 0.95, position: Vec2(x: axis, z: 4.4), yawDegrees: 180),
+            makeItem(id: "armchair-1", kind: .armchair, position: Vec2(x: axis - 1.4, z: 3), yawDegrees: 90),
+            makeItem(id: "armchair-2", kind: .armchair, position: Vec2(x: axis + 1.4, z: 3), yawDegrees: 270),
+        ].map { item -> PlacedItem in
+            var item = item
+            item.zoneID = "media"
+            return item
+        }
+        let layout = makeLayout(
+            items: items, zones: [Zone(id: "media", purpose: .media, focalPoint: .item(id: "tv-1"))],
+            roomID: "living-rect")
+        let symmetry = try #require(TendencyReadings.measure(layout, in: room)[.symmetry])
+        #expect(abs(symmetry - 1) < 1e-9, "\(symmetry)")
+    }
+
+    /// `living-l-shaped`'s fireplace, its front edge's middle at (3.0, 4.5) facing −z: a sofa on its axis and two
+    /// armchairs mirrored across it read 1. An axis along the hearth's wall would mirror the sofa out of the room.
+    @Test func aGroupFacingAFireplaceMirrorsAcrossItsFrontNormal() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-l-shaped"))
+        let items = [
+            makeItem(id: "sofa-1", kind: .sofa, width: 2.0, depth: 0.9, position: Vec2(x: 3.0, z: 2.8), zoneID: "talk"),
+            makeItem(id: "armchair-1", position: Vec2(x: 1.9, z: 3.6), yawDegrees: 90, zoneID: "talk"),
+            makeItem(id: "armchair-2", position: Vec2(x: 4.1, z: 3.6), yawDegrees: 270, zoneID: "talk"),
+        ]
+        let layout = makeLayout(
+            items: items, zones: [Zone(id: "talk", purpose: .conversation, focalPoint: .feature(id: "fireplace-1"))],
+            roomID: "living-l-shaped")
+        let symmetry = try #require(TendencyReadings.measure(layout, in: room)[.symmetry])
+        #expect(abs(symmetry - 1) < 1e-9, "\(symmetry)")
+    }
+
+    /// `living-rect`'s `window-1` and a wall point at its middle: the axis runs along the wall's inward normal, so a
+    /// sofa on it and two armchairs mirrored across it read 1, where an axis along the wall would read them unmatched.
+    @Test(arguments: ["opening", "wallPoint"])
+    func aGroupFacingAWallMirrorsAcrossItsNormal(kind: String) throws {
+        let validRoom = try fixtureCatalog.room("living-rect")
+        let room = try PreparedRoom(validRoom)
+        let window = try #require(validRoom.opening("window-1"))
+        let wall = try #require(validRoom.wall(window.wallID))
+        let origin = try #require(window.segment(in: validRoom)).midpoint
+        let normal = wall.inwardNormal
+        let along = wall.segment.direction
+        let focal: FocalPoint =
+            kind == "opening"
+            ? .opening(id: "window-1") : .wallPoint(wallID: wall.id, offset: (origin - wall.start).length)
+        let items = [
+            makeItem(
+                id: "sofa-1", kind: .sofa, width: 2.0, depth: 0.9, position: origin + normal * 2.8, zoneID: "talk"),
+            makeItem(id: "armchair-1", position: origin + normal * 1.8 + along * 1.2, zoneID: "talk"),
+            makeItem(id: "armchair-2", position: origin + normal * 1.8 - along * 1.2, zoneID: "talk"),
+        ]
+        let layout = makeLayout(
+            items: items, zones: [Zone(id: "talk", purpose: .conversation, focalPoint: focal)], roomID: "living-rect")
+        let symmetry = try #require(TendencyReadings.measure(layout, in: room)[.symmetry])
+        #expect(abs(symmetry - 1) < 1e-9, "\(symmetry)")
+    }
+
+    /// Two zones each holding one floor item: the first holds only its focal item, a TV stand, and the second an
+    /// armchair on its wall point's axis. The main group is chosen by the pieces it has to mirror, so the second wins
+    /// and the reading is 1, where counting the focal item would pick the first and read nothing.
+    @Test func theMainGroupIsChosenByThePiecesItMirrors() throws {
+        let validRoom = try fixtureCatalog.room("living-rect")
+        let room = try PreparedRoom(validRoom)
+        let wall = try #require(validRoom.wall("wall-1"))
+        let point = wall.segment.point(at: 2.0)
+        let items = [
+            // Back to `wall-1` at the talk zone's focal point, the wall the stand belongs against.
+            makeItem(
+                id: "tv-stand-1", kind: .tvStand, width: 1.6, depth: 0.45, position: point + wall.inwardNormal * 0.225,
+                yawDegrees: RoomDirections.yaw(backTo: wall), zoneID: "media"),
+            makeItem(id: "armchair-1", position: point + wall.inwardNormal * 1.5, zoneID: "talk"),
+        ]
+        let layout = makeLayout(
+            items: items,
+            zones: [
+                Zone(id: "media", purpose: .media, focalPoint: .item(id: "tv-stand-1")),
+                Zone(id: "talk", purpose: .conversation, focalPoint: .wallPoint(wallID: "wall-1", offset: 2.0)),
+            ], roomID: "living-rect")
+        let symmetry = try #require(TendencyReadings.measure(layout, in: room)[.symmetry])
+        #expect(abs(symmetry - 1) < 1e-9, "\(symmetry)")
+    }
+
+    /// `living-rect` with one armchair standing free at `yaw`, against no wall.
+    static func freeChair(yaw: Double) throws -> (PreparedRoom, Layout) {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let chair = makeItem(id: "armchair-1", kind: .armchair, position: Vec2(x: 2.1, z: 2.4), yawDegrees: yaw)
+        return (room, makeLayout(items: [chair], roomID: "living-rect"))
+    }
+
+    @Test func aFortyFiveDegreeChairInTheRoomIsAngled() throws {
+        let (room, layout) = try Self.freeChair(yaw: 45)
+        #expect(TendencyReadings.measure(layout, in: room)[.angledPieces] == 1)
+    }
+
+    @Test func aFifteenDegreeChairInTheRoomIsAngled() throws {
+        let (room, layout) = try Self.freeChair(yaw: 15)
+        #expect(TendencyReadings.measure(layout, in: room)[.angledPieces] == 1)
+        let (_, square) = try Self.freeChair(yaw: 90)
+        #expect(TendencyReadings.measure(square, in: room)[.angledPieces] == 0)
+    }
+
+    /// A chair with its back to `bedroom-bay`'s 45° `wall-5` is square to that wall, so it is not angled; so is one
+    /// standing free at the same yaw, square to the bay's walls.
+    @Test func aChairOnTheBayWallIsNot() throws {
+        let validRoom = try fixtureCatalog.room("bedroom-bay")
+        let room = try PreparedRoom(validRoom)
+        let wall = try #require(validRoom.wall("wall-5"))
+        let yaw = RoomDirections.yaw(backTo: wall)
+        let center = wall.segment.midpoint + wall.inwardNormal * 0.4
+        let chair = makeItem(id: "armchair-1", kind: .armchair, position: center, yawDegrees: yaw)
+        #expect(RoomDirections.isAgainst(chair, wall, constants: room.constants))
+        let onWall = makeLayout(items: [chair], roomID: validRoom.id)
+        #expect(TendencyReadings.measure(onWall, in: room)[.angledPieces] == 0)
+
+        let free = makeItem(id: "armchair-1", kind: .armchair, position: Vec2(x: 2, z: 2), yawDegrees: yaw)
+        #expect(TendencyReadings.measure(makeLayout(items: [free], roomID: validRoom.id), in: room)[.angledPieces] == 0)
+    }
+
+    @Test func aRugTurnedTwentyDegreesIsOffDirections() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        func rug(_ id: String, yaw: Double) -> PlacedItem {
+            makeItem(id: id, kind: .rug, width: 2.4, depth: 1.7, position: Vec2(x: 2.1, z: 2.4), yawDegrees: yaw)
+        }
+        let layout = makeLayout(items: [rug("rug-1", yaw: 20), rug("rug-2", yaw: 45)], roomID: "living-rect")
+        let readings = TendencyReadings.measure(layout, in: room)
+        #expect(readings[.rugs] == 2)
+        #expect(readings[.rugsOffDirections] == 1)
+    }
+
+    @Test func emptyLayoutReadsNilWhereNothingIsMeasured() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let readings = TendencyReadings.measure(makeLayout(roomID: "living-rect"), in: room)
+        let unmeasured: [TendencyMeasure] = [
+            .symmetry, .floated, .seatsServed, .lowness, .tallPiecesAgainstWalls, .ceilingLightShare, .angledPieces,
+        ]
+        for measure in TendencyMeasure.allCases {
+            if unmeasured.contains(measure) {
+                #expect(readings[measure] == nil, "\(measure)")
+            } else {
+                #expect(readings[measure] == (measure == .openFloor ? 1 : 0), "\(measure)")
+            }
+        }
+    }
+
+    @Test func readingsDoNotDependOnItemOrder() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        var reversed = layout
+        reversed.items.reverse()
+        #expect(TendencyReadings.measure(reversed, in: room) == TendencyReadings.measure(layout, in: room))
+    }
+
+    @Test func readingsRoundTripThroughJSON() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let readings = TendencyReadings.measure(makeLayout(roomID: "living-rect"), in: room)
+        let data = try ContractCoding.encoder.encode(readings)
+        #expect(try ContractCoding.decoder.decode(TendencyReadings.self, from: data) == readings)
+    }
+}

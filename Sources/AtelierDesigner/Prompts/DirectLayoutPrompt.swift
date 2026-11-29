@@ -26,9 +26,11 @@ public struct PromptSection: Sendable, Equatable {
 /// The prompt that asks a model for a complete layout with coordinates (spec section 8, the direct path).
 public enum DirectLayoutPrompt {
     /// The instructions (the model's role, the language, that its coordinates will be measured, and the coordinate
-    /// conventions) and the prompt (`sections(room:brief:)`, rendered).
-    public static func build(room: Room, brief: DesignBrief) -> (instructions: String, prompt: String) {
-        (instructions, PromptSection.render(sections(room: room, brief: brief)))
+    /// conventions) and the prompt (`sections(room:brief:playbook:)`, rendered).
+    public static func build(
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil
+    ) -> (instructions: String, prompt: String) {
+        (instructions, PromptSection.render(sections(room: room, brief: brief, playbook: playbook)))
     }
 
     /// The answer format as JSON Schema: `LayoutProposal`'s generation schema, whose guides the model reads, with sorted
@@ -53,8 +55,11 @@ public enum DirectLayoutPrompt {
         """
 
     /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `brief`, `requirements`,
-    /// `rules`, `furniture` and `procedure`. The design playbook (spec section 8, built in M3) belongs after `rules`.
-    public static func sections(room: Room, brief: DesignBrief) -> [PromptSection] {
+    /// `rules`, then, with a `playbook`, the sections `PlaybookSection` gives for the brief's room type and profile
+    /// (`playbook`, `profile`, `personal`, each when it has something to say), then `furniture` and `procedure`. With
+    /// `playbook` `nil` the sections are the ones this prompt had before the playbook existed, byte for byte, whatever
+    /// the brief's `profileID`.
+    public static func sections(room: Room, brief: DesignBrief, playbook: Playbook? = nil) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         if !brief.keptItems.isEmpty {
             sections.append(
@@ -64,7 +69,8 @@ public enum DirectLayoutPrompt {
             PromptSection(id: "brief", title: "The brief", body: brief.text),
             PromptSection(id: "requirements", title: "Requirements", body: requirements(brief)),
         ]
-        return sections + fixedSections
+        return PlaybookSection.inserting(
+            into: sections + fixedSections, brief: brief, playbook: playbook, forIntent: false)
     }
 
     /// The sections every case's prompt ends with, the same whatever the room and brief: `rules`, `furniture` and
@@ -93,12 +99,20 @@ public enum DirectLayoutPrompt {
     }
 
     /// The instructions and prompt one case sends, as an eval run stores them.
-    public static func caseText(room: Room, brief: DesignBrief) -> String {
-        let (instructions, prompt) = build(room: room, brief: brief)
+    public static func caseText(room: Room, brief: DesignBrief, playbook: Playbook? = nil) -> String {
+        let (instructions, prompt) = build(room: room, brief: brief, playbook: playbook)
         return "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
     }
 
     static func kept(_ items: [PlacedItem]) -> String {
+        "These items are already placed; do not move or duplicate them. They are added to your layout as they "
+            + "are, so leave them out of your items. You may name them as focal points and design around them.\n"
+            + keptLines(items)
+    }
+
+    /// One line per kept item: its kind, name, size, center, yaw, mount, elevation, footprint corners and front edge,
+    /// and its zone when it has one, with `asksForZone` a reminder to include that zone.
+    static func keptLines(_ items: [PlacedItem], asksForZone: Bool = true) -> String {
         let lines = items.map { item in
             var line =
                 "- \(item.id): \(item.kind.rawValue) \"\(item.name)\", \(PromptFormat.number(item.size.width)) wide, "
@@ -107,12 +121,12 @@ public enum DirectLayoutPrompt {
                 + "\(item.mount.rawValue), elevation \(PromptFormat.meters(item.elevation)); footprint corners "
                 + PromptFormat.points(item.footprint.corners) + "; front edge from "
                 + "\(PromptFormat.point(item.footprint.frontEdge.a)) to \(PromptFormat.point(item.footprint.frontEdge.b))"
-            if let zoneID = item.zoneID { line += "; it belongs to zone \"\(zoneID)\", so include a zone with that ID" }
+            if let zoneID = item.zoneID {
+                line += "; it belongs to zone \"\(zoneID)\"" + (asksForZone ? ", so include a zone with that ID" : "")
+            }
             return line
         }
-        return "These items are already placed; do not move or duplicate them. They are added to your layout as they "
-            + "are, so leave them out of your items. You may name them as focal points and design around them.\n"
-            + lines.joined(separator: "\n")
+        return lines.joined(separator: "\n")
     }
 
     private static func requirements(_ brief: DesignBrief) -> String {

@@ -24,11 +24,12 @@ test:
 # Solve every fixture intent with the default options in a release build and check the solver's targets: at least one
 # valid layout, the best scoring at least 0.80 and the case's minimum, and under 5 seconds, measured one intent at a
 # time in a process of its own while the load average is under 10 (it waits up to two minutes per intent for that, and
-# fails when it cannot measure). Then the solver's property tests over all sixteen, in a second process.
+# fails when it cannot measure). Then the solver's property tests over all sixteen, and its tests under design profiles
+# (`SolverProfileTests`, whose byte-identity test checks all sixteen with no profile), in a second process.
 solver-targets:
     swift build --configuration release -Xswiftc -enable-testing --build-tests
     ATELIER_SOLVER_TARGETS=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter solvesEveryFixtureIntent
-    swift test --configuration release -Xswiftc -enable-testing --skip-build --filter SolverIntentTests --skip solvesEveryFixtureIntent
+    ATELIER_FIELD_REFERENCE_ALL=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter 'SolverIntentTests|SolverProfileTests|LookaheadTests|FasterFieldTests' --skip solvesEveryFixtureIntent
 
 # Everything that must pass before a commit.
 check: lint test schema-check fixtures
@@ -73,20 +74,28 @@ signed-cli:
     xcodebuild -project Tools/AtelierSignedCLI/AtelierSignedCLI.xcodeproj -scheme AtelierSignedCLI -configuration Release -destination 'platform=macOS' -derivedDataPath Tools/AtelierSignedCLI/build -allowProvisioningUpdates -quiet build >&2
     echo "$PWD/Tools/AtelierSignedCLI/build/Build/Products/Release/AtelierSignedCLI.app/Contents/MacOS/AtelierSignedCLI"
 
-# Run `atelier eval` with the given arguments through the signed CLI, so `pcc` works.
+# Run `atelier eval` with the given arguments through the signed CLI, so `pcc` works. Each argument reaches it as given,
+# spaces and all. `ATELIER_PLAYBOOK_DIR` defaults to the repo's `Playbook/`, so the playbook is found wherever the
+# executable runs from.
+[positional-arguments]
 eval *ARGS:
     #!/usr/bin/env bash
     set -o errexit -o nounset -o pipefail
+    export ATELIER_PLAYBOOK_DIR="${ATELIER_PLAYBOOK_DIR:-{{ justfile_directory() }}/Playbook}"
     executable="$(just signed-cli)"
-    "$executable" eval {{ ARGS }}
+    "$executable" eval "$@"
 
 # Run `atelier eval` with the given arguments from a release build, without the signed CLI (so not `pcc`): the intent
 # path's solves run about twenty times slower in a debug build, so its solver times are only comparable in release.
+# Each argument reaches it as given, spaces and all. `ATELIER_PLAYBOOK_DIR` defaults to the repo's `Playbook/`, as in
+# `eval`.
+[positional-arguments]
 eval-release *ARGS:
     #!/usr/bin/env bash
     set -o errexit -o nounset -o pipefail
+    export ATELIER_PLAYBOOK_DIR="${ATELIER_PLAYBOOK_DIR:-{{ justfile_directory() }}/Playbook}"
     swift build --configuration release --product atelier >&2
-    "$(swift build --configuration release --show-bin-path)/atelier" eval {{ ARGS }}
+    "$(swift build --configuration release --show-bin-path)/atelier" eval "$@"
 
 # Generate the M1 capture spike's Xcode project and build both apps for a generic device.
 capture-apps:

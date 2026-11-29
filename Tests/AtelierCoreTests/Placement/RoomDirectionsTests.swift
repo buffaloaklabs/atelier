@@ -92,6 +92,15 @@ struct RoomDirectionsTests {
         #expect(isClose(atan2(mean.z, mean.x) * 180 / .pi, 2.96, within: 0.01))
     }
 
+    /// Each wall group's four square yaws, without the 45° steps from the main direction.
+    @Test func squareYawsAreEachGroupsFourYaws() throws {
+        Self.expectYaws(RoomDirections(try fixtureCatalog.room("living-rect")).squareYaws, [0, 90, 180, 270])
+        // The bay's 45° walls are a group of their own, so its square yaws are every 45° step.
+        Self.expectYaws(RoomDirections(try fixtureCatalog.room("bedroom-bay")).squareYaws, Self.eight)
+        Self.expectYaws(
+            RoomDirections(try Self.thirtyDegreeRoom()).squareYaws, [0, 60, 90, 150, 180, 240, 270, 330], within: 0.001)
+    }
+
     /// `living-rect` with the corner between wall-2 and wall-3, (4.27, 4.88), moved 0.037 m along +z: wall-2 turns by
     /// 0.5°, and wall-3 stays square.
     static func offSquareLivingRect() throws -> Room {

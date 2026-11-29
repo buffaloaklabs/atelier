@@ -8,10 +8,10 @@ struct QuickChecksTests {
     /// The hard rules `QuickChecks` stands in for, in catalog order.
     static let rules: [any DesignRule] = [
         ContainmentRule(), NoOverlapRule(), FixedFeatureClearRule(), DoorSwingClearRule(), DoorApproachClearRule(),
-        FireplaceClearRule(),
+        FireplaceClearRule(), SurfaceSupportedRule(),
     ]
 
-    /// The first of the six rules whose finding about `item` fails in a layout of `item` and `others`.
+    /// The first of the seven rules whose finding about `item` fails in a layout of `item` and `others`.
     static func engine(_ item: PlacedItem, among others: [PlacedItem], in room: PreparedRoom) -> RuleID? {
         let layout = Layout(
             id: "quick", roomID: room.room.id, name: "Quick", items: others + [item], zones: [],
@@ -134,6 +134,29 @@ struct QuickChecksTests {
             high.elevation = 1
             compare(high, among: [anchor], "stacked above, overlap \(depth)")
         }
+        // Task 9: within 2 mm either side of `restingTolerance`, a lamp above and sunk into a table, a lamp on a rug, and
+        // a ceiling light below and above the ceiling.
+        let resting = c.restingTolerance
+        let table = PlacedItem(
+            id: "table", kind: .sideTable, name: "table", size: ItemSize(width: 0.5, depth: 0.5, height: 0.6),
+            position: center, yawDegrees: room.directions.yaws[0], placedBy: .solver)
+        let rug = PlacedItem(
+            id: "rug", kind: .rug, name: "rug", size: ItemSize(width: 2, depth: 1.5, height: 0.01),
+            position: center, yawDegrees: room.directions.yaws[0], placedBy: .solver)
+        for offset in [resting - 0.002, resting + 0.002, -(resting - 0.002), -(resting + 0.002)] {
+            let lamp = PlacedItem(
+                id: "lamp", kind: .tableLamp, name: "lamp", size: ItemSize(width: 0.3, depth: 0.3, height: 0.5),
+                position: center, yawDegrees: 0, elevation: 0.6 + offset, mount: .surface, placedBy: .solver)
+            compare(lamp, among: [table], "lamp \(offset) off the table")
+            var onRug = lamp
+            onRug.elevation = 0.01 + offset
+            compare(onRug, among: [rug], "lamp \(offset) off the rug")
+            let light = PlacedItem(
+                id: "light", kind: .ceilingLight, name: "light", size: ItemSize(width: 0.4, depth: 0.4, height: 0.3),
+                position: center, yawDegrees: 0, elevation: room.room.ceilingHeight - 0.3 + offset, mount: .surface,
+                placedBy: .solver)
+            compare(light, "ceiling light \(offset) off")
+        }
         print(
             "quickChecksAgreeWithTheRuleEngine: \(name), failing \(failing.sorted { $0.key.rawValue < $1.key.rawValue })"
         )
@@ -141,5 +164,6 @@ struct QuickChecksTests {
         // The sample reaches containment and overlap in every room.
         #expect(failing["containment", default: 0] > 0, "\(failing)")
         #expect(failing["noOverlap", default: 0] > 20, "\(failing)")
+        #expect(failing["surfaceSupported", default: 0] > 0, "\(failing)")
     }
 }

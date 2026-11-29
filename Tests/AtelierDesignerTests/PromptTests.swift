@@ -204,7 +204,7 @@ struct PromptTests {
         let rules = RuleCatalog.standard.rules
         let severities = ids.map { id in rules.first { $0.id.rawValue == id }!.severity }
         let hardCount = severities.prefix { $0 == .hard }.count
-        #expect(hardCount == 7)
+        #expect(hardCount == 8)
         #expect(severities.dropFirst(hardCount).allSatisfy { $0 != .hard })
         let weights = severities.dropFirst(hardCount).compactMap(\.weight)
         #expect(weights == weights.sorted(by: >))

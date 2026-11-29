@@ -1,4 +1,5 @@
 import AtelierCore
+import AtelierDesigner
 import Foundation
 
 /// The run's `report.html`, which the owner reads and rates layouts in (spec section 9).
@@ -47,8 +48,13 @@ public enum HTMLReport {
         for caseID in caseIDs {
             let evalCase = run.cases.first { $0.id == caseID }
             html += caseHeader(caseID, evalCase)
+            let profiles = Dictionary(
+                (run.profiles ?? []).enumerated().map { ($0.element, $0.offset) },
+                uniquingKeysWith: { first, _ in first })
+            let rank = { (outcome: CaseOutcome) in profiles[outcome.profileID ?? RunInfo.noProfile] ?? Int.max }
             let cards = (byCase[caseID] ?? []).sorted {
-                (order[$0.model] ?? Int.max, $0.model, $0.path) < (order[$1.model] ?? Int.max, $1.model, $1.path)
+                (order[$0.model] ?? Int.max, $0.model, $0.path, rank($0), $0.profileID ?? "")
+                    < (order[$1.model] ?? Int.max, $1.model, $1.path, rank($1), $1.profileID ?? "")
             }
             for outcome in cards {
                 html += card(
@@ -161,13 +167,16 @@ public enum HTMLReport {
     }
 
     private static func summaryTable(_ summaries: [ModelSummary]) -> String {
+        // A run with profiles has a row per model, path and profile, and two more columns; one without has neither.
+        let profiled = summaries.contains { $0.profileID != nil || $0.meanFitShare != nil }
         var rows = """
             <p class="muted">Rates count only the outcomes that are the model's doing: its layouts, its unusable answers \
             and its calls that ran to the time limit (Timeouts). Transport and setup errors, and cases a usage limit \
             stopped, are counted apart.</p>
             <div class="table-wrap"><table>
-            <thead><tr><th>Model</th><th>Path</th><th>Cases</th><th>Passed</th><th>Generated</th><th>Hard-valid</th>\
-            <th>Coverage</th><th>Mean soft score</th><th>Median latency</th><th>Mean tokens in / out</th>\
+            <thead><tr><th>Model</th><th>Path</th>\(profiled ? "<th>Profile</th>" : "")<th>Cases</th><th>Passed</th>\
+            <th>Generated</th><th>Hard-valid</th><th>Coverage</th><th>Mean soft score</th>\
+            \(profiled ? "<th>Mean fit</th>" : "")<th>Median latency</th><th>Mean tokens in / out</th>\
             <th>Timeouts</th><th>Transport errors</th><th>Setup errors</th><th>Usage limit</th><th>Hard failures</th>\
             </tr></thead>
             <tbody>
@@ -176,7 +185,7 @@ public enum HTMLReport {
         for summary in summaries {
             let failures = summary.hardFailuresByRule.sorted { ($1.value, $0.key) < ($0.value, $1.key) }
                 .map { "\($0.key) ×\($0.value)" }.joined(separator: ", ")
-            let cells = [
+            var cells = [
                 escape(summary.model), escape(summary.path), "\(summary.cases)",
                 EvalMetrics.rateText(summary.passed, of: summary.scored),
                 EvalMetrics.rateText(summary.generated, of: summary.scored),
@@ -188,6 +197,10 @@ public enum HTMLReport {
                 "\(summary.timeouts)", "\(summary.transportErrors)", "\(summary.setupErrors)",
                 "\(summary.stoppedByLimit)", failures.isEmpty ? "—" : escape(failures),
             ]
+            if profiled {
+                cells.insert(summary.meanFitShare.map(percent) ?? "—", at: 8)
+                cells.insert(escape(summary.profileID ?? RunInfo.noProfile), at: 2)
+            }
             rows += "<tr class=\"summary-row\">" + cells.map { "<td>\($0)</td>" }.joined() + "</tr>\n"
         }
         return rows + "</tbody></table></div>"
@@ -211,10 +224,12 @@ public enum HTMLReport {
 
     private static func card(_ outcome: CaseOutcome, index: Int, minimumSoftScore: Double?, plan: String?) -> String {
         let verdict = outcome.passed ? "pass" : "fail"
+        let profileAttribute = outcome.profileID.map { " data-profile=\"\(escape($0))\"" } ?? ""
         var html = """
             <article class="card \(verdict)" data-case="\(escape(outcome.caseID))" \
-            data-model="\(escape(outcome.model))" data-path="\(escape(outcome.path))">
-            <header><h3>\(escape(outcome.model))\(outcome.path == "direct" ? "" : " (\(escape(outcome.path)))")</h3>\
+            data-model="\(escape(outcome.model))" data-path="\(escape(outcome.path))"\(profileAttribute)>
+            <header><h3>\(escape(outcome.model))\(outcome.path == "direct" ? "" : " (\(escape(outcome.path)))")\
+            \(escape(profileLabel(outcome)))</h3>\
             <span class="badge \(verdict)">\(verdict.uppercased())</span></header>
 
             """
@@ -225,6 +240,8 @@ public enum HTMLReport {
         } else {
             html += "<div class=\"plan placeholder\">Plan unavailable: no plan was drawn for this layout.</div>\n"
         }
+        if let fit = outcome.fit { html += fitTable(fit) }
+        if let report = outcome.report { html += deferrals(report) }
         let reasons = reasons(for: outcome, minimumSoftScore: minimumSoftScore)
         if !reasons.isEmpty {
             html += "<ul class=\"reasons\">" + reasons.map { "<li>\(escape($0))</li>" }.joined() + "</ul>\n"
@@ -261,8 +278,10 @@ public enum HTMLReport {
             }
         }
         if let rationale = outcome.rationale {
-            html += "<h4>Rationale</h4><p>\(escape(rationale))</p>\n"
+            let title = outcome.critique == nil ? "Rationale" : "The critic's choice"
+            html += "<h4>\(title)</h4><p>\(escape(rationale))</p>\n"
         }
+        if let rounds = outcome.critique { html += critique(rounds) }
         if outcome.generated {
             html +=
                 "<p class=\"muted\"><a href=\"layouts/\(escape(outcome.fileStem)).layout.json\">Layout JSON</a></p>\n"
@@ -280,6 +299,7 @@ public enum HTMLReport {
     private static func reasons(for outcome: CaseOutcome, minimumSoftScore: Double?) -> [String] {
         guard !outcome.passed else { return [] }
         guard outcome.generated else {
+            if let reason = outcome.notCritiqued { return [reason] }
             guard let failure = outcome.record.failure else { return ["No layout."] }
             switch failure.kind {
             case .transport: return ["The call failed (attempt \(outcome.attempt)): \(failure.message)"]
@@ -327,6 +347,98 @@ public enum HTMLReport {
         return "<p class=\"facts muted\">\(escape(facts.joined(separator: " · ")))</p>\n"
     }
 
+    /// The profile a card names after its model and path: ` · <profile>`, or ` · no profile`, for an outcome of a run
+    /// made with profiles; ` · chose <profile>` for a critiqued one; empty otherwise.
+    static func profileLabel(_ outcome: CaseOutcome) -> String {
+        if outcome.critique != nil {
+            guard outcome.generated else { return "" }
+            return " · chose \(outcome.report?.profileID ?? RunInfo.noProfile)"
+        }
+        if let profileID = outcome.profileID { return " · \(profileID)" }
+        return outcome.fit != nil ? " · no profile" : ""
+    }
+
+    /// The layout's fit to its profile: a heading with how many targets it meets, then one row per reading with a
+    /// value or a target (measure, value, target, inside).
+    static func fitTable(_ fit: ProfileFit) -> String {
+        let title =
+            fit.profileID.map { "Fit to \(escape($0)): \(fit.inside) of \(fit.targeted) targets met" }
+            ?? "Tendency readings (no profile)"
+        var html = "<h4>\(title)</h4>\n<div class=\"table-wrap\"><table class=\"fit\">"
+        html += "<thead><tr><th>Measure</th><th>Value</th><th>Target</th><th>Inside</th></tr></thead><tbody>"
+        for reading in fit.readings where reading.value != nil || reading.target != nil {
+            let value = reading.value.map { String(format: "%.2f", $0) } ?? "—"
+            let inside = reading.inside.map { $0 ? "yes" : "no" } ?? "—"
+            html += "<tr><td>\(reading.measure.rawValue)</td><td>\(value)</td>"
+            html += "<td>\(reading.target.map(targetText) ?? "—")</td><td>\(inside)</td></tr>"
+        }
+        return html + "</tbody></table></div>\n"
+    }
+
+    /// A target's bounds in words: `at least 0.65`, `at most 1.00`, `0.45 to 0.70`.
+    private static func targetText(_ target: Tendency) -> String {
+        let format = { (value: Double) in String(format: "%.2f", value) }
+        switch (target.minimum, target.maximum) {
+        case (let minimum?, let maximum?):
+            return minimum == maximum ? format(minimum) : "\(format(minimum)) to \(format(maximum))"
+        case (let minimum?, nil): return "at least \(format(minimum))"
+        case (nil, let maximum?): return "at most \(format(maximum))"
+        case (nil, nil): return "—"
+        }
+    }
+
+    /// The findings the profile deferred, each with what it would have scored, and the soft score without them;
+    /// nothing for a report with no deferral.
+    static func deferrals(_ report: RuleReport) -> String {
+        guard let deferrals = report.deferrals, !deferrals.isEmpty else { return "" }
+        var html = "<h4>Deferred to the profile</h4><ul class=\"deferrals\">"
+        for deferral in deferrals {
+            let items = deferral.itemIDs.isEmpty ? "" : " (\(deferral.itemIDs.joined(separator: ", ")))"
+            let score = deferral.score.map { String(format: "would have scored %.2f", $0) } ?? "would have scored —"
+            let share = deferral.share.map { ", \(percent($0)) of it deferred" } ?? ""
+            html += "<li><b>\(escape(deferral.ruleID.rawValue))</b>\(escape(items)): \(score)\(share), left to "
+            html += "\(escape(deferral.dimension.rawValue))</li>"
+        }
+        html += "</ul>\n"
+        if let plain = report.softScoreWithoutDeferrals {
+            html += "<p class=\"muted\">Soft score without deferrals \(String(format: "%.2f", plain)).</p>\n"
+        }
+        return html
+    }
+
+    /// A critiqued outcome's rounds: each review with what it proposed, what became of it, its rationale, and each
+    /// refusal with its reason.
+    static func critique(_ rounds: [CritiqueRound]) -> String {
+        var html = "<details class=\"critique\" open><summary>Critique: \(count(rounds.count, "round"))</summary>"
+        for round in rounds {
+            html += "<h4>Round \(round.number)</h4><ul>"
+            for review in round.reviews {
+                if let failure = review.failure {
+                    html += "<li>\(escape("\(review.candidateID): no review (\(failure.kind.rawValue)): "))"
+                    html += "\(escape(failure.message))</li>"
+                    continue
+                }
+                var line =
+                    "\(review.candidateID): \(review.keep ? "keep" : "revise"), \(review.proposed) proposed, "
+                    + "\(review.applied.count) applied, \(review.refused.count) refused"
+                if let after = review.softScoreAfter {
+                    line += String(format: "; plain %.2f → %.2f", review.softScoreBefore, after)
+                    line += review.revisionKept ? ", kept" : ", not kept"
+                }
+                html += "<li>\(escape(line))<br>\(escape(review.rationale))"
+                var notes = review.refused.map { "refused \($0.reason.rawValue): \($0.message)" }
+                notes += review.issues.map { "issue \($0.description)" }
+                if let rejection = review.repairRejection { notes.append("repair rejected it: \(rejection)") }
+                if !notes.isEmpty {
+                    html += "<ul>" + notes.map { "<li>\(escape($0))</li>" }.joined() + "</ul>"
+                }
+                html += "</li>"
+            }
+            html += "</ul>"
+        }
+        return html + "</details>\n"
+    }
+
     /// What repair did to a recorded layout, in a sentence with lengths in feet and inches, and each soft finding it
     /// lowered.
     static func repairSentence(_ repair: RepairSummary) -> String {
@@ -346,7 +458,8 @@ public enum HTMLReport {
     }
 
     /// Up to five soft rules, most costly first, where a rule's cost is its weight times (1 − its score), each with
-    /// its lowest-scoring finding. Rules that cost nothing are left out; ties keep catalog order.
+    /// its lowest-scoring finding that is neither not applicable nor deferred (a deferred finding is listed with the
+    /// deferrals, never as a rule's worst). Rules that cost nothing are left out; ties keep catalog order.
     static func costliestSoftRules(_ report: RuleReport) -> [(RuleSummary, RuleFinding?)] {
         let costs = report.summaries.enumerated().compactMap { index, summary -> (Int, Double, RuleSummary)? in
             guard let weight = summary.severity.weight, let score = summary.score else { return nil }
@@ -354,8 +467,10 @@ public enum HTMLReport {
             return cost > 1e-9 ? (index, cost, summary) : nil
         }
         return costs.sorted { ($1.1, $0.0) < ($0.1, $1.0) }.prefix(5).map { _, _, summary in
-            let worst = report.findings.filter { $0.ruleID == summary.ruleID && $0.status != .notApplicable }
-                .min { ($0.score ?? 1) < ($1.score ?? 1) }
+            let worst = report.findings.filter {
+                $0.ruleID == summary.ruleID && $0.status != .notApplicable && $0.status != .deferred
+            }
+            .min { ($0.score ?? 1) < ($1.score ?? 1) }
             return (summary, worst)
         }
     }
@@ -464,7 +579,11 @@ public enum HTMLReport {
           var saved = {};
           try { saved = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (error) { saved = {}; }
           var cards = Array.prototype.slice.call(document.querySelectorAll("article.card"));
-          function id(card) { return [card.dataset.case, card.dataset.model, card.dataset.path].join("|"); }
+          function id(card) {
+            var parts = [card.dataset.case, card.dataset.model, card.dataset.path];
+            if (card.dataset.profile) { parts.push(card.dataset.profile); }
+            return parts.join("|");
+          }
           function persist() {
             try { localStorage.setItem(key, JSON.stringify(saved)); } catch (error) { }
             var rated = cards.filter(function (card) { var entry = saved[id(card)]; return entry && entry.stars > 0; });
@@ -494,8 +613,10 @@ public enum HTMLReport {
             cards.forEach(function (card) {
               var entry = saved[id(card)];
               if (!entry || (!entry.stars && !entry.notes)) { return; }
-              ratings.push({ caseID: card.dataset.case, model: card.dataset.model, path: card.dataset.path,
-                stars: entry.stars || 0, notes: entry.notes || "", ratedAt: entry.ratedAt });
+              var rating = { caseID: card.dataset.case, model: card.dataset.model, path: card.dataset.path,
+                stars: entry.stars || 0, notes: entry.notes || "", ratedAt: entry.ratedAt };
+              if (card.dataset.profile) { rating.profileID = card.dataset.profile; }
+              ratings.push(rating);
             });
             var blob = new Blob([JSON.stringify(ratings, null, 2)], { type: "application/json" });
             var link = document.createElement("a");

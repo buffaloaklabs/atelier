@@ -21,7 +21,8 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     /// The required item kinds the layout lacks.
     public var missingKinds: [String]
     /// The case's expected rules (`EvalCase.expectedRules`) that have no applicable finding: relations the layout does
-    /// not declare, so the rules that judge them did not run.
+    /// not declare, so the rules that judge them did not run. A deferred finding is not applicable here: a rule whose
+    /// every finding the profile defers is missing.
     public var missingRules: [String]
     /// The required item kinds the layout has, but with no item of the kind assigned to a zone, so no rule that reads
     /// zones judges them. Information only: the prompt allows an item in no zone, so it does not fail the case.
@@ -49,6 +50,20 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     public var attempt: Int
     /// For an outcome on the `direct-repaired` path, what `LayoutRepairer` did to the recorded layout; `nil` otherwise.
     public var repair: RepairSummary?
+    /// The design profile the case was run under (`atelier eval run --profile`); `nil`, and absent from the file, for
+    /// no profile. It joins the outcome's key and file stem only when set, so every outcome recorded before profiles
+    /// keeps its key.
+    public var profileID: String?
+    /// The layout's fit to its own profile (`ProfileFit`), or its readings alone under no profile, in a run made with
+    /// profiles; `nil`, and absent from the file, otherwise. On the `critiqued` path, the fit to the chosen candidate's
+    /// profile.
+    public var fit: ProfileFit?
+    /// On the `critiqued` path, every round of the critique loop's reviews; `nil`, and absent from the file, otherwise.
+    public var critique: [CritiqueRound]?
+    /// On the `critiqued` path, why the case was not critiqued (fewer than two valid candidates), starting with
+    /// `CritiquedRun.notCritiquedPrefix`; such an outcome has no layout and no failure and counts in no rate. `nil`,
+    /// and absent from the file, otherwise.
+    public var notCritiqued: String?
 
     public init(
         caseID: String,
@@ -74,7 +89,11 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         report: RuleReport?,
         rationale: String?,
         attempt: Int = 1,
-        repair: RepairSummary? = nil
+        repair: RepairSummary? = nil,
+        profileID: String? = nil,
+        fit: ProfileFit? = nil,
+        critique: [CritiqueRound]? = nil,
+        notCritiqued: String? = nil
     ) {
         self.caseID = caseID
         self.model = model
@@ -100,6 +119,10 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         self.rationale = rationale
         self.attempt = attempt
         self.repair = repair
+        self.profileID = profileID
+        self.fit = fit
+        self.critique = critique
+        self.notCritiqued = notCritiqued
     }
 
     /// The checks of spec section 9 applied to what a generator returned for `evalCase`.
@@ -116,7 +139,9 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
         let zonedKinds = Set(layout?.items.filter { $0.zoneID.map(zoneIDs.contains) == true }.map(\.kind) ?? [])
         let unzonedKinds = evalCase.brief.requiredKinds.filter { kinds.contains($0) && !zonedKinds.contains($0) }
             .map(\.rawValue)
-        let applied = Set(report?.findings.filter { $0.status != .notApplicable }.map(\.ruleID) ?? [])
+        // A deferred finding is the profile's to judge, so it does not show that its rule judged the layout.
+        let applied = Set(
+            report?.findings.filter { $0.status != .notApplicable && $0.status != .deferred }.map(\.ruleID) ?? [])
         let missingRules = evalCase.expectedRules.filter { !applied.contains($0) }.map(\.rawValue)
         let usedZones = layout?.zones.filter { usedZoneIDs.contains($0.id) } ?? []
         let missingFocalPoints = evalCase.requiredFocalPoints.filter { required in
@@ -165,9 +190,10 @@ public struct CaseOutcome: Codable, Sendable, Equatable {
     }
 
     /// Whether the outcome is the model's doing and so counts in its rates: a layout, an unusable answer or a call
-    /// that ran to the time limit. Transport, setup and usage-limit failures say nothing about the model.
+    /// that ran to the time limit. Transport, setup and usage-limit failures say nothing about the model, and nor
+    /// does a case that was not critiqued.
     public var countsForModel: Bool {
-        !transportFailed && !setupFailed && !limitStopped
+        !transportFailed && !setupFailed && !limitStopped && notCritiqued == nil
     }
 
     /// The most attempts a case and model get in one run directory: the first, and one retry after a transport
@@ -192,29 +218,33 @@ extension RuleReport {
 }
 
 extension CaseOutcome {
-    /// What identifies an outcome within a run: its case, model and path.
+    /// What identifies an outcome within a run: its case, model and path, and its profile when it has one.
     public var key: String {
-        CaseOutcome.key(caseID: caseID, model: model, path: path)
+        CaseOutcome.key(caseID: caseID, model: model, path: path, profileID: profileID)
     }
 
     /// The outcome's file name without extension: `<case>--<model>`, plus `--<path>` for paths other than `direct`,
-    /// with every character but letters, digits, dots and dashes in the model name turned into `_`.
+    /// plus `--<profile>` when it has a profile, with every character but letters, digits, dots and dashes in the
+    /// model name turned into `_`.
     public var fileStem: String {
         let safeModel = String(
             model.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") ? $0 : "_" })
-        return path == "direct" ? "\(caseID)--\(safeModel)" : "\(caseID)--\(safeModel)--\(path)"
+        let stem = path == "direct" ? "\(caseID)--\(safeModel)" : "\(caseID)--\(safeModel)--\(path)"
+        return profileID.map { "\(stem)--\($0)" } ?? stem
     }
 
-    /// The `key` of an outcome for `caseID`, `model` and `path`.
-    static func key(caseID: String, model: String, path: String) -> String {
-        "\(caseID)|\(model)|\(path)"
+    /// The `key` of an outcome for `caseID`, `model` and `path`, and `profileID` when it is set.
+    static func key(caseID: String, model: String, path: String, profileID: String? = nil) -> String {
+        let key = "\(caseID)|\(model)|\(path)"
+        return profileID.map { "\(key)|\($0)" } ?? key
     }
 }
 
 extension CaseOutcome {
     /// Decodes every field as written, except that a line without `attempt`, written before retries were recorded,
     /// reads as the first attempt rather than being run again, and a line without `missingRules` or `unzonedKinds`,
-    /// written before those checks existed, reads as missing none (its `passed` is kept as recorded).
+    /// written before those checks existed, reads as missing none (its `passed` is kept as recorded). One without
+    /// `profileID`, `fit` or `critique` has none.
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
@@ -241,7 +271,11 @@ extension CaseOutcome {
             report: try container.decodeIfPresent(RuleReport.self, forKey: .report),
             rationale: try container.decodeIfPresent(String.self, forKey: .rationale),
             attempt: try container.decodeIfPresent(Int.self, forKey: .attempt) ?? 1,
-            repair: try container.decodeIfPresent(RepairSummary.self, forKey: .repair))
+            repair: try container.decodeIfPresent(RepairSummary.self, forKey: .repair),
+            profileID: try container.decodeIfPresent(String.self, forKey: .profileID),
+            fit: try container.decodeIfPresent(ProfileFit.self, forKey: .fit),
+            critique: try container.decodeIfPresent([CritiqueRound].self, forKey: .critique),
+            notCritiqued: try container.decodeIfPresent(String.self, forKey: .notCritiqued))
     }
 }
 

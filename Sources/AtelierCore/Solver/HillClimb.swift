@@ -14,16 +14,18 @@ import Foundation
 /// - the moved items pass `QuickChecks` and no relation they can change breaks that held before the move (both before
 ///   the rule engine runs; a relation already broken may stay broken, so the climb can mend it);
 /// - the layout stays valid (`.scores` mode, one evaluation);
-/// - the soft score rises by more than `minimumGain`;
+/// - the objective rises by more than `minimumGain` (`SolverSearch.objective`: the soft score, less the profile's term
+///   under a profile);
 /// - no soft finding that scored 0 before the move has its measurement moved further outside its acceptable range
 ///   (the controller's ruling of 2026-09-29): a finding at 0 cannot score lower, so without this a move that helps
 ///   one rule could push a saturated one, such as two seats already too far apart, further the wrong way;
-/// - and the gain survives a wiggle: moving each moved item 1 mm along x or z, or turning it 0.1°, changes the soft
-///   score by at most `wiggleTolerance`, so the climb does not settle where a reading jumps (a table's side sweep
+/// - and the gain survives a wiggle: moving each moved item 1 mm along x or z, or turning it 0.1°, changes the
+///   objective by at most `wiggleTolerance`, so the climb does not settle where a reading jumps (a table's side sweep
 ///   that just misses a sideboard's corner). At the end every item the climb moved is wiggled again, and the climb
 ///   steps back through its kept moves until that holds.
 struct HillClimb {
-    /// The least rise in soft score a move must bring to be kept: 0.0005. Source: the plan (Task 9).
+    /// The least rise in the objective (`SolverSearch.objective`, the soft score with no profile) a move must bring to
+    /// be kept: 0.0005. Source: the plan (Task 9).
     static let minimumGain = 0.0005
 
     /// The distances a move takes an item, in meters. Source: the plan (Task 9).
@@ -81,9 +83,11 @@ struct HillClimb {
     ) -> Climb {
         var layout = start
         var report = startReport
+        let startScore = search.objective(startReport, of: start)
+        var score = startScore
         var evaluations = 0
         var moved: [String] = []
-        var history: [(layout: Layout, report: RuleReport, moved: [String])] = []
+        var history: [(layout: Layout, report: RuleReport, score: Double, moved: [String])] = []
         let room = search.room
         var idle = 0
         var exhausted = false
@@ -95,7 +99,7 @@ struct HillClimb {
         while focusedSteps < max(steps, 0), idle < Self.widenAfter {
             focusedSteps += 1
             // A layout scoring 1 cannot rise.
-            guard report.softScore < 1 else { break }
+            guard score < 1 else { break }
             guard evaluations + 1 + reserve(2) <= evaluationLimit else {
                 exhausted = true
                 break
@@ -111,35 +115,42 @@ struct HillClimb {
                 continue
             }
             let move = moves[Int(generator.next() % UInt64(moves.count))]
-            guard let (trial, changed) = apply(move, to: layout, supports: supports),
+            guard let (trial, changed, reaimed) = applyCounting(move, to: layout, supports: supports),
                 screens(trial, changed: changed, supports: supports, from: layout)
             else { continue }
+            // Seats the move re-aimed are wiggled with it, so room is kept for them too.
+            if reaimed > 0 && evaluations + 1 + reserve(2 + reaimed) > evaluationLimit {
+                exhausted = true
+                break
+            }
             evaluations += 1
             idle += 1
-            let next = RuleCatalog.standard.evaluate(prepared: room, layout: trial, mode: .scores)
-            guard qualifies(next, over: report) else { continue }
+            let next = search.evaluate(trial, mode: .scores)
+            let nextScore = search.objective(next, of: trial)
+            guard qualifies(next, score: nextScore, over: report, score: score) else { continue }
             // The gain must survive a wiggle of what moved, or it is a reading that jumps, not a better layout.
-            let (fragile, used) = self.fragile(trial, score: next.softScore, items: changed)
+            let (fragile, used) = self.fragile(trial, score: nextScore, items: changed)
             evaluations += used
             guard !fragile else { continue }
             idle = 0
-            history.append((layout, report, moved))
+            history.append((layout, report, score, moved))
             layout = trial
             report = next
+            score = nextScore
             for id in changed where !moved.contains(id) { moved.append(id) }
         }
         // Then, since what narrows a walkway is often named by no finding, every move of every item is judged at once
         // and the best that holds is kept, again and again, until none gains: the layout is at a local optimum.
-        while report.softScore < 1 {
+        while score < 1 {
             let supports = Resting.supports(of: layout.items, tolerance: room.constants.restingTolerance)
             let free = layout.items.filter { movable.contains($0.id) && !$0.locked }
             let base = layout
             let trials = free.flatMap { self.moves(for: $0, in: base, supports: supports) }.compactMap {
-                move -> (layout: Layout, changed: [String])? in
-                guard let (trial, changed) = apply(move, to: base, supports: supports),
+                move -> (layout: Layout, changed: [String], reaimed: Int)? in
+                guard let (trial, changed, reaimed) = applyCounting(move, to: base, supports: supports),
                     screens(trial, changed: changed, supports: supports, from: base)
                 else { return nil }
-                return (trial, changed)
+                return (trial, changed, reaimed)
             }
             let affordable = min(trials.count, max(evaluationLimit - evaluations - reserve(2), 0))
             let partial = affordable < trials.count
@@ -148,23 +159,29 @@ struct HillClimb {
                 break
             }
             let current = report
-            let reports = ParallelWork.map(affordable, workers: search.workers) { index in
-                RuleCatalog.standard.evaluate(prepared: room, layout: trials[index].layout, mode: .scores)
+            let currentScore = score
+            let judged = ParallelWork.map(affordable, workers: search.workers) { index -> (RuleReport, Double) in
+                let next = search.evaluate(trials[index].layout, mode: .scores)
+                return (next, search.objective(next, of: trials[index].layout))
             }
+            let reports = judged.map(\.0)
+            let scores = judged.map(\.1)
             evaluations += affordable
-            let gains = (0..<affordable).filter { qualifies(reports[$0], over: current) }.sorted {
-                reports[$0].softScore > reports[$1].softScore
-                    || (reports[$0].softScore == reports[$1].softScore && $0 < $1)
+            let gains = (0..<affordable).filter {
+                qualifies(reports[$0], score: scores[$0], over: current, score: currentScore)
+            }.sorted {
+                scores[$0] > scores[$1] || (scores[$0] == scores[$1] && $0 < $1)
             }
             var taken = false
-            for index in gains where evaluations + reserve(2) <= evaluationLimit {
+            for index in gains where evaluations + reserve(2 + trials[index].reaimed) <= evaluationLimit {
                 let (fragile, used) = self.fragile(
-                    trials[index].layout, score: reports[index].softScore, items: trials[index].changed)
+                    trials[index].layout, score: scores[index], items: trials[index].changed)
                 evaluations += used
                 guard !fragile else { continue }
-                history.append((layout, report, moved))
+                history.append((layout, report, score, moved))
                 layout = trials[index].layout
                 report = reports[index]
+                score = scores[index]
                 for id in trials[index].changed where !moved.contains(id) { moved.append(id) }
                 taken = true
                 break
@@ -178,14 +195,14 @@ struct HillClimb {
         // until it holds, as far as the evaluations allow.
         while !moved.isEmpty {
             guard evaluations + reserve() <= evaluationLimit else {
-                (layout, report, moved) = (start, startReport, [])
+                (layout, report, score, moved) = (start, startReport, startScore, [])
                 exhausted = true
                 break
             }
-            let (fragile, used) = self.fragile(layout, score: report.softScore, items: moved)
+            let (fragile, used) = self.fragile(layout, score: score, items: moved)
             evaluations += used
             guard fragile else { break }
-            (layout, report, moved) = history.popLast() ?? (start, startReport, [])
+            (layout, report, score, moved) = history.popLast() ?? (start, startReport, startScore, [])
         }
         return Climb(layout: layout, report: report, evaluations: evaluations, moved: moved, exhausted: exhausted)
     }
@@ -196,22 +213,26 @@ struct HillClimb {
         (Vec2(x: 0, z: 0), 0.1), (Vec2(x: 0, z: 0), -0.1),
     ]
 
-    /// The most a wiggle may change the soft score: 0.02. Source: the plan (Task 9, `hillClimbGainsSurviveAWiggle`).
+    /// The most a wiggle may change the objective: 0.02. Source: the plan (Task 9, `hillClimbGainsSurviveAWiggle`).
+    /// Under a profile the wiggle reads the objective with the profile's term, since the solver must not return a
+    /// layout on a jump in what it maximizes (the controller's ruling on the Task 3 review's Minor 1).
     static let wiggleTolerance = 0.02
 
-    /// Whether `wiggle` of the item `id` in `layout` moves the soft score, `report`'s, by more than `wiggleTolerance`
-    /// (one evaluation).
-    func moves(_ layout: Layout, _ id: String, by wiggle: (offset: Vec2, turn: Double), from report: RuleReport) -> Bool
-    {
+    /// Whether `wiggle` of the item `id` in `layout`, whose `.scores` report is `report` and objective `score`, moves
+    /// the objective by more than `wiggleTolerance` (one evaluation).
+    func moves(
+        _ layout: Layout, _ id: String, by wiggle: (offset: Vec2, turn: Double), from report: RuleReport,
+        score: Double
+    ) -> Bool {
         guard let index = layout.items.firstIndex(where: { $0.id == id }) else { return false }
         var wiggled = layout
         wiggled.items[index].position = wiggled.items[index].position + wiggle.offset
         wiggled.items[index].yawDegrees = Angle.normalized(wiggled.items[index].yawDegrees + wiggle.turn)
-        let next = RuleCatalog.standard.evaluate(prepared: search.room, layout: wiggled, mode: .scores)
-        return abs(next.softScore - report.softScore) > Self.wiggleTolerance
+        let next = search.evaluate(wiggled, mode: .scores)
+        return abs(search.objective(next, of: wiggled) - score) > Self.wiggleTolerance
     }
 
-    /// Whether wiggling any of `items` in `layout` (`wiggles`, one at a time) changes its soft score, `score`, by more
+    /// Whether wiggling any of `items` in `layout` (`wiggles`, one at a time) changes its objective, `score`, by more
     /// than `wiggleTolerance`, and how many evaluations that took (it stops at the first that does).
     func fragile(_ layout: Layout, score: Double, items: [String]) -> (Bool, Int) {
         var evaluations = 0
@@ -222,8 +243,10 @@ struct HillClimb {
                 wiggled.items[index].position = wiggled.items[index].position + offset
                 wiggled.items[index].yawDegrees = Angle.normalized(wiggled.items[index].yawDegrees + turn)
                 evaluations += 1
-                let report = RuleCatalog.standard.evaluate(prepared: search.room, layout: wiggled, mode: .scores)
-                if abs(report.softScore - score) > Self.wiggleTolerance { return (true, evaluations) }
+                let report = search.evaluate(wiggled, mode: .scores)
+                if abs(search.objective(report, of: wiggled) - score) > Self.wiggleTolerance {
+                    return (true, evaluations)
+                }
             }
         }
         return (false, evaluations)
@@ -273,7 +296,7 @@ struct HillClimb {
                 unsteady += items[position...]
                 break
             }
-            let (shaky, used) = fragile(layout, score: report.softScore, items: [id])
+            let (shaky, used) = fragile(layout, score: search.objective(report, of: layout), items: [id])
             evaluations += used
             guard shaky else { continue }
             let supports = Resting.supports(of: layout.items, tolerance: room.constants.restingTolerance)
@@ -284,23 +307,23 @@ struct HillClimb {
             let base = layout
             let baseReport = report
             let outcomes = ParallelWork.map(affordable, workers: search.workers) {
-                index -> (layout: Layout, report: RuleReport, holds: Bool, evaluations: Int)? in
+                index -> (layout: Layout, report: RuleReport, score: Double, holds: Bool, evaluations: Int)? in
                 guard let (trial, changed) = apply(.translate(id, offsets[index]), to: base, supports: supports),
                     screens(trial, changed: changed, supports: supports, from: base)
                 else { return nil }
-                let next = RuleCatalog.standard.evaluate(prepared: room, layout: trial, mode: .scores)
+                let next = search.evaluate(trial, mode: .scores)
+                let nextScore = search.objective(next, of: trial)
                 guard next.isValid, !Self.worsensSaturated(before: baseReport, after: next) else {
-                    return (trial, next, false, 1)
+                    return (trial, next, nextScore, false, 1)
                 }
-                let (still, more) = fragile(trial, score: next.softScore, items: [id])
-                return (trial, next, !still, 1 + more)
+                let (still, more) = fragile(trial, score: nextScore, items: [id])
+                return (trial, next, nextScore, !still, 1 + more)
             }
             evaluations += outcomes.reduce(0) { $0 + ($1?.evaluations ?? 0) }
             let holding = outcomes.compactMap { $0 }.filter(\.holds)
             let found = holding.indices.max { a, b in
                 // `max` keeps the later of two equal elements, so a tie is lost by the farther one.
-                holding[a].report.softScore < holding[b].report.softScore
-                    || (holding[a].report.softScore == holding[b].report.softScore && a > b)
+                holding[a].score < holding[b].score || (holding[a].score == holding[b].score && a > b)
             }.map { holding[$0] }
             if let found {
                 layout = found.layout
@@ -315,10 +338,11 @@ struct HillClimb {
             if budgetLeft() >= jobs {
                 let final = layout
                 let finalReport = report
+                let finalScore = search.objective(report, of: layout)
                 let shaken = ParallelWork.map(jobs, workers: search.workers) { job in
                     moves(
                         final, recheck[job / Self.wiggles.count], by: Self.wiggles[job % Self.wiggles.count],
-                        from: finalReport)
+                        from: finalReport, score: finalScore)
                 }
                 evaluations += jobs
                 for (index, id) in recheck.enumerated()
@@ -374,10 +398,13 @@ struct HillClimb {
         return result
     }
 
-    /// Whether `next` is a move worth keeping over `current`, before the wiggle: valid, more than `minimumGain` higher,
-    /// and pushing no saturated finding further out.
-    func qualifies(_ next: RuleReport, over current: RuleReport) -> Bool {
-        next.isValid && next.softScore > current.softScore + Self.minimumGain
+    /// Whether `next`, whose objective is `nextScore`, is a move worth keeping over `current`, whose objective is
+    /// `currentScore`, before the wiggle: valid, an objective more than `minimumGain` higher, and pushing no saturated
+    /// finding further out.
+    func qualifies(_ next: RuleReport, score nextScore: Double, over current: RuleReport, score currentScore: Double)
+        -> Bool
+    {
+        next.isValid && nextScore > currentScore + Self.minimumGain
             && !Self.worsensSaturated(before: current, after: next)
     }
 
@@ -392,7 +419,13 @@ struct HillClimb {
         let carries = supports.values.contains(item.id)
         let rides = supports[item.id] != nil
         if !faced.contains(item.id) && !carries && !rides {
-            let yaws = search.room.directions.yaws
+            // Under a profile that allows angled furniture, a piece turns among its profile's yaws where it stands.
+            let yaws =
+                search.profile?.allowsAngledFurniture == true
+                ? ProfileYaws.yaws(
+                    for: item, zone: item.zoneID.flatMap { layout.zone($0) }, in: search.room, layout: layout,
+                    angled: true)
+                : search.room.directions.yaws
             if yaws.count > 1, let index = yaws.firstIndex(where: { abs($0 - item.yawDegrees) < 1e-6 }) {
                 moves.append(.turn(item.id, yaws[(index + 1) % yaws.count]))
                 moves.append(.turn(item.id, yaws[(index + yaws.count - 1) % yaws.count]))
@@ -414,6 +447,21 @@ struct HillClimb {
 
     /// `layout` with `move` made, and the IDs of the items it moved; `nil` when it moves nothing.
     func apply(_ move: Move, to layout: Layout, supports: [String: String]) -> (Layout, [String])? {
+        applyCounting(move, to: layout, supports: supports).map { ($0.0, $0.1) }
+    }
+
+    /// `apply(_:to:supports:)`, and how many seats it re-aimed beyond what the move itself moved: under a profile that
+    /// allows angled furniture, a seat the move left off the yaw facing its focal point faces it again, judged with the
+    /// move (`SolverSearch.reaim`).
+    func applyCounting(_ move: Move, to layout: Layout, supports: [String: String]) -> (Layout, [String], Int)? {
+        guard var (result, changed) = applyMove(move, to: layout, supports: supports) else { return nil }
+        let before = changed.count
+        search.reaim(&result, changed: &changed)
+        return (result, changed, changed.count - before)
+    }
+
+    /// `apply(_:to:supports:)` before re-aiming.
+    private func applyMove(_ move: Move, to layout: Layout, supports: [String: String]) -> (Layout, [String])? {
         var result = layout
         func index(_ id: String) -> Int? { result.items.firstIndex { $0.id == id } }
         switch move {

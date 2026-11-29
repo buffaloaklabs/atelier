@@ -99,4 +99,31 @@ struct EvalRepairCommandTests {
         try await EvalCommand.Summary.parse([first.root.path, "--output", output.path]).run()
         #expect(try String(contentsOf: output, encoding: .utf8).hasPrefix("# Eval run repeat-1\n"))
     }
+
+    @Test func summaryAndCompareKeepOneProfile() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let first = try sourceRun(in: data, name: "repeat-1", variant: "good")
+        let second = try sourceRun(in: data, name: "repeat-2", variant: "sofa-through-wall")
+        let output = data.appendingPathComponent("summary.md")
+        // A run without profiles holds only no-profile outcomes, so `--profile none` keeps them all.
+        try await EvalCommand.Summary.parse(
+            [first.root.path, second.root.path, "--output", output.path, "--profile", "none"]
+        ).run()
+        #expect(try String(contentsOf: output, encoding: .utf8).contains("1 of 2 (50%)"))
+        // A profile neither run ran is refused, naming the run.
+        await #expect {
+            try await EvalCommand.Summary.parse(
+                [first.root.path, second.root.path, "--output", output.path, "--profile", "japandi"]
+            ).run()
+        } throws: { error in
+            AtelierCommand.exitStatus(for: error) == 2 && "\(error)".contains("repeat-1")
+        }
+        await #expect {
+            try await EvalCommand.Compare.parse([first.root.path, second.root.path, "--profile", "japandi"]).run()
+        } throws: { error in
+            AtelierCommand.exitStatus(for: error) == 2
+        }
+        try await EvalCommand.Compare.parse([first.root.path, second.root.path, "--profile", "none"]).run()
+    }
 }

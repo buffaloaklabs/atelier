@@ -185,6 +185,10 @@ public struct RuleFinding: Codable, Sendable, Equatable {
         case pass
         case fail
         case notApplicable
+        /// Under a design profile, a soft finding left to the profile's tendency that covers the same ground
+        /// (`Deferral`). It keeps its measurements, score and message, is not a failure, and adds nothing to the soft
+        /// score. Only an evaluation with a profile reports it.
+        case deferred
     }
 
     public var ruleID: RuleID

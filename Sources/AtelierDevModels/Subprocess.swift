@@ -95,7 +95,8 @@
             process.currentDirectoryURL = workingDirectory
             process.environment = environment
             let call = RunningProcess(
-                process: process, stdin: stdin, timeout: timeout, pipeGrace: pipeGrace, afterLaunch: afterLaunch)
+                process: process, stdin: stdin, timeout: timeout, pipeGrace: pipeGrace, scope: ProcessGroups.scope,
+                afterLaunch: afterLaunch)
             return try await withTaskCancellationHandler {
                 try await withCheckedThrowingContinuation { continuation in
                     call.start(continuation)
@@ -132,6 +133,8 @@
         private let stdin: Data
         private let timeout: Duration
         private let pipeGrace: Duration
+        /// The scope the call was made in, which owns the CLI's process group (`ProcessGroups.Scope`).
+        private let scope: ProcessGroups.Scope
         private let afterLaunch: @Sendable (pid_t) -> Void
         private let input = Pipe()
         private let output = Pipe()
@@ -139,27 +142,28 @@
         private let state = Mutex(State())
 
         init(
-            process: Process, stdin: Data, timeout: Duration, pipeGrace: Duration,
+            process: Process, stdin: Data, timeout: Duration, pipeGrace: Duration, scope: ProcessGroups.Scope,
             afterLaunch: @escaping @Sendable (pid_t) -> Void
         ) {
             self.process = process
             self.stdin = stdin
             self.timeout = timeout
             self.pipeGrace = pipeGrace
+            self.scope = scope
             self.afterLaunch = afterLaunch
         }
 
         func start(_ continuation: CheckedContinuation<SubprocessOutput, any Error>) {
             // Counted before the check for an early stop, so `ProcessGroups.terminateAll` either waits for this launch
             // to register its group or runs after the call was stopped, when nothing will launch.
-            ProcessGroups.beginLaunch()
+            ProcessGroups.beginLaunch(in: scope)
             let cancelledEarly = state.withLock { state in
                 state.continuation = continuation
                 return state.stopReason != nil
             }
             // Canceled before anything launched: nothing to terminate.
             guard !cancelledEarly else {
-                ProcessGroups.endLaunch()
+                ProcessGroups.endLaunch(in: scope)
                 return finish()
             }
 
@@ -194,12 +198,12 @@
             do {
                 try process.run()
             } catch {
-                ProcessGroups.endLaunch()
+                ProcessGroups.endLaunch(in: scope)
                 return fail(CLIModelError.launch(String(describing: error)))
             }
             let pid = process.processIdentifier
             afterLaunch(pid)
-            ProcessGroups.endLaunch(tracking: pid)
+            ProcessGroups.endLaunch(in: scope, tracking: pid)
             let stoppedWhileLaunching = state.withLock { state in
                 state.launched = true
                 return state.stopReason != nil
@@ -255,10 +259,12 @@
             let pid = process.processIdentifier
             // The leader may have exited while a helper in its group still runs.
             guard process.isRunning || ProcessGroups.exists(pid) else { return }
-            signalGroup(of: pid, SIGTERM)
+            signalGroup(of: pid, SIGTERM, orLeader: process.isRunning)
             DispatchQueue.global().asyncAfter(deadline: .now() + 5) { [process] in
                 // The group outlives its leader while a helper is still in it.
-                if process.isRunning || ProcessGroups.exists(pid) { signalGroup(of: pid, SIGKILL) }
+                if process.isRunning || ProcessGroups.exists(pid) {
+                    signalGroup(of: pid, SIGKILL, orLeader: process.isRunning)
+                }
             }
         }
 
@@ -314,63 +320,150 @@
         }
     }
 
-    /// Sends `signal` to the process group `pid` leads, or to `pid` alone when it leads none.
-    private func signalGroup(of pid: pid_t, _ signal: Int32) {
-        if kill(-pid, signal) != 0 { kill(pid, signal) }
+    /// Sends `signal` to the process group `pid` leads. When `orLeader` is true and `pid` leads no group, sends it to
+    /// `pid` alone: only a caller that knows `pid` is still its own unreaped child passes true, since a reaped ID may
+    /// have been taken by an unrelated process, which may lead no group. A group whose every process is a zombie or
+    /// already exiting refuses the signal with EPERM, and nothing is left to signal then.
+    private func signalGroup(of pid: pid_t, _ signal: Int32, orLeader: Bool = false) {
+        if kill(-pid, signal) != 0 && errno == ESRCH && orLeader { kill(pid, signal) }
     }
 
     /// The process groups `SystemSubprocess` started, each led by one CLI. A group stays tracked until no process in
-    /// it is left, not only until its leader exits, so a helper that outlives its CLI is still reached. A call counts
+    /// it is left and its leader has been reaped (`isLeft`), not only until its leader exits, so a helper that outlives
+    /// its CLI is still reached and `terminateAll` still waits for a leader that has died unreaped. A call counts
     /// as launching from the moment it starts until its group is tracked, or until it has stopped without launching,
     /// so that `terminateAll` does not miss a group whose CLI is already running but not yet tracked.
+    ///
+    /// Each group belongs to the `Scope` its call was made in, the task-local `scope`, and `alive`, `killAll` and
+    /// `terminateAll` reach only the current scope's groups; `killEveryGroup` reaches all of them. A command's work runs
+    /// in a scope of its own (`withNewScope`), so ending it ends only the CLIs that work started: in a test process,
+    /// where many tests run at once, one test's command no longer terminates another test's CLI.
     public enum ProcessGroups {
+        /// Who owns the groups the calls made in it start. Calls made outside any scope belong to `process`.
+        public struct Scope: Hashable, Sendable {
+            private let id: UInt64
+
+            private static let next = Mutex<UInt64>(1)
+
+            /// The scope of calls made outside any other.
+            public static let process = Scope(id: 0)
+
+            private init(id: UInt64) {
+                self.id = id
+            }
+
+            /// A new scope, distinct from every other.
+            public init() {
+                id = Self.next.withLock { next in
+                    defer { next += 1 }
+                    return next
+                }
+            }
+        }
+
+        /// The scope calls made by the current task belong to.
+        @TaskLocal public static var scope = Scope.process
+
+        /// Runs `body` in a new scope, so the CLIs its calls start are the only ones `killAll` and `terminateAll`
+        /// called inside it reach.
+        public static func withNewScope<Value>(_ body: () async throws -> Value) async rethrows -> Value {
+            try await $scope.withValue(Scope()) { try await body() }
+        }
+
         private struct State {
-            var groups = Set<pid_t>()
-            var launching = 0
+            var groups = [pid_t: Scope]()
+            var launching = [Scope: Int]()
         }
 
         private static let state = Mutex(State())
 
-        /// A call is about to launch its CLI, unless it finds it was stopped first.
-        static func beginLaunch() {
-            state.withLock { $0.launching += 1 }
+        /// A call made in `scope` is about to launch its CLI, unless it finds it was stopped first.
+        static func beginLaunch(in scope: Scope = ProcessGroups.scope) {
+            state.withLock { $0.launching[scope, default: 0] += 1 }
         }
 
-        /// A call counted by `beginLaunch` is done launching: it tracks `pgid`, or launched nothing when it is nil.
-        static func endLaunch(tracking pgid: pid_t? = nil) {
+        /// A call counted by `beginLaunch` is done launching: it tracks `pgid` in `scope`, or launched nothing when it
+        /// is nil.
+        static func endLaunch(in scope: Scope = ProcessGroups.scope, tracking pgid: pid_t? = nil) {
             state.withLock { state in
                 if let pgid {
-                    state.groups = state.groups.filter(exists)
-                    state.groups.insert(pgid)
+                    state.groups = state.groups.filter { isLeft($0.key) }
+                    state.groups[pgid] = scope
                 }
-                state.launching -= 1
+                state.launching[scope, default: 0] -= 1
+                if state.launching[scope] == 0 { state.launching[scope] = nil }
             }
         }
 
-        /// Whether any process is left in group `pgid`.
+        /// Whether any process is left in group `pgid`, running or still exiting: any member that is not yet a
+        /// zombie. `kill(-pgid, 0)` skips a process that has taken a fatal signal and is still tearing itself down,
+        /// failing with EPERM as for a group of zombies, though the kernel lists the process as running for as long as
+        /// its exit takes, which a busy machine stretches; so when the signal finds no one, the kernel's list of the
+        /// group's processes is read as well.
         static func exists(_ pgid: pid_t) -> Bool {
-            kill(-pgid, 0) == 0
+            kill(-pgid, 0) == 0 || hasUnfinishedMember(pgid)
         }
 
-        /// The tracked groups that still hold a process.
-        public static var alive: [pid_t] {
+        /// Whether the kernel lists a process of group `pgid` that is not a zombie. False when the list cannot be read.
+        private static func hasUnfinishedMember(_ pgid: pid_t) -> Bool {
+            var name: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PGRP, pgid]
+            let stride = MemoryLayout<kinfo_proc>.stride
+            // The group can grow between asking for the size and reading the list, so the read is retried.
+            for _ in 0..<4 {
+                var size = 0
+                guard sysctl(&name, 4, nil, &size, nil, 0) == 0 else { return false }
+                guard size > 0 else { return false }
+                var processes = [kinfo_proc](repeating: kinfo_proc(), count: size / stride + 4)
+                size = processes.count * stride
+                let result = processes.withUnsafeMutableBytes { sysctl(&name, 4, $0.baseAddress, &size, nil, 0) }
+                if result == 0 {
+                    return processes.prefix(size / stride).contains { Int32($0.kp_proc.p_stat) != SZOMB }
+                }
+                guard errno == ENOMEM else { return false }
+            }
+            return false
+        }
+
+        /// Whether group `pgid` holds a process that is not a zombie (`exists`) or its leader has not been reaped. A
+        /// process that has died but is not yet reaped is a zombie: `kill(-pgid, 0)` fails with EPERM for a group of
+        /// zombies, as it does for an empty one, while `kill(pid, 0)` still succeeds. `Process` reaps each leader, a
+        /// child of this process, on a dispatch queue, which a busy machine can delay, so a group whose processes have
+        /// all died is still left until its leader is reaped. A helper whose leader has died is reaped by launchd,
+        /// which this process cannot wait for.
+        static func isLeft(_ pgid: pid_t) -> Bool {
+            exists(pgid) || kill(pgid, 0) == 0
+        }
+
+        /// The current scope's tracked groups that still hold a process or an unreaped leader. Outside any scope of its
+        /// own, a task's scope is `Scope.process`, which holds the groups of every call made outside a scope.
+        public static var alive: [pid_t] { alive(in: scope) }
+
+        /// The groups tracked in `scope`, or in every scope when it is nil, that are still left.
+        private static func alive(in scope: Scope?) -> [pid_t] {
             state.withLock { state in
-                state.groups = state.groups.filter(exists)
-                return Array(state.groups)
+                state.groups = state.groups.filter { isLeft($0.key) }
+                return state.groups.compactMap { pgid, owner in scope == nil || owner == scope ? pgid : nil }
             }
         }
 
-        private static var launching: Bool {
-            state.withLock { $0.launching > 0 }
+        private static func launching(in scope: Scope) -> Bool {
+            state.withLock { $0.launching[scope, default: 0] > 0 }
         }
 
-        /// Sends SIGKILL to every tracked group at once, without waiting: for a process about to exit, as on a second
-        /// Ctrl-C.
+        /// Sends SIGKILL to every group tracked in the current scope at once, without waiting. Outside any scope of its
+        /// own, that is `Scope.process`: the groups of every call made outside a scope, never those of a command's
+        /// scope.
         public static func killAll() {
-            for pgid in alive { signalGroup(of: pgid, SIGKILL) }
+            for pgid in alive(in: scope) where exists(pgid) { signalGroup(of: pgid, SIGKILL) }
         }
 
-        /// Ends every tracked group and returns once none is left: up to `grace` for the calls still launching to
+        /// Sends SIGKILL to every tracked group of every scope at once, without waiting: for a process about to exit,
+        /// as on a second Ctrl-C.
+        public static func killEveryGroup() {
+            for pgid in alive(in: nil) where exists(pgid) { signalGroup(of: pgid, SIGKILL) }
+        }
+
+        /// Ends every group tracked in the current scope and returns once none is left: up to `grace` for the calls still launching to
         /// track their groups, then SIGTERM to each group, up to `grace` for them to exit, then SIGKILL to what
         /// remains, and a wait of up to a second more to confirm. Runs on a dispatch queue, and finishes even when the
         /// calling task is canceled.
@@ -380,33 +473,31 @@
         /// and tracking the CLI's group. That call has already been stopped and terminates the group itself once it is
         /// tracked, but nothing would wait for it.
         public static func terminateAll(grace: Duration = .seconds(5)) async {
-            guard launching || !alive.isEmpty else { return }
+            let scope = scope
+            guard launching(in: scope) || !alive(in: scope).isEmpty else { return }
             let seconds = Double(grace.components.seconds) + Double(grace.components.attoseconds) / 1e18
             await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
                 DispatchQueue.global().async {
                     let deadline = Date().addingTimeInterval(seconds)
-                    while launching && Date() < deadline {
+                    while launching(in: scope) && Date() < deadline {
                         usleep(20_000)
                     }
-                    let groups = alive
-                    for pgid in groups { signalGroup(of: pgid, SIGTERM) }
+                    let groups = alive(in: scope)
+                    for pgid in groups where exists(pgid) { signalGroup(of: pgid, SIGTERM) }
                     waitUntilGone(groups, seconds: seconds)
                     for pgid in groups where exists(pgid) { signalGroup(of: pgid, SIGKILL) }
                     waitUntilGone(groups, seconds: 1)
-                    _ = alive
+                    _ = alive(in: scope)
                     continuation.resume()
                 }
             }
         }
 
-        /// Waits up to `seconds` until each of `groups` holds no running process and its leader has been reaped. A
-        /// process that has died but is not yet reaped is a zombie: `kill(-pgid, 0)` fails with EPERM for a group of
-        /// zombies, as it does for an empty one, while `kill(pid, 0)` still succeeds. `Process` reaps each leader, a
-        /// child of this process, on a dispatch queue, which a busy machine can delay, so the leader's own process ID is
-        /// watched too. A helper whose leader has died is reaped by launchd, which this process cannot wait for.
+        /// Waits up to `seconds` until none of `groups` is left (`isLeft`): each holds no running process and its
+        /// leader has been reaped.
         static func waitUntilGone(_ groups: [pid_t], seconds: Double) {
             let deadline = Date().addingTimeInterval(seconds)
-            while groups.contains(where: { exists($0) || kill($0, 0) == 0 }) && Date() < deadline {
+            while groups.contains(where: isLeft) && Date() < deadline {
                 usleep(20_000)
             }
         }

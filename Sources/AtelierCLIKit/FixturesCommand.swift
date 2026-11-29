@@ -8,11 +8,12 @@ import Synchronization
 public struct FixturesCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "fixtures",
-        abstract: "Load, validate and evaluate every fixture room and layout, and every eval case.",
+        abstract: "Load, validate and evaluate every fixture room and layout, every eval case, and the playbook.",
         discussion: """
             Prints one line per fixture. A layout that breaks a design rule on purpose is fine; the command exits 1 \
             when a file fails to load, breaks its JSON Schema or fails contract validation, and when the directory is \
-            missing or holds no fixtures. Every eval case must load and its reference layout must pass it.
+            missing or holds no fixtures. Every eval case must load and its reference layout must pass it. The shipped \
+            playbook must load and pass its lint, read alone, without the owner's override.
             """
     )
 
@@ -25,6 +26,13 @@ public struct FixturesCommand: ParsableCommand {
             given.
             """)
     var evals: String?
+
+    @Option(
+        help: """
+            The shipped playbook directory to load and lint. Defaults to ATELIER_PLAYBOOK_DIR or the repo's \
+            Playbook/ when --root is not given.
+            """)
+    var playbook: String?
 
     public init() {}
 
@@ -118,6 +126,14 @@ public struct FixturesCommand: ParsableCommand {
         if let evalsDirectory {
             checkEvals(in: evalsDirectory, catalog: catalog, total: &total, output: &output, fail: fail)
         }
+        // The playbook named by --playbook, else the shipped one when the fixtures are the repo's own.
+        if let playbook {
+            total += 1
+            checkPlaybook(in: URL(fileURLWithPath: playbook), output: &output, fail: fail)
+        } else if root == nil {
+            total += 1
+            checkPlaybook(in: nil, output: &output, fail: fail)
+        }
         let layoutsDirectory = catalog.root.appendingPathComponent("layouts")
         let layoutRooms = (try? FileManager.default.contentsOfDirectory(atPath: layoutsDirectory.path)) ?? []
         for directory in layoutRooms.sorted() where !directory.hasPrefix(".") && !rooms.contains(directory) {
@@ -202,6 +218,25 @@ public struct FixturesCommand: ParsableCommand {
         for name in catalog.intents() where !caseIDs.contains(name) {
             total += 1
             fail("intent", name, "no eval case named '\(name)'")
+        }
+    }
+
+    /// Loads the shipped playbook in `directory`, or the one `Playbook.locateShipped()` finds when it is `nil`, alone,
+    /// without the owner's override or personal profile, which also lints it.
+    private func checkPlaybook(
+        in directory: URL?, output: inout some TextOutputStream, fail: (String, String, String) -> Void
+    ) {
+        guard let shipped = directory ?? Playbook.locateShipped() else {
+            fail("playbook", "Playbook/", "no Playbook/ directory found; set ATELIER_PLAYBOOK_DIR or run in the repo")
+            return
+        }
+        do throws(PlaybookError) {
+            let playbook = try Playbook.load(from: shipped)
+            let files = playbook.files.count == 1 ? "1 file" : "\(playbook.files.count) files"
+            let profiles = playbook.profiles.count == 1 ? "1 profile" : "\(playbook.profiles.count) profiles"
+            print("ok  playbook  \(files), \(profiles)", to: &output)
+        } catch {
+            fail("playbook", shipped.path, error.description)
         }
     }
 

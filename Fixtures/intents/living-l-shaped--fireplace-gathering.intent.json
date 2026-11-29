@@ -141,11 +141,19 @@
       "zoneID" : "conversation"
     }
   ],
-  "rationale" : "A conversation group arranged on the fireplace: the sofa faces the hearth, two armchairs turn toward the coffee table between them, and a rug holds the front legs of every seat.",
+  "rationale" : "A conversation group arranged on the fireplace: the sofa faces the hearth on its center line, two armchairs turn toward the coffee table between them, and a rug holds the front legs of every seat.",
   "relationships" : [
     {
       "item" : "sofa-1",
       "type" : "facesFocalPoint"
+    },
+    {
+      "item" : "sofa-1",
+      "target" : {
+        "id" : "fireplace-1",
+        "type" : "feature"
+      },
+      "type" : "centeredOn"
     },
     {
       "item" : "coffee-table-1",

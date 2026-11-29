@@ -7,8 +7,9 @@ import Foundation
 /// accept. Bounding boxes are compared first and only overlapping ones measured. `passageConnectivity` needs routes and
 /// is left to the rule engine.
 public enum QuickChecks {
-    /// The first of `containment`, `noOverlap`, `fixedFeatureClear`, `doorSwingClear`, `doorApproachClear` and
-    /// `fireplaceClear`, in catalog order, that fails for `item` placed among `others` in `room`; `nil` when none does.
+    /// The first of `containment`, `noOverlap`, `fixedFeatureClear`, `doorSwingClear`, `doorApproachClear`,
+    /// `fireplaceClear` and `surfaceSupported`, in catalog order, that fails for `item` placed among `others` in `room`;
+    /// `nil` when none does.
     ///
     /// As the rules read them: a floor item (rugs included) may poke `containmentTolerance` (1 cm) through the outline,
     /// and a wall-mounted item must face out of a wall within `wallMountAngleTolerance` (5°) with its back within
@@ -16,7 +17,8 @@ public enum QuickChecks {
     /// not contained. Two items of kinds that occupy the floor (not rugs) collide when their height ranges intersect and
     /// their footprints penetrate by more than `containmentTolerance` of depth. The other four read only floor-occupying
     /// items: `fixedFeatureClear` the features that block the floor, `doorApproachClear` every door, passage and closet
-    /// door (never a fixed feature), and `fireplaceClear` the fireplaces' clear areas.
+    /// door (never a fixed feature), and `fireplaceClear` the fireplaces' clear areas. `surfaceSupported` reads only
+    /// surface items: a ceiling light does not pass through the ceiling, and any other rests on a piece among `others`.
     public static func rejects(_ item: PlacedItem, among others: [PlacedItem], in room: PreparedRoom) -> RuleID? {
         let c = room.constants
         let shape = item.footprint.shape
@@ -34,7 +36,16 @@ public enum QuickChecks {
                 }
             }
         }
-        guard item.occupiesFloor else { return nil }
+        if item.occupiesFloor, let rule = floorRules(item, shape: shape, bounds: bounds, in: room) { return rule }
+        if item.mount == .surface, !supported(item, among: others, in: room) { return "surfaceSupported" }
+        return nil
+    }
+
+    /// `fixedFeatureClear`, `doorSwingClear`, `doorApproachClear` and `fireplaceClear` for a floor-occupying item, the
+    /// first that fails in catalog order.
+    private static func floorRules(_ item: PlacedItem, shape: ConvexShape, bounds: BoundingBox, in room: PreparedRoom)
+        -> RuleID?
+    {
         for feature in room.blockingFeatures {
             let featureShape = feature.footprint.shape
             if bounds.intersects(featureShape.boundingBox, by: 0),
@@ -62,6 +73,17 @@ public enum QuickChecks {
             if area.clipped(to: shape).area > 1e-9 { return "fireplaceClear" }
         }
         return nil
+    }
+
+    /// `surfaceSupported`'s reading for one surface item: a ceiling light's top at most `restingTolerance` above the
+    /// ceiling, at any drop below it; any other surface item resting on a piece among `others` (`Resting.supports`).
+    private static func supported(_ item: PlacedItem, among others: [PlacedItem], in room: PreparedRoom) -> Bool {
+        let tolerance = room.constants.restingTolerance
+        if item.kind == .ceilingLight {
+            return room.room.ceilingHeight - (item.elevation + item.size.height) >= -tolerance - 1e-9
+        }
+        let items = others.filter { $0.id != item.id } + [item]
+        return Resting.supports(of: items, tolerance: tolerance)[item.id] != nil
     }
 
     /// `containment`'s reading for one item.

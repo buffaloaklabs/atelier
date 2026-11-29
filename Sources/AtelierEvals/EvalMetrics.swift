@@ -1,6 +1,6 @@
 import Foundation
 
-/// One model's results on one path across a run's cases (spec section 9's metrics).
+/// One model's results on one path, under one design profile, across a run's cases (spec section 9's metrics).
 ///
 /// The rates are over the outcomes that are the model's doing (`scored`, `CaseOutcome.countsForModel`): layouts it
 /// produced, answers it got wrong, and calls that ran to the time limit. Final transport failures and setup failures
@@ -9,6 +9,8 @@ import Foundation
 public struct ModelSummary: Codable, Sendable, Equatable {
     public var model: String
     public var path: String
+    /// The design profile the cases were run under; `nil`, and absent from an encoding, for none.
+    public var profileID: String? = nil
     /// Cases attempted.
     public var cases: Int
     /// Cases whose outcome is the model's doing: a layout, an `answer` failure or a `timeout`. The denominator of every
@@ -44,13 +46,20 @@ public struct ModelSummary: Codable, Sendable, Equatable {
     public var meanInputTokens: Double
     public var meanOutputTokens: Double
     public var meanReasoningTokens: Double
+    /// The mean share of its profile's targets each hard-valid layout meets (`ProfileFit.share`), over those that have
+    /// one; `nil` when none has, as under no profile.
+    public var meanFitShare: Double? = nil
 }
 
 public enum EvalMetrics {
-    /// One summary per model and path, sorted by model, then path.
+    /// One summary per model, path and profile, sorted by model, then path, then profile (no profile first).
     public static func summarize(_ outcomes: [CaseOutcome]) -> [ModelSummary] {
-        let groups = Dictionary(grouping: outcomes) { GroupKey(model: $0.model, path: $0.path) }
-        return groups.keys.sorted { ($0.model, $0.path) < ($1.model, $1.path) }.map { key in
+        let groups = Dictionary(grouping: outcomes) {
+            GroupKey(model: $0.model, path: $0.path, profileID: $0.profileID)
+        }
+        return groups.keys.sorted {
+            ($0.model, $0.path, $0.profileID ?? "") < ($1.model, $1.path, $1.profileID ?? "")
+        }.map { key in
             summary(key: key, outcomes: groups[key]!)
         }
     }
@@ -64,6 +73,7 @@ public enum EvalMetrics {
     private struct GroupKey: Hashable {
         var model: String
         var path: String
+        var profileID: String?
     }
 
     private static func summary(key: GroupKey, outcomes: [CaseOutcome]) -> ModelSummary {
@@ -83,7 +93,8 @@ public enum EvalMetrics {
             values.isEmpty ? nil : values.reduce(0, +) / Double(values.count)
         }
         return ModelSummary(
-            model: key.model, path: key.path, cases: outcomes.count, scored: scored.count, generated: generated.count,
+            model: key.model, path: key.path, profileID: key.profileID, cases: outcomes.count, scored: scored.count,
+            generated: generated.count,
             passed: passed, hardValid: valid.count, covered: covered,
             transportErrors: outcomes.filter(\.transportFailed).count,
             setupErrors: outcomes.filter(\.setupFailed).count, timeouts: outcomes.filter(\.timedOut).count,
@@ -93,7 +104,8 @@ public enum EvalMetrics {
             hardFailuresByRule: failures, medianLatencySeconds: median(generated.map(\.record.latencySeconds)),
             meanInputTokens: mean(generated.map { Double($0.record.inputTokens) }) ?? 0,
             meanOutputTokens: mean(generated.map { Double($0.record.outputTokens) }) ?? 0,
-            meanReasoningTokens: mean(generated.map { Double($0.record.reasoningTokens) }) ?? 0)
+            meanReasoningTokens: mean(generated.map { Double($0.record.reasoningTokens) }) ?? 0,
+            meanFitShare: mean(valid.compactMap { $0.fit?.share }))
     }
 
     private static func median(_ values: [Double]) -> Double? {

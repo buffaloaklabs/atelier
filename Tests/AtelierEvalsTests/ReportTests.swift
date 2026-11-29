@@ -233,6 +233,27 @@ struct ReportTests {
         #expect(!html.contains("Rule balance"))
     }
 
+    @Test func aDeferredFindingIsNeverARulesWorst() {
+        // balance deferred in part keeps a score; its deferred finding must not be shown as its worst.
+        let report = RuleReport(
+            findings: [
+                RuleFinding(
+                    ruleID: "balance", status: .deferred, severity: .soft(weight: 1), score: 0.1,
+                    message: "Deferred balance finding."),
+                RuleFinding(
+                    ruleID: "balance", status: .pass, severity: .soft(weight: 1), score: 0.6,
+                    message: "Applied balance finding."),
+            ], isValid: true, hardFailureCount: 0, softScore: 0.6,
+            summaries: [
+                RuleSummary(
+                    ruleID: "balance", name: "Balance", severity: .soft(weight: 1), status: .pass, score: 0.4,
+                    findingCount: 2, failureCount: 0)
+            ], profileID: "classical-symmetry", deferrals: [], softScoreWithoutDeferrals: 0.4)
+        let costly = HTMLReport.costliestSoftRules(report)
+        #expect(costly.count == 1)
+        #expect(costly.first?.1?.message == "Applied balance finding.")
+    }
+
     @Test func runnerWritesTheReport() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -392,6 +413,22 @@ struct ReportTests {
         #expect(unknown.markdown.contains("did not record its prompt"), "\(unknown.markdown)")
         let mixed = RunComparison.compare(outcomes, outcomes, firstRun: run([a]), secondRun: run([a, b]))
         #expect(mixed.markdown.contains("more than one prompt"), "\(mixed.markdown)")
+    }
+
+    @Test func summaryHardFailuresNameTheirProfile() {
+        var plain = outcome("living-rect--a", model: "claude-code:claude-fable-5-2", passed: false)
+        plain.hardValid = false
+        plain.hardFailuresByRule = ["containment": 1]
+        var styled = outcome("living-rect--a", model: "claude-code:claude-fable-5-2", passed: false)
+        styled.profileID = "japandi"
+        styled.hardValid = false
+        styled.hardFailuresByRule = ["passageConnectivity": 2]
+        let markdown = EvalSummaryDocument.markdown(
+            run: run(), summaries: EvalMetrics.summarize([plain, styled]))
+        #expect(markdown.contains("- claude-code:claude-fable-5-2 (direct): containment ×1\n"), "\(markdown)")
+        #expect(
+            markdown.contains("- claude-code:claude-fable-5-2 (direct, profile japandi): passageConnectivity ×2\n"),
+            "\(markdown)")
     }
 
     @Test func summaryMarkdownHasOneRowPerModel() {

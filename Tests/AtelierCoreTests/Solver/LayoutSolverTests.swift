@@ -152,7 +152,8 @@ struct SolverIntentTests {
     static let knownSlow: [String: String] = [
         "living-dining-open--dinner-party-hosts":
             "a three-entry intent in `living-dining-open`: the clearance field's cost; 13 to 15% more climb "
-            + "evaluations after Task 6b"
+            + "evaluations after Task 6b; 4.8 to 5.0 s after M3 Task 8 (6.0 to 6.3 s before), under the target "
+            + "but not the margin"
     ]
 
     @Test(.enabled(if: SolverFixtures.isOptimized), .serialized, arguments: IntentFixtures.names)
@@ -277,7 +278,8 @@ struct SolverIntentTests {
                     climber.screens(trial, changed: changed, supports: supports, from: climb.layout)
                 else { continue }
                 let next = RuleCatalog.standard.evaluate(prepared: search.room, layout: trial, mode: .scores)
-                guard climber.qualifies(next, over: climb.report), next.softScore > climb.report.softScore + 0.02
+                guard climber.qualifies(next, score: next.softScore, over: climb.report, score: climb.report.softScore),
+                    next.softScore > climb.report.softScore + 0.02
                 else { continue }
                 if !climber.fragile(trial, score: next.softScore, items: changed).0 {
                     left.append("\(move): \(climb.report.softScore) → \(next.softScore)")

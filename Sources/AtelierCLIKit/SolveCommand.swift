@@ -11,8 +11,11 @@ public struct SolveCommand: AsyncParsableCommand {
         discussion:
             "Prints one line per layout returned (soft score, preferences met, optional items dropped, whether repair "
             + "moved anything, items stepped off a reading that jumps), then the evaluations used and the time, and what could not be placed. With --output, "
-            + "writes layout-1.json, layout-1.report.json and so on; with --plans, an SVG plan beside each. Exits 0 "
-            + "when at least one layout is returned, 1 when none is, and 2 on a usage or load error."
+            + "writes layout-1.json, layout-1.report.json and so on; with --plans, an SVG plan beside each. With "
+            + "--profile (repeatable) or --profiles all (every loaded profile, then no profile), one solve per "
+            + "profile, each table with a profile column and each layout's fit share, and each solve's files in "
+            + "<output>/<profile-id>/ or <output>/none/. Exits 0 when at least one layout is returned (for every "
+            + "solve), 1 when none is, and 2 on a usage or load error, an unknown profile among them."
     )
 
     @Argument(help: "A fixture room, such as living-rect, or a path to a room JSON file.")
@@ -45,13 +48,23 @@ public struct SolveCommand: AsyncParsableCommand {
     @Flag(help: "Also write an SVG plan of each layout, with its report, to the output directory.")
     var plans = false
 
+    @Option(
+        name: .customLong("profile"),
+        help: ArgumentHelp("A design profile to solve within; repeatable, one solve each.", valueName: "id"))
+    var profileIDs: [String] = []
+
+    @Option(
+        name: .customLong("profiles"),
+        help: ArgumentHelp("'all': one solve per loaded profile, then one with no profile.", valueName: "all"))
+    var allProfiles: String?
+
     /// Where fixture names are looked up; tests point it at the repo's fixtures.
     var fixturesRoot: URL?
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case room, intent, keep, seed, count, workers, budget, output, plans
+        case room, intent, keep, seed, count, workers, budget, output, plans, profileIDs, allProfiles
     }
 
     public func validate() throws {
@@ -59,6 +72,35 @@ public struct SolveCommand: AsyncParsableCommand {
         guard workers >= 0 else { throw ValidationError("--workers must be 0 or more.") }
         guard budget >= 1 else { throw ValidationError("--budget must be at least 1.") }
         if plans && output == nil { throw ValidationError("--plans needs --output.") }
+        if let allProfiles, allProfiles != "all" {
+            throw ValidationError("--profiles takes 'all', not '\(allProfiles)'.")
+        }
+    }
+
+    /// The profiles to solve within, in order, `nil` for none: with neither option, one solve with no profile; with
+    /// `--profiles all`, every loaded profile and then none; then each `--profile` not already listed. Exits 2 when the
+    /// playbook cannot be loaded or a profile is unknown.
+    static func profiles(
+        ids: [String], all: Bool, variables: [String: String], errors: inout some TextOutputStream
+    ) throws -> [DesignProfile?] {
+        guard all || !ids.isEmpty else { return [nil] }
+        let playbook: Playbook
+        do throws(PlaybookError) {
+            playbook = try PlaybookCommand.load(variables)
+        } catch {
+            print(error.description, to: &errors)
+            throw ExitCode(2)
+        }
+        var profiles: [DesignProfile?] = all ? playbook.profiles + [nil] : []
+        for id in ids where !profiles.contains(where: { $0?.id == id }) {
+            guard let found = playbook.profile(id: id) else {
+                let known = playbook.profiles.map(\.id).joined(separator: ", ")
+                print("No profile with ID '\(id)'; the profiles are \(known).", to: &errors)
+                throw ExitCode(2)
+            }
+            profiles.append(found)
+        }
+        return profiles
     }
 
     public func run() async throws {
@@ -85,17 +127,43 @@ public struct SolveCommand: AsyncParsableCommand {
             print(String(describing: error), to: &errors)
             throw ExitCode(2)
         }
+        let byProfile = !profileIDs.isEmpty || allProfiles != nil
+        let profiles = try Self.profiles(
+            ids: profileIDs, all: allProfiles != nil, variables: CommandEnvironment.current.variables, errors: &errors)
+        var empty = false
+        let labelWidth = profiles.map { ($0?.id ?? "none").count }.max() ?? 0
+        for (index, profile) in profiles.enumerated() {
+            if index > 0 { print("", to: &standardOutput) }
+            let label = byProfile ? (profile?.id ?? "none") : nil
+            let returned = try await solve(
+                prepared: prepared, intent: loadedIntent, kept: kept, profile: profile, label: label,
+                labelWidth: labelWidth, output: &standardOutput)
+            if !returned { empty = true }
+        }
+        if empty { throw ExitCode.failure }
+    }
+
+    /// One solve within `profile`, printed to `standardOutput` (with a profile column `labelWidth` wide when `label` is
+    /// given, and its files in `<output>/<label>/`); whether it returned a layout.
+    private func solve(
+        prepared: PreparedRoom, intent loadedIntent: DesignIntent, kept: [PlacedItem], profile: DesignProfile?,
+        label: String?, labelWidth: Int, output standardOutput: inout some TextOutputStream
+    ) async throws -> Bool {
         let input = SolverInput(
             room: prepared, intent: loadedIntent, keptItems: kept, seed: seed, createdAt: Date(),
-            options: SolverOptions(count: count, evaluationBudget: budget, workers: workers))
+            options: SolverOptions(count: count, evaluationBudget: budget, workers: workers), profile: profile)
         let clock = ContinuousClock()
         let start = clock.now
         let result = await LayoutSolver.solve(input)
         let elapsed = start.duration(to: clock.now)
         let seconds = Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) * 1e-18
-        for line in Self.lines(result, seconds: seconds) { print(line, to: &standardOutput) }
-        if let directory = self.output, !result.layouts.isEmpty {
-            let base = URL(fileURLWithPath: directory)
+        for line in Self.lines(result, seconds: seconds, profile: label, profileWidth: labelWidth) {
+            print(line, to: &standardOutput)
+        }
+        if let output = self.output, !result.layouts.isEmpty {
+            var base = URL(fileURLWithPath: output)
+            if let label { base.appendPathComponent(label) }
+            let directory = base.path
             try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
             for (index, scored) in result.layouts.enumerated() {
                 let name = "layout-\(index + 1)"
@@ -114,7 +182,7 @@ public struct SolveCommand: AsyncParsableCommand {
                 "Wrote \(result.layouts.count) layout\(result.layouts.count == 1 ? "" : "s") to \(directory)",
                 to: &standardOutput)
         }
-        if result.layouts.isEmpty { throw ExitCode.failure }
+        return !result.layouts.isEmpty
     }
 
     /// The intent and the kept items: a file's intent keeps nothing unless `--keep`; a fixture intent keeps its eval
@@ -158,25 +226,46 @@ public struct SolveCommand: AsyncParsableCommand {
         }
     }
 
-    /// The table of layouts and what could not be done, for a person.
-    static func lines(_ result: SolverOutput, seconds: Double) -> [String] {
+    /// The table of layouts and what could not be done, for a person. With `profile`, the label of the solve's profile
+    /// (its ID, or `none`), each row starts with it, padded to `profileWidth` so several solves' tables line up, and
+    /// gives the layout's fit share: the profile's targets met, of those measured, or `-` with no profile.
+    static func lines(_ result: SolverOutput, seconds: Double, profile: String? = nil, profileWidth: Int = 0)
+        -> [String]
+    {
         var lines: [String] = []
         if let problem = result.roomProblem { lines.append(problem) }
         if !result.layouts.isEmpty {
-            lines.append("#  soft  preferences  dropped  repaired  stepped")
+            let width = max(7, profileWidth, profile?.count ?? 0)
+            lines.append(
+                (profile == nil ? "" : "profile".padding(toLength: width, withPad: " ", startingAt: 0) + "  ")
+                    + "#  soft  "
+                    + (profile == nil ? "" : "fit         ") + "preferences  dropped  repaired  stepped")
             for (index, scored) in result.layouts.enumerated() {
                 func list(_ ids: [String]) -> String { ids.isEmpty ? "-" : ids.joined(separator: ",") }
                 let repaired = scored.repairLog.contains { $0.action != .kept } ? "yes" : "no"
                 let preferences = "\(scored.preferencesMet)/\(scored.preferencesTotal)"
                 let dropped = list(scored.droppedItemIDs)
-                let columns = [
-                    "\(index + 1)", String(format: "%.2f", scored.report.softScore),
-                    preferences.padding(toLength: max(11, preferences.count), withPad: " ", startingAt: 0),
-                    dropped.padding(toLength: max(7, dropped.count), withPad: " ", startingAt: 0),
-                    repaired.padding(toLength: 8, withPad: " ", startingAt: 0),
-                    list(scored.steppedItemIDs)
-                        + (scored.unsteadyItemIDs.isEmpty ? "" : " (unsteady: \(list(scored.unsteadyItemIDs)))"),
-                ]
+                var leading: [String] = []
+                if let profile {
+                    leading.append(profile.padding(toLength: width, withPad: " ", startingAt: 0))
+                }
+                var fit: [String] = []
+                if profile != nil {
+                    let share = scored.fit.flatMap { fit in
+                        fit.share.map { String(format: "%.2f", $0) + " (\(fit.inside)/\(fit.targeted))" }
+                    }
+                    fit.append((share ?? "-").padding(toLength: 10, withPad: " ", startingAt: 0))
+                }
+                let columns =
+                    leading + [
+                        "\(index + 1)", String(format: "%.2f", scored.report.softScore),
+                    ] + fit + [
+                        preferences.padding(toLength: max(11, preferences.count), withPad: " ", startingAt: 0),
+                        dropped.padding(toLength: max(7, dropped.count), withPad: " ", startingAt: 0),
+                        repaired.padding(toLength: 8, withPad: " ", startingAt: 0),
+                        list(scored.steppedItemIDs)
+                            + (scored.unsteadyItemIDs.isEmpty ? "" : " (unsteady: \(list(scored.unsteadyItemIDs)))"),
+                    ]
                 lines.append(columns.joined(separator: "  "))
             }
         } else if result.roomProblem == nil {

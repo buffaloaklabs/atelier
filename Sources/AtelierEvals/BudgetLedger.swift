@@ -170,3 +170,20 @@ public enum BudgetError: Error, Equatable, CustomStringConvertible {
         }
     }
 }
+
+extension CallAccounting {
+    /// Counts each call in `ledger`: a reservation before it (refused when the budget is spent), settled as it
+    /// ended, and released when it failed before reaching the model.
+    public static func counted(in ledger: BudgetLedger) -> CallAccounting {
+        CallAccounting { model, billing in
+            let reservation = try await ledger.reserve(model: model, billing: billing)
+            return { succeeded in
+                if let succeeded {
+                    await ledger.settle(reservation, succeeded: succeeded)
+                } else {
+                    await ledger.release(reservation)
+                }
+            }
+        }
+    }
+}

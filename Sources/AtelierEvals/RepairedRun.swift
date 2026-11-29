@@ -51,9 +51,17 @@ public enum RepairedRun {
     /// `startedAt` is the source's, since its samples are the source's; its directory's name carries the repair's time.
     /// Nothing in the
     /// source directory is written, and no model is called.
+    ///
+    /// An outcome made under a profile (`CaseOutcome.profileID`) is rescored and repaired under it, so its deferrals
+    /// hold: repair reads the profile, leaves a rug's turn where the profile allows rugs off the room's directions
+    /// (`RepairOptions.snapsRugs`), snaps furniture to the profile's yaws where it allows angled furniture
+    /// (`extraYaws`), and both outcomes keep the profile and the layout's fit to it. Every such profile must be in
+    /// `playbook`. Repair never re-aims a seat it moved toward its focal point, and a rug under such a profile stays
+    /// at whatever yaw it has.
     public static func make(
         from source: EvalRunStore, into destination: EvalRunStore, fixtures: FixtureCatalog,
-        options: RepairOptions = .standard, planSVG: (any PlanSVGProviding)?, name: String? = nil
+        options: RepairOptions = .standard, planSVG: (any PlanSVGProviding)?, name: String? = nil,
+        playbook: Playbook? = nil
     ) throws -> Result {
         let info = try source.runInfo()
         let cases = Dictionary(info.cases.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -62,7 +70,8 @@ public enum RepairedRun {
                 name: name ?? "\(info.name)-repaired", startedAt: info.startedAt, models: info.models,
                 cases: info.cases,
                 attachPlanImage: info.attachPlanImage, status: .completed, prompts: info.prompts,
-                derivedFrom: source.root.lastPathComponent, path: info.path))
+                derivedFrom: source.root.lastPathComponent, path: info.path, playbook: info.playbook,
+                profiles: info.profiles))
         var prepared: [String: PreparedRoom] = [:]
         var outcomes: [CaseOutcome] = []
         var changes: [VerdictChange] = []
@@ -91,13 +100,30 @@ public enum RepairedRun {
             let data = try Data(contentsOf: source.layoutURL(for: recorded))
             let layout = try ContractCoding.decoder.decode(Layout.self, from: data).validated(in: room.room)
 
-            let report = RuleCatalog.standard.evaluate(prepared: room, layout: layout)
+            var profile: DesignProfile?
+            if let profileID = recorded.profileID {
+                guard let found = playbook?.profile(id: profileID) else {
+                    throw Failure(
+                        description: "\(recorded.caseID) by \(recorded.model) was made under profile '\(profileID)', "
+                            + "which \(playbook == nil ? "needs a playbook" : "the playbook does not hold").")
+                }
+                profile = found
+            }
+            var profileOptions = options
+            if let profile {
+                profileOptions.snapsRugs = !profile.allowsRugsOffDirections
+                profileOptions.extraYaws = profile.allowsAngledFurniture
+            }
+
+            let report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, profile: profile)
             var direct = CaseOutcome(
                 evalCase: evalCase, generated: GeneratedLayout(layout: layout, report: report, record: recorded.record),
                 attempt: recorded.attempt)
             direct.path = "direct"
             direct.droppedItems = recorded.droppedItems
             direct.rationale = recorded.rationale
+            direct.profileID = recorded.profileID
+            if recorded.fit != nil { direct.fit = ProfileFit.measure(layout, in: room, profile: profile) }
             if verdict(of: direct) != verdict(of: recorded) {
                 changes.append(
                     VerdictChange(
@@ -107,7 +133,7 @@ public enum RepairedRun {
 
             let clock = ContinuousClock()
             let start = clock.now
-            let result = LayoutRepairer.repair(layout, in: room, options: options)
+            let result = LayoutRepairer.repair(layout, in: room, options: profileOptions, profile: profile)
             let elapsed = clock.now - start
             let seconds =
                 Double(elapsed.components.seconds) + Double(elapsed.components.attoseconds) / 1e18
@@ -122,6 +148,8 @@ public enum RepairedRun {
                 attempt: recorded.attempt)
             repaired.droppedItems = recorded.droppedItems
             repaired.rationale = recorded.rationale
+            repaired.profileID = recorded.profileID
+            if recorded.fit != nil { repaired.fit = ProfileFit.measure(repairedLayout, in: room, profile: profile) }
             repaired.repair = RepairSummary(
                 itemsMoved: result.itemsMoved, itemsSnapped: result.itemsSnapped,
                 totalDisplacement: result.totalDisplacement, largestRotation: result.largestRotation,

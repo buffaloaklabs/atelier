@@ -23,19 +23,24 @@ public struct DirectLayoutGenerator: Sendable {
     public var planImages: (any PlanImageProviding)?
     /// The provider's own failure classifier, consulted before the general rules.
     public var classifyFailure: (@Sendable (any Error) -> GenerationRecord.Failure.Kind?)?
+    /// The design playbook whose selection and profile go into the prompt (`PlaybookSection`); `nil` sends the prompt
+    /// as it was before the playbook existed.
+    public var playbook: Playbook?
 
     public init(
         modelName: String,
         model: any LanguageModel,
         reasoning: ContextOptions.ReasoningLevel? = nil,
         attachPlanImage: Bool = true,
-        planImages: (any PlanImageProviding)? = nil
+        planImages: (any PlanImageProviding)? = nil,
+        playbook: Playbook? = nil
     ) {
         self.modelName = modelName
         self.model = model
         self.reasoning = reasoning
         self.attachPlanImage = attachPlanImage
         self.planImages = planImages
+        self.playbook = playbook
     }
 
     /// A generator for the model `descriptor` makes, named by the descriptor. Throws what making the model throws.
@@ -43,11 +48,12 @@ public struct DirectLayoutGenerator: Sendable {
         descriptor: ModelDescriptor,
         reasoning: ContextOptions.ReasoningLevel? = nil,
         attachPlanImage: Bool = true,
-        planImages: (any PlanImageProviding)? = nil
+        planImages: (any PlanImageProviding)? = nil,
+        playbook: Playbook? = nil
     ) throws {
         self.init(
             modelName: descriptor.name, model: try descriptor.make(), reasoning: reasoning,
-            attachPlanImage: attachPlanImage, planImages: planImages)
+            attachPlanImage: attachPlanImage, planImages: planImages, playbook: playbook)
         classifyFailure = descriptor.classifyFailure
     }
 
@@ -59,9 +65,20 @@ public struct DirectLayoutGenerator: Sendable {
     ///
     /// The plan image, the empty room with the brief's kept items, is attached only when `attachPlanImage` is true,
     /// `planImages` is set and the model's capabilities include vision. The report is `RuleCatalog.standard`'s.
+    ///
+    /// With a `playbook`, the prompt carries its selection for the brief's room type and the profile `brief.profileID`
+    /// names; the layout's provenance names that profile and its report is evaluated under it, so it carries the
+    /// profile's deferrals. A `profileID` that names no profile of the playbook, or any `profileID` with no playbook, is a
+    /// `setup` failure made before any call (`Failure.beforeModelCall`).
     public func generate(room: Room, brief: DesignBrief) async -> GeneratedLayout {
         let startedAt = Date()
-        let (instructions, text) = DirectLayoutPrompt.build(room: room, brief: brief)
+        var record = GenerationRecord(model: modelName, path: "direct", startedAt: startedAt, latencySeconds: 0)
+        let (profile, refusal) = Self.profile(for: brief, playbook: playbook)
+        if let refusal {
+            record.failure = refusal
+            return GeneratedLayout(layout: nil, report: nil, record: record)
+        }
+        let (instructions, text) = DirectLayoutPrompt.build(room: room, brief: brief, playbook: playbook)
         let image = planImage(room: room, brief: brief)
         let prompt = Prompt {
             if let image {
@@ -72,7 +89,6 @@ public struct DirectLayoutGenerator: Sendable {
             }
         }
         let session = LanguageModelSession(model: model, instructions: instructions)
-        var record = GenerationRecord(model: modelName, path: "direct", startedAt: startedAt, latencySeconds: 0)
         let clock = ContinuousClock()
         let start = clock.now
         let response: LanguageModelSession.Response<LayoutProposal>
@@ -97,7 +113,8 @@ public struct DirectLayoutGenerator: Sendable {
 
         let converted = response.content.converted(
             for: room, brief: brief,
-            provenance: LayoutProvenance(path: .direct, model: modelName, createdAt: startedAt))
+            provenance: LayoutProvenance(
+                path: .direct, model: modelName, createdAt: startedAt, profileID: profile?.id))
         record.issues = converted.issues
         guard converted.layout.items.contains(where: { $0.placedBy != .user }) else {
             record.failure = GenerationRecord.Failure(
@@ -112,9 +129,35 @@ public struct DirectLayoutGenerator: Sendable {
                 kind: .answer, message: "The converted layout is invalid: \(error)")
             return GeneratedLayout(layout: nil, report: nil, record: record, droppedItemIDs: converted.droppedItemIDs)
         }
-        let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+        let report = RuleCatalog.standard.evaluate(room: room, layout: layout, profile: profile)
         return GeneratedLayout(
             layout: layout, report: report, record: record, droppedItemIDs: converted.droppedItemIDs)
+    }
+
+    /// The profile `brief.profileID` names in `playbook`, `nil` when it names none, or a `setup` failure made before
+    /// any call when it names one that `playbook` does not hold, or there is no playbook to find it in.
+    static func profile(
+        for brief: DesignBrief, playbook: Playbook?
+    ) -> (profile: DesignProfile?, failure: GenerationRecord.Failure?) {
+        guard let id = brief.profileID else { return (nil, nil) }
+        guard let playbook else {
+            return (
+                nil,
+                GenerationRecord.Failure(
+                    kind: .setup, message: "The brief names profile '\(id)', but no playbook was given to find it in.",
+                    beforeModelCall: true)
+            )
+        }
+        if let found = playbook.profile(id: id) { return (found, nil) }
+        let known = playbook.profiles.map(\.id).joined(separator: ", ")
+        return (
+            nil,
+            GenerationRecord.Failure(
+                kind: .setup,
+                message:
+                    "The brief names profile '\(id)', which the playbook does not hold; its profiles are \(known).",
+                beforeModelCall: true)
+        )
     }
 
     /// How a failed call is classified (see `GenerationRecord.Failure.Kind`), and the raw answer the error carries, if

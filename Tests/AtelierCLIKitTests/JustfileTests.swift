@@ -1,0 +1,97 @@
+#if os(macOS)
+    import Foundation
+    import Testing
+
+    /// The `eval` and `eval-release` recipes, run by `just` against stand-ins for `swift`, `just signed-cli` and the
+    /// `atelier` executable, so nothing is built and no model is called.
+    struct JustfileTests {
+        /// The repo's root, which holds the `justfile`.
+        private static let root = fixturesRoot.deletingLastPathComponent()
+
+        /// `just`, from this process's PATH (`just test` runs the tests through it), or nil when it is not installed.
+        static let just: URL? = {
+            let path = ProcessInfo.processInfo.environment["PATH"] ?? ""
+            return path.split(separator: ":").map { URL(fileURLWithPath: String($0)).appending(path: "just") }
+                .first { FileManager.default.isExecutableFile(atPath: $0.path) }
+        }()
+
+        /// A directory of stand-ins: `swift`, whose `--show-bin-path` names `bin/`; `just`, whose `signed-cli` prints
+        /// `bin/atelier`; and `bin/atelier`, which prints `ATELIER_PLAYBOOK_DIR` and then each argument on a line.
+        private func standIns() throws -> URL {
+            let directory = try temporaryDirectory()
+            let bin = directory.appending(path: "bin")
+            try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+            let scripts = [
+                "swift": """
+                #!/bin/sh
+                for argument in "$@"; do
+                  if [ "$argument" = --show-bin-path ]; then echo "\(bin.path)"; fi
+                done
+                """,
+                "just": """
+                #!/bin/sh
+                [ "$1" = signed-cli ] && echo "\(bin.path)/atelier"
+                """,
+                "bin/atelier": """
+                #!/bin/sh
+                echo "playbook=${ATELIER_PLAYBOOK_DIR-unset}"
+                for argument in "$@"; do echo "argument=$argument"; done
+                """,
+            ]
+            for (name, text) in scripts {
+                let file = directory.appending(path: name)
+                try Data((text + "\n").utf8).write(to: file)
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+            }
+            return directory
+        }
+
+        /// Runs `just <recipe> <arguments>` in the repo with the stand-ins first on PATH and returns what it printed.
+        private func run(
+            _ recipe: String, _ arguments: [String], playbook: String? = nil
+        ) throws -> (output: String, status: Int32) {
+            let standIns = try standIns()
+            defer { try? FileManager.default.removeItem(at: standIns) }
+            let process = Process()
+            process.executableURL = try #require(Self.just)
+            process.arguments =
+                ["--justfile", Self.root.appending(path: "justfile").path, "--working-directory", Self.root.path]
+                + [recipe] + arguments
+            var environment = ["PATH": "\(standIns.path):/usr/bin:/bin", "HOME": standIns.path]
+            if let playbook { environment["ATELIER_PLAYBOOK_DIR"] = playbook }
+            process.environment = environment
+            let output = Pipe()
+            process.standardOutput = output
+            process.standardError = FileHandle.nullDevice
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            return (String(decoding: data, as: UTF8.self), process.terminationStatus)
+        }
+
+        @Test(
+            .enabled(if: JustfileTests.just != nil, "just is not on the path"),
+            arguments: ["eval", "eval-release"])
+        func evalReleasePassesAPathWithASpace(recipe: String) throws {
+            let result = try run(recipe, ["report", "/tmp/a b", "--name", "two  spaces"])
+            #expect(result.status == 0, "\(result.output)")
+            let arguments = result.output.split(separator: "\n").filter { $0.hasPrefix("argument=") }
+            #expect(
+                arguments == [
+                    "argument=eval", "argument=report", "argument=/tmp/a b", "argument=--name", "argument=two  spaces",
+                ])
+        }
+
+        @Test(
+            .enabled(if: JustfileTests.just != nil, "just is not on the path"),
+            arguments: ["eval", "eval-release"])
+        func evalRecipesPointThePlaybookAtTheRepo(recipe: String) throws {
+            let result = try run(recipe, ["ledger"])
+            #expect(
+                result.output.hasPrefix("playbook=\(Self.root.appending(path: "Playbook").path)\n"), "\(result.output)")
+            // One the person set is kept.
+            let kept = try run(recipe, ["ledger"], playbook: "/tmp/elsewhere")
+            #expect(kept.output.hasPrefix("playbook=/tmp/elsewhere\n"), "\(kept.output)")
+        }
+    }
+#endif

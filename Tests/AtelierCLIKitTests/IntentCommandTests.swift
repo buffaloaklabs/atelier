@@ -4,6 +4,7 @@ import AtelierDesigner
 import AtelierDesignerTestSupport
 import AtelierEvals
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierCLIKit
@@ -13,11 +14,18 @@ struct IntentCommandTests {
     /// An environment whose data directory is `data`, whose fixtures are the repo's, and whose models all answer with
     /// `answer`.
     private func environment(data: URL, answer: String) -> CommandEnvironment {
-        let model = ScriptedLanguageModel { _ in .text(answer) }
-        return CommandEnvironment(
+        environment(data: data, model: ScriptedLanguageModel { _ in .text(answer) })
+    }
+
+    /// An environment whose data directory is `data`, whose fixtures and playbook are the repo's, and whose models are
+    /// all `model`.
+    private func environment(data: URL, model: ScriptedLanguageModel) -> CommandEnvironment {
+        CommandEnvironment(
             variables: [
                 "ATELIER_DATA_DIR": data.path, "ATELIER_FIXTURES_DIR": fixturesRoot.path,
                 "ATELIER_EVALS_DIR": fixturesRoot.deletingLastPathComponent().appendingPathComponent("Evals").path,
+                "ATELIER_PLAYBOOK_DIR": fixturesRoot.deletingLastPathComponent().appendingPathComponent("Playbook")
+                    .path,
             ],
             knownModels: ["scripted:one"],
             resolveModel: { name in
@@ -72,6 +80,132 @@ struct IntentCommandTests {
                 "no-such-room", "--brief", "x", "--model", "m", "--path", "intent", "--budget", "0",
             ])
         }
+    }
+
+    @Test func designWithAProfileRecordsItOnTheLayout() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let model = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
+        let outputs = data.appendingPathComponent("out")
+        let captured = CapturedConsole()
+        await #expect(throws: Never.self) {
+            try await CommandEnvironment.$current.withValue(environment(data: data, model: model)) {
+                try await DesignCommand.parse([
+                    "living-rect", "--brief", "Movies every night.", "--model", "scripted:one", "--profile", "japandi",
+                    "--output", outputs.path, "--no-image",
+                ]).run(console: captured.console)
+            }
+        }
+        let text = captured.outputText
+        let layout = try ContractCoding.decoder.decode(
+            Layout.self, from: Data(contentsOf: outputs.appendingPathComponent("japandi.json")))
+        #expect(layout.provenance.profileID == "japandi")
+        #expect(text.contains("== japandi (Japandi) =="), "\(text)")
+        // The report is evaluated under the profile, and the fit follows it.
+        #expect(text.contains("profile japandi"), "\(text)")
+        #expect(text.contains("japandi (Japandi): "), "\(text)")
+        #expect(text.contains("targets met"), "\(text)")
+        let prompt = try #require(model.requests.first?.prompt)
+        #expect(prompt.contains("## Design playbook"))
+        #expect(prompt.contains("## Design profile: Japandi"))
+        let ledger = BudgetLedger(url: data.appending(path: "evals/ledger.json"), cap: nil)
+        #expect(try await ledger.entries.count == 1)
+    }
+
+    @Test func designUnderEveryProfileMakesOneCountedCallEach() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let model = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
+        let outputs = data.appendingPathComponent("out")
+        let captured = CapturedConsole()
+        await #expect(throws: Never.self) {
+            try await CommandEnvironment.$current.withValue(environment(data: data, model: model)) {
+                try await DesignCommand.parse([
+                    "living-rect", "--brief", "Movies every night.", "--model", "scripted:one", "--profiles", "all",
+                    "--output", outputs.path, "--plan", outputs.path, "--no-image",
+                ]).run(console: captured.console)
+            }
+        }
+        let names = try FileManager.default.contentsOfDirectory(atPath: outputs.path).sorted()
+        let ids = ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern", "none"]
+        #expect(names == ids.flatMap { ["\($0).json", "\($0).svg"] }.sorted())
+        for id in ids {
+            let layout = try ContractCoding.decoder.decode(
+                Layout.self, from: Data(contentsOf: outputs.appendingPathComponent("\(id).json")))
+            #expect(layout.provenance.profileID == (id == "none" ? nil : id))
+        }
+        #expect(model.requests.count == 5)
+        #expect(model.requests.filter { $0.prompt.contains("## Design profile") }.count == 4)
+        #expect(captured.outputText.contains("== no profile =="), "\(captured.outputText)")
+        #expect(captured.outputText.contains("Readings, no profile:"), "\(captured.outputText)")
+        let ledger = BudgetLedger(url: data.appending(path: "evals/ledger.json"), cap: nil)
+        #expect(try await ledger.entries.count == 5)
+
+        // Without the playbook the prompt is the one before it; a profile then needs it.
+        let plain = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
+        await #expect(throws: Never.self) {
+            try await CommandEnvironment.$current.withValue(environment(data: data, model: plain)) {
+                try await DesignCommand.parse([
+                    "living-rect", "--brief", "Movies every night.", "--model", "scripted:one", "--playbook", "off",
+                    "--no-image",
+                ]).run(console: CapturedConsole().console)
+            }
+        }
+        #expect(plain.requests.first?.prompt.contains("## Design playbook") == false)
+        #expect(throws: (any Error).self) {
+            try DesignCommand.parse([
+                "living-rect", "--brief", "x", "--model", "m", "--playbook", "off", "--profile", "japandi",
+            ])
+        }
+        #expect(throws: (any Error).self) {
+            try DesignCommand.parse(["living-rect", "--brief", "x", "--model", "m", "--profiles", "some"])
+        }
+    }
+
+    @Test func anInterruptStopsTheProfilesStillToCome() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        // The model cancels the command's task while answering the first call, as Ctrl-C does through `Interrupt`.
+        let command = Mutex<Task<Void, any Error>?>(nil)
+        let model = ScriptedLanguageModel { _ in
+            while command.withLock({ $0 == nil }) { await Task.yield() }
+            command.withLock { $0?.cancel() }
+            return .text(ScriptedProposals.livingRect)
+        }
+        let captured = CapturedConsole()
+        let environment = environment(data: data, model: model)
+        let parsed = try DesignCommand.parse([
+            "living-rect", "--brief", "Movies every night.", "--model", "scripted:one", "--profiles", "all",
+            "--no-image",
+        ])
+        let task = Task {
+            try await CommandEnvironment.$current.withValue(environment) {
+                try await parsed.run(console: captured.console)
+            }
+        }
+        command.withLock { $0 = task }
+        await #expect(throws: ExitCode(130)) { try await task.value }
+        #expect(model.requests.count == 1)
+        let ledger = BudgetLedger(url: data.appending(path: "evals/ledger.json"), cap: nil)
+        #expect(try await ledger.entries.count == 1)
+        #expect(captured.errorText.contains("Interrupted; 4 of 5 calls not made."), "\(captured.errorText)")
+    }
+
+    @Test func designWithAnUnknownProfileMakesNoCall() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let model = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
+        let captured = CapturedConsole()
+        await #expect(throws: ExitCode(2)) {
+            try await CommandEnvironment.$current.withValue(environment(data: data, model: model)) {
+                try await DesignCommand.parse([
+                    "living-rect", "--brief", "Movies.", "--model", "scripted:one", "--profile", "no-such-profile",
+                ]).run(console: captured.console)
+            }
+        }
+        #expect(captured.errorText.contains("No profile with ID 'no-such-profile'"), "\(captured.errorText)")
+        #expect(model.requests.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: data.appending(path: "evals/ledger.json").path))
     }
 
     @Test func designIntentPathSaysWhyNoIntentCameBack() async throws {

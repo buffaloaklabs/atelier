@@ -6,9 +6,11 @@ import FoundationModels
 /// intent path). It shares the direct prompt's room description, kept items, brief, rule digest, furniture table and
 /// image note, and replaces coordinates with relations.
 public enum IntentPrompt {
-    /// The instructions and the prompt (`sections(room:brief:)`, rendered).
-    public static func build(room: Room, brief: DesignBrief) -> (instructions: String, prompt: String) {
-        (instructions, PromptSection.render(sections(room: room, brief: brief)))
+    /// The instructions and the prompt (`sections(room:brief:playbook:)`, rendered).
+    public static func build(
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil
+    ) -> (instructions: String, prompt: String) {
+        (instructions, PromptSection.render(sections(room: room, brief: brief, playbook: playbook)))
     }
 
     /// The answer format as JSON Schema: `IntentProposal`'s generation schema, with sorted keys.
@@ -34,8 +36,10 @@ public enum IntentPrompt {
         """
 
     /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `brief`, `requirements`,
-    /// `rules`, `furniture`, `relations` and `procedure`.
-    public static func sections(room: Room, brief: DesignBrief) -> [PromptSection] {
+    /// `rules`, the playbook's sections when `playbook` is given (as `DirectLayoutPrompt.sections(room:brief:playbook:)`
+    /// inserts them), `furniture`, `relations` and `procedure`. With `playbook` `nil` they are byte for byte the ones
+    /// before the playbook existed.
+    public static func sections(room: Room, brief: DesignBrief, playbook: Playbook? = nil) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         if !brief.keptItems.isEmpty {
             sections.append(
@@ -47,7 +51,8 @@ public enum IntentPrompt {
             PromptSection(id: "brief", title: "The brief", body: brief.text),
             PromptSection(id: "requirements", title: "Requirements", body: requirements(brief)),
         ]
-        return sections + fixedSections
+        return PlaybookSection.inserting(
+            into: sections + fixedSections, brief: brief, playbook: playbook, forIntent: true)
     }
 
     /// The sections every case's prompt ends with, the same whatever the room and brief: `rules`, `furniture`,
@@ -83,8 +88,8 @@ public enum IntentPrompt {
     }
 
     /// The instructions and prompt one case sends, as an eval run stores them.
-    public static func caseText(room: Room, brief: DesignBrief) -> String {
-        let (instructions, prompt) = build(room: room, brief: brief)
+    public static func caseText(room: Room, brief: DesignBrief, playbook: Playbook? = nil) -> String {
+        let (instructions, prompt) = build(room: room, brief: brief, playbook: playbook)
         return "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
     }
 
@@ -161,8 +166,10 @@ public enum IntentPrompt {
             return "fields item, target, side (left, right or either), and minimum and maximum for the gap. Sense: "
                 + "for an item, the item's center lies beyond the target's side edge on that side, alongside the "
                 + "target; for an opening, beyond its end along the wall, and for a wall point, to that side of the "
-                + "point, in either case in the room ahead of the wall; at any distance. Preference: a gap in the "
-                + "range; with none, at most \(M.meters(c.besideDefaultGap)), within arm's reach."
+                + "point, in either case in the room ahead of the wall; at any distance. Preferences: a gap in the "
+                + "range; with none, at most \(M.meters(c.besideDefaultGap)), within arm's reach; and beside a seat (a "
+                + "sofa, loveseat, sectional, armchair, bench or chair), the item's center level with the front "
+                + "\(M.percent(c.besideFrontShare)) of the seat's side."
         case .centeredOn:
             return "fields item and target. Sense: the item's center lies within half the target's width of the "
                 + "target's center line (within \(M.meters(c.gridCellSize)) for a wall point). Preference: centered "
@@ -190,8 +197,9 @@ public enum IntentPrompt {
             return "fields items and target. Sense: each item stands beside a side of the target's back end (for a "
                 + "bed, the head's \(M.percent(c.nightstandHeadShare)) of its length; otherwise its whole depth), "
                 + "facing the same way as the target; with two or more items, both sides are used; at any distance. "
-                + "Preference: each gap at most "
-                + "\(M.meters(c.nightstandGapIdeal.upperBound))."
+                + "Preferences: each gap at most \(M.meters(c.nightstandGapIdeal.upperBound)), and each item's back "
+                + "within \(M.meters(c.nightstandGapIdeal.upperBound)) of the target's back line (for an opening or "
+                + "wall point, the wall)."
         case .around:
             return "fields items (chairs) and target (a table, with targetKind item). Sense: each chair stands beyond "
                 + "one of the table's sides and within its length, facing straight into it, its front edge within "

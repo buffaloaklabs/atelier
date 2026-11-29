@@ -86,6 +86,12 @@ public enum RuleDigest {
         "fireplaceClear": { c in
             "no floor item stands within \(M.meters(c.fireplaceClearance)) in front of a fireplace's front; a rug may."
         },
+        "surfaceSupported": { c in
+            "every surface item rests on a floor or surface item (not a rug) under it, its elevation within "
+                + "\(M.meters(c.restingTolerance)) of that piece's top (its elevation plus its height); a ceiling light "
+                + "hangs from the ceiling at any drop (a pendant on a cord may hang well below it), its top at most "
+                + "\(M.meters(c.restingTolerance)) above the ceiling."
+        },
         "passageConnectivity": { c in
             "every access point can be reached from every door and passage, in two stages. Access points lie "
                 + "\(M.meters(c.accessPointOffset)) out from the middle of the edge a person uses: in front of each "

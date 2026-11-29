@@ -1,0 +1,434 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+/// `EditApplier`: a critic's `move`, `rotate` and `remove` applied to a layout through the validator.
+struct EditApplierTests {
+    static func room() throws -> PreparedRoom {
+        try PreparedRoom(fixtureCatalog.room("living-rect"))
+    }
+
+    static func layout() throws -> Layout {
+        try fixtureCatalog.layout(room: "living-rect", variant: "good")
+    }
+
+    /// The good layout with `id` locked.
+    static func layout(locking id: String) throws -> Layout {
+        var layout = try layout()
+        let index = try #require(layout.items.firstIndex { $0.id == id })
+        layout.items[index].locked = true
+        return layout
+    }
+
+    @Test func aMoveCarriesWhatRestsOnIt() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply(
+            [.move(itemID: "side-table-1", position: Vec2(x: 3.2, z: 4.3))], to: layout, in: room)
+        let moved = try #require(result.layout)
+        #expect(result.applied == [0] && result.refused.isEmpty && result.issues.isEmpty)
+        let table = try #require(moved.item("side-table-1"))
+        #expect(isClose(table.position, Vec2(x: 3.2, z: 4.3)))
+        let lamp = try #require(moved.item("table-lamp-1"))  // it rode with its table
+        #expect(abs(lamp.position.x - 3.2) < 1e-9 && abs(lamp.position.z - 4.3) < 1e-9)
+        #expect(lamp.yawDegrees == 180)
+        #expect(moved.provenance.path == .edited)
+        // Nothing else moved.
+        for item in layout.items where item.id != "side-table-1" && item.id != "table-lamp-1" {
+            #expect(moved.item(item.id) == item)
+        }
+    }
+
+    @Test func aRotateSnapsFurnitureToTheRoom() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply([.rotate(itemID: "sofa-1", yawDegrees: 180.6)], to: layout, in: room)
+        let edited = try #require(result.layout)
+        #expect(result.applied == [0])
+        #expect(try #require(edited.item("sofa-1")).yawDegrees == 180)
+
+        // A turn of the stand turns the TV on it about the stand's center: the TV stands 0.025 m in front of it.
+        let turned = EditApplier.apply([.rotate(itemID: "tv-stand-1", yawDegrees: 89.5)], to: layout, in: room)
+        #expect(turned.applied == [0])
+        let stand = try #require(turned.layout?.item("tv-stand-1"))
+        let tv = try #require(turned.layout?.item("tv-1"))
+        #expect(stand.yawDegrees == 90)
+        #expect(isClose(tv.yawDegrees, 90))
+        #expect(isClose(tv.position, Vec2(x: 1.775 + 0.025, z: 0.225)), "\(tv.position)")
+
+        // A yaw out of range is normalized first: −179.5° is 180.5°, nearest 180°.
+        let negative = EditApplier.apply([.rotate(itemID: "sofa-1", yawDegrees: -179.5)], to: layout, in: room)
+        #expect(try #require(negative.layout?.item("sofa-1")).yawDegrees == 180)
+    }
+
+    @Test func aTurnTheRoomDoesNotAllowIsRefused() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply(
+            [
+                .rotate(itemID: "sofa-1", yawDegrees: 183.5),
+                .move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.5)),
+            ], to: layout, in: room)
+        #expect(result.applied == [1])
+        #expect(result.refused.map(\.index) == [0])
+        #expect(result.refused.map(\.reason) == [.yawNotAllowed])
+        // The message names the allowed yaws on each side: 180° and 225°.
+        #expect(
+            result.refused[0].message.contains("180°") && result.refused[0].message.contains("225°"),
+            "\(result.refused[0].message)")
+        let edited = try #require(result.layout)
+        #expect(edited.item("sofa-1") == layout.item("sofa-1"))
+        #expect(isClose(try #require(edited.item("plant-1")).position, Vec2(x: 3.9, z: 4.5)))
+    }
+
+    @Test func aRugKeepsItsTurnOnlyWhenAllowed() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        #expect(try #require(layout.item("rug-1")).yawDegrees == 0)
+        let operations: [EditOperation] = [.rotate(itemID: "rug-1", yawDegrees: 380)]
+
+        // With no profile, or one that only allows angled furniture, 20° is no yaw a rug may take.
+        for profile in [nil, ProfileTestSupport.profile(allowsAngledFurniture: true)] {
+            let refused = EditApplier.apply(operations, to: layout, in: room, profile: profile)
+            #expect(refused.applied.isEmpty)
+            #expect(refused.refused.map(\.reason) == [.yawNotAllowed])
+            #expect(try #require(refused.layout?.item("rug-1")).yawDegrees == 0)
+        }
+        // A turn near one of the room's yaws snaps.
+        let squared = EditApplier.apply([.rotate(itemID: "rug-1", yawDegrees: 90.5)], to: layout, in: room)
+        #expect(squared.applied == [0])
+        #expect(try #require(squared.layout?.item("rug-1")).yawDegrees == 90)
+
+        let allowed = EditApplier.apply(
+            operations, to: layout, in: room, profile: ProfileTestSupport.profile(allowsRugsOffDirections: true))
+        #expect(allowed.applied == [0] && allowed.refused.isEmpty)
+        #expect(isClose(try #require(allowed.layout?.item("rug-1")).yawDegrees, 20))
+        // The flag is for rugs: furniture still keeps to its yaws.
+        let chair = EditApplier.apply(
+            [.rotate(itemID: "armchair-1", yawDegrees: 250), .rotate(itemID: "sofa-1", yawDegrees: 179.6)],
+            to: layout, in: room, profile: ProfileTestSupport.profile(allowsRugsOffDirections: true))
+        #expect(chair.applied == [1])
+        #expect(chair.refused.map(\.reason) == [.yawNotAllowed])
+        #expect(try #require(chair.layout?.item("armchair-1")).yawDegrees == 270)
+    }
+
+    @Test func rotateAcceptsAFifteenDegreeStepOnlyUnderAnAngledProfile() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let operations: [EditOperation] = [.rotate(itemID: "armchair-1", yawDegrees: 255.4)]
+
+        for profile in [nil, ProfileTestSupport.profile()] {
+            let refused = EditApplier.apply(operations, to: layout, in: room, profile: profile)
+            #expect(refused.applied.isEmpty)
+            #expect(refused.refused.map(\.reason) == [.yawNotAllowed])
+            #expect(refused.refused[0].message.contains("225°") && refused.refused[0].message.contains("270°"))
+            #expect(try #require(refused.layout?.item("armchair-1")).yawDegrees == 270)
+        }
+
+        let angled = ProfileTestSupport.profile(allowsAngledFurniture: true)
+        let result = EditApplier.apply(operations, to: layout, in: room, profile: angled)
+        #expect(result.applied == [0])
+        let chair = try #require(result.layout?.item("armchair-1"))
+        #expect(isClose(chair.yawDegrees, 255), "\(chair.yawDegrees)")
+        let edited = try #require(result.layout)
+        let allowed = ProfileYaws.yaws(
+            for: chair, zone: chair.zoneID.flatMap { edited.zone($0) }, in: room, layout: edited, profile: angled)
+        #expect(allowed.contains { isClose($0, chair.yawDegrees) })
+    }
+
+    @Test func theFocalYawIsAcceptedUnderAnAngledProfile() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let chair = try #require(layout.item("armchair-1"))
+        let focal = try #require(
+            ProfileYaws.focalYaw(for: chair, zone: layout.zone("media"), in: room, layout: layout))
+        let angled = ProfileTestSupport.profile(allowsAngledFurniture: true)
+        let steps = ProfileYaws.yaws(for: chair, zone: nil, in: room, layout: layout, profile: angled)
+        // The focal yaw is none of the room's yaws or the profile's steps.
+        #expect(steps.allSatisfy { RoomDirections.difference($0, focal, period: 360) > RoomDirections.mergeTolerance })
+
+        let operations: [EditOperation] = [.rotate(itemID: "armchair-1", yawDegrees: focal + 0.3)]
+        let result = EditApplier.apply(operations, to: layout, in: room, profile: angled)
+        #expect(result.applied == [0])
+        #expect(isClose(try #require(result.layout?.item("armchair-1")).yawDegrees, focal))
+        #expect(EditApplier.apply(operations, to: layout, in: room).refused.map(\.reason) == [.yawNotAllowed])
+    }
+
+    @Test func aTurnedRiderKeepsToItsOwnYaws() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let angled = ProfileTestSupport.profile(allowsAngledFurniture: true)
+        // The stand may take 15° under the profile; the TV on it may not, so it takes the nearest of its own yaws.
+        let result = EditApplier.apply(
+            [.rotate(itemID: "tv-stand-1", yawDegrees: 15)], to: layout, in: room, profile: angled)
+        #expect(result.applied == [0])
+        let edited = try #require(result.layout)
+        #expect(isClose(try #require(edited.item("tv-stand-1")).yawDegrees, 15))
+        let tv = try #require(edited.item("tv-1"))
+        #expect(tv.yawDegrees == 0, "\(tv.yawDegrees)")
+        let yaws = ProfileYaws.yaws(for: tv, zone: edited.zone("media"), in: room, layout: edited, profile: angled)
+        #expect(yaws.contains { isClose($0, tv.yawDegrees) })
+        // Its offset from the stand's center still turns with the stand.
+        #expect(isClose(tv.position, Vec2(x: 1.775, z: 0.225) + Vec2(x: 0, z: 0.025).rotated(byDegrees: 15)))
+    }
+
+    @Test func aLockedItemIsRefused() throws {
+        let room = try Self.room()
+        let layout = try Self.layout(locking: "sofa-1")
+        let result = EditApplier.apply(
+            [
+                .move(itemID: "sofa-1", position: Vec2(x: 2, z: 4.4)),
+                .rotate(itemID: "sofa-1", yawDegrees: 0),
+                .remove(itemID: "sofa-1"),
+                .move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.5)),
+            ], to: layout, in: room)
+        #expect(result.applied == [3])
+        #expect(result.refused.map(\.index) == [0, 1, 2])
+        #expect(result.refused.allSatisfy { $0.reason == .lockedItem })
+        #expect(result.refused[0].message.contains("sofa-1"))
+        let edited = try #require(result.layout)
+        #expect(edited.item("sofa-1") == layout.item("sofa-1"))
+
+        // A table carrying a locked lamp is held by it: moving the table would move the lamp.
+        let lampLocked = try Self.layout(locking: "table-lamp-1")
+        let carried = EditApplier.apply(
+            [
+                .move(itemID: "side-table-1", position: Vec2(x: 3.2, z: 4.3)),
+                .rotate(itemID: "side-table-1", yawDegrees: 90),
+                .remove(itemID: "side-table-1"),
+            ],
+            to: lampLocked, in: room)
+        #expect(carried.applied.isEmpty)
+        #expect(carried.refused.map(\.reason) == [.lockedItem, .lockedItem, .lockedItem])
+        #expect(carried.refused[0].message.contains("table-lamp-1"))
+        #expect(carried.layout == lampLocked)
+    }
+
+    @Test func anUnknownItemIsRefused() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply(
+            [
+                .move(itemID: "sofa-9", position: Vec2(x: 2, z: 2)),
+                .rotate(itemID: "", yawDegrees: 90),
+                .remove(itemID: "lamp"),
+            ], to: layout, in: room)
+        #expect(result.applied.isEmpty)
+        #expect(result.refused.map(\.reason) == [.unknownItem, .unknownItem, .unknownItem])
+        #expect(result.refused.map(\.index) == [0, 1, 2])
+        #expect(result.refused[0].message.contains("sofa-9"))
+        #expect(result.layout == layout)
+    }
+
+    @Test func unsupportedOperationsAreRefused() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let operations: [EditOperation] = [
+            .swap(itemID: "sofa-1", constraint: "something smaller"),
+            .add(
+                item: ItemIntent(
+                    id: "plant-2", kind: .plant, zoneID: "media", widthRange: LengthRange(min: 0.3, max: 0.5),
+                    depthRange: LengthRange(min: 0.3, max: 0.5), heightRange: LengthRange(min: 0.5, max: 1.5),
+                    required: false, isAnchor: false, mount: .floor)),
+            .restyle(instruction: "warmer"),
+            .changeZoneIntent(zoneID: "media", purpose: .conversation),
+            .lock(itemID: "sofa-1"),
+            .unlock(itemID: "sofa-1"),
+            .tryAlternative(scope: .room),
+        ]
+        let result = EditApplier.apply(operations, to: layout, in: room)
+        #expect(result.applied.isEmpty)
+        #expect(result.refused.map(\.index) == Array(0..<7))
+        #expect(result.refused.allSatisfy { $0.reason == .unsupported })
+        #expect(result.layout == layout)
+    }
+
+    @Test func aNonFinitePositionIsRefused() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply(
+            [
+                .move(itemID: "sofa-1", position: Vec2(x: .nan, z: 4)),
+                .move(itemID: "sofa-1", position: Vec2(x: 2, z: .infinity)),
+                .rotate(itemID: "sofa-1", yawDegrees: .infinity),
+            ], to: layout, in: room)
+        #expect(result.applied.isEmpty)
+        #expect(result.refused.map(\.reason) == [.notFinite, .notFinite, .notFinite])
+        #expect(result.layout == layout)
+    }
+
+    @Test func theSameItemTwiceIsRefused() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply(
+            [
+                .move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.5)),
+                .rotate(itemID: "plant-1", yawDegrees: 90),
+                .move(itemID: "plant-1", position: Vec2(x: 3.8, z: 4.5)),
+                .remove(itemID: "side-table-1"),
+                .rotate(itemID: "table-lamp-1", yawDegrees: 90),
+            ], to: layout, in: room)
+        // A move then a turn of one item are two edits; a second move, or an edit of an item removed (with what rests
+        // on it) earlier, is refused.
+        #expect(result.applied == [0, 1, 3])
+        #expect(result.refused.map(\.index) == [2, 4])
+        #expect(result.refused.map(\.reason) == [.sameItemTwice, .sameItemTwice])
+        let plant = try #require(result.layout?.item("plant-1"))
+        #expect(isClose(plant.position, Vec2(x: 3.9, z: 4.5)) && plant.yawDegrees == 90)
+    }
+
+    @Test func aMoveOutsideTheRoomIsRefused() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply(
+            [
+                .remove(itemID: "plant-1"),
+                .move(itemID: "sofa-1", position: Vec2(x: 40, z: 4.4)),
+                .move(itemID: "side-table-1", position: Vec2(x: 3.2, z: 4.3)),
+            ], to: layout, in: room)
+        #expect(result.applied == [0, 2])
+        #expect(result.refused.map(\.index) == [1])
+        #expect(result.refused.map(\.reason) == [.outsideRoom])
+        #expect(result.refused[0].message.contains("sofa-1"))
+        let edited = try #require(result.layout)
+        #expect(edited.item("sofa-1") == layout.item("sofa-1"))
+        #expect(edited.item("plant-1") == nil)
+        #expect(isClose(try #require(edited.item("side-table-1")).position, Vec2(x: 3.2, z: 4.3)))
+
+        // An item that only reaches past a wall, its center inside, is the rules' to judge.
+        let pastWall = EditApplier.apply(
+            [.move(itemID: "plant-1", position: Vec2(x: 4.1, z: 4.5))], to: layout, in: room)
+        #expect(pastWall.applied == [0] && pastWall.layout != nil)
+    }
+
+    @Test func anEditThatDoesNotValidateReturnsItsIssues() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        // Removing the media zone's focal TV leaves the zone facing nothing, which the validator reports.
+        let removed = EditApplier.apply([.remove(itemID: "tv-1")], to: layout, in: room)
+        #expect(removed.layout == nil)
+        #expect(removed.applied == [0])
+        #expect(removed.issues.map(\.path) == ["/zones/0/focalPoint"], "\(removed.issues)")
+    }
+
+    @Test func removingASupportRemovesItsRiders() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply([.remove(itemID: "side-table-1")], to: layout, in: room)
+        let edited = try #require(result.layout)
+        #expect(result.applied == [0])
+        #expect(edited.item("side-table-1") == nil && edited.item("table-lamp-1") == nil)
+        #expect(edited.items.count == layout.items.count - 2)
+        // A rider removed alone leaves its support.
+        let lampOnly = EditApplier.apply([.remove(itemID: "table-lamp-1")], to: layout, in: room)
+        #expect(lampOnly.layout?.item("side-table-1") == layout.item("side-table-1"))
+        #expect(lampOnly.layout?.item("table-lamp-1") == nil)
+    }
+
+    /// The good layout with a stack of books on the side table and the lamp on the books: a rider on a rider.
+    static func stackedLayout() throws -> Layout {
+        var layout = try layout()
+        let lamp = try #require(layout.items.firstIndex { $0.id == "table-lamp-1" })
+        layout.items[lamp].position = Vec2(x: 3.3, z: 4.58)
+        layout.items[lamp].elevation = 0.68
+        layout.items.insert(
+            PlacedItem(
+                id: "books-1", kind: .other, name: "Stack of books",
+                size: ItemSize(width: 0.3, depth: 0.3, height: 0.08),
+                position: Vec2(x: 3.3, z: 4.58), yawDegrees: 180, elevation: 0.6, mount: .surface, placedBy: .designer,
+                zoneID: "media"),
+            at: lamp)
+        let supports = Resting.supports(of: layout.items, tolerance: RuleConstants.standard.restingTolerance)
+        #expect(supports["books-1"] == "side-table-1" && supports["table-lamp-1"] == "books-1")
+        return layout
+    }
+
+    @Test func aStackOfThreeMovesTurnsAndGoesTogether() throws {
+        let room = try Self.room()
+        let layout = try Self.stackedLayout()
+
+        let moved = EditApplier.apply(
+            [.move(itemID: "side-table-1", position: Vec2(x: 3.2, z: 4.3))], to: layout, in: room)
+        #expect(moved.applied == [0])
+        for id in ["books-1", "table-lamp-1"] {
+            #expect(isClose(try #require(moved.layout?.item(id)).position, Vec2(x: 3.3, z: 4.3)), "\(id)")
+        }
+
+        let turned = EditApplier.apply([.rotate(itemID: "side-table-1", yawDegrees: 90)], to: layout, in: room)
+        #expect(turned.applied == [0])
+        let expected = Vec2(x: 3.2, z: 4.58) + Vec2(x: 0.1, z: 0).rotated(byDegrees: -90)
+        for id in ["books-1", "table-lamp-1"] {
+            let rider = try #require(turned.layout?.item(id))
+            #expect(isClose(rider.position, expected), "\(id) \(rider.position)")
+            #expect(rider.yawDegrees == 90, "\(id)")
+        }
+
+        let removed = EditApplier.apply([.remove(itemID: "side-table-1")], to: layout, in: room)
+        #expect(removed.applied == [0])
+        let left = try #require(removed.layout)
+        #expect(left.items.count == layout.items.count - 3)
+        #expect(["side-table-1", "books-1", "table-lamp-1"].allSatisfy { left.item($0) == nil })
+
+        // Moving the middle of the stack takes the lamp with it and leaves the table.
+        let middle = EditApplier.apply(
+            [.move(itemID: "books-1", position: Vec2(x: 3.15, z: 4.58))], to: layout, in: room)
+        #expect(isClose(try #require(middle.layout?.item("table-lamp-1")).position, Vec2(x: 3.15, z: 4.58)))
+        #expect(middle.layout?.item("side-table-1") == layout.item("side-table-1"))
+    }
+
+    @Test func laterOperationsSeeEarlierOnes() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        // The lamp lifted off its table first no longer rests on it, so a later move of the table leaves it.
+        let result = EditApplier.apply(
+            [
+                .move(itemID: "table-lamp-1", position: Vec2(x: 3.9, z: 3.2)),
+                .move(itemID: "side-table-1", position: Vec2(x: 3.2, z: 4.3)),
+            ], to: layout, in: room)
+        #expect(result.applied == [0, 1])
+        let lamp = try #require(result.layout?.item("table-lamp-1"))
+        #expect(isClose(lamp.position, Vec2(x: 3.9, z: 3.2)), "\(lamp.position)")
+        // In the other order, the table carries the lamp and the lamp's own move then starts from there.
+        let reversed = EditApplier.apply(
+            [
+                .move(itemID: "side-table-1", position: Vec2(x: 3.2, z: 4.3)),
+                .move(itemID: "table-lamp-1", position: Vec2(x: 3.25, z: 4.3)),
+            ], to: layout, in: room)
+        #expect(reversed.applied == [0, 1])
+        let carried = try #require(reversed.layout?.item("table-lamp-1"))
+        #expect(isClose(carried.position, Vec2(x: 3.25, z: 4.3)), "\(carried.position)")
+    }
+
+    @Test func provenanceKeepsModelAndProfile() throws {
+        let room = try Self.room()
+        var layout = try Self.layout()
+        layout.provenance = LayoutProvenance(
+            path: .direct, model: "made-up-model", createdAt: Date(timeIntervalSince1970: 1_000),
+            profileID: "test-style")
+        let result = EditApplier.apply([.remove(itemID: "plant-1")], to: layout, in: room)
+        let edited = try #require(result.layout)
+        #expect(
+            edited.provenance
+                == LayoutProvenance(
+                    path: .edited, model: "made-up-model", createdAt: Date(timeIntervalSince1970: 1_000),
+                    profileID: "test-style"))
+    }
+
+    @Test func applyIsPure() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let copy = layout
+        let operations: [EditOperation] = [
+            .move(itemID: "side-table-1", position: Vec2(x: 3.2, z: 4.3)),
+            .rotate(itemID: "sofa-1", yawDegrees: 2),
+            .remove(itemID: "plant-1"),
+        ]
+        let first = EditApplier.apply(operations, to: layout, in: room)
+        let second = EditApplier.apply(operations, to: layout, in: room)
+        #expect(layout == copy)
+        #expect(first == second)
+        let encoded = try ContractCoding.encoder.encode(first)
+        #expect(try ContractCoding.decoder.decode(EditResult.self, from: encoded) == first)
+    }
+}

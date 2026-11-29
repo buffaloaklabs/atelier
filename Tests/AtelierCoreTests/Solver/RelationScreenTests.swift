@@ -81,7 +81,7 @@ struct RelationScreenTests {
         let scored = ScoredLayout(
             layout: candidate.layout, report: candidate.report, repairLog: [], droppedItemIDs: [], preferencesMet: 0,
             preferencesTotal: 0)
-        let (layouts, broken) = search.returnable([scored])
+        let (layouts, broken, _) = search.returnable([scored])
         #expect(layouts.isEmpty)
         #expect(broken.map(\.index) == [0])
         // Without the relation, the same layout is returned.

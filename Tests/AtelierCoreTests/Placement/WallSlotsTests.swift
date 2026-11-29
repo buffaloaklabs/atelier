@@ -176,7 +176,8 @@ extension WallSlotsTests {
         // A box the caller passes (one whose height meets the piece's) takes its span, as for a floor item.
         let shelf = OrientedBox(center: Vec2(x: 2, z: 4.88 - 0.15), width: 1, depth: 0.3, yawDegrees: 180)
         let beside = WallSlots.findForWallMount(in: rect, occupied: [shelf], depth: 0.1, bottom: 0.9, top: 1.7)
-        Self.expectRuns(beside, on: "wall-2", [(0, 1.5), (2.5, 4.27)])
+        // Shrunk by `containmentTolerance` on every side, as `noOverlap` allows a piece 1 cm into it.
+        Self.expectRuns(beside, on: "wall-2", [(0, 1.51), (2.49, 4.27)])
 
         // living-l-shaped: the fireplace on wall-2 and its clear area do not block a piece hung above them.
         let shaped = try Self.prepared("living-l-shaped")
@@ -185,5 +186,63 @@ extension WallSlotsTests {
         let length = try #require(shaped.room.wall("wall-2")).length
         #expect(Self.runs(floor, on: "wall-2").count == 2, "\(Self.runs(floor, on: "wall-2"))")
         Self.expectRuns(wall, on: "wall-2", [(0, length)])
+    }
+
+    /// In each fixture room, a wall piece slid along each long enough wall in 1 cm steps beside a placed piece at its
+    /// height (a floor piece standing on the wall, another wall piece, a mirror 0.02 m deep, a box 0.015 m long): a
+    /// pose the wall-mount runs offer passes `noOverlap`, and a pose `noOverlap` accepts lies in a run, so the runs
+    /// refuse no piece within 1 cm of another that the rule accepts (decisions-log entry 171's difference).
+    @Test(arguments: [
+        "bedroom-bay", "bedroom-rect", "dining-rect", "living-dining-open", "living-l-shaped",
+        "living-narrow", "living-rect", "office-small",
+    ])
+    func wallMountRunsAgreeWithNoOverlap(room name: String) throws {
+        let prepared = try Self.prepared(name)
+        let tolerance = prepared.constants.containmentTolerance
+        let (width, depth, bottom, top) = (0.6, 0.05, 1.0, 1.5)
+        let clear = WallSlots.findForWallMount(in: prepared, occupied: [], depth: depth, bottom: bottom, top: top)
+        var checked = 0
+        for wall in prepared.room.walls {
+            // The placed piece stands in the middle of the wall's longest clear run, if it holds both pieces side by
+            // side with room to slide.
+            guard let run = clear.filter({ $0.wallID == wall.id }).max(by: { $0.length < $1.length }),
+                run.length >= 2.4
+            else { continue }
+            let yaw = RoomDirections.yaw(backTo: wall)
+            let direction = wall.segment.direction
+            let inward = wall.inwardNormal
+            func box(at offset: Double, width: Double, depth: Double) -> OrientedBox {
+                OrientedBox(
+                    center: wall.start + direction * offset + inward * (depth / 2), width: width, depth: depth,
+                    yawDegrees: yaw)
+            }
+            let middle = (run.start + run.end) / 2
+            // A floor piece standing on the wall, a wall piece, a mirror at the 0.02 m its kind starts at, and a box
+            // 0.015 m long along the wall, between the tolerance and twice it.
+            for placed in [
+                box(at: middle, width: 0.8, depth: 0.4), box(at: middle, width: 0.9, depth: 0.08),
+                box(at: middle, width: 0.6, depth: 0.02), box(at: middle, width: 0.015, depth: 0.3),
+            ] {
+                let runs = WallSlots.findForWallMount(
+                    in: prepared, occupied: [placed], depth: depth, bottom: bottom, top: top
+                ).filter { $0.wallID == wall.id }
+                var offset = run.start + width / 2
+                while offset <= run.end - width / 2 + 1e-9 {
+                    let piece = box(at: offset, width: width, depth: depth)
+                    let penetration =
+                        piece.shape.minimumTranslation(awayFrom: placed.shape)?.length ?? 0
+                    let accepted = penetration <= tolerance + 1e-9
+                    let offered = runs.contains {
+                        offset - width / 2 >= $0.start - 1e-6 && offset + width / 2 <= $0.end + 1e-6
+                    }
+                    #expect(
+                        offered == accepted,
+                        "\(name) \(wall.id) at \(offset): runs \(offered), noOverlap \(accepted), \(penetration)")
+                    checked += 1
+                    offset += 0.01
+                }
+            }
+        }
+        #expect(checked > 0)
     }
 }

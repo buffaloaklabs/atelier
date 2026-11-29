@@ -9,6 +9,10 @@ import Testing
 
 @testable import AtelierCLIKit
 
+#if os(macOS)
+    import AtelierDevModels
+#endif
+
 /// Text a command wrote, collected from any task.
 final class CapturedConsole: Sendable {
     private let output = Mutex("")
@@ -277,4 +281,36 @@ struct ModelCommandsTests {
         #expect(value == 2)
         #expect(signals.withLock { $0 } == 1)
     }
+
+    #if os(macOS)
+        /// An interruptible command ends only the process groups its own work started. Every test in this target
+        /// shares one test process, so when `cancellingOnSignal` ended every tracked group, the interrupt tests above
+        /// terminated whatever stand-in CLI another test had in flight (`critiqueCommandPrintsTheRoundsAndChoice` lost a
+        /// call under load). Here a call outside the command is in flight while the command finishes. The command listens
+        /// for SIGURG, which no other test raises and whose default action is to discard it, so a signal meant for
+        /// another test running beside this one can neither reach this command nor end the test process.
+        @Test func anInterruptibleCommandEndsOnlyTheProcessesItsWorkStarted() async throws {
+            let directory = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let started = directory.appending(path: "started")
+            let call = Task {
+                try await SystemSubprocess(timeout: .seconds(120)).run(
+                    executable: "/bin/sh", arguments: ["-c", "touch started; sleep 3; echo finished"], stdin: Data(),
+                    workingDirectory: directory, environment: ["PATH": "/usr/bin:/bin"])
+            }
+            for _ in 0..<6000 where !FileManager.default.fileExists(atPath: started.path) {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard FileManager.default.fileExists(atPath: started.path) else {
+                call.cancel()
+                _ = try? await call.value
+                Issue.record("the call outside the command never started")
+                return
+            }
+            try await Interrupt.cancellingOnSignal(SIGURG) {}
+            let output = try await call.value
+            #expect(output.status == 0, "the call outside the command ended with status \(output.status)")
+            #expect(String(decoding: output.stdout, as: UTF8.self) == "finished\n")
+        }
+    #endif
 }

@@ -1,5 +1,5 @@
 {
-  "originHash" : "2f8a485d4603fa5d468808bd0c3fea9f504092a7455455029471745dd0a61189",
+  "originHash" : "af551357e585c72a72749676720dc8fe3eb6a586029c83ab102694931a8d9299",
   "pins" : [
     {
       "identity" : "claudeforfoundationmodels",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "6a52f3251125d74daf04fcbd5e6f08a75d074382",
         "version" : "1.8.2"
+      }
+    },
+    {
+      "identity" : "yams",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jpsim/Yams",
+      "state" : {
+        "revision" : "a27b21e0c81c5bf42049b897a62aaf387e80f279",
+        "version" : "6.2.2"
       }
     }
   ],
