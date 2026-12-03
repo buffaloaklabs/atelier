@@ -1,0 +1,92 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// The table of every rule against `living-rect`'s `good`, `walkway-20-inches` and `no-lamps`.
+struct ComparisonTests {
+    private let variants = ["good", "walkway-20-inches", "no-lamps"]
+
+    private func table() throws -> ComparisonTable {
+        let room = try PreparedRoom(try fixtureCatalog.room("living-rect"))
+        let inputs = try variants.map { variant in
+            ComparisonInput(
+                variant: variant, layout: try fixtureCatalog.layout(room: "living-rect", variant: variant),
+                profile: nil)
+        }
+        return Comparison.build(room: room, inputs: inputs)
+    }
+
+    private func cell(_ table: ComparisonTable, _ rule: RuleID, _ variant: String) throws -> ComparisonTable.Cell {
+        let row = try #require(table.rows.first { $0.id == rule })
+        let column = try #require(table.columns.firstIndex { $0.id == variant })
+        return row.cells[column]
+    }
+
+    @Test func oneColumnPerLayoutAndOneRowPerRule() throws {
+        let table = try table()
+        #expect(table.columns.map(\.id) == variants)
+        #expect(table.rows.map(\.id) == RuleCatalog.standard.rules.map(\.id))
+        #expect(table.rows.map(\.name) == RuleCatalog.standard.rules.map(\.name))
+        #expect(table.rows.allSatisfy { $0.cells.count == variants.count })
+        #expect(table.columns.map(\.isValid) == [true, false, true])
+        #expect(table.columns.allSatisfy { $0.plainScore == $0.softScore })
+    }
+
+    @Test func aFailingWalkwayShowsItsWidth() throws {
+        let cell = try cell(try table(), "passageConnectivity", "walkway-20-inches")
+        #expect(cell.status == .fail)
+        #expect(cell.failureCount > 0)
+        #expect(cell.value?.contains("′") == true)
+        #expect(cell.finding?.status == .fail)
+    }
+
+    @Test func lampsScoreTheLightingHigher() throws {
+        let table = try table()
+        let good = try #require(try cell(table, "lightingLayers", "good").score)
+        let noLamps = try #require(try cell(table, "lightingLayers", "no-lamps").score)
+        #expect(good > noLamps)
+    }
+
+    @Test func aNotApplicableCellHasNoValue() throws {
+        let table = try table()
+        for row in table.rows {
+            for cell in row.cells where cell.status == .notApplicable {
+                #expect(cell.value == nil)
+            }
+        }
+    }
+
+    @Test func sortingByDifferencePutsHardRowsFirst() throws {
+        let sorted = try table().sortedByDifference()
+        let hardCount = sorted.rows.filter { $0.severity == .hard }.count
+        #expect(sorted.rows.prefix(hardCount).allSatisfy { $0.severity == .hard })
+        let soft = sorted.rows.dropFirst(hardCount)
+        #expect(zip(soft, soft.dropFirst()).allSatisfy { $0.spread >= $1.spread })
+        let passage = try #require(sorted.rows.prefix(hardCount).first { $0.id == "passageConnectivity" })
+        #expect(passage.spread == 1)
+        #expect(sorted.rows.first?.id == "passageConnectivity")
+        #expect(sorted.columns.map(\.id) == variants)
+    }
+
+    @Test func oneRulesReportKeepsOnlyItsFindings() throws {
+        let table = try table()
+        let report = try #require(table.report(column: "walkway-20-inches", onlyRule: "passageConnectivity"))
+        #expect(!report.findings.isEmpty)
+        #expect(report.findings.allSatisfy { $0.ruleID == "passageConnectivity" })
+        #expect(report.summaries.map(\.ruleID) == ["passageConnectivity"])
+        #expect(report.isValid == false)
+        let full = try #require(table.columns.first { $0.id == "walkway-20-inches" }).report
+        #expect(report.softScore == full.softScore)
+        #expect(table.report(column: "absent", onlyRule: "passageConnectivity") == nil)
+    }
+
+    @Test func noLayoutsGiveEmptyRows() throws {
+        let room = try PreparedRoom(try fixtureCatalog.room("living-rect"))
+        let table = Comparison.build(room: room, inputs: [])
+        #expect(table.columns.isEmpty)
+        #expect(table.rows.count == RuleCatalog.standard.rules.count)
+        #expect(table.rows.allSatisfy { $0.cells.isEmpty && $0.spread == 0 })
+    }
+}
