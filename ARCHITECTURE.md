@@ -533,6 +533,7 @@ The result's provenance is `edited`, keeping the input's `model`, `profileID` an
 - Labels are placed clear of each other, walls, rulers, dimension lines and earlier leaders whenever a spot exists, trying larger gaps and then smaller type; one with no clean spot is drawn at the best spot found and listed in `PlanScene.unplacedLabels`. An item at least 0.5 m on its short side is labeled inside itself when the text fits; otherwise with a leader.
 - Draw order, back to front: floor, clearances, rugs, floor items, fixed features, surface items, front markers, walls and openings, wall-mounted items, walkways, soft failures, hard failures, dimensions, scale bar and rulers, leaders, text.
 - The SVG carries a light and a dark theme (`PlanOptions.theme`: `.automatic` switches with `prefers-color-scheme`), with every style rule scoped under the root class `atelier-plan`. The PNG is always light, and legible at 100 px per meter.
+- `PlanFrame` is the room-to-scene mapping: the outline's bounding-box minimum, the margin the builder chose and the scene units per meter, with `scenePoint` and `roomPoint` (decision 254). Every scene the builder makes carries it as `PlanScene.frame`, so a native view can hit-test in room meters. `PlanTheme` (`light`, `dark`, each style class's stroke, width, dash, fill and text color, and `haloWidth`) is public and read-only, so a native view draws the renderer's own styles.
 
 ## USDZ export
 

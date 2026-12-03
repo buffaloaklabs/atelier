@@ -1,13 +1,15 @@
 import Foundation
 
 /// The colors and line styles of each `PlanScene.StyleClass`. The SVG writer emits both themes; the rasterizer draws
-/// with `light` only, so the picture a model sees never depends on a viewer's appearance setting.
-struct PlanTheme: Sendable {
-    struct Color: Sendable, Equatable {
-        var red: Int
-        var green: Int
-        var blue: Int
-        var alpha: Double = 1
+/// with `light` only, so the picture a model sees never depends on a viewer's appearance setting. Public, read-only,
+/// so a native view draws the renderer's own styles (decision 254).
+public struct PlanTheme: Sendable {
+    /// An sRGB color: 0–255 channels and an alpha from 0 to 1.
+    public struct Color: Sendable, Equatable {
+        public internal(set) var red: Int
+        public internal(set) var green: Int
+        public internal(set) var blue: Int
+        public internal(set) var alpha: Double = 1
 
         init(_ hex: Int, alpha: Double = 1) {
             self.red = (hex >> 16) & 0xFF
@@ -23,27 +25,28 @@ struct PlanTheme: Sendable {
         }
     }
 
-    struct Style: Sendable {
-        var stroke: Color?
-        var lineWidth: Double = 1
-        var dash: [Double] = []
+    /// How one style class is drawn, in scene units.
+    public struct Style: Sendable {
+        public internal(set) var stroke: Color?
+        public internal(set) var lineWidth: Double = 1
+        public internal(set) var dash: [Double] = []
         /// The fill of polygons and circles; lines are never filled.
-        var fill: Color?
+        public internal(set) var fill: Color?
         /// The color of text drawn in this style.
-        var text: Color?
+        public internal(set) var text: Color?
     }
 
-    var background: Color
+    public internal(set) var background: Color
     var styles: [PlanScene.StyleClass: Style]
 
-    func style(_ styleClass: PlanScene.StyleClass) -> Style {
+    public func style(_ styleClass: PlanScene.StyleClass) -> Style {
         styles[styleClass] ?? Style()
     }
 
     /// Width of the background-colored halo drawn behind text so it reads over lines.
-    static let haloWidth = 3.0
+    public static let haloWidth = 3.0
 
-    static let light = PlanTheme(
+    public static let light = PlanTheme(
         background: Color(0xFFFFFF),
         styles: [
             .floor: Style(fill: Color(0xF6F3EC)),
@@ -72,7 +75,7 @@ struct PlanTheme: Sendable {
             .ruler: Style(stroke: Color(0xA3AAB4), lineWidth: 0.8, text: Color(0x7D8590)),
         ])
 
-    static let dark = PlanTheme(
+    public static let dark = PlanTheme(
         background: Color(0x15181D),
         styles: [
             .floor: Style(fill: Color(0x21262E)),

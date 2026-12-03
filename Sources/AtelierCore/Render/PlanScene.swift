@@ -137,17 +137,22 @@ public struct PlanScene: Sendable, Equatable {
     /// The subjects whose labels could not be placed clear of every other label, wall and dimension line. Each is
     /// still drawn, at the best spot found; callers and tests can see which.
     public var unplacedLabels: [String]
+    /// Where the room sits on the canvas, for hit-testing in room meters; `nil` only for a scene built by hand, since
+    /// `PlanSceneBuilder` always sets it.
+    public var frame: PlanFrame?
 
     public init(
         bounds: Size,
         elements: [Element],
         theme: PlanOptions.Theme = .automatic,
-        unplacedLabels: [String] = []
+        unplacedLabels: [String] = [],
+        frame: PlanFrame? = nil
     ) {
         self.bounds = bounds
         self.elements = elements
         self.theme = theme
         self.unplacedLabels = unplacedLabels
+        self.frame = frame
     }
 
     /// How thick walls are drawn, in scene units.

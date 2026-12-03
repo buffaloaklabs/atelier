@@ -26,7 +26,8 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Edits/                  `EditApplier`: a critic's `move`, `rotate` and `remove`, and a person's `lock`, `unlock`,
                           `resize` and `place`, applied through the validator
   Critique/               `CandidateComparison`: the table a critic reads, candidates side by side in Core's numbers
-  Render/                 `PlanScene`, `PlanSceneBuilder`, `SVGPlanWriter`, `CGPlanRasterizer`, the themes
+  Render/                 `PlanScene`, `PlanSceneBuilder`, `PlanFrame` (room meters to scene units), `SVGPlanWriter`,
+                          `CGPlanRasterizer`, the themes (`PlanTheme`)
   Persistence/            `ProjectStore`: the `.atelier` project package
   Fixtures/               `FixtureCatalog`, which finds fixtures (rooms, layouts, intents) by name
   Profiles/               `DesignProfile`: a design direction's tendencies (targets on a layout) and guidance;

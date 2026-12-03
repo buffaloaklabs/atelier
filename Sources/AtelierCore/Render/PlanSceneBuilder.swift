@@ -75,12 +75,11 @@ private struct SceneBuilder {
     let layout: Layout?
     let report: RuleReport?
     let options: PlanOptions
-    let origin: Vec2
-    let scale: Double
-    /// The margin actually used: `options.margin`, but when rulers are drawn at least `minimumMarginWithTicks` and
-    /// enough for the left ruler's widest label, so the rulers and their numbers always sit outside the room and on the
-    /// canvas.
-    let margin: Double
+    /// Room meters to scene units: `PlanFrame` holds the origin, the margin actually used and the scale.
+    let frame: PlanFrame
+    var origin: Vec2 { frame.origin }
+    var scale: Double { frame.pixelsPerMeter }
+    var margin: Double { frame.margin }
     var bounds: PlanScene.Size
 
     var placer: LabelPlacer
@@ -101,10 +100,6 @@ private struct SceneBuilder {
     /// The label sizes to try, largest first, before placing a label where it overlaps.
     static let labelSizes = [10.0, 9.0, 8.0]
     static let minimumInsideLabelSide = 0.5
-    static let minimumMarginWithTicks = 1.5
-    /// How far the top ruler sits above the room, and the left ruler left of it: beyond the wall labels.
-    static let topRulerOffset = 0.84
-    static let leftRulerOffset = 1.32
 
     struct Layers {
         var floor: [PlanScene.Element] = []
@@ -141,18 +136,11 @@ private struct SceneBuilder {
         self.report = report
         self.options = options
         let box = room.outlinePolygon.boundingBox
-        self.origin = box.min
-        self.scale = options.pixelsPerMeter
-        let margin =
-            options.showCoordinateTicks
-            ? max(
-                options.margin, SceneBuilder.minimumMarginWithTicks,
-                SceneBuilder.leftRulerOffset + SceneBuilder.leftRulerLabelRoom(box) / options.pixelsPerMeter)
-            : options.margin
-        self.margin = margin
+        let frame = PlanFrame(room: room, options: options)
+        self.frame = frame
         self.bounds = PlanScene.Size(
-            width: (box.width + 2 * margin) * options.pixelsPerMeter,
-            height: (box.depth + 2 * margin) * options.pixelsPerMeter)
+            width: (box.width + 2 * frame.margin) * options.pixelsPerMeter,
+            height: (box.depth + 2 * frame.margin) * options.pixelsPerMeter)
         self.placer = LabelPlacer(
             canvas: PlanScene.Rect(minX: 0, minY: 0, maxX: bounds.width, maxY: bounds.height))
     }
@@ -161,7 +149,8 @@ private struct SceneBuilder {
 
     /// A room point in scene units, as a `Vec2` so geometry helpers apply.
     func px(_ point: Vec2) -> Vec2 {
-        Vec2(x: (point.x - origin.x + margin) * scale, z: (point.z - origin.z + margin) * scale)
+        let scenePoint = frame.scenePoint(point)
+        return Vec2(x: scenePoint.x, z: scenePoint.y)
     }
 
     func point(_ scenePoint: Vec2) -> PlanScene.Point {
@@ -198,7 +187,8 @@ private struct SceneBuilder {
                 sizes: [9, 8], bold: true)
         }
         return PlanScene(
-            bounds: bounds, elements: layers.all, theme: options.theme, unplacedLabels: orderedUnique(unplacedLabels))
+            bounds: bounds, elements: layers.all, theme: options.theme, unplacedLabels: orderedUnique(unplacedLabels),
+            frame: frame)
     }
 
     // MARK: Title, scale bar, axis marker
@@ -281,8 +271,8 @@ private struct SceneBuilder {
     /// Rulers in room meters along the top and the left of the room's bounding box, and a marker at the room origin.
     mutating func addCoordinateTicks() {
         let box = room.outlinePolygon.boundingBox
-        let topY = px(box.min).z - SceneBuilder.topRulerOffset * scale
-        let leftX = px(box.min).x - SceneBuilder.leftRulerOffset * scale
+        let topY = px(box.min).z - PlanFrame.topRulerOffset * scale
+        let leftX = px(box.min).x - PlanFrame.leftRulerOffset * scale
         let startX = px(Vec2(x: box.min.x, z: box.min.z)).x
         let endX = px(Vec2(x: box.max.x, z: box.min.z)).x
         let startY = px(box.min).z
@@ -353,19 +343,7 @@ private struct SceneBuilder {
 
     /// A whole number of meters, as the rulers print it.
     static func meters(_ value: Double) -> String {
-        String(Int(value.rounded()))
-    }
-
-    /// The scene units the left ruler's labels need left of the ruler line, with a few to spare: its widest number
-    /// (4 units from the line), or half its "z (m)" caption, which is centered on the line.
-    static func leftRulerLabelRoom(_ box: BoundingBox) -> Double {
-        var widest = 0.0
-        var value = box.min.z.rounded(.up)
-        while value <= box.max.z + 1e-9 {
-            widest = max(widest, PlanScene.estimatedWidth(meters(value), fontSize: 8))
-            value += 1
-        }
-        return max(widest + 4, PlanScene.estimatedWidth("z (m)", fontSize: 8) / 2) + 4
+        PlanFrame.rulerNumber(value)
     }
 
     mutating func addFixedText(
