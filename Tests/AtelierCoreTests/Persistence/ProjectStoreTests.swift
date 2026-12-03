@@ -137,4 +137,40 @@ struct ProjectStoreTests {
         #expect(error == .missingFile(file: "room.json", project: package.path))
         #expect(error.description == "The project at \(package.path) has no room.json.")
     }
+
+    // MARK: - Removing a variant
+
+    @Test func removeVariantDropsItsFileAndEntry() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let added = try store.addVariant(named: "Cozy", copying: "main")
+        try store.removeVariant(named: "Cozy")
+        #expect(try store.manifest().variants.map(\.name) == ["main"])
+        #expect(!FileManager.default.fileExists(atPath: package.appendingPathComponent(added.file).path))
+    }
+
+    @Test func removeVariantRefusesTheActiveAndTheLast() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        #expect(throws: ProjectStoreError.activeVariant(name: "main")) { try store.removeVariant(named: "main") }
+        try store.addVariant(named: "Cozy", copying: nil)
+        try store.setActiveVariant("Cozy")
+        try store.removeVariant(named: "main")
+        #expect(throws: ProjectStoreError.activeVariant(name: "Cozy")) { try store.removeVariant(named: "Cozy") }
+        #expect(throws: ProjectStoreError.unknownVariant(name: "nope")) { try store.removeVariant(named: "nope") }
+    }
+
+    /// The manifest forbids an only variant that is not active, so `lastVariant` needs a hand-edited manifest.
+    @Test func removeVariantRefusesTheOnlyVariantOfAHandEditedManifest() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        var manifest = try store.manifest()
+        manifest.activeVariant = "elsewhere"
+        try ContractCoding.encoder.encode(manifest).write(to: package.appendingPathComponent("project.json"))
+        #expect(throws: ProjectStoreError.lastVariant(name: "main")) { try store.removeVariant(named: "main") }
+        #expect(try store.manifest().variants.map(\.name) == ["main"])
+    }
 }

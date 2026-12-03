@@ -233,6 +233,27 @@ public struct ProjectStore: Sendable {
         }
     }
 
+    /// Removes the variant named `name`: under the manifest lock, drops it from the manifest and writes the manifest,
+    /// then deletes its file, so a crash between the two leaves a file no manifest lists, never a listed file that is
+    /// missing. Refuses an unknown name, the active variant and the only variant. History lines naming it stay.
+    public func removeVariant(named name: String) throws(ProjectStoreError) {
+        try withManifestLock { () throws(ProjectStoreError) in
+            var manifest = try manifest()
+            let info = try variantInfo(name, in: manifest)
+            guard manifest.activeVariant != name else { throw .activeVariant(name: name) }
+            guard manifest.variants.count > 1 else { throw .lastVariant(name: name) }
+            let file = try checkedFile(info)
+            manifest.variants.removeAll { $0.name == name }
+            manifest.modifiedAt = ProjectStore.now()
+            try write(manifest, to: ProjectStore.manifestFile)
+            let filePath = path(file)
+            if unlink(filePath) != 0 {
+                let code = errno
+                guard code == ENOENT else { throw .unwritable(path: filePath, reason: String(cString: strerror(code))) }
+            }
+        }
+    }
+
     /// Adds `entry` as the last line of `history.jsonl`: one appending write, under an exclusive `flock` on the
     /// history file, which is never followed through a symbolic link. A fragment left by an interrupted append is cut
     /// away first; when the end of the last complete line cannot be read, nothing is written and this throws. A write
@@ -603,6 +624,10 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     case newerSchemaVersion(file: String, found: Int, supported: Int)
     case unknownVariant(name: String)
     case variantExists(name: String)
+    /// The variant is the active one; make another active before removing it.
+    case activeVariant(name: String)
+    /// The variant is the project's only one.
+    case lastVariant(name: String)
     /// A manifest names a variant file outside `designs/`, or one that is not a plain `<name>.json`.
     case unsafeVariantFile(variant: String, file: String)
     /// A file decodes but fails contract validation.
@@ -630,6 +655,10 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
             "The project has no variant named '\(name)'."
         case .variantExists(let name):
             "The project already has a variant named '\(name)'."
+        case .activeVariant(let name):
+            "Variant '\(name)' is the active one; make another variant active before removing it."
+        case .lastVariant(let name):
+            "Variant '\(name)' is the project's only variant, so it cannot be removed."
         case .unsafeVariantFile(let variant, let file):
             "Variant '\(variant)' names the file '\(file)', which is not a designs/<name>.json file inside the project."
         case .invalid(let file, let reason):
