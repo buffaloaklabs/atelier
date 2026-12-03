@@ -169,7 +169,7 @@ private struct Editing {
             let gone = Set([itemID] + riders(of: itemID))
             layout.items.removeAll { gone.contains($0.id) }
             for id in gone { removed[id] = index }
-        case .swap, .add, .restyle, .changeZoneIntent, .lock, .unlock, .tryAlternative:
+        case .swap, .add, .restyle, .changeZoneIntent, .lock, .unlock, .tryAlternative, .resize, .place:
             return refuse(
                 index, .unsupported,
                 "is a \(name(of: operation)), which is not applied to a layout; only move, rotate and remove are")
@@ -292,6 +292,8 @@ private struct Editing {
         case .lock: "lock"
         case .unlock: "unlock"
         case .tryAlternative: "tryAlternative"
+        case .resize: "resize"
+        case .place: "place"
         }
     }
 }

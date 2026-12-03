@@ -104,10 +104,10 @@ struct SchemaUnionMessageTests {
         #"AlternativeScope {"type": "room"} -> "#,
         #"AlternativeScope {"type": "item", "extra": 1} -> /id: is required but missing | /extra: is not an allowed field"#,
         #"EditOperation {} -> /item: is required but missing | /type: is required but missing"#,
-        #"EditOperation {"type": "bogus"} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative"#,
+        #"EditOperation {"type": "bogus"} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative, resize, place"#,
         #"EditOperation "text" -> : must be an object, not a string"#,
         #"EditOperation {"id": "x"} -> /item: is required but missing | /type: is required but missing | /id: is not an allowed field"#,
-        #"EditOperation {"type": 3} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative"#,
+        #"EditOperation {"type": 3} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative, resize, place"#,
         #"EditOperation {"type": "move"} -> /itemID: is required but missing | /position: is required but missing"#,
         #"EditOperation {"type": "rotate"} -> /itemID: is required but missing | /yawDegrees: is required but missing"#,
         #"EditOperation {"type": "swap"} -> /constraint: is required but missing | /itemID: is required but missing"#,
@@ -118,6 +118,8 @@ struct SchemaUnionMessageTests {
         #"EditOperation {"type": "lock"} -> /itemID: is required but missing"#,
         #"EditOperation {"type": "unlock"} -> /itemID: is required but missing"#,
         #"EditOperation {"type": "tryAlternative"} -> /scope: is required but missing"#,
+        #"EditOperation {"type": "resize"} -> /itemID: is required but missing | /size: is required but missing"#,
+        #"EditOperation {"type": "place"} -> /item: is required but missing"#,
         #"EditOperation {"type": "move", "extra": 1} -> /itemID: is required but missing | /position: is required but missing | /extra: is not an allowed field"#,
     ]
 }

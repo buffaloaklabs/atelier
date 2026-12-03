@@ -132,6 +132,8 @@ enum Samples {
         .tryAlternative(scope: .item(id: "sofa-1")),
         .tryAlternative(scope: .zone(id: "conversation")),
         .tryAlternative(scope: .room),
+        .resize(itemID: "sofa-1", size: ItemSize(width: 2.1, depth: 0.95, height: 0.8)),
+        .place(item: layout.items[0]),
     ]
 
     static let manifest = ProjectManifest(

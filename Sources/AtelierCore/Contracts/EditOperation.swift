@@ -19,6 +19,11 @@ public enum EditOperation: Sendable, Equatable {
     case unlock(itemID: String)
     /// Keep the items and ask for a different arrangement of `scope`.
     case tryAlternative(scope: AlternativeScope)
+    /// Give an item a new size, keeping its footprint's center where it is.
+    case resize(itemID: String, size: ItemSize)
+    /// Put a hand-placed item into the layout. Not the same as `add`, which states an item for the designer to size
+    /// and place.
+    case place(item: PlacedItem)
 }
 
 /// What `tryAlternative` rearranges. Encodes as `{"type": "<case>", …fields}`.
@@ -40,6 +45,7 @@ extension EditOperation: Codable {
         case zoneID
         case purpose
         case scope
+        case size
     }
 
     enum Tag: String, Codable, CaseIterable {
@@ -53,6 +59,8 @@ extension EditOperation: Codable {
         case lock
         case unlock
         case tryAlternative
+        case resize
+        case place
     }
 
     public init(from decoder: any Decoder) throws {
@@ -76,6 +84,8 @@ extension EditOperation: Codable {
         case .unlock: self = .unlock(itemID: try itemID())
         case .tryAlternative:
             self = .tryAlternative(scope: try container.decode(AlternativeScope.self, forKey: .scope))
+        case .resize: self = .resize(itemID: try itemID(), size: try container.decode(ItemSize.self, forKey: .size))
+        case .place: self = .place(item: try container.decode(PlacedItem.self, forKey: .item))
         }
     }
 
@@ -116,6 +126,13 @@ extension EditOperation: Codable {
         case .tryAlternative(let scope):
             try container.encode(Tag.tryAlternative, forKey: .type)
             try container.encode(scope, forKey: .scope)
+        case .resize(let itemID, let size):
+            try container.encode(Tag.resize, forKey: .type)
+            try container.encode(itemID, forKey: .itemID)
+            try container.encode(size, forKey: .size)
+        case .place(let item):
+            try container.encode(Tag.place, forKey: .type)
+            try container.encode(item, forKey: .item)
         }
     }
 }

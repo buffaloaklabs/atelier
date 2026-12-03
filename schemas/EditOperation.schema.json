@@ -132,6 +132,32 @@
       ],
       "type" : "object"
     },
+    "ItemSize" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "depth" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "width" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "depth",
+        "height",
+        "width"
+      ],
+      "type" : "object"
+    },
     "LengthRange" : {
       "additionalProperties" : false,
       "properties" : {
@@ -149,6 +175,108 @@
       "required" : [
         "max",
         "min"
+      ],
+      "type" : "object"
+    },
+    "PlacedItem" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "elevation" : {
+          "description" : "Meters, zero or more.",
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "id" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "kind" : {
+          "enum" : [
+            "sofa",
+            "loveseat",
+            "sectional",
+            "armchair",
+            "ottoman",
+            "bench",
+            "coffeeTable",
+            "sideTable",
+            "consoleTable",
+            "tvStand",
+            "tv",
+            "bookshelf",
+            "rug",
+            "floorLamp",
+            "tableLamp",
+            "ceilingLight",
+            "plant",
+            "bed",
+            "nightstand",
+            "dresser",
+            "wardrobe",
+            "desk",
+            "deskChair",
+            "diningTable",
+            "diningChair",
+            "sideboard",
+            "wallArt",
+            "mirror",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "locked" : {
+          "type" : "boolean"
+        },
+        "mount" : {
+          "enum" : [
+            "floor",
+            "wall",
+            "surface"
+          ],
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "placedBy" : {
+          "enum" : [
+            "designer",
+            "solver",
+            "user"
+          ],
+          "type" : "string"
+        },
+        "position" : {
+          "$ref" : "#/$defs/Vec2"
+        },
+        "rationale" : {
+          "type" : "string"
+        },
+        "size" : {
+          "$ref" : "#/$defs/ItemSize"
+        },
+        "yawDegrees" : {
+          "description" : "Degrees counterclockwise as seen from above, in [0, 360).",
+          "exclusiveMaximum" : 360,
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "zoneID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "elevation",
+        "id",
+        "kind",
+        "locked",
+        "mount",
+        "name",
+        "placedBy",
+        "position",
+        "size",
+        "yawDegrees"
       ],
       "type" : "object"
     },
@@ -366,6 +494,43 @@
       },
       "required" : [
         "scope",
+        "type"
+      ],
+      "type" : "object"
+    },
+    {
+      "additionalProperties" : false,
+      "properties" : {
+        "itemID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "size" : {
+          "$ref" : "#/$defs/ItemSize"
+        },
+        "type" : {
+          "const" : "resize"
+        }
+      },
+      "required" : [
+        "itemID",
+        "size",
+        "type"
+      ],
+      "type" : "object"
+    },
+    {
+      "additionalProperties" : false,
+      "properties" : {
+        "item" : {
+          "$ref" : "#/$defs/PlacedItem"
+        },
+        "type" : {
+          "const" : "place"
+        }
+      },
+      "required" : [
+        "item",
         "type"
       ],
       "type" : "object"

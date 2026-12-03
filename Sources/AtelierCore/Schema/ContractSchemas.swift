@@ -475,6 +475,8 @@ extension EditOperation: SchemaDescribed {
             .tagged(Tag.lock.rawValue, ["itemID": .identifier]),
             .tagged(Tag.unlock.rawValue, ["itemID": .identifier]),
             .tagged(Tag.tryAlternative.rawValue, ["scope": AlternativeScope.reference]),
+            .tagged(Tag.resize.rawValue, ["itemID": .identifier, "size": ItemSize.reference]),
+            .tagged(Tag.place.rawValue, ["item": PlacedItem.reference]),
         ])
     }
 }

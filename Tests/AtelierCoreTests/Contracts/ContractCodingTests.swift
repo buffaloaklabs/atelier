@@ -43,6 +43,16 @@ struct ContractCodingTests {
         #expect((object["position"] as? [String: Double]) == ["x": 1, "z": 2])
     }
 
+    @Test func resizeAndPlaceEncodeTheirFields() throws {
+        let resize = try jsonObject(
+            EditOperation.resize(itemID: "sofa-1", size: ItemSize(width: 2, depth: 1, height: 0.8)))
+        #expect(resize["type"] as? String == "resize")
+        #expect((resize["size"] as? [String: Any])?["width"] as? Double == 2)
+        let place = try jsonObject(EditOperation.place(item: Samples.layout.items[0]))
+        #expect(place["type"] as? String == "place")
+        #expect((place["item"] as? [String: Any])?["id"] as? String == Samples.layout.items[0].id)
+    }
+
     @Test func relationshipAndFocalPointEncodeWithTypeTags() throws {
         let object = try jsonObject(Samples.relationships[0])
         #expect(object["type"] as? String == "faces")
