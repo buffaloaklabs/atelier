@@ -38,6 +38,9 @@ public struct CandidateReviewRecord: Codable, Sendable, Equatable {
     public var softScoreBefore: Double
     /// The revised layout's plain score after repair and the full evaluation; `nil` when no revised layout was judged.
     public var softScoreAfter: Double?
+    /// The candidate's plain score before its first review, which the floor is measured from in every round (decision
+    /// 236); `nil` in a record written before the floor was measured from the start.
+    public var softScoreAtStart: Double?
     /// Whether the revised layout replaced the candidate.
     public var revisionKept: Bool
     /// The layout the revisions and repair made, which the full evaluation judged, kept or not; `nil` when none was
@@ -52,8 +55,9 @@ public struct CandidateReviewRecord: Codable, Sendable, Equatable {
         candidateID: String, keep: Bool, rationale: String, proposed: Int, applied: [Int], refused: [RefusedEdit],
         issues: [ValidationIssue], repairRejection: String? = nil, softScoreBefore: Double, softScoreAfter: Double?,
         revisionKept: Bool, failure: GenerationRecord.Failure? = nil, revisedLayout: Layout? = nil,
-        ignoredRevisions: Int = 0
+        ignoredRevisions: Int = 0, softScoreAtStart: Double? = nil
     ) {
+        self.softScoreAtStart = softScoreAtStart
         self.candidateID = candidateID
         self.keep = keep
         self.rationale = rationale
@@ -142,7 +146,8 @@ public enum CritiqueStopReason: String, Sendable, Equatable {
 /// candidate's profile, then `LayoutRepairer` (rugs not snapped under a profile that allows them off the room's
 /// directions, furniture snapped to the profile's yaws under one that allows angled furniture), then the full
 /// evaluation under the profile; the revised layout replaces the candidate only when it is valid and its soft score
-/// without deferrals is at least `RepairOptions.standard.softScoreFloor` times the candidate's. Rounds 2 to
+/// without deferrals is at least `RepairOptions.standard.softScoreFloor` times the candidate's before its first review,
+/// so the revisions of every round together cost at most that share (decision 236). Rounds 2 to
 /// `maximumRounds` review only the candidates whose review in the round before proposed revisions, kept or refused,
 /// each told what became of every revision. The loop stops after `maximumRounds` or after a round in which no review
 /// proposed a revision. Then one choice call sees the comparison table, recomputed, and each candidate's last rationale,
@@ -308,6 +313,13 @@ public struct CritiqueLoop: Sendable {
         return outcome
     }
 
+    /// Whether a revised layout's plain score `after` keeps the floor: at least `RepairOptions.standard.softScoreFloor`
+    /// times the candidate's plain score before its first review, `start`, so the revisions of every round together cost
+    /// at most that share (decision 236).
+    static func keepsFloor(_ after: Double, start: Double) -> Bool {
+        after >= RepairOptions.standard.softScoreFloor * start - 1e-12
+    }
+
     /// The playbook's part for `brief`'s room type under `profile`: from `playbook` when there is one; with none, the
     /// profile alone; `nil` when there is neither.
     static func selection(brief: DesignBrief, profile: DesignProfile?, playbook: Playbook?) -> PlaybookSelection? {
@@ -354,9 +366,10 @@ public struct CritiqueLoop: Sendable {
                         + "\(new), and its soft score is now \(soft). The table above shows it as revised.")
             } else {
                 let floor = String(format: "%.0f%%", RepairOptions.standard.softScoreFloor * 100)
+                let start = String(format: "%.2f", record.softScoreAtStart ?? record.softScoreBefore)
                 lines.append(
                     "The revised layout was not kept: its plain score of \(new) is under \(floor) of the candidate's "
-                        + "\(plain), so the candidate stays as it was.")
+                        + "plain score before its first review, \(start), so the candidate stays as it was.")
             }
         } else if record.applied.isEmpty {
             lines.append("No revision applied, so the candidate stays as it was.")
@@ -405,6 +418,8 @@ private struct State {
     var candidates: [CritiqueCandidate]
     var reports: [RuleReport]
     var fits: [ProfileFit]
+    /// Each candidate's plain score before its first review, which the floor is measured from in every round.
+    let startingScores: [Double]
     var rounds: [CritiqueRound] = []
     var records: [GenerationRecord] = []
     var calls = 0
@@ -421,6 +436,7 @@ private struct State {
             RuleCatalog.standard.evaluate(prepared: room, layout: $0.layout, mode: .full, profile: $0.profile)
         }
         fits = candidates.map { ProfileFit.measure($0.layout, in: room, profile: $0.profile) }
+        startingScores = reports.map { $0.softScoreWithoutDeferrals ?? $0.softScore }
     }
 
     func index(of id: String) -> Int? {
@@ -455,7 +471,8 @@ private struct State {
     }
 
     /// Applies a review's revisions to the candidate at `index` through the validator and repair, keeps the result
-    /// when it is valid and keeps the floor, and records what happened.
+    /// when it is valid and keeps the floor, measured from the candidate's plain score before its first review, and
+    /// records what happened.
     mutating func revise(_ index: Int, with review: CandidateReview) -> CandidateReviewRecord {
         let candidate = candidates[index]
         let before = plainScore(index)
@@ -463,7 +480,7 @@ private struct State {
             candidateID: candidate.id, keep: review.keep, rationale: review.rationale,
             proposed: review.keep ? 0 : review.revisions.count, applied: [], refused: [], issues: [],
             softScoreBefore: before, softScoreAfter: nil, revisionKept: false,
-            ignoredRevisions: review.keep ? review.revisions.count : 0)
+            ignoredRevisions: review.keep ? review.revisions.count : 0, softScoreAtStart: startingScores[index])
         guard !review.keep, !review.revisions.isEmpty else { return record }
 
         // Each converted operation's index among the revisions, so refusals are reported against what the critic wrote.
@@ -510,7 +527,7 @@ private struct State {
         let after = report.softScoreWithoutDeferrals ?? report.softScore
         record.softScoreAfter = after
         record.revisedLayout = fixed
-        guard report.isValid, after >= RepairOptions.standard.softScoreFloor * before - 1e-12 else { return record }
+        guard report.isValid, CritiqueLoop.keepsFloor(after, start: startingScores[index]) else { return record }
 
         record.revisionKept = true
         candidates[index].layout = fixed

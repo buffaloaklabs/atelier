@@ -121,6 +121,37 @@ struct CritiqueLoopTests {
         #expect(outcome.rounds.count == 2)
     }
 
+    /// The floor is measured from the candidate's score before its first review, so revisions kept in several rounds
+    /// together cost at most 5%: a second loss that keeps 0.95 of the first round's score but not of the start is
+    /// refused (decision 236).
+    @Test func theFloorIsMeasuredFromTheStartingScore() {
+        let floor = RepairOptions.standard.softScoreFloor
+        #expect(CritiqueLoop.keepsFloor(floor, start: 1))
+        #expect(!CritiqueLoop.keepsFloor(floor - 0.001, start: 1))
+        // One kept revision at 0.97, then another at 0.93: 0.93 is 0.959 of 0.97, which the old floor kept.
+        #expect(0.93 >= floor * 0.97)
+        #expect(!CritiqueLoop.keepsFloor(0.93, start: 1))
+    }
+
+    /// A record in a later round carries the candidate's starting score, not the round's.
+    @Test func aLaterRoundsRecordCarriesTheStartingScore() async throws {
+        let fixture = try CritiqueFixture.livingRect(candidates: 1)
+        let model = ScriptedLanguageModel(responses: [
+            CritiqueAnswers.revise(AppliedRevision.repairedAndKept.revision),
+            CritiqueAnswers.revise(AppliedRevision.underTheFloor.revision),
+            CritiqueAnswers.keep, CritiqueAnswers.choose(fixture.ids[0]),
+        ])
+        let outcome = await CritiqueLoop.scripted(model).run(
+            room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
+        let first = try #require(outcome.rounds.first?.reviews.first)
+        let second = try #require(outcome.rounds.dropFirst().first?.reviews.first)
+        #expect(first.revisionKept)
+        #expect(first.softScoreAtStart == first.softScoreBefore)
+        #expect(second.softScoreAtStart == first.softScoreBefore)
+        #expect(second.softScoreBefore == first.softScoreAfter)
+        #expect(!second.revisionKept)
+    }
+
     @Test func aRoundWithNoRevisionEndsTheLoop() async throws {
         let fixture = try CritiqueFixture.livingRect(candidates: 2)
         let model = ScriptedLanguageModel(responses: [
