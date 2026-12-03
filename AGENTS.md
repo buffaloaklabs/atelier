@@ -67,6 +67,7 @@ Playbook/                 The shipped design playbook: `general.md` and one file
                           named for a person. The owner's override is `ATELIER_DATA_DIR/playbook/`
 Tests/Support/Playbook/   Made-up playbook files for the loader, lint, selection and command tests
 schemas/                  Generated JSON Schemas, one per top-level contract; never edit by hand
+Apps/AtelierMac/          XcodeGen spec for Drawing Room, the studio app: `AtelierMacApp` runs `StudioApp` from `AtelierStudioUI`
 Tools/AtelierSignedCLI/    XcodeGen spec for the CLI as a signed macOS app, which Private Cloud Compute needs
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
 Spikes/M1Capture/         M1 capture apps (XcodeGen): VisionCapture (visionOS) and PhoneCapture (iOS) export raw captures
@@ -165,6 +166,8 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 | `just eval-release <args>` | `atelier eval <args>` from `swift build --configuration release`, without the signed CLI (so not `pcc`): for the intent path, whose solver times are comparable only in release. Each argument reaches it as given. |
 | `swift run atelier eval ledger [--verbose]` / `eval record-manual --model <name> --note <text>` | Print the budget ledger (`ATELIER_DATA_DIR/evals/ledger.json`); count a call made by hand. |
 | `swift run atelier capture --help` | Extract rooms from Vision Pro or RoomPlan captures, convert a tape-measure worksheet, compare, synthesize. |
+| `just mac-app` | Generate `Apps/AtelierMac/AtelierMac.xcodeproj` and build Drawing Room, the studio app (`com.buffaloak.Atelier.Studio`, team `2T9N6267MP`, not sandboxed, the playbook as a resource), in release with `-allowProvisioningUpdates`, and print the app bundle's path. Not part of `just check`: `swift test` compiles the views (decision 255). |
+| `just mac-app-shots` | Build the app, open the made-up fixture house in it (`--fixture-house build/studio-house --room living-rect --layout good --reference no-lamps`) and write the window to `build/screenshots/living-rect.png` with `--screenshot`, which waits for the evaluations, writes the PNG and quits; no screen-recording permission needed. Look at the PNG after UI work. |
 | `just capture-apps` | Generate `Spikes/M1Capture/M1Capture.xcodeproj` and build both capture apps for a generic visionOS and iOS device (output in `Spikes/M1Capture/build`). |
 | `just install-capture <vision\|phone>` | Build one capture app with the current time in seconds since 1970 (`date +%s`) as its build number, then install (not launch) it on the owner's device, which upgrades it in place and keeps its captures, and check the device lists that build. The device identifier, the UDID from the Identifier column of `xcrun devicectl list devices`, comes from `ATELIER_VISION_DEVICE` / `ATELIER_PHONE_DEVICE` or the gitignored `.atelier-devices`; never commit one. The device must be unlocked at the end. |
 

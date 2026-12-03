@@ -82,6 +82,26 @@
                 ])
         }
 
+        /// `just mac-app` generates the app's project from `Apps/AtelierMac/project.yml`; printed, not run.
+        @Test(.enabled(if: JustfileTests.just != nil, "just is not on the path"))
+        func macAppGeneratesTheProject() throws {
+            let process = Process()
+            process.executableURL = try #require(Self.just)
+            process.arguments = [
+                "--justfile", Self.root.appending(path: "justfile").path, "--working-directory", Self.root.path,
+                "--dry-run", "mac-app",
+            ]
+            let output = Pipe()
+            process.standardOutput = output
+            process.standardError = output
+            try process.run()
+            let data = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            let text = String(decoding: data, as: UTF8.self)
+            #expect(process.terminationStatus == 0, "\(text)")
+            #expect(text.contains("xcodegen generate --spec Apps/AtelierMac/project.yml"), "\(text)")
+        }
+
         @Test(
             .enabled(if: JustfileTests.just != nil, "just is not on the path"),
             arguments: ["eval", "eval-release"])

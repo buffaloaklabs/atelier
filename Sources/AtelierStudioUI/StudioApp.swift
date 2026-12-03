@@ -1,0 +1,116 @@
+#if os(macOS)
+    import AppKit
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+    import SwiftUI
+
+    /// The Drawing Room app's scene: one window over the house the command line names (`StudioLaunchOptions`), the
+    /// owner's house by default.
+    public struct StudioApp: App {
+        public init() {}
+
+        public var body: some Scene {
+            Window("Drawing Room", id: "studio") {
+                StudioRoot(launch: StudioLaunch.shared)
+            }
+            .defaultSize(width: 1440, height: 900)
+        }
+    }
+
+    /// What the app opened at launch: its options and the model over the house, or why it could not open one. One per
+    /// process, so the scene can be rebuilt without opening the house again.
+    @MainActor @Observable
+    final class StudioLaunch {
+        static let shared = StudioLaunch(arguments: CommandLine.arguments)
+
+        let options: StudioLaunchOptions
+        private(set) var model: StudioModel?
+        private(set) var failure: String?
+
+        init(arguments: [String]) {
+            do {
+                options = try StudioLaunchOptions.parse(arguments)
+            } catch {
+                options = StudioLaunchOptions()
+                failure = error.description
+                return
+            }
+            do {
+                model = try StudioLaunch.open(options)
+            } catch {
+                failure = "The house could not be opened: \(error)"
+            }
+        }
+
+        private static func open(_ options: StudioLaunchOptions) throws -> StudioModel {
+            let house: House
+            if let url = options.fixtureHouse {
+                house = try FixtureHouse.build(at: url, catalog: try FixtureCatalog())
+            } else if let url = options.house {
+                house = try House.open(at: url)
+            } else {
+                house = try House.openOrCreate(at: House.standardURL(), name: "House")
+            }
+            let loaded = StudioPlaybook.load()
+            let model = StudioModel(house: house, playbook: try? loaded?.get())
+            if let room = options.room ?? model.rooms.first?.id { model.selectRoom(room) }
+            if let layout = options.layout { model.selectVariant(layout) }
+            if let reference = options.reference { model.referenceVariant = reference }
+            if options.compareAll { model.mode = .compareAll }
+            switch loaded {
+            case nil:
+                model.notice = .init(message: "No design playbook was found, so layouts are judged with no profile.")
+            case .failure(let error)?:
+                model.notice = .init(
+                    message: "The design playbook could not be loaded (\(error.description)), so layouts are judged "
+                        + "with no profile.")
+            case .success?:
+                break
+            }
+            return model
+        }
+
+        /// With `--screenshot`: once the model's evaluations are done and the window has drawn them, writes the window
+        /// and quits, with status 1 when it cannot.
+        func takeScreenshotIfAsked() async {
+            guard let url = options.screenshot else { return }
+            await model?.waitForVariants()
+            // One more turn of the run loop, so the window draws what the evaluations changed.
+            await withCheckedContinuation { continuation in
+                RunLoop.main.perform { continuation.resume() }
+            }
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else {
+                FileHandle.standardError.write(Data("No window to screenshot.\n".utf8))
+                exit(1)
+            }
+            do {
+                try WindowSnapshot.write(window, to: url)
+            } catch {
+                FileHandle.standardError.write(Data("The screenshot could not be written: \(error)\n".utf8))
+                exit(1)
+            }
+            NSApp.terminate(nil)
+        }
+    }
+
+    /// The window's root: the studio, or why the house could not be opened.
+    struct StudioRoot: View {
+        let launch: StudioLaunch
+
+        var body: some View {
+            Group {
+                if let model = launch.model {
+                    StudioWindow(model: model)
+                } else {
+                    ContentUnavailableView(
+                        "The House Could Not Be Opened", systemImage: "house",
+                        description: Text(launch.failure ?? ""))
+                }
+            }
+            .frame(minWidth: 900, minHeight: 600)
+            .task { await launch.takeScreenshotIfAsked() }
+        }
+    }
+#endif

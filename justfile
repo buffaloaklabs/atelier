@@ -6,11 +6,11 @@ help:
 
 # Lint Swift sources without changing them.
 lint:
-    xcrun swift format lint --strict --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared
+    xcrun swift format lint --strict --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources
 
 # Format Swift sources in place.
 format:
-    xcrun swift format format --in-place --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared
+    xcrun swift format format --in-place --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources
 
 # Run the unit tests, at most two thirds of the cores' worth at once (`ATELIER_TEST_WIDTH` sets another number), so
 # the rest of the machine keeps some cores. With every core busy, the load average climbs far past the core count.
@@ -73,6 +73,23 @@ signed-cli:
     xcodegen generate --spec Tools/AtelierSignedCLI/project.yml >&2
     xcodebuild -project Tools/AtelierSignedCLI/AtelierSignedCLI.xcodeproj -scheme AtelierSignedCLI -configuration Release -destination 'platform=macOS' -derivedDataPath Tools/AtelierSignedCLI/build -allowProvisioningUpdates -quiet build >&2
     echo "$PWD/Tools/AtelierSignedCLI/build/Build/Products/Release/AtelierSignedCLI.app/Contents/MacOS/AtelierSignedCLI"
+
+# Generate and build the signed Mac app, Drawing Room, and print the path of the app bundle.
+mac-app:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    xcodegen generate --spec Apps/AtelierMac/project.yml >&2
+    xcodebuild -project Apps/AtelierMac/AtelierMac.xcodeproj -scheme AtelierMac -configuration Release -destination 'platform=macOS' -derivedDataPath Apps/AtelierMac/build -allowProvisioningUpdates -quiet build >&2
+    echo "$PWD/Apps/AtelierMac/build/Build/Products/Release/Drawing Room.app"
+
+# Build the Mac app, open the made-up fixture house in it, and write screenshots to `build/screenshots/`.
+mac-app-shots:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    app="$(just mac-app)"
+    mkdir -p build/screenshots
+    export ATELIER_FIXTURES_DIR="$PWD/Fixtures"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --screenshot "$PWD/build/screenshots/living-rect.png"
 
 # Run `atelier eval` with the given arguments through the signed CLI, so `pcc` works. Each argument reaches it as given,
 # spaces and all. `ATELIER_PLAYBOOK_DIR` defaults to the repo's `Playbook/`, so the playbook is found wherever the

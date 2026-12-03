@@ -1,0 +1,49 @@
+# Drawing Room, the design studio, as a signed macOS app over the `AtelierStudioUI` library. Not sandboxed, so the
+# design tools (the `claude` and `codex` CLIs) can run as subprocesses. The shipped playbook is a folder resource,
+# `Playbook`, which `StudioPlaybook` reads before looking for the repo's. Generate and build with `just mac-app`, which
+# prints the app's path; `just mac-app-shots` opens the fixture house and writes screenshots. XcodeGen writes
+# Sources/Info.plist on generate, and git ignores it.
+name: AtelierMac
+options:
+  bundleIdPrefix: com.buffaloak
+  deploymentTarget:
+    macOS: "27.0"
+packages:
+  Atelier:
+    path: ../..
+settings:
+  base:
+    DEVELOPMENT_TEAM: 2T9N6267MP
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    ENABLE_HARDENED_RUNTIME: NO
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  AtelierMac:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources
+      - path: ../../Playbook
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: Atelier
+        product: AtelierStudioUI
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Drawing Room
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSApplicationCategoryType: public.app-category.productivity
+    entitlements:
+      path: Sources/AtelierMac.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.Studio
+        PRODUCT_NAME: Drawing Room
