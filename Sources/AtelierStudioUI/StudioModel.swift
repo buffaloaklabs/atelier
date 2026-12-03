@@ -1,0 +1,347 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+    import Observation
+
+    /// The studio window's state over the house: the rooms, the selected room's variants with their scores, and one
+    /// `EditSession` per variant opened, kept for the window's life so each variant keeps its undo (decision 255).
+    ///
+    /// - Sessions are keyed `slug/variant`, so selecting another room keeps the sessions of rooms already opened.
+    /// - A variant's session is opened, and its layout evaluated in full, when it is selected. The variant list is
+    ///   evaluated with `.scores` off the main actor once per room selection, for the strip's badges, and an entry is
+    ///   updated from the session's report after each commit.
+    /// - `apply`, `undo` and `redo` commit off the main actor (decision 250), one at a time in the order called. They
+    ///   never throw: a refusal, an invalid result or a store error becomes `notice`.
+    @MainActor @Observable
+    public final class StudioModel {
+        public struct RoomEntry: Identifiable, Equatable, Sendable {
+            /// The room's slug.
+            public var id: String
+            public var name: String
+            /// What the room still needs from a person (`Room.annotationGaps`); 0 when the room cannot be read.
+            public var gapCount: Int
+            /// Why the room cannot be opened, when it cannot.
+            public var problem: String?
+        }
+
+        public struct VariantEntry: Identifiable, Equatable, Sendable {
+            /// The variant's name.
+            public var id: String
+            public var softScore: Double
+            public var isValid: Bool
+            /// The profile the layout's provenance names, if any.
+            public var profileID: String?
+            /// Why the variant cannot be read, when it cannot; it then reads as invalid with a score of 0.
+            public var problem: String?
+        }
+
+        public enum Mode: Equatable, Sendable {
+            case edit
+            case compareAll
+        }
+
+        /// A message for the person; `offersReload` when the variant changed on disk (`EditSessionError.changedOnDisk`)
+        /// or an edit's save could not be confirmed, so reading the variant again is the way on.
+        public struct Notice: Equatable, Sendable {
+            public var message: String
+            public var offersReload: Bool
+
+            public init(message: String, offersReload: Bool = false) {
+                self.message = message
+                self.offersReload = offersReload
+            }
+        }
+
+        public private(set) var rooms: [RoomEntry] = []
+        public private(set) var selectedRoom: String?
+        /// The selected room's variants in the project's order, once evaluated; empty until then.
+        public private(set) var variants: [VariantEntry] = []
+        public private(set) var activeVariant: String?
+        public var referenceVariant: String?
+        public var mode: Mode = .edit
+        public var selectedItemID: String?
+        /// The latest live check during a drag; `nil` outside one.
+        public private(set) var liveCheck: LiveChecker.Check?
+        /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
+        public private(set) var lastDelta: ReportDelta?
+        /// A message for the person: a refusal, a store error, a changed-on-disk offer.
+        public var notice: Notice?
+
+        /// The active variant's session.
+        public var session: EditSession? {
+            guard let selectedRoom, let activeVariant else { return nil }
+            return sessions[StudioModel.key(selectedRoom, activeVariant)]
+        }
+
+        private let house: House
+        private let playbook: Playbook?
+        /// Every session opened in this window, by `slug/variant`.
+        private var sessions: [String: EditSession] = [:]
+        /// Bumped when a session is replaced by reading its variant again, so a commit in flight on the old one is
+        /// dropped rather than written over the new one.
+        private var sessionGenerations: [String: Int] = [:]
+        /// The variant last active in each room opened, by slug.
+        private var lastVariant: [String: String] = [:]
+        private var openRoom: OpenRoom?
+        private var variantsTask: Task<Void, Never>?
+        /// The last commit queued; the next waits for it.
+        private var commits: Task<Void, Never>?
+
+        private struct OpenRoom {
+            var slug: String
+            var store: ProjectStore
+            var room: PreparedRoom
+        }
+
+        public init(house: House, playbook: Playbook?) {
+            self.house = house
+            self.playbook = playbook
+            reloadRooms()
+        }
+
+        // MARK: Rooms and variants
+
+        public func reloadRooms() {
+            do {
+                rooms = try house.rooms().map(StudioModel.entry)
+            } catch {
+                rooms = []
+                notice = Notice(message: error.description)
+            }
+        }
+
+        private static func entry(_ room: HouseRoom) -> RoomEntry {
+            guard room.problem == nil else {
+                return RoomEntry(id: room.slug, name: room.name, gapCount: 0, problem: room.problem)
+            }
+            do {
+                let gaps = try ProjectStore(url: room.url).room().annotationGaps.count
+                return RoomEntry(id: room.slug, name: room.name, gapCount: gaps, problem: nil)
+            } catch {
+                return RoomEntry(id: room.slug, name: room.name, gapCount: 0, problem: error.description)
+            }
+        }
+
+        public func selectRoom(_ slug: String) {
+            let store: ProjectStore
+            let prepared: PreparedRoom
+            let manifest: ProjectManifest
+            do {
+                store = try house.store(forRoom: slug)
+                prepared = try PreparedRoom(try store.room())
+                manifest = try store.manifest()
+            } catch {
+                notice = Notice(message: "Room '\(slug)' cannot be opened: \(String(describing: error))")
+                return
+            }
+            variantsTask?.cancel()
+            openRoom = OpenRoom(slug: slug, store: store, room: prepared)
+            selectedRoom = slug
+            variants = []
+            referenceVariant = nil
+            selectedItemID = nil
+            liveCheck = nil
+            lastDelta = nil
+            notice = nil
+            activeVariant = nil
+            let names = manifest.variants.map(\.name)
+            let remembered = lastVariant[slug].flatMap { names.contains($0) ? $0 : nil }
+            selectVariant(remembered ?? manifest.activeVariant)
+            evaluateVariants(names, store: store, room: prepared, slug: slug)
+        }
+
+        public func selectVariant(_ name: String) {
+            guard let openRoom else { return }
+            let key = StudioModel.key(openRoom.slug, name)
+            if sessions[key] == nil {
+                do {
+                    sessions[key] = try openSession(name, in: openRoom)
+                } catch {
+                    notice = Notice(message: "Variant '\(name)' cannot be opened: \(error.description)")
+                    return
+                }
+            }
+            activeVariant = name
+            lastVariant[openRoom.slug] = name
+            selectedItemID = nil
+            lastDelta = nil
+        }
+
+        /// Rereads the active variant from disk, dropping its undo stack (after a `changedOnDisk` notice).
+        public func reloadActiveVariant() {
+            guard let openRoom, let activeVariant else { return }
+            let key = StudioModel.key(openRoom.slug, activeVariant)
+            do {
+                sessions[key] = try openSession(activeVariant, in: openRoom)
+            } catch {
+                notice = Notice(message: "Variant '\(activeVariant)' cannot be opened: \(error.description)")
+                return
+            }
+            sessionGenerations[key, default: 0] += 1
+            lastDelta = nil
+            notice = nil
+            if let session = sessions[key] { updateEntry(from: session) }
+        }
+
+        /// The profile the layout's provenance names, when the playbook holds it; else `nil`.
+        public func profile(for layout: Layout) -> DesignProfile? {
+            StudioModel.profile(for: layout, in: playbook)
+        }
+
+        nonisolated static func profile(for layout: Layout, in playbook: Playbook?) -> DesignProfile? {
+            guard let id = layout.provenance.profileID, let playbook else { return nil }
+            if let profile = playbook.profile(id: id) { return profile }
+            return playbook.personal?.id == id ? playbook.personal : nil
+        }
+
+        /// Wait until the room's variants are evaluated; internal, for tests.
+        func waitForVariants() async {
+            await variantsTask?.value
+        }
+
+        private func openSession(_ variant: String, in room: OpenRoom) throws(EditSessionError) -> EditSession {
+            let layout: Layout
+            do {
+                layout = try room.store.layout(variant: variant)
+            } catch {
+                throw .store(error)
+            }
+            return try EditSession.open(
+                store: room.store, variant: variant, room: room.room, profile: profile(for: layout))
+        }
+
+        /// Evaluates every variant with `.scores` off the main actor and publishes the list when the room is still the
+        /// one selected.
+        private func evaluateVariants(_ names: [String], store: ProjectStore, room: PreparedRoom, slug: String) {
+            let playbook = playbook
+            variantsTask = Task { [weak self] in
+                let entries = await Task.detached(priority: .userInitiated) {
+                    names.map { name in
+                        StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook)
+                    }
+                }.value
+                guard let self, !Task.isCancelled, self.selectedRoom == slug else { return }
+                self.variants = entries
+                // A commit may have finished while the list was evaluated; its session's report is newer.
+                for name in names {
+                    if let session = self.sessions[StudioModel.key(slug, name)] { self.updateEntry(from: session) }
+                }
+            }
+        }
+
+        nonisolated private static func evaluateVariant(
+            _ name: String, store: ProjectStore, room: PreparedRoom, playbook: Playbook?
+        ) -> VariantEntry {
+            do {
+                let layout = try store.layout(variant: name)
+                let profile = StudioModel.profile(for: layout, in: playbook)
+                let report = RuleCatalog.standard.evaluate(
+                    prepared: room, layout: layout, mode: .scores, profile: profile)
+                return VariantEntry(
+                    id: name, softScore: report.softScore, isValid: report.isValid,
+                    profileID: layout.provenance.profileID, problem: nil)
+            } catch {
+                return VariantEntry(id: name, softScore: 0, isValid: false, profileID: nil, problem: error.description)
+            }
+        }
+
+        private func updateEntry(from session: EditSession) {
+            guard let index = variants.firstIndex(where: { $0.id == session.variant }) else { return }
+            variants[index].softScore = session.report.softScore
+            variants[index].isValid = session.report.isValid
+            variants[index].profileID = session.layout.provenance.profileID
+            variants[index].problem = nil
+        }
+
+        // MARK: Edits
+
+        /// Applies one operation to the active variant through its session, off the main actor. Sets `lastDelta` when
+        /// it applies, and `notice` when it is refused, does not validate or cannot be saved.
+        @discardableResult
+        public func apply(_ operation: EditOperation) async -> EditOutcome? {
+            await commit { session throws(EditSessionError) in try session.apply(operation) }
+        }
+
+        /// Undoes the active variant's last step; nothing when there is none.
+        public func undo() async {
+            await commit { session throws(EditSessionError) in
+                try session.undo()
+                return nil
+            }
+        }
+
+        /// Redoes the active variant's last undone step; nothing when there is none.
+        public func redo() async {
+            await commit { session throws(EditSessionError) in
+                try session.redo()
+                return nil
+            }
+        }
+
+        private typealias Work = @Sendable (inout EditSession) throws(EditSessionError) -> EditOutcome?
+
+        /// Runs `work` on a copy of the active session off the main actor, after every commit queued before it, and
+        /// keeps the result unless the session was read again meanwhile. The notice and delta it sets are about the
+        /// variant active when it was called.
+        private func commit(_ work: @escaping Work) async -> EditOutcome? {
+            // The variant active when the edit was asked for, whatever is selected by the time it runs.
+            guard let selectedRoom, let activeVariant else { return nil }
+            let key = StudioModel.key(selectedRoom, activeVariant)
+            let previous = commits
+            let task = Task<EditOutcome?, Never> { [weak self] in
+                await previous?.value
+                guard let self, let session = self.sessions[key] else { return nil }
+                let generation = self.sessionGenerations[key, default: 0]
+                let (updated, result) = await Task.detached(priority: .userInitiated) {
+                    var copy = session
+                    do throws(EditSessionError) {
+                        let outcome = try work(&copy)
+                        return (copy, Result<EditOutcome?, EditSessionError>.success(outcome))
+                    } catch {
+                        return (copy, .failure(error))
+                    }
+                }.value
+                guard self.sessionGenerations[key, default: 0] == generation else { return nil }
+                self.sessions[key] = updated
+                self.finish(result, before: session, after: updated)
+                return try? result.get()
+            }
+            commits = Task { _ = await task.value }
+            return await task.value
+        }
+
+        private func finish(
+            _ result: Result<EditOutcome?, EditSessionError>, before: EditSession, after: EditSession
+        ) {
+            switch result {
+            case .success(.refused(let refusal)):
+                notice = Notice(message: refusal.message)
+            case .success(.invalid(let issues)):
+                let problems = issues.map(\.problem).joined(separator: "; ")
+                notice = Notice(message: "The edit was not applied: the layout would not be valid (\(problems)).")
+            case .success(.applied(let delta)):
+                lastDelta = delta
+                notice = nil
+                updateEntry(from: after)
+            case .success(nil):
+                // An undo or a redo: what changed, when anything did.
+                guard before.layout != after.layout else { return }
+                lastDelta = ReportDelta(before: before.report, after: after.report)
+                notice = nil
+                updateEntry(from: after)
+            case .failure(let error):
+                switch error {
+                case .changedOnDisk, .unconfirmedSave:
+                    notice = Notice(message: error.description, offersReload: true)
+                case .store:
+                    notice = Notice(message: error.description)
+                }
+            }
+        }
+
+        private static func key(_ slug: String, _ variant: String) -> String {
+            "\(slug)/\(variant)"
+        }
+    }
+#endif

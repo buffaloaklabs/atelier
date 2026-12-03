@@ -8,7 +8,7 @@ Drawing Room (codename Atelier) designs room layouts that deterministic design r
 
 ```
 Package.swift             One SwiftPM package: AtelierCore, AtelierDesigner, AtelierDesignerTestSupport, AtelierDevModels,
-                          AtelierEvals, AtelierUSD, AtelierCLIKit, atelier, AtelierStudio
+                          AtelierEvals, AtelierUSD, AtelierCLIKit, atelier, AtelierStudio, AtelierStudioUI
 Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, schema, rules, renderer
   Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, clearance field
   Units/                  `Length`: meters to feet and inches and back
@@ -47,10 +47,13 @@ Sources/AtelierStudio/    The design studio's logic, Foundation and AtelierCore 
                           `FixtureHouse` (a house of the fixtures), `LayoutDiff` (the edits from one layout to another),
                           `ReportDelta` (a report's change, findings sorted by what changed), `EditSession` (edits, saving,
                           history, undo and redo), `LiveChecker` and `LivePolicy` (rule checks during a drag)
+Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the studio's SwiftUI views and `StudioModel`
+                          (the window's state, one `EditSession` per variant), over `AtelierStudio`
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Tests/AtelierUSDTests/    Tests for the USDZ export, which read each file back with USDKit
 Tests/AtelierStudioTests/ Tests for `AtelierStudio`, and the test that keeps it to Foundation and AtelierCore
+Tests/AtelierStudioUITests/  Tests for `StudioModel` and the views; building them makes `swift test` compile every view
 Evals/cases/              Sixteen eval cases, `<room>--<slug>.case.json`: a fixture room, a brief, a minimum soft score,
                           the soft rules that must judge a layout, and any focal point the brief requires
 Evals/reference/          A hand-authored layout per eval case that passes it, `<case>.layout.json`; `EvalReferenceTests` checks all 16
@@ -168,6 +171,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 ## Architecture rules
 
 - `AtelierCore` imports Foundation only, plus CoreGraphics, CoreText and ImageIO inside `#if canImport(…)` for the PNG rasterizer, and Yams in `Playbook/FrontMatter.swift` only, to read YAML front matter. Never UIKit, AppKit, RealityKit, ARKit, USDKit or FoundationModels.
+- `AtelierStudio` imports Foundation, `AtelierCore` and `Synchronization` only; SwiftUI and AppKit live in `AtelierStudioUI` and `Apps/AtelierMac`.
 - One coordinate frame everywhere, with no conversions: right-handed, Y up, meters, floor at y = 0. In plan view +x points right and **+z points down the page**. `yawDegrees` is counterclockwise as seen from above, in [0, 360); an item's front is its local +z, so yaw 0 faces +z and yaw 90 faces +x. `Vec2(x: 0, z: 1).rotated(byDegrees: 90)` is `(1, 0)`.
 - Because +z points down the page, "counterclockwise as seen from above" is a **negative** shoelace sum over (x, z), and `Vec2.cross` is negative for a counterclockwise turn.
 - Models never measure. Every number a model sees is computed by Core, and every number a model returns is re-measured by Core.

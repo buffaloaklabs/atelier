@@ -553,7 +553,9 @@ A project is a directory package `<Name>.atelier/`: `project.json`, `room.json`,
 
 ## Design studio
 
-The design studio is the owner's Mac app for designing a house room by room (decision 249). Its logic that can be tested without SwiftUI is the library `AtelierStudio`, which imports Foundation, `AtelierCore` and Swift's `Synchronization` only; `StudioImportTests` fails on any other import. The views will live in the SwiftPM target `AtelierStudioUI`, and the signed app in the XcodeGen project `Apps/AtelierMac`; neither exists yet.
+The design studio is the owner's Mac app for designing a house room by room (decision 249). Its logic that can be tested without SwiftUI is the library `AtelierStudio`, which imports Foundation, `AtelierCore` and Swift's `Synchronization` only; `StudioImportTests` fails on any other import. The views and the window's model live in the SwiftPM target `AtelierStudioUI`, macOS only, so `swift test` compiles every view and `just check` catches a broken one without `xcodebuild` (decision 255); the signed app will be the XcodeGen project `Apps/AtelierMac`.
+
+`StudioModel` is the window's state over the house: the rooms with their annotation gaps, the selected room's variants with each one's soft score and validity (evaluated with `.scores` off the main actor once per room selection), the active and reference variants, and one `EditSession` per variant opened, keyed `slug/variant` and kept for the window's life, so switching variants or rooms keeps each one's undo. A variant's session is opened, and evaluated in full, when it is selected. `apply`, `undo` and `redo` commit off the main actor, one at a time in the order called, and never throw: a refusal, an invalid result or a store error becomes the model's `notice`, which offers to read the variant again after `changedOnDisk` or `unconfirmedSave`. `StudioPlaybook` loads the playbook from the app bundle's `Playbook` folder, else as the CLI finds it, with the owner's override and personal profile; a layout is judged under the profile its provenance names when the playbook holds it.
 
 ### The house library
 

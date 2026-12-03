@@ -17,6 +17,7 @@ let package = Package(
         .library(name: "AtelierUSD", targets: ["AtelierUSD"]),
         .library(name: "AtelierCLIKit", targets: ["AtelierCLIKit"]),
         .library(name: "AtelierStudio", targets: ["AtelierStudio"]),
+        .library(name: "AtelierStudioUI", targets: ["AtelierStudioUI"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
     dependencies: [
@@ -54,9 +55,13 @@ let package = Package(
         .executableTarget(name: "atelier", dependencies: ["AtelierCLIKit"]),
         // Foundation and AtelierCore only: what the studio does that can be tested without SwiftUI.
         .target(name: "AtelierStudio", dependencies: ["AtelierCore"]),
+        // macOS only: the studio's SwiftUI views and model, over AtelierStudio; its sources sit inside `#if os(macOS)`.
+        .target(name: "AtelierStudioUI", dependencies: ["AtelierStudio"]),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
         .testTarget(name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
+        // Also makes `swift test` compile every view, so `just check` catches a broken app without `xcodebuild`.
+        .testTarget(name: "AtelierStudioUITests", dependencies: ["AtelierStudioUI", "AtelierStudio"]),
         .testTarget(
             name: "AtelierCLIKitTests",
             dependencies: [
