@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AppKit
     import AtelierCore
     import AtelierStudio
     import SwiftUI
@@ -60,6 +61,7 @@
     private struct EditablePlan: View {
         @Bindable var model: StudioModel
         @FocusState private var focused: Bool
+        @State private var escapeWatch = EscapeWatch()
 
         var body: some View {
             GeometryReader { geometry in
@@ -86,6 +88,7 @@
             .focusEffectDisabled()
             .focused($focused)
             .onKeyPress(action: handle)
+            .onDisappear { escapeWatch.stop() }
         }
 
         private func dragGesture(scene: PlanScene, size: CGSize) -> some Gesture {
@@ -95,9 +98,14 @@
                     guard let point = roomPoint(value.location, scene: scene, size: size) else { return }
                     let gesture = Vec2(x: value.startLocation.x, z: value.startLocation.y)
                     let start = roomPoint(value.startLocation, scene: scene, size: size)
-                    if model.gestureMoved(gesture, from: start, to: point) { focused = true }
+                    if model.gestureMoved(gesture, from: start, to: point) {
+                        focused = true
+                        // Key events do not reach the app while AppKit tracks the drag, so Escape is watched apart.
+                        escapeWatch.start { _ = model.escapePressed() }
+                    }
                 }
                 .onEnded { _ in
+                    escapeWatch.stop()
                     model.gestureEnded()
                 }
         }
@@ -133,6 +141,42 @@
             guard model.selectedItemID != nil, !model.isDragging else { return .ignored }
             Task { await model.nudgeSelected(by: offset) }
             return .handled
+        }
+    }
+
+    /// Watches Escape during a drag on the canvas (decision 267). While AppKit tracks the mouse in its own loop, key
+    /// events reach neither `onKeyPress` nor an `NSEvent` local monitor, and the main run loop runs in its event-tracking
+    /// mode; so a timer scheduled for the common modes reads Escape's state (`CGEventSource.keyState`) 100 times a
+    /// second, and `KeyPressEdge` turns the readings into presses.
+    @MainActor
+    final class EscapeWatch {
+        /// Escape's virtual key code.
+        static let escapeKeyCode: CGKeyCode = 53
+        /// How often Escape is read: a press lasts tens of milliseconds, so every 10 ms catches one.
+        static let interval: TimeInterval = 0.01
+
+        private var timer: Timer?
+
+        /// Starts watching, replacing any watch under way; `pressed` runs on each press.
+        func start(pressed: @escaping @MainActor () -> Void) {
+            stop()
+            var edge = KeyPressEdge(isDown: EscapeWatch.isEscapeDown)
+            let timer = Timer(timeInterval: EscapeWatch.interval, repeats: true) { _ in
+                MainActor.assumeIsolated {
+                    if edge.sample(isDown: EscapeWatch.isEscapeDown) { pressed() }
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            self.timer = timer
+        }
+
+        func stop() {
+            timer?.invalidate()
+            timer = nil
+        }
+
+        private static var isEscapeDown: Bool {
+            CGEventSource.keyState(.combinedSessionState, key: escapeKeyCode)
         }
     }
 
