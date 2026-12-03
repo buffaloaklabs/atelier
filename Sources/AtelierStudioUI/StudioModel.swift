@@ -119,8 +119,10 @@
         private let playbook: Playbook?
         /// Every session opened in this window, by `slug/variant`.
         private var sessions: [String: EditSession] = [:]
-        /// Bumped when a session is replaced by reading its variant again, so a commit in flight on the old one is
-        /// dropped rather than written over the new one.
+        /// Bumped when a variant's session is replaced by reading it again, or deleted. A commit reads it when it
+        /// starts to run, after the commits queued before it, and drops its result when it changed meanwhile: so a
+        /// commit already running on the old session is dropped rather than written over the new one, while one still
+        /// queued runs on the new session.
         private var sessionGenerations: [String: Int] = [:]
         /// The variant last active in each room opened, by slug.
         private var lastVariant: [String: String] = [:]
@@ -146,10 +148,13 @@
         /// The token the next drag takes.
         @ObservationIgnored var nextDragToken = 0
         @ObservationIgnored var waitingRebuild: Task<Void, Never>?
+        /// The canvas's drag gesture, identified by where it began in view points.
+        @ObservationIgnored var canvasGesture = CanvasGestureState<Vec2>()
         /// Tests awaiting a drag's state (`waitForLiveCheck`, `waitForDragScene`), resumed when it holds.
         @ObservationIgnored var stateWaiters: [StateWaiter] = []
 
         struct StateWaiter {
+            var id: UUID
             var condition: @MainActor (StudioModel) -> Bool
             var continuation: CheckedContinuation<Void, Never>
         }
@@ -173,6 +178,9 @@
             /// The refusal of the last move tried, when it was refused.
             var refusal: RefusedEdit?
             var generation = 0
+            /// The oldest generation whose check is shown: a commit landing mid-drag moves the drag onto a new base,
+            /// and checks of the old one are refused.
+            var minimumGeneration = 0
             /// The room point the pointer last moved to, so the drag can be moved again on a new base.
             var pointer: Vec2?
 
@@ -211,7 +219,7 @@
         @ObservationIgnored private var pinnedScenes: [String: (rule: RuleID?, scene: PlanScene)] = [:]
         /// Bumped by each `enterCompareAll`, so a table built for an earlier entry is dropped.
         @ObservationIgnored private var comparisonGeneration = 0
-        /// The table being built, cancelled when the person leaves Compare All or chooses another room.
+        /// The table being built, canceled when the person leaves Compare All or chooses another room.
         @ObservationIgnored private var comparisonTask:
             Task<(table: ComparisonTable, layouts: [String: Layout]), Never>?
 
@@ -329,7 +337,8 @@
                 return
             }
             sessionGenerations[key, default: 0] += 1
-            // The releases still landing were made on the session replaced, and their commits are dropped.
+            // The releases still landing go with the session replaced: their drawing is dropped here. Of their
+            // commits, one already running is dropped too; one still queued applies its move to the session read again.
             pendingReleases.removeAll { $0.key == key }
             cancelDrag()
             showLatestRelease()
@@ -373,10 +382,19 @@
         }
 
         /// Deletes a variant of the selected room from its project. Refuses the variant shown on the canvas, as the
-        /// store refuses its own active variant, with the store's message.
-        public func deleteVariant(_ name: String) {
+        /// store refuses its own active variant, with the store's message. Waits first for the commits queued, so a
+        /// save of that variant still landing cannot put it back after the store removed it (decision 266), and drops
+        /// its session.
+        public func deleteVariant(_ name: String) async {
             guard let openRoom else { return }
-            if name == activeVariant {
+            let key = StudioModel.key(openRoom.slug, name)
+            if activeKey == key {
+                notice = Notice(message: ProjectStoreError.activeVariant(name: name).description)
+                return
+            }
+            await waitForQueuedCommits()
+            // The person may have opened it meanwhile.
+            if activeKey == key {
                 notice = Notice(message: ProjectStoreError.activeVariant(name: name).description)
                 return
             }
@@ -386,13 +404,28 @@
                 notice = Notice(message: error.description)
                 return
             }
-            let key = StudioModel.key(openRoom.slug, name)
             sessions[key] = nil
             scenes[key] = nil
             sessionGenerations[key, default: 0] += 1
+            pendingReleases.removeAll { $0.key == key }
+            if lastVariant[openRoom.slug] == name { lastVariant[openRoom.slug] = nil }
+            guard selectedRoom == openRoom.slug else { return }
             variants.removeAll { $0.id == name }
             thumbnails[name] = nil
             if referenceVariant == name { referenceVariant = nil }
+        }
+
+        /// The active variant's key, `slug/variant`.
+        private var activeKey: String? {
+            selectedRoom.flatMap { room in activeVariant.map { StudioModel.key(room, $0) } }
+        }
+
+        /// Returns once every commit queued so far, and any queued while it waits, has landed.
+        func waitForQueuedCommits() async {
+            while let pending = commits {
+                await pending.value
+                if commits == pending { return }
+            }
         }
 
         /// The profile the layout's provenance names, when the playbook holds it; else `nil`.
@@ -472,15 +505,16 @@
         }
 
         /// The options of the canvas's plans (decision 260): no title or status line and no legend, which the inspector
-        /// covers; no rulers; a 1.7 m margin, wide enough at this scale for an opening label such as "WINDOW window-2" beside its wall, for the wall and opening labels, the dimensions, the scale bar and the axis
-        /// marker; and 65 scene units per meter, so the plan's fixed-size text is drawn larger against the room and
-        /// item labels read at about 9 to 12 points at the default window size with a reference beside it.
+        /// covers; no rulers; a 1.7 m margin, wide enough at this scale for an opening label such as "WINDOW window-2"
+        /// beside its wall, and for the wall and opening labels, the dimensions, the scale bar and the axis marker;
+        /// and 65 scene units per meter, so the plan's fixed-size text is drawn larger against the room and item
+        /// labels read at about 8 to 10 points at the default window size with a reference beside it.
         nonisolated static let planOptions = PlanOptions(
             showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false, showLegend: false)
 
-        /// The options of Compare All's pinned plans, three to a row: the canvas's, less the wall IDs and dimensions, which
-        /// the editing canvas shows. The margin stays the canvas's 1.7 m: at 0.9 m and at 1.25 m the opening labels
-        /// beside the side walls ("WINDOW window-1") ran off the pane.
+        /// The options of Compare All's pinned plans, three to a row: the canvas's, less the wall IDs and dimensions,
+        /// which the editing canvas shows. The margin stays the canvas's 1.7 m: at 0.9 m and at 1.25 m the opening
+        /// labels beside the side walls ("WINDOW window-1") ran off the pane.
         nonisolated static let compareOptions = PlanOptions(
             showDimensions: false, showWallIDs: false, showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7,
             showTitle: false, showLegend: false)
@@ -591,9 +625,14 @@
             repairProposal = result
         }
 
-        /// Replaces the layout with the proposal's as one undoable step named "Repair", actor `.solver`. A rejection,
-        /// or a layout changed since the proposal, changes nothing and says why.
+        /// Replaces the layout with the proposal's as one undoable step named "Repair", actor `.solver`, once the edits
+        /// queued before it have landed. A rejection, or a layout changed since the proposal, changes nothing and says
+        /// why.
         public func acceptRepair() async {
+            guard repairProposal != nil else { return }
+            // An edit queued before the click lands first; one that changes the layout drops the proposal, with its
+            // notice, so the repair cannot overwrite it (decision 266).
+            await waitForQueuedCommits()
             guard let proposal = repairProposal else { return }
             guard let basis = repairBasis, let selectedRoom, let activeVariant,
                 basis.key == StudioModel.key(selectedRoom, activeVariant), session?.layout == basis.layout
@@ -714,7 +753,7 @@
             comparisonLayouts = [:]
             pinnedScenes = [:]
             // An edit asked for before Compare All belongs in its table.
-            await commits?.value
+            await waitForQueuedCommits()
             guard mode == .compareAll, selectedRoom == openRoom.slug, comparisonGeneration == generation else { return }
             let built: (table: ComparisonTable, layouts: [String: Layout])
             if let prebuilt {
@@ -770,7 +809,7 @@
             }
         }
 
-        /// Returns to editing the active layout, its undo as it was; a table still being built is cancelled.
+        /// Returns to editing the active layout, its undo as it was; a table still being built is canceled.
         public func leaveCompareAll() {
             comparisonTask?.cancel()
             comparisonTask = nil

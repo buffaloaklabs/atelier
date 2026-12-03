@@ -59,7 +59,6 @@
     /// selection (Delete removes, R and Shift-R turn, the arrows move 1″ or with Shift 1′, Escape cancels a drag).
     private struct EditablePlan: View {
         @Bindable var model: StudioModel
-        @State private var dragging = false
         @FocusState private var focused: Bool
 
         var body: some View {
@@ -90,22 +89,16 @@
         }
 
         private func dragGesture(scene: PlanScene, size: CGSize) -> some Gesture {
+            // The model keeps the gesture's state (`CanvasGestureState`), so Escape cancels the rest of the gesture.
             DragGesture(minimumDistance: 2)
                 .onChanged { value in
                     guard let point = roomPoint(value.location, scene: scene, size: size) else { return }
-                    if !dragging {
-                        dragging = true
-                        focused = true
-                        guard let start = roomPoint(value.startLocation, scene: scene, size: size),
-                            let layout = model.displayedLayout, let id = ItemHitTest.item(at: start, in: layout)
-                        else { return }
-                        model.beginDrag(itemID: id, at: start)
-                    }
-                    model.drag(to: point)
+                    let gesture = Vec2(x: value.startLocation.x, z: value.startLocation.y)
+                    let start = roomPoint(value.startLocation, scene: scene, size: size)
+                    if model.gestureMoved(gesture, from: start, to: point) { focused = true }
                 }
                 .onEnded { _ in
-                    dragging = false
-                    Task { await model.endDrag() }
+                    model.gestureEnded()
                 }
         }
 
@@ -118,10 +111,7 @@
             let step = shift ? Length.metersPerFoot : Length.metersPerInch
             switch press.key {
             case .escape:
-                guard model.isDragging else { return .ignored }
-                model.cancelDrag()
-                dragging = false
-                return .handled
+                return model.escapePressed() ? .handled : .ignored
             case .delete, .deleteForward:
                 guard model.selectedItemID != nil else { return .ignored }
                 Task { await model.removeSelected() }

@@ -155,6 +155,33 @@
             #expect(model.notice == nil)
         }
 
+        /// A variant deleted while an edit of it is still landing waits for that edit, so its save cannot put the
+        /// variant back, and its session goes (decision 266).
+        @Test func aVariantDeletedWhileItsEditLandsStaysDeleted() async throws {
+            let house = try fixtureHouse()
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            model.selectVariant("chair-in-door-swing")
+            await model.waitForVariants()
+            let edit = Task { await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4))) }
+            await Task.yield()
+            model.selectVariant("good")
+            await model.deleteVariant("chair-in-door-swing")
+            await edit.value
+            let store = try house.store(forRoom: "living-rect")
+            #expect(!(try store.manifest().variants.contains { $0.name == "chair-in-door-swing" }))
+            #expect(throws: (any Error).self) { try store.layout(variant: "chair-in-door-swing") }
+            #expect(model.openedSession("chair-in-door-swing") == nil)
+            #expect(!model.variants.contains { $0.id == "chair-in-door-swing" })
+        }
+
+        @Test func theVariantShownCannotBeDeleted() async throws {
+            let model = try await openLivingRect()
+            await model.deleteVariant("good")
+            #expect(model.notice != nil)
+            #expect(model.openedSession("good") != nil)
+        }
+
         @Test func gapCountsComeFromTheRoom() throws {
             let model = StudioModel(house: try fixtureHouse(), playbook: nil)
             for entry in model.rooms {

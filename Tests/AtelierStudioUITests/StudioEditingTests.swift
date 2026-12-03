@@ -1,9 +1,9 @@
 #if os(macOS)
     import AtelierCore
-    import AtelierStudio
     import Foundation
     import Testing
 
+    @testable import AtelierStudio
     @testable import AtelierStudioUI
 
     /// Editing by hand in the window: drags, keys and the inspector's controls, in `living-rect/good` of a fixture
@@ -94,6 +94,31 @@
             #expect(!model.isDragging)
             #expect(model.displayedLayout == before)
             #expect(try historyCount() == 0)
+        }
+
+        /// Escape mid-drag with the pointer still moving: the gesture's later moves do not grab the item again, and its
+        /// release commits nothing (decision 266).
+        @Test func escapeCancelsTheRestOfTheGesture() async throws {
+            let model = try await openLivingRect()
+            let before = try #require(model.session?.layout)
+            let start = try #require(before.item("armchair-1")).position
+            let gesture = Vec2(x: 100, z: 200)
+            #expect(model.gestureMoved(gesture, from: start, to: start + Vec2(x: 0.1, z: 0)))
+            #expect(model.isDragging)
+            #expect(model.escapePressed())
+            #expect(!model.isDragging)
+            #expect(!model.gestureMoved(gesture, from: start, to: start + Vec2(x: 0.2, z: 0)))
+            #expect(!model.isDragging)
+            #expect(model.displayedLayout == before)
+            await model.gestureEnded()?.value
+            #expect(model.session?.layout == before)
+            #expect(model.displayedLayout == before)
+            #expect(try historyCount() == 0)
+            // The next gesture grabs the item again.
+            #expect(model.gestureMoved(Vec2(x: 101, z: 200), from: start, to: start + Vec2(x: 0.1, z: 0)))
+            #expect(model.isDragging)
+            await model.gestureEnded()?.value
+            #expect(try historyCount() == 1)
         }
 
         @Test func resizeParsesFeetAndInches() async throws {
@@ -336,6 +361,75 @@
             await nudge.value
             #expect(model.canvasDrag?.itemIDs == ["armchair-1"])
             #expect(isClose(try #require(model.dragSceneLayout?.item("sofa-1")).position, sofa + step))
+            model.cancelDrag()
+            model.pendingReleases.removeAll()
+        }
+
+        /// A commit landing mid-drag while a scene rebuild is waiting: the rebase starts the rebuild schedule over, so
+        /// a later live check still rebuilds the scene with its hard-failure overlays (decision 266).
+        @Test(.timeLimit(.minutes(1))) func aRebaseMidDragKeepsRebuildingTheScene() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let first = start + Vec2(x: 0.1, z: 0)
+            try holdRelease(of: model, to: first)
+            let sofa = try #require(model.session?.layout.item("sofa-1")).position
+            let step = Vec2(x: 0, z: -Length.metersPerInch)
+            let nudge = Task { await model.apply(.move(itemID: "sofa-1", position: sofa + step)) }
+            model.beginDrag(itemID: "armchair-1", at: first)
+            model.drag(to: first + Vec2(x: 0, z: -0.05))
+            // A rebuild is waiting when the commit lands.
+            let now = ProcessInfo.processInfo.systemUptime
+            model.rebuildSchedule.rebuilt(at: now)
+            let decision = model.rebuildSchedule.checkArrived(at: now)
+            #expect(decision != .now)
+            await nudge.value
+            #expect(isClose(try #require(model.dragSceneLayout?.item("sofa-1")).position, sofa + step))
+            // Into the door swing, a hard failure.
+            model.drag(to: Vec2(x: 3.35, z: 0.75))
+            let shown = try #require(model.displayedLayout)
+            await model.waitForLiveCheck(generation: try #require(model.drag).generation)
+            #expect(model.liveCheck?.layout == shown)
+            await model.waitForDragScene(showing: shown)
+            #expect(model.dragSceneLayout == shown)
+            #expect(model.dragScene?.elements.contains { $0.style == .violation } == true)
+            model.cancelDrag()
+            model.pendingReleases.removeAll()
+        }
+
+        /// A live check of the layout before a commit landed mid-drag, delivered after it, is not shown.
+        @Test func aCheckFromBeforeARebaseIsRefused() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let sofa = try #require(model.session?.layout.item("sofa-1")).position
+            let nudge = Task {
+                await model.apply(.move(itemID: "sofa-1", position: sofa + Vec2(x: 0, z: -Length.metersPerInch)))
+            }
+            model.beginDrag(itemID: "armchair-1", at: start)
+            model.drag(to: start + Vec2(x: 0.05, z: 0))
+            let old = try #require(model.dragPreview)
+            let state = try #require(model.drag)
+            await nudge.value
+            let session = try #require(model.session)
+            let hard = RuleCatalog.standard.evaluate(prepared: session.room, layout: old, mode: .hardOnly)
+            model.receive(
+                LiveChecker.Check(generation: state.generation, layout: old, hard: hard, soft: nil),
+                from: state.checker)
+            // A check of the new base may already have arrived; the old one never shows.
+            #expect(model.liveCheck.map { $0.layout != old } ?? true)
+            model.cancelDrag()
+        }
+
+        /// Grabbing an item again before its invalid release lands keeps the invalid banner and its marks up.
+        @Test func aGrabBeforeAnInvalidReleaseLandsKeepsTheBanner() async throws {
+            let model = try await openLivingRect()
+            #expect(model.session?.report.isValid == true)
+            let swing = Vec2(x: 3.35, z: 0.75)
+            try holdRelease(of: model, to: swing)
+            #expect(model.displayedReport?.isValid == false)
+            model.beginDrag(itemID: "armchair-1", at: swing)
+            #expect(model.isDragging)
+            #expect(model.displayedReport?.isValid == false)
+            #expect(model.dragScene?.elements.contains { $0.style == .violation } == true)
             model.cancelDrag()
             model.pendingReleases.removeAll()
         }

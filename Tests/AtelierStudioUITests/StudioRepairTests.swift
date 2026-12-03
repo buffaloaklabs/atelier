@@ -84,6 +84,23 @@
             #expect(model.repairLockedCount == locked.count)
         }
 
+        /// An edit still queued when the repair is accepted lands first and drops the proposal, rather than being
+        /// replaced by the repaired layout (decision 266).
+        @Test func anEditQueuedBeforeAcceptingIsKept() async throws {
+            let model = try await openBroken()
+            await model.proposeRepair()
+            #expect(model.repairProposal?.layout != nil)
+            let moved = Vec2(x: 3.9, z: 4.4)
+            let edit = Task { await model.apply(.move(itemID: "plant-1", position: moved)) }
+            await Task.yield()
+            await model.acceptRepair()
+            await edit.value
+            #expect(model.session?.layout.item("plant-1")?.position == moved)
+            #expect(model.session?.undoName != "Repair")
+            #expect(model.repairProposal == nil)
+            #expect(model.notice?.message.contains("repair") == true, "\(String(describing: model.notice))")
+        }
+
         /// An edit made while repair runs drops the proposal, and says so.
         @Test func anEditDuringRepairDropsTheProposal() async throws {
             let model = try await openBroken()

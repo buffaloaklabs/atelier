@@ -13,10 +13,10 @@
         }
 
         /// The report the inspector reads: during a drag, and from release until its commit lands, the hard report of
-        /// the layout drawn (the latest live check's, or the released layout's), so the invalid banner never drops
-        /// out; else the session's.
+        /// the layout drawn (the latest live check's, else the released layout's, which a drag grabbed before that
+        /// release lands starts with), so the invalid banner never drops out; else the session's.
         public var displayedReport: RuleReport? {
-            if dragPreview != nil, let hard = releaseReport ?? liveCheck?.hard { return hard }
+            if dragPreview != nil, let hard = liveCheck?.hard ?? releaseReport { return hard }
             return session?.report
         }
 
@@ -46,6 +46,45 @@
         public func select(at roomPoint: Vec2) {
             guard let layout = displayedLayout else { return }
             selectedItemID = ItemHitTest.item(at: roomPoint, in: layout)
+        }
+
+        // MARK: The canvas's gesture
+
+        /// The canvas's drag gesture moved to `point` (room meters). `gesture` tells one gesture from the next (the
+        /// canvas passes where it began, in view points), and its first move grabs the item under `start`, its start in
+        /// room meters. A gesture canceled with Escape is ignored until it ends (`CanvasGestureState`, decision 266).
+        /// Returns whether this move began the gesture.
+        @discardableResult
+        public func gestureMoved(_ gesture: Vec2, from start: Vec2?, to point: Vec2) -> Bool {
+            switch canvasGesture.changed(gesture) {
+            case .ignore:
+                return false
+            case .begin:
+                if let start, let layout = displayedLayout, let id = ItemHitTest.item(at: start, in: layout) {
+                    beginDrag(itemID: id, at: start)
+                }
+                drag(to: point)
+                return true
+            case .move:
+                drag(to: point)
+                return false
+            }
+        }
+
+        /// The canvas's drag gesture ended. The gesture's state changes at once, so the next gesture begins afresh;
+        /// the drag's commit runs in the task returned, `nil` when the gesture was canceled or there is no drag.
+        @discardableResult
+        public func gestureEnded() -> Task<Void, Never>? {
+            guard canvasGesture.ended(), drag != nil else { return nil }
+            return Task { await self.endDrag() }
+        }
+
+        /// Escape: abandons the drag and the rest of the gesture under way. Returns whether there was either.
+        public func escapePressed() -> Bool {
+            let canceledGesture = canvasGesture.cancel()
+            guard isDragging || canceledGesture else { return false }
+            cancelDrag()
+            return true
         }
 
         // MARK: Dragging
@@ -79,12 +118,19 @@
             dragSceneLayout = nil
             dragBounds = bounds
             if base != session.layout {
-                // The last drag's move is still landing: draw it, so this drag's items move from where they show.
+                // The last drag's move is still landing: draw it, so this drag's items move from where they show, with
+                // its hard report and overlays until this drag's first live check, so the banner stays up (decision
+                // 266).
                 dragPreview = base
-                var scene = PlanSceneBuilder.build(
-                    room: session.room.room, layout: base, report: nil, options: StudioModel.planOptions)
-                if let bounds { scene.bounds = bounds }
-                dragScene = scene
+                if let release = pendingReleases.last(where: { $0.key == key && $0.layout == base }) {
+                    dragScene = release.scene
+                    releaseReport = release.report
+                } else {
+                    var scene = PlanSceneBuilder.build(
+                        room: session.room.room, layout: base, report: nil, options: StudioModel.planOptions)
+                    if let bounds { scene.bounds = bounds }
+                    dragScene = scene
+                }
                 dragSceneLayout = base
             }
             nextDragToken += 1
@@ -207,7 +253,15 @@
             state.base = base
             state.start = item.position
             state.preview = nil
+            // A check still in flight is of the old base: only checks of the moves made from here are shown.
+            state.minimumGeneration = state.generation + 1
             drag = state
+            // The last check and any rebuild waiting were of the old base, and the schedule starts over, so the next
+            // check rebuilds the scene at once rather than waiting on a rebuild that was canceled (decision 266).
+            liveCheck = nil
+            waitingRebuild?.cancel()
+            waitingRebuild = nil
+            rebuildSchedule = SceneRebuildSchedule()
             if base != session.layout {
                 // As `beginDrag` does: draw the new base, so an item the commit moved is not drawn shifted by the
                 // drag's offset against a scene built before it moved.
@@ -217,10 +271,6 @@
                 if let dragBounds { scene.bounds = dragBounds }
                 dragScene = scene
                 dragSceneLayout = base
-                // The last check and any rebuild waiting were of the old base.
-                liveCheck = nil
-                waitingRebuild?.cancel()
-                waitingRebuild = nil
             } else {
                 dragPreview = nil
                 dragScene = nil
@@ -250,12 +300,12 @@
             releaseReport = nil
         }
 
-        /// A live check arrived: keep it when it is the newest for this drag, and rebuild the scene as
-        /// `SceneRebuildSchedule` says.
-        private func receive(_ check: LiveChecker.Check, from checker: LiveChecker) {
-            guard let state = drag, state.checker === checker, check.generation >= (liveCheck?.generation ?? 0) else {
-                return
-            }
+        /// A live check arrived: keep it when it is the newest for this drag and of its current base, and rebuild the
+        /// scene as `SceneRebuildSchedule` says.
+        func receive(_ check: LiveChecker.Check, from checker: LiveChecker) {
+            guard let state = drag, state.checker === checker,
+                check.generation >= max(state.minimumGeneration, liveCheck?.generation ?? 0)
+            else { return }
             let key = state.key
             liveCheck = check
             resumeWaiters()
@@ -303,11 +353,32 @@
             await waitUntil { model in model.drag == nil || model.dragScene != nil }
         }
 
+        /// Returns once the drag's scene has been rebuilt from `layout`, or the drag has ended.
+        func waitForDragScene(showing layout: Layout) async {
+            await waitUntil { model in model.drag == nil || model.dragSceneLayout == layout }
+        }
+
+        /// Returns once `condition` holds, or the task is canceled (a test's time limit), so a regression fails the
+        /// test rather than hanging the run.
         private func waitUntil(_ condition: @escaping @MainActor (StudioModel) -> Bool) async {
             guard !condition(self) else { return }
-            await withCheckedContinuation { continuation in
-                stateWaiters.append(StateWaiter(condition: condition, continuation: continuation))
+            let id = UUID()
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    guard !Task.isCancelled else {
+                        continuation.resume()
+                        return
+                    }
+                    stateWaiters.append(StateWaiter(id: id, condition: condition, continuation: continuation))
+                }
+            } onCancel: {
+                Task { @MainActor [weak self] in self?.resumeWaiter(id) }
             }
+        }
+
+        private func resumeWaiter(_ id: UUID) {
+            guard let index = stateWaiters.firstIndex(where: { $0.id == id }) else { return }
+            stateWaiters.remove(at: index).continuation.resume()
         }
 
         /// Resumes every waiter whose condition now holds.

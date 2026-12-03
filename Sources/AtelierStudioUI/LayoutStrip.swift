@@ -35,7 +35,7 @@
                 "Delete the layout “\(pendingDeletion ?? "")”?", isPresented: deletionPresented,
                 presenting: pendingDeletion
             ) { name in
-                Button("Delete", role: .destructive) { model.deleteVariant(name) }
+                Button("Delete", role: .destructive) { Task { await model.deleteVariant(name) } }
                 Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("The layout's file is removed from the room. Its history stays.")
