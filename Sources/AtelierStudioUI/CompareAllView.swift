@@ -113,6 +113,10 @@
                     }
                     Spacer(minLength: 4)
                     if let column {
+                        Text(column.profileID ?? "no profile")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                         if !column.isValid {
                             InvalidTag()
                         }
@@ -144,8 +148,9 @@
 
     // MARK: The table
 
-    /// One row per rule and one column per layout. The rule names stay put while the columns scroll sideways, and the
-    /// layouts' names stay put while the rows scroll.
+    /// One row per rule and one column per layout, the pinned layouts first (`StudioModel.displayedColumns`). The rule
+    /// names and the pinned columns stay put while the other columns scroll sideways, and the layouts' names stay put
+    /// while the rows scroll.
     private struct RuleTable: View {
         @Bindable var model: StudioModel
         @State private var scrollX: CGFloat = 0
@@ -157,16 +162,18 @@
 
         var body: some View {
             let columns = model.comparison?.columns ?? []
+            let order = model.displayedColumns
+            let pinnedCount = order.prefix { model.pinnedVariants.contains(columns[$0].id) }.count
+            let layout = ColumnLayout(columns: columns, order: order, pinnedCount: pinnedCount)
             let rows = model.displayedRows
             ScrollView([.horizontal, .vertical]) {
                 LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
                     Section {
                         ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                            RuleRow(
-                                model: model, row: row, columns: columns, isOdd: index % 2 == 1, scrollX: scrollX)
+                            RuleRow(model: model, row: row, layout: layout, isOdd: index % 2 == 1, scrollX: scrollX)
                         }
                     } header: {
-                        HeaderRow(model: model, columns: columns, scrollX: scrollX)
+                        HeaderRow(model: model, layout: layout, scrollX: scrollX)
                     }
                 }
             }
@@ -179,32 +186,60 @@
         }
     }
 
+    /// Which columns are shown where: the pinned ones in the group that stays put beside the rule names, the rest in
+    /// the part that scrolls. Indices are into the table's columns and each row's cells.
+    private struct ColumnLayout {
+        let columns: [ComparisonTable.Column]
+        let order: [Int]
+        let pinnedCount: Int
+
+        var pinned: [Int] { Array(order.prefix(pinnedCount)) }
+        var scrolling: [Int] { Array(order.dropFirst(pinnedCount)) }
+        /// The width of the rule names and the pinned columns.
+        var frozenWidth: CGFloat { RuleTable.nameWidth + CGFloat(pinnedCount) * RuleTable.columnWidth }
+    }
+
+    /// The frozen group's edge, heavier than a column's.
+    private struct FrozenEdge: View {
+        var body: some View {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 2)
+        }
+    }
+
     /// The table's header: a corner over the rule names, then each layout's name, profile and plain score. A click
     /// pins or unpins the layout, a double click edits it.
     private struct HeaderRow: View {
         let model: StudioModel
-        let columns: [ComparisonTable.Column]
+        let layout: ColumnLayout
         let scrollX: CGFloat
 
         var body: some View {
             HStack(spacing: 0) {
-                ForEach(columns) { column in
-                    ColumnHeader(model: model, column: column)
+                ForEach(layout.scrolling, id: \.self) { index in
+                    ColumnHeader(model: model, column: layout.columns[index])
                 }
             }
-            .padding(.leading, RuleTable.nameWidth)
+            .padding(.leading, layout.frozenWidth)
             .overlay(alignment: .topLeading) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Rule")
-                        .font(.callout.weight(.semibold))
-                    Text("Click a layout to pin it")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Rule")
+                            .font(.callout.weight(.semibold))
+                        Text("Click a layout to pin it")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(width: RuleTable.nameWidth, height: RuleTable.headerHeight, alignment: .leading)
+                    .overlay(alignment: .trailing) { ColumnRule() }
+                    ForEach(layout.pinned, id: \.self) { index in
+                        ColumnHeader(model: model, column: layout.columns[index])
+                    }
                 }
-                .padding(.horizontal, 10)
-                .frame(width: RuleTable.nameWidth, height: RuleTable.headerHeight, alignment: .leading)
                 .background(.bar)
-                .overlay(alignment: .trailing) { ColumnRule() }
+                .overlay(alignment: .trailing) { FrozenEdge() }
                 .offset(x: scrollX)
             }
             .background(.bar)
@@ -218,7 +253,8 @@
 
         var body: some View {
             let pinned = model.pinnedVariants.contains(column.id)
-            VStack(alignment: .leading, spacing: 1) {
+            // Trailing, as the cells' values are.
+            VStack(alignment: .trailing, spacing: 1) {
                 HStack(spacing: 3) {
                     if pinned {
                         Image(systemName: "pin.fill")
@@ -227,6 +263,7 @@
                     }
                     Text(column.id)
                         .font(.caption.weight(.semibold))
+                        .multilineTextAlignment(.trailing)
                         .lineLimit(2)
                         .truncationMode(.middle)
                         .fixedSize(horizontal: false, vertical: true)
@@ -236,13 +273,13 @@
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                 HStack(spacing: 4) {
+                    if !column.isValid { InvalidTag() }
                     Text(InspectorText.score(column.plainScore))
                         .font(.caption.monospacedDigit())
-                    if !column.isValid { InvalidTag() }
                 }
             }
-            .padding(.horizontal, 6)
-            .frame(width: RuleTable.columnWidth, height: RuleTable.headerHeight, alignment: .leading)
+            .padding(.horizontal, 8)
+            .frame(width: RuleTable.columnWidth, height: RuleTable.headerHeight, alignment: .trailing)
             .background(pinned ? Color.accentColor.opacity(0.12) : .clear)
             .overlay(alignment: .trailing) { ColumnRule() }
             .contentShape(Rectangle())
@@ -254,34 +291,42 @@
         }
     }
 
-    /// One rule: its name for people and severity, then a cell per layout. A click selects the rule (or clears it),
-    /// and a double click on a cell edits that layout.
+    /// One rule: its name for people and severity, then a cell per layout, the pinned ones beside the name. A click
+    /// selects the rule (or clears it), and a double click on a cell edits that layout.
     private struct RuleRow: View {
         let model: StudioModel
         let row: ComparisonTable.Row
-        let columns: [ComparisonTable.Column]
+        let layout: ColumnLayout
         let isOdd: Bool
         let scrollX: CGFloat
 
         var body: some View {
             let selected = model.selectedRule == row.id
             HStack(spacing: 0) {
-                ForEach(Array(zip(columns, row.cells).enumerated()), id: \.element.0.id) { _, pair in
-                    CellView(cell: pair.1, severity: row.severity, isSelected: selected)
-                        .onTapGesture(count: 2) { model.edit(pair.0.id) }
-                        .onTapGesture { select() }
-                }
+                ForEach(layout.scrolling, id: \.self) { index in cell(index, selected: selected) }
             }
-            .padding(.leading, RuleTable.nameWidth)
+            .padding(.leading, layout.frozenWidth)
             .background(background(selected: selected))
             .overlay(alignment: .topLeading) {
-                RuleName(row: row, isSelected: selected)
-                    .frame(width: RuleTable.nameWidth, height: RuleTable.rowHeight, alignment: .leading)
-                    .background(nameBackground(selected: selected))
-                    .overlay(alignment: .trailing) { ColumnRule() }
-                    .offset(x: scrollX)
-                    .onTapGesture { select() }
+                HStack(spacing: 0) {
+                    RuleName(row: row, isSelected: selected)
+                        .frame(width: RuleTable.nameWidth, height: RuleTable.rowHeight, alignment: .leading)
+                        .overlay(alignment: .trailing) { ColumnRule() }
+                        .contentShape(Rectangle())
+                        .onTapGesture { select() }
+                    ForEach(layout.pinned, id: \.self) { index in cell(index, selected: selected) }
+                }
+                .background(frozenBackground(selected: selected))
+                .overlay(alignment: .trailing) { FrozenEdge() }
+                .offset(x: scrollX)
             }
+        }
+
+        private func cell(_ index: Int, selected: Bool) -> some View {
+            let variant = layout.columns[index].id
+            return CellView(cell: row.cells[index], severity: row.severity, isSelected: selected)
+                .onTapGesture(count: 2) { model.edit(variant) }
+                .onTapGesture { select() }
         }
 
         private func select() {
@@ -294,8 +339,8 @@
                 ? Color(nsColor: .alternatingContentBackgroundColors[1]) : Color(nsColor: .controlBackgroundColor)
         }
 
-        /// Opaque, so the cells scrolled under the names do not show through.
-        private func nameBackground(selected: Bool) -> some View {
+        /// Opaque, so the cells scrolled under the frozen group do not show through.
+        private func frozenBackground(selected: Bool) -> some View {
             ZStack {
                 Color(nsColor: .controlBackgroundColor)
                 background(selected: selected)

@@ -144,13 +144,6 @@
             #expect(try historyCount() == 3)
         }
 
-        /// Polls `condition` on the main actor for up to 4 s.
-        private func waitUntil(_ condition: () -> Bool) async {
-            for _ in 0..<800 where !condition() {
-                try? await Task.sleep(for: .milliseconds(5))
-            }
-        }
-
         @Test func quickNudgesAllLand() async throws {
             let model = try await openLivingRect()
             model.selectedItemID = "armchair-1"
@@ -193,12 +186,12 @@
 
         /// A second drag starts with no live check of its own, and its checks are shown, even when its generations
         /// are lower than the last drag's.
-        @Test func aSecondDragShowsItsOwnChecks() async throws {
+        @Test(.timeLimit(.minutes(1))) func aSecondDragShowsItsOwnChecks() async throws {
             let model = try await openLivingRect()
             let start = try #require(model.session?.layout.item("armchair-1")).position
             model.beginDrag(itemID: "armchair-1", at: start)
             for step in 1...10 { model.drag(to: start + Vec2(x: 0.01 * Double(step), z: 0)) }
-            await waitUntil { model.liveCheck?.generation == 10 }
+            await model.waitForLiveCheck(generation: 10)
             #expect(model.liveCheck?.generation == 10)
             let release = Task { await model.endDrag() }
             await Task.yield()
@@ -208,20 +201,20 @@
             #expect(model.dragScene == nil || model.dragSceneLayout == model.displayedLayout)
             model.drag(to: middle + Vec2(x: 0, z: -0.05))
             let shown = try #require(model.displayedLayout)
-            await waitUntil { model.liveCheck?.layout == shown }
+            await model.waitForLiveCheck(generation: try #require(model.drag).generation)
             #expect(model.liveCheck?.layout == shown)
             await model.endDrag()
             await release.value
         }
 
         /// Released where it breaks a hard rule, the invalid banner stays up from release until the commit lands.
-        @Test func theBannerStaysUpBetweenReleaseAndCommit() async throws {
+        @Test(.timeLimit(.minutes(1))) func theBannerStaysUpBetweenReleaseAndCommit() async throws {
             let model = try await openLivingRect()
             let start = try #require(model.session?.layout.item("armchair-1")).position
             model.beginDrag(itemID: "armchair-1", at: start)
             model.drag(to: Vec2(x: 3.35, z: 0.75))
             let shown = try #require(model.displayedLayout)
-            await waitUntil { model.liveCheck?.layout == shown }
+            await model.waitForLiveCheck(generation: try #require(model.drag).generation)
             #expect(model.displayedReport?.isValid == false)
             let release = Task { await model.endDrag() }
             await Task.yield()
@@ -233,13 +226,13 @@
         }
 
         /// A rebuild during a drag keeps the plan's frame and bounds, so the plan cannot rescale under the pointer.
-        @Test func aDragKeepsThePlansFrame() async throws {
+        @Test(.timeLimit(.minutes(1))) func aDragKeepsThePlansFrame() async throws {
             let model = try await openLivingRect()
             let before = try #require(model.displayedScene)
             let start = try #require(model.session?.layout.item("armchair-1")).position
             model.beginDrag(itemID: "armchair-1", at: start)
             model.drag(to: Vec2(x: 3.35, z: 0.75))
-            await waitUntil { model.dragScene != nil }
+            await model.waitForDragScene()
             let during = try #require(model.dragScene)
             #expect(during.bounds == before.bounds)
             #expect(during.frame == before.frame)

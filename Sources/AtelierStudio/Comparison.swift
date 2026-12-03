@@ -39,7 +39,7 @@ public struct ComparisonTable: Sendable {
         public var value: String?
         public var failureCount: Int
         /// The worst finding: a failing hard finding first, else the lowest-scored soft finding, else the first
-        /// applicable one; nil when not applicable.
+        /// applicable one, passing over deferred findings unless all are; nil when not applicable.
         public var finding: RuleFinding?
 
         public init(
@@ -97,9 +97,11 @@ public struct ComparisonTable: Sendable {
 /// Builds the comparison table of a room's layouts.
 public enum Comparison {
     /// Evaluates each input in full under its own profile and sets the reports side by side. Runs on the caller's
-    /// thread; the studio calls it off the main actor.
+    /// thread; the studio calls it off the main actor. When the task running it is cancelled, the inputs not yet
+    /// evaluated are left out, so the table it returns is partial and the caller drops it.
     public static func build(room: PreparedRoom, inputs: [ComparisonInput]) -> ComparisonTable {
-        let columns = inputs.map { input in
+        let columns = inputs.compactMap { input -> ComparisonTable.Column? in
+            guard !Task.isCancelled else { return nil }
             let report = RuleCatalog.standard.evaluate(
                 prepared: room, layout: input.layout, mode: .full, profile: input.profile)
             return ComparisonTable.Column(
@@ -125,12 +127,17 @@ public enum Comparison {
             failureCount: summary.failureCount, finding: worst)
     }
 
-    /// A failing hard finding first, else the lowest-scored soft finding, else the first applicable one.
+    /// A failing hard finding first, else the lowest-scored soft finding, else the first applicable one. A deferred
+    /// finding counts only when every applicable finding of the rule is deferred, since the others are what the score
+    /// reads (decision 265).
     static func worstFinding(_ findings: [RuleFinding]) -> RuleFinding? {
         if let hard = findings.first(where: { $0.severity == .hard && $0.status == .fail }) { return hard }
-        let scored = findings.filter { $0.status != .notApplicable && $0.score != nil }
+        let applicable = findings.filter { $0.status != .notApplicable }
+        let counted = applicable.filter { $0.status != .deferred }
+        let candidates = counted.isEmpty ? applicable : counted
+        let scored = candidates.filter { $0.score != nil }
         if let lowest = scored.min(by: { ($0.score ?? 1) < ($1.score ?? 1) }) { return lowest }
-        return findings.first { $0.status != .notApplicable }
+        return candidates.first
     }
 
     /// The finding's telling measurement, formatted: the first outside its acceptable range, else the first.

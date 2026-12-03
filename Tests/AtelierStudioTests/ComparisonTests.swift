@@ -89,4 +89,28 @@ struct ComparisonTests {
         #expect(table.rows.count == RuleCatalog.standard.rules.count)
         #expect(table.rows.allSatisfy { $0.cells.isEmpty && $0.spread == 0 })
     }
+    /// Under classical symmetry `sofa-floating-awkward-gap`'s worst `wallAnchoring` finding, scoring 0, is deferred;
+    /// the cell names the worst finding that still counts.
+    @Test func aDeferredFindingIsNotTheCells() throws {
+        let playbook = try Playbook.load(from: repoRoot.appending(path: "Playbook"))
+        let profile = try #require(playbook.profile(id: "classical-symmetry"))
+        let room = try PreparedRoom(try fixtureCatalog.room("living-rect"))
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "sofa-floating-awkward-gap")
+        let table = Comparison.build(
+            room: room, inputs: [ComparisonInput(variant: "gap", layout: layout, profile: profile)])
+        let column = try #require(table.columns.first)
+        #expect(column.profileID == "classical-symmetry")
+        #expect(column.plainScore == column.report.softScoreWithoutDeferrals)
+        let deferred = column.report.findings.filter { $0.ruleID == "wallAnchoring" && $0.status == .deferred }
+        #expect(!deferred.isEmpty)
+        let cell = try cell(table, "wallAnchoring", "gap")
+        #expect(cell.finding?.status != .deferred)
+        #expect(cell.finding?.status == .pass)
+    }
+
+    @Test func aRuleWhollyDeferredNamesADeferredFinding() {
+        let deferred = RuleFinding(
+            ruleID: "balance", status: .deferred, severity: .soft(weight: 1), score: 0.4, message: "deferred")
+        #expect(Comparison.worstFinding([deferred])?.status == .deferred)
+    }
 }

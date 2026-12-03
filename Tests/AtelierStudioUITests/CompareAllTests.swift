@@ -10,6 +10,26 @@
     /// pinned plans that draw the selected rule's zones.
     @MainActor
     struct CompareAllTests {
+        /// `living-rect`'s table, built once for the tests that need not build their own, since every build evaluates
+        /// all of the room's layouts in full.
+        nonisolated static let shared: (table: ComparisonTable, layouts: [String: Layout])? = {
+            guard let room = try? PreparedRoom(try fixtureCatalog.room("living-rect")) else { return nil }
+            var layouts: [String: Layout] = [:]
+            let inputs = fixtureCatalog.layouts(forRoom: "living-rect").compactMap { name -> ComparisonInput? in
+                guard let layout = try? fixtureCatalog.layout(room: "living-rect", variant: name) else { return nil }
+                layouts[name] = layout
+                return ComparisonInput(variant: name, layout: layout, profile: nil)
+            }
+            return (Comparison.build(room: room, inputs: inputs), layouts)
+        }()
+
+        /// `living-rect` in Compare All with the shared table.
+        private func compareLivingRect() async throws -> StudioModel {
+            let model = try await openLivingRect()
+            await model.enterCompareAll(prebuilt: try #require(CompareAllTests.shared))
+            return model
+        }
+
         private func openLivingRect() async throws -> StudioModel {
             let model = StudioModel(house: try fixtureHouse(), playbook: nil)
             model.selectRoom("living-rect")
@@ -29,8 +49,7 @@
         }
 
         @Test func theActiveLayoutAndTheTwoBestArePinned() async throws {
-            let model = try await openLivingRect()
-            await model.enterCompareAll()
+            let model = try await compareLivingRect()
             let table = try #require(model.comparison)
             #expect(model.pinnedVariants.count == 3)
             #expect(model.pinnedVariants.first == "good")
@@ -40,8 +59,7 @@
         }
 
         @Test func pinningKeepsAtMostThree() async throws {
-            let model = try await openLivingRect()
-            await model.enterCompareAll()
+            let model = try await compareLivingRect()
             let unpinned = try #require(model.comparison?.columns.first { !model.pinnedVariants.contains($0.id) }).id
             model.togglePin(unpinned)
             #expect(model.pinnedVariants.count == 3)
@@ -52,8 +70,7 @@
         }
 
         @Test func aSelectedRuleDrawsItsZonesOnEveryPinnedPlan() async throws {
-            let model = try await openLivingRect()
-            await model.enterCompareAll()
+            let model = try await compareLivingRect()
             model.pinnedVariants = ["good", "walkway-20-inches"]
             model.selectedRule = "passageConnectivity"
             let broken = try #require(model.pinnedScene(for: "walkway-20-inches"))
@@ -79,23 +96,20 @@
         }
 
         @Test func doubleClickingAColumnEditsIt() async throws {
-            let model = try await openLivingRect()
-            await model.enterCompareAll()
+            let model = try await compareLivingRect()
             model.edit("no-lamps")
             #expect(model.mode == .edit)
             #expect(model.activeVariant == "no-lamps")
         }
 
         @Test func theTableSortsByDifference() async throws {
-            let model = try await openLivingRect()
-            await model.enterCompareAll()
+            let model = try await compareLivingRect()
             #expect(model.displayedRows.map(\.id) == RuleCatalog.standard.rules.map(\.id))
             model.sortsByDifference = true
             #expect(model.displayedRows.map(\.id) == model.comparison?.sortedByDifference().rows.map(\.id))
         }
         @Test func cellsReadAsValueAndScore() async throws {
-            let model = try await openLivingRect()
-            await model.enterCompareAll()
+            let model = try await compareLivingRect()
             let table = try #require(model.comparison)
             func cell(_ rule: RuleID, _ variant: String) throws -> (ComparisonTable.Cell, Severity) {
                 let row = try #require(table.rows.first { $0.id == rule })
@@ -115,6 +129,30 @@
             #expect(lighting.value == nil ? lightingText.primary == score : lightingText.secondary == score)
             let absent = ComparisonTable.Cell(status: .notApplicable, score: nil, value: nil, failureCount: 0)
             #expect(CompareText.cell(absent, severity: hard).primary == "–")
+        }
+        /// An edit still committing when Compare All opens is in the table.
+        @Test func anEditStillCommittingIsCompared() async throws {
+            let model = try await openLivingRect()
+            let target = Vec2(x: 3.0, z: 2.6)
+            let edit = Task { await model.apply(.move(itemID: "armchair-1", position: target)) }
+            // The edit's commit is queued, and runs off the main actor, before Compare All opens.
+            await Task.yield()
+            await model.enterCompareAll()
+            await edit.value
+            #expect(model.comparisonLayouts["good"]?.item("armchair-1")?.position == target)
+        }
+        @Test func pinnedColumnsComeFirst() async throws {
+            let model = try await compareLivingRect()
+            let table = try #require(model.comparison)
+            model.pinnedVariants = ["good", "walkway-20-inches"]
+            let shown = model.displayedColumns.map { table.columns[$0] }
+            #expect(shown.count == table.columns.count)
+            #expect(shown.prefix(2).map(\.id) == ["good", "walkway-20-inches"])
+            let rest = shown.dropFirst(2)
+            let firstInvalid = rest.firstIndex { !$0.isValid } ?? rest.endIndex
+            #expect(rest[firstInvalid...].allSatisfy { !$0.isValid })
+            let valid = rest[..<firstInvalid]
+            #expect(zip(valid, valid.dropFirst()).allSatisfy { $0.plainScore >= $1.plainScore })
         }
     }
 #endif

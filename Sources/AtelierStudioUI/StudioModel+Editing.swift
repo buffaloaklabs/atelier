@@ -217,6 +217,10 @@
                 if let dragBounds { scene.bounds = dragBounds }
                 dragScene = scene
                 dragSceneLayout = base
+                // The last check and any rebuild waiting were of the old base.
+                liveCheck = nil
+                waitingRebuild?.cancel()
+                waitingRebuild = nil
             } else {
                 dragPreview = nil
                 dragScene = nil
@@ -228,6 +232,7 @@
 
         private func stopDrag(_ state: DragState) {
             drag = nil
+            defer { resumeWaiters() }
             draggedItemID = nil
             state.checker.finish()
             state.listener.cancel()
@@ -253,6 +258,7 @@
             }
             let key = state.key
             liveCheck = check
+            resumeWaiters()
             let now = ProcessInfo.processInfo.systemUptime
             switch rebuildSchedule.checkArrived(at: now) {
             case .now:
@@ -279,6 +285,36 @@
             if let dragBounds { scene.bounds = dragBounds }
             dragScene = scene
             dragSceneLayout = check.layout
+            resumeWaiters()
+        }
+
+        // MARK: Waiting, for tests
+
+        /// Returns once the drag's newest live check is of generation `generation` or later, or the drag has ended:
+        /// a test awaits this rather than a clock, so a loaded machine cannot fail it.
+        func waitForLiveCheck(generation: Int) async {
+            await waitUntil { model in
+                model.drag == nil || (model.liveCheck?.generation ?? -1) >= generation
+            }
+        }
+
+        /// Returns once the drag's scene has been rebuilt from a live check, or the drag has ended.
+        func waitForDragScene() async {
+            await waitUntil { model in model.drag == nil || model.dragScene != nil }
+        }
+
+        private func waitUntil(_ condition: @escaping @MainActor (StudioModel) -> Bool) async {
+            guard !condition(self) else { return }
+            await withCheckedContinuation { continuation in
+                stateWaiters.append(StateWaiter(condition: condition, continuation: continuation))
+            }
+        }
+
+        /// Resumes every waiter whose condition now holds.
+        func resumeWaiters() {
+            let ready = stateWaiters.filter { $0.condition(self) }
+            stateWaiters.removeAll { $0.condition(self) }
+            for waiter in ready { waiter.continuation.resume() }
         }
 
         // MARK: The selected item
