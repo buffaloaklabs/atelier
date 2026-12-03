@@ -1,0 +1,65 @@
+#if os(macOS)
+    import AtelierStudio
+    import SwiftUI
+
+    /// The house's rooms, each with how many things it still needs from a person. Pieces and imports join it in later
+    /// phases.
+    struct Sidebar: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            // Rows drawn by hand rather than a selectable `List`, whose selection highlight a window snapshot draws as
+            // a solid black bar over the row's text.
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("House")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                        .padding(.top, 10)
+                        .padding(.bottom, 4)
+                    ForEach(model.rooms) { room in
+                        RoomRow(room: room, isSelected: room.id == model.selectedRoom)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                if room.id != model.selectedRoom { model.selectRoom(room.id) }
+                            }
+                    }
+                }
+                .padding(.horizontal, 8)
+            }
+            .background(.background.secondary)
+        }
+    }
+
+    /// A room in the sidebar: its name, and how many annotation gaps it still has open, or why it cannot be opened.
+    private struct RoomRow: View {
+        let room: StudioModel.RoomEntry
+        let isSelected: Bool
+
+        var body: some View {
+            HStack {
+                Label(room.name, systemImage: "square.split.bottomrightquarter")
+                    .foregroundStyle(isSelected ? Color.white : Color.primary)
+                Spacer()
+                if let problem = room.problem {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.yellow)
+                        .help(problem)
+                } else if room.gapCount > 0 {
+                    Text("\(room.gapCount)")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .background(.quaternary, in: Capsule())
+                        .help(room.gapCount == 1 ? "1 thing to fill in" : "\(room.gapCount) things to fill in")
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 5)
+            .background(
+                RoundedRectangle(cornerRadius: 5).fill(isSelected ? Color.accentColor : Color.clear))
+        }
+    }
+#endif

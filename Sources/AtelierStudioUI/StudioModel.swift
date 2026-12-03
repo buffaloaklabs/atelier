@@ -58,7 +58,16 @@
         /// The selected room's variants in the project's order, once evaluated; empty until then.
         public private(set) var variants: [VariantEntry] = []
         public private(set) var activeVariant: String?
-        public var referenceVariant: String?
+        /// The variant drawn beside the active one; its session is opened when it is set.
+        public var referenceVariant: String? {
+            didSet {
+                guard let referenceVariant, referenceVariant != oldValue else { return }
+                openReference(referenceVariant)
+            }
+        }
+        /// Each variant's plan for the strip, built at `PlanCanvas.Detail.thumbnail`'s options off the main actor with
+        /// the room's variants, and again after a commit changes that variant's layout.
+        public private(set) var thumbnails: [String: PlanScene] = [:]
         public var mode: Mode = .edit
         public var selectedItemID: String?
         /// The latest live check during a drag; `nil` outside one.
@@ -87,6 +96,14 @@
         private var variantsTask: Task<Void, Never>?
         /// The last commit queued; the next waits for it.
         private var commits: Task<Void, Never>?
+        /// The plans drawn on the canvas, by `slug/variant`, with the layout and report each was built from.
+        @ObservationIgnored private var scenes: [String: CachedScene] = [:]
+
+        private struct CachedScene {
+            var layout: Layout
+            var report: RuleReport
+            var scene: PlanScene
+        }
 
         private struct OpenRoom {
             var slug: String
@@ -139,6 +156,7 @@
             openRoom = OpenRoom(slug: slug, store: store, room: prepared)
             selectedRoom = slug
             variants = []
+            thumbnails = [:]
             referenceVariant = nil
             selectedItemID = nil
             liveCheck = nil
@@ -184,6 +202,62 @@
             if let session = sessions[key] { updateEntry(from: session, room: openRoom.slug) }
         }
 
+        /// Opens the reference's session, so its plan can be drawn; clears the reference when it cannot be opened.
+        private func openReference(_ name: String) {
+            guard let openRoom else { return }
+            let key = StudioModel.key(openRoom.slug, name)
+            guard sessions[key] == nil else { return }
+            do {
+                sessions[key] = try openSession(name, in: openRoom)
+            } catch {
+                notice = Notice(message: "Variant '\(name)' cannot be opened: \(error.description)")
+                referenceVariant = nil
+            }
+        }
+
+        /// The session of a variant of the selected room already opened (the active one or the reference).
+        public func openedSession(_ variant: String) -> EditSession? {
+            guard let selectedRoom else { return nil }
+            return sessions[StudioModel.key(selectedRoom, variant)]
+        }
+
+        /// The full plan of a variant of the selected room whose session is open, with its report, built once per
+        /// layout and report and kept until either changes.
+        public func planScene(for variant: String) -> PlanScene? {
+            guard let selectedRoom, let session = openedSession(variant) else { return nil }
+            let key = StudioModel.key(selectedRoom, variant)
+            if let cached = scenes[key], cached.layout == session.layout, cached.report == session.report {
+                return cached.scene
+            }
+            let scene = PlanSceneBuilder.build(
+                room: session.room.room, layout: session.layout, report: session.report, options: PlanOptions())
+            scenes[key] = CachedScene(layout: session.layout, report: session.report, scene: scene)
+            return scene
+        }
+
+        /// Deletes a variant of the selected room from its project. Refuses the variant shown on the canvas, as the
+        /// store refuses its own active variant, with the store's message.
+        public func deleteVariant(_ name: String) {
+            guard let openRoom else { return }
+            if name == activeVariant {
+                notice = Notice(message: ProjectStoreError.activeVariant(name: name).description)
+                return
+            }
+            do {
+                try openRoom.store.removeVariant(named: name)
+            } catch {
+                notice = Notice(message: error.description)
+                return
+            }
+            let key = StudioModel.key(openRoom.slug, name)
+            sessions[key] = nil
+            scenes[key] = nil
+            sessionGenerations[key, default: 0] += 1
+            variants.removeAll { $0.id == name }
+            thumbnails[name] = nil
+            if referenceVariant == name { referenceVariant = nil }
+        }
+
         /// The profile the layout's provenance names, when the playbook holds it; else `nil`.
         public func profile(for layout: Layout) -> DesignProfile? {
             StudioModel.profile(for: layout, in: playbook)
@@ -219,18 +293,19 @@
                 let scoring = Task.detached(priority: .userInitiated) {
                     // Selecting another room cancels this task and, through the handler below, the scoring: the
                     // variants still queued are skipped.
-                    names.compactMap { name -> VariantEntry? in
+                    names.compactMap { name -> (VariantEntry, PlanScene?)? in
                         guard !Task.isCancelled else { return nil }
                         return StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook)
                     }
                 }
-                let entries = await withTaskCancellationHandler {
+                let evaluated = await withTaskCancellationHandler {
                     await scoring.value
                 } onCancel: {
                     scoring.cancel()
                 }
                 guard let self, !Task.isCancelled, self.selectedRoom == slug else { return }
-                self.variants = entries
+                self.variants = evaluated.map(\.0)
+                for (entry, thumbnail) in evaluated { self.thumbnails[entry.id] = thumbnail }
                 // A commit may have finished while the list was evaluated; its session's report is newer.
                 for name in names {
                     if let session = self.sessions[StudioModel.key(slug, name)] {
@@ -242,17 +317,45 @@
 
         nonisolated private static func evaluateVariant(
             _ name: String, store: ProjectStore, room: PreparedRoom, playbook: Playbook?
-        ) -> VariantEntry {
+        ) -> (VariantEntry, PlanScene?) {
             do {
                 let layout = try store.layout(variant: name)
                 let profile = StudioModel.profile(for: layout, in: playbook)
                 let report = RuleCatalog.standard.evaluate(
                     prepared: room, layout: layout, mode: .scores, profile: profile)
-                return VariantEntry(
+                let entry = VariantEntry(
                     id: name, softScore: report.softScore, isValid: report.isValid,
                     profileID: layout.provenance.profileID, problem: nil)
+                return (entry, thumbnail(room: room.room, layout: layout, report: report))
             } catch {
-                return VariantEntry(id: name, softScore: 0, isValid: false, profileID: nil, problem: error.description)
+                let entry = VariantEntry(
+                    id: name, softScore: 0, isValid: false, profileID: nil, problem: error.description)
+                return (entry, nil)
+            }
+        }
+
+        /// The options of a strip thumbnail: no dimensions, wall IDs, rulers or clearances, which it does not draw.
+        nonisolated static let thumbnailOptions = PlanOptions(
+            showClearances: .none, showDimensions: false, showWallIDs: false, showCoordinateTicks: false)
+
+        /// A variant's plan for the strip, whose hard failures are drawn in red.
+        nonisolated static func thumbnail(room: Room, layout: Layout, report: RuleReport) -> PlanScene {
+            PlanSceneBuilder.build(room: room, layout: layout, report: report, options: thumbnailOptions)
+        }
+
+        /// Builds a variant's thumbnail again off the main actor after a commit, and keeps it when the variant's
+        /// session still holds that layout.
+        private func refreshThumbnail(of session: EditSession, room slug: String) {
+            let layout = session.layout
+            let report = session.report
+            let room = session.room.room
+            let key = StudioModel.key(slug, session.variant)
+            Task { [weak self] in
+                let scene = await Task.detached(priority: .utility) {
+                    StudioModel.thumbnail(room: room, layout: layout, report: report)
+                }.value
+                guard let self, self.selectedRoom == slug, self.sessions[key]?.layout == layout else { return }
+                self.thumbnails[session.variant] = scene
             }
         }
 
@@ -266,6 +369,7 @@
             variants[index].isValid = session.report.isValid
             variants[index].profileID = session.layout.provenance.profileID
             variants[index].problem = nil
+            refreshThumbnail(of: session, room: room)
         }
 
         // MARK: Edits

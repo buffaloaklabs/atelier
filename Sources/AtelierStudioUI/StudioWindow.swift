@@ -2,78 +2,41 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The studio's window: the rooms on the left and the selected room on the right. Task 18 fills in the canvas, the
-    /// reference plan, the strip of layouts and the inspector.
+    /// The studio's window, concept A's plan table (decision 249): the house's rooms on the left, the edited plan with a
+    /// reference beside it in the middle over a strip of every layout of the room, and the inspector on the right.
     struct StudioWindow: View {
         @Bindable var model: StudioModel
 
         var body: some View {
-            // A plain split rather than `NavigationSplitView`, whose floating sidebar draws in layers a window snapshot
+            // Plain splits rather than `NavigationSplitView`, whose floating sidebar draws in layers a window snapshot
             // cannot capture, so `--screenshot` would show it empty.
             HSplitView {
-                List(selection: roomSelection) {
-                    Section("Rooms") {
-                        ForEach(model.rooms) { room in
-                            RoomRow(room: room).tag(room.id)
-                        }
-                    }
-                }
-                .listStyle(.inset)
-                .frame(minWidth: 200, idealWidth: 240, maxWidth: 320)
-                detail
-                    .frame(minWidth: 500)
+                Sidebar(model: model)
+                    .frame(minWidth: 180, idealWidth: 210, maxWidth: 300)
+                center
+                    .frame(minWidth: 480, maxWidth: .infinity)
+                Inspector(model: model)
+                    .frame(minWidth: 260, idealWidth: 300, maxWidth: 400)
             }
+            .toolbar { StudioToolbar(model: model) }
+            .navigationTitle(title)
         }
 
-        private var roomSelection: Binding<String?> {
-            Binding(
-                get: { model.selectedRoom },
-                set: { slug in
-                    if let slug { model.selectRoom(slug) }
-                })
+        private var title: String {
+            model.rooms.first { $0.id == model.selectedRoom }?.name ?? "Drawing Room"
         }
 
         @ViewBuilder
-        private var detail: some View {
-            if let room = model.rooms.first(where: { $0.id == model.selectedRoom }) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(room.name).font(.title2.bold())
-                    if let variant = model.activeVariant {
-                        Text("Layout: \(variant)").foregroundStyle(.secondary)
-                    }
-                    Text("\(model.variants.count) layouts").foregroundStyle(.secondary)
-                    if let notice = model.notice {
-                        Text(notice.message).foregroundStyle(.red)
-                    }
-                    Spacer()
+        private var center: some View {
+            if model.selectedRoom != nil {
+                VStack(spacing: 0) {
+                    CanvasArea(model: model)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Divider()
+                    LayoutStrip(model: model)
                 }
-                .padding()
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 ContentUnavailableView("No Room Selected", systemImage: "square.split.2x2")
-            }
-        }
-    }
-
-    /// A room in the sidebar: its name, and how many things it still needs from a person.
-    private struct RoomRow: View {
-        let room: StudioModel.RoomEntry
-
-        var body: some View {
-            HStack {
-                Text(room.name)
-                Spacer()
-                if room.problem != nil {
-                    Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .help(room.problem ?? "")
-                } else if room.gapCount > 0 {
-                    Text("\(room.gapCount)")
-                        .font(.caption.monospacedDigit())
-                        .padding(.horizontal, 6)
-                        .background(.orange.opacity(0.25), in: Capsule())
-                        .help("\(room.gapCount) things to fill in")
-                }
             }
         }
     }
