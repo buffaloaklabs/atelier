@@ -70,6 +70,26 @@ struct ProfileFitTests {
         #expect((symmetry.miss ?? 0) > 0)
     }
 
+    /// A distance's miss is over `tendencyDistanceScale` (1.0 m): `diningGap` 1.0 m against a minimum of 2.0 m misses by
+    /// the whole scale, 1, and `searchMiss` reads it the same; at 1.5 m both read 0.5; at 0.5 m the reported miss is
+    /// capped at 1 while `searchMiss` rises past it on its tail, `1 + 0.2 × (1 − e^−0.5)`.
+    @Test func aDistanceTargetMissesOverItsScale() {
+        let constants = RuleConstants.standard
+        let profile = Self.profile([Tendency(measure: .diningGap, minimum: 2.0, maximum: nil)])
+        func fit(_ gap: Double) -> ProfileFit {
+            ProfileFit.fit(TendencyReadings([.diningGap: gap]), profile: profile, constants: constants)
+        }
+        #expect(ProfileFit.scale(of: .diningGap, constants: constants) == 1.0)
+        #expect(abs(fit(1.0).miss - 1) < 1e-12)
+        #expect(abs(fit(1.0).searchMiss(constants: constants) - 1) < 1e-12)
+        #expect(abs(fit(1.5).miss - 0.5) < 1e-12)
+        #expect(abs(fit(1.5).searchMiss(constants: constants) - 0.5) < 1e-12)
+        #expect(fit(1.5).inside == 0 && fit(1.5).targeted == 1)
+        #expect(abs(fit(0.5).miss - 1) < 1e-12)
+        #expect(abs(fit(0.5).searchMiss(constants: constants) - (1 + 0.2 * (1 - exp(-0.5)))) < 1e-12)
+        #expect(fit(2.0).miss == 0 && fit(2.0).inside == 1)
+    }
+
     @Test func anUnmeasuredTargetIsNotCounted() throws {
         let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
         let empty = makeLayout(roomID: "living-rect")

@@ -10,13 +10,13 @@ sources:
     citation: "George Nelson and Henry Wright, Tomorrow's House: A Complete Guide for the Home-Builder (Simon and Schuster, 1945), pp. 17–19, 116, 139–141, pictures 33–35"
     checked: source
   - id: easier-living
-    citation: "Mary and Russel Wright, Mary and Russel Wright's Guide to Easier Living (Simon and Schuster, 1950), pp. 15–17"
+    citation: "Mary and Russel Wright, Mary and Russel Wright's Guide to Easier Living (Simon and Schuster, 1950), pp. ~15–17 (approximate: the archive.org scan's OCR)"
     checked: source
   - id: living-spaces
-    citation: "George Nelson, ed., Living Spaces (Whitney Publications, 1952), p. 58"
+    citation: "George Nelson, ed., Living Spaces (Whitney Publications, 1952), p. ~58 (approximate: the archive.org scan's OCR)"
     checked: source
   - id: herman-miller-1948
-    citation: "The Herman Miller Collection: Furniture Designed by George Nelson, Charles Eames, Isamu Noguchi, Paul Laszlo (Herman Miller Furniture Co., 1948), p. 12"
+    citation: "The Herman Miller Collection: Furniture Designed by George Nelson, Charles Eames, Isamu Noguchi, Paul Laszlo (Herman Miller Furniture Co., 1948), p. ~12 (approximate: the archive.org scan's OCR)"
     checked: source
   - id: modern-rooms
     citation: "Edgar Kaufmann Jr., Modern Rooms of the Last Fifty Years (Museum of Modern Art, 1947)"

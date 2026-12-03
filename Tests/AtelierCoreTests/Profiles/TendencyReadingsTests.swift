@@ -95,6 +95,20 @@ struct TendencyReadingsTests {
         var tall = sideboard
         tall.size.height = 0.80
         #expect(readings([tall, stand])[.casesUnderWindows] == 0)
+        // A lamp on the sideboard raises its stack above the sill, as `windowBlocking` reads it; a lamp low enough to
+        // stay under the sill does not.
+        var lamp = makeItem(
+            id: "table-lamp-1", kind: .tableLamp, width: 0.3, depth: 0.3, position: Vec2(x: 0.225, z: 2.1))
+        lamp.mount = .surface
+        lamp.elevation = 0.76
+        lamp.size.height = 0.45
+        #expect(readings([sideboard, stand, lamp])[.casesUnderWindows] == 0)
+        var lowSideboard = sideboard
+        lowSideboard.size.height = 0.5
+        var lowLamp = lamp
+        lowLamp.elevation = 0.5
+        lowLamp.size.height = 0.25
+        #expect(readings([lowSideboard, stand, lowLamp])[.casesUnderWindows] == 1)
         var aside = sideboard
         aside.position = Vec2(x: 0.225, z: 0.7)
         #expect(readings([aside, stand])[.casesUnderWindows] == 0)

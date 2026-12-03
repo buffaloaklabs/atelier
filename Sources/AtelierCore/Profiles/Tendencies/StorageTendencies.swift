@@ -6,7 +6,10 @@ import Foundation
 /// - `storageWalls`: the walls the case pieces stand against (`RoomDirections.isAgainst`), plus one for each case piece
 ///   that stands against no wall; `nil` with fewer than two case pieces, since one piece always reads 1.
 /// - `casesUnderWindows`: the case pieces that stand against a wall, overlap a window of that wall along it, and whose
-///   top, elevation plus height, is at or below that window's sill; `nil` with no case piece or no window.
+///   stack's top is at or below that window's sill; `nil` with no case piece or no window. The stack is the case with
+///   everything resting on it, directly or through other items, as `windowBlocking` reads it
+///   (`WindowBlockingRule.stacks`, from `Resting.supports`), so a TV stand carrying a TV above the sill does not count
+///   and the target never pulls toward a piece that rule marks down.
 enum StorageTendencies {
     static let caseKinds: Set<FurnitureKind> = [.bookshelf, .dresser, .sideboard, .consoleTable, .tvStand, .wardrobe]
 
@@ -36,13 +39,14 @@ enum StorageTendencies {
     static func casesUnderWindows(_ cases: [PlacedItem], _ input: TendencyInput) -> Double? {
         let windows = input.room.room.openings.filter { $0.kind == .window }
         guard !cases.isEmpty, !windows.isEmpty else { return nil }
+        let stacks = WindowBlockingRule.stacks(of: input.layout, tolerance: input.constants.restingTolerance)
         let under = cases.filter { item in
             guard let wall = wallBehind(item, input) else { return false }
             let direction = (wall.segment.b - wall.segment.a).normalized
             let along = item.footprint.corners.map { ($0 - wall.segment.a).dot(direction) }
             let low = along.min() ?? 0
             let high = along.max() ?? 0
-            let top = item.elevation + item.size.height
+            let top = stacks[item.id]?.top ?? item.elevation + item.size.height
             return windows.contains { window in
                 window.wallID == wall.id && window.offset < high && window.offset + window.width > low
                     && top <= window.sillHeight + 1e-9

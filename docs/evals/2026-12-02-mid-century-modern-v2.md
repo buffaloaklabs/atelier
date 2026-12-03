@@ -30,6 +30,8 @@ The one invalid direct layout failed `passageConnectivity` once and repair clear
 | `diningGap` ≥ 2.0 m | 0 of 4 | 0 of 2 | 1 of 2 | 1 of 2 | 0.33 |
 | `lowness` ≥ 0.7 | 3 of 22 | 11 of 11 | 12 of 12 | 11 of 11 | < 0.001 |
 
+`casesUnderWindows` was measured again, with no model call, after it came to read the top of each case's stack (the case with what rests on it, as `windowBlocking` reads it): every count above is unchanged.
+
 Every target is evidence by the rule of entry 223: the plain layouts meet each in at most half the layouts it is measured in.
 
 ## Fit to the profile

@@ -1,9 +1,11 @@
 import Foundation
 
+@testable import AtelierCore
+
 /// Prototype readings measured against plain layouts for the mid-century modern profile and not adopted as targets
 /// (decisions log entry 237; the adopted ones are `TendencyMeasure`s, read by `StorageTendencies` and
-/// `ZoneTendencies`). None is read by a profile, a rule, the solver or a report. Each returns `nil` when it has nothing
-/// to measure. A case piece is one of `StorageTendencies.caseKinds`.
+/// `ZoneTendencies`). They live in the tests, read by `CandidateTendenciesTests` alone, so no unused reading ships in
+/// Core. Each returns `nil` when it has nothing to measure. A case piece is one of `StorageTendencies.caseKinds`.
 ///
 /// - `lowCaseShare`: the share of case pieces whose top is at most `lowCaseTop`; `nil` with no case piece.
 /// - `zonesCrossed`: the zones whose hull (the convex hull of the footprints of their floor items, rugs aside, with at
