@@ -26,7 +26,8 @@
         /// `living-rect` in Compare All with the shared table.
         private func compareLivingRect() async throws -> StudioModel {
             let model = try await openLivingRect()
-            await model.enterCompareAll(prebuilt: try #require(CompareAllTests.shared))
+            guard let prebuilt = CompareAllTests.shared else { throw SharedTableNotBuilt() }
+            await model.enterCompareAll(prebuilt: prebuilt)
             return model
         }
 
@@ -138,7 +139,7 @@
             // The edit's commit is queued, and runs off the main actor, before Compare All opens.
             await Task.yield()
             await model.enterCompareAll()
-            await edit.value
+            _ = await edit.value
             #expect(model.comparisonLayouts["good"]?.item("armchair-1")?.position == target)
         }
         @Test func pinnedColumnsComeFirst() async throws {
@@ -155,4 +156,7 @@
             #expect(zip(valid, valid.dropFirst()).allSatisfy { $0.plainScore >= $1.plainScore })
         }
     }
+
+    /// The shared Compare All table could not be built, so the test that needs it cannot run.
+    private struct SharedTableNotBuilt: Error {}
 #endif

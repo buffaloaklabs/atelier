@@ -48,6 +48,8 @@
                     throw CLIModelError.unsupported("tool calling")
                 case .reasoning:
                     continue
+                case .data:
+                    throw CLIModelError.unsupported("data entries")
                 @unknown default:
                     continue
                 }

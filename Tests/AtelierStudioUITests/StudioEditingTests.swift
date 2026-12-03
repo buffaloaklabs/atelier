@@ -238,7 +238,7 @@
             let start = try #require(model.session?.layout.item("armchair-1")).position
             model.beginDrag(itemID: "armchair-1", at: start)
             model.drag(to: Vec2(x: 3.35, z: 0.75))
-            let shown = try #require(model.displayedLayout)
+            _ = try #require(model.displayedLayout)
             await model.waitForLiveCheck(generation: try #require(model.drag).generation)
             #expect(model.displayedReport?.isValid == false)
             let release = Task { await model.endDrag() }
@@ -358,7 +358,7 @@
             let nudge = Task { await model.apply(.move(itemID: "sofa-1", position: sofa + step)) }
             model.beginDrag(itemID: "armchair-1", at: first)
             model.drag(to: first + Vec2(x: 0, z: -0.05))
-            await nudge.value
+            _ = await nudge.value
             #expect(model.canvasDrag?.itemIDs == ["armchair-1"])
             #expect(isClose(try #require(model.dragSceneLayout?.item("sofa-1")).position, sofa + step))
             model.cancelDrag()
@@ -382,7 +382,7 @@
             model.rebuildSchedule.rebuilt(at: now)
             let decision = model.rebuildSchedule.checkArrived(at: now)
             #expect(decision != .now)
-            await nudge.value
+            _ = await nudge.value
             #expect(isClose(try #require(model.dragSceneLayout?.item("sofa-1")).position, sofa + step))
             // Into the door swing, a hard failure.
             model.drag(to: Vec2(x: 3.35, z: 0.75))
@@ -408,7 +408,7 @@
             model.drag(to: start + Vec2(x: 0.05, z: 0))
             let old = try #require(model.dragPreview)
             let state = try #require(model.drag)
-            await nudge.value
+            _ = await nudge.value
             let session = try #require(model.session)
             let hard = RuleCatalog.standard.evaluate(prepared: session.room, layout: old, mode: .hardOnly)
             model.receive(
