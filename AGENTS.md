@@ -8,7 +8,7 @@ Drawing Room (codename Atelier) designs room layouts that deterministic design r
 
 ```
 Package.swift             One SwiftPM package: AtelierCore, AtelierDesigner, AtelierDesignerTestSupport, AtelierDevModels,
-                          AtelierEvals, AtelierUSD, AtelierCLIKit, atelier
+                          AtelierEvals, AtelierUSD, AtelierCLIKit, atelier, AtelierStudio
 Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, schema, rules, renderer
   Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, clearance field
   Units/                  `Length`: meters to feet and inches and back
@@ -42,9 +42,11 @@ Sources/AtelierEvals/     Eval cases, the runner, the budget ledger, metrics, ru
 Sources/AtelierUSD/       The only target that imports USDKit: `USDExporter` writes a room and layout as USDZ for Quick Look
 Sources/AtelierCLIKit/    ArgumentParser commands; `AtelierCommand` is the root
 Sources/atelier/          Three-line executable that runs `AtelierCommand`
+Sources/AtelierStudio/    The design studio's logic, Foundation and AtelierCore only: `House` (the house library)
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Tests/AtelierUSDTests/    Tests for the USDZ export, which read each file back with USDKit
+Tests/AtelierStudioTests/ Tests for `AtelierStudio`, and the test that keeps it to Foundation and AtelierCore
 Evals/cases/              Sixteen eval cases, `<room>--<slug>.case.json`: a fixture room, a brief, a minimum soft score,
                           the soft rules that must judge a layout, and any focal point the brief requires
 Evals/reference/          A hand-authored layout per eval case that passes it, `<case>.layout.json`; `EvalReferenceTests` checks all 16
@@ -69,7 +71,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 
 ## Architecture summary
 
-`AtelierCore` holds everything that measures: geometry, contracts, units, JSON Schema, the design rules, the solver and repair, design profiles, their fit and deferral, the design playbook, edits, the plan renderer and project persistence. `AtelierDesigner` builds prompts and turns a model's answer into a layout (the direct path) or into a design intent the solver places (the intent path), `AtelierDevModels` runs the `claude` and `codex` CLIs as models, and `AtelierEvals` runs eval cases against models, counts calls and stores runs; `ARCHITECTURE.md` ("Models and evals") describes them, including the failure kinds, the ledger and a run's directory. `AtelierUSD` writes a room and layout as a USDZ file (`ARCHITECTURE.md`, "USDZ export"), and is the only target that imports USDKit. `AtelierCLIKit` wraps them in ArgumentParser commands, and `atelier` runs them.
+`AtelierCore` holds everything that measures: geometry, contracts, units, JSON Schema, the design rules, the solver and repair, design profiles, their fit and deferral, the design playbook, edits, the plan renderer and project persistence. `AtelierDesigner` builds prompts and turns a model's answer into a layout (the direct path) or into a design intent the solver places (the intent path), `AtelierDevModels` runs the `claude` and `codex` CLIs as models, and `AtelierEvals` runs eval cases against models, counts calls and stores runs; `ARCHITECTURE.md` ("Models and evals") describes them, including the failure kinds, the ledger and a run's directory. `AtelierUSD` writes a room and layout as a USDZ file (`ARCHITECTURE.md`, "USDZ export"), and is the only target that imports USDKit. `AtelierCLIKit` wraps them in ArgumentParser commands, and `atelier` runs them. `AtelierStudio` is the Mac design studio's logic that needs no SwiftUI, starting with the house library (`ARCHITECTURE.md`, "Design studio").
 
 ## Contracts
 

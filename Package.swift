@@ -16,6 +16,7 @@ let package = Package(
         .library(name: "AtelierEvals", targets: ["AtelierEvals"]),
         .library(name: "AtelierUSD", targets: ["AtelierUSD"]),
         .library(name: "AtelierCLIKit", targets: ["AtelierCLIKit"]),
+        .library(name: "AtelierStudio", targets: ["AtelierStudio"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
     dependencies: [
@@ -51,8 +52,11 @@ let package = Package(
             ]
         ),
         .executableTarget(name: "atelier", dependencies: ["AtelierCLIKit"]),
+        // Foundation and AtelierCore only: what the studio does that can be tested without SwiftUI.
+        .target(name: "AtelierStudio", dependencies: ["AtelierCore"]),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
         .testTarget(name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"]),
+        .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
         .testTarget(
             name: "AtelierCLIKitTests",
             dependencies: [

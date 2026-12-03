@@ -1,0 +1,227 @@
+import AtelierCore
+import Foundation
+
+/// The owner's house: a directory, `ATELIER_DATA_DIR/house/` by default, holding `house.json` (`HouseManifest`, the
+/// house's name and its rooms in order) and one `<slug>.atelier` project package per room beside it (decision 252).
+///
+/// `house.json` is written whole with `ContractCoding.encoder` through an atomic replace, and read again for every
+/// question, so nothing here caches it. The studio app is its only writer in M4, so there is no lock around a
+/// read-modify-write of it; each room's package keeps its own locks (`ProjectStore`). A `house.json` with a newer
+/// `schemaVersion` than this build reads is refused, never guessed at.
+public struct House: Sendable {
+    /// The house directory.
+    public let url: URL
+
+    static let manifestFile = "house.json"
+    static let packageExtension = "atelier"
+    /// The longest room slug, as `HouseManifest.slugPattern` allows.
+    static let maximumSlugLength = 80
+
+    init(url: URL) {
+        self.url = url
+    }
+
+    /// `DataDirectory.url(environment:)/house`.
+    public static func standardURL(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        DataDirectory.url(environment: environment).appending(path: "house")
+    }
+
+    /// Reads `house.json` at `url`; `notAHouse` when it is missing.
+    public static func open(at url: URL) throws(HouseError) -> House {
+        let house = House(url: url)
+        guard FileManager.default.fileExists(atPath: house.manifestURL.path) else {
+            throw .notAHouse(path: url.path)
+        }
+        _ = try house.manifest()
+        return house
+    }
+
+    /// Opens the house at `url`, or creates the directory and an empty `house.json` named `name`.
+    public static func openOrCreate(at url: URL, name: String) throws(HouseError) -> House {
+        let house = House(url: url)
+        if FileManager.default.fileExists(atPath: house.manifestURL.path) { return try open(at: url) }
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        } catch {
+            throw .unwritable(path: url.path, reason: error.localizedDescription)
+        }
+        try house.write(HouseManifest(name: name, rooms: []))
+        return house
+    }
+
+    /// `house.json`, read and validated.
+    public func manifest() throws(HouseError) -> HouseManifest {
+        let file = House.manifestFile
+        let data: Data
+        do {
+            data = try Data(contentsOf: manifestURL)
+        } catch {
+            if !FileManager.default.fileExists(atPath: manifestURL.path) { throw .notAHouse(path: url.path) }
+            throw .unreadable(file: file, reason: error.localizedDescription)
+        }
+        // Check the version before decoding the rest: a newer file may not decode at all.
+        let supported = HouseManifest.currentSchemaVersion
+        if let version = try? JSONDecoder().decode(VersionProbe.self, from: data).schemaVersion, version > supported {
+            let refusal = ProjectStoreError.newerSchemaVersion(file: file, found: version, supported: supported)
+            throw .invalid(file: file, reason: refusal.description)
+        }
+        let manifest: HouseManifest
+        do {
+            manifest = try ContractCoding.decoder.decode(HouseManifest.self, from: data)
+        } catch {
+            throw .unreadable(file: file, reason: String(describing: error))
+        }
+        do {
+            return try manifest.validated()
+        } catch {
+            throw .invalid(file: file, reason: error.description)
+        }
+    }
+
+    /// Every listed room in order; a package that cannot be read is listed with its `problem`.
+    public func rooms() throws(HouseError) -> [HouseRoom] {
+        try manifest().rooms.map { slug -> HouseRoom in
+            let packageURL = packageURL(slug)
+            do throws(ProjectStoreError) {
+                let name = try ProjectStore(url: packageURL).manifest().name
+                return HouseRoom(slug: slug, name: name, url: packageURL, problem: nil)
+            } catch {
+                return HouseRoom(slug: slug, name: slug, url: packageURL, problem: error.description)
+            }
+        }
+    }
+
+    /// The project store of the room `slug`, which `house.json` must list.
+    public func store(forRoom slug: String) throws(HouseError) -> ProjectStore {
+        guard try manifest().rooms.contains(slug) else { throw .unknownRoom(slug: slug) }
+        return ProjectStore(url: packageURL(slug))
+    }
+
+    /// Creates `<slug>.atelier` for `room` (slug from `name`, as `ProjectStore` makes variant stems, made unique) and
+    /// appends it to `house.json`. The package is created first, so a failure in between leaves a package no
+    /// manifest lists, which the next slug steps past.
+    @discardableResult
+    public func addRoom(_ room: Room, name: String) throws(HouseError) -> HouseRoom {
+        var manifest = try manifest()
+        let slug = uniqueSlug(for: name, in: manifest)
+        let packageURL = packageURL(slug)
+        do {
+            _ = try ProjectStore.create(at: packageURL, name: name, room: room)
+        } catch {
+            throw .store(error)
+        }
+        manifest.rooms.append(slug)
+        try write(manifest)
+        return HouseRoom(slug: slug, name: name, url: packageURL, problem: nil)
+    }
+
+    /// Moves the room `slug` so it stands at `index` in the new order; an index past either end is taken as that end.
+    public func moveRoom(_ slug: String, to index: Int) throws(HouseError) {
+        var manifest = try manifest()
+        guard let current = manifest.rooms.firstIndex(of: slug) else { throw .unknownRoom(slug: slug) }
+        manifest.rooms.remove(at: current)
+        manifest.rooms.insert(slug, at: min(max(index, 0), manifest.rooms.count))
+        try write(manifest)
+    }
+
+    // MARK: Slugs
+
+    /// The name transliterated to Latin letters without diacritics where Foundation can, lowercased, with every run of
+    /// other characters turned into one hyphen (`Café / Den` → `cafe-den`), at most 80 characters, `room` when nothing
+    /// is left, and numbered (`-2`, `-3`, …) while the house lists the slug or a package of that name exists. The same
+    /// rule as a variant file's stem in `ProjectStore`.
+    func uniqueSlug(for name: String, in manifest: HouseManifest) -> String {
+        let latin = name.applyingTransform(.toLatin, reverse: false) ?? name
+        let plain = latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin
+        var base = ""
+        for character in plain.lowercased() {
+            if character.isASCII && (character.isLetter || character.isNumber) {
+                base.append(character)
+            } else if !base.isEmpty && !base.hasSuffix("-") {
+                base.append("-")
+            }
+        }
+        while base.hasSuffix("-") { base.removeLast() }
+        if base.isEmpty { base = "room" }
+        let taken = Set(manifest.rooms)
+        var number = 1
+        while true {
+            let suffix = number == 1 ? "" : "-\(number)"
+            var stem = String(base.prefix(House.maximumSlugLength - suffix.count))
+            while stem.hasSuffix("-") { stem.removeLast() }
+            let candidate = stem + suffix
+            if !taken.contains(candidate) && !FileManager.default.fileExists(atPath: packageURL(candidate).path) {
+                return candidate
+            }
+            number += 1
+        }
+    }
+
+    // MARK: Files
+
+    var manifestURL: URL { url.appending(path: House.manifestFile) }
+
+    func packageURL(_ slug: String) -> URL {
+        url.appending(path: "\(slug).\(House.packageExtension)")
+    }
+
+    private func write(_ manifest: HouseManifest) throws(HouseError) {
+        do {
+            let data = try ContractCoding.encoder.encode(manifest) + Data("\n".utf8)
+            try data.write(to: manifestURL, options: [.atomic])
+        } catch {
+            throw .unwritable(path: manifestURL.path, reason: error.localizedDescription)
+        }
+    }
+
+    private struct VersionProbe: Decodable {
+        var schemaVersion: Int
+    }
+}
+
+/// A room as the house lists it.
+public struct HouseRoom: Sendable, Equatable {
+    public var slug: String
+    /// The project's name, or the slug when the package cannot be read.
+    public var name: String
+    public var url: URL
+    /// Why the package could not be read; `nil` when it was.
+    public var problem: String?
+
+    public init(slug: String, name: String, url: URL, problem: String?) {
+        self.slug = slug
+        self.name = name
+        self.url = url
+        self.problem = problem
+    }
+}
+
+public enum HouseError: Error, Sendable, Equatable, CustomStringConvertible {
+    /// The directory holds no `house.json`.
+    case notAHouse(path: String)
+    case unreadable(file: String, reason: String)
+    case unwritable(path: String, reason: String)
+    /// `house.json` decodes but fails validation, or has a newer schema version.
+    case invalid(file: String, reason: String)
+    /// `house.json` lists no room with this slug.
+    case unknownRoom(slug: String)
+    /// A room's project package refused.
+    case store(ProjectStoreError)
+
+    public var description: String {
+        switch self {
+        case .notAHouse(let path):
+            "\(path) is not a house: it has no \(House.manifestFile)."
+        case .unreadable(let file, let reason):
+            "\(file) could not be read: \(reason)"
+        case .unwritable(let path, let reason):
+            "\(path) could not be written: \(reason)"
+        case .invalid(let file, let reason):
+            "\(file) is invalid: \(reason)"
+        case .unknownRoom(let slug):
+            "The house has no room '\(slug)'."
+        case .store(let error):
+            error.description
+        }
+    }
+}

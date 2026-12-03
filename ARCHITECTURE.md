@@ -36,6 +36,7 @@ Sources/AtelierEvals/    Eval cases, the runner, the budget ledger, metrics, run
 Sources/AtelierUSD/      USDZ export for Quick Look; the only target that imports USDKit
 Sources/AtelierCLIKit/   ArgumentParser commands
 Sources/atelier/         The `atelier` executable
+Sources/AtelierStudio/   The design studio's logic that needs no SwiftUI: the house library
 Tests/                   Swift Testing suites for each library
 Evals/cases/             Sixteen eval cases: a fixture room, a brief, a minimum soft score and what the brief requires
 Evals/reference/         A hand-authored layout per eval case that passes it
@@ -547,6 +548,14 @@ The result's provenance is `edited`, keeping the input's `model`, `profileID` an
 ## Projects
 
 A project is a directory package `<Name>.atelier/`: `project.json`, `room.json`, `designs/<variant>.json`, `history.jsonl` and `captures/`. Separate files keep a sync conflict local to the part that changed. `ProjectStore` writes every file but the history through a flushed temporary file and a rename; appends each history line with one appending write under an `flock`, after cutting away any fragment an interrupted append left (and refusing to append when it cannot read where the last line ends), and truncates back on a failed or unflushed write (when the truncate after a failed flush fails too, it throws `appendUnconfirmed`, which says the entry may be recorded); and holds an `flock` on `<package>/.lock` for every read-modify-write of the manifest. Variant files must be `designs/<stem>.json` inside the package; `history.jsonl` and `.lock` are never followed through a symbolic link, and `history.jsonl` must be a regular file. `removeVariant(named:)` refuses the active variant (`activeVariant`), the only one (`lastVariant`) and one whose file another variant also names (`sharedVariantFile`); under the manifest lock it writes the manifest without the variant and then deletes its file, so a crash between the two, or a file that cannot be deleted, leaves an unlisted file, never a listed one that is missing, and history lines naming it stay. Sync services can still make conflict copies; nothing resolves them yet.
+
+## Design studio
+
+The design studio is the owner's Mac app for designing a house room by room (decision 249). Its logic that can be tested without SwiftUI is the library `AtelierStudio`, which imports Foundation, `AtelierCore` and Swift's `Synchronization` only; `StudioImportTests` fails on any other import. The views will live in the SwiftPM target `AtelierStudioUI`, and the signed app in the XcodeGen project `Apps/AtelierMac`; neither exists yet.
+
+### The house library
+
+`House` keeps the owner's house in one directory, `ATELIER_DATA_DIR/house/` by default (`House.standardURL`, through `DataDirectory`): `house.json` (`HouseManifest`, the house's name and its rooms' slugs in sidebar order) and one `<slug>.atelier` project package per room beside it (decision 252). `addRoom` makes the slug from the room's name by the rule `ProjectStore` uses for a variant file's stem (Latin letters without diacritics, lowercased, every run of other characters one hyphen, at most 80 characters, `room` when nothing is left), numbered `-2`, `-3`, … while the house lists it or a package of that name exists; it creates the package first and then appends the slug, so a failure in between leaves a package `house.json` does not list. `rooms()` lists every room in order, and a package it cannot read is listed by its slug with the reason in `problem`, so one broken room does not hide the others. `house.json` is written whole through an atomic replace and read again for every question; the studio app is its only writer in M4, so nothing locks it. A `house.json` with a newer `schemaVersion` is refused as `invalid`, saying so.
 
 ## Key design decisions
 
