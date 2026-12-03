@@ -235,7 +235,9 @@ public struct ProjectStore: Sendable {
 
     /// Removes the variant named `name`: under the manifest lock, drops it from the manifest and writes the manifest,
     /// then deletes its file, so a crash between the two leaves a file no manifest lists, never a listed file that is
-    /// missing. Refuses an unknown name, the active variant and the only variant. History lines naming it stay.
+    /// missing. A file that cannot be deleted once the manifest is written is left the same way, and the removal
+    /// succeeds. Refuses an unknown name, the active variant, the only variant, and a variant whose file another
+    /// variant also names. History lines naming it stay.
     public func removeVariant(named name: String) throws(ProjectStoreError) {
         try withManifestLock { () throws(ProjectStoreError) in
             var manifest = try manifest()
@@ -243,14 +245,15 @@ public struct ProjectStore: Sendable {
             guard manifest.activeVariant != name else { throw .activeVariant(name: name) }
             guard manifest.variants.count > 1 else { throw .lastVariant(name: name) }
             let file = try checkedFile(info)
+            if let other = manifest.variants.first(where: { $0.name != name && $0.file == info.file }) {
+                throw .sharedVariantFile(variant: name, file: info.file, otherVariant: other.name)
+            }
             manifest.variants.removeAll { $0.name == name }
             manifest.modifiedAt = ProjectStore.now()
             try write(manifest, to: ProjectStore.manifestFile)
-            let filePath = path(file)
-            if unlink(filePath) != 0 {
-                let code = errno
-                guard code == ENOENT else { throw .unwritable(path: filePath, reason: String(cString: strerror(code))) }
-            }
+            // The variant is gone once the manifest is written; a file that cannot be deleted is an orphan no
+            // manifest lists, which is harmless, so any failure here is not reported.
+            _ = unlink(path(file))
         }
     }
 
@@ -628,6 +631,8 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     case activeVariant(name: String)
     /// The variant is the project's only one.
     case lastVariant(name: String)
+    /// Another variant names the same file, so deleting it would take that variant's layout too.
+    case sharedVariantFile(variant: String, file: String, otherVariant: String)
     /// A manifest names a variant file outside `designs/`, or one that is not a plain `<name>.json`.
     case unsafeVariantFile(variant: String, file: String)
     /// A file decodes but fails contract validation.
@@ -659,6 +664,9 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
             "Variant '\(name)' is the active one; make another variant active before removing it."
         case .lastVariant(let name):
             "Variant '\(name)' is the project's only variant, so it cannot be removed."
+        case .sharedVariantFile(let variant, let file, let otherVariant):
+            "Variant '\(variant)' names the file '\(file)', which variant '\(otherVariant)' also names, so it cannot be "
+                + "removed without removing that variant's layout."
         case .unsafeVariantFile(let variant, let file):
             "Variant '\(variant)' names the file '\(file)', which is not a designs/<name>.json file inside the project."
         case .invalid(let file, let reason):

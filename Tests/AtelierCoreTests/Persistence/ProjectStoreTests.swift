@@ -173,4 +173,37 @@ struct ProjectStoreTests {
         #expect(throws: ProjectStoreError.lastVariant(name: "main")) { try store.removeVariant(named: "main") }
         #expect(try store.manifest().variants.map(\.name) == ["main"])
     }
+
+    /// Two variants naming one file need a hand-edited manifest; removing either would delete the other's layout.
+    @Test func removeVariantRefusesAFileAnotherVariantNames() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        var manifest = try store.manifest()
+        manifest.variants.append(VariantInfo(name: "Copy", file: "designs/main.json", createdAt: date))
+        try ContractCoding.encoder.encode(manifest).write(to: package.appendingPathComponent("project.json"))
+        #expect(
+            throws: ProjectStoreError.sharedVariantFile(
+                variant: "Copy", file: "designs/main.json", otherVariant: "main")
+        ) {
+            try store.removeVariant(named: "Copy")
+        }
+        #expect(try store.manifest() == manifest)
+        #expect(FileManager.default.fileExists(atPath: package.appendingPathComponent("designs/main.json").path))
+    }
+
+    /// The manifest is written before the file goes, so a file that cannot be deleted is left as an orphan, which no
+    /// manifest lists, and the removal still succeeds.
+    @Test func removeVariantSucceedsWhenItsFileCannotBeDeleted() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let added = try store.addVariant(named: "Cozy", copying: "main")
+        // `unlink` refuses a directory (EPERM), an error other than ENOENT.
+        let file = package.appendingPathComponent(added.file)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        try store.removeVariant(named: "Cozy")
+        #expect(try store.manifest().variants.map(\.name) == ["main"])
+    }
 }
