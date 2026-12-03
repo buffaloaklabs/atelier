@@ -188,7 +188,7 @@
 
     /// Which columns are shown where: the pinned ones in the group that stays put beside the rule names, the rest in
     /// the part that scrolls. Indices are into the table's columns and each row's cells.
-    private struct ColumnLayout {
+    @MainActor private struct ColumnLayout {
         let columns: [ComparisonTable.Column]
         let order: [Int]
         let pinnedCount: Int
