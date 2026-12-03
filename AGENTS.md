@@ -43,7 +43,8 @@ Sources/AtelierUSD/       The only target that imports USDKit: `USDExporter` wri
 Sources/AtelierCLIKit/    ArgumentParser commands; `AtelierCommand` is the root
 Sources/atelier/          Three-line executable that runs `AtelierCommand`
 Sources/AtelierStudio/    The design studio's logic, Foundation and AtelierCore only: `House` (the house library),
-                          `FixtureHouse` (a house of the fixtures), `LayoutDiff` (the edits from one layout to another)
+                          `FixtureHouse` (a house of the fixtures), `LayoutDiff` (the edits from one layout to another),
+                          `ReportDelta` (a report's change, findings sorted by what changed)
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Tests/AtelierUSDTests/    Tests for the USDZ export, which read each file back with USDKit
