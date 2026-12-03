@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AtelierCore
     import Foundation
     import Testing
 
@@ -15,6 +16,14 @@
             expected.room = "living-rect"
             expected.screenshot = URL(fileURLWithPath: "/tmp/s.png")
             #expect(options == expected)
+        }
+
+        @Test func parsesAMove() throws {
+            let options = try StudioLaunchOptions.parse(["app", "--move", "armchair-1@3.4,-1.25"])
+            #expect(options.move == .init(itemID: "armchair-1", position: Vec2(x: 3.4, z: -1.25)))
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--move", "armchair-1")) {
+                try StudioLaunchOptions.parse(["app", "--move", "armchair-1"])
+            }
         }
 
         @Test func parsesEveryOption() throws {

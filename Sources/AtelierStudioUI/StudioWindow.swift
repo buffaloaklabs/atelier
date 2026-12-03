@@ -6,6 +6,7 @@
     /// reference beside it in the middle over a strip of every layout of the room, and the inspector on the right.
     struct StudioWindow: View {
         @Bindable var model: StudioModel
+        @Environment(\.undoManager) private var undoManager
 
         var body: some View {
             // Plain splits rather than `NavigationSplitView`, whose floating sidebar draws in layers a window snapshot
@@ -20,6 +21,17 @@
             }
             .toolbar { StudioToolbar(model: model) }
             .navigationTitle(title)
+            .onChange(of: model.appliedCommits) { registerUndo() }
+        }
+
+        /// One registration per applied edit, so the system's undo reaches the layout too; it calls the model, whose
+        /// session holds the steps. The Edit menu's items call the model directly (`StudioCommands`).
+        private func registerUndo() {
+            guard let undoManager, let name = model.session?.undoName else { return }
+            undoManager.registerUndo(withTarget: model) { model in
+                Task { await model.undo() }
+            }
+            undoManager.setActionName(name)
         }
 
         private var title: String {

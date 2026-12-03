@@ -71,7 +71,15 @@
         public var mode: Mode = .edit
         public var selectedItemID: String?
         /// The latest live check during a drag; `nil` outside one.
-        public private(set) var liveCheck: LiveChecker.Check?
+        public internal(set) var liveCheck: LiveChecker.Check?
+        /// The item being dragged; `nil` outside a drag.
+        public internal(set) var draggedItemID: String?
+        /// The drag's last accepted preview, drawn in place of the session's layout until the drag's commit lands.
+        public internal(set) var dragPreview: Layout?
+        /// The scene last rebuilt during a drag, with a live check's overlays (decision 256).
+        public internal(set) var dragScene: PlanScene?
+        /// Counts commits that applied, so the window can register each with its undo manager.
+        public private(set) var appliedCommits = 0
         /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
         public private(set) var lastDelta: ReportDelta?
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.
@@ -96,6 +104,42 @@
         private var variantsTask: Task<Void, Never>?
         /// The last commit queued; the next waits for it.
         private var commits: Task<Void, Never>?
+        /// The drag in progress.
+        @ObservationIgnored var drag: DragState?
+        /// The layout `dragScene` was built from.
+        @ObservationIgnored var dragSceneLayout: Layout?
+        @ObservationIgnored var rebuildSchedule = SceneRebuildSchedule()
+        @ObservationIgnored var waitingRebuild: Task<Void, Never>?
+
+        /// A drag: where it began, the last move the applier accepted or refused, and its live checker.
+        struct DragState {
+            var key: String
+            var itemID: String
+            /// The room point where the pointer went down.
+            var grab: Vec2
+            /// The item's position then.
+            var start: Vec2
+            var checker: LiveChecker
+            var listener: Task<Void, Never>
+            var preview: Layout?
+            /// The refusal of the last move tried, when it was refused.
+            var refusal: RefusedEdit?
+            var generation = 0
+
+            init(
+                key: String, itemID: String, grab: Vec2, start: Vec2, checker: LiveChecker, listener: Task<Void, Never>
+            ) {
+                self.key = key
+                self.itemID = itemID
+                self.grab = grab
+                self.start = start
+                self.checker = checker
+                self.listener = listener
+            }
+        }
+
+        public var isDragging: Bool { draggedItemID != nil }
+
         /// The plans drawn on the canvas, by `slug/variant`, with the layout and report each was built from.
         @ObservationIgnored private var scenes: [String: CachedScene] = [:]
 
@@ -153,6 +197,7 @@
                 return
             }
             variantsTask?.cancel()
+            cancelDrag()
             openRoom = OpenRoom(slug: slug, store: store, room: prepared)
             selectedRoom = slug
             variants = []
@@ -171,6 +216,7 @@
 
         public func selectVariant(_ name: String) {
             guard let openRoom else { return }
+            cancelDrag()
             let key = StudioModel.key(openRoom.slug, name)
             if sessions[key] == nil {
                 do {
@@ -447,6 +493,7 @@
             case .success(.applied(let delta)):
                 lastDelta = delta
                 notice = nil
+                appliedCommits += 1
             case .success(nil):
                 // An undo or a redo: what changed, when anything did.
                 guard before.layout != after.layout else { return }
@@ -462,7 +509,7 @@
             }
         }
 
-        private static func key(_ slug: String, _ variant: String) -> String {
+        static func key(_ slug: String, _ variant: String) -> String {
             "\(slug)/\(variant)"
         }
     }

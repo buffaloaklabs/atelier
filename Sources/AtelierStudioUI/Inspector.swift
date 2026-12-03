@@ -9,8 +9,7 @@
         @Bindable var model: StudioModel
 
         var body: some View {
-            if let session = model.session {
-                let report = session.report
+            if let session = model.session, let report = model.displayedReport {
                 VStack(alignment: .leading, spacing: 0) {
                     scoreHeader(report: report, session: session)
                     if let banner = InspectorText.invalidBanner(report) {
@@ -21,10 +20,12 @@
                     }
                     Divider()
                     findings(report)
-                    if let id = model.selectedItemID, let item = session.layout.item(id) {
+                    if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
                         Divider()
-                        SelectedItemView(item: item)
+                        SelectedItemView(model: model, item: item)
                     }
+                    Divider()
+                    AddItemBar(model: model)
                 }
             } else {
                 ContentUnavailableView("No Layout", systemImage: "square.dashed")
@@ -37,9 +38,15 @@
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 HStack(alignment: .firstTextBaseline) {
-                    Text(InspectorText.score(model.lastDelta, current: report))
+                    // A drag checks the hard rules alone (decision 250), so the score is the session's until release.
+                    Text(InspectorText.score(model.isDragging ? nil : model.lastDelta, current: session.report))
                         .font(.system(size: 22, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(scoreColor)
+                        .foregroundStyle(model.isDragging ? .secondary : scoreColor)
+                    if model.isDragging {
+                        Text("scored on release")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                     Spacer()
                     if let profile = session.profile {
                         Text(profile.id)
@@ -61,10 +68,10 @@
         }
 
         private func findings(_ report: RuleReport) -> some View {
-            let rows =
-                model.lastDelta.map(InspectorText.findings) ?? InspectorText.findingsWithoutDelta(report)
+            let delta = model.isDragging ? nil : model.lastDelta
+            let rows = delta.map(InspectorText.findings) ?? InspectorText.findingsWithoutDelta(report)
             return VStack(alignment: .leading, spacing: 0) {
-                Text(model.lastDelta == nil ? "FINDINGS" : "FINDINGS, CHANGED FIRST")
+                Text(delta == nil ? "FINDINGS" : "FINDINGS, CHANGED FIRST")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, 12)
@@ -135,38 +142,132 @@
         }
     }
 
-    /// The selected item: its ID, kind, size and position in feet and inches, yaw and lock.
+    /// The selected item: its ID, kind, size and position in feet and inches, yaw and lock, with its size editable, a
+    /// Lock toggle, turns and Remove.
     struct SelectedItemView: View {
+        @Bindable var model: StudioModel
         let item: PlacedItem
+        @State private var width = ""
+        @State private var depth = ""
+        @State private var height = ""
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text("SELECTED")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 HStack {
                     Text(item.id).font(.headline)
+                    Text(InspectorText.kind(item.kind)).foregroundStyle(.secondary)
                     Spacer()
-                    Image(systemName: item.locked ? "lock.fill" : "lock.open")
-                        .foregroundStyle(.secondary)
-                        .help(item.locked ? "Locked" : "Unlocked")
+                    Toggle(isOn: lockBinding) {
+                        Label("Locked", systemImage: item.locked ? "lock.fill" : "lock.open")
+                    }
+                    .toggleStyle(.button)
+                    .labelStyle(.iconOnly)
+                    .help(item.locked ? "Locked: drags, turns and repair leave it alone. Click to unlock." : "Lock")
                 }
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 3) {
-                    row("Kind", InspectorText.kind(item.kind))
-                    row("Size", InspectorText.size(item.size))
-                    row("Position", InspectorText.position(item.position))
-                    row("Yaw", InspectorText.yaw(item.yawDegrees))
+                Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 4) {
+                    GridRow {
+                        Text("Size").foregroundStyle(.secondary)
+                        HStack(spacing: 4) {
+                            field($width, "Width")
+                            Text("×").foregroundStyle(.secondary)
+                            field($depth, "Depth")
+                            Text("×").foregroundStyle(.secondary)
+                            field($height, "Height")
+                        }
+                    }
+                    GridRow {
+                        Text("Position").foregroundStyle(.secondary)
+                        Text(InspectorText.position(item.position)).monospacedDigit()
+                    }
+                    GridRow {
+                        Text("Yaw").foregroundStyle(.secondary)
+                        HStack(spacing: 4) {
+                            Text(InspectorText.yaw(item.yawDegrees)).monospacedDigit()
+                            Spacer()
+                            Button("Turn Left", systemImage: "rotate.left") {
+                                Task { await model.rotateSelected(counterclockwise: true) }
+                            }
+                            .help("Turn counterclockwise (R)")
+                            Button("Turn Right", systemImage: "rotate.right") {
+                                Task { await model.rotateSelected(counterclockwise: false) }
+                            }
+                            .help("Turn clockwise (Shift-R)")
+                        }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                    }
                 }
                 .font(.callout)
+                HStack {
+                    Spacer()
+                    Button("Remove", role: .destructive) { Task { await model.removeSelected() } }
+                        .controlSize(.small)
+                        .help("Remove the item and anything resting on it (Delete)")
+                }
             }
             .padding(12)
+            .onAppear(perform: fill)
+            .onChange(of: item.size) { fill() }
+            .onChange(of: item.id) { fill() }
         }
 
-        private func row(_ label: String, _ value: String) -> some View {
-            GridRow {
-                Text(label).foregroundStyle(.secondary)
-                Text(value).monospacedDigit()
+        private func field(_ text: Binding<String>, _ label: String) -> some View {
+            TextField(label, text: text)
+                .textFieldStyle(.roundedBorder)
+                .controlSize(.small)
+                .monospacedDigit()
+                .frame(minWidth: 52)
+                .onSubmit(submit)
+                .help("\(label) in feet and inches, such as 6′ 6″")
+        }
+
+        private func fill() {
+            width = Length.feetAndInches(item.size.width)
+            depth = Length.feetAndInches(item.size.depth)
+            height = Length.feetAndInches(item.size.height)
+        }
+
+        /// Sends the fields that changed; a field left as shown keeps that dimension exactly.
+        private func submit() {
+            let shown = (
+                Length.feetAndInches(item.size.width), Length.feetAndInches(item.size.depth),
+                Length.feetAndInches(item.size.height)
+            )
+            let changed = (
+                width == shown.0 ? nil : width, depth == shown.1 ? nil : depth, height == shown.2 ? nil : height
+            )
+            Task {
+                await model.resizeSelected(width: changed.0, depth: changed.1, height: changed.2)
+                fill()
             }
+        }
+
+        private var lockBinding: Binding<Bool> {
+            Binding(get: { item.locked }, set: { locked in Task { await model.setSelectedLocked(locked) } })
+        }
+    }
+
+    /// Adds a floor item at the middle of the room (decision 257).
+    private struct AddItemBar: View {
+        let model: StudioModel
+
+        var body: some View {
+            HStack {
+                Menu("Add Item", systemImage: "plus") {
+                    ForEach(ItemFactory.addableKinds, id: \.self) { kind in
+                        Button(InspectorText.kind(kind)) { Task { await model.add(kind) } }
+                    }
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("Add a floor item at the middle of the room")
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
         }
     }
 #endif

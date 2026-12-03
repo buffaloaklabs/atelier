@@ -1,8 +1,9 @@
 #if os(macOS)
+    import AtelierCore
     import Foundation
 
     /// What the app was asked to open, from its command line: the house, a room, a layout and a reference, Compare All,
-    /// and a screenshot to write before quitting, for UI checks (`just mac-app-shots`).
+    /// an edit to make, and a screenshot to write before quitting, for UI checks (`just mac-app-shots`).
     public struct StudioLaunchOptions: Sendable, Equatable {
         /// `--house <dir>`: open this house in place of `House.standardURL()`.
         public var house: URL?
@@ -18,6 +19,30 @@
         public var compareAll: Bool
         /// `--screenshot <file.png>`: write the window to the file and quit.
         public var screenshot: URL?
+        /// `--move <item>@<x>,<z>`: move an item of the layout to a room point in meters, as a drag would, and select
+        /// it, so a screenshot shows the inspector after an edit.
+        public var move: Move?
+
+        public struct Move: Sendable, Equatable {
+            public var itemID: String
+            public var position: Vec2
+
+            public init(itemID: String, position: Vec2) {
+                self.itemID = itemID
+                self.position = position
+            }
+
+            /// `armchair-1@3.4,1.2`.
+            init?(_ text: String) {
+                let parts = text.split(separator: "@", maxSplits: 1)
+                guard parts.count == 2, !parts[0].isEmpty else { return nil }
+                let numbers = parts[1].split(separator: ",").map { Double($0) }
+                guard numbers.count == 2, let x = numbers[0], let z = numbers[1], x.isFinite, z.isFinite else {
+                    return nil
+                }
+                self.init(itemID: String(parts[0]), position: Vec2(x: x, z: z))
+            }
+        }
 
         public init(
             house: URL? = nil, fixtureHouse: URL? = nil, room: String? = nil, layout: String? = nil,
@@ -35,12 +60,14 @@
         public enum ParseError: Error, Sendable, Equatable, CustomStringConvertible {
             case unknownOption(String)
             case missingValue(String)
+            case invalidValue(String, String)
             case conflicting(String, String)
 
             public var description: String {
                 switch self {
                 case .unknownOption(let option): "Unknown option '\(option)'."
                 case .missingValue(let option): "'\(option)' needs a value."
+                case .invalidValue(let option, let value): "'\(value)' is not a value '\(option)' takes."
                 case .conflicting(let first, let second): "'\(first)' and '\(second)' cannot be used together."
                 }
             }
@@ -67,6 +94,10 @@
                 case "--reference": options.reference = try value(for: argument)
                 case "--compare-all": options.compareAll = true
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
+                case "--move":
+                    let text = try value(for: argument)
+                    guard let move = Move(text) else { throw .invalidValue(argument, text) }
+                    options.move = move
                 case _ where argument.hasPrefix("-NS") || argument.hasPrefix("-Apple"):
                     _ = remaining.popFirst()
                 default:

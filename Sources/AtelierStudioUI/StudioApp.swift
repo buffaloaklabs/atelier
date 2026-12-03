@@ -15,6 +15,7 @@
                 StudioRoot(launch: StudioLaunch.shared)
             }
             .defaultSize(width: 1440, height: 900)
+            .commands { StudioCommands(launch: StudioLaunch.shared) }
         }
     }
 
@@ -27,6 +28,8 @@
         let options: StudioLaunchOptions
         private(set) var model: StudioModel?
         private(set) var failure: String?
+        /// The edit `--move` asked for, until it has committed.
+        private var pendingEdit: Task<Void, Never>?
 
         init(arguments: [String]) {
             do {
@@ -37,7 +40,12 @@
                 return
             }
             do {
-                model = try StudioLaunch.open(options)
+                let model = try StudioLaunch.open(options)
+                self.model = model
+                if let move = options.move {
+                    model.selectedItemID = move.itemID
+                    pendingEdit = Task { await model.apply(.move(itemID: move.itemID, position: move.position)) }
+                }
             } catch {
                 failure = "The house could not be opened: \(error)"
             }
@@ -59,6 +67,7 @@
             if let layout = options.layout { model.selectVariant(layout) }
             if let reference = options.reference { model.referenceVariant = reference }
             if options.compareAll { model.mode = .compareAll }
+
             switch loaded {
             case nil:
                 model.notice = .init(message: "No design playbook was found, so layouts are judged with no profile.")
@@ -77,6 +86,7 @@
         func takeScreenshotIfAsked() async {
             guard let url = options.screenshot else { return }
             await model?.waitForVariants()
+            await pendingEdit?.value
             // One more turn of the run loop, so the window draws what the evaluations changed.
             await withCheckedContinuation { continuation in
                 RunLoop.main.perform { continuation.resume() }
