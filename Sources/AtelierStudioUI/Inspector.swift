@@ -13,7 +13,9 @@
                 VStack(alignment: .leading, spacing: 0) {
                     scoreHeader(report: report, session: session)
                     if let banner = InspectorText.invalidBanner(report) {
-                        InvalidBanner(text: banner)
+                        InvalidBanner(text: banner, isRepairing: model.isRepairing) {
+                            Task { await model.proposeRepair() }
+                        }
                     }
                     if let notice = model.notice {
                         NoticeView(notice: notice, model: model)
@@ -90,14 +92,27 @@
     /// "Invalid: passageConnectivity 1′ 8″ (needs 2′ 6″)": shown whenever the report has a hard failure.
     struct InvalidBanner: View {
         let text: String
+        let isRepairing: Bool
+        let repair: () -> Void
 
         var body: some View {
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
+            HStack(alignment: .center, spacing: 6) {
                 Image(systemName: "xmark.octagon.fill")
                 Text(text)
                     .font(.callout.weight(.medium))
                     .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
+                Spacer(minLength: 4)
+                if isRepairing {
+                    ProgressView().controlSize(.small).tint(.white)
+                } else {
+                    Button("Repair…", action: repair)
+                        .buttonStyle(.plain)
+                        .font(.callout.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.white.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
+                        .help("Clear the hard failures by the nearest moves")
+                }
             }
             .foregroundStyle(.white)
             .padding(.horizontal, 10)

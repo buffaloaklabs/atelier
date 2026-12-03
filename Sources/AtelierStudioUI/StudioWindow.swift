@@ -22,6 +22,15 @@
             .toolbar { StudioToolbar(model: model) }
             .navigationTitle(title)
             .onChange(of: model.appliedCommits) { registerUndo() }
+            .sheet(isPresented: repairPresented) {
+                if let proposal = model.repairProposal {
+                    RepairSheet(model: model, proposal: proposal)
+                }
+            }
+        }
+
+        private var repairPresented: Binding<Bool> {
+            Binding(get: { model.repairProposal != nil }, set: { if !$0 { model.dismissRepair() } })
         }
 
         /// One registration per applied edit, so the system's undo reaches the layout too; it calls the model, whose

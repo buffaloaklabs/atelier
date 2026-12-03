@@ -78,6 +78,12 @@
         public internal(set) var dragPreview: Layout?
         /// The scene last rebuilt during a drag, with a live check's overlays (decision 256).
         public internal(set) var dragScene: PlanScene?
+        /// The repair last proposed for the active variant, shown in the repair sheet until accepted or dismissed.
+        public private(set) var repairProposal: RepairResult?
+        /// Whether a repair is running.
+        public private(set) var isRepairing = false
+        /// How many items of the layout repaired were locked, which repair never moves.
+        public private(set) var repairLockedCount = 0
         /// Counts commits that applied, so the window can register each with its undo manager.
         public private(set) var appliedCommits = 0
         /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
@@ -140,6 +146,9 @@
 
         public var isDragging: Bool { draggedItemID != nil }
 
+        /// The variant and layout the repair proposal was made for.
+        @ObservationIgnored private var repairBasis: (key: String, layout: Layout)?
+
         /// The plans drawn on the canvas, by `slug/variant`, with the layout and report each was built from.
         @ObservationIgnored private var scenes: [String: CachedScene] = [:]
 
@@ -198,6 +207,7 @@
             }
             variantsTask?.cancel()
             cancelDrag()
+            dismissRepair()
             openRoom = OpenRoom(slug: slug, store: store, room: prepared)
             selectedRoom = slug
             variants = []
@@ -217,6 +227,7 @@
         public func selectVariant(_ name: String) {
             guard let openRoom else { return }
             cancelDrag()
+            dismissRepair()
             let key = StudioModel.key(openRoom.slug, name)
             if sessions[key] == nil {
                 do {
@@ -441,6 +452,61 @@
                 try session.redo()
                 return nil
             }
+        }
+
+        // MARK: Repair
+
+        /// Repairs the session's layout off the main actor, with the profile's options (`snapsRugs` false when the
+        /// profile `allowsRugsOffDirections`, `extraYaws` when it `allowsAngledFurniture`) and `batchSize` 2, which
+        /// keeps a repair to two cores, and shows the result. A result that arrives after the variant or its layout
+        /// changed is dropped.
+        public func proposeRepair() async {
+            guard let selectedRoom, let activeVariant, let session, !isRepairing else { return }
+            let key = StudioModel.key(selectedRoom, activeVariant)
+            let layout = session.layout
+            let room = session.room
+            let profile = session.profile
+            let options = RepairOptions(
+                batchSize: 2, snapsRugs: profile?.allowsRugsOffDirections != true,
+                extraYaws: profile?.allowsAngledFurniture == true)
+            isRepairing = true
+            repairProposal = nil
+            let result = await Task.detached(priority: .userInitiated) {
+                LayoutRepairer.repair(layout, in: room, options: options, profile: profile)
+            }.value
+            isRepairing = false
+            guard self.session?.layout == layout,
+                StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key
+            else { return }
+            repairBasis = (key, layout)
+            repairLockedCount = layout.items.filter(\.locked).count
+            repairProposal = result
+        }
+
+        /// Replaces the layout with the proposal's as one undoable step named "Repair", actor `.solver`. A rejection,
+        /// or a layout changed since the proposal, changes nothing and says why.
+        public func acceptRepair() async {
+            guard let proposal = repairProposal else { return }
+            guard let basis = repairBasis, let selectedRoom, let activeVariant,
+                basis.key == StudioModel.key(selectedRoom, activeVariant), session?.layout == basis.layout
+            else {
+                notice = Notice(message: "The layout changed since the repair was proposed; repair it again.")
+                dismissRepair()
+                return
+            }
+            guard let repaired = proposal.layout else {
+                notice = Notice(message: proposal.rejection?.message ?? "Repair found no layout.")
+                return
+            }
+            dismissRepair()
+            _ = await commit { session throws(EditSessionError) in
+                try session.replace(with: repaired, named: "Repair", actor: .solver)
+            }
+        }
+
+        public func dismissRepair() {
+            repairProposal = nil
+            repairBasis = nil
         }
 
         private typealias Work = @Sendable (inout EditSession) throws(EditSessionError) -> EditOutcome?

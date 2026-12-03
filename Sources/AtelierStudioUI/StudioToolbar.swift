@@ -40,8 +40,8 @@
                 Button("Compare All", systemImage: "rectangle.split.3x1") {}
                     .disabled(true)
                     .help("Every layout over one table of the rules (coming soon)")
-                Button("Repair", systemImage: "wrench.adjustable") {}
-                    .disabled(true)
+                Button("Repair", systemImage: "wrench.adjustable") { Task { await model.proposeRepair() } }
+                    .disabled(model.session == nil || model.isRepairing || model.isDragging)
                     .help("Clear the layout's hard failures by the nearest moves")
             }
         }
