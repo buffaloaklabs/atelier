@@ -8,9 +8,12 @@ import Foundation
 ///   `changedOnDisk` unless the file still holds the layout this session last read or saved, so it never overwrites
 ///   someone else's change. It then saves the layout and appends one history line per operation.
 /// - A refused or invalid edit writes nothing and pushes no step.
-/// - On any thrown error the session is as it was before the call. When the history cannot be appended after the
-///   layout was saved, the earlier layout is saved back before throwing; if that fails too, the file holds the new
-///   layout and the next commit throws `changedOnDisk`, so the caller opens the variant again.
+/// - After the save, the session reads the layout back and keeps that as its layout and as what the file holds: the
+///   store keeps dates to the millisecond, so a layout made now (a solver's `createdAt`) is stored a little rounded.
+/// - On any thrown error the session is as it was before the call. When the layout cannot be read back or the history
+///   cannot be appended after the save, the earlier layout is saved back and the error thrown; any history lines
+///   already appended for the commit stay. When the earlier layout cannot be saved back either, the edit is on disk
+///   and the error is `unconfirmedSave`: the caller opens the variant again.
 /// - Undo does not replay an inverse operation: `EditApplier` cannot invert exactly (a turn snaps, riders take their own
 ///   yaws, a removal takes riders). Each step keeps the layouts before and after, and undo and redo restore them,
 ///   recording what they changed as `LayoutDiff` operations with actor `user`. The history is a record of changes,
@@ -92,9 +95,9 @@ public struct EditSession: Sendable {
         let result = preview(operation)
         if let refusal = result.refused.first { return .refused(refusal) }
         guard let edited = result.layout else { return .invalid(result.issues) }
-        let delta = try commit(edited, operations: [operation], actor: actor, at: date)
-        push(Step(name: EditSession.stepName(operation), before: delta.previous, after: edited))
-        return .applied(delta.change)
+        let commit = try commit(edited, operations: [operation], actor: actor, at: date)
+        push(Step(name: EditSession.stepName(operation), before: commit.previous, after: commit.committed))
+        return .applied(commit.change)
     }
 
     /// Replaces the layout with `layout` (validated), such as a repair's result, as one undoable step named `name`;
@@ -111,9 +114,9 @@ public struct EditSession: Sendable {
         }
         guard valid != self.layout else { return .applied(ReportDelta(before: report, after: report)) }
         let operations = LayoutDiff.operations(from: self.layout, to: valid)
-        let delta = try commit(valid, operations: operations, actor: actor, at: date)
-        push(Step(name: name, before: delta.previous, after: valid))
-        return .applied(delta.change)
+        let commit = try commit(valid, operations: operations, actor: actor, at: date)
+        push(Step(name: name, before: commit.previous, after: commit.committed))
+        return .applied(commit.change)
     }
 
     /// Restores the layout before the last step, saves it, and records the diff with actor `.user`. `false` when there
@@ -140,24 +143,27 @@ public struct EditSession: Sendable {
 
     // MARK: Committing
 
-    /// Saves `next`, records `operations` and makes `next` the session's layout with its full report. Everything that
-    /// can throw happens before the session changes.
+    /// Saves `next`, records `operations` and makes the layout as stored the session's layout, with its full report.
+    /// Everything that can throw happens before the session changes.
     private mutating func commit(
         _ next: Layout, operations: [EditOperation], actor: HistoryEntry.Actor = .user, at date: Date
-    ) throws(EditSessionError) -> (previous: Layout, change: ReportDelta) {
-        if let store { try persist(next, operations: operations, actor: actor, at: date, in: store) }
-        let nextReport = RuleCatalog.standard.evaluate(prepared: room, layout: next, mode: .full, profile: profile)
+    ) throws(EditSessionError) -> (previous: Layout, committed: Layout, change: ReportDelta) {
+        var committed = next
+        if let store { committed = try persist(next, operations: operations, actor: actor, at: date, in: store) }
+        let nextReport = RuleCatalog.standard.evaluate(
+            prepared: room, layout: committed, mode: .full, profile: profile)
         let change = ReportDelta(before: report, after: nextReport)
         let previous = layout
-        layout = next
+        layout = committed
         report = nextReport
-        persisted = next
-        return (previous, change)
+        persisted = committed
+        return (previous, committed, change)
     }
 
+    /// Saves `next` and appends the history; returns the layout as the store now holds it.
     private func persist(
         _ next: Layout, operations: [EditOperation], actor: HistoryEntry.Actor, at date: Date, in store: ProjectStore
-    ) throws(EditSessionError) {
+    ) throws(EditSessionError) -> Layout {
         let current: Layout
         do throws(ProjectStoreError) {
             current = try store.layout(variant: variant)
@@ -171,14 +177,21 @@ public struct EditSession: Sendable {
             throw .store(error)
         }
         do throws(ProjectStoreError) {
+            let stored = try store.layout(variant: variant)
             for operation in operations {
                 try store.append(
                     HistoryEntry(timestamp: date, variant: variant, operation: operation, actor: actor))
             }
+            return stored
         } catch {
             // Put the earlier layout back, so the file matches the session that is left as it was.
-            try? store.save(layout: persisted, variant: variant)
-            throw .store(error)
+            let failure = error
+            do throws(ProjectStoreError) {
+                try store.save(layout: persisted, variant: variant)
+            } catch _ {
+                throw .unconfirmedSave(failure)
+            }
+            throw .store(failure)
         }
     }
 
@@ -221,6 +234,9 @@ public enum EditSessionError: Error, Sendable, Equatable, CustomStringConvertibl
     case store(ProjectStoreError)
     /// The variant's file no longer holds the layout this session last saved or read.
     case changedOnDisk(variant: String)
+    /// The edit is on disk, but its history was not recorded in full and the earlier layout could not be put back:
+    /// open the variant again. The error is the one that stopped the history.
+    case unconfirmedSave(ProjectStoreError)
 
     public var description: String {
         switch self {
@@ -228,6 +244,9 @@ public enum EditSessionError: Error, Sendable, Equatable, CustomStringConvertibl
             error.description
         case .changedOnDisk(let variant):
             "Variant '\(variant)' changed on disk since it was opened; open it again to see the change."
+        case .unconfirmedSave(let error):
+            "Your edit is on disk, but its history could not be recorded (\(error.description)) and the earlier layout "
+                + "could not be put back; open the variant again."
         }
     }
 }

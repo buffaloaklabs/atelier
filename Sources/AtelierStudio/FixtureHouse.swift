@@ -5,11 +5,26 @@ import Foundation
 /// and slugged after it, in `catalog.rooms()` order, holding every fixture layout of that room as a variant named after
 /// its fixture variant. `good` is active, and the empty `main` that `ProjectStore.create` writes is removed.
 public enum FixtureHouse {
-    /// Builds the house at `url`, replacing a fixture house already there. To never delete anything else, it removes
-    /// `url` only when it holds a `house.json` named `name`, or is an empty directory; any other `url` that exists is
-    /// refused with `HouseError.unwritable` and left as it is.
+    /// Builds the house at `url`, replacing a fixture house already there. To never delete anything else, it refuses
+    /// the owner's house directory, `House.standardURL()`, whatever it holds, and otherwise removes `url` only when it
+    /// holds a `house.json` named `name`, or is an empty directory; any other `url` that exists is refused with
+    /// `HouseError.unwritable` and left as it is.
     @discardableResult
     public static func build(at url: URL, catalog: FixtureCatalog, name: String = "Fixture House") throws -> House {
+        try build(at: url, catalog: catalog, name: name, standardURL: House.standardURL())
+    }
+
+    /// `build`, refusing `standardURL` in place of `House.standardURL()`, so a test can show the refusal without
+    /// going near the owner's house.
+    @discardableResult
+    static func build(at url: URL, catalog: FixtureCatalog, name: String = "Fixture House", standardURL: URL)
+        throws -> House
+    {
+        func resolved(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
+        guard resolved(url) != resolved(standardURL) else {
+            throw HouseError.unwritable(
+                path: url.path, reason: "it is the owner's house, which a fixture house never replaces")
+        }
         try clear(url, name: name)
         let house = try House.openOrCreate(at: url, name: name)
         for fixture in catalog.rooms() {

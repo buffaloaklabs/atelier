@@ -53,6 +53,18 @@ struct FixtureHouseTests {
         #expect(try Data(contentsOf: file) == Data("keep me".utf8))
     }
 
+    /// The owner's own house is never cleared, even one named as the fixture house is.
+    @Test func buildingAtTheStandardURLThrowsAndLeavesIt() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "house")
+        try FixtureHouse.build(at: url, catalog: fixtureCatalog)
+        #expect(throws: HouseError.self) {
+            try FixtureHouse.build(at: url, catalog: fixtureCatalog, standardURL: directory.appending(path: "house/"))
+        }
+        #expect(try House.open(at: url).manifest().rooms == fixtureCatalog.rooms())
+    }
+
     @Test func buildingOverAnotherHouseThrowsAndLeavesIt() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

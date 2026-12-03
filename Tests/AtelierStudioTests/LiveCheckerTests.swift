@@ -44,8 +44,11 @@ struct LiveCheckerTests {
     @Test func theLastCheckIsForTheLastLayout() async throws {
         let gate = Gate()
         let room = room
+        let layouts = layouts
+        let evaluated = Mutex<[Int]>([])
         let checker = LiveChecker(policy: LivePolicy(softWhileDragging: true, softMode: .scores)) { layout, mode in
             gate.waitIfFirst()
+            if let index = layouts.firstIndex(of: layout) { evaluated.withLock { $0.append(index) } }
             return RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: mode)
         }
         for generation in 1...5 { checker.submit(layouts[generation], generation: generation) }
@@ -57,8 +60,11 @@ struct LiveCheckerTests {
             seen.append(check.generation)
             last = check
         }
-        #expect(seen.first == 1)
-        #expect(Set(seen).isSubset(of: [1, 5]))  // 2, 3 and 4 were dropped
+        // The stream keeps only the newest check, so a reader that starts late may see 5 alone; the evaluations show
+        // that 1 was checked and 2, 3 and 4 were dropped.
+        #expect(seen == seen.sorted())
+        #expect(Set(seen).isSubset(of: [1, 5]))
+        #expect(evaluated.withLock { $0 } == [1, 5, 5])
         #expect(last?.generation == 5 && last?.soft != nil)
         #expect(last?.layout == layouts[5])
         #expect(last?.soft == RuleCatalog.standard.evaluate(prepared: room, layout: layouts[5], mode: .scores))

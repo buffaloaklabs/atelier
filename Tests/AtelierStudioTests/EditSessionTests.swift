@@ -167,6 +167,37 @@ final class EditSessionTests {
         #expect(try good.history().isEmpty)
     }
 
+    /// When the earlier layout cannot be put back either, the edit is on disk and the error says so.
+    @Test func aFailedRollbackIsReportedAsAnUnconfirmedSave() throws {
+        let good = try store()
+        let designs = good.url.appending(path: "designs")
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: designs.path) }
+        let system = POSIXCalls.system
+        let failing = ProjectStore(
+            url: good.url,
+            posix: POSIXCalls(
+                write: { system.write($0, $1, $2) },
+                pread: { system.pread($0, $1, $2, $3) },
+                fsync: { _ in
+                    // The history's flush fails, and `designs/` can no longer take the rollback's temporary file.
+                    try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: designs.path)
+                    errno = EIO
+                    return -1
+                },
+                ftruncate: { system.ftruncate($0, $1) }))
+        var session = try EditSession.open(
+            store: failing, variant: "good", room: try PreparedRoom(good.room()), profile: nil)
+        let original = session.layout
+        #expect {
+            try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+        } throws: { error in
+            guard case EditSessionError.unconfirmedSave = error else { return false }
+            return true
+        }
+        #expect(session.layout == original && !session.canUndo)
+        #expect(try good.layout(variant: "good").item("armchair-1")?.position == Vec2(x: 3.0, z: 2.6))
+    }
+
     @Test func anInvalidResultIsKeptAndMarkedInvalid() throws {
         var session = try openGood()
         // Where the fixture `chair-in-door-swing` puts it, in door-1's swing.
@@ -174,6 +205,21 @@ final class EditSessionTests {
         #expect(delta.validBefore && !delta.validAfter)
         #expect(delta.findings.first?.change == .newHardFailure)
         #expect(!session.report.isValid)
+        #expect(try store().layout(variant: "good") == session.layout)
+    }
+
+    /// The store keeps dates to the millisecond; a layout made now carries more, and the next commit must still match
+    /// the file.
+    @Test func aCommitAfterReplacingWithAFinerDateStillMatchesTheFile() throws {
+        var session = try openGood()
+        var replacement = session.layout
+        replacement.provenance = LayoutProvenance(
+            path: .intent, createdAt: Date(timeIntervalSince1970: 1_790_000_000.0004))
+        for index in replacement.items.indices where replacement.items[index].id == "plant-1" {
+            replacement.items[index].position = Vec2(x: 3.9, z: 0.4)
+        }
+        _ = try requireApplied(try session.replace(with: replacement, named: "Solve", actor: .solver))
+        _ = try requireApplied(try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6))))
         #expect(try store().layout(variant: "good") == session.layout)
     }
 

@@ -11,8 +11,9 @@ import Synchronization
 /// last layout submitted. The caller tells a check's layout by its `generation`, and ignores one older than the newest
 /// it has shown.
 ///
-/// During a drag the canvas transforms the dragged item's drawing on every frame and rebuilds the plan scene with its
-/// overlays when a check arrives, at most every 100 ms, and always on release, when the session's full check runs.
+/// Planned for Task 17: during a drag the canvas will transform the dragged item's drawing on every frame and rebuild
+/// the plan scene with its overlays when a check arrives, at most every 100 ms, and always on release, when the
+/// session's full check runs.
 public final class LiveChecker: Sendable {
     public struct Check: Sendable {
         public var generation: Int
@@ -23,7 +24,8 @@ public final class LiveChecker: Sendable {
         public var soft: RuleReport?
     }
 
-    /// Every check, in order; a check is delivered after its hard pass and again after its soft pass.
+    /// The checks in order; a check is delivered after its hard pass and again after its soft pass. Only the newest
+    /// check waits for a reader, so a reader that falls behind skips to it.
     public let checks: AsyncStream<Check>
 
     private let policy: LivePolicy
@@ -53,7 +55,8 @@ public final class LiveChecker: Sendable {
     init(policy: LivePolicy, evaluate: @escaping @Sendable (Layout, EvaluationMode) -> RuleReport) {
         self.policy = policy
         self.evaluate = evaluate
-        (checks, continuation) = AsyncStream.makeStream(of: Check.self)
+        // Only the newest check waits for a reader: one the reader has not taken yet is already out of date.
+        (checks, continuation) = AsyncStream.makeStream(of: Check.self, bufferingPolicy: .bufferingNewest(1))
     }
 
     deinit {
