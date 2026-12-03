@@ -265,7 +265,7 @@
 
         /// Undoes the active variant's last step; nothing when there is none.
         public func undo() async {
-            await commit { session throws(EditSessionError) in
+            _ = await commit { session throws(EditSessionError) in
                 try session.undo()
                 return nil
             }
@@ -273,7 +273,7 @@
 
         /// Redoes the active variant's last undone step; nothing when there is none.
         public func redo() async {
-            await commit { session throws(EditSessionError) in
+            _ = await commit { session throws(EditSessionError) in
                 try session.redo()
                 return nil
             }
