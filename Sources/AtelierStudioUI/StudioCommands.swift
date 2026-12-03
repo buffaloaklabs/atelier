@@ -3,7 +3,8 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The Edit menu's Undo and Redo in place of the standard items (decision 259). They undo the active layout's steps,
+    /// The Edit menu's Undo and Redo in place of the standard items (decision 259), and Delete, which removes the
+    /// selected item (decision 268). They undo the active layout's steps,
     /// named for them ("Undo Move armchair-1"); while one of the inspector's text fields has focus they go to the
     /// field's text instead, through the responder chain, so ⌘Z still undoes typing.
     struct StudioCommands: Commands {
@@ -18,6 +19,28 @@
                     .keyboardShortcut("z", modifiers: [.command, .shift])
                     .disabled(!isEditingText && (launch.model?.session?.canRedo != true || isComparing))
             }
+            // The pasteboard group, so Delete is one item: the system's own Delete would stand beside it. Cut, Copy,
+            // Paste and Select All go to the inspector's text fields, the only text the window edits.
+            CommandGroup(replacing: .pasteboard) {
+                textCommand("Cut", "cut:", key: "x")
+                textCommand("Copy", "copy:", key: "c")
+                textCommand("Paste", "paste:", key: "v")
+                // Off while a text field has focus, so the key reaches the field and deletes a character there.
+                Button("Delete") {
+                    guard let model = launch.model, model.canRemoveSelection else { return }
+                    Task { await model.removeSelected() }
+                }
+                .keyboardShortcut(.delete, modifiers: [])
+                .disabled(launch.model?.canRemoveSelection != true)
+                textCommand("Select All", "selectAll:", key: "a")
+            }
+        }
+
+        /// A standard text command sent through the responder chain, on while a text field has focus.
+        private func textCommand(_ title: String, _ action: String, key: KeyEquivalent) -> some View {
+            Button(title) { NSApp.sendAction(Selector(action), to: nil, from: nil) }
+                .keyboardShortcut(key, modifiers: .command)
+                .disabled(!isEditingText)
         }
 
         /// Compare All edits nothing, so its table cannot go stale under it.

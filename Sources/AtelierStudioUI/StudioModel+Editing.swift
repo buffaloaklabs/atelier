@@ -426,6 +426,13 @@
             await apply(locked ? .lock(itemID: id) : .unlock(itemID: id))
         }
 
+        /// Whether Delete removes the selection: an item is selected in the edited layout, no inspector text field has
+        /// focus, no drag is under way, and the window is not in Compare All.
+        public var canRemoveSelection: Bool {
+            guard let id = selectedItemID, mode == .edit, !isEditingText, !isDragging else { return false }
+            return session?.layout.item(id) != nil
+        }
+
         /// Removes the selection (and what rests on it); the selection clears when the removal applies.
         public func removeSelected() async {
             guard let id = selectedItemID, session?.layout.item(id) != nil else { return }

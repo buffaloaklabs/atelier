@@ -120,14 +120,14 @@
             switch press.key {
             case .escape:
                 return model.escapePressed() ? .handled : .ignored
-            case .delete, .deleteForward:
-                guard model.selectedItemID != nil else { return .ignored }
-                Task { await model.removeSelected() }
-                return .handled
             case .upArrow: return nudge(Vec2(x: 0, z: -step))
             case .downArrow: return nudge(Vec2(x: 0, z: step))
             case .leftArrow: return nudge(Vec2(x: -step, z: 0))
             case .rightArrow: return nudge(Vec2(x: step, z: 0))
+            case _ where CanvasKeys.removes(key: press.key, characters: press.characters):
+                guard model.canRemoveSelection else { return .ignored }
+                Task { await model.removeSelected() }
+                return .handled
             default:
                 guard press.characters.lowercased() == "r", model.selectedItemID != nil,
                     !press.modifiers.contains(.command)
@@ -141,6 +141,19 @@
             guard model.selectedItemID != nil, !model.isDragging else { return .ignored }
             Task { await model.nudgeSelected(by: offset) }
             return .handled
+        }
+    }
+
+    /// The keys the canvas reads that SwiftUI's names miss.
+    enum CanvasKeys {
+        /// Whether a key press removes the selection: the Mac's Delete key, which sends DEL (U+007F) rather than
+        /// SwiftUI's `.delete` (backspace, U+0008), and Forward Delete.
+        static func removes(key: KeyEquivalent, characters: String) -> Bool {
+            let delete: Set<Character> = [
+                "\u{7F}", KeyEquivalent.delete.character, KeyEquivalent.deleteForward.character,
+            ]
+            return delete.contains(key.character)
+                || characters.count == 1 && characters.first.map(delete.contains) == true
         }
     }
 
