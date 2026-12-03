@@ -11,9 +11,9 @@ import Synchronization
 /// last layout submitted. The caller tells a check's layout by its `generation`, and ignores one older than the newest
 /// it has shown.
 ///
-/// Planned for Task 17: during a drag the canvas will transform the dragged item's drawing on every frame and rebuild
-/// the plan scene with its overlays when a check arrives, at most every 100 ms, and always on release, when the
-/// session's full check runs.
+/// During a drag the canvas moves the dragged item's existing drawing on every frame (`PlanCanvas.Drag`), and rebuilds
+/// the plan scene with a check's overlays as `SceneRebuildSchedule` says: at most every 100 ms, and always on release,
+/// when the session's full check runs (decision 256).
 public final class LiveChecker: Sendable {
     public struct Check: Sendable {
         public var generation: Int
