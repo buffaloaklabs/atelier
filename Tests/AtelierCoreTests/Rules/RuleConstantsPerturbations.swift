@@ -150,6 +150,7 @@ enum RuleConstantsPerturbations {
         number("tendencyRatioScale", \.tendencyRatioScale),
         number("tendencyCountScale", \.tendencyCountScale),
         number("tendencyDensityScale", \.tendencyDensityScale),
+        number("tendencyDistanceScale", \.tendencyDistanceScale),
         number("profileYawStep", \.profileYawStep),
         number("profileTermWeight", \.profileTermWeight),
         number("profileMissTailShare", \.profileMissTailShare),

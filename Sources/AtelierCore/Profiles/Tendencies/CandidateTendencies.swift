@@ -1,19 +1,11 @@
 import Foundation
 
-/// Prototype readings for the mid-century modern profile's targets, measured against plain layouts before any becomes a
-/// `TendencyMeasure`. None is read by a profile, a rule, the solver or a report. Each returns `nil` when it has nothing
-/// to measure.
+/// Prototype readings measured against plain layouts for the mid-century modern profile and not adopted as targets
+/// (decisions log entry 237; the adopted ones are `TendencyMeasure`s, read by `StorageTendencies` and
+/// `ZoneTendencies`). None is read by a profile, a rule, the solver or a report. Each returns `nil` when it has nothing
+/// to measure. A case piece is one of `StorageTendencies.caseKinds`.
 ///
-/// - `naturalFocusShare`: of the conversation, media and reading zones that hold a floor lounge seat and name a focal
-///   point, the share whose focal point is a window or a fireplace.
-/// - `storageWalls`: the walls that case pieces (bookshelf, dresser, sideboard, console table, TV stand, wardrobe)
-///   stand against, plus the case pieces that stand against no wall; `nil` with fewer than two case pieces, since one
-///   piece always reads 1.
-/// - `casesUnderWindows`: the case pieces standing against a wall, overlapping a window of that wall along it, with
-///   their top at or below the window's sill; `nil` with no case piece or no window.
 /// - `lowCaseShare`: the share of case pieces whose top is at most `lowCaseTop`; `nil` with no case piece.
-/// - `diningGap`: the least distance between the footprint of a dining table or dining chair and that of a lounge seat;
-///   `nil` unless the layout holds both.
 /// - `zonesCrossed`: the zones whose hull (the convex hull of the footprints of their floor items, rugs aside, with at
 ///   least two items) a main route between two entries runs through for more than `routeInCorridorAcceptable`; `nil`
 ///   with fewer than two entries or no such zone.
@@ -28,7 +20,6 @@ import Foundation
 /// - `furnishedZones`: the zones holding at least two floor items, rugs aside.
 /// - `floorItemsPerTenSquareMeters`: the floor items, rugs aside, per 10 m² of the outline.
 enum CandidateTendencies {
-    static let caseKinds: Set<FurnitureKind> = [.bookshelf, .dresser, .sideboard, .consoleTable, .tvStand, .wardrobe]
     static let dividerKinds: Set<FurnitureKind> = [.sofa, .loveseat, .sectional, .sideboard, .consoleTable, .bookshelf]
     /// 0.80 m (31½″): the Herman Miller 1948 basic case was 24″ high; this allows a case on legs. Interpretation.
     static let lowCaseTop = 0.80
@@ -40,11 +31,7 @@ enum CandidateTendencies {
     static func measure(_ layout: Layout, in room: PreparedRoom) -> [String: Double?] {
         let input = TendencyInput(layout: layout, room: room)
         return [
-            "naturalFocusShare": naturalFocusShare(input),
-            "storageWalls": storageWalls(input),
-            "casesUnderWindows": casesUnderWindows(input),
             "lowCaseShare": lowCaseShare(input),
-            "diningGap": diningGap(input),
             "zonesCrossed": zonesCrossed(input),
             "islandRugShare": islandRugShare(input),
             "groupsOnRugs": groupsOnRugs(input),
@@ -55,77 +42,14 @@ enum CandidateTendencies {
         ]
     }
 
-    static func naturalFocusShare(_ input: TendencyInput) -> Double? {
-        let room = input.room.room
-        let purposes: Set<ZonePurpose> = [.conversation, .media, .reading]
-        let zones = input.layout.zones.filter { zone in
-            purposes.contains(zone.purpose) && zone.focalPoint != nil
-                && input.loungeSeats.contains { $0.zoneID == zone.id }
-        }
-        let natural = zones.filter { zone in
-            switch zone.focalPoint {
-            case .opening(let id): room.opening(id)?.kind == .window
-            case .feature(let id): room.fixedFeature(id)?.kind == .fireplace
-            default: false
-            }
-        }
-        return TendencyInput.share(natural.count, of: zones.count)
-    }
-
     static func cases(_ input: TendencyInput) -> [PlacedItem] {
-        input.floorItems.filter { caseKinds.contains($0.kind) }
-    }
-
-    /// The first wall, in room order, that `item` stands against.
-    static func wallBehind(_ item: PlacedItem, _ input: TendencyInput) -> Wall? {
-        input.room.room.walls.first { RoomDirections.isAgainst(item, $0, constants: input.constants) }
-    }
-
-    static func storageWalls(_ input: TendencyInput) -> Double? {
-        let cases = cases(input)
-        guard cases.count >= 2 else { return nil }
-        var walls = Set<String>()
-        var loose = 0
-        for item in cases {
-            if let wall = wallBehind(item, input) { walls.insert(wall.id) } else { loose += 1 }
-        }
-        return Double(walls.count + loose)
-    }
-
-    static func casesUnderWindows(_ input: TendencyInput) -> Double? {
-        let room = input.room.room
-        let cases = cases(input)
-        let windows = room.openings.filter { $0.kind == .window }
-        guard !cases.isEmpty, !windows.isEmpty else { return nil }
-        let under = cases.filter { item in
-            guard let wall = wallBehind(item, input) else { return false }
-            let direction = (wall.segment.b - wall.segment.a).normalized
-            let along = item.footprint.corners.map { ($0 - wall.segment.a).dot(direction) }
-            let low = along.min() ?? 0
-            let high = along.max() ?? 0
-            let top = item.elevation + item.size.height
-            return windows.contains { window in
-                window.wallID == wall.id && window.offset < high && window.offset + window.width > low
-                    && top <= window.sillHeight + 1e-9
-            }
-        }
-        return Double(under.count)
+        input.floorItems.filter { StorageTendencies.caseKinds.contains($0.kind) }
     }
 
     static func lowCaseShare(_ input: TendencyInput) -> Double? {
         let cases = cases(input)
         let low = cases.filter { $0.elevation + $0.size.height <= lowCaseTop + 1e-9 }
         return TendencyInput.share(low.count, of: cases.count)
-    }
-
-    static func diningGap(_ input: TendencyInput) -> Double? {
-        let dining = input.floorItems.filter { $0.kind == .diningTable || $0.kind == .diningChair }
-        guard !dining.isEmpty, !input.loungeSeats.isEmpty else { return nil }
-        var least = Double.infinity
-        for a in dining {
-            for b in input.loungeSeats { least = min(least, a.footprint.shape.distance(to: b.footprint.shape)) }
-        }
-        return least
     }
 
     /// Each zone holding at least two floor items, rugs aside, with the hull of their footprints, in the layout's zone

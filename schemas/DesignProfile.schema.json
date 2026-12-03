@@ -178,7 +178,11 @@
             "rugs",
             "rugsOffDirections",
             "plants",
-            "angledPieces"
+            "angledPieces",
+            "storageWalls",
+            "casesUnderWindows",
+            "naturalFocalZones",
+            "diningGap"
           ],
           "type" : "string"
         },

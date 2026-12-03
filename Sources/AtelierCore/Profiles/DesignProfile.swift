@@ -101,9 +101,9 @@ public struct DesignProfile: Codable, Sendable, Equatable {
 
     /// This profile checked, with every problem reported at once: the schema version; the ID's form; unique source
     /// IDs with no whitespace; every guidance entry's `sourceID` naming a source; tendencies unique by measure, with
-    /// at least one bound, finite bounds, `minimum ≤ maximum`, a ratio's bounds in 0…1 and a count's or density's at
-    /// least 0; `living` for a designer and for nothing else; `#RRGGBB` colors; and at least one tendency or guidance
-    /// entry, so the profile says something.
+    /// at least one bound, finite bounds, `minimum ≤ maximum`, a ratio's bounds in 0…1 and a count's, density's or
+    /// distance's at least 0; `living` for a designer and for nothing else; `#RRGGBB` colors; and at least one tendency
+    /// or guidance entry, so the profile says something.
     public func validated() throws(ValidationError) -> DesignProfile {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: DesignProfile.currentSchemaVersion)
@@ -174,8 +174,9 @@ public struct DesignProfile: Codable, Sendable, Equatable {
             switch tendency.measure.unit {
             case .ratio where !(0...1).contains(bound):
                 issues.add("\(path)/\(name)", "is \(bound); a ratio's target lies in 0…1")
-            case .count where bound < 0, .perTenSquareMeters where bound < 0:
-                issues.add("\(path)/\(name)", "is \(bound); a count's or a density's target is at least 0")
+            case .count where bound < 0, .perTenSquareMeters where bound < 0, .meters where bound < 0:
+                issues.add(
+                    "\(path)/\(name)", "is \(bound); a count's, a density's or a distance's target is at least 0")
             default:
                 break
             }

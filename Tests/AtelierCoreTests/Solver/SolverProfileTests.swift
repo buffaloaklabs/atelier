@@ -549,7 +549,10 @@ struct SolverProfileTests {
     @Test func partialLayoutsAreJudgedOnPoseMeasuresAlone() throws {
         #expect(
             TendencyMeasure.allCases.filter(\.isPoseMeasure)
-                == [.symmetry, .floated, .lowness, .tallPiecesAgainstWalls, .rugsOffDirections, .angledPieces])
+                == [
+                    .symmetry, .floated, .lowness, .tallPiecesAgainstWalls, .rugsOffDirections, .angledPieces,
+                    .storageWalls, .casesUnderWindows, .diningGap,
+                ])
         let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
         let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
         let profile = ProfileTestSupport.profile(tendencies: [Tendency(measure: .plants, minimum: 5, maximum: nil)])

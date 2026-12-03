@@ -2,10 +2,11 @@ import Foundation
 
 /// How far a layout sits from a design profile's targets, reading by reading.
 ///
-/// Every one of the fourteen readings is listed, in `TendencyMeasure`'s order, with its value and the profile's target
+/// Every one of the eighteen readings is listed, in `TendencyMeasure`'s order, with its value and the profile's target
 /// when it sets one. A targeted reading is `inside` when its value meets the target, within `Tendency.tolerance` of a
 /// bound, and its `miss` is how far outside the target it lies over its unit's scale (`tendencyRatioScale` for a share,
-/// `tendencyCountScale` for a count, `tendencyDensityScale` for a density per 10 m²), capped at 1, and 0 inside. A
+/// `tendencyCountScale` for a count, `tendencyDensityScale` for a density per 10 m², `tendencyDistanceScale` for a
+/// distance), capped at 1, and 0 inside. A
 /// targeted reading with nothing to measure has `inside` and `miss` `nil` and is left out of `targeted`. `share` is
 /// `inside / targeted`, `nil` when nothing is targeted; `miss` is the mean of the targeted readings' misses, 0 when
 /// none. The fit changes no rule's finding: it reports, and the solver ranks by it under a profile.
@@ -114,6 +115,7 @@ public struct ProfileFit: Codable, Sendable, Equatable {
         case .ratio: constants.tendencyRatioScale
         case .count: constants.tendencyCountScale
         case .perTenSquareMeters: constants.tendencyDensityScale
+        case .meters: constants.tendencyDistanceScale
         }
     }
 }

@@ -229,6 +229,8 @@ public enum PlaybookSection {
         case .rugs: "rugs"
         case .plants: "plants"
         case .angledPieces: "pieces at an angle"
+        case .storage: "storage"
+        case .zones: "zones"
         }
     }
 
@@ -282,6 +284,20 @@ public enum PlaybookSection {
         case .angledPieces:
             return "\(share(tendency)) of the floor pieces with a front standing at an angle, against no wall and "
                 + "off the room's square directions"
+        case .storageWalls:
+            return "the case pieces (bookshelves, dressers, sideboards, console tables, TV stands and wardrobes) "
+                + "against " + count(tendency, "wall", "walls")
+                + ", each case piece standing against no wall counting as a wall of its own (measured with two or "
+                + "more case pieces)"
+        case .casesUnderWindows:
+            return count(tendency, "case piece", "case pieces")
+                + " standing against a wall beneath a window, its top no higher than the window's sill"
+        case .naturalFocalZones:
+            return count(tendency, "conversation or reading zone", "conversation or reading zones")
+                + " with a lounge seat whose focal point is a window or a fireplace"
+        case .diningGap:
+            return "\(bounds(tendency, format: PromptFormat.meters)) between the dining table and chairs and the "
+                + "nearest lounge seat, footprint to footprint (measured where the room holds both)"
         }
     }
 

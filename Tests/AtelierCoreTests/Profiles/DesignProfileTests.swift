@@ -42,15 +42,18 @@ struct DesignProfileTests {
     @Test func everyMeasureBelongsToOneDimensionAndEveryDimensionHasAMeasure() {
         let dimensions = Set(TendencyMeasure.allCases.map(\.dimension))
         #expect(dimensions == Set(TendencyDimension.allCases))
-        #expect(TendencyMeasure.allCases.count == 14)
-        // A dimension with one reading shares its name with that reading.
+        #expect(TendencyMeasure.allCases.count == 18)
+        // A dimension with one reading shares its name with that reading; `lightSources`, `storage` and `zones` have
+        // two readings named apart from them.
         for dimension in TendencyDimension.allCases {
             let measures = TendencyMeasure.allCases.filter { $0.dimension == dimension }
-            #expect(measures.contains { $0.rawValue == dimension.rawValue } || dimension == .lightSources)
+            let named = measures.contains { $0.rawValue == dimension.rawValue }
+            #expect(named || [.lightSources, .storage, .zones].contains(dimension))
         }
         #expect(TendencyMeasure.lampsPerTenSquareMeters.unit == .perTenSquareMeters)
         #expect(TendencyMeasure.seatingGroups.unit == .count)
         #expect(TendencyMeasure.openFloor.unit == .ratio)
+        #expect(TendencyMeasure.diningGap.unit == .meters)
     }
 
     /// `LayoutProvenance` as it was before `profileID`, to compare encodings with.

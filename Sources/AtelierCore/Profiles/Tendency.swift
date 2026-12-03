@@ -1,6 +1,7 @@
 import Foundation
 
-/// One of the ten ways a design profile describes a room's arrangement, each read from a layout by Core.
+/// One of the twelve ways a design profile describes a room's arrangement, each read from a layout by Core: the spec's
+/// ten, and `storage` and `zones`, added for the mid-century modern profile (decisions log entry 237).
 public enum TendencyDimension: String, Codable, Sendable, CaseIterable {
     case openFloor
     case symmetry
@@ -12,6 +13,8 @@ public enum TendencyDimension: String, Codable, Sendable, CaseIterable {
     case rugs
     case plants
     case angledPieces
+    case storage
+    case zones
 }
 
 /// The unit a tendency's reading and its target are in.
@@ -22,11 +25,14 @@ public enum TendencyUnit: String, Codable, Sendable, CaseIterable {
     case count
     /// A number of things per 10 m² of floor, 0 or more.
     case perTenSquareMeters
+    /// A distance in meters, 0 or more.
+    case meters
 }
 
-/// One reading of a layout that a profile can target. Four dimensions have two parts, so the ten dimensions are
-/// measured as fourteen readings: `seatingGroups` and `seatsServed`, `tallPieces` and `tallPiecesAgainstWalls`,
-/// `lampsPerTenSquareMeters` and `ceilingLightShare`, `rugs` and `rugsOffDirections`.
+/// One reading of a layout that a profile can target. Six dimensions have two parts, so the twelve dimensions are
+/// measured as eighteen readings: `seatingGroups` and `seatsServed`, `tallPieces` and `tallPiecesAgainstWalls`,
+/// `lampsPerTenSquareMeters` and `ceilingLightShare`, `rugs` and `rugsOffDirections`, `storageWalls` and
+/// `casesUnderWindows` (`storage`), `naturalFocalZones` and `diningGap` (`zones`).
 public enum TendencyMeasure: String, Codable, Sendable, CaseIterable {
     case openFloor
     case symmetry
@@ -42,6 +48,10 @@ public enum TendencyMeasure: String, Codable, Sendable, CaseIterable {
     case rugsOffDirections
     case plants
     case angledPieces
+    case storageWalls
+    case casesUnderWindows
+    case naturalFocalZones
+    case diningGap
 
     /// The dimension this reading is a part of.
     public var dimension: TendencyDimension {
@@ -56,19 +66,24 @@ public enum TendencyMeasure: String, Codable, Sendable, CaseIterable {
         case .rugs, .rugsOffDirections: .rugs
         case .plants: .plants
         case .angledPieces: .angledPieces
+        case .storageWalls, .casesUnderWindows: .storage
+        case .naturalFocalZones, .diningGap: .zones
         }
     }
 
     /// Whether the reading depends on where and how the placed pieces stand rather than on which pieces there are, so
     /// its value on a partial layout estimates the complete one's: `floated`, `symmetry`, `angledPieces`,
-    /// `rugsOffDirections`, `tallPiecesAgainstWalls` and `lowness`. The solver's beam judges partial layouts on these
-    /// alone; the counts and `openFloor` enter only on complete layouts, since the intent, not the search, decides what
-    /// is placed.
+    /// `rugsOffDirections`, `tallPiecesAgainstWalls`, `lowness`, `storageWalls`, `casesUnderWindows` and `diningGap`.
+    /// The solver's beam judges partial layouts on these alone; the counts, `openFloor` and `naturalFocalZones` (which
+    /// reads the zones' focal points, fixed by the intent) enter only on complete layouts, since the intent, not the
+    /// search, decides what is placed.
     public var isPoseMeasure: Bool {
         switch self {
-        case .floated, .symmetry, .angledPieces, .rugsOffDirections, .tallPiecesAgainstWalls, .lowness: true
+        case .floated, .symmetry, .angledPieces, .rugsOffDirections, .tallPiecesAgainstWalls, .lowness, .storageWalls,
+            .casesUnderWindows, .diningGap:
+            true
         case .openFloor, .seatingGroups, .seatsServed, .tallPieces, .lampsPerTenSquareMeters, .ceilingLightShare,
-            .rugs, .plants:
+            .rugs, .plants, .naturalFocalZones:
             false
         }
     }
@@ -78,8 +93,11 @@ public enum TendencyMeasure: String, Codable, Sendable, CaseIterable {
         case .openFloor, .symmetry, .floated, .seatsServed, .lowness, .tallPiecesAgainstWalls, .ceilingLightShare,
             .angledPieces:
             .ratio
-        case .seatingGroups, .tallPieces, .rugs, .rugsOffDirections, .plants: .count
+        case .seatingGroups, .tallPieces, .rugs, .rugsOffDirections, .plants, .storageWalls, .casesUnderWindows,
+            .naturalFocalZones:
+            .count
         case .lampsPerTenSquareMeters: .perTenSquareMeters
+        case .diningGap: .meters
         }
     }
 }

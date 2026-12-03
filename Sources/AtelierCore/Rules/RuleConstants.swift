@@ -409,6 +409,11 @@ public struct RuleConstants: Sendable, Equatable {
     /// No rule reads it. Source: interpretation.
     public var tendencyDensityScale = 0.5
 
+    /// `ProfileFit`: the same for a distance (`diningGap`): 1.0 m (3′ 3½″). No rule reads it. Source: interpretation: a
+    /// shortfall of a meter is about the width of a walkway and a seat's depth together, a clear miss of a gap meant to
+    /// set dining apart from the seating (decisions log entry 237).
+    public var tendencyDistanceScale = 1.0
+
     /// `ProfileYaws`: under a profile that allows angled furniture, the step between the extra yaws from the room's
     /// main direction: 15°. No rule reads it. Source: interpretation: the owner's step (2026-11-24).
     public var profileYawStep = 15.0

@@ -249,8 +249,8 @@ struct PlaybookLoaderTests {
             .rugs: 1...1, .rugsOffDirections: 0...0, .angledPieces: 0...0, .seatsServed: 0.67 ... .infinity,
         ]
         let midCentury: Targets = [
-            .openFloor: 0.65 ... .infinity, .floated: 0.5 ... .infinity, .lowness: 0.6 ... .infinity,
-            .tallPieces: -.infinity...1, .plants: 1...2,
+            .storageWalls: -.infinity...1, .casesUnderWindows: 1 ... .infinity, .naturalFocalZones: 1 ... .infinity,
+            .diningGap: 2.0 ... .infinity, .lowness: 0.7 ... .infinity,
         ]
         let japandi: Targets = [
             .openFloor: 0.75 ... .infinity, .symmetry: -.infinity...0.6, .lowness: 0.7 ... .infinity,

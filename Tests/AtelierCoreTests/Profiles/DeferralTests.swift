@@ -248,7 +248,7 @@ struct DeferralTests {
 
     @Test func aFloatedSofaKeepsEveryOtherFinding() throws {
         let (room, layout) = try Self.floatedSofa(0.40)
-        let profile = try #require(Self.shippedProfiles.first { $0.id == "mid-century-modern" })
+        let profile = try #require(Self.shippedProfiles.first { $0.id == "classical-symmetry" })
         let plain = RuleCatalog.standard.evaluate(prepared: room, layout: layout)
         let report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, profile: profile)
         #expect(Self.findings(report, "wallAnchoring", item: "sofa-1").map(\.status) == [.deferred])

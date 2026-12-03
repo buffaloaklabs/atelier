@@ -3,34 +3,39 @@ schemaVersion: 1
 id: mid-century-modern
 title: Mid-century modern
 kind: style
-summary: "Low, open and movable: storage in long, low pieces along the walls, a compact seating group that may float in the room, sculptural lamps and a plant or two."
-version: 1
+summary: "Few, low, movable pieces: storage gathered along a single wall and under the windows, the seating group turned to the view or the fireplace, and dining set well apart from it."
+version: 2
 sources:
   - id: tomorrows-house
-    citation: "George Nelson and Henry Wright, Tomorrow's House (Simon & Schuster, 1945), pp. 76–80, through Wikipedia, 'Family room'"
-    checked: secondhand
-  - id: herman-miller
-    citation: "Herman Miller, the company's pages on its mid-century history and designs"
+    citation: "George Nelson and Henry Wright, Tomorrow's House: A Complete Guide for the Home-Builder (Simon and Schuster, 1945), pp. 17–19, 116, 139–141, pictures 33–35"
     checked: source
-  - id: miller-house
-    citation: "Wikipedia, 'Miller House (Columbus, Indiana)', on its conversation pit"
+  - id: easier-living
+    citation: "Mary and Russel Wright, Mary and Russel Wright's Guide to Easier Living (Simon and Schuster, 1950), pp. 15–17"
+    checked: source
+  - id: living-spaces
+    citation: "George Nelson, ed., Living Spaces (Whitney Publications, 1952), p. 58"
+    checked: source
+  - id: herman-miller-1948
+    citation: "The Herman Miller Collection: Furniture Designed by George Nelson, Charles Eames, Isamu Noguchi, Paul Laszlo (Herman Miller Furniture Co., 1948), p. 12"
+    checked: source
+  - id: modern-rooms
+    citation: "Edgar Kaufmann Jr., Modern Rooms of the Last Fifty Years (Museum of Modern Art, 1947)"
     checked: source
 tendencies:
-  - measure: openFloor
-    minimum: 0.65
-  - measure: floated
-    minimum: 0.5
-  - measure: lowness
-    minimum: 0.6
-  - measure: tallPieces
+  - measure: storageWalls
     maximum: 1
-  - measure: plants
+  - measure: casesUnderWindows
     minimum: 1
-    maximum: 2
+  - measure: naturalFocalZones
+    minimum: 1
+  - measure: diningGap
+    minimum: 2.0
+  - measure: lowness
+    minimum: 0.7
 allowsRugsOffDirections: false
 allowsAngledFurniture: false
 selection:
-  favoredKinds: [sofa, armchair, coffeeTable, sideboard, floorLamp, plant]
+  favoredKinds: [sofa, armchair, coffeeTable, sideboard, consoleTable]
   avoidedKinds: [wardrobe]
   heightBias: low
 palette:
@@ -47,12 +52,16 @@ materials: [teak, walnut, wool, brass]
 
 ## Arrangement
 
-- Keep the floor open by putting storage in long, low cabinets or built-ins along a wall rather than in tall freestanding pieces. (source: tomorrows-house)
-- Float a low, compact seating group in the room, its seats turned inward toward each other like a conversation pit. (source: miller-house)
-- Favor low pieces on slim legs that could be moved as the room's use changes. (source: herman-miller)
-- Light the group with a sculptural floor lamp, and bring nature in with a plant or two. (source: herman-miller)
+- Gather the storage along a single wall, as a long run of cases or built-in units, rather than in separate case pieces spread around the room. (source: tomorrows-house)
+- Set low cases in a row under the windows, their tops below the sill. (source: herman-miller-1948)
+- Turn the main seating group toward a large window and its view, as the focus a fireplace would otherwise be. (source: tomorrows-house)
+- Where there is a fireplace, arrange the sofa and chairs around it as the conversation group. (source: easier-living)
+- Set the dining table well away from the seating group and out of the traffic. (source: living-spaces)
+- In an ordinary room, keep the loose pieces low and few and close to the walls, so the middle of the room stays free. (source: modern-rooms)
+- In a large or open room, let the back of a sofa or a low case mark the line between two zones, and leave passages between the zones rather than through them. (source: easier-living)
 
 ## Avoid
 
-- Tall case pieces standing out in the open floor. (source: tomorrows-house)
-- Seating pushed back against every wall around an empty middle. (source: miller-house)
+- A tall chest or cabinet standing out in the room, wasting the floor around it. (source: tomorrows-house)
+- Case pieces scattered over several walls where one run of storage would serve. (source: tomorrows-house)
+- A path that crosses one group to reach another. (source: easier-living)

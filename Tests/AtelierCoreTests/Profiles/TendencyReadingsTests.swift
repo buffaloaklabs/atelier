@@ -3,7 +3,7 @@ import Testing
 
 @testable import AtelierCore
 
-/// The fourteen readings a layout gives on the ten tendency dimensions (`TendencyReadings`).
+/// The eighteen readings a layout gives on the twelve tendency dimensions (`TendencyReadings`).
 struct TendencyReadingsTests {
     /// `living-rect/good`, every reading computed by hand from the fixture files.
     ///
@@ -22,6 +22,10 @@ struct TendencyReadingsTests {
     ///   0.75…1.0 (0.4), the side table 0.6 in 0.5…0.66 (0.625): 1 − 2.5917 / 5 = 0.4817.
     /// - `tallPieces`: the 1.8 m bookshelf (the 1.6 m floor lamp has no front), against `wall-1`.
     /// - `lampsPerTenSquareMeters`: two lamps, 2 / 20.8376 × 10 = 0.9598; `ceilingLightShare` 1 / 3.
+    /// - `storageWalls`: `tv-stand-1` against `wall-2` and `bookshelf-1` against `wall-1`: 2. `casesUnderWindows`: the
+    ///   bookshelf stands on `window-1`'s wall but its 1.8 m top is above the 0.76 m sill, and `wall-2` has no window: 0.
+    /// - `naturalFocalZones`: the reading zone holds `reading-chair-1` and names no focal point, and the media zone is
+    ///   not read: 0. `diningGap`: no dining piece, so `nil`.
     @Test func livingRectGoodReadsAsComputedByHand() throws {
         let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
         let r = TendencyReadings.measure(try fixtureCatalog.layout(room: "living-rect", variant: "good"), in: room)
@@ -29,11 +33,97 @@ struct TendencyReadingsTests {
             (.openFloor, 0.7231), (.symmetry, 0.58), (.floated, 1.0 / 3), (.seatingGroups, 2),
             (.seatsServed, 2.0 / 3), (.lowness, 0.4817), (.tallPieces, 1), (.tallPiecesAgainstWalls, 1),
             (.lampsPerTenSquareMeters, 0.9598), (.ceilingLightShare, 1.0 / 3), (.rugs, 1),
-            (.rugsOffDirections, 0), (.plants, 1), (.angledPieces, 0),
+            (.rugsOffDirections, 0), (.plants, 1), (.angledPieces, 0), (.storageWalls, 2), (.casesUnderWindows, 0),
+            (.naturalFocalZones, 0),
         ]
         for (measure, value) in expected {
             #expect(abs(try #require(r[measure]) - value) < 0.0005, "\(measure)")
         }
+        #expect(r[.diningGap] == nil)
+    }
+
+    /// `living-l-shaped/good`'s one conversation zone faces `fireplace-1`: 1. Turned to face `sofa-1`'s own coffee
+    /// table instead, nothing natural: 0. `bedroom-rect/good` has no conversation or reading zone with a lounge seat.
+    @Test func naturalFocalZonesCountsZonesFacingAFireplaceOrWindow() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-l-shaped"))
+        var layout = try fixtureCatalog.layout(room: "living-l-shaped", variant: "good")
+        #expect(TendencyReadings.measure(layout, in: room)[.naturalFocalZones] == 1)
+        layout.zones[0].focalPoint = .item(id: "side-table-1")
+        #expect(TendencyReadings.measure(layout, in: room)[.naturalFocalZones] == 0)
+        layout.zones[0].focalPoint = nil
+        #expect(TendencyReadings.measure(layout, in: room)[.naturalFocalZones] == 0)
+        let bedroom = try PreparedRoom(fixtureCatalog.room("bedroom-rect"))
+        let bed = try fixtureCatalog.layout(room: "bedroom-rect", variant: "good")
+        #expect(TendencyReadings.measure(bed, in: bedroom)[.naturalFocalZones] == nil)
+    }
+
+    /// A reading zone in `living-rect` facing `window-1` counts; one facing the door does not; a media zone facing the
+    /// window is not read.
+    @Test func aReadingZoneFacingAWindowCounts() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let chair = makeItem(id: "armchair-1", position: Vec2(x: 1.5, z: 2.1), yawDegrees: 270, zoneID: "z")
+        func reading(_ purpose: ZonePurpose, _ focal: FocalPoint) -> Double? {
+            let layout = makeLayout(
+                items: [chair], zones: [Zone(id: "z", purpose: purpose, focalPoint: focal)], roomID: "living-rect")
+            return TendencyReadings.measure(layout, in: room)[.naturalFocalZones]
+        }
+        #expect(reading(.reading, .opening(id: "window-1")) == 1)
+        #expect(reading(.reading, .opening(id: "door-1")) == 0)
+        #expect(reading(.media, .opening(id: "window-1")) == nil)
+    }
+
+    /// `living-rect`'s `window-1` spans 1.5 to 2.7 m along `wall-1` with a 0.76 m sill. A 1.2 m sideboard backed onto
+    /// `wall-1` at z 2.1 counts when its top is at or below the sill, and a 0.5 m TV stand on `wall-2` keeps it company
+    /// on a wall with no window: two walls. At 0.80 m the sideboard rises above the sill and does not count; moved along
+    /// the wall to z 0.7, clear of the window, it does not either. One case piece alone leaves `storageWalls` unmeasured.
+    @Test func aCaseUnderAWindowCountsOnlyBelowTheSill() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        var sideboard = makeItem(
+            id: "sideboard-1", kind: .sideboard, width: 1.2, depth: 0.45, position: Vec2(x: 0.225, z: 2.1),
+            yawDegrees: 90)
+        sideboard.size.height = 0.76
+        var stand = makeItem(
+            id: "tv-stand-1", kind: .tvStand, width: 1.6, depth: 0.45, position: Vec2(x: 2.1, z: 4.655),
+            yawDegrees: 180)
+        stand.size.height = 0.5
+        func readings(_ items: [PlacedItem]) -> TendencyReadings {
+            TendencyReadings.measure(makeLayout(items: items, roomID: "living-rect"), in: room)
+        }
+        #expect(readings([sideboard, stand])[.casesUnderWindows] == 1)
+        #expect(readings([sideboard, stand])[.storageWalls] == 2)
+        #expect(readings([sideboard])[.storageWalls] == nil)
+        var tall = sideboard
+        tall.size.height = 0.80
+        #expect(readings([tall, stand])[.casesUnderWindows] == 0)
+        var aside = sideboard
+        aside.position = Vec2(x: 0.225, z: 0.7)
+        #expect(readings([aside, stand])[.casesUnderWindows] == 0)
+        // Both on `wall-1`, one wall; the stand pulled 0.5 m off its wall counts as a wall of its own.
+        var beside = stand
+        beside.position = Vec2(x: 0.225, z: 3.8)
+        beside.yawDegrees = 90
+        #expect(readings([sideboard, beside])[.storageWalls] == 1)
+        var loose = stand
+        loose.position = Vec2(x: 2.1, z: 4.155)
+        #expect(readings([sideboard, loose])[.storageWalls] == 2)
+        #expect(readings([sideboard, beside, loose])[.storageWalls] == 2)
+    }
+
+    /// `living-dining-open/good`'s dining group stands about 1.56 m from `sofa-1` (measured from the fixture's
+    /// footprints, the sofa's back edge to the nearest dining chair). A layout with dining and no lounge seat, or the
+    /// other way round, is not measured. A chair moved onto the sofa reads 0.
+    @Test func diningGapIsTheLeastFootprintDistance() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-dining-open"))
+        var layout = try fixtureCatalog.layout(room: "living-dining-open", variant: "good")
+        let gap = try #require(TendencyReadings.measure(layout, in: room)[.diningGap])
+        #expect(abs(gap - 1.555) < 0.001, "\(gap)")
+        let sofa = try #require(layout.item("sofa-1"))
+        let chair = try #require(layout.items.firstIndex { $0.id == "dining-chair-1" })
+        layout.items[chair].position = sofa.position
+        #expect(TendencyReadings.measure(layout, in: room)[.diningGap] == 0)
+        let dining = try PreparedRoom(fixtureCatalog.room("dining-rect"))
+        let table = try fixtureCatalog.layout(room: "dining-rect", variant: "good")
+        #expect(TendencyReadings.measure(table, in: dining)[.diningGap] == nil)
     }
 
     /// A TV on a stand at x = 1.775, a sofa centered on its axis and two armchairs mirrored across it.
@@ -181,6 +271,7 @@ struct TendencyReadingsTests {
         let readings = TendencyReadings.measure(makeLayout(roomID: "living-rect"), in: room)
         let unmeasured: [TendencyMeasure] = [
             .symmetry, .floated, .seatsServed, .lowness, .tallPiecesAgainstWalls, .ceilingLightShare, .angledPieces,
+            .storageWalls, .casesUnderWindows, .naturalFocalZones, .diningGap,
         ]
         for measure in TendencyMeasure.allCases {
             if unmeasured.contains(measure) {
