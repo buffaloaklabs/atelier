@@ -59,4 +59,29 @@ struct BenchCommandTests {
     @Test func benchRejectsZeroRuns() {
         #expect(throws: (any Error).self) { try BenchCommand.parse(["living-rect", "good", "--runs", "0"]) }
     }
+
+    @Test func benchDragsAnItem() throws {
+        let result = try bench(["living-rect", "good", "--drag", "armchair-1", "--runs", "3", "--warm-up", "0"])
+        #expect(result.status == 0, "\(result.errors)")
+        #expect(result.output.contains("dragging armchair-1"))
+        #expect(result.output.contains("prepared room"))  // --drag implies --prepared
+    }
+
+    @Test func benchDragWithSceneSaysSo() throws {
+        let result = try bench([
+            "living-rect", "good", "--drag", "armchair-1", "--scene", "--runs", "2", "--warm-up", "0",
+        ])
+        #expect(result.status == 0)
+        #expect(result.output.contains("with plan scene"))
+    }
+
+    @Test func benchExitsTwoOnAnUnknownDragItem() throws {
+        let result = try bench(["living-rect", "good", "--drag", "no-such-item"])
+        #expect(result.status == 2)
+        #expect(result.errors.contains("names 'no-such-item', which is not in the layout"))
+    }
+
+    @Test func benchSceneNeedsDrag() throws {
+        #expect(throws: (any Error).self) { try BenchCommand.parse(["living-rect", "good", "--scene"]).validate() }
+    }
 }
