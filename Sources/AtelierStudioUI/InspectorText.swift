@@ -49,37 +49,23 @@
         ///   short".
         /// - Otherwise: "reach into the swing 0′ 5½″".
         static func measured(_ finding: RuleFinding) -> String? {
-            let failing = finding.measurements.first { measurement in
-                measurement.acceptable.map { !$0.contains(measurement.value) } ?? false
-            }
-            guard let measurement = failing ?? finding.measurements.first else { return nil }
+            guard let measurement = FindingText.tellingMeasurement(of: finding) else { return nil }
+            let failing = FindingText.isFailing(measurement)
             if let noun = PlanSceneBuilder.valueNoun(of: measurement, in: finding) {
-                return "\(value(measurement)) \(noun)"
+                return "\(FindingText.value(measurement)) \(noun)"
             }
-            if failing != nil, let acceptable = measurement.acceptable, acceptable.lowerBound.isFinite,
+            if failing, let acceptable = measurement.acceptable, acceptable.lowerBound.isFinite,
                 measurement.value < acceptable.lowerBound
             {
                 let minimum = acceptable.lowerBound
                 if minimum <= 0 {
-                    let short = value(minimum - measurement.value, unit: measurement.unit)
+                    let short = FindingText.value(minimum - measurement.value, unit: measurement.unit)
                     return "\(measurement.name), \(short) short"
                 }
-                return "\(measurement.name) \(value(measurement)) (needs \(value(minimum, unit: measurement.unit)))"
+                let needs = FindingText.value(minimum, unit: measurement.unit)
+                return "\(measurement.name) \(FindingText.value(measurement)) (needs \(needs))"
             }
-            return "\(measurement.name) \(value(measurement))"
-        }
-
-        /// A measured value: a length in feet and inches, an angle in whole degrees, a ratio to two decimals.
-        static func value(_ measurement: RuleMeasurement) -> String {
-            value(measurement.value, unit: measurement.unit)
-        }
-
-        static func value(_ value: Double, unit: RuleMeasurement.Unit) -> String {
-            switch unit {
-            case .meters: Length.feetAndInches(value)
-            case .degrees: String(format: "%.0f°", value)
-            case .ratio: String(format: "%.2f", value)
-            }
+            return "\(measurement.name) \(FindingText.value(measurement))"
         }
 
         /// "7′ 0″ × 3′ 0″ × 2′ 8″": width, depth and height.

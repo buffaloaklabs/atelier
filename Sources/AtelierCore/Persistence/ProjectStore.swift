@@ -422,29 +422,14 @@ public struct ProjectStore: Sendable {
     /// Foundation can, lowercased, with every run of other characters turned into one hyphen (`Cozy / v2` →
     /// `cozy-v2.json`), at most 80 characters, and numbered when another variant already uses it.
     func fileName(for name: String, in manifest: ProjectManifest) -> String {
-        let latin = name.applyingTransform(.toLatin, reverse: false) ?? name
-        let plain = latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin
-        var slug = ""
-        for character in plain.lowercased() {
-            if character.isASCII && (character.isLetter || character.isNumber) {
-                slug.append(character)
-            } else if !slug.isEmpty && !slug.hasSuffix("-") {
-                slug.append("-")
-            }
-        }
-        if slug.isEmpty { slug = "variant" }
         let taken = Set(manifest.variants.map { $0.file.lowercased() })
-        var number = 1
-        while true {
-            let suffix = number == 1 ? "" : "-\(number)"
-            var stem = String(slug.prefix(ProjectStore.maximumStemLength - suffix.count))
-            while stem.hasSuffix("-") { stem.removeLast() }
-            let candidate = "\(ProjectStore.designsDirectory)/\(stem)\(suffix).json"
-            if !taken.contains(candidate) && !FileManager.default.fileExists(atPath: path(candidate)) {
-                return candidate
-            }
-            number += 1
+        let stem = Slug.unique(
+            base: Slug.base(of: name, fallback: "variant"), maximumLength: ProjectStore.maximumStemLength
+        ) { stem in
+            let candidate = "\(ProjectStore.designsDirectory)/\(stem).json"
+            return taken.contains(candidate) || FileManager.default.fileExists(atPath: path(candidate))
         }
+        return "\(ProjectStore.designsDirectory)/\(stem).json"
     }
 
     /// Whether `file` is `designs/<stem>.json` with a stem of 1 to 80 characters of `[a-z0-9-]`.

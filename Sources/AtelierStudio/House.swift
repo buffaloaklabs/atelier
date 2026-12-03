@@ -128,32 +128,12 @@ public struct House: Sendable {
 
     /// The name transliterated to Latin letters without diacritics where Foundation can, lowercased, with every run of
     /// other characters turned into one hyphen (`Café / Den` → `cafe-den`), at most 80 characters, `room` when nothing
-    /// is left, and numbered (`-2`, `-3`, …) while the house lists the slug or a package of that name exists. The same
-    /// rule as a variant file's stem in `ProjectStore`.
+    /// is left, and numbered (`-2`, `-3`, …) while the house lists the slug or a package of that name exists: Core's
+    /// `Slug`, the rule of a variant file's stem in `ProjectStore`.
     func uniqueSlug(for name: String, in manifest: HouseManifest) -> String {
-        let latin = name.applyingTransform(.toLatin, reverse: false) ?? name
-        let plain = latin.applyingTransform(.stripDiacritics, reverse: false) ?? latin
-        var base = ""
-        for character in plain.lowercased() {
-            if character.isASCII && (character.isLetter || character.isNumber) {
-                base.append(character)
-            } else if !base.isEmpty && !base.hasSuffix("-") {
-                base.append("-")
-            }
-        }
-        while base.hasSuffix("-") { base.removeLast() }
-        if base.isEmpty { base = "room" }
         let taken = Set(manifest.rooms)
-        var number = 1
-        while true {
-            let suffix = number == 1 ? "" : "-\(number)"
-            var stem = String(base.prefix(House.maximumSlugLength - suffix.count))
-            while stem.hasSuffix("-") { stem.removeLast() }
-            let candidate = stem + suffix
-            if !taken.contains(candidate) && !FileManager.default.fileExists(atPath: packageURL(candidate).path) {
-                return candidate
-            }
-            number += 1
+        return Slug.unique(base: Slug.base(of: name, fallback: "room"), maximumLength: House.maximumSlugLength) {
+            taken.contains($0) || FileManager.default.fileExists(atPath: packageURL($0).path)
         }
     }
 

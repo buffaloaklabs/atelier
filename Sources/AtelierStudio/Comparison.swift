@@ -97,7 +97,7 @@ public struct ComparisonTable: Sendable {
 /// Builds the comparison table of a room's layouts.
 public enum Comparison {
     /// Evaluates each input in full under its own profile and sets the reports side by side. Runs on the caller's
-    /// thread; the studio calls it off the main actor. When the task running it is cancelled, the inputs not yet
+    /// thread; the studio calls it off the main actor. When the task running it is canceled, the inputs not yet
     /// evaluated are left out, so the table it returns is partial and the caller drops it.
     public static func build(room: PreparedRoom, inputs: [ComparisonInput]) -> ComparisonTable {
         let columns = inputs.compactMap { input -> ComparisonTable.Column? in
@@ -123,7 +123,8 @@ public enum Comparison {
         let worst =
             summary.status == .notApplicable ? nil : worstFinding(report.findings.filter { $0.ruleID == rule })
         return ComparisonTable.Cell(
-            status: summary.status, score: summary.score, value: worst.flatMap(value(of:)),
+            status: summary.status, score: summary.score,
+            value: worst.flatMap(FindingText.tellingMeasurement(of:)).map(FindingText.value),
             failureCount: summary.failureCount, finding: worst)
     }
 
@@ -138,19 +139,6 @@ public enum Comparison {
         let scored = candidates.filter { $0.score != nil }
         if let lowest = scored.min(by: { ($0.score ?? 1) < ($1.score ?? 1) }) { return lowest }
         return candidates.first
-    }
-
-    /// The finding's telling measurement, formatted: the first outside its acceptable range, else the first.
-    static func value(of finding: RuleFinding) -> String? {
-        let failing = finding.measurements.first { measurement in
-            measurement.acceptable.map { !$0.contains(measurement.value) } ?? false
-        }
-        guard let measurement = failing ?? finding.measurements.first else { return nil }
-        switch measurement.unit {
-        case .meters: return Length.feetAndInches(measurement.value)
-        case .degrees: return String(format: "%.0f°", measurement.value)
-        case .ratio: return String(format: "%.2f", measurement.value)
-        }
     }
 
     /// 1 when the cells' statuses differ, else the highest score less the lowest among the cells with one.
