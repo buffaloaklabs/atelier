@@ -1,0 +1,225 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+@testable import AtelierStudio
+
+/// Each test edits `living-rect`'s `good` variant in a fresh fixture house, with no profile.
+final class EditSessionTests {
+    private let directory: URL
+    private let house: House
+
+    init() throws {
+        directory = try temporaryDirectory()
+        house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func store() throws -> ProjectStore {
+        try house.store(forRoom: "living-rect")
+    }
+
+    private func variantFile() throws -> URL {
+        try store().url.appending(path: "designs/good.json")
+    }
+
+    private func openGood() throws -> EditSession {
+        let store = try store()
+        return try EditSession.open(store: store, variant: "good", room: try PreparedRoom(store.room()), profile: nil)
+    }
+
+    private func requireApplied(_ outcome: EditOutcome) throws -> ReportDelta {
+        guard case .applied(let delta) = outcome else {
+            Issue.record("not applied: \(outcome)")
+            throw Failure.notApplied
+        }
+        return delta
+    }
+
+    private enum Failure: Error { case notApplied }
+
+    @Test func undoReturnsTheExactLayout() throws {
+        var session = try openGood()
+        let original = session.layout
+        let steps: [EditOperation] = [
+            .move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)),
+            .rotate(itemID: "reading-chair-1", yawDegrees: 180),
+            .move(itemID: "side-table-1", position: Vec2(x: 3.2, z: 4.3)),  // carries table-lamp-1
+            .resize(itemID: "sofa-1", size: ItemSize(width: 2.0, depth: 0.9, height: 0.8)),
+            .lock(itemID: "bookshelf-1"),
+            .remove(itemID: "plant-1"),
+        ]
+        for step in steps { _ = try requireApplied(try session.apply(step)) }
+        #expect(session.undoName == "Remove plant-1")
+        while try session.undo() {}
+        #expect(session.layout == original)
+        #expect(try store().layout(variant: "good") == original)
+        #expect(session.report == RuleCatalog.standard.evaluate(prepared: session.room, layout: original))
+        #expect(!session.canUndo && session.undoName == nil)
+        #expect(session.redoName == "Move armchair-1")
+    }
+
+    @Test func redoReappliesAndANewEditClearsRedo() throws {
+        var session = try openGood()
+        _ = try requireApplied(try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6))))
+        _ = try requireApplied(try session.apply(.lock(itemID: "bookshelf-1")))
+        let afterTwo = session.layout
+        #expect(try session.undo())
+        #expect(session.canRedo && session.redoName == "Lock bookshelf-1")
+        #expect(try session.redo())
+        #expect(session.layout == afterTwo)
+        #expect(try store().layout(variant: "good") == afterTwo)
+        #expect(!session.canRedo)
+        #expect(try !session.redo())
+        #expect(try session.undo())
+        _ = try requireApplied(try session.apply(.rotate(itemID: "reading-chair-1", yawDegrees: 180)))
+        #expect(!session.canRedo && session.redoName == nil)
+    }
+
+    @Test func everyCommitAppendsHistory() throws {
+        var session = try openGood()
+        let original = try #require(session.layout.item("armchair-1")).position
+        let moved = Vec2(x: 3.0, z: 2.6)
+        let date = Date(timeIntervalSince1970: 1_790_000_000.125)
+        _ = try requireApplied(try session.apply(.move(itemID: "armchair-1", position: moved), at: date))
+        #expect(
+            try store().history() == [
+                HistoryEntry(
+                    timestamp: date, variant: "good", operation: .move(itemID: "armchair-1", position: moved),
+                    actor: .user)
+            ])
+        #expect(try session.undo(at: date))
+        let history = try store().history()
+        #expect(history.count == 2)
+        #expect(history.last?.operation == .move(itemID: "armchair-1", position: original))
+        #expect(history.last?.actor == .user && history.last?.variant == "good")
+    }
+
+    @Test func aRefusedEditChangesNothingOnDisk() throws {
+        var session = try openGood()
+        let before = try Data(contentsOf: variantFile())
+        let outcome = try session.apply(.move(itemID: "sofa-1", position: Vec2(x: -9, z: -9)))
+        guard case .refused(let refusal) = outcome else {
+            Issue.record("\(outcome)")
+            return
+        }
+        #expect(refusal.reason == .outsideRoom)
+        #expect(try Data(contentsOf: variantFile()) == before)
+        #expect(try store().history().isEmpty)
+        #expect(!session.canUndo)
+    }
+
+    @Test func anEditThatDoesNotValidateIsRefusedWithItsIssues() throws {
+        var session = try openGood()
+        let before = try Data(contentsOf: variantFile())
+        let outcome = try session.apply(.remove(itemID: "tv-stand-1"))  // takes tv-1, the media zone's focal point
+        guard case .invalid(let issues) = outcome else {
+            Issue.record("\(outcome)")
+            return
+        }
+        #expect(issues.contains { $0.path.hasPrefix("/zones/") })
+        #expect(session.layout.item("tv-stand-1") != nil)
+        #expect(try Data(contentsOf: variantFile()) == before)
+        #expect(!session.canUndo)
+    }
+
+    @Test func aCommitRefusesALayoutChangedOnDisk() throws {
+        var session = try openGood()
+        let original = session.layout
+        var other = session.layout
+        other.items.removeAll { $0.id == "plant-1" }
+        try store().save(layout: other, variant: "good")
+        #expect(throws: EditSessionError.changedOnDisk(variant: "good")) {
+            try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+        }
+        #expect(try store().layout(variant: "good") == other)
+        #expect(session.layout == original && !session.canUndo)
+        #expect(try store().history().isEmpty)
+    }
+
+    /// A history that cannot be appended puts the earlier layout back and leaves the session as it was.
+    @Test func aFailedHistoryAppendLeavesTheFileAndSessionAsTheyWere() throws {
+        let good = try store()
+        let system = POSIXCalls.system
+        let failing = ProjectStore(
+            url: good.url,
+            posix: POSIXCalls(
+                write: { system.write($0, $1, $2) },
+                pread: { system.pread($0, $1, $2, $3) },
+                fsync: { _ in
+                    errno = EIO
+                    return -1
+                },
+                ftruncate: { system.ftruncate($0, $1) }))
+        var session = try EditSession.open(
+            store: failing, variant: "good", room: try PreparedRoom(good.room()), profile: nil)
+        let original = session.layout
+        let before = try Data(contentsOf: variantFile())
+        #expect(throws: EditSessionError.self) {
+            try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+        }
+        #expect(session.layout == original && !session.canUndo)
+        #expect(try good.layout(variant: "good") == original)
+        #expect(try Data(contentsOf: variantFile()) == before)
+        #expect(try good.history().isEmpty)
+    }
+
+    @Test func anInvalidResultIsKeptAndMarkedInvalid() throws {
+        var session = try openGood()
+        // Where the fixture `chair-in-door-swing` puts it, in door-1's swing.
+        let delta = try requireApplied(try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.84, z: 1.2))))
+        #expect(delta.validBefore && !delta.validAfter)
+        #expect(delta.findings.first?.change == .newHardFailure)
+        #expect(!session.report.isValid)
+        #expect(try store().layout(variant: "good") == session.layout)
+    }
+
+    @Test func replaceRecordsTheDiff() throws {
+        var session = try openGood()
+        let original = session.layout
+        var replacement = original
+        for index in replacement.items.indices where replacement.items[index].id == "armchair-1" {
+            replacement.items[index].position = Vec2(x: 3.0, z: 2.6)
+        }
+        for index in replacement.items.indices where replacement.items[index].id == "plant-1" {
+            replacement.items[index].position = Vec2(x: 3.9, z: 0.4)
+        }
+        _ = try requireApplied(try session.replace(with: replacement, named: "Repair", actor: .solver))
+        #expect(session.layout == replacement && session.undoName == "Repair")
+        let history = try store().history()
+        #expect(
+            history.map(\.operation) == [
+                .move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)),
+                .move(itemID: "plant-1", position: Vec2(x: 3.9, z: 0.4)),
+            ])
+        #expect(history.allSatisfy { $0.actor == .solver })
+        #expect(try session.undo())
+        #expect(session.layout == original)
+        #expect(try store().layout(variant: "good") == original)
+    }
+
+    @Test func theUndoStackKeepsTwoHundredSteps() {
+        #expect(EditSession.maximumUndoSteps == 200)
+    }
+
+    /// With a smaller limit, so the test makes a few evaluations rather than four hundred.
+    @Test func theOldestUndoStepIsDropped() throws {
+        let store = try store()
+        var session = EditSession(
+            layout: try store.layout(variant: "good"), variant: "good", room: try PreparedRoom(store.room()),
+            profile: nil)
+        session.undoLimit = 3
+        for yaw in [180.0, 90, 180, 90] {
+            _ = try requireApplied(try session.apply(.rotate(itemID: "reading-chair-1", yawDegrees: yaw)))
+        }
+        var undone = 0
+        while try session.undo() { undone += 1 }
+        #expect(undone == 3)
+        #expect(session.layout.item("reading-chair-1")?.yawDegrees == 180)
+        // A session without a store writes nothing.
+        #expect(try store.history().isEmpty)
+    }
+}
