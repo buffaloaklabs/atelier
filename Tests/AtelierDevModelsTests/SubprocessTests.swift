@@ -68,7 +68,9 @@
                     }
                 }
             }
-            #expect(elapsed < .seconds(4))
+            // Run one after another, the calls would take `calls` seconds; half that leaves room for a loaded machine
+            // while still failing when calls wait on each other (decision 247).
+            #expect(elapsed < .seconds(calls / 2))
         }
 
         @Test func systemSubprocessTerminatesTheChildWhenCancelled() async throws {

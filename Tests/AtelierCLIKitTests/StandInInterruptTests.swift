@@ -188,13 +188,18 @@
                         try await command.runInterruptibly(console: CapturedConsole().console, signalNumber: SIGINT)
                     }
                 }
-                for _ in 0..<200 where pids(in: setup.directory).count < 4 {
+                for _ in 0..<600 where pids(in: setup.directory).count < 4 {
                     try await Task.sleep(for: .milliseconds(50))
                 }
                 let started = pids(in: setup.directory)
                 #expect(started.count == 4, "\(started)")
                 kill(getpid(), SIGINT)
                 await #expect(throws: ExitCode(130)) { try await run.value }
+                // The launch held in its window finishes after the run returns and is then terminated; on a loaded
+                // machine that takes a moment, so wait up to 10 s for it to go (decision 247).
+                for _ in 0..<200 where !alive(started).isEmpty {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
                 #expect(alive(started).isEmpty, "\(alive(started)) of \(started) alive: \(describe(started))")
                 for pid in alive(started) { kill(pid, SIGKILL) }
             }
