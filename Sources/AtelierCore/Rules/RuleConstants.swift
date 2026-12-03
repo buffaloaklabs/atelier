@@ -425,8 +425,8 @@ public struct RuleConstants: Sendable, Equatable {
     /// section 6.
     public var lampReach = 1.2
 
-    /// `ceilingLightCentered`: a ceiling light in a zone with a dining table hangs over the table's center: its offset
-    /// from the center is ideally at most 0.08 m (3″) each way, scoring 0 at 0.15 m (6″) across the table and 0.30 m
+    /// `ceilingLightCentered`: a ceiling light judged against a dining table, as every light is against every dining
+    /// table whatever its zone, hangs over the table's center: its offset from the center is ideally at most 0.08 m (3″) each way, scoring 0 at 0.15 m (6″) across the table and 0.30 m
     /// (12″) along it. Source: Heather Mastrangeli (Innovatus Design), in Bob Vila: "Center the light on the dining
     /// table", with a fixture no wider than the table less 12 in, so 6 in inside each edge (the four-rules research of
     /// 2026-12-02); Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.2, "Minimum Dining Area

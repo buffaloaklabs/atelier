@@ -12,8 +12,11 @@ import Foundation
 /// `1 − share × (1 − score)`.
 ///
 /// What lets a sofa stand with its back to the door, in every source: something standing behind it. A console table,
-/// sideboard or bookshelf standing in the band screens the stretch of the back it stands along, and only the stretch of
-/// the approach area left unscreened counts. A seat facing a focal point the room fixes (a fireplace, a window, any
+/// sideboard or bookshelf standing between the back and the approach area (clipped to the band as deep as the
+/// approach's gap) screens the stretch of the back it stands along, and only the stretch of the approach area left
+/// unscreened counts. A screen counts by how far it stands nearer the back than the approach, fully from
+/// `edgeOverlapRamp`, so one crossing into that band, as a turned sofa's parallel console may, has no step; where
+/// screens overlap along the back, the one counting most counts. A seat facing a focal point the room fixes (a fireplace, a window, any
 /// fixed feature or opening its zone names) counts by `groupOpensToEntry`'s ramp on its facing angle, since the room
 /// gives it no other way to stand. A window behind the sofa is not an entry and is not read.
 ///
@@ -64,11 +67,16 @@ public struct SofaBackToEntryRule: DesignRule {
                     .pass, "\(sofa.name) does not turn its back to \(entry.id).", itemIDs: [sofa.id],
                     openingIDs: [entry.id], score: 1)
             }
-            let screened = screens.compactMap { screen in
-                EdgeBand.reading(
-                    of: Polygon(vertices: screen.footprint.corners), beyond: back, outward: outward, depth: depth)
+            let screened = screens.compactMap { screen -> (range: ClosedRange<Double>, weight: Double)? in
+                guard
+                    let reading = EdgeBand.reading(
+                        of: Polygon(vertices: screen.footprint.corners), beyond: back, outward: outward,
+                        depth: band.gap)
+                else { return nil }
+                let weight = EdgeBand.share(band.gap - reading.gap, ramp: constants.edgeOverlapRamp)
+                return weight > 0 && reading.high > reading.low ? (reading.low...reading.high, weight) : nil
             }
-            let open = Self.uncovered(band.low...band.high, by: screened.map { $0.low...$0.high })
+            let open = Self.uncovered(band.low...band.high, by: screened)
             var share = EdgeBand.share(open, ramp: constants.edgeOverlapRamp)
             var exempt = ""
             if let zone = context.zone(of: sofa), let focal = context.focalPosition(of: zone) {
@@ -109,19 +117,22 @@ public struct SofaBackToEntryRule: DesignRule {
         }
     }
 
-    /// How much of `range` the `covers` leave uncovered.
-    static func uncovered(_ range: ClosedRange<Double>, by covers: [ClosedRange<Double>]) -> Double {
-        let clipped = covers.compactMap { cover -> ClosedRange<Double>? in
-            let low = max(cover.lowerBound, range.lowerBound)
-            let high = min(cover.upperBound, range.upperBound)
-            return high > low ? low...high : nil
+    /// How much of `range` the `covers` leave uncovered, each cover counting by its weight (0 to 1); where covers
+    /// overlap, the heaviest counts.
+    static func uncovered(
+        _ range: ClosedRange<Double>, by covers: [(range: ClosedRange<Double>, weight: Double)]
+    ) -> Double {
+        let clipped = covers.compactMap { cover -> (low: Double, high: Double, weight: Double)? in
+            let low = max(cover.range.lowerBound, range.lowerBound)
+            let high = min(cover.range.upperBound, range.upperBound)
+            return high > low ? (low, high, min(max(cover.weight, 0), 1)) : nil
         }
-        .sorted { $0.lowerBound < $1.lowerBound }
+        let cuts = Set([range.lowerBound, range.upperBound] + clipped.flatMap { [$0.low, $0.high] }).sorted()
         var covered = 0.0
-        var reach = range.lowerBound
-        for cover in clipped where cover.upperBound > reach {
-            covered += cover.upperBound - max(cover.lowerBound, reach)
-            reach = cover.upperBound
+        for (low, high) in zip(cuts, cuts.dropFirst()) where high > low {
+            let middle = (low + high) / 2
+            let weight = clipped.filter { $0.low <= middle && middle <= $0.high }.map(\.weight).max() ?? 0
+            covered += (high - low) * weight
         }
         return max(0, range.upperBound - range.lowerBound - covered)
     }

@@ -30,26 +30,27 @@ struct SolverProfileTests {
     /// `fireplace-gathering` also states a relation it left out (`centeredOn` on the hearth). `calm-guest-room`'s intent
     /// is as at the base; its digest changed through its `flanking` alone. The task review's fix round counted
     /// `beside`'s front-of-side preference only beside a seat, which changed `bedroom-office` (its lamp beside a desk)
-    /// again; its `flanking` still differs from the base.
+    /// again; its `flanking` still differs from the base. The four rules of entries 238 to 241 changed all nineteen:
+    /// every report gains their summaries, and the new soft scores rerank the search.
     static let baseline: [String: UInt64] =
         S.isOptimized
         ? [
-            "bedroom-bay--bay-window-reading": 0xf582_c95a_fa75_9d07,
-            "bedroom-bay--bedroom-office": 0xda22_18e5_99fc_4e4f,
-            "bedroom-rect--calm-guest-room": 0x0bfe_0c51_cabe_f70a,
-            "bedroom-rect--keeping-the-bed": 0x41e9_5ecc_f678_5956,
-            "dining-rect--everyday-dining": 0x564b_6404_0e85_f29b,
-            "dining-rect--keeping-the-table": 0xc7a5_b35e_f898_8657,
-            "living-dining-open--dinner-party-hosts": 0xfd1e_cd8c_5ff8_d45b,
-            "living-dining-open--everyday-open-plan": 0xeb20_ceb1_2b7c_dba5,
-            "living-l-shaped--fireplace-gathering": 0x03ea_377a_aedb_c5f5,
-            "living-l-shaped--tv-and-reading-corner": 0x1885_296f_0e8b_c50a,
-            "living-narrow--game-night": 0x1bd9_00bb_569b_bdf9,
-            "living-narrow--long-and-lean": 0xcb46_6d50_5a8f_4a2d,
-            "living-rect--family-movie-nights": 0x209d_1509_fa22_a3b4,
-            "living-rect--keeping-the-sofa": 0xce68_65a4_6356_286c,
-            "office-small--keeping-the-desk": 0x3864_bc05_e4e4_2613,
-            "office-small--video-calls": 0x7d11_cd52_3d1a_f789,
+            "bedroom-bay--bay-window-reading": 0xb1fc_a828_1dfd_ff2e,
+            "bedroom-bay--bedroom-office": 0xf86c_aaad_9fb3_713b,
+            "bedroom-rect--calm-guest-room": 0xd1e0_054f_6ca6_516c,
+            "bedroom-rect--keeping-the-bed": 0x1135_fe66_7cca_8faa,
+            "dining-rect--everyday-dining": 0x1dfd_51dd_e873_ed41,
+            "dining-rect--keeping-the-table": 0xbf97_d5ca_7ce2_5607,
+            "living-dining-open--dinner-party-hosts": 0x1397_7cf3_633a_2287,
+            "living-dining-open--everyday-open-plan": 0x6d1b_031b_52cc_85dd,
+            "living-l-shaped--fireplace-gathering": 0x4284_d6c1_f992_f82d,
+            "living-l-shaped--tv-and-reading-corner": 0x37cd_4bc4_b224_8bfd,
+            "living-narrow--game-night": 0x457c_54fa_e4f0_8057,
+            "living-narrow--long-and-lean": 0xd7fa_42ee_300e_dc15,
+            "living-rect--family-movie-nights": 0xb91b_1440_9fe9_16f1,
+            "living-rect--keeping-the-sofa": 0x8a09_879d_8d92_f81a,
+            "office-small--keeping-the-desk": 0xd2c4_4527_b4ce_5caa,
+            "office-small--video-calls": 0x5148_9819_bc75_e1c7,
         ]
         : [
             "living-rect--keeping-the-sofa": 0x2651_e7cf_8b11_a3e3,

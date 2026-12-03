@@ -101,7 +101,8 @@ public struct CeilingLightCenteredRule: DesignRule {
         _ light: PlacedItem, of points: [Vec2], center: Vec2?, key: String, subject: String, _ context: RuleContext
     ) -> RuleFinding {
         let c = context.constants
-        let u = Vec2(x: 0, z: 1).rotated(byDegrees: context.prepared.directions.mainDirection)
+        // `mainDirection` is an angle from +x, not a yaw; as a yaw it is `90 − mainDirection`, as the proposer reads it.
+        let u = Vec2(x: 0, z: 1).rotated(byDegrees: 90 - context.prepared.directions.mainDirection)
         let v = Vec2(x: u.z, z: -u.x)
         let us = points.map { $0.dot(u) }
         let vs = points.map { $0.dot(v) }

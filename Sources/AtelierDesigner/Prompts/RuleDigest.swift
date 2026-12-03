@@ -174,8 +174,7 @@ public enum RuleDigest {
                 + "ideally \(M.meters(c.bedFootIdeal)) and acceptably \(M.meters(c.bedFootAcceptable)). A bench at "
                 + "the foot belongs with the bed: facing the way the bed faces (its back to the foot, turned "
                 + "ideally \(M.degrees(c.footBenchAngleIdeal)) and acceptably \(M.degrees(c.footBenchAngleAcceptable))), "
-                + "its ends within the bed's width (reaching past a side ideally "
-                + "\(M.meters(c.footBenchOverhangIdeal.upperBound)), acceptably "
+                + "its ends within the bed's width (reaching past a side ideally not at all, acceptably "
                 + "\(M.meters(c.footBenchOverhangAcceptable))) and ideally \(M.meters(c.footBenchGapIdeal)), "
                 + "acceptably \(M.meters(c.footBenchGapAcceptable)) from the foot. Then the foot's clear floor is "
                 + "measured past the bench, and the bench needs no walkway to its front, since it is reached beside its "
@@ -189,13 +188,14 @@ public enum RuleDigest {
                 + "beside a seat and are not judged."
         },
         "sofaBackToEntry": { c in
-            "a sofa, loveseat or sectional not in a zone with another lounge seat (groupOpensToEntry judges those) "
-                + "does not stand with its back to the room's main entry (else the door or passage nearest it): where "
+            "a sofa, loveseat or sectional that is not in a conversation, media or reading zone with another lounge "
+                + "seat (groupOpensToEntry judges those) does not stand with its back to the room's main entry (else "
+                + "the door or passage nearest it): where "
                 + "the area \(M.meters(c.doorApproachDepth)) deep in front of that entry lies straight behind the "
                 + "sofa, the clear floor from the sofa's back to it is ideally "
                 + "\(M.meters(c.sofaBackEntryIdeal)) and acceptably \(M.meters(c.sofaBackEntryAcceptable)). A console "
-                + "table, sideboard or bookshelf standing behind the sofa screens the part of its back it stands "
-                + "along, and a sofa facing a fixed feature or opening its zone names is exempt as groupOpensToEntry "
+                + "table, sideboard or bookshelf standing between the sofa and that area screens the part of its back "
+                + "it stands along, and a sofa facing a fixed feature or opening its zone names is exempt as groupOpensToEntry "
                 + "exempts it."
         },
         "ceilingLightCentered": { c in

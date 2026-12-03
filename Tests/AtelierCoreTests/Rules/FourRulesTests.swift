@@ -87,6 +87,29 @@ struct FourRulesTests {
         #expect(Self.score(SeatSidesClearRule(), room, layout) == nil)
     }
 
+    /// The same chair turned to face the other way, so its left side is the one against the table's end.
+    @Test func aTableAtTheLeftSideScoresZero() throws {
+        let (room, layout) = try Self.layout("living-rect", "armchair-against-coffee-table", "armchair-1") {
+            $0.yawDegrees = 0
+        }
+        let finding = try #require(
+            SeatSidesClearRule().evaluate(RuleContext(room: room, layout: layout))
+                .first { $0.itemIDs == ["armchair-1"] })
+        #expect(finding.score == 0 && finding.message.contains("left side"), "\(finding.message)")
+    }
+
+    /// A console or dining table against the chair's side is judged as a coffee table is.
+    @Test(arguments: [FurnitureKind.consoleTable, .diningTable])
+    func aConsoleOrDiningTableAtTheSideScoresZero(kind: FurnitureKind) throws {
+        let (room, layout) = try Self.layout("living-rect", "armchair-against-coffee-table", "coffee-table-1") {
+            $0.kind = kind
+        }
+        let finding = try #require(
+            SeatSidesClearRule().evaluate(RuleContext(room: room, layout: layout))
+                .first { $0.itemIDs == ["armchair-1"] })
+        #expect(finding.score == 0, "\(finding.message)")
+    }
+
     // MARK: sofaBackToEntry
 
     @Test func aSofaWithItsBackToTheDoorScoresZero() throws {
@@ -120,6 +143,52 @@ struct FourRulesTests {
         let finding = try #require(
             SofaBackToEntryRule().evaluate(RuleContext(room: room, layout: layout)).first)
         #expect(finding.score == 1, "\(finding.message)")
+    }
+
+    /// The console moving from the sofa's back toward the door, in 1 mm steps, until it stands past the approach's
+    /// line: it screens the back fully while it is `edgeOverlapRamp` nearer the back than the approach and fades out
+    /// over that distance, so the score falls from 1 to 0 over several steps rather than at one. A screen beside or
+    /// beyond the approach screens nothing.
+    @Test func aScreenFadesOutWithNoStep() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let base = try fixtureCatalog.layout(room: "living-rect", variant: "sofa-back-to-door")
+        let rule = SofaBackToEntryRule()
+        var scores: [Double] = []
+        for step in 0...300 {
+            var layout = base
+            layout.items.append(
+                makeItem(
+                    id: "console-1", kind: .consoleTable, size: ItemSize(width: 1.8, depth: 0.28, height: 0.75),
+                    position: Vec2(x: 3.1, z: 1.06 - 0.141 - Double(step) * 0.001), yawDegrees: 180))
+            scores.append(try #require(Self.score(rule, room, layout)))
+        }
+        let largest = zip(scores, scores.dropFirst()).map { abs($1 - $0) }.max() ?? 0
+        #expect(scores.first == 1 && scores.last == 0, "\(scores.first ?? -1) to \(scores.last ?? -1)")
+        // The cover fades over 0.10 m, across a 0.91 m approach whose share ramps over 0.10 m, so about 0.09 a step.
+        #expect(largest <= 0.1, "\(largest)")
+        #expect(scores.filter { $0 > 0 && $0 < 1 }.count >= 9)
+    }
+
+    /// The media zone's focal point moved to a window straight ahead of the sofa: a sofa facing what the room fixes is
+    /// exempt, as `groupOpensToEntry` exempts it, so its back to the door no longer counts.
+    @Test func aSofaFacingAWindowIsExempt() throws {
+        var room = try fixtureCatalog.room("living-rect")
+        var layout = try fixtureCatalog.layout(room: "living-rect", variant: "sofa-back-to-door")
+        let far = try #require(room.walls.first { abs($0.start.z - 4.88) < 1e-6 && abs($0.end.z - 4.88) < 1e-6 })
+        var window = try #require(room.opening("window-2"))
+        window.id = "window-3"
+        window.wallID = far.id
+        window.offset = abs(2.75 - far.start.x) - window.width / 2
+        room.openings.append(window)
+        room = try room.validated()
+        let index = try #require(layout.zones.firstIndex { $0.id == "media" })
+        layout.zones[index].focalPoint = .opening(id: "window-3")
+        let finding = try #require(rule(SofaBackToEntryRule(), room, layout).first)
+        #expect(finding.score == 1 && finding.message.contains("exempt"), "\(finding.message)")
+    }
+
+    private func rule(_ rule: any DesignRule, _ room: Room, _ layout: Layout) -> [RuleFinding] {
+        rule.evaluate(RuleContext(room: room, layout: layout))
     }
 
     @Test func aSofaInAGroupIsLeftToGroupOpensToEntry() throws {
@@ -156,6 +225,41 @@ struct FourRulesTests {
             item.position.z = 2.44 - Double(step) * 0.001
         }
         #expect(across <= 0.01, "\(across)")
+    }
+
+    /// `living-rect` and its layouts turned 30° about the origin, everything in them with it: each light's findings are
+    /// the same, since its boxes stand square to the room's main direction, not to the axes.
+    @Test(arguments: ["good", "ceiling-light-off-center"])
+    func aTurnedRoomJudgesItsLightsAsBefore(variant: String) throws {
+        let turn = 30.0
+        func turned(_ point: Vec2) -> Vec2 { point.rotated(byDegrees: turn) }
+        let room = try fixtureCatalog.room("living-rect")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: variant)
+        var turnedRoom = room
+        turnedRoom.outline = room.outline.map(turned)
+        turnedRoom.walls = room.walls.map {
+            Wall(id: $0.id, start: turned($0.start), end: turned($0.end), height: $0.height)
+        }
+        var turnedLayout = layout
+        turnedLayout.items = layout.items.map { item in
+            var item = item
+            item.position = turned(item.position)
+            item.yawDegrees = Angle.normalized(item.yawDegrees + turn)
+            return item
+        }
+        let validRoom = try turnedRoom.validated()
+        let rule = CeilingLightCenteredRule()
+        let before = rule.evaluate(RuleContext(room: room, layout: layout))
+        let after = rule.evaluate(RuleContext(room: validRoom, layout: try turnedLayout.validated(in: validRoom)))
+        #expect(before.count == after.count)
+        for (plain, moved) in zip(before, after) {
+            #expect(plain.itemIDs == moved.itemIDs)
+            #expect(isClose(plain.score ?? -1, moved.score ?? -1, within: 1e-6), "\(plain.message) | \(moved.message)")
+            #expect(plain.measurements.map(\.key) == moved.measurements.map(\.key))
+            for (a, b) in zip(plain.measurements, moved.measurements) {
+                #expect(isClose(a.value, b.value, within: 1e-6), "\(a.key): \(a.value) against \(b.value)")
+            }
+        }
     }
 
     // MARK: The bench at a bed's foot
@@ -202,6 +306,18 @@ struct FourRulesTests {
             item, step in item.yawDegrees = 90 + Double(step) * 0.1
         }
         #expect(turned <= 0.02, "\(turned)")
+    }
+
+    /// The bench turned to face the bed is not at its foot: it keeps its access point and is an obstacle at the foot.
+    @Test func aBenchFacingTheBedIsNotAFootBench() throws {
+        let (room, layout) = try Self.layout("bedroom-rect", "bench-at-foot", "bench-1") { $0.yawDegrees = 270 }
+        let bed = try #require(layout.item("bed-1"))
+        let bench = try #require(layout.item("bench-1"))
+        #expect(FootBench.reading(of: bench, at: bed, constants: .standard)?.share == 0)
+        let context = RuleContext(room: room, layout: layout)
+        #expect(context.accessPoints.contains { $0.itemID == "bench-1" })
+        let finding = try #require(BedSideAccessRule().evaluate(context).first)
+        #expect(finding.measurements.map(\.key) == ["sideClearance", "sideClearance", "footClearance"])
     }
 
     @Test func aBedWithNoBenchIsReadAsBefore() throws {
