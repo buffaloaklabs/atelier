@@ -6,7 +6,7 @@ Drawing Room lets a person design a room with an AI designer and review the resu
 
 Models are advisory. They propose layouts, but `AtelierCore` measures everything — distances, clearances, rule results — and re-measures any number a model returns. The scanned room is geometric truth: nothing moves walls, doors, windows or the ceiling.
 
-This document is normative for what the code does. The owner keeps a longer design document outside the repo; everything it decided that the code depends on is written down here, and the decisions behind it are logged in `AGENTS.md`.
+This document is normative for what the code does. The owner keeps a longer design document outside the repo; everything it decided that the code depends on is written down here, and the decisions behind it are logged in `docs/decisions.md`.
 
 ## Directory structure
 

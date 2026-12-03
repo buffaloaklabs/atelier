@@ -18,7 +18,7 @@ public struct FixedFeature: Codable, Sendable, Equatable {
     public var kind: Kind
     /// The feature's footprint. Its front (local +z) matters only for a fireplace, where it is the face that opens into
     /// the room. A closet's doors are not its front: they are a `closetDoor` opening in the wall they are in (decision
-    /// 51 in `AGENTS.md`).
+    /// 51 in `docs/decisions.md`).
     public var footprint: OrientedBox
     public var height: Double
     /// Whether floor items must stay off the footprint.
