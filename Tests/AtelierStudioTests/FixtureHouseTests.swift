@@ -1,0 +1,64 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+struct FixtureHouseTests {
+    @Test func theHouseListsEveryFixtureRoomInOrder() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
+        let rooms = try house.rooms()
+        #expect(rooms.map(\.slug) == fixtureCatalog.rooms())
+        #expect(rooms.count == 8)
+        #expect(rooms.allSatisfy { $0.problem == nil })
+        #expect(rooms.map(\.name) == fixtureCatalog.rooms())
+        #expect(try house.manifest().name == "Fixture House")
+    }
+
+    @Test func everyLayoutIsAVariantAndGoodIsActive() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
+        let store = try house.store(forRoom: "living-rect")
+        let manifest = try store.manifest()
+        // Every fixture layout of the room: 29 when this was written.
+        #expect(manifest.variants.count == fixtureCatalog.layouts(forRoom: "living-rect").count)
+        #expect(manifest.variants.count == 29)
+        #expect(Set(manifest.variants.map(\.name)) == Set(fixtureCatalog.layouts(forRoom: "living-rect")))
+        #expect(manifest.activeVariant == "good")
+        #expect(!manifest.variants.contains { $0.name == "main" })
+        #expect(try store.layout(variant: "good") == fixtureCatalog.layout(room: "living-rect", variant: "good"))
+        for room in fixtureCatalog.rooms() {
+            #expect(try house.store(forRoom: room).manifest().activeVariant == "good")
+        }
+    }
+
+    @Test func buildingTwiceAtTheSameURLSucceeds() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "house")
+        try FixtureHouse.build(at: url, catalog: fixtureCatalog)
+        let house = try FixtureHouse.build(at: url, catalog: fixtureCatalog)
+        #expect(try house.manifest().rooms == fixtureCatalog.rooms())
+    }
+
+    @Test func buildingOverAnUnrelatedDirectoryThrowsAndLeavesIt() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "notes.txt")
+        try Data("keep me".utf8).write(to: file)
+        #expect(throws: (any Error).self) { try FixtureHouse.build(at: directory, catalog: fixtureCatalog) }
+        #expect(try Data(contentsOf: file) == Data("keep me".utf8))
+    }
+
+    @Test func buildingOverAnotherHouseThrowsAndLeavesIt() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "house")
+        let other = try House.openOrCreate(at: url, name: "Elm Street")
+        #expect(throws: (any Error).self) { try FixtureHouse.build(at: url, catalog: fixtureCatalog) }
+        #expect(try other.manifest() == HouseManifest(name: "Elm Street", rooms: []))
+    }
+}

@@ -42,7 +42,8 @@ Sources/AtelierEvals/     Eval cases, the runner, the budget ledger, metrics, ru
 Sources/AtelierUSD/       The only target that imports USDKit: `USDExporter` writes a room and layout as USDZ for Quick Look
 Sources/AtelierCLIKit/    ArgumentParser commands; `AtelierCommand` is the root
 Sources/atelier/          Three-line executable that runs `AtelierCommand`
-Sources/AtelierStudio/    The design studio's logic, Foundation and AtelierCore only: `House` (the house library)
+Sources/AtelierStudio/    The design studio's logic, Foundation and AtelierCore only: `House` (the house library),
+                          `FixtureHouse` (a house of the fixtures)
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Tests/AtelierUSDTests/    Tests for the USDZ export, which read each file back with USDKit

@@ -557,6 +557,8 @@ The design studio is the owner's Mac app for designing a house room by room (dec
 
 `House` keeps the owner's house in one directory, `ATELIER_DATA_DIR/house/` by default (`House.standardURL`, through `DataDirectory`): `house.json` (`HouseManifest`, the house's name and its rooms' slugs in sidebar order) and one `<slug>.atelier` project package per room beside it (decision 252). `addRoom` makes the slug from the room's name by the rule `ProjectStore` uses for a variant file's stem (Latin letters without diacritics, lowercased, every run of other characters one hyphen, at most 80 characters, `room` when nothing is left), numbered `-2`, `-3`, … while the house lists it or a package of that name exists; it creates the package first and then appends the slug, so a failure in between leaves a package `house.json` does not list. `rooms()` lists every room in order, and a package it cannot read is listed by its slug with the reason in `problem`, so one broken room does not hide the others. `house.json` is written whole through an atomic replace and read again for every question; the studio app is its only writer in M4, so nothing locks it. A `house.json` with a newer `schemaVersion` is refused as `invalid`, saying so.
 
+`FixtureHouse.build` makes a house of the eight fixture rooms, each named and slugged after its fixture, with every fixture layout of the room as a variant named after it, `good` active and the empty `main` removed, for tests and the app's UI checks. It replaces only a directory holding a `house.json` of the same name, or an empty one.
+
 ## Key design decisions
 
 - **One coordinate frame.** Core, the model-facing types and RealityKit share one frame, so there is no conversion layer to get wrong.
