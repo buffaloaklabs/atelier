@@ -70,5 +70,29 @@
             model.dismissRepair()
             #expect(model.repairProposal == nil)
         }
+
+        @Test func repairLeavesLockedItemsWhereTheyAre() async throws {
+            let model = try await openBroken()
+            let locked = ["sofa-1", "coffee-table-1", "rug-1", "tv-stand-1"]
+            for id in locked { await model.apply(.lock(itemID: id)) }
+            let before = try #require(model.session?.layout)
+            await model.proposeRepair()
+            let repaired = try #require(model.repairProposal?.layout)
+            for id in locked {
+                #expect(repaired.item(id) == before.item(id), "\(id)")
+            }
+            #expect(model.repairLockedCount == locked.count)
+        }
+
+        /// An edit made while repair runs drops the proposal, and says so.
+        @Test func anEditDuringRepairDropsTheProposal() async throws {
+            let model = try await openBroken()
+            let repair = Task { await model.proposeRepair() }
+            await Task.yield()
+            await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4)))
+            await repair.value
+            #expect(model.repairProposal == nil)
+            #expect(model.notice?.message.contains("repair") == true, "\(String(describing: model.notice))")
+        }
     }
 #endif

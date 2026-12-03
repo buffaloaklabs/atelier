@@ -18,44 +18,55 @@
             return "\(score(delta.scoreBefore)) → \(score(delta.scoreAfter))"
         }
 
-        /// "Invalid: passageConnectivity 1′ 8″ (needs 2′ 6″)" for the report's first hard failure; `nil` when the
-        /// report is valid. A hard failure with no measurement names its rule alone.
+        /// "Invalid: Everything reachable, narrowest walkway 1′ 8″ (needs 2′ 0″)" for the report's first hard failure,
+        /// named as the rule names itself for people; `nil` when the report is valid. A hard failure with no
+        /// measurement names its rule alone.
         static func invalidBanner(_ report: RuleReport) -> String? {
             guard !report.isValid else { return nil }
             guard let finding = report.findings.first(where: { $0.severity == .hard && $0.status == .fail }) else {
                 return "Invalid"
             }
-            var text = "Invalid: \(finding.ruleID.rawValue)"
-            if let measured = measured(finding) { text += " " + measured }
+            var text = "Invalid: \(ruleName(finding.ruleID))"
+            if let measured = measured(finding) { text += ", " + measured }
             return text
         }
 
-        /// The finding's telling measurement, the first outside its acceptable range (else the first), with what it
-        /// needs when it falls short of a minimum: "1′ 8″ (needs 2′ 6″)", "0′ 4″ overlap".
+        /// Each rule's name for people, from the rules themselves ("Door swing clear"), by ID (decision 261).
+        static let ruleNames: [RuleID: String] = Dictionary(
+            RuleCatalog.standard.rules.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
+
+        /// The rule's name for people; its ID when no rule of the catalog has it.
+        static func ruleName(_ id: RuleID) -> String {
+            ruleNames[id] ?? id.rawValue
+        }
+
+        /// The finding's telling measurement, the first outside its acceptable range (else the first), as a person
+        /// reads it: what it measures and its value, with what it needs when it falls short of a minimum.
+        ///
+        /// - With Core's value noun (`PlanSceneBuilder.valueNoun`): "0′ 4″ overlap", "0′ 3″ over door-1".
+        /// - Short of a positive minimum: "narrowest walkway 1′ 8″ (needs 2′ 0″)".
+        /// - Below a minimum of zero, where the value is how far it falls short: "under the front of armchair-1, 4′ 0″
+        ///   short".
+        /// - Otherwise: "reach into the swing 0′ 5½″".
         static func measured(_ finding: RuleFinding) -> String? {
             let failing = finding.measurements.first { measurement in
                 measurement.acceptable.map { !$0.contains(measurement.value) } ?? false
             }
             guard let measurement = failing ?? finding.measurements.first else { return nil }
-            var text = value(measurement)
-            if let noun = noun(measurement, in: finding) { text += " " + noun }
+            if let noun = PlanSceneBuilder.valueNoun(of: measurement, in: finding) {
+                return "\(value(measurement)) \(noun)"
+            }
             if failing != nil, let acceptable = measurement.acceptable, acceptable.lowerBound.isFinite,
                 measurement.value < acceptable.lowerBound
             {
-                text += " (needs \(value(acceptable.lowerBound, unit: measurement.unit)))"
+                let minimum = acceptable.lowerBound
+                if minimum <= 0 {
+                    let short = value(minimum - measurement.value, unit: measurement.unit)
+                    return "\(measurement.name), \(short) short"
+                }
+                return "\(measurement.name) \(value(measurement)) (needs \(value(minimum, unit: measurement.unit)))"
             }
-            return text
-        }
-
-        /// What a value measures when the rule's name does not say it, as the plan's tags print it.
-        private static func noun(_ measurement: RuleMeasurement, in finding: RuleFinding) -> String? {
-            switch measurement.key {
-            case "overlap": "overlap"
-            case "outside": "outside"
-            case "wallGap": "off the wall"
-            case "openingOverlap": finding.openingIDs.first.map { "over " + $0 }
-            default: nil
-            }
+            return "\(measurement.name) \(value(measurement))"
         }
 
         /// A measured value: a length in feet and inches, an angle in whole degrees, a ratio to two decimals.
@@ -88,27 +99,30 @@
 
         /// A kind in words: `coffeeTable` → "Coffee table".
         static func kind(_ kind: FurnitureKind) -> String {
-            var words = ""
-            for character in kind.rawValue {
-                if character.isUppercase { words += " " + character.lowercased() } else { words.append(character) }
-            }
-            return words.prefix(1).uppercased() + words.dropFirst()
+            ItemFactory.words(kind)
         }
 
-        /// What the inspector lists when there is no delta: every finding but those not applicable, failing ones first,
-        /// each group in catalog order.
-        static func findingsWithoutDelta(_ report: RuleReport) -> [ReportDelta.FindingChange] {
-            let shown = report.findings.filter { $0.status != .notApplicable }
-            let failing = shown.filter { $0.status == .fail }
-            let rest = shown.filter { $0.status != .fail }
-            return (failing + rest).map { ReportDelta.FindingChange(change: .unchanged, before: $0, after: $0) }
-        }
-
-        /// The findings with a delta, without those not applicable on both sides.
-        static func findings(_ delta: ReportDelta) -> [ReportDelta.FindingChange] {
-            delta.findings.filter { change in
-                (change.after ?? change.before)?.status != .notApplicable || change.change != .unchanged
+        /// The findings the inspector lists, split in two: those that need attention (failing, or changed by the last
+        /// edit), in `ReportDelta`'s order or with no delta failing first in catalog order; and the rest, passing or
+        /// deferred, which the inspector folds into a count. Findings not applicable on both sides are left out.
+        static func findings(_ report: RuleReport, delta: ReportDelta?)
+            -> (attention: [ReportDelta.FindingChange], passing: [ReportDelta.FindingChange])
+        {
+            let all: [ReportDelta.FindingChange]
+            if let delta {
+                all = delta.findings.filter { change in
+                    (change.after ?? change.before)?.status != .notApplicable || change.change != .unchanged
+                }
+            } else {
+                let shown = report.findings.filter { $0.status != .notApplicable }
+                let failing = shown.filter { $0.status == .fail }
+                let rest = shown.filter { $0.status != .fail }
+                all = (failing + rest).map { ReportDelta.FindingChange(change: .unchanged, before: $0, after: $0) }
             }
+            let needsAttention = { (change: ReportDelta.FindingChange) in
+                change.change != .unchanged || (change.after ?? change.before)?.status == .fail
+            }
+            return (all.filter(needsAttention), all.filter { !needsAttention($0) })
         }
 
         /// A change in words for its badge; `nil` for `unchanged`.

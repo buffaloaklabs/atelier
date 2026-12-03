@@ -30,9 +30,11 @@
                             }
                         }
                     }
-                    .padding(.horizontal, 10)
+                    .scrollTargetLayout()
                     .padding(.vertical, 8)
                 }
+                // Cards stop at their edges, so none is left cut at the strip's ends.
+                .scrollTargetBehavior(.viewAligned)
                 .scrollIndicators(.automatic)
                 .onChange(of: model.variants.count, initial: true) { scrollToActive(proxy) }
                 .onChange(of: model.activeVariant) { scrollToActive(proxy) }
@@ -52,7 +54,7 @@
 
         private func scrollToActive(_ proxy: ScrollViewProxy) {
             guard let active = model.activeVariant, model.variants.contains(where: { $0.id == active }) else { return }
-            proxy.scrollTo(active, anchor: .center)
+            proxy.scrollTo(active, anchor: .leading)
         }
 
         private var deletionPresented: Binding<Bool> {

@@ -6,22 +6,21 @@
     /// reference beside it in the middle over a strip of every layout of the room, and the inspector on the right.
     struct StudioWindow: View {
         @Bindable var model: StudioModel
-        @Environment(\.undoManager) private var undoManager
 
         var body: some View {
             // Plain splits rather than `NavigationSplitView`, whose floating sidebar draws in layers a window snapshot
             // cannot capture, so `--screenshot` would show it empty.
             HSplitView {
                 Sidebar(model: model)
-                    .frame(minWidth: 180, idealWidth: 210, maxWidth: 300)
+                    .frame(minWidth: 170, idealWidth: 190, maxWidth: 240)
                 center
                     .frame(minWidth: 480, maxWidth: .infinity)
+                    .layoutPriority(1)
                 Inspector(model: model)
-                    .frame(minWidth: 260, idealWidth: 300, maxWidth: 400)
+                    .frame(minWidth: 280, idealWidth: 310, maxWidth: 340)
             }
             .toolbar { StudioToolbar(model: model) }
             .navigationTitle(title)
-            .onChange(of: model.appliedCommits) { registerUndo() }
             .sheet(isPresented: repairPresented) {
                 if let proposal = model.repairProposal {
                     RepairSheet(model: model, proposal: proposal)
@@ -33,18 +32,8 @@
             Binding(get: { model.repairProposal != nil }, set: { if !$0 { model.dismissRepair() } })
         }
 
-        /// One registration per applied edit, so the system's undo reaches the layout too; it calls the model, whose
-        /// session holds the steps. The Edit menu's items call the model directly (`StudioCommands`).
-        private func registerUndo() {
-            guard let undoManager, let name = model.session?.undoName else { return }
-            undoManager.registerUndo(withTarget: model) { model in
-                Task { await model.undo() }
-            }
-            undoManager.setActionName(name)
-        }
-
         private var title: String {
-            model.rooms.first { $0.id == model.selectedRoom }?.name ?? "Drawing Room"
+            model.houseName
         }
 
         @ViewBuilder

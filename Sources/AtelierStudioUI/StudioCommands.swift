@@ -1,35 +1,41 @@
 #if os(macOS)
+    import AppKit
     import AtelierStudio
     import SwiftUI
 
-    /// The Edit menu's Undo and Redo, named for the active layout's steps ("Undo Move armchair-1"), in place of the
-    /// standard items; and the Item menu's edits of the selection.
+    /// The Edit menu's Undo and Redo in place of the standard items (decision 259). They undo the active layout's steps,
+    /// named for them ("Undo Move armchair-1"); while one of the inspector's text fields has focus they go to the
+    /// field's text instead, through the responder chain, so ⌘Z still undoes typing.
     struct StudioCommands: Commands {
         let launch: StudioLaunch
 
         var body: some Commands {
             CommandGroup(replacing: .undoRedo) {
-                Button(undoTitle) {
-                    guard let model = launch.model else { return }
-                    Task { await model.undo() }
-                }
-                .keyboardShortcut("z", modifiers: .command)
-                .disabled(launch.model?.session?.canUndo != true)
-                Button(redoTitle) {
-                    guard let model = launch.model else { return }
-                    Task { await model.redo() }
-                }
-                .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(launch.model?.session?.canRedo != true)
+                Button(title("Undo", launch.model?.session?.undoName)) { perform(undo: true) }
+                    .keyboardShortcut("z", modifiers: .command)
+                    .disabled(!isEditingText && launch.model?.session?.canUndo != true)
+                Button(title("Redo", launch.model?.session?.redoName)) { perform(undo: false) }
+                    .keyboardShortcut("z", modifiers: [.command, .shift])
+                    .disabled(!isEditingText && launch.model?.session?.canRedo != true)
             }
         }
 
-        private var undoTitle: String {
-            launch.model?.session?.undoName.map { "Undo \($0)" } ?? "Undo"
+        private var isEditingText: Bool {
+            launch.model?.isEditingText == true
         }
 
-        private var redoTitle: String {
-            launch.model?.session?.redoName.map { "Redo \($0)" } ?? "Redo"
+        private func title(_ verb: String, _ step: String?) -> String {
+            guard !isEditingText, let step else { return verb }
+            return "\(verb) \(step)"
+        }
+
+        private func perform(undo: Bool) {
+            if NSApp.keyWindow?.firstResponder is NSTextView {
+                NSApp.sendAction(Selector(undo ? "undo:" : "redo:"), to: nil, from: nil)
+                return
+            }
+            guard let model = launch.model else { return }
+            Task { undo ? await model.undo() : await model.redo() }
         }
     }
 #endif

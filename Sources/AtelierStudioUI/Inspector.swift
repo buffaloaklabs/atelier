@@ -7,6 +7,7 @@
     /// findings sorted by change, and the selected item.
     struct Inspector: View {
         @Bindable var model: StudioModel
+        @State private var showsPassing = false
 
         var body: some View {
             if let session = model.session, let report = model.displayedReport {
@@ -70,8 +71,8 @@
         }
 
         private func findings(_ report: RuleReport) -> some View {
-            let delta = model.isDragging ? nil : model.lastDelta
-            let rows = delta.map(InspectorText.findings) ?? InspectorText.findingsWithoutDelta(report)
+            let delta = model.dragPreview != nil ? nil : model.lastDelta
+            let rows = InspectorText.findings(report, delta: delta)
             return VStack(alignment: .leading, spacing: 0) {
                 Text(delta == nil ? "FINDINGS" : "FINDINGS, CHANGED FIRST")
                     .font(.caption2.weight(.semibold))
@@ -79,9 +80,24 @@
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
                     .padding(.bottom, 4)
-                List(rows.indices, id: \.self) { index in
-                    FindingRow(change: rows[index])
+                List {
+                    ForEach(rows.attention.indices, id: \.self) { index in
+                        FindingRow(change: rows.attention[index])
+                            .listRowSeparator(.hidden)
+                    }
+                    if !rows.passing.isEmpty {
+                        DisclosureGroup(isExpanded: $showsPassing) {
+                            ForEach(rows.passing.indices, id: \.self) { index in
+                                FindingRow(change: rows.passing[index])
+                                    .listRowSeparator(.hidden)
+                            }
+                        } label: {
+                            Text("\(rows.passing.count) passing")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
                         .listRowSeparator(.hidden)
+                    }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
@@ -89,35 +105,35 @@
         }
     }
 
-    /// "Invalid: passageConnectivity 1′ 8″ (needs 2′ 6″)": shown whenever the report has a hard failure.
+    /// "Invalid: Door swing clear, reach into the swing 0′ 5½″" with a Repair button: shown whenever the report has a
+    /// hard failure, as a tinted banner in the manner of AppKit's.
     struct InvalidBanner: View {
         let text: String
         let isRepairing: Bool
         let repair: () -> Void
 
         var body: some View {
-            HStack(alignment: .center, spacing: 6) {
-                Image(systemName: "xmark.octagon.fill")
+            HStack(alignment: .center, spacing: 8) {
+                Image(systemName: "exclamationmark.octagon.fill")
+                    .foregroundStyle(.red)
+                    .font(.title3)
                 Text(text)
-                    .font(.callout.weight(.medium))
+                    .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
                 if isRepairing {
-                    ProgressView().controlSize(.small).tint(.white)
+                    ProgressView().controlSize(.small)
                 } else {
                     Button("Repair…", action: repair)
-                        .buttonStyle(.plain)
-                        .font(.callout.weight(.semibold))
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 3)
-                        .background(.white.opacity(0.25), in: RoundedRectangle(cornerRadius: 4))
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
                         .help("Clear the hard failures by the nearest moves")
                 }
             }
-            .foregroundStyle(.white)
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color.red.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
+            .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.red.opacity(0.35), lineWidth: 1))
             .padding(.horizontal, 10)
             .padding(.bottom, 8)
         }
@@ -165,6 +181,7 @@
         @State private var width = ""
         @State private var depth = ""
         @State private var height = ""
+        @FocusState private var focusedField: String?
 
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
@@ -227,6 +244,9 @@
             .onAppear(perform: fill)
             .onChange(of: item.size) { fill() }
             .onChange(of: item.id) { fill() }
+            // While a size field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
+            .onChange(of: focusedField) { model.isEditingText = focusedField != nil }
+            .onDisappear { model.isEditingText = false }
         }
 
         private func field(_ text: Binding<String>, _ label: String) -> some View {
@@ -235,6 +255,7 @@
                 .controlSize(.small)
                 .monospacedDigit()
                 .frame(minWidth: 52)
+                .focused($focusedField, equals: label)
                 .onSubmit(submit)
                 .help("\(label) in feet and inches, such as 6′ 6″")
         }

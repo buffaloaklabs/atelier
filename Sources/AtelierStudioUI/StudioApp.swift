@@ -46,6 +46,16 @@
                     model.selectedItemID = move.itemID
                     pendingEdit = Task { await model.apply(.move(itemID: move.itemID, position: move.position)) }
                 }
+                if let drag = options.drag, let item = model.session?.layout.item(drag.itemID) {
+                    model.beginDrag(itemID: drag.itemID, at: item.position)
+                    model.drag(to: drag.position)
+                    // Until a live check's scene is drawn, or two seconds pass.
+                    pendingEdit = Task {
+                        for _ in 0..<200 where model.dragScene == nil {
+                            try? await Task.sleep(for: .milliseconds(10))
+                        }
+                    }
+                }
             } catch {
                 failure = "The house could not be opened: \(error)"
             }

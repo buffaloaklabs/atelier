@@ -22,6 +22,9 @@
         /// `--move <item>@<x>,<z>`: move an item of the layout to a room point in meters, as a drag would, and select
         /// it, so a screenshot shows the inspector after an edit.
         public var move: Move?
+        /// `--drag <item>@<x>,<z>`: grab an item and hold it at a room point without letting go, so a screenshot shows
+        /// the window mid-drag, with the live check's plan and banner.
+        public var drag: Move?
 
         public struct Move: Sendable, Equatable {
             public var itemID: String
@@ -98,6 +101,10 @@
                     let text = try value(for: argument)
                     guard let move = Move(text) else { throw .invalidValue(argument, text) }
                     options.move = move
+                case "--drag":
+                    let text = try value(for: argument)
+                    guard let drag = Move(text) else { throw .invalidValue(argument, text) }
+                    options.drag = drag
                 case _ where argument.hasPrefix("-NS") || argument.hasPrefix("-Apple"):
                     _ = remaining.popFirst()
                 default:

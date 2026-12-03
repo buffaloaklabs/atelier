@@ -66,7 +66,7 @@
             GeometryReader { geometry in
                 if let scene = model.displayedScene {
                     ZStack {
-                        PlanCanvas(scene: scene, drag: model.canvasDrag)
+                        PlanCanvas(scene: scene, zoom: PlanMapping.zoom, pan: PlanMapping.pan, drag: model.canvasDrag)
                         SelectionOutline(model: model, scene: scene)
                             .allowsHitTesting(false)
                     }
@@ -109,13 +109,8 @@
                 }
         }
 
-        /// A view point in room meters, through `PlanPainter.scenePoint` and the scene's frame.
         private func roomPoint(_ location: CGPoint, scene: PlanScene, size: CGSize) -> Vec2? {
-            guard let frame = scene.frame else { return nil }
-            let painter = PlanPainter(scene: scene, detail: .full, theme: .light, drag: nil)
-            let point = painter.scenePoint(
-                viewX: location.x, viewY: location.y, size: size, zoom: 1, pan: .zero)
-            return frame.roomPoint(point)
+            PlanMapping(scene: scene, size: size).roomPoint(location)
         }
 
         private func handle(_ press: KeyPress) -> KeyPress.Result {
@@ -151,6 +146,40 @@
         }
     }
 
+    /// The one mapping between the edited plan's view points and room meters, at the canvas's zoom and pan, which the
+    /// drawing, hit-testing and the selection outline share.
+    struct PlanMapping {
+        /// The canvas draws the whole plan fitted; zoom and pan come later.
+        static let zoom = 1.0
+        static let pan = CGSize.zero
+
+        let scene: PlanScene
+        let size: CGSize
+
+        private var painter: PlanPainter {
+            PlanPainter(scene: scene, detail: .full, theme: .light, drag: nil)
+        }
+
+        /// A view point in room meters, through `PlanPainter.scenePoint` and the scene's frame.
+        func roomPoint(_ location: CGPoint) -> Vec2? {
+            guard let frame = scene.frame else { return nil }
+            let point = painter.scenePoint(
+                viewX: location.x, viewY: location.y, size: size, zoom: PlanMapping.zoom, pan: PlanMapping.pan)
+            return frame.roomPoint(point)
+        }
+
+        /// A room point's view point.
+        func viewPoint(_ roomPoint: Vec2) -> CGPoint? {
+            guard let frame = scene.frame else { return nil }
+            let painter = painter
+            let region = painter.region
+            let scenePoint = frame.scenePoint(roomPoint)
+            let view = painter.viewport(size: size, zoom: PlanMapping.zoom, pan: PlanMapping.pan).viewPoint(
+                PlanScene.Point(x: scenePoint.x - region.minX, y: scenePoint.y - region.minY))
+            return CGPoint(x: view.x, y: view.y)
+        }
+    }
+
     /// The selected item's outline in the accent color, over the plan, moved with a drag.
     private struct SelectionOutline: View {
         let model: StudioModel
@@ -158,18 +187,10 @@
 
         var body: some View {
             Canvas { context, size in
-                guard let id = model.selectedItemID, let item = model.displayedLayout?.item(id),
-                    let frame = scene.frame
-                else { return }
-                let painter = PlanPainter(scene: scene, detail: .full, theme: .light, drag: nil)
-                let viewport = painter.viewport(size: size, zoom: 1, pan: .zero)
-                let region = painter.region
-                let points = item.footprint.corners.map { corner -> CGPoint in
-                    let scenePoint = frame.scenePoint(corner)
-                    let view = viewport.viewPoint(
-                        PlanScene.Point(x: scenePoint.x - region.minX, y: scenePoint.y - region.minY))
-                    return CGPoint(x: view.x, y: view.y)
-                }
+                guard let id = model.selectedItemID, let item = model.displayedLayout?.item(id) else { return }
+                let mapping = PlanMapping(scene: scene, size: size)
+                let points = item.footprint.corners.compactMap(mapping.viewPoint)
+                guard points.count == 4 else { return }
                 var path = Path()
                 path.addLines(points)
                 path.closeSubpath()

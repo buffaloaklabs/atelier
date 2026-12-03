@@ -32,6 +32,11 @@ public struct PlanOptions: Sendable, Equatable {
     /// scale bar and the axis marker.
     public var margin: Double
     public var theme: Theme
+    /// The title and, with a report, the status line under it ("VALID · soft score 0.97"). The studio leaves them
+    /// out, since its inspector shows both (decision 260).
+    public var showTitle: Bool
+    /// The legend naming each kind of overlay drawn. The studio leaves it out (decision 260).
+    public var showLegend: Bool
 
     public init(
         showClearances: ClearanceDisplay = .failing,
@@ -40,7 +45,9 @@ public struct PlanOptions: Sendable, Equatable {
         showCoordinateTicks: Bool = true,
         pixelsPerMeter: Double = 100,
         margin: Double = 1.5,
-        theme: Theme = .automatic
+        theme: Theme = .automatic,
+        showTitle: Bool = true,
+        showLegend: Bool = true
     ) {
         self.showClearances = showClearances
         self.showDimensions = showDimensions
@@ -49,6 +56,8 @@ public struct PlanOptions: Sendable, Equatable {
         self.pixelsPerMeter = pixelsPerMeter
         self.margin = margin
         self.theme = theme
+        self.showTitle = showTitle
+        self.showLegend = showLegend
     }
 }
 
@@ -172,7 +181,7 @@ private struct SceneBuilder {
         if options.showCoordinateTicks { addCoordinateTicks() }
         addWalls()
         addOverlays()
-        addLegend()
+        if options.showLegend { addLegend() }
         addFeatures()
         addItems()
         addOpeningLabels()
@@ -197,8 +206,10 @@ private struct SceneBuilder {
         let left = 0.25 * scale
         var title = room.name
         if let layout { title += " — \(layout.name)" }
-        addFixedText([title], at: PlanScene.Point(x: left, y: 0.25 * scale), anchor: .start, size: 13, bold: true)
-        if let report {
+        if options.showTitle {
+            addFixedText([title], at: PlanScene.Point(x: left, y: 0.25 * scale), anchor: .start, size: 13, bold: true)
+        }
+        if options.showTitle, let report {
             let failing = orderedUnique(
                 report.findings.filter { $0.severity == .hard && $0.status == .fail }.map(\.ruleID.rawValue))
             var status = report.isValid ? "VALID" : "INVALID, fails \(failing.joined(separator: ", "))"
@@ -1185,7 +1196,7 @@ extension PlanSceneBuilder {
     /// (`noOverlap`, `fixedFeatureClear`); "outside" for how far a floor item runs outside the room, "off the wall" for
     /// a wall-mounted item's gap behind it, and "over <opening>" for how much of an opening it hangs across, naming the
     /// finding's opening (`containment`). `nil` otherwise. Keyed by the measurement's `key`.
-    static func valueNoun(of measurement: RuleMeasurement, in finding: RuleFinding) -> String? {
+    public static func valueNoun(of measurement: RuleMeasurement, in finding: RuleFinding) -> String? {
         switch measurement.key {
         case "overlap": return "overlap"
         case "outside": return "outside"

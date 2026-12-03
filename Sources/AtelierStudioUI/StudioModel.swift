@@ -84,8 +84,10 @@
         public private(set) var isRepairing = false
         /// How many items of the layout repaired were locked, which repair never moves.
         public private(set) var repairLockedCount = 0
-        /// Counts commits that applied, so the window can register each with its undo manager.
-        public private(set) var appliedCommits = 0
+        /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
+        public var isEditingText = false
+        /// The house's name, for the window's title.
+        public let houseName: String
         /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
         public private(set) var lastDelta: ReportDelta?
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.
@@ -114,6 +116,12 @@
         @ObservationIgnored var drag: DragState?
         /// The layout `dragScene` was built from.
         @ObservationIgnored var dragSceneLayout: Layout?
+        /// The scene's bounds when the drag began, kept for every rebuild during it, so the plan cannot rescale under
+        /// the pointer.
+        @ObservationIgnored var dragBounds: PlanScene.Size?
+        /// The hard report of the released layout when the last live check was of an earlier one, shown until the
+        /// drag's commit lands.
+        public internal(set) var releaseReport: RuleReport?
         @ObservationIgnored var rebuildSchedule = SceneRebuildSchedule()
         @ObservationIgnored var waitingRebuild: Task<Void, Never>?
 
@@ -121,6 +129,9 @@
         struct DragState {
             var key: String
             var itemID: String
+            /// The layout the drag moves the item in: the one drawn when it began, which holds the last drag's move
+            /// while that one's commit is still landing.
+            var base: Layout
             /// The room point where the pointer went down.
             var grab: Vec2
             /// The item's position then.
@@ -133,10 +144,12 @@
             var generation = 0
 
             init(
-                key: String, itemID: String, grab: Vec2, start: Vec2, checker: LiveChecker, listener: Task<Void, Never>
+                key: String, itemID: String, base: Layout, grab: Vec2, start: Vec2, checker: LiveChecker,
+                listener: Task<Void, Never>
             ) {
                 self.key = key
                 self.itemID = itemID
+                self.base = base
                 self.grab = grab
                 self.start = start
                 self.checker = checker
@@ -166,6 +179,7 @@
 
         public init(house: House, playbook: Playbook?) {
             self.house = house
+            houseName = (try? house.manifest().name) ?? "Drawing Room"
             self.playbook = playbook
             reloadRooms()
         }
@@ -287,7 +301,8 @@
                 return cached.scene
             }
             let scene = PlanSceneBuilder.build(
-                room: session.room.room, layout: session.layout, report: session.report, options: PlanOptions())
+                room: session.room.room, layout: session.layout, report: session.report,
+                options: StudioModel.planOptions)
             scenes[key] = CachedScene(layout: session.layout, report: session.report, scene: scene)
             return scene
         }
@@ -391,6 +406,13 @@
             }
         }
 
+        /// The options of the canvas's plans (decision 260): no title or status line and no legend, which the inspector
+        /// covers; no rulers; a 1.7 m margin, wide enough at this scale for an opening label such as "WINDOW window-2" beside its wall, for the wall and opening labels, the dimensions, the scale bar and the axis
+        /// marker; and 65 scene units per meter, so the plan's fixed-size text is drawn larger against the room and
+        /// item labels read at about 9 to 12 points at the default window size with a reference beside it.
+        nonisolated static let planOptions = PlanOptions(
+            showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false, showLegend: false)
+
         /// The options of a strip thumbnail: no dimensions, wall IDs, rulers or clearances, which it does not draw.
         nonisolated static let thumbnailOptions = PlanOptions(
             showClearances: .none, showDimensions: false, showWallIDs: false, showCoordinateTicks: false)
@@ -438,6 +460,17 @@
             await commit { session throws(EditSessionError) in try session.apply(operation) }
         }
 
+        /// Applies the operation `make` builds from the active variant's session as it stands when the commit runs, after
+        /// every commit queued before it, so quick nudges and turns each start where the last one left the item; `nil`
+        /// from `make` changes nothing.
+        @discardableResult
+        func apply(computing make: @escaping @Sendable (EditSession) -> EditOperation?) async -> EditOutcome? {
+            await commit { session throws(EditSessionError) in
+                guard let operation = make(session) else { return nil }
+                return try session.apply(operation)
+            }
+        }
+
         /// Undoes the active variant's last step; nothing when there is none.
         public func undo() async {
             _ = await commit { session throws(EditSessionError) in
@@ -475,9 +508,12 @@
                 LayoutRepairer.repair(layout, in: room, options: options, profile: profile)
             }.value
             isRepairing = false
-            guard self.session?.layout == layout,
-                StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key
-            else { return }
+            guard StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key else { return }
+            guard self.session?.layout == layout else {
+                notice = Notice(
+                    message: "The layout changed while repair ran, so its result was dropped; repair it again.")
+                return
+            }
             repairBasis = (key, layout)
             repairLockedCount = layout.items.filter(\.locked).count
             repairProposal = result
@@ -541,6 +577,12 @@
                 if self.selectedRoom == selectedRoom && self.activeVariant == activeVariant {
                     self.finish(result, before: session, after: updated)
                 }
+                // A repair proposed for the layout this commit changed no longer applies to it.
+                if let basis = self.repairBasis, basis.key == key, basis.layout != updated.layout {
+                    self.dismissRepair()
+                    self.notice = Notice(
+                        message: "The layout changed, so the repair proposed for it was dropped; repair it again.")
+                }
                 return try? result.get()
             }
             commits = Task { _ = await task.value }
@@ -559,7 +601,6 @@
             case .success(.applied(let delta)):
                 lastDelta = delta
                 notice = nil
-                appliedCommits += 1
             case .success(nil):
                 // An undo or a redo: what changed, when anything did.
                 guard before.layout != after.layout else { return }

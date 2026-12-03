@@ -17,9 +17,9 @@
                         .frame(width: 14)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(finding.ruleID.rawValue)
+                            Text(InspectorText.ruleName(finding.ruleID))
                                 .font(.callout)
-                                .lineLimit(1)
+                                .lineLimit(2)
                             if let label = InspectorText.change(change.change) {
                                 Text(label.uppercased())
                                     .font(.system(size: 9, weight: .semibold))
@@ -29,8 +29,8 @@
                         Text(subject(finding))
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 4)
                     Text(trailing(finding))
@@ -38,7 +38,9 @@
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                .help(finding.message)
+                .help(
+                    finding.message.isEmpty
+                        ? finding.ruleID.rawValue : "\(finding.message) (\(finding.ruleID.rawValue))")
             }
         }
 

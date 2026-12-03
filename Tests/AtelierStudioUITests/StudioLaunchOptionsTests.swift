@@ -21,6 +21,8 @@
         @Test func parsesAMove() throws {
             let options = try StudioLaunchOptions.parse(["app", "--move", "armchair-1@3.4,-1.25"])
             #expect(options.move == .init(itemID: "armchair-1", position: Vec2(x: 3.4, z: -1.25)))
+            let dragging = try StudioLaunchOptions.parse(["app", "--drag", "sofa-1@1,2"])
+            #expect(dragging.drag == .init(itemID: "sofa-1", position: Vec2(x: 1, z: 2)))
             #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--move", "armchair-1")) {
                 try StudioLaunchOptions.parse(["app", "--move", "armchair-1"])
             }

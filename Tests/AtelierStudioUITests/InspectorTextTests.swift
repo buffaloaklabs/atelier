@@ -26,8 +26,36 @@
         @Test func theBannerNamesTheFirstHardFailureInFeetAndInches() throws {
             #expect(InspectorText.invalidBanner(try report("good")) == nil)
             let banner = try #require(InspectorText.invalidBanner(try report("walkway-20-inches")))
-            #expect(banner.hasPrefix("Invalid: passageConnectivity"))
+            #expect(banner.hasPrefix("Invalid: Everything reachable, "))
             #expect(banner.contains("′"))
+            #expect(banner.contains("needs"))
+        }
+
+        @Test func everyRuleHasANameForPeople() {
+            for rule in RuleCatalog.standard.rules {
+                let name = InspectorText.ruleName(rule.id)
+                #expect(!name.isEmpty && name != rule.id.rawValue && name.first?.isUppercase == true, "\(rule.id)")
+            }
+        }
+
+        @Test func aShortfallBelowZeroReadsAsShort() throws {
+            let room = try fixtureCatalog.room("living-rect")
+            let layout = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing")
+            let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+            let rug = try #require(report.findings.first { $0.ruleID.rawValue == "rugSizing" && $0.status == .fail })
+            let text = try #require(InspectorText.measured(rug))
+            #expect(!text.contains("−"))
+            #expect(!text.contains("needs 0′ 0″"))
+            let swing = try #require(report.findings.first { $0.ruleID.rawValue == "doorSwingClear" })
+            #expect(InspectorText.measured(swing) == "reach into the swing 0′ 5½″")
+        }
+
+        @Test func passingFindingsFoldIntoACount() throws {
+            let (attention, passing) = InspectorText.findings(try report("walkway-20-inches"), delta: nil)
+            #expect(!attention.isEmpty)
+            #expect(attention.allSatisfy { $0.after?.status == .fail })
+            #expect(!passing.isEmpty)
+            #expect(passing.allSatisfy { $0.after?.status != .fail })
         }
 
         @Test func aSizeIsWidthByDepthByHeight() {
