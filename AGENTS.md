@@ -28,7 +28,8 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Critique/               `CandidateComparison`: the table a critic reads, candidates side by side in Core's numbers
   Render/                 `PlanScene`, `PlanSceneBuilder`, `PlanFrame` (room meters to scene units), `SVGPlanWriter`,
                           `CGPlanRasterizer`, the themes (`PlanTheme`)
-  Persistence/            `ProjectStore`: the `.atelier` project package
+  Persistence/            `ProjectStore`: the `.atelier` project package; `Slug` (the slug rule a variant file's stem
+                          and a house room share); `DataDirectory` (`ATELIER_DATA_DIR`, else Application Support)
   Fixtures/               `FixtureCatalog`, which finds fixtures (rooms, layouts, intents) by name
   Profiles/               `DesignProfile`: a design direction's tendencies (targets on a layout) and guidance;
                           `TendencyReadings` and `ProfileFit`; `Deferral`; `ProfileYaws` (the yaws a profile allows)
@@ -43,12 +44,21 @@ Sources/AtelierEvals/     Eval cases, the runner, the budget ledger, metrics, ru
 Sources/AtelierUSD/       The only target that imports USDKit: `USDExporter` writes a room and layout as USDZ for Quick Look
 Sources/AtelierCLIKit/    ArgumentParser commands; `AtelierCommand` is the root
 Sources/atelier/          Three-line executable that runs `AtelierCommand`
-Sources/AtelierStudio/    The design studio's logic, Foundation and AtelierCore only: `House` (the house library),
-                          `FixtureHouse` (a house of the fixtures), `LayoutDiff` (the edits from one layout to another),
-                          `ReportDelta` (a report's change, findings sorted by what changed), `EditSession` (edits, saving,
-                          history, undo and redo), `LiveChecker` and `LivePolicy` (rule checks during a drag)
-Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the studio's SwiftUI views and `StudioModel`
-                          (the window's state, one `EditSession` per variant), over `AtelierStudio`
+Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and Synchronization only: `House` (the
+                          house library), `FixtureHouse` (a house of the fixtures), `LayoutDiff` (the edits from one
+                          layout to another), `ReportDelta` (a report's change, findings sorted by what changed),
+                          `EditSession` (edits, saving, history, undo and redo), `LiveChecker` and `LivePolicy` (rule
+                          checks during a drag), `SceneRebuildSchedule` (when a drag rebuilds the plan),
+                          `CanvasGestureState` (the canvas's drag gesture, which Escape cancels), `ItemHitTest` (the
+                          item under a click), `RotationStep` (the next yaw a turn takes), `ItemFactory` (items added
+                          by hand), `PlanViewport` (a scene fitted into a view), `Comparison` (Compare All's table),
+                          and `FindingText` (a finding's telling measurement in feet and inches)
+Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the studio's SwiftUI views over
+                          `AtelierStudio`. `StudioModel` (the window's state, one `EditSession` per variant; `StudioModel+Editing`, the
+                          drag, keys and inspector edits), `StudioApp` and `StudioWindow`, `StudioToolbar`, `Sidebar`,
+                          `CanvasArea` and `PlanCanvas` (the plans), `LayoutStrip`, `Inspector`, `FindingRow` and
+                          `InspectorText`, `RepairSheet`, `CompareAllView`, `StudioCommands` (the Edit menu's Undo and
+                          Redo), `StudioPlaybook`, `StudioLaunchOptions` (the command line) and `WindowSnapshot`
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Tests/AtelierUSDTests/    Tests for the USDZ export, which read each file back with USDKit
@@ -67,7 +77,9 @@ Playbook/                 The shipped design playbook: `general.md` and one file
                           named for a person. The owner's override is `ATELIER_DATA_DIR/playbook/`
 Tests/Support/Playbook/   Made-up playbook files for the loader, lint, selection and command tests
 schemas/                  Generated JSON Schemas, one per top-level contract; never edit by hand
-Apps/AtelierMac/          XcodeGen spec for Drawing Room, the studio app: `AtelierMacApp` runs `StudioApp` from `AtelierStudioUI`
+Apps/AtelierMac/          XcodeGen spec (`project.yml`) for Drawing Room, the studio app: `AtelierMacApp` runs
+                          `StudioApp` from `AtelierStudioUI`; its entitlements and `Info.plist`. The generated
+                          `.xcodeproj` and `build/` are gitignored
 Tools/AtelierSignedCLI/    XcodeGen spec for the CLI as a signed macOS app, which Private Cloud Compute needs
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
 Spikes/M1Capture/         M1 capture apps (XcodeGen): VisionCapture (visionOS) and PhoneCapture (iOS) export raw captures
@@ -79,7 +91,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 
 ## Architecture summary
 
-`AtelierCore` holds everything that measures: geometry, contracts, units, JSON Schema, the design rules, the solver and repair, design profiles, their fit and deferral, the design playbook, edits, the plan renderer and project persistence. `AtelierDesigner` builds prompts and turns a model's answer into a layout (the direct path) or into a design intent the solver places (the intent path), `AtelierDevModels` runs the `claude` and `codex` CLIs as models, and `AtelierEvals` runs eval cases against models, counts calls and stores runs; `ARCHITECTURE.md` ("Models and evals") describes them, including the failure kinds, the ledger and a run's directory. `AtelierUSD` writes a room and layout as a USDZ file (`ARCHITECTURE.md`, "USDZ export"), and is the only target that imports USDKit. `AtelierCLIKit` wraps them in ArgumentParser commands, and `atelier` runs them. `AtelierStudio` is the Mac design studio's logic that needs no SwiftUI, starting with the house library (`ARCHITECTURE.md`, "Design studio").
+`AtelierCore` holds everything that measures: geometry, contracts, units, JSON Schema, the design rules, the solver and repair, design profiles, their fit and deferral, the design playbook, edits, the plan renderer and project persistence. `AtelierDesigner` builds prompts and turns a model's answer into a layout (the direct path) or into a design intent the solver places (the intent path), `AtelierDevModels` runs the `claude` and `codex` CLIs as models, and `AtelierEvals` runs eval cases against models, counts calls and stores runs; `ARCHITECTURE.md` ("Models and evals") describes them, including the failure kinds, the ledger and a run's directory. `AtelierUSD` writes a room and layout as a USDZ file (`ARCHITECTURE.md`, "USDZ export"), and is the only target that imports USDKit. `AtelierCLIKit` wraps them in ArgumentParser commands, and `atelier` runs them. `AtelierStudio` is the Mac design studio's logic that needs no SwiftUI: the house library, the edit session with its undo, live checking during a drag, the canvas's gesture and geometry, and Compare All's table. `AtelierStudioUI` holds the studio's SwiftUI views and `StudioModel`, the window's state, which commits edits off the main actor in the order asked; `swift test` compiles it, so `just check` catches a broken view without `xcodebuild`. `Apps/AtelierMac` is Drawing Room, the app that runs it, built by `just mac-app` (`ARCHITECTURE.md`, "Design studio").
 
 ## Contracts
 
@@ -166,8 +178,8 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 | `just eval-release <args>` | `atelier eval <args>` from `swift build --configuration release`, without the signed CLI (so not `pcc`): for the intent path, whose solver times are comparable only in release. Each argument reaches it as given. |
 | `swift run atelier eval ledger [--verbose]` / `eval record-manual --model <name> --note <text>` | Print the budget ledger (`ATELIER_DATA_DIR/evals/ledger.json`); count a call made by hand. |
 | `swift run atelier capture --help` | Extract rooms from Vision Pro or RoomPlan captures, convert a tape-measure worksheet, compare, synthesize. |
-| `just mac-app` | Generate `Apps/AtelierMac/AtelierMac.xcodeproj` and build Drawing Room, the studio app (`com.buffaloak.Atelier.Studio`, team `2T9N6267MP`, not sandboxed, the playbook as a resource), in release with `-allowProvisioningUpdates`, and print the app bundle's path. Not part of `just check`: `swift test` compiles the views (decision 255). |
-| `just mac-app-shots` | Build the app, open the made-up fixture house in it (`--fixture-house build/studio-house --room living-rect --layout good --reference no-lamps`) and write the window to `build/screenshots/living-rect.png` with `--screenshot`, which waits for the evaluations, writes the PNG and quits; no screen-recording permission needed. Look at the PNG after UI work. |
+| `just mac-app` | Generate `Apps/AtelierMac/AtelierMac.xcodeproj` and build Drawing Room, the studio app (`com.buffaloak.Atelier.Studio`, team `2T9N6267MP`, not sandboxed, the playbook as a resource), in release with `-allowProvisioningUpdates` into its own derived data, `Apps/AtelierMac/build/` (gitignored), and print the app bundle's path, `Apps/AtelierMac/build/Build/Products/Release/Drawing Room.app`. Not part of `just check`: `swift test` compiles the views (decision 255). |
+| `just mac-app-shots` | Build the app, open the made-up fixture house in it (`--fixture-house build/studio-house`, room `living-rect`) five times, and write the window each time with `--screenshot`, which waits for the evaluations, writes the PNG and quits; no screen-recording permission needed. It writes to `build/screenshots/`: `living-rect.png` (`good` with `no-lamps` as the reference), `living-rect-edited.png` (after `--move armchair-1@3.35,0.75`), `living-rect-invalid.png` (`chair-in-door-swing`), `living-rect-dragging.png` (mid-drag, `--drag armchair-1@3.35,0.75`) and `living-rect-compare.png` (`--compare-all --rule primaryWalkway`). Look at the PNGs after UI work. |
 | `just capture-apps` | Generate `Spikes/M1Capture/M1Capture.xcodeproj` and build both capture apps for a generic visionOS and iOS device (output in `Spikes/M1Capture/build`). |
 | `just install-capture <vision\|phone>` | Build one capture app with the current time in seconds since 1970 (`date +%s`) as its build number, then install (not launch) it on the owner's device, which upgrades it in place and keeps its captures, and check the device lists that build. The device identifier, the UDID from the Identifier column of `xcrun devicectl list devices`, comes from `ATELIER_VISION_DEVICE` / `ATELIER_PHONE_DEVICE` or the gitignored `.atelier-devices`; never commit one. The device must be unlocked at the end. |
 
