@@ -70,13 +70,7 @@ public struct CommandEnvironment: Sendable {
     public static let defaultCap = 100
 
     /// Where eval runs, the ledger and summaries go.
-    var dataDirectory: URL {
-        if let path = variables["ATELIER_DATA_DIR"], !path.isEmpty { return URL(fileURLWithPath: path) }
-        let support =
-            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support")
-        return support.appending(path: "Atelier")
-    }
+    var dataDirectory: URL { DataDirectory.url(environment: variables) }
 
     /// The ledger every model command counts its calls in, capped at `option` when given, else at
     /// `ATELIER_EVAL_CALL_CAP`, else at `defaultCap`.

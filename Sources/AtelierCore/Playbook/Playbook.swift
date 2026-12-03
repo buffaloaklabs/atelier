@@ -168,22 +168,14 @@ public struct Playbook: Sendable {
 
     /// `ATELIER_DATA_DIR/playbook`, by default `~/Library/Application Support/Atelier/playbook`.
     public static func standardOverride(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
-        dataDirectory(environment).appendingPathComponent("playbook")
+        DataDirectory.url(environment: environment).appendingPathComponent("playbook")
     }
 
     /// `ATELIER_DATA_DIR/profile.md`, by default `~/Library/Application Support/Atelier/profile.md`.
     public static func standardPersonalProfile(
         environment: [String: String] = ProcessInfo.processInfo.environment
     ) -> URL {
-        dataDirectory(environment).appendingPathComponent("profile.md")
-    }
-
-    private static func dataDirectory(_ environment: [String: String]) -> URL {
-        if let path = environment["ATELIER_DATA_DIR"], !path.isEmpty { return URL(fileURLWithPath: path) }
-        let support =
-            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent("Atelier")
+        DataDirectory.url(environment: environment).appendingPathComponent("profile.md")
     }
 
     // MARK: - Reading a directory
