@@ -22,7 +22,8 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
                           `SizeChooser`, `PoseProposer`, `QuickChecks`, and the search: `LayoutSolver`, `BeamSearch`,
                           `HillClimb`, `Diversity`
   Repair/                 `LayoutRepairer`: the nearest moves that clear a layout's hard failures, or a rejection
-  Edits/                  `EditApplier`: a critic's `move`, `rotate` and `remove` applied through the validator
+  Edits/                  `EditApplier`: a critic's `move`, `rotate` and `remove`, and a person's `lock`, `unlock`,
+                          `resize` and `place`, applied through the validator
   Critique/               `CandidateComparison`: the table a critic reads, candidates side by side in Core's numbers
   Render/                 `PlanScene`, `PlanSceneBuilder`, `SVGPlanWriter`, `CGPlanRasterizer`, the themes
   Persistence/            `ProjectStore`: the `.atelier` project package

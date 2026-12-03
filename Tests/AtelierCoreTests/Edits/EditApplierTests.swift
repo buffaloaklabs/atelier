@@ -3,7 +3,8 @@ import Testing
 
 @testable import AtelierCore
 
-/// `EditApplier`: a critic's `move`, `rotate` and `remove` applied to a layout through the validator.
+/// `EditApplier`: a critic's `move`, `rotate` and `remove`, and a person's `lock`, `unlock`, `resize` and `place`,
+/// applied to a layout through the validator.
 struct EditApplierTests {
     static func room() throws -> PreparedRoom {
         try PreparedRoom(fixtureCatalog.room("living-rect"))
@@ -233,13 +234,11 @@ struct EditApplierTests {
                     required: false, isAnchor: false, mount: .floor)),
             .restyle(instruction: "warmer"),
             .changeZoneIntent(zoneID: "media", purpose: .conversation),
-            .lock(itemID: "sofa-1"),
-            .unlock(itemID: "sofa-1"),
             .tryAlternative(scope: .room),
         ]
         let result = EditApplier.apply(operations, to: layout, in: room)
         #expect(result.applied.isEmpty)
-        #expect(result.refused.map(\.index) == Array(0..<7))
+        #expect(result.refused.map(\.index) == Array(0..<5))
         #expect(result.refused.allSatisfy { $0.reason == .unsupported })
         #expect(result.layout == layout)
     }
@@ -430,5 +429,148 @@ struct EditApplierTests {
         #expect(first == second)
         let encoded = try ContractCoding.encoder.encode(first)
         #expect(try ContractCoding.decoder.decode(EditResult.self, from: encoded) == first)
+    }
+
+    // MARK: - Lock, unlock, resize and place (decision 251)
+
+    @Test func lockAndUnlockApply() throws {
+        let room = try Self.room()
+        let locked = try #require(EditApplier.apply([.lock(itemID: "sofa-1")], to: try Self.layout(), in: room).layout)
+        #expect(locked.item("sofa-1")?.locked == true)
+        let refused = EditApplier.apply([.move(itemID: "sofa-1", position: Vec2(x: 2, z: 2))], to: locked, in: room)
+        #expect(refused.refused.map(\.reason) == [.lockedItem])
+        let unlocked = try #require(EditApplier.apply([.unlock(itemID: "sofa-1")], to: locked, in: room).layout)
+        #expect(unlocked.item("sofa-1")?.locked == false)
+    }
+
+    @Test func lockingALockedItemOrOneWithALockedRiderApplies() throws {
+        let room = try Self.room()
+        let locked = try Self.layout(locking: "sofa-1")
+        let again = EditApplier.apply([.lock(itemID: "sofa-1")], to: locked, in: room)
+        #expect(again.applied == [0] && again.refused.isEmpty)
+        #expect(again.layout?.item("sofa-1")?.locked == true)
+        let carrying = try Self.layout(locking: "table-lamp-1")
+        let table = EditApplier.apply([.lock(itemID: "side-table-1")], to: carrying, in: room)
+        #expect(table.applied == [0] && table.layout?.item("side-table-1")?.locked == true)
+    }
+
+    @Test func lockAndUnlockRefuseAnUnknownOrRemovedItem() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply(
+            [
+                .lock(itemID: "nope"), .unlock(itemID: "nope"), .remove(itemID: "plant-1"), .lock(itemID: "plant-1"),
+                .unlock(itemID: "plant-1"),
+            ],
+            to: layout, in: room)
+        #expect(result.refused.map(\.reason) == [.unknownItem, .unknownItem, .sameItemTwice, .sameItemTwice])
+        #expect(result.applied == [2])
+    }
+
+    @Test func unlockThenMoveEditsALockedItem() throws {
+        let room = try Self.room()
+        let result = EditApplier.apply(
+            [.unlock(itemID: "plant-1"), .move(itemID: "plant-1", position: Vec2(x: 1, z: 1))],
+            to: try Self.layout(locking: "plant-1"), in: room)
+        #expect(result.applied == [0, 1])
+        #expect(result.layout?.item("plant-1")?.position == Vec2(x: 1, z: 1))
+    }
+
+    @Test func resizeKeepsTheCenterAndRefusesALockedItem() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let sofa = try #require(layout.item("sofa-1"))
+        let size = ItemSize(width: 2.0, depth: 0.9, height: 0.8)
+        let resized = try #require(
+            EditApplier.apply([.resize(itemID: "sofa-1", size: size)], to: layout, in: room).layout)
+        #expect(resized.item("sofa-1")?.size == size)
+        #expect(resized.item("sofa-1")?.position == sofa.position)
+        let refused = EditApplier.apply(
+            [.resize(itemID: "sofa-1", size: size)], to: try Self.layout(locking: "sofa-1"), in: room)
+        #expect(refused.refused.map(\.reason) == [.lockedItem])
+    }
+
+    @Test func resizeKeepsRidersAndRefusesALockedRiderAndASecondResize() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let lamp = try #require(layout.item("table-lamp-1"))
+        let table = try #require(layout.item("side-table-1"))
+        var size = table.size
+        size.width += 0.1
+        let result = EditApplier.apply(
+            [.resize(itemID: "side-table-1", size: size), .resize(itemID: "side-table-1", size: size)], to: layout,
+            in: room)
+        #expect(result.applied == [0] && result.refused.map(\.reason) == [.sameItemTwice])
+        let edited = try #require(result.layout)
+        #expect(edited.item("table-lamp-1")?.position == lamp.position)
+        #expect(edited.item("side-table-1")?.position == table.position)
+        let locked = EditApplier.apply(
+            [.resize(itemID: "side-table-1", size: size)], to: try Self.layout(locking: "table-lamp-1"), in: room)
+        #expect(locked.refused.map(\.reason) == [.lockedItem])
+    }
+
+    @Test func aNonFiniteSizeIsRefused() throws {
+        let result = EditApplier.apply(
+            [.resize(itemID: "sofa-1", size: ItemSize(width: .nan, depth: 0.9, height: 0.8))], to: try Self.layout(),
+            in: try Self.room())
+        #expect(result.refused.map(\.reason) == [.notFinite])
+    }
+
+    @Test func aZeroSizeIsReportedByTheValidator() throws {
+        let result = EditApplier.apply(
+            [.resize(itemID: "sofa-1", size: ItemSize(width: 0, depth: 0.9, height: 0.8))], to: try Self.layout(),
+            in: try Self.room())
+        #expect(result.layout == nil)
+        #expect(result.issues.contains { $0.path.hasSuffix("/size/width") })
+    }
+
+    private static let plant = PlacedItem(
+        id: "plant-9", kind: .plant, name: "plant", size: ItemSize(width: 0.4, depth: 0.4, height: 1),
+        position: Vec2(x: 1, z: 1), yawDegrees: 0.4, placedBy: .designer)
+
+    @Test func placeAddsAnItemAndSnapsItsYaw() throws {
+        let room = try Self.room()
+        let placed = try #require(EditApplier.apply([.place(item: Self.plant)], to: try Self.layout(), in: room).layout)
+        let added = try #require(placed.items.last)
+        #expect(added.id == "plant-9" && added.placedBy == .user && added.yawDegrees == 0)
+    }
+
+    @Test func placeRefusesADuplicateIDAndAPointOutside() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        var copy = try #require(layout.item("plant-1"))
+        let duplicate = EditApplier.apply([.place(item: copy)], to: layout, in: room)
+        #expect(duplicate.refused.map(\.reason) == [.duplicateItem])
+        copy.id = "plant-9"
+        copy.position = Vec2(x: -5, z: -5)
+        #expect(EditApplier.apply([.place(item: copy)], to: layout, in: room).refused.map(\.reason) == [.outsideRoom])
+    }
+
+    @Test func placeRefusesANonFinitePoseAndAYawFarFromEveryAllowedOne() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        var nan = Self.plant
+        nan.position = Vec2(x: .nan, z: 1)
+        var infinite = Self.plant
+        infinite.yawDegrees = .infinity
+        var angled = Self.plant
+        angled.yawDegrees = 3.5
+        let result = EditApplier.apply(
+            [.place(item: nan), .place(item: infinite), .place(item: angled)], to: layout, in: room)
+        #expect(result.refused.map(\.reason) == [.notFinite, .notFinite, .yawNotAllowed])
+        #expect(result.layout == layout)
+    }
+
+    @Test func aPlacedItemMayTakeTheIDOfOneRemovedEarlierAndIsFreeToEdit() throws {
+        let room = try Self.room()
+        var plant = Self.plant
+        plant.id = "plant-1"
+        let result = EditApplier.apply(
+            [
+                .move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4)), .remove(itemID: "plant-1"),
+                .place(item: plant), .move(itemID: "plant-1", position: Vec2(x: 1.2, z: 1)),
+            ], to: try Self.layout(), in: room)
+        #expect(result.applied == [0, 1, 2, 3] && result.refused.isEmpty)
+        #expect(result.layout?.item("plant-1")?.position == Vec2(x: 1.2, z: 1))
     }
 }

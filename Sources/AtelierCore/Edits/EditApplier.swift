@@ -2,13 +2,15 @@ import Foundation
 
 /// Applies a critic's or a person's edit operations to a layout through the validator, never as raw coordinate writes.
 ///
-/// Operations apply in order, each to the layout as the earlier ones left it. `move`, `rotate` and `remove` are
-/// supported; every other case is refused as `unsupported`. An operation is refused, and the layout left as it was, when
-/// it names no item in the layout (`unknownItem`), a locked item or an item carrying a locked rider (`lockedItem`, so
-/// every kept item), a position or yaw that is not finite (`notFinite`), a position outside the room (`outsideRoom`), a
-/// yaw the item may not take (`yawNotAllowed`), or an item an earlier operation removed or already moved or turned the
-/// same way (`sameItemTwice`: a move then a turn of one item are two edits, two moves are one too many). A refusal
-/// leaves the other operations to apply.
+/// Operations apply in order, each to the layout as the earlier ones left it. `move`, `rotate`, `remove`, `lock`,
+/// `unlock`, `resize` and `place` are supported; every other case is refused as `unsupported`. The critic proposes only
+/// `move`, `rotate` and `remove` (`ProposedEdit`); the other four are a person's (decision 251). An operation is refused,
+/// and the layout left as it was, when it names no item in the layout (`unknownItem`), a locked item or an item carrying
+/// a locked rider (`lockedItem`, so every kept item), a position, yaw or size that is not finite (`notFinite`), a
+/// position outside the room (`outsideRoom`), a yaw the item may not take (`yawNotAllowed`), an ID already in the layout
+/// (`duplicateItem`), or an item an earlier operation removed or already moved, turned or resized the same way
+/// (`sameItemTwice`: a move then a turn of one item are two edits, two moves are one too many). A refusal leaves the
+/// other operations to apply.
 ///
 /// - `move` puts the item's footprint center at the position, and what rests on it (`Resting.supports`, followed
 ///   through stacks, as repair carries riders) moves by the same offset. It is refused as `outsideRoom` when the item's
@@ -22,6 +24,12 @@ import Foundation
 ///   the item turns with it about its center, and each rider then takes the nearest of its own yaws, so no rider is
 ///   left at a free angle.
 /// - `remove` takes the item out, and what rests on it with it.
+/// - `lock` and `unlock` set the item's `locked`. `unlock` is the one edit a locked item takes, so it skips the lock
+///   checks; `lock` is not refused for a locked rider, and locking a locked item applies with no change.
+/// - `resize` gives the item the size and keeps its `position`, `yawDegrees` and `elevation`; what rests on it stays
+///   where it is. A size not above zero is applied and left to the validator to report.
+/// - `place` appends a hand-placed item at the end of `items`, `placedBy` `user`, its yaw turned to the nearest allowed
+///   one by `rotate`'s rule, refused as `outsideRoom` by `move`'s test of its center.
 ///
 /// The edited layout's provenance is `edited`, keeping the input's `model`, `profileID` and `createdAt`, so the same
 /// operations on the same layout always give the same result. When it does not validate (`Layout.validated(in:)`),
@@ -81,9 +89,9 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case unknownItem
         /// The item is locked, or carries a locked item.
         case lockedItem
-        /// Only `move`, `rotate` and `remove` are applied.
+        /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize` and `place` are applied.
         case unsupported
-        /// The position or yaw is not a finite number.
+        /// The position, yaw or size is not a finite number.
         case notFinite
         /// An earlier operation removed the item, or already moved (or turned) it.
         case sameItemTwice
@@ -91,6 +99,8 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case outsideRoom
         /// A turn to a yaw more than `RoomDirections.mergeTolerance` from every yaw the item may take.
         case yawNotAllowed
+        /// A placed item's ID is already in the layout.
+        case duplicateItem
     }
 
     /// The operation's index in the list given to `apply`.
@@ -114,9 +124,10 @@ private struct Editing {
     var refused: [RefusedEdit] = []
     /// Each item an operation removed (riders included), with the operation's index.
     var removed: [String: Int] = [:]
-    /// Each item an operation moved, and each it turned, by name, with the operation's index.
+    /// Each item an operation moved, each it turned and each it resized, by name, with the operation's index.
     var movedBy: [String: Int] = [:]
     var turnedBy: [String: Int] = [:]
+    var resizedBy: [String: Int] = [:]
 
     init(layout: Layout, room: PreparedRoom, profile: DesignProfile?) {
         self.layout = layout
@@ -145,23 +156,7 @@ private struct Editing {
             guard yawDegrees.isFinite else {
                 return refuse(index, .notFinite, "turns '\(itemID)' to \(yawDegrees)°, not a finite yaw")
             }
-            let asked = Angle.normalized(yawDegrees)
-            let allowed = allowedYaws(for: item)
-            let yaw: Double
-            if let allowed {
-                guard let nearest = ProfileYaws.nearest(to: asked, in: allowed),
-                    RoomDirections.difference(nearest, asked, period: 360) <= RoomDirections.mergeTolerance + 1e-9
-                else {
-                    let named = neighbors(of: asked, in: allowed).map { "\(format($0))°" }.joined(separator: " or ")
-                    return refuse(
-                        index, .yawNotAllowed,
-                        "turns '\(itemID)' to \(format(asked))°, which is not one of the yaws it may take; the nearest "
-                            + "\(named.contains(" or ") ? "are" : "is") \(named)")
-                }
-                yaw = nearest
-            } else {
-                yaw = asked
-            }
+            guard let yaw = allowedYaw(yawDegrees, for: item, at: index, asking: "turns '\(itemID)' to") else { return }
             move(item, to: item.position, turn: signedTurn(from: item.yawDegrees, to: yaw), yaw: yaw)
             turnedBy[itemID] = index
         case .remove(let itemID):
@@ -169,10 +164,52 @@ private struct Editing {
             let gone = Set([itemID] + riders(of: itemID))
             layout.items.removeAll { gone.contains($0.id) }
             for id in gone { removed[id] = index }
-        case .swap, .add, .restyle, .changeZoneIntent, .lock, .unlock, .tryAlternative, .resize, .place:
+        case .lock(let itemID):
+            guard let position = editable(itemID, at: index) else { return }
+            layout.items[position].locked = true
+        case .unlock(let itemID):
+            guard let position = editable(itemID, at: index) else { return }
+            layout.items[position].locked = false
+        case .resize(let itemID, let size):
+            guard target(itemID, at: index, earlier: resizedBy, verb: "resized") != nil else { return }
+            guard size.width.isFinite, size.depth.isFinite, size.height.isFinite else {
+                return refuse(
+                    index, .notFinite,
+                    "resizes '\(itemID)' to \(size.width) × \(size.depth) × \(size.height), not a finite size")
+            }
+            guard let position = layout.items.firstIndex(where: { $0.id == itemID }) else { return }
+            layout.items[position].size = size
+            resizedBy[itemID] = index
+        case .place(var item):
+            guard layout.item(item.id) == nil else {
+                return refuse(index, .duplicateItem, "places '\(item.id)', an ID already in the layout")
+            }
+            guard item.position.x.isFinite, item.position.z.isFinite, item.yawDegrees.isFinite else {
+                return refuse(
+                    index, .notFinite,
+                    "places '\(item.id)' at (\(item.position.x), \(item.position.z)) turned \(item.yawDegrees)°, "
+                        + "not a finite position and yaw")
+            }
+            if let outside = outsideRoom(item, at: item.position) {
+                return refuse(
+                    index, .outsideRoom,
+                    "places '\(outside)' at (\(format(item.position.x)), \(format(item.position.z))), outside the "
+                        + "room")
+            }
+            guard let yaw = allowedYaw(item.yawDegrees, for: item, at: index, asking: "places '\(item.id)' turned")
+            else { return }
+            item.yawDegrees = yaw
+            item.placedBy = .user
+            layout.items.append(item)
+            // A placed item may take the ID of one an earlier operation removed; it is a new item, free to edit.
+            for record in [\Editing.removed, \.movedBy, \.turnedBy, \.resizedBy] {
+                self[keyPath: record][item.id] = nil
+            }
+        case .swap, .add, .restyle, .changeZoneIntent, .tryAlternative:
             return refuse(
                 index, .unsupported,
-                "is a \(name(of: operation)), which is not applied to a layout; only move, rotate and remove are")
+                "is a \(name(of: operation)), which is not applied to a layout; only move, rotate, remove, lock, "
+                    + "unlock, resize and place are")
         }
         applied.append(index)
     }
@@ -203,6 +240,41 @@ private struct Editing {
             return nil
         }
         return item
+    }
+
+    /// The index in `items` of the item `lock` or `unlock` names, which neither lock check refuses; otherwise the
+    /// refusal is recorded and the result is `nil`.
+    private mutating func editable(_ itemID: String, at index: Int) -> Int? {
+        if let by = removed[itemID] {
+            refuse(index, .sameItemTwice, "names '\(itemID)', which operation \(by) removed")
+            return nil
+        }
+        guard let position = layout.items.firstIndex(where: { $0.id == itemID }) else {
+            refuse(index, .unknownItem, "names '\(itemID)', which is not in the layout")
+            return nil
+        }
+        return position
+    }
+
+    /// The yaw `item` takes when asked for `yawDegrees`: normalized, then the nearest of the yaws it may take; `nil`,
+    /// with the refusal recorded, when that is more than `RoomDirections.mergeTolerance` away. `asking` begins the
+    /// refusal's message, before the yaw.
+    private mutating func allowedYaw(
+        _ yawDegrees: Double, for item: PlacedItem, at index: Int, asking: String
+    ) -> Double? {
+        let asked = Angle.normalized(yawDegrees)
+        guard let allowed = allowedYaws(for: item) else { return asked }
+        guard let nearest = ProfileYaws.nearest(to: asked, in: allowed),
+            RoomDirections.difference(nearest, asked, period: 360) <= RoomDirections.mergeTolerance + 1e-9
+        else {
+            let named = neighbors(of: asked, in: allowed).map { "\(format($0))°" }.joined(separator: " or ")
+            refuse(
+                index, .yawNotAllowed,
+                "\(asking) \(format(asked))°, which is not one of the yaws it may take; the nearest "
+                    + "\(named.contains(" or ") ? "are" : "is") \(named)")
+            return nil
+        }
+        return nearest
     }
 
     /// The items resting on `itemID`, directly or through another, in layout order.

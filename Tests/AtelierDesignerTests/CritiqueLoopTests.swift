@@ -375,6 +375,15 @@ struct CritiqueLoopTests {
         #expect(ProposedEdit(operation: "remove", itemID: "").converted().1?.path == "/itemID")
     }
 
+    /// The critic may only move, rotate and remove: the studio's edits never come from a model (decision 251).
+    @Test func theCriticCannotStateAPersonsEdits() {
+        #expect(ProposedEdit.operations == ["move", "rotate", "remove"])
+        for operation in ["lock", "unlock", "resize", "place", "add", "swap"] {
+            let (edit, issue) = ProposedEdit(operation: operation, itemID: "a", x: 1, z: 2, yawDegrees: 0).converted()
+            #expect(edit == nil && issue?.path == "/operation", "\(operation)")
+        }
+    }
+
     @Test func aReviewUnderAProfileCarriesItsSections() async throws {
         let playbook = try Playbook.load(from: repositoryRoot.appending(path: "Playbook"))
         var fixture = try CritiqueFixture.livingRect(candidates: 2)
