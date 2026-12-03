@@ -292,6 +292,10 @@
                 return
             }
             sessionGenerations[key, default: 0] += 1
+            // The releases still landing were made on the session replaced, and their commits are dropped.
+            pendingReleases.removeAll { $0.key == key }
+            cancelDrag()
+            showLatestRelease()
             lastDelta = nil
             notice = nil
             if let session = sessions[key] { updateEntry(from: session, room: openRoom.slug) }

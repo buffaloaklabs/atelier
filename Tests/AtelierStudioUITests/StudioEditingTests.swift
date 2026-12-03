@@ -314,5 +314,49 @@
             #expect(isClose(landed, start + step + offset))
             #expect(try historyCount() == 2)
         }
+        /// Holds a made-up release of `armchair-1` to `position` as still landing, with no commit behind it.
+        private func holdRelease(of model: StudioModel, to position: Vec2) throws {
+            let session = try #require(model.session)
+            let layout = try #require(session.preview(.move(itemID: "armchair-1", position: position)).layout)
+            let report = RuleCatalog.standard.evaluate(prepared: session.room, layout: layout, mode: .hardOnly)
+            let scene = PlanSceneBuilder.build(
+                room: session.room.room, layout: layout, report: report, options: StudioModel.planOptions)
+            model.pendingReleases.append(
+                StudioModel.PendingRelease(
+                    token: 999, key: "living-rect/good", itemID: "armchair-1", position: position, layout: layout,
+                    report: report, scene: scene))
+            model.showLatestRelease()
+        }
+
+        /// A commit landing mid-drag while an earlier release is still landing redraws the scene from the new base, so
+        /// the item the commit moved is not drawn shifted by the drag's offset.
+        @Test func aCommitLandingMidDragRedrawsTheBase() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let first = start + Vec2(x: 0.1, z: 0)
+            try holdRelease(of: model, to: first)
+            let sofa = try #require(model.session?.layout.item("sofa-1")).position
+            let step = Vec2(x: 0, z: -Length.metersPerInch)
+            let nudge = Task { await model.apply(.move(itemID: "sofa-1", position: sofa + step)) }
+            model.beginDrag(itemID: "armchair-1", at: first)
+            model.drag(to: first + Vec2(x: 0, z: -0.05))
+            await nudge.value
+            #expect(model.canvasDrag?.itemIDs == ["armchair-1"])
+            #expect(isClose(try #require(model.dragSceneLayout?.item("sofa-1")).position, sofa + step))
+            model.cancelDrag()
+            model.pendingReleases.removeAll()
+        }
+
+        /// Reading the variant again drops its releases still landing, so their drawing goes with the old session.
+        @Test func reloadingDropsTheReleasesStillLanding() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            try holdRelease(of: model, to: start + Vec2(x: 0.1, z: 0))
+            #expect(model.dragPreview != nil)
+            model.reloadActiveVariant()
+            #expect(model.pendingReleases.isEmpty)
+            #expect(model.dragPreview == nil)
+            #expect(model.displayedLayout?.item("armchair-1")?.position == start)
+        }
     }
 #endif

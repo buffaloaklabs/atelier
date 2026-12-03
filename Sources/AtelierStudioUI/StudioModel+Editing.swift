@@ -209,7 +209,14 @@
             state.preview = nil
             drag = state
             if base != session.layout {
+                // As `beginDrag` does: draw the new base, so an item the commit moved is not drawn shifted by the
+                // drag's offset against a scene built before it moved.
                 dragPreview = base
+                var scene = PlanSceneBuilder.build(
+                    room: session.room.room, layout: base, report: nil, options: StudioModel.planOptions)
+                if let dragBounds { scene.bounds = dragBounds }
+                dragScene = scene
+                dragSceneLayout = base
             } else {
                 dragPreview = nil
                 dragScene = nil
