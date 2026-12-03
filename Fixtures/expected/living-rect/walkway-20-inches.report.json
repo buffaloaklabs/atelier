@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 2,
   "isValid" : false,
-  "softScore" : 0.7871,
+  "softScore" : 0.7996,
   "summaries" : [
     {"failures":0,"findings":10,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -14,9 +14,11 @@
     {"failures":1,"findings":2,"ruleID":"primaryWalkway","score":0.125,"status":"fail"},
     {"failures":0,"findings":1,"ruleID":"routeAvoidsSeating","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"groupOpensToEntry","score":0.881,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"sofaBackToEntry","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"doorwayUncrowded","score":0.8387,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"doorClearDepth","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"coffeeTableGap","score":1,"status":"pass"},
+    {"failures":0,"findings":3,"ruleID":"seatSidesClear","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"conversationDistance","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"tvViewingDistance","score":0.7633,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"seatingFacesFocal","score":1,"status":"pass"},
@@ -36,7 +38,8 @@
     {"failures":0,"findings":1,"ruleID":"deskGlare","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"diningClearance","status":"notApplicable"},
-    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":1,"status":"pass"}
   ],
   "findings" : [
     {"message":"No fixed feature blocks the floor.","ruleID":"fixedFeatureClear","status":"notApplicable"},
@@ -45,6 +48,7 @@
     {"itemIDs":["bookshelf-1"],"measurements":[{"acceptable":{"min":0.35},"key":"stepWidth","name":"widest step to the access point","unit":"meters","value":0.2}],"message":"Bookshelf (front) cannot be reached from door-1: a walkway arrives, but the last step to it is 0′ 8″ wide, under 1′ 2″.","openingIDs":["door-1"],"ruleID":"passageConnectivity","status":"fail"},
     {"itemIDs":["sofa-1"],"measurements":[{"acceptable":{"min":0.61},"ideal":{"min":0.91},"key":"walkwayToZone","name":"widest path from door-1","unit":"meters","value":0.51}],"message":"The widest path from door-1 to Three-seat sofa in zone 'media' is 1′ 8″ (ideal at least 3′ 0″).","openingIDs":["door-1"],"ruleID":"primaryWalkway","score":0,"status":"fail"},
     {"message":"The room has fewer than two entries, so no route crosses it.","ruleID":"routeAvoidsSeating","status":"notApplicable"},
+    {"message":"Every sofa stands in a seating group, which groupOpensToEntry judges.","ruleID":"sofaBackToEntry","status":"notApplicable"},
     {"message":"No bed.","ruleID":"bedSideAccess","status":"notApplicable"},
     {"message":"No bed with a nightstand.","ruleID":"nightstandPairing","status":"notApplicable"},
     {"itemIDs":["sofa-1"],"measurements":[{"acceptable":{"min":0.3},"ideal":{"min":0.6},"key":"clearAhead","name":"clear in front of sofa-1","unit":"meters","value":0.18}],"message":"Three-seat sofa has 0′ 7″ (ideal at least 1′ 11½″) clear in front.","ruleID":"frontIsOpen","score":0,"status":"fail"},

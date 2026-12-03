@@ -122,6 +122,6 @@ struct DoorwayUncrowdedRuleTests {
         #expect(Set(Self.rule.constantsRead) == ["doorwayClearIdeal", "doorwayClearAcceptable", "doorApproachDepth"])
         #expect(Self.rule.severity == .soft(weight: 1))
         let ids = RuleCatalog.standard.rules.map(\.id)
-        #expect(ids.firstIndex(of: "doorwayUncrowded") == ids.firstIndex(of: "groupOpensToEntry").map { $0 + 1 })
+        #expect(ids.firstIndex(of: "doorwayUncrowded") == ids.firstIndex(of: "sofaBackToEntry").map { $0 + 1 })
     }
 }

@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.9354,
+  "softScore" : 0.9375,
   "summaries" : [
     {"failures":0,"findings":8,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -14,9 +14,11 @@
     {"failures":0,"findings":2,"ruleID":"primaryWalkway","score":0.5334,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"routeAvoidsSeating","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"groupOpensToEntry","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"sofaBackToEntry","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"doorwayUncrowded","score":1,"status":"pass"},
     {"failures":0,"findings":2,"ruleID":"doorClearDepth","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"coffeeTableGap","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"seatSidesClear","status":"notApplicable"},
     {"failures":0,"findings":2,"ruleID":"conversationDistance","score":0.8597,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"tvViewingDistance","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"seatingFacesFocal","score":1,"status":"pass"},
@@ -36,11 +38,14 @@
     {"failures":0,"findings":1,"ruleID":"deskGlare","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"diningClearance","status":"notApplicable"},
-    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":0.992,"status":"pass"}
   ],
   "findings" : [
     {"featureIDs":["fireplace-1"],"itemIDs":["ottoman-1"],"measurements":[{"acceptable":{"min":0.91},"key":"clearDepth","name":"distance from the fireplace","unit":"meters","value":0.2}],"message":"Ottoman is 0′ 8″ from fireplace-1; keep 3′ 0″ clear.","ruleID":"fireplaceClear","status":"fail"},
+    {"message":"Every sofa stands in a seating group, which groupOpensToEntry judges.","ruleID":"sofaBackToEntry","status":"notApplicable"},
     {"message":"No coffee table in front of a sofa.","ruleID":"coffeeTableGap","status":"notApplicable"},
+    {"message":"No coffee, console or dining table.","ruleID":"seatSidesClear","status":"notApplicable"},
     {"message":"No TV with a seat in its zone.","ruleID":"tvViewingDistance","status":"notApplicable"},
     {"message":"No bed.","ruleID":"bedSideAccess","status":"notApplicable"},
     {"message":"No bed with a nightstand.","ruleID":"nightstandPairing","status":"notApplicable"},

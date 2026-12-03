@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.463,
+  "softScore" : 0.4804,
   "summaries" : [
     {"failures":0,"findings":5,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -14,9 +14,11 @@
     {"failures":0,"findings":1,"ruleID":"primaryWalkway","score":0.5053,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"routeAvoidsSeating","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"groupOpensToEntry","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"sofaBackToEntry","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"doorwayUncrowded","score":0.8387,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"doorClearDepth","score":0.9022,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"coffeeTableGap","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"seatSidesClear","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"conversationDistance","score":0.3073,"status":"pass"},
     {"failures":1,"findings":1,"ruleID":"tvViewingDistance","score":0,"status":"fail"},
     {"failures":1,"findings":1,"ruleID":"seatingFacesFocal","score":0,"status":"fail"},
@@ -36,13 +38,16 @@
     {"failures":0,"findings":1,"ruleID":"deskGlare","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"diningClearance","status":"notApplicable"},
-    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":1,"status":"pass"}
   ],
   "findings" : [
     {"message":"No fixed feature blocks the floor.","ruleID":"fixedFeatureClear","status":"notApplicable"},
     {"message":"No fireplace.","ruleID":"fireplaceClear","status":"notApplicable"},
     {"message":"The room has fewer than two entries, so no route crosses it.","ruleID":"routeAvoidsSeating","status":"notApplicable"},
+    {"message":"Every sofa stands in a seating group, which groupOpensToEntry judges.","ruleID":"sofaBackToEntry","status":"notApplicable"},
     {"message":"No coffee table in front of a sofa.","ruleID":"coffeeTableGap","status":"notApplicable"},
+    {"message":"No coffee, console or dining table.","ruleID":"seatSidesClear","status":"notApplicable"},
     {"itemIDs":["sofa-1","tv-1"],"measurements":[{"acceptable":{"max":2.5,"min":0.73},"ideal":{"max":1.6,"min":1.2},"key":"diagonals","name":"distance in screen diagonals","unit":"ratio","value":0.6752},{"key":"distance","name":"distance to the screen","unit":"meters","value":1.3556}],"message":"Three-seat sofa is 4′ 5½″ from the 79-inch screen: 0.68 (ideal 1.20 to 1.60) diagonals.","ruleID":"tvViewingDistance","score":0,"status":"fail"},
     {"itemIDs":["sofa-1"],"measurements":[{"acceptable":{"max":30,"min":0},"ideal":{"max":15,"min":0},"key":"angle","name":"angle to the focal point","unit":"degrees","value":68.9625},{"acceptable":{"max":1.1,"min":0},"ideal":{"max":0.55,"min":0},"key":"offset","name":"sideways offset from the focal point","unit":"meters","value":1.3}],"message":"Three-seat sofa faces the focal point of zone 'media' 69° (ideal at most 15°) off, 4′ 3″ (ideal at most 1′ 9½″) to the side.","ruleID":"seatingFacesFocal","score":0,"status":"fail"},
     {"message":"No bed.","ruleID":"bedSideAccess","status":"notApplicable"},

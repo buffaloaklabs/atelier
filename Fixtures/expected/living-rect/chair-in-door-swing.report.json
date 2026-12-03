@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.8016,
+  "softScore" : 0.8133,
   "summaries" : [
     {"failures":0,"findings":10,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -14,9 +14,11 @@
     {"failures":0,"findings":2,"ruleID":"primaryWalkway","score":0.7513,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"routeAvoidsSeating","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"groupOpensToEntry","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"sofaBackToEntry","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"doorwayUncrowded","score":0.8387,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"doorClearDepth","score":0.0326,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"coffeeTableGap","score":1,"status":"pass"},
+    {"failures":0,"findings":3,"ruleID":"seatSidesClear","score":1,"status":"pass"},
     {"failures":1,"findings":1,"ruleID":"conversationDistance","score":0,"status":"fail"},
     {"failures":0,"findings":1,"ruleID":"tvViewingDistance","score":0.7633,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"seatingFacesFocal","score":1,"status":"pass"},
@@ -36,13 +38,15 @@
     {"failures":0,"findings":1,"ruleID":"deskGlare","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"diningClearance","status":"notApplicable"},
-    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":1,"status":"pass"}
   ],
   "findings" : [
     {"message":"No fixed feature blocks the floor.","ruleID":"fixedFeatureClear","status":"notApplicable"},
     {"itemIDs":["armchair-1"],"measurements":[{"acceptable":{"max":0,"min":0},"key":"swingReach","name":"reach into the swing","unit":"meters","value":0.135}],"message":"Lounge chair is in the swing of door-1.","openingIDs":["door-1"],"ruleID":"doorSwingClear","status":"fail"},
     {"message":"No fireplace.","ruleID":"fireplaceClear","status":"notApplicable"},
     {"message":"The room has fewer than two entries, so no route crosses it.","ruleID":"routeAvoidsSeating","status":"notApplicable"},
+    {"message":"Every sofa stands in a seating group, which groupOpensToEntry judges.","ruleID":"sofaBackToEntry","status":"notApplicable"},
     {"itemIDs":["sofa-1","armchair-1"],"measurements":[{"acceptable":{"max":2.7,"min":0.91},"ideal":{"max":2.1,"min":1.2},"key":"distance","name":"distance between seat centers","unit":"meters","value":3.7992}],"message":"Three-seat sofa and Lounge chair are 12′ 5½″ (ideal 3′ 11″ to 6′ 10½″) apart.","ruleID":"conversationDistance","score":0,"status":"fail"},
     {"message":"No bed.","ruleID":"bedSideAccess","status":"notApplicable"},
     {"message":"No bed with a nightstand.","ruleID":"nightstandPairing","status":"notApplicable"},

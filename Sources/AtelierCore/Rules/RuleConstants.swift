@@ -99,6 +99,20 @@ public struct RuleConstants: Sendable, Equatable {
     public var groupClosedShareIdeal = 0.0...0.0
     public var groupClosedShareAcceptable = 0.0...0.5
 
+    /// `sofaBackToEntry`: the clear floor from the back of a sofa, loveseat or sectional to the main entry's approach
+    /// area (`doorApproachDepth` in from the opening), where the area lies straight behind the seat: ideally at least
+    /// 0.91 m (36″), scoring 0 at 0.61 m (24″). Source: Kristen Wolff (Brandon Architects), in Homes & Gardens, "The 10
+    /// commandments for arranging living room furniture": "You should never walk directly into the back of a sofa", with
+    /// at least 36 in kept for main circulation; Kelly Hoppen, in Ideal Home: "What you don't want is to walk into the
+    /// back of a sofa if you can help it" (the four-rules research of 2026-12-02). No source gives a distance from a door
+    /// to a sofa's back; the figures match Panero and Zelnik, *Human Dimension & Interior Space* (1979): 36 in suggested
+    /// for a single lane of circulation (section C8.1, horizontal circulation spaces, PDF page 574 of the owner's ebook,
+    /// which prints no book page) and the 24 in circulation zone of its residential drawings (C2.1, "Corner Lounge
+    /// Seating with Circulation", PDF page 256). Applying them to the floor between a sofa's back and a door's approach
+    /// is interpretation.
+    public var sofaBackEntryIdeal = 0.91...Double.infinity
+    public var sofaBackEntryAcceptable = 0.61...Double.infinity
+
     /// `doorwayUncrowded`: the clear run along a door's, closet door's or passage's wall from each edge of the opening
     /// to the nearest floor item standing within `doorApproachDepth` of that wall, ideally at least 0.46 m (18″),
     /// scoring 0 at 0.15 m (6″). Source: the ADA Standards' 18 in of clear floor beside a door's latch on its pull side
@@ -122,6 +136,23 @@ public struct RuleConstants: Sendable, Equatable {
     /// "at least 12 in, less than 18–20 in" for the limits (the design sources study, B4).
     public var coffeeTableGapIdeal = 0.36...0.46
     public var coffeeTableGapAcceptable = 0.30...0.51
+
+    /// `seatSidesClear`: the clear floor from a lounge seat's side edge to a coffee, console or dining table standing
+    /// beside that side: ideally at least 0.38 m (15″), scoring 0 at contact, 0.01 m (about ⅜″), `containmentTolerance`.
+    /// Side tables and nightstands, which belong beside a seat (2 to 6 in from the arm: Evan Clabots and Laura Lubin, in
+    /// Homes & Gardens), are not judged. Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section
+    /// C, "Reception Room Seating" (the owner's ebook, PDF pages 397–398, which print no book page): 15 in in front of a
+    /// seat lets the larger person sidestep past, the nearest figure for where a gap stops being a dead slot and becomes
+    /// usable. The book, like every source in the four-rules research of 2026-12-02, gives no clearance between a seat's
+    /// side and a table: every drawing puts the coffee table ahead of the seats, so applying the figure to a seat's side,
+    /// and the 0.01 m, are interpretation.
+    public var seatSideTableGapIdeal = 0.38...Double.infinity
+    public var seatSideTableGapAcceptable = 0.01...Double.infinity
+
+    /// `seatSidesClear` and `sofaBackToEntry`: how much of a seat's edge a table or an entry's approach area must run
+    /// along before it counts in full: 0.10 m (4″). Something that only touches the end of an edge counts by the length
+    /// it runs along over this, so a piece sliding past the corner of a seat has no step. Source: interpretation.
+    public var edgeOverlapRamp = 0.10
 
     /// `conversationDistance`: between the centers of two seats in one conversation or media zone, comfortably
     /// 1.2–2.1 m (4′–6′ 11″), scoring 0 at 0.91 m (3′) and at 2.7 m (8′ 10″) and beyond. The sources warn above
@@ -192,6 +223,25 @@ public struct RuleConstants: Sendable, Equatable {
     /// 0.61 m (24″). Source: spec section 6.
     public var bedFootIdeal = 0.76...Double.infinity
     public var bedFootAcceptable = 0.61...Double.infinity
+
+    /// A bench at a bed's foot belongs with the bed (`FootBench`): its back to the foot within 0.15 m (6″) ideally and
+    /// at most 0.46 m (18″). Source: Journee Mondiale, "leave roughly 6 to 12 inches of air between the frame and
+    /// bench" (an unnamed blog, through the four-rules research of 2026-12-02), taken as the edge of the ideal, since
+    /// furniture photography shows benches touching the footboard; the 0.46 m, past which a bench is no longer at the
+    /// foot, is interpretation.
+    public var footBenchGapIdeal = 0.0...0.15
+    public var footBenchGapAcceptable = 0.0...0.46
+
+    /// `FootBench`: how far a bench's end may reach past the side of the bed it stands at: ideally not at all, scoring 0
+    /// at 0.15 m (6″). Source: Grey Joyner (Saatva), "slightly shorter in width than the bed", and Chairish, not longer
+    /// than the bed's width (the four-rules research); the 0.15 m is interpretation.
+    public var footBenchOverhangIdeal = 0.0...0.0
+    public var footBenchOverhangAcceptable = 0.0...0.15
+
+    /// `FootBench`: how far a bench is turned from facing the way its bed faces (its back to the foot): ideally at most
+    /// 5°, scoring 0 at 15°. Source: interpretation.
+    public var footBenchAngleIdeal = 0.0...5
+    public var footBenchAngleAcceptable = 0.0...15
 
     /// `nightstandPairing`: the gap between a nightstand and its bed, ideally at most 0.05 m (2″), acceptably at most
     /// 0.15 m (6″). Source: spec section 6.
@@ -374,6 +424,26 @@ public struct RuleConstants: Sendable, Equatable {
     /// `lightingLayers`: every reading or work seat has a floor or table lamp within 1.2 m (47″). Source: spec
     /// section 6.
     public var lampReach = 1.2
+
+    /// `ceilingLightCentered`: a ceiling light in a zone with a dining table hangs over the table's center: its offset
+    /// from the center is ideally at most 0.08 m (3″) each way, scoring 0 at 0.15 m (6″) across the table and 0.30 m
+    /// (12″) along it. Source: Heather Mastrangeli (Innovatus Design), in Bob Vila: "Center the light on the dining
+    /// table", with a fixture no wider than the table less 12 in, so 6 in inside each edge (the four-rules research of
+    /// 2026-12-02); Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.2, "Minimum Dining Area
+    /// Width" (PDF page 287 of the owner's ebook, which prints no book page), draws the fixture on the table's center
+    /// line, with no tolerance. The 0.08 m ideal and the 0.30 m along the table are interpretation.
+    public var ceilingLightTableOffsetIdeal = 0.0...0.08
+    public var ceilingLightTableAcrossAcceptable = 0.0...0.15
+    public var ceilingLightTableAlongAcceptable = 0.0...0.30
+
+    /// `ceilingLightCentered`: a ceiling light not over a table hangs near the middle of a zone's group or of the room:
+    /// its offset along each side of the group's or room's box, as a share of the box's extent that way, is ideally at
+    /// most 0.10, scoring 0 at 0.25, where it hangs over the group's outer half. A share, so no imperial value. Source:
+    /// Rick Kovac (Golden Lighting), "Center it over the part of the room that functions as the living zone", and Kristie
+    /// Barnett (The Decorologist), over the conversation or dining area (the four-rules research); both figures are
+    /// interpretation, and the research gave them as shares of the short side.
+    public var ceilingLightCenterShareIdeal = 0.0...0.10
+    public var ceilingLightCenterShareAcceptable = 0.0...0.25
 
     // MARK: Profile tendencies
 

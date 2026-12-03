@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.8269,
+  "softScore" : 0.8445,
   "summaries" : [
     {"failures":0,"findings":11,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -14,9 +14,11 @@
     {"failures":0,"findings":5,"ruleID":"primaryWalkway","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"routeAvoidsSeating","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"groupOpensToEntry","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"sofaBackToEntry","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"doorwayUncrowded","score":1,"status":"pass"},
     {"failures":0,"findings":3,"ruleID":"doorClearDepth","score":0.6014,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"coffeeTableGap","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"seatSidesClear","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"conversationDistance","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"tvViewingDistance","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"seatingFacesFocal","score":1,"status":"pass"},
@@ -36,7 +38,8 @@
     {"failures":0,"findings":1,"ruleID":"deskGlare","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","status":"notApplicable"},
     {"failures":1,"findings":1,"ruleID":"diningClearance","score":0,"status":"fail"},
-    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
+    {"failures":0,"findings":2,"ruleID":"ceilingLightCentered","score":0.9738,"status":"pass"}
   ],
   "findings" : [
     {"featureIDs":["column-1"],"itemIDs":["sideboard-1"],"measurements":[{"acceptable":{"max":0,"min":0},"key":"overlap","name":"overlap","unit":"meters","value":0.375}],"message":"Sideboard stands on column-1 (column).","ruleID":"fixedFeatureClear","status":"fail"},

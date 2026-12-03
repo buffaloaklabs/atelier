@@ -21,9 +21,11 @@ public struct RuleCatalog: Sendable {
         PrimaryWalkwayRule(),
         RouteAvoidsSeatingRule(),
         GroupOpensToEntryRule(),
+        SofaBackToEntryRule(),
         DoorwayUncrowdedRule(),
         DoorClearDepthRule(),
         CoffeeTableGapRule(),
+        SeatSidesClearRule(),
         ConversationDistanceRule(),
         TVViewingDistanceRule(),
         SeatingFacesFocalRule(),
@@ -44,6 +46,7 @@ public struct RuleCatalog: Sendable {
         DeskChairAtDeskRule(),
         DiningClearanceRule(),
         LightingLayersRule(),
+        CeilingLightCenteredRule(),
     ])
 
     /// Runs every rule, in catalog order, on `layout` in `room`. Both must already be validated

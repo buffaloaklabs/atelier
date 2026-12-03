@@ -38,6 +38,11 @@ struct SoftRuleTests {
             measurement: "near side of zone 'media' closed by seat backs from door-1", measured: 0.64,
             notApplicable: ("office-small", "good")),
         Case(
+            rule: "sofaBackToEntry", weight: 2, good: ("living-narrow", "good"),
+            broken: ("living-rect", "sofa-back-to-door"), brokenSubject: "sofa-1",
+            measurement: "clear behind sofa-1 to the approach of door-1", measured: 0.30,
+            notApplicable: ("living-rect", "good")),
+        Case(
             rule: "doorwayUncrowded", weight: 1, good: ("bedroom-bay", "good"),
             broken: ("living-rect", "plant-beside-door"), brokenSubject: "plant-1",
             measurement: "clear along wall-4 from door-1 to plant-1", measured: 0.005,
@@ -50,6 +55,11 @@ struct SoftRuleTests {
             rule: "coffeeTableGap", weight: 2, good: ("living-rect", "good"),
             broken: ("living-rect", "coffee-table-30-inches"), brokenSubject: "coffee-table-1",
             measurement: "gap from the sofa", measured: 0.76, notApplicable: ("bedroom-rect", "good")),
+        Case(
+            rule: "seatSidesClear", weight: 1, good: ("living-rect", "good"),
+            broken: ("living-rect", "armchair-against-coffee-table"), brokenSubject: "armchair-1",
+            measurement: "clear beside the right side of armchair-1 to coffee-table-1", measured: 0,
+            notApplicable: ("bedroom-rect", "good")),
         Case(
             rule: "conversationDistance", weight: 2, good: ("living-rect", "good"),
             broken: ("living-rect", "armchair-across-the-room"), brokenSubject: "armchair-1",
@@ -132,6 +142,11 @@ struct SoftRuleTests {
         Case(
             rule: "lightingLayers", weight: 1, good: ("living-rect", "good"), broken: ("living-rect", "no-lamps"),
             brokenSubject: "reading-chair-1", measurement: nil, measured: nil, notApplicable: nil),
+        Case(
+            rule: "ceilingLightCentered", weight: 1, good: ("living-rect", "good"),
+            broken: ("living-rect", "ceiling-light-off-center"), brokenSubject: "ceiling-light-1",
+            measurement: "offset from the middle of zone 'media' as a share of its extent", measured: 0.418,
+            notApplicable: nil),
     ]
 
     /// Every soft variant, which must still pass every hard rule.
@@ -148,7 +163,9 @@ struct SoftRuleTests {
         ("living-narrow", "route-through-seating"), ("living-rect", "side-table-facing-wall"),
         ("living-rect", "plant-beside-door"), ("living-rect", "armchair-across-the-room"),
         ("living-rect", "plant-ahead-of-door"), ("living-rect", "reading-chair-facing-wall"),
-        ("living-rect", "armchair-back-to-door"),
+        ("living-rect", "armchair-back-to-door"), ("living-rect", "armchair-against-coffee-table"),
+        ("living-rect", "sofa-back-to-door"), ("living-rect", "ceiling-light-off-center"),
+        ("bedroom-rect", "bench-off-the-foot"),
     ]
 
     @Test func catalogHasTheSoftRulesWithTheirWeights() {
@@ -196,16 +213,19 @@ struct SoftRuleTests {
         if let layout = testCase.notApplicable {
             report = try fixtureReport(layout.room, layout.variant)
         } else {
-            // Not empty, so the catalog runs the rule: only a ceiling light and art on a wall.
+            // Not empty, so the catalog runs the rule: only a ceiling light and art on a wall, without the light for the
+            // rule that judges it.
             let room = try fixtureCatalog.room("living-rect")
-            let decor = [
-                makeItem(
-                    id: "ceiling-light-1", kind: .ceilingLight, size: ItemSize(width: 0.5, depth: 0.5, height: 0.15),
-                    position: Vec2(x: 2.1, z: 2.4), elevation: 2.29, mount: .surface),
-                makeItem(
-                    id: "art-1", kind: .wallArt, size: ItemSize(width: 1.0, depth: 0.04, height: 0.7),
-                    position: Vec2(x: 2, z: 4.86), yawDegrees: 180, elevation: 1.4, mount: .wall),
-            ]
+            let decor =
+                ([
+                    makeItem(
+                        id: "ceiling-light-1", kind: .ceilingLight,
+                        size: ItemSize(width: 0.5, depth: 0.5, height: 0.15),
+                        position: Vec2(x: 2.1, z: 2.4), elevation: 2.29, mount: .surface),
+                    makeItem(
+                        id: "art-1", kind: .wallArt, size: ItemSize(width: 1.0, depth: 0.04, height: 0.7),
+                        position: Vec2(x: 2, z: 4.86), yawDegrees: 180, elevation: 1.4, mount: .wall),
+                ] as [PlacedItem]).filter { testCase.rule != "ceilingLightCentered" || $0.kind != .ceilingLight }
             report = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: decor, roomID: room.id))
             #expect(report.findings.contains { $0.status != .notApplicable }, "the catalog ran the rules")
         }

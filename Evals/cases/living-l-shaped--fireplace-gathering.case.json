@@ -22,7 +22,8 @@
     "focalPointDefined",
     "primaryWalkway",
     "frontIsOpen",
-    "routeAvoidsSeating"
+    "routeAvoidsSeating",
+    "seatSidesClear"
   ],
   "id" : "living-l-shaped--fireplace-gathering",
   "minimumSoftScore" : 0.7,

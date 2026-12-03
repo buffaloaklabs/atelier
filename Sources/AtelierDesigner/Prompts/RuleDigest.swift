@@ -171,7 +171,41 @@ public enum RuleDigest {
         "bedSideAccess": { c in
             "beside each accessed long side of a bed, along the half toward the foot, the clear floor is ideally "
                 + "\(M.meters(c.bedSideIdeal)) and acceptably \(M.meters(c.bedSideAcceptable)); past the foot it is "
-                + "ideally \(M.meters(c.bedFootIdeal)) and acceptably \(M.meters(c.bedFootAcceptable))."
+                + "ideally \(M.meters(c.bedFootIdeal)) and acceptably \(M.meters(c.bedFootAcceptable)). A bench at "
+                + "the foot belongs with the bed: facing the way the bed faces (its back to the foot, turned "
+                + "ideally \(M.degrees(c.footBenchAngleIdeal)) and acceptably \(M.degrees(c.footBenchAngleAcceptable))), "
+                + "its ends within the bed's width (reaching past a side ideally "
+                + "\(M.meters(c.footBenchOverhangIdeal.upperBound)), acceptably "
+                + "\(M.meters(c.footBenchOverhangAcceptable))) and ideally \(M.meters(c.footBenchGapIdeal)), "
+                + "acceptably \(M.meters(c.footBenchGapAcceptable)) from the foot. Then the foot's clear floor is "
+                + "measured past the bench, and the bench needs no walkway to its front, since it is reached beside its "
+                + "ends; a bench further off is an obstacle at the foot."
+        },
+        "seatSidesClear": { c in
+            "beside each side edge of a sofa, loveseat, sectional or armchair, a coffee, console or dining table "
+                + "standing alongside that side is ideally \(M.meters(c.seatSideTableGapIdeal)) and acceptably "
+                + "\(M.meters(c.seatSideTableGapAcceptable)) away; a table only along the last "
+                + "\(M.meters(c.edgeOverlapRamp)) of the side counts in part. Side tables and nightstands belong "
+                + "beside a seat and are not judged."
+        },
+        "sofaBackToEntry": { c in
+            "a sofa, loveseat or sectional not in a zone with another lounge seat (groupOpensToEntry judges those) "
+                + "does not stand with its back to the room's main entry (else the door or passage nearest it): where "
+                + "the area \(M.meters(c.doorApproachDepth)) deep in front of that entry lies straight behind the "
+                + "sofa, the clear floor from the sofa's back to it is ideally "
+                + "\(M.meters(c.sofaBackEntryIdeal)) and acceptably \(M.meters(c.sofaBackEntryAcceptable)). A console "
+                + "table, sideboard or bookshelf standing behind the sofa screens the part of its back it stands "
+                + "along, and a sofa facing a fixed feature or opening its zone names is exempt as groupOpensToEntry "
+                + "exempts it."
+        },
+        "ceilingLightCentered": { c in
+            "each ceiling light hangs over the middle of what it lights, judged against whichever it is best "
+                + "centered on: a dining table's center (offset ideally \(M.meters(c.ceilingLightTableOffsetIdeal)) "
+                + "each way, acceptably \(M.meters(c.ceilingLightTableAcrossAcceptable)) across the table and "
+                + "\(M.meters(c.ceilingLightTableAlongAcceptable)) along it); the middle of a zone's floor items, or the "
+                + "room's center, the offset along each side of their box ideally "
+                + "\(M.percent(c.ceilingLightCenterShareIdeal)) and acceptably "
+                + "\(M.percent(c.ceilingLightCenterShareAcceptable)) of the box's extent that way."
         },
         "diningClearance": { c in
             "on every side of a dining table, the clear floor from its edge to the nearest wall or item other than "

@@ -24,7 +24,8 @@
     "focalPointDefined",
     "primaryWalkway",
     "routeAvoidsSeating",
-    "frontIsOpen"
+    "frontIsOpen",
+    "seatSidesClear"
   ],
   "id" : "living-dining-open--dinner-party-hosts",
   "minimumSoftScore" : 0.7,

@@ -167,15 +167,17 @@ struct LookaheadTests {
             count: 2, beamWidth: 8, posesPerItem: 10, hillClimbSteps: 15, evaluationBudget: 300, workers: 2)
         let output = try SolverRun(input: S.input(name, options: options)).run()
         let data = try ContractCoding.encoder.encode(output)
-        #expect(SolverProfileTests.digest(data) == Self.smallBaseline[name], "\(name)")
+        #expect(
+            SolverProfileTests.digest(data) == Self.smallBaseline[name],
+            "\(name): \(String(SolverProfileTests.digest(data), radix: 16))")
     }
 
     /// `SolverProfileTests.baseline`'s debug digests at Task 6's base, which those intents solved with the small
     /// options give, updated by Task 9 as `SolverProfileTests.baseline` is (the reports gain `surfaceSupported`) and by
     /// Task 10, whose `beside` preference reorders the poses of `keeping-the-desk`'s floor lamp beside its armchair.
     static let smallBaseline: [String: UInt64] = [
-        "office-small--keeping-the-desk": 0x7839_171d_4820_bac4,
-        "office-small--video-calls": 0x0482_d735_30d6_6779,
+        "office-small--keeping-the-desk": 0x4830_c7c0_7a0c_688c,
+        "office-small--video-calls": 0x5735_0857_7cc0_a4d3,
     ]
 
     /// Six chairs around a table, an optional plant placed before them and a required shelf too long for any wall

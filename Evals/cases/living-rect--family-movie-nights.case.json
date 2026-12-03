@@ -23,7 +23,8 @@
     "focalPointDefined",
     "wallAnchoring",
     "primaryWalkway",
-    "frontIsOpen"
+    "frontIsOpen",
+    "seatSidesClear"
   ],
   "id" : "living-rect--family-movie-nights",
   "minimumSoftScore" : 0.7,

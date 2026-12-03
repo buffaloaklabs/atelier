@@ -52,9 +52,9 @@ struct SolverProfileTests {
             "office-small--video-calls": 0x7d11_cd52_3d1a_f789,
         ]
         : [
-            "living-rect--keeping-the-sofa": 0xa8e6_7124_ac5d_32d4,
-            "office-small--keeping-the-desk": 0x7839_171d_4820_bac4,
-            "office-small--video-calls": 0x0482_d735_30d6_6779,
+            "living-rect--keeping-the-sofa": 0x2651_e7cf_8b11_a3e3,
+            "office-small--keeping-the-desk": 0x4830_c7c0_7a0c_688c,
+            "office-small--video-calls": 0x5735_0857_7cc0_a4d3,
         ]
 
     /// With no profile, every fixture intent's output is byte for byte what it was before profiles reached the search.
@@ -65,7 +65,7 @@ struct SolverProfileTests {
         let data = try ContractCoding.encoder.encode(output)
         let text = String(decoding: data, as: UTF8.self)
         #expect(!text.contains("profileID") && !text.contains("\"fit\"") && !text.contains("objective"))
-        #expect(Self.digest(data) == Self.baseline[name], "\(name)")
+        #expect(Self.digest(data) == Self.baseline[name], "\(name): \(String(Self.digest(data), radix: 16))")
     }
 
     // MARK: What the search may not do for a profile

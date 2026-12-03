@@ -30,7 +30,7 @@ struct RepairCommandTests {
         ])
         #expect(result.status == 0, "\(result.errors)")
         #expect(result.output.contains("sofa-1 shifted 0′ 4″, turned 0°: Moved 0′ 4″"), "\(result.output)")
-        #expect(result.output.contains("soft score 0.84 → 0.96"), "\(result.output)")
+        #expect(result.output.contains("soft score 0.85 → 0.97"), "\(result.output)")
         #expect(!result.output.contains("tv-stand-1"), "\(result.output)")
         let repaired = try ContractCoding.decoder.decode(Layout.self, from: Data(contentsOf: layoutURL))
         let room = try FixtureCatalog(root: fixturesRoot).room("living-rect")
@@ -46,7 +46,7 @@ struct RepairCommandTests {
         #expect(
             lines.suffix(3) == [
                 "lowered coffeeTableGap (sofa-1, coffee-table-1) 1.00 → 0.83", "lowered balance 0.85 → 0.84",
-                "soft score 0.83 → 0.84",
+                "soft score 0.84 → 0.85",
             ], "\(result.output)")
     }
 

@@ -28,7 +28,8 @@
     "wallAnchoring",
     "primaryWalkway",
     "routeAvoidsSeating",
-    "frontIsOpen"
+    "frontIsOpen",
+    "seatSidesClear"
   ],
   "id" : "living-dining-open--everyday-open-plan",
   "minimumSoftScore" : 0.7,

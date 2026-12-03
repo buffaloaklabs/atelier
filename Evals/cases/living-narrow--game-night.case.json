@@ -23,7 +23,8 @@
     "wallAnchoring",
     "primaryWalkway",
     "routeAvoidsSeating",
-    "frontIsOpen"
+    "frontIsOpen",
+    "seatSidesClear"
   ],
   "id" : "living-narrow--game-night",
   "minimumSoftScore" : 0.7,

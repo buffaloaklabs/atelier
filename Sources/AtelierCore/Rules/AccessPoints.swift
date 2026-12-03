@@ -5,7 +5,8 @@ import Foundation
 /// Seating is used from 0.3 m in front of its front edge's center; a bed from both long sides when it is at least
 /// 1.3 m wide and otherwise from its more open side, judged and used along the half of that side toward the foot; a dining chair or desk chair from behind (a person pulls it out);
 /// a desk from its chair side, which is behind the desk chair when one is pulled up to it; a TV stand, sideboard,
-/// bookshelf, dresser or wardrobe from its front. Every other kind has no access point.
+/// bookshelf, dresser or wardrobe from its front. A bench at a bed's foot (`FootBench`) has none of its own: it is
+/// reached beside its ends, along the bed's sides. Every other kind has no access point.
 public struct AccessPoint: Codable, Sendable, Equatable {
     /// The item's edge the person uses, in the item's own frame: `right` is local +x.
     public enum Side: String, Codable, Sendable, Comparable {
@@ -103,6 +104,10 @@ public struct AccessPoint: Codable, Sendable, Equatable {
         for item in items where item.mount == .floor {
             let box = item.footprint
             switch item.kind {
+            case .bench where FootBench.isAtFoot(item, among: items, constants: constants):
+                // A bench at a bed's foot belongs with the bed and is reached beside its ends, from the floor along
+                // the bed's sides (`FootBench`).
+                break
             case .sofa, .loveseat, .sectional, .armchair, .bench, .tvStand, .sideboard, .bookshelf, .dresser, .wardrobe:
                 points.append(on(.front, of: item, constants: constants))
             case .diningChair, .deskChair:

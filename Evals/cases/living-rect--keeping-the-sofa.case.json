@@ -41,7 +41,8 @@
     "focalPointDefined",
     "lightingLayers",
     "primaryWalkway",
-    "frontIsOpen"
+    "frontIsOpen",
+    "seatSidesClear"
   ],
   "id" : "living-rect--keeping-the-sofa",
   "minimumSoftScore" : 0.7,

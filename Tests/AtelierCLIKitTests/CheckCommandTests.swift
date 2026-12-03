@@ -23,14 +23,14 @@ struct CheckCommandTests {
     @Test func checkGoodLayoutExitsZero() throws {
         let result = try check(["living-rect", "good"])
         #expect(result.status == 0)
-        #expect(result.output.hasPrefix("VALID · soft score 0.96"))
+        #expect(result.output.hasPrefix("VALID · soft score 0.97"))
         #expect(result.errors.isEmpty)
     }
 
     @Test func checkBrokenLayoutExitsOneAndNamesTheRule() throws {
         let result = try check(["living-rect", "chair-in-door-swing"])
         #expect(result.status == 1)
-        #expect(result.output.hasPrefix("INVALID · soft score 0.80"))
+        #expect(result.output.hasPrefix("INVALID · soft score 0.81"))
         #expect(result.output.contains("doorSwingClear"))
         #expect(result.output.contains("Lounge chair is in the swing of door-1."))
     }

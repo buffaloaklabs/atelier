@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.8324,
+  "softScore" : 0.8413,
   "summaries" : [
     {"failures":0,"findings":8,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -14,9 +14,11 @@
     {"failures":1,"findings":4,"ruleID":"primaryWalkway","score":0.1875,"status":"fail"},
     {"failures":0,"findings":1,"ruleID":"routeAvoidsSeating","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"groupOpensToEntry","status":"notApplicable"},
+    {"failures":0,"findings":1,"ruleID":"sofaBackToEntry","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"doorwayUncrowded","score":1,"status":"pass"},
     {"failures":0,"findings":2,"ruleID":"doorClearDepth","score":0.5815,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"coffeeTableGap","score":1,"status":"pass"},
+    {"failures":0,"findings":2,"ruleID":"seatSidesClear","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"conversationDistance","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"tvViewingDistance","score":0.9843,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"seatingFacesFocal","score":1,"status":"pass"},
@@ -36,7 +38,8 @@
     {"failures":0,"findings":1,"ruleID":"deskGlare","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"diningClearance","status":"notApplicable"},
-    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
+    {"failures":0,"findings":2,"ruleID":"ceilingLightCentered","score":0.6413,"status":"pass"}
   ],
   "findings" : [
     {"message":"No fixed feature blocks the floor.","ruleID":"fixedFeatureClear","status":"notApplicable"},
