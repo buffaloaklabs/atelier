@@ -13,7 +13,7 @@
         private let house: House
 
         init() throws {
-            house = try fixtureHouse()
+            house = try smallFixtureHouse()
         }
 
         private func openBroken() async throws -> StudioModel {
