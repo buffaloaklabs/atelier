@@ -37,7 +37,7 @@ Sources/AtelierUSD/      USDZ export for Quick Look; the only target that import
 Sources/AtelierCLIKit/   ArgumentParser commands
 Sources/atelier/         The `atelier` executable
 Sources/AtelierStudio/   The design studio's logic that needs no SwiftUI: the house library, layout diffs, report deltas,
-                         the edit session
+                         the edit session, live checking during a drag
 Tests/                   Swift Testing suites for each library
 Evals/cases/             Sixteen eval cases: a fixture room, a brief, a minimum soft score and what the brief requires
 Evals/reference/         A hand-authored layout per eval case that passes it
@@ -565,6 +565,10 @@ The design studio is the owner's Mac app for designing a house room by room (dec
 `EditSession` holds one variant being edited: the prepared room, the profile, the layout and its `.full` report under the profile (decision 253). `apply` sends one edit operation through `EditApplier`; a refused edit (`refused`) or one whose result does not validate (`invalid`, with the issues) writes nothing. An applied edit is committed: the session reads the variant back from the `ProjectStore` and throws `changedOnDisk` unless the file still holds the layout it last read or saved, saves the new layout, appends one `HistoryEntry` per operation, evaluates the new layout in full and returns a `ReportDelta`. A layout that breaks a hard rule is still saved, and the delta and report say it is invalid. `replace` commits a whole layout as one step, such as a repair's result, and records `LayoutDiff.operations(from:to:)`, one history line each, under the actor given. On any thrown error the session is as it was; when the history append fails after the save, the earlier layout is saved back.
 
 Undo restores stored layouts rather than replaying an inverse: `EditApplier` cannot invert exactly, since a turn snaps to an allowed yaw, riders take the nearest of their own yaws, a moved rider's offset is recomputed in floating point and a removal takes riders with it. Each step keeps the layouts before and after it; undo and redo commit them as any edit is committed, and record what they changed as `LayoutDiff` operations with actor `user`. So `history.jsonl` is a record of what changed, not a log to replay: replaying a diff through `EditApplier` would move a rider twice, once with its support and once on its own line. A new edit clears redo, and the undo stack keeps the latest 200 steps. Step names for the Edit menu are the operation and the item ID ("Move armchair-1", "Add lamp-2") or the name given to `replace` ("Repair"). Evaluating a commit takes tens of milliseconds in a large room, so the app runs commits off the main actor (decision 250).
+
+### Live checking
+
+`LiveChecker` checks the layout a drag produces, off the main actor, under `LivePolicy` (decision 250). `LivePolicy.standard` runs `.hardOnly` during a drag and no soft pass (`softWhileDragging` false), so the soft score waits for the release, when the session's commit evaluates in full. One worker runs at a time: it takes the newest layout submitted, delivers a `Check` after the hard pass and, when the policy runs soft rules during a drag and no newer layout is waiting, again after the soft pass. A layout still waiting when a newer one arrives is dropped, so the last check delivered is always for the last layout submitted; each check carries the generation it was submitted with. The canvas draws the dragged item by transforming its existing drawing on every frame and rebuilds the plan scene, with its overlays, when a check arrives, at most every 100 ms, and always on release.
 
 ## Key design decisions
 
