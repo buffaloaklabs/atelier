@@ -119,11 +119,30 @@
             return true
         }
 
+        /// The viewport over `region`: its scene points are relative to the region's top-left corner, so map through
+        /// `scenePoint(viewX:viewY:size:zoom:pan:)`, not the viewport alone.
         func viewport(size: CGSize, zoom: Double, pan: CGSize) -> PlanViewport {
             let region = region
             return PlanViewport(
                 sceneSize: PlanScene.Size(width: region.maxX - region.minX, height: region.maxY - region.minY),
                 viewWidth: size.width, viewHeight: size.height, zoom: zoom, panX: pan.width, panY: pan.height)
+        }
+
+        /// The scene point drawn at a view point, for hit-testing: the one entry point that accounts for the region
+        /// drawn (a thumbnail's starts at the floor, not at the canvas's origin). `PlanFrame.roomPoint` takes it on to
+        /// room meters.
+        func scenePoint(viewX: Double, viewY: Double, size: CGSize, zoom: Double, pan: CGSize) -> PlanScene.Point {
+            let local = viewport(size: size, zoom: zoom, pan: pan).scenePoint(x: viewX, y: viewY)
+            return PlanScene.Point(x: local.x + region.minX, y: local.y + region.minY)
+        }
+
+        /// How far an element moves with the drag, in scene units: the drag's translation for an element whose subject
+        /// is a dragged item, else `nil`.
+        func dragOffset(for element: PlanScene.Element) -> CGSize? {
+            guard let drag, let frame = scene.frame, let subject = element.subject, drag.itemIDs.contains(subject)
+            else { return nil }
+            return CGSize(
+                width: drag.translation.x * frame.pixelsPerMeter, height: drag.translation.z * frame.pixelsPerMeter)
         }
 
         func draw(in context: inout GraphicsContext, size: CGSize, zoom: Double, pan: CGSize) {
@@ -135,15 +154,10 @@
             context.scaleBy(x: viewport.scale, y: viewport.scale)
             context.translateBy(x: -region.minX, y: -region.minY)
 
-            let dragOffset = drag.flatMap { drag -> CGSize? in
-                guard let frame = scene.frame else { return nil }
-                return CGSize(
-                    width: drag.translation.x * frame.pixelsPerMeter, height: drag.translation.z * frame.pixelsPerMeter)
-            }
             for element in scene.elements where includes(element) {
-                if let drag, let dragOffset, let subject = element.subject, drag.itemIDs.contains(subject) {
+                if let offset = dragOffset(for: element) {
                     var moved = context
-                    moved.translateBy(x: dragOffset.width, y: dragOffset.height)
+                    moved.translateBy(x: offset.width, y: offset.height)
                     draw(element, in: &moved)
                 } else {
                     draw(element, in: &context)

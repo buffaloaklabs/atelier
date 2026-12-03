@@ -50,7 +50,8 @@
             } else if let url = options.house {
                 house = try House.open(at: url)
             } else {
-                house = try House.openOrCreate(at: House.standardURL(), name: "House")
+                // The first launch makes the owner's house; "My House" is a placeholder the owner can rename later.
+                house = try House.openOrCreate(at: House.standardURL(), name: "My House")
             }
             let loaded = StudioPlaybook.load()
             let model = StudioModel(house: house, playbook: try? loaded?.get())
@@ -80,6 +81,8 @@
             await withCheckedContinuation { continuation in
                 RunLoop.main.perform { continuation.resume() }
             }
+            // A heuristic, not a guarantee: half a second more for SwiftUI to lay out and draw the list and the detail
+            // after the model settles. Nothing tells the app when the window has finished drawing.
             try? await Task.sleep(for: .milliseconds(500))
             guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else {
                 FileHandle.standardError.write(Data("No window to screenshot.\n".utf8))

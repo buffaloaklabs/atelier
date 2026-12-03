@@ -8,6 +8,10 @@ import Foundation
 /// `minimumInterval` old, else once at the end of that interval, however many checks arrive meanwhile. The end of a
 /// drag always rebuilds, with the session's full check, and starts the schedule over. Times are seconds on any
 /// monotonic clock.
+///
+/// The caller must call `rebuilt(at:)` synchronously after acting on `.now`, and when a rebuild scheduled by `.at`
+/// runs, before any further `checkArrived(at:)`; otherwise the next check sees a stale last rebuild and rebuilds again
+/// at once.
 public struct SceneRebuildSchedule: Sendable, Equatable {
     /// At most one rebuild per this many seconds during a drag.
     public static let minimumInterval = 0.1

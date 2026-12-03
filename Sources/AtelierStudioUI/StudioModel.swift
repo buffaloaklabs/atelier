@@ -181,7 +181,7 @@
             sessionGenerations[key, default: 0] += 1
             lastDelta = nil
             notice = nil
-            if let session = sessions[key] { updateEntry(from: session) }
+            if let session = sessions[key] { updateEntry(from: session, room: openRoom.slug) }
         }
 
         /// The profile the layout's provenance names, when the playbook holds it; else `nil`.
@@ -216,16 +216,26 @@
         private func evaluateVariants(_ names: [String], store: ProjectStore, room: PreparedRoom, slug: String) {
             let playbook = playbook
             variantsTask = Task { [weak self] in
-                let entries = await Task.detached(priority: .userInitiated) {
-                    names.map { name in
-                        StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook)
+                let scoring = Task.detached(priority: .userInitiated) {
+                    // Selecting another room cancels this task and, through the handler below, the scoring: the
+                    // variants still queued are skipped.
+                    names.compactMap { name -> VariantEntry? in
+                        guard !Task.isCancelled else { return nil }
+                        return StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook)
                     }
-                }.value
+                }
+                let entries = await withTaskCancellationHandler {
+                    await scoring.value
+                } onCancel: {
+                    scoring.cancel()
+                }
                 guard let self, !Task.isCancelled, self.selectedRoom == slug else { return }
                 self.variants = entries
                 // A commit may have finished while the list was evaluated; its session's report is newer.
                 for name in names {
-                    if let session = self.sessions[StudioModel.key(slug, name)] { self.updateEntry(from: session) }
+                    if let session = self.sessions[StudioModel.key(slug, name)] {
+                        self.updateEntry(from: session, room: slug)
+                    }
                 }
             }
         }
@@ -246,8 +256,12 @@
             }
         }
 
-        private func updateEntry(from session: EditSession) {
-            guard let index = variants.firstIndex(where: { $0.id == session.variant }) else { return }
+        /// Sets a variant's badge from its session's report; nothing when `room` is not the room shown, since
+        /// `variants` holds the selected room's alone.
+        private func updateEntry(from session: EditSession, room: String) {
+            guard room == selectedRoom, let index = variants.firstIndex(where: { $0.id == session.variant }) else {
+                return
+            }
             variants[index].softScore = session.report.softScore
             variants[index].isValid = session.report.isValid
             variants[index].profileID = session.layout.provenance.profileID
@@ -282,8 +296,9 @@
         private typealias Work = @Sendable (inout EditSession) throws(EditSessionError) -> EditOutcome?
 
         /// Runs `work` on a copy of the active session off the main actor, after every commit queued before it, and
-        /// keeps the result unless the session was read again meanwhile. The notice and delta it sets are about the
-        /// variant active when it was called.
+        /// keeps the result in that variant's session unless the session was read again meanwhile. It updates that
+        /// variant's badge when its room is shown, and sets the notice and the delta only when that variant is still
+        /// the one shown.
         private func commit(_ work: @escaping Work) async -> EditOutcome? {
             // The variant active when the edit was asked for, whatever is selected by the time it runs.
             guard let selectedRoom, let activeVariant else { return nil }
@@ -304,7 +319,12 @@
                 }.value
                 guard self.sessionGenerations[key, default: 0] == generation else { return nil }
                 self.sessions[key] = updated
-                self.finish(result, before: session, after: updated)
+                // The badge belongs to the variant committed, whatever is shown; the notice and the delta speak of
+                // what is on screen, so they are set only while that variant is still the one shown.
+                self.updateEntry(from: updated, room: selectedRoom)
+                if self.selectedRoom == selectedRoom && self.activeVariant == activeVariant {
+                    self.finish(result, before: session, after: updated)
+                }
                 return try? result.get()
             }
             commits = Task { _ = await task.value }
@@ -323,13 +343,11 @@
             case .success(.applied(let delta)):
                 lastDelta = delta
                 notice = nil
-                updateEntry(from: after)
             case .success(nil):
                 // An undo or a redo: what changed, when anything did.
                 guard before.layout != after.layout else { return }
                 lastDelta = ReportDelta(before: before.report, after: after.report)
                 notice = nil
-                updateEntry(from: after)
             case .failure(let error):
                 switch error {
                 case .changedOnDisk, .unconfirmedSave:

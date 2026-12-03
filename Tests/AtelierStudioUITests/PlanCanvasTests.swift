@@ -129,13 +129,33 @@
 
         @Test func aDragMovesOnlyTheDraggedItemsDrawing() throws {
             let scene = try goodScene()
+            let drag = PlanCanvas.Drag(itemIDs: ["armchair-1"], translation: Vec2(x: -1, z: -1))
+            let painter = PlanPainter(scene: scene, detail: .full, theme: .light, drag: drag)
+            let moved = scene.elements.filter { painter.dragOffset(for: $0) != nil }
+            #expect(moved.contains { $0.style == .item })
+            #expect(moved.allSatisfy { $0.subject == "armchair-1" })
+            #expect(moved.count == scene.elements.filter { $0.subject == "armchair-1" }.count)
+            let offset = try #require(moved.first.flatMap(painter.dragOffset))
+            #expect(offset.width == -100 && offset.height == -100)
             let still = try render(PlanCanvas(scene: scene), width: 800, height: 600)
-            let dragged = try render(
-                PlanCanvas(
-                    scene: scene, drag: PlanCanvas.Drag(itemIDs: ["armchair-1"], translation: Vec2(x: -1, z: -1))),
-                width: 800, height: 600)
+            let dragged = try render(PlanCanvas(scene: scene, drag: drag), width: 800, height: 600)
             try writePNG(dragged, name: "plan-canvas-drag.png")
             #expect(try pixels(still).bytes != (try pixels(dragged).bytes))
+        }
+
+        /// Hit-testing goes through the region drawn: a thumbnail's starts at the floor, not at the canvas's (0, 0), so
+        /// the view's center is the region's center.
+        @Test func aViewPointMapsToTheSceneThroughTheRegion() throws {
+            let scene = try goodScene()
+            let painter = PlanPainter(scene: scene, detail: .thumbnail, theme: .light, drag: nil)
+            let region = painter.region
+            #expect(region.minX > 0 && region.minY > 0)
+            let size = CGSize(width: 240, height: 160)
+            let center = painter.scenePoint(viewX: 120, viewY: 80, size: size, zoom: 1, pan: .zero)
+            #expect(abs(center.x - region.center.x) < 1e-9 && abs(center.y - region.center.y) < 1e-9)
+            let zoomed = painter.scenePoint(
+                viewX: 120 + 30, viewY: 80 - 10, size: size, zoom: 2, pan: CGSize(width: 30, height: -10))
+            #expect(abs(zoomed.x - region.center.x) < 1e-9 && abs(zoomed.y - region.center.y) < 1e-9)
         }
     }
 #endif

@@ -74,6 +74,58 @@
             #expect(model.session?.canUndo == true)
         }
 
+        /// A commit that finishes after another room is selected keeps its session, but sets no delta and no badge
+        /// in the room now shown, even though that room has a variant of the same name.
+        @Test func aCommitFinishingAfterARoomChangeLeavesTheNewRoomAlone() async throws {
+            let model = try await openLivingRect()
+            let edit = Task { await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6))) }
+            // Let the edit start, so it has taken `living-rect/good` as its variant, then switch rooms at once.
+            await Task.yield()
+            model.selectRoom("living-narrow")
+            let outcome = await edit.value
+            guard case .applied = outcome else {
+                Issue.record("expected the move to apply, got \(String(describing: outcome))")
+                return
+            }
+            await model.waitForVariants()
+            #expect(model.lastDelta == nil)
+            let room = try PreparedRoom(try fixtureCatalog.room("living-narrow"))
+            let layout = try fixtureCatalog.layout(room: "living-narrow", variant: "good")
+            let report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .scores)
+            let entry = try #require(model.variants.first { $0.id == "good" })
+            #expect(entry.softScore == report.softScore)
+            #expect(entry.isValid == report.isValid)
+            // The edit is kept in its own variant's session.
+            model.selectRoom("living-rect")
+            #expect(model.session?.canUndo == true)
+            #expect(model.session?.layout.items.first { $0.id == "armchair-1" }?.position == Vec2(x: 3.0, z: 2.6))
+        }
+
+        /// Commits run one at a time in the order they were called, so two edits started together and an undo leave
+        /// one edit applied and one step to undo.
+        @Test func concurrentEditsAndAnUndoCommitInOrder() async throws {
+            let model = try await openLivingRect()
+            let first = Vec2(x: 3.0, z: 2.6)
+            let second = Vec2(x: 3.1, z: 2.5)
+            async let a = model.apply(.move(itemID: "armchair-1", position: first))
+            async let b = model.apply(.move(itemID: "armchair-1", position: second))
+            let outcomes = await (a, b)
+            for outcome in [outcomes.0, outcomes.1] {
+                guard case .applied = outcome else {
+                    Issue.record("expected both moves to apply, got \(String(describing: outcome))")
+                    return
+                }
+            }
+            await model.undo()
+            let position = try #require(model.session?.layout.items.first { $0.id == "armchair-1" }?.position)
+            #expect(position == first || position == second)
+            #expect(model.session?.canUndo == true)
+            #expect(model.session?.canRedo == true)
+            await model.undo()
+            #expect(model.session?.layout == (try fixtureCatalog.layout(room: "living-rect", variant: "good")))
+            #expect(model.session?.canUndo == false)
+        }
+
         @Test func aRefusedEditPostsANotice() async throws {
             let model = try await openLivingRect()
             let before = model.session?.layout
