@@ -9,14 +9,46 @@
         @State private var pendingDeletion: String?
 
         static let height: CGFloat = 138
+        /// The narrowest a card's thumbnail is drawn; cards widen from it so a whole number fill the strip.
+        static let minimumCardWidth: CGFloat = 124
+        static let spacing: CGFloat = 8
+        /// The card's padding on each side, around its thumbnail.
+        static let cardPadding: CGFloat = 5
+
+        /// The thumbnail width at which a whole number of cards fill `width`, so paging by card never leaves one cut
+        /// at either end.
+        static func cardWidth(toFill width: CGFloat) -> CGFloat {
+            let minimum = minimumCardWidth + 2 * cardPadding
+            let count = max(1, ((width + spacing) / (minimum + spacing)).rounded(.down))
+            return (width - spacing * (count - 1)) / count - 2 * cardPadding
+        }
 
         var body: some View {
+            GeometryReader { geometry in
+                strip(cardWidth: LayoutStrip.cardWidth(toFill: geometry.size.width))
+            }
+            // Gutters outside the scroll view's clip, so no card shows a sliver at either end.
+            .padding(.horizontal, 10)
+            .frame(height: LayoutStrip.height)
+            .background(.background.secondary)
+            .confirmationDialog(
+                "Delete the layout “\(pendingDeletion ?? "")”?", isPresented: deletionPresented,
+                presenting: pendingDeletion
+            ) { name in
+                Button("Delete", role: .destructive) { model.deleteVariant(name) }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text("The layout's file is removed from the room. Its history stays.")
+            }
+        }
+
+        private func strip(cardWidth: CGFloat) -> some View {
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
-                    LazyHStack(spacing: 8) {
+                    LazyHStack(spacing: LayoutStrip.spacing) {
                         ForEach(model.variants) { variant in
                             LayoutCard(
-                                variant: variant, thumbnail: model.thumbnails[variant.id],
+                                width: cardWidth, variant: variant, thumbnail: model.thumbnails[variant.id],
                                 isActive: variant.id == model.activeVariant,
                                 isReference: variant.id == model.referenceVariant
                             )
@@ -39,17 +71,6 @@
                 .onChange(of: model.variants.count, initial: true) { scrollToActive(proxy) }
                 .onChange(of: model.activeVariant) { scrollToActive(proxy) }
             }
-            .frame(height: LayoutStrip.height)
-            .background(.background.secondary)
-            .confirmationDialog(
-                "Delete the layout “\(pendingDeletion ?? "")”?", isPresented: deletionPresented,
-                presenting: pendingDeletion
-            ) { name in
-                Button("Delete", role: .destructive) { model.deleteVariant(name) }
-                Button("Cancel", role: .cancel) {}
-            } message: { _ in
-                Text("The layout's file is removed from the room. Its history stays.")
-            }
         }
 
         private func scrollToActive(_ proxy: ScrollViewProxy) {
@@ -64,6 +85,7 @@
 
     /// One layout in the strip.
     private struct LayoutCard: View {
+        let width: CGFloat
         let variant: StudioModel.VariantEntry
         let thumbnail: PlanScene?
         let isActive: Bool
@@ -79,7 +101,7 @@
                             Color(nsColor: .textBackgroundColor)
                         }
                     }
-                    .frame(width: 124, height: 74)
+                    .frame(width: width, height: 74)
                     .clipShape(RoundedRectangle(cornerRadius: 4))
                     if isReference {
                         Text("REF")
@@ -109,8 +131,8 @@
                     }
                 }
             }
-            .frame(width: 124)
-            .padding(5)
+            .frame(width: width)
+            .padding(LayoutStrip.cardPadding)
             .background(
                 RoundedRectangle(cornerRadius: 6)
                     .fill(isActive ? Color.accentColor.opacity(0.15) : Color.clear)

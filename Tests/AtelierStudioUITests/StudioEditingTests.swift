@@ -245,5 +245,74 @@
             #expect(during.frame == before.frame)
             model.cancelDrag()
         }
+
+        /// A released before B is grabbed, B released before A lands: A's landing leaves B's drawing and banner up.
+        @Test func anEarlierReleaseLandingKeepsTheLaterDrawing() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let first = start + Vec2(x: 0, z: -0.1)
+            model.beginDrag(itemID: "armchair-1", at: start)
+            model.drag(to: first)
+            let releaseA = Task { await model.endDrag() }
+            await Task.yield()
+            // B: into the door swing, so its banner is invalid while A's layout is valid.
+            let second = Vec2(x: 3.35, z: 0.75)
+            model.beginDrag(itemID: "armchair-1", at: first)
+            model.drag(to: second)
+            let releaseB = Task { await model.endDrag() }
+            await Task.yield()
+            await releaseA.value
+            #expect(model.dragPreview != nil)
+            let shown = try #require(model.displayedLayout?.item("armchair-1")).position
+            #expect(isClose(shown, second))
+            #expect(model.displayedReport?.isValid == false)
+            await releaseB.value
+            #expect(model.dragPreview == nil)
+            #expect(isClose(try #require(model.session?.layout.item("armchair-1")).position, second))
+            #expect(model.session?.report.isValid == false)
+            #expect(try historyCount() == 2)
+        }
+
+        /// A refused release, or Escape, while an earlier release is landing falls back to that release's drawing.
+        @Test func aRefusedReleaseFallsBackToTheLandingOne() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let first = start + Vec2(x: 0, z: -0.1)
+            model.beginDrag(itemID: "armchair-1", at: start)
+            model.drag(to: first)
+            let releaseA = Task { await model.endDrag() }
+            await Task.yield()
+            model.beginDrag(itemID: "armchair-1", at: first)
+            model.drag(to: Vec2(x: -5, z: -5))
+            await model.endDrag()
+            if model.session?.layout.item("armchair-1")?.position == start {
+                // A has not landed yet: its move is still drawn.
+                #expect(model.dragPreview != nil)
+                #expect(isClose(try #require(model.displayedLayout?.item("armchair-1")).position, first))
+            }
+            await releaseA.value
+            #expect(model.dragPreview == nil)
+            #expect(isClose(try #require(model.session?.layout.item("armchair-1")).position, first))
+        }
+
+        /// A drag begun while a nudge is still landing moves on from the nudged layout once the nudge lands.
+        @Test func aDragBegunDuringANudgeKeepsTheNudge() async throws {
+            let model = try await openLivingRect()
+            model.selectedItemID = "armchair-1"
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let step = Vec2(x: 0, z: -Length.metersPerInch)
+            let offset = Vec2(x: -0.1, z: 0)
+            let nudge = Task { await model.nudgeSelected(by: step) }
+            await Task.yield()
+            model.beginDrag(itemID: "armchair-1", at: start)
+            model.drag(to: start + offset)
+            await nudge.value
+            let shown = try #require(model.displayedLayout?.item("armchair-1")).position
+            #expect(isClose(shown, start + step + offset))
+            await model.endDrag()
+            let landed = try #require(model.session?.layout.item("armchair-1")).position
+            #expect(isClose(landed, start + step + offset))
+            #expect(try historyCount() == 2)
+        }
     }
 #endif

@@ -123,10 +123,18 @@
         /// drag's commit lands.
         public internal(set) var releaseReport: RuleReport?
         @ObservationIgnored var rebuildSchedule = SceneRebuildSchedule()
+        /// The drags released whose commits have not landed, oldest first. When a drag ends without a move, or a
+        /// release lands while a later one is still landing, the drawing falls back to the latest of these rather than
+        /// to the session's layout (decision 262).
+        @ObservationIgnored var pendingReleases: [PendingRelease] = []
+        /// The token the next drag takes.
+        @ObservationIgnored var nextDragToken = 0
         @ObservationIgnored var waitingRebuild: Task<Void, Never>?
 
         /// A drag: where it began, the last move the applier accepted or refused, and its live checker.
         struct DragState {
+            /// Which drag this is, so its release, landing late, touches only its own drawing.
+            var token: Int
             var key: String
             var itemID: String
             /// The layout the drag moves the item in: the one drawn when it began, which holds the last drag's move
@@ -142,11 +150,14 @@
             /// The refusal of the last move tried, when it was refused.
             var refusal: RefusedEdit?
             var generation = 0
+            /// The room point the pointer last moved to, so the drag can be moved again on a new base.
+            var pointer: Vec2?
 
             init(
-                key: String, itemID: String, base: Layout, grab: Vec2, start: Vec2, checker: LiveChecker,
+                token: Int, key: String, itemID: String, base: Layout, grab: Vec2, start: Vec2, checker: LiveChecker,
                 listener: Task<Void, Never>
             ) {
+                self.token = token
                 self.key = key
                 self.itemID = itemID
                 self.base = base
@@ -155,6 +166,18 @@
                 self.checker = checker
                 self.listener = listener
             }
+        }
+
+        /// A released drag whose commit has not landed: what it moved, and the drawing and hard report shown for it.
+        struct PendingRelease {
+            var token: Int
+            var key: String
+            var itemID: String
+            var position: Vec2
+            var layout: Layout
+            var report: RuleReport
+            var scene: PlanScene
+
         }
 
         public var isDragging: Bool { draggedItemID != nil }
@@ -255,6 +278,7 @@
             lastVariant[openRoom.slug] = name
             selectedItemID = nil
             lastDelta = nil
+            showLatestRelease()
         }
 
         /// Rereads the active variant from disk, dropping its undo stack (after a `changedOnDisk` notice).
@@ -571,6 +595,8 @@
                 }.value
                 guard self.sessionGenerations[key, default: 0] == generation else { return nil }
                 self.sessions[key] = updated
+                // A drag begun while this edit was queued moves on the layout that includes it (decision 262).
+                self.rebaseDrag(for: key, session: updated)
                 // The badge belongs to the variant committed, whatever is shown; the notice and the delta speak of
                 // what is on screen, so they are set only while that variant is still the one shown.
                 self.updateEntry(from: updated, room: selectedRoom)

@@ -87,8 +87,10 @@
                 dragScene = scene
                 dragSceneLayout = base
             }
+            nextDragToken += 1
             drag = DragState(
-                key: key, itemID: itemID, base: base, grab: roomPoint, start: item.position, checker: checker,
+                token: nextDragToken, key: key, itemID: itemID, base: base, grab: roomPoint, start: item.position,
+                checker: checker,
                 listener: listener)
             draggedItemID = itemID
             rebuildSchedule = SceneRebuildSchedule()
@@ -100,6 +102,7 @@
         public func drag(to roomPoint: Vec2) {
             guard var state = drag, let session, StudioModel.key(selectedRoom ?? "", activeVariant ?? "") == state.key
             else { return }
+            state.pointer = roomPoint
             let target = state.start + (roomPoint - state.grab)
             let result = EditApplier.apply(
                 [.move(itemID: state.itemID, position: target)], to: state.base, in: session.room,
@@ -123,35 +126,97 @@
         }
 
         /// Ends the drag: applies the last accepted move as one step, or, when the pointer was released where the move
-        /// is refused, leaves the layout as it was and posts the refusal.
+        /// is refused, leaves the layout as it was and posts the refusal. A drag ended without a move falls back to the
+        /// drawing of an earlier release still landing, and a release that lands while a later drag is under way or
+        /// still landing leaves that drag's drawing alone (decision 262).
         public func endDrag() async {
             guard let state = drag else { return }
             stopDrag(state)
             if let refusal = state.refusal {
                 notice = Notice(message: refusal.message)
-                clearDragDrawing()
+                showLatestRelease()
                 return
             }
             guard let preview = state.preview, let item = preview.item(state.itemID), let session else {
-                clearDragDrawing()
+                showLatestRelease()
                 return
             }
             // The last live check may be of an earlier position; the banner shows the released one's until the
             // commit lands.
-            if liveCheck?.layout != preview {
-                releaseReport = RuleCatalog.standard.evaluate(
+            let report =
+                liveCheck.flatMap { $0.layout == preview ? $0.hard : nil }
+                ?? RuleCatalog.standard.evaluate(
                     prepared: session.room, layout: preview, mode: .hardOnly, profile: session.profile)
-            }
+            var scene = PlanSceneBuilder.build(
+                room: session.room.room, layout: preview, report: report, options: StudioModel.planOptions)
+            if let dragBounds { scene.bounds = dragBounds }
+            pendingReleases.append(
+                PendingRelease(
+                    token: state.token, key: state.key, itemID: state.itemID, position: item.position, layout: preview,
+                    report: report, scene: scene))
+            showLatestRelease()
             // The preview stays drawn until the commit lands, so the item does not jump back meanwhile.
             await apply(.move(itemID: state.itemID, position: item.position))
-            if drag == nil { clearDragDrawing() }
+            pendingReleases.removeAll { $0.token == state.token }
+            // A later drag under way draws itself; otherwise the latest release still landing, or the session.
+            if drag == nil { showLatestRelease() }
         }
 
-        /// Abandons the drag (Escape): nothing is applied.
+        /// Abandons the drag (Escape): nothing is applied, and the drawing falls back to a release still landing.
         public func cancelDrag() {
             guard let state = drag else { return }
             stopDrag(state)
-            clearDragDrawing()
+            showLatestRelease()
+        }
+
+        /// Draws the latest release of the variant shown whose commit has not landed, or, with none, the session's
+        /// layout and report.
+        func showLatestRelease() {
+            let key = selectedRoom.flatMap { room in activeVariant.map { StudioModel.key(room, $0) } }
+            guard let release = pendingReleases.last(where: { $0.key == key }) else {
+                clearDragDrawing()
+                return
+            }
+            dragPreview = release.layout
+            dragScene = release.scene
+            dragSceneLayout = release.layout
+            dragBounds = release.scene.bounds
+            liveCheck = nil
+            releaseReport = release.report
+        }
+
+        /// The session's layout with the moves of the releases still landing applied, as their commits will apply
+        /// them: the layout a drag begins on.
+        private func projectedLayout(for key: String, session: EditSession) -> Layout {
+            var layout = session.layout
+            for release in pendingReleases where release.key == key {
+                let result = EditApplier.apply(
+                    [.move(itemID: release.itemID, position: release.position)], to: layout, in: session.room,
+                    profile: session.profile)
+                if let moved = result.layout, result.refused.isEmpty { layout = moved }
+            }
+            return layout
+        }
+
+        /// A commit landed on `key`'s session: the drag under way there moves on from the layout that now includes
+        /// it, so a nudge or turn queued before the grab is not lost (decision 262).
+        func rebaseDrag(for key: String, session: EditSession) {
+            guard var state = drag, state.key == key else { return }
+            let base = projectedLayout(for: key, session: session)
+            guard base != state.base, let item = base.item(state.itemID) else { return }
+            state.base = base
+            state.start = item.position
+            state.preview = nil
+            drag = state
+            if base != session.layout {
+                dragPreview = base
+            } else {
+                dragPreview = nil
+                dragScene = nil
+                dragSceneLayout = nil
+            }
+            // Grabbed at `grab` when the item stood at the old start: the same offset from the new start.
+            if let pointer = state.pointer { drag(to: pointer) }
         }
 
         private func stopDrag(_ state: DragState) {
