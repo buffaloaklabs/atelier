@@ -94,7 +94,7 @@
             let edit = Task { await model.apply(.move(itemID: "plant-1", position: moved)) }
             await Task.yield()
             await model.acceptRepair()
-            await edit.value
+            _ = await edit.value
             #expect(model.session?.layout.item("plant-1")?.position == moved)
             #expect(model.session?.undoName != "Repair")
             #expect(model.repairProposal == nil)

@@ -200,7 +200,7 @@
             await Task.yield()
             model.selectVariant("good")
             await model.deleteVariant("chair-in-door-swing")
-            await edit.value
+            _ = await edit.value
             let store = try house.store(forRoom: "living-rect")
             #expect(!(try store.manifest().variants.contains { $0.name == "chair-in-door-swing" }))
             #expect(throws: (any Error).self) { try store.layout(variant: "chair-in-door-swing") }
