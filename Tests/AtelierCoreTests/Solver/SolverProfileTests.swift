@@ -31,7 +31,9 @@ struct SolverProfileTests {
     /// is as at the base; its digest changed through its `flanking` alone. The task review's fix round counted
     /// `beside`'s front-of-side preference only beside a seat, which changed `bedroom-office` (its lamp beside a desk)
     /// again; its `flanking` still differs from the base. The four rules of entries 238 to 241 changed all nineteen:
-    /// every report gains their summaries, and the new soft scores rerank the search.
+    /// every report gains their summaries, and the new soft scores rerank the search. Their review's fix, which counts a
+    /// screen behind a sofa only between its back and the entry's approach, changed `tv-and-reading-corner` again, with
+    /// the same scores to three places and the same evaluations.
     static let baseline: [String: UInt64] =
         S.isOptimized
         ? [
@@ -44,7 +46,7 @@ struct SolverProfileTests {
             "living-dining-open--dinner-party-hosts": 0x1397_7cf3_633a_2287,
             "living-dining-open--everyday-open-plan": 0x6d1b_031b_52cc_85dd,
             "living-l-shaped--fireplace-gathering": 0x4284_d6c1_f992_f82d,
-            "living-l-shaped--tv-and-reading-corner": 0x37cd_4bc4_b224_8bfd,
+            "living-l-shaped--tv-and-reading-corner": 0x5c39_24e0_b4f9_6cc6,
             "living-narrow--game-night": 0x457c_54fa_e4f0_8057,
             "living-narrow--long-and-lean": 0xd7fa_42ee_300e_dc15,
             "living-rect--family-movie-nights": 0xb91b_1440_9fe9_16f1,
