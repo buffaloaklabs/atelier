@@ -33,17 +33,20 @@
             ToolbarItemGroup(placement: .primaryAction) {
                 ControlGroup {
                     Button("Undo", systemImage: "arrow.uturn.backward") { Task { await model.undo() } }
-                        .disabled(model.session?.canUndo != true)
+                        .disabled(model.session?.canUndo != true || comparing)
                         .help(model.session?.undoName.map { "Undo \($0)" } ?? "Undo")
                     Button("Redo", systemImage: "arrow.uturn.forward") { Task { await model.redo() } }
-                        .disabled(model.session?.canRedo != true)
+                        .disabled(model.session?.canRedo != true || comparing)
                         .help(model.session?.redoName.map { "Redo \($0)" } ?? "Redo")
                 }
-                Button("Compare All", systemImage: "rectangle.split.3x1") {}
-                    .disabled(true)
-                    .help("Every layout over one table of the rules (coming soon)")
+                Toggle(isOn: compareAll) {
+                    Label("Compare All", systemImage: "rectangle.split.3x1")
+                }
+                .toggleStyle(.button)
+                .disabled(model.selectedRoom == nil || model.isDragging)
+                .help("Every layout of the room over one table of the rules")
                 Button("Repair", systemImage: "wrench.adjustable") { Task { await model.proposeRepair() } }
-                    .disabled(model.session == nil || model.isRepairing || model.isDragging)
+                    .disabled(model.session == nil || model.isRepairing || model.isDragging || comparing)
                     .help("Clear the layout's hard failures by the nearest moves")
             }
         }
@@ -68,6 +71,20 @@
                 .menuIndicator(.visible)
                 .fixedSize()
             }
+        }
+
+        private var comparing: Bool { model.mode == .compareAll }
+
+        private var compareAll: Binding<Bool> {
+            Binding(
+                get: { model.mode == .compareAll },
+                set: { on in
+                    if on {
+                        Task { await model.enterCompareAll() }
+                    } else {
+                        model.leaveCompareAll()
+                    }
+                })
         }
 
         private var layoutSelection: Binding<String?> {

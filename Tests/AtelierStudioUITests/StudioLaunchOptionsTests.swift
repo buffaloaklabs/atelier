@@ -31,11 +31,13 @@
         @Test func parsesEveryOption() throws {
             let options = try StudioLaunchOptions.parse([
                 "app", "--house", "/tmp/house", "--layout", "good", "--reference", "no-lamps", "--compare-all",
+                "--rule", "passageConnectivity",
             ])
             #expect(options.house == URL(fileURLWithPath: "/tmp/house"))
             #expect(options.layout == "good")
             #expect(options.reference == "no-lamps")
             #expect(options.compareAll)
+            #expect(options.rule == "passageConnectivity")
             #expect(options.fixtureHouse == nil && options.room == nil && options.screenshot == nil)
         }
 

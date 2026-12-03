@@ -1,0 +1,548 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import SwiftUI
+
+    /// Compare All, concept B's light table as a mode of the window (decision 249): the pinned layouts' plans side by
+    /// side over a table of every rule against every layout of the room. Selecting a row draws that rule's zones on
+    /// every pinned plan; clicking a column's header pins or unpins it, and double-clicking a column edits it.
+    struct CompareAllView: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            VStack(spacing: 0) {
+                CompareBar(model: model)
+                if model.comparison != nil {
+                    VSplitView {
+                        PinnedPlans(model: model)
+                            .frame(minHeight: 220, idealHeight: 380, maxHeight: .infinity)
+                        RuleTable(model: model)
+                            .frame(minHeight: 200, idealHeight: 420, maxHeight: .infinity)
+                    }
+                } else {
+                    ProgressView("Checking every layout…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            }
+        }
+    }
+
+    /// The mode's bar: how many layouts, the table's order and the way back to editing.
+    private struct CompareBar: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    Text("Compare All")
+                        .font(.callout.weight(.semibold))
+                    if let count = model.comparison?.columns.count {
+                        Text("\(count) layouts · \(model.pinnedVariants.count) pinned")
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Picker("Order", selection: $model.sortsByDifference) {
+                        Text("Rule Order").tag(false)
+                        Text("Most Different First").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .fixedSize()
+                    .help("Hard rules first, then the rules on which the layouts differ most")
+                    Button("Done") { model.leaveCompareAll() }
+                        .help("Return to editing \(model.activeVariant ?? "the layout")")
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+                .background(.bar)
+                Divider()
+            }
+        }
+    }
+
+    // MARK: Pinned plans
+
+    /// The pinned layouts' plans in panes of one size, so they share a scale.
+    private struct PinnedPlans: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            if model.pinnedVariants.isEmpty {
+                ContentUnavailableView(
+                    "No Layouts Pinned", systemImage: "pin",
+                    description: Text("Click a layout's name in the table to pin its plan here."))
+            } else {
+                HStack(spacing: 0) {
+                    ForEach(Array(model.pinnedVariants.enumerated()), id: \.element) { index, variant in
+                        if index > 0 { Divider() }
+                        VStack(spacing: 0) {
+                            PinnedTitle(model: model, variant: variant)
+                            if let scene = model.pinnedScene(for: variant) {
+                                PlanCanvas(scene: scene)
+                            } else {
+                                Color(nsColor: .textBackgroundColor)
+                            }
+                        }
+                        .contentShape(Rectangle())
+                        .onTapGesture(count: 2) { model.edit(variant) }
+                        .help("Double-click to edit \(variant)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// A pinned plan's title: the layout, its profile, its plain score and whether it is valid, and a button to unpin.
+    private struct PinnedTitle: View {
+        let model: StudioModel
+        let variant: String
+
+        var body: some View {
+            let column = model.comparisonColumn(variant)
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Text(variant)
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    if variant == model.activeVariant {
+                        Text("EDITING")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    if let column {
+                        if !column.isValid {
+                            InvalidTag()
+                        }
+                        Text(InspectorText.score(column.plainScore))
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Button("Unpin", systemImage: "pin.slash") { model.togglePin(variant) }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .help("Unpin \(variant)")
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 26)
+                .background(.bar)
+                Divider()
+            }
+        }
+    }
+
+    /// "INVALID" in red, as the strip shows it.
+    private struct InvalidTag: View {
+        var body: some View {
+            Text("INVALID")
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(.red)
+        }
+    }
+
+    // MARK: The table
+
+    /// One row per rule and one column per layout. The rule names stay put while the columns scroll sideways, and the
+    /// layouts' names stay put while the rows scroll.
+    private struct RuleTable: View {
+        @Bindable var model: StudioModel
+        @State private var scrollX: CGFloat = 0
+
+        static let nameWidth: CGFloat = 200
+        static let columnWidth: CGFloat = 112
+        static let rowHeight: CGFloat = 38
+        static let headerHeight: CGFloat = 66
+
+        var body: some View {
+            let columns = model.comparison?.columns ?? []
+            let rows = model.displayedRows
+            ScrollView([.horizontal, .vertical]) {
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    Section {
+                        ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                            RuleRow(
+                                model: model, row: row, columns: columns, isOdd: index % 2 == 1, scrollX: scrollX)
+                        }
+                    } header: {
+                        HeaderRow(model: model, columns: columns, scrollX: scrollX)
+                    }
+                }
+            }
+            .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                geometry.contentOffset.x + geometry.contentInsets.leading
+            } action: { _, offset in
+                scrollX = max(offset, 0)
+            }
+            .background(Color(nsColor: .controlBackgroundColor))
+        }
+    }
+
+    /// The table's header: a corner over the rule names, then each layout's name, profile and plain score. A click
+    /// pins or unpins the layout, a double click edits it.
+    private struct HeaderRow: View {
+        let model: StudioModel
+        let columns: [ComparisonTable.Column]
+        let scrollX: CGFloat
+
+        var body: some View {
+            HStack(spacing: 0) {
+                ForEach(columns) { column in
+                    ColumnHeader(model: model, column: column)
+                }
+            }
+            .padding(.leading, RuleTable.nameWidth)
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Rule")
+                        .font(.callout.weight(.semibold))
+                    Text("Click a layout to pin it")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .frame(width: RuleTable.nameWidth, height: RuleTable.headerHeight, alignment: .leading)
+                .background(.bar)
+                .overlay(alignment: .trailing) { ColumnRule() }
+                .offset(x: scrollX)
+            }
+            .background(.bar)
+            .overlay(alignment: .bottom) { Divider() }
+        }
+    }
+
+    private struct ColumnHeader: View {
+        let model: StudioModel
+        let column: ComparisonTable.Column
+
+        var body: some View {
+            let pinned = model.pinnedVariants.contains(column.id)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 3) {
+                    if pinned {
+                        Image(systemName: "pin.fill")
+                            .font(.caption2)
+                            .foregroundStyle(Color.accentColor)
+                    }
+                    Text(column.id)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Text(column.profileID ?? "no profile")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                HStack(spacing: 4) {
+                    Text(InspectorText.score(column.plainScore))
+                        .font(.caption.monospacedDigit())
+                    if !column.isValid { InvalidTag() }
+                }
+            }
+            .padding(.horizontal, 6)
+            .frame(width: RuleTable.columnWidth, height: RuleTable.headerHeight, alignment: .leading)
+            .background(pinned ? Color.accentColor.opacity(0.12) : .clear)
+            .overlay(alignment: .trailing) { ColumnRule() }
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { model.edit(column.id) }
+            .onTapGesture { model.togglePin(column.id) }
+            .help(
+                "\(column.id): \(pinned ? "click to unpin" : "click to pin"), double-click to edit. Plain score "
+                    + "\(InspectorText.score(column.plainScore)), the soft score without a profile's deferrals.")
+        }
+    }
+
+    /// One rule: its name for people and severity, then a cell per layout. A click selects the rule (or clears it),
+    /// and a double click on a cell edits that layout.
+    private struct RuleRow: View {
+        let model: StudioModel
+        let row: ComparisonTable.Row
+        let columns: [ComparisonTable.Column]
+        let isOdd: Bool
+        let scrollX: CGFloat
+
+        var body: some View {
+            let selected = model.selectedRule == row.id
+            HStack(spacing: 0) {
+                ForEach(Array(zip(columns, row.cells).enumerated()), id: \.element.0.id) { _, pair in
+                    CellView(cell: pair.1, severity: row.severity, isSelected: selected)
+                        .onTapGesture(count: 2) { model.edit(pair.0.id) }
+                        .onTapGesture { select() }
+                }
+            }
+            .padding(.leading, RuleTable.nameWidth)
+            .background(background(selected: selected))
+            .overlay(alignment: .topLeading) {
+                RuleName(row: row, isSelected: selected)
+                    .frame(width: RuleTable.nameWidth, height: RuleTable.rowHeight, alignment: .leading)
+                    .background(nameBackground(selected: selected))
+                    .overlay(alignment: .trailing) { ColumnRule() }
+                    .offset(x: scrollX)
+                    .onTapGesture { select() }
+            }
+        }
+
+        private func select() {
+            model.selectedRule = model.selectedRule == row.id ? nil : row.id
+        }
+
+        private func background(selected: Bool) -> Color {
+            if selected { return Color.accentColor.opacity(0.16) }
+            return isOdd
+                ? Color(nsColor: .alternatingContentBackgroundColors[1]) : Color(nsColor: .controlBackgroundColor)
+        }
+
+        /// Opaque, so the cells scrolled under the names do not show through.
+        private func nameBackground(selected: Bool) -> some View {
+            ZStack {
+                Color(nsColor: .controlBackgroundColor)
+                background(selected: selected)
+            }
+        }
+    }
+
+    private struct RuleName: View {
+        let row: ComparisonTable.Row
+        let isSelected: Bool
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.name)
+                    .font(.callout.weight(isSelected ? .semibold : .regular))
+                    .lineLimit(1)
+                Text(severity)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 10)
+            .help("\(row.name) (\(row.id.rawValue))")
+        }
+
+        private var severity: String {
+            switch row.severity {
+            case .hard: "Hard"
+            case .soft(let weight): weight == 1 ? "Soft" : "Soft, weight \(String(format: "%g", weight))"
+            }
+        }
+    }
+
+    /// One rule on one layout: the worst measured value in feet and inches and the score, tinted red for a hard
+    /// failure and amber for a soft one; an en dash when not applicable; gray when deferred to the profile.
+    struct CellView: View {
+        let cell: ComparisonTable.Cell
+        let severity: Severity
+        let isSelected: Bool
+
+        var body: some View {
+            let text = CompareText.cell(cell, severity: severity)
+            VStack(alignment: .trailing, spacing: 1) {
+                Text(text.primary)
+                    .font(.callout.monospacedDigit())
+                    .foregroundStyle(primaryColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                if let secondary = text.secondary {
+                    Text(secondary)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(secondaryColor)
+                        .lineLimit(1)
+                }
+            }
+            .padding(.horizontal, 8)
+            .frame(width: RuleTable.columnWidth, height: RuleTable.rowHeight, alignment: .trailing)
+            .background(tint)
+            .overlay(alignment: .trailing) { ColumnRule() }
+            .contentShape(Rectangle())
+            .help(CompareText.help(cell) ?? "")
+        }
+
+        private var isFailing: Bool { cell.status == .fail }
+
+        private var tint: Color {
+            guard isFailing else { return .clear }
+            return severity == .hard ? Color.red.opacity(0.16) : Color.orange.opacity(0.18)
+        }
+
+        private var primaryColor: Color {
+            switch cell.status {
+            case .fail: severity == .hard ? .red : Color(nsColor: .systemOrange)
+            case .deferred, .notApplicable: .secondary
+            case .pass: .primary
+            }
+        }
+
+        private var secondaryColor: Color {
+            cell.status == .fail ? primaryColor.opacity(0.85) : .secondary
+        }
+    }
+
+    /// The table's text, apart from the views so it can be tested. Values and scores are Core's own.
+    enum CompareText {
+        /// A cell's two lines: the measured value over the score for a soft rule, over "Pass" or "Fail" for a hard one;
+        /// "–" when not applicable.
+        static func cell(_ cell: ComparisonTable.Cell, severity: Severity) -> (primary: String, secondary: String?) {
+            if cell.status == .notApplicable { return ("–", nil) }
+            let verdict: String
+            switch cell.status {
+            case .fail: verdict = cell.failureCount > 1 ? "\(cell.failureCount) fail" : "Fail"
+            case .deferred: verdict = "Deferred"
+            default: verdict = "Pass"
+            }
+            // A passing hard finding's value says nothing ("0′ 0″ outside"); a failure's does.
+            if severity == .hard {
+                guard cell.status == .fail, let value = cell.value else { return (verdict, nil) }
+                return (value, verdict)
+            }
+            let score = cell.score.map(InspectorText.score)
+            if cell.status == .deferred {
+                return (cell.value ?? score ?? verdict, verdict)
+            }
+            guard let value = cell.value else { return (score ?? verdict, cell.status == .fail ? verdict : nil) }
+            return (value, score)
+        }
+
+        /// The worst finding in plain words and its message, for a cell's help text.
+        static func help(_ cell: ComparisonTable.Cell) -> String? {
+            guard let finding = cell.finding else { return nil }
+            let measured = InspectorText.measured(finding).map { $0 + "\n" } ?? ""
+            return measured + finding.message
+        }
+    }
+
+    /// A column's edge: a vertical hairline, since a `Divider` in an overlay draws across.
+    private struct ColumnRule: View {
+        var body: some View {
+            Rectangle()
+                .fill(Color(nsColor: .separatorColor))
+                .frame(width: 1)
+        }
+    }
+
+    // MARK: The inspector
+
+    /// The inspector in Compare All: the selected rule's findings on each pinned layout, each layout's validity with
+    /// its invalid banner, and its plain score.
+    struct CompareInspector: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                Divider()
+                List {
+                    ForEach(model.pinnedVariants, id: \.self) { variant in
+                        if let column = model.comparisonColumn(variant) {
+                            PinnedFindings(model: model, column: column)
+                                .listRowSeparator(.hidden)
+                        }
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+            }
+        }
+
+        private var header: some View {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("RULE")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                if let rule = model.selectedRule {
+                    Text(InspectorText.ruleName(rule))
+                        .font(.title3.weight(.semibold))
+                } else {
+                    Text("Select a rule in the table to see what it found on each pinned layout.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 10)
+        }
+    }
+
+    /// One pinned layout in the inspector: its name and plain score, the invalid banner when it has a hard failure,
+    /// and the selected rule's findings, failing first.
+    private struct PinnedFindings: View {
+        let model: StudioModel
+        let column: ComparisonTable.Column
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(column.id).font(.callout.weight(.semibold))
+                    Spacer()
+                    Text(InspectorText.score(column.plainScore))
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                if let banner = InspectorText.invalidBanner(column.report) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: "exclamationmark.octagon.fill")
+                            .foregroundStyle(.red)
+                        Text(banner)
+                            .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
+                }
+                if let rule = model.selectedRule {
+                    let findings = CompareText.findings(of: rule, in: column.report)
+                    if findings.isEmpty {
+                        Text("Nothing to check.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(findings.indices, id: \.self) { index in
+                        RuleFindingMessage(finding: findings[index])
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
+    /// A finding of the selected rule: its status, its message as the rule wrote it, and its score.
+    private struct RuleFindingMessage: View {
+        let finding: RuleFinding
+
+        var body: some View {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                symbol.frame(width: 14)
+                Text(finding.message)
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if let score = finding.score {
+                    Text(InspectorText.score(score))
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        @ViewBuilder
+        private var symbol: some View {
+            switch (finding.status, finding.severity) {
+            case (.fail, .hard): Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+            case (.fail, _): Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            case (.deferred, _): Image(systemName: "arrow.uturn.down.circle").foregroundStyle(.secondary)
+            case (.pass, _): Image(systemName: "checkmark.circle").foregroundStyle(.green)
+            case (.notApplicable, _): Image(systemName: "minus.circle").foregroundStyle(.tertiary)
+            }
+        }
+    }
+
+    extension CompareText {
+        /// A rule's applicable findings in a report, failing first, in the report's order otherwise.
+        static func findings(of rule: RuleID, in report: RuleReport) -> [RuleFinding] {
+            let own = report.findings.filter { $0.ruleID == rule && $0.status != .notApplicable }
+            return own.filter { $0.status == .fail } + own.filter { $0.status != .fail }
+        }
+    }
+#endif

@@ -93,6 +93,7 @@ mac-app-shots:
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --move armchair-1@3.35,0.75 --screenshot "$PWD/build/screenshots/living-rect-edited.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout chair-in-door-swing --screenshot "$PWD/build/screenshots/living-rect-invalid.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --drag armchair-1@3.35,0.75 --screenshot "$PWD/build/screenshots/living-rect-dragging.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --compare-all --rule primaryWalkway --screenshot "$PWD/build/screenshots/living-rect-compare.png"
 
 # Run `atelier eval` with the given arguments through the signed CLI, so `pcc` works. Each argument reaches it as given,
 # spaces and all. `ATELIER_PLAYBOOK_DIR` defaults to the repo's `Playbook/`, so the playbook is found wherever the

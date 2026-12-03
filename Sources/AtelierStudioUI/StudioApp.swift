@@ -56,6 +56,15 @@
                         }
                     }
                 }
+                if options.compareAll {
+                    let rule = options.rule.map(RuleID.init(rawValue:))
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.enterCompareAll()
+                        if let rule { model.selectedRule = rule }
+                    }
+                }
             } catch {
                 failure = "The house could not be opened: \(error)"
             }
@@ -76,7 +85,6 @@
             if let room = options.room ?? model.rooms.first?.id { model.selectRoom(room) }
             if let layout = options.layout { model.selectVariant(layout) }
             if let reference = options.reference { model.referenceVariant = reference }
-            if options.compareAll { model.mode = .compareAll }
 
             switch loaded {
             case nil:

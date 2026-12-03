@@ -13,11 +13,16 @@
             CommandGroup(replacing: .undoRedo) {
                 Button(title("Undo", launch.model?.session?.undoName)) { perform(undo: true) }
                     .keyboardShortcut("z", modifiers: .command)
-                    .disabled(!isEditingText && launch.model?.session?.canUndo != true)
+                    .disabled(!isEditingText && (launch.model?.session?.canUndo != true || isComparing))
                 Button(title("Redo", launch.model?.session?.redoName)) { perform(undo: false) }
                     .keyboardShortcut("z", modifiers: [.command, .shift])
-                    .disabled(!isEditingText && launch.model?.session?.canRedo != true)
+                    .disabled(!isEditingText && (launch.model?.session?.canRedo != true || isComparing))
             }
+        }
+
+        /// Compare All edits nothing, so its table cannot go stale under it.
+        private var isComparing: Bool {
+            launch.model?.mode == .compareAll
         }
 
         private var isEditingText: Bool {
@@ -34,7 +39,7 @@
                 NSApp.sendAction(Selector(undo ? "undo:" : "redo:"), to: nil, from: nil)
                 return
             }
-            guard let model = launch.model else { return }
+            guard let model = launch.model, model.mode == .edit else { return }
             Task { undo ? await model.undo() : await model.redo() }
         }
     }

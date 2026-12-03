@@ -2,8 +2,8 @@
     import AtelierCore
     import Foundation
 
-    /// What the app was asked to open, from its command line: the house, a room, a layout and a reference, Compare All,
-    /// an edit to make, and a screenshot to write before quitting, for UI checks (`just mac-app-shots`).
+    /// What the app was asked to open, from its command line: the house, a room, a layout and a reference, Compare All
+    /// and its selected rule, an edit to make, and a screenshot to write before quitting, for UI checks (`just mac-app-shots`).
     public struct StudioLaunchOptions: Sendable, Equatable {
         /// `--house <dir>`: open this house in place of `House.standardURL()`.
         public var house: URL?
@@ -17,6 +17,8 @@
         public var reference: String?
         /// `--compare-all`
         public var compareAll: Bool
+        /// `--rule <rule-id>`: with `--compare-all`, the rule whose row is selected.
+        public var rule: String?
         /// `--screenshot <file.png>`: write the window to the file and quit.
         public var screenshot: URL?
         /// `--move <item>@<x>,<z>`: move an item of the layout to a room point in meters, as a drag would, and select
@@ -96,6 +98,7 @@
                 case "--layout": options.layout = try value(for: argument)
                 case "--reference": options.reference = try value(for: argument)
                 case "--compare-all": options.compareAll = true
+                case "--rule": options.rule = try value(for: argument)
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--move":
                     let text = try value(for: argument)

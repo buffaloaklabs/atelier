@@ -92,6 +92,22 @@
         public private(set) var lastDelta: ReportDelta?
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.
         public var notice: Notice?
+        /// Compare All's table of every rule against every layout of the room; `nil` outside Compare All and while it
+        /// is built.
+        public private(set) var comparison: ComparisonTable?
+        /// The layouts whose plans Compare All draws over its table, at most three; `enterCompareAll` pins the active
+        /// layout and the two others with the best plain scores, valid ones first.
+        public var pinnedVariants: [String] = [] {
+            didSet {
+                if pinnedVariants.count > StudioModel.maximumPinned {
+                    pinnedVariants = Array(pinnedVariants.suffix(StudioModel.maximumPinned))
+                }
+            }
+        }
+        /// The rule whose zones every pinned plan draws, and whose findings the inspector lists.
+        public var selectedRule: RuleID?
+        /// Whether the table lists hard rules first and then the rules on which the layouts differ most.
+        public var sortsByDifference = false
 
         /// The active variant's session.
         public var session: EditSession? {
@@ -182,6 +198,13 @@
 
         public var isDragging: Bool { draggedItemID != nil }
 
+        /// The layouts Compare All's table was built from, by variant.
+        @ObservationIgnored private var comparisonLayouts: [String: Layout] = [:]
+        /// The pinned plans, by variant, with the rule each was drawn for.
+        @ObservationIgnored private var pinnedScenes: [String: (rule: RuleID?, scene: PlanScene)] = [:]
+        /// Bumped by each `enterCompareAll`, so a table built for an earlier entry is dropped.
+        @ObservationIgnored private var comparisonGeneration = 0
+
         /// The variant and layout the repair proposal was made for.
         @ObservationIgnored private var repairBasis: (key: String, layout: Layout)?
 
@@ -245,6 +268,9 @@
             variantsTask?.cancel()
             cancelDrag()
             dismissRepair()
+            // Compare All follows the room: its table is built again for the room selected.
+            let comparing = mode == .compareAll
+            if comparing { leaveCompareAll() }
             openRoom = OpenRoom(slug: slug, store: store, room: prepared)
             selectedRoom = slug
             variants = []
@@ -259,6 +285,7 @@
             let remembered = lastVariant[slug].flatMap { names.contains($0) ? $0 : nil }
             selectVariant(remembered ?? manifest.activeVariant)
             evaluateVariants(names, store: store, room: prepared, slug: slug)
+            if comparing { Task { await enterCompareAll() } }
         }
 
         public func selectVariant(_ name: String) {
@@ -644,6 +671,119 @@
                     notice = Notice(message: error.description)
                 }
             }
+        }
+
+        // MARK: Compare All
+
+        static let maximumPinned = 3
+
+        /// Switches to Compare All and builds its table off the main actor: every variant of the room, each from its
+        /// open session when it has one (else as stored) and judged under its own profile. A variant that cannot be
+        /// read is left out. Pins the active layout and the two others with the best plain scores, valid ones first.
+        public func enterCompareAll() async {
+            guard let openRoom else { return }
+            cancelDrag()
+            dismissRepair()
+            mode = .compareAll
+            comparisonGeneration += 1
+            let generation = comparisonGeneration
+            comparison = nil
+            comparisonLayouts = [:]
+            pinnedScenes = [:]
+            let names: [String]
+            do {
+                names = try openRoom.store.manifest().variants.map(\.name)
+            } catch {
+                notice = Notice(message: error.description)
+                return
+            }
+            let opened = Dictionary(
+                uniqueKeysWithValues: names.compactMap { name in
+                    sessions[StudioModel.key(openRoom.slug, name)].map { (name, $0.layout) }
+                })
+            let store = openRoom.store
+            let room = openRoom.room
+            let playbook = playbook
+            let (table, layouts) = await Task.detached(priority: .userInitiated) {
+                var layouts: [String: Layout] = [:]
+                let inputs = names.compactMap { name -> ComparisonInput? in
+                    guard let layout = opened[name] ?? (try? store.layout(variant: name)) else { return nil }
+                    layouts[name] = layout
+                    return ComparisonInput(
+                        variant: name, layout: layout, profile: StudioModel.profile(for: layout, in: playbook))
+                }
+                return (Comparison.build(room: room, inputs: inputs), layouts)
+            }.value
+            // The person may have left, or chosen another room, while the table was built.
+            guard mode == .compareAll, selectedRoom == openRoom.slug, comparisonGeneration == generation else { return }
+            comparison = table
+            comparisonLayouts = layouts
+            // Valid layouts before invalid ones, then the best plain scores (decision 264).
+            let others = table.columns.filter { $0.id != activeVariant }
+                .enumerated()
+                .sorted { a, b in
+                    (a.element.isValid ? 1 : 0, a.element.plainScore, -a.offset)
+                        > (b.element.isValid ? 1 : 0, b.element.plainScore, -b.offset)
+                }
+                .prefix(StudioModel.maximumPinned - 1)
+                .map(\.element.id)
+            pinnedVariants = (activeVariant.map { [$0] } ?? []) + others
+            if let selectedRule, !table.rows.contains(where: { $0.id == selectedRule }) { self.selectedRule = nil }
+        }
+
+        /// Returns to editing the active layout, its undo as it was.
+        public func leaveCompareAll() {
+            mode = .edit
+            comparison = nil
+            comparisonLayouts = [:]
+            pinnedScenes = [:]
+        }
+
+        /// Leaves Compare All to edit `variant` (a double click on its column).
+        public func edit(_ variant: String) {
+            leaveCompareAll()
+            selectVariant(variant)
+        }
+
+        /// Pins `variant`, unpinning the earliest pinned when three already are, or unpins it.
+        public func togglePin(_ variant: String) {
+            if let index = pinnedVariants.firstIndex(of: variant) {
+                pinnedVariants.remove(at: index)
+            } else {
+                pinnedVariants.append(variant)
+            }
+        }
+
+        /// The table's rows in the order shown: catalog order, or by difference.
+        public var displayedRows: [ComparisonTable.Row] {
+            guard let comparison else { return [] }
+            return sortsByDifference ? comparison.sortedByDifference().rows : comparison.rows
+        }
+
+        /// A column of the table by variant.
+        public func comparisonColumn(_ variant: String) -> ComparisonTable.Column? {
+            comparison?.columns.first { $0.id == variant }
+        }
+
+        /// A layout's plan in Compare All: with a rule selected, that rule's findings alone with every clearance and
+        /// walkway drawn, passing or not; otherwise the full report as the canvas draws it. Built once per variant and
+        /// rule.
+        func pinnedScene(for variant: String) -> PlanScene? {
+            guard let comparison, let layout = comparisonLayouts[variant], let room = openRoom?.room.room else {
+                return nil
+            }
+            if let cached = pinnedScenes[variant], cached.rule == selectedRule { return cached.scene }
+            var options = StudioModel.planOptions
+            let report: RuleReport?
+            if let selectedRule {
+                report = comparison.report(column: variant, onlyRule: selectedRule)
+                options.showClearances = .all
+            } else {
+                report = comparisonColumn(variant)?.report
+            }
+            let scene = PlanSceneBuilder.build(room: room, layout: layout, report: report, options: options)
+            pinnedScenes[variant] = (selectedRule, scene)
+            return scene
         }
 
         static func key(_ slug: String, _ variant: String) -> String {

@@ -3,7 +3,9 @@
     import SwiftUI
 
     /// The studio's window, concept A's plan table (decision 249): the house's rooms on the left, the edited plan with a
-    /// reference beside it in the middle over a strip of every layout of the room, and the inspector on the right.
+    /// reference beside it in the middle over a strip of every layout of the room, and the inspector on the right. In
+    /// Compare All the middle is concept B's light table (`CompareAllView`) and the inspector lists the selected rule's
+    /// findings on each pinned layout.
     struct StudioWindow: View {
         @Bindable var model: StudioModel
 
@@ -16,7 +18,7 @@
                 center
                     .frame(minWidth: 480, maxWidth: .infinity)
                     .layoutPriority(1)
-                Inspector(model: model)
+                inspector
                     .frame(minWidth: 280, idealWidth: 310, maxWidth: 340)
             }
             .toolbar { StudioToolbar(model: model) }
@@ -37,8 +39,19 @@
         }
 
         @ViewBuilder
+        private var inspector: some View {
+            if model.mode == .compareAll {
+                CompareInspector(model: model)
+            } else {
+                Inspector(model: model)
+            }
+        }
+
+        @ViewBuilder
         private var center: some View {
-            if model.selectedRoom != nil {
+            if model.selectedRoom != nil, model.mode == .compareAll {
+                CompareAllView(model: model)
+            } else if model.selectedRoom != nil {
                 VStack(spacing: 0) {
                     CanvasArea(model: model)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
