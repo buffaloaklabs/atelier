@@ -1,0 +1,26 @@
+{
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "house.json: the house's name and its rooms in order.",
+  "properties" : {
+    "name" : {
+      "type" : "string"
+    },
+    "rooms" : {
+      "items" : {
+        "pattern" : "^[a-z0-9-]{1,80}$",
+        "type" : "string"
+      },
+      "type" : "array"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    }
+  },
+  "required" : [
+    "name",
+    "rooms",
+    "schemaVersion"
+  ],
+  "type" : "object"
+}

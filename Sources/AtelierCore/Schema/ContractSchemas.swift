@@ -9,6 +9,7 @@ public enum ContractSchemas {
         (DesignIntent.schemaName, DesignIntent.jsonSchema),
         (EditOperation.schemaName, EditOperation.jsonSchema),
         (ProjectManifest.schemaName, ProjectManifest.jsonSchema),
+        (HouseManifest.schemaName, HouseManifest.jsonSchema),
         (GroundTruth.schemaName, GroundTruth.jsonSchema),
         (HistoryEntry.schemaName, HistoryEntry.jsonSchema),
         (DesignBrief.schemaName, DesignBrief.jsonSchema),
@@ -23,7 +24,8 @@ public enum ContractSchemas {
             CritiqueNote.self, LayoutProvenance.self, NamedColor.self, Palette.self, LightingLayers.self,
             StyleDirection.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
-            AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HistoryEntry.self,
+            AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HouseManifest.self,
+            HistoryEntry.self,
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
             DesignProfile.self,
         ]
@@ -526,6 +528,20 @@ extension ProjectManifest: SchemaDescribed {
                 "variants": .array(items: VariantInfo.reference, minItems: nil),
             ],
             description: "project.json in a <Name>.atelier project package.")
+    }
+}
+
+extension HouseManifest: SchemaDescribed {
+    public static let schemaName = "HouseManifest"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "schemaVersion": .schemaVersion,
+                "name": .text,
+                "rooms": .array(
+                    items: .string(enum: nil, pattern: HouseManifest.slugPattern, description: nil), minItems: nil),
+            ],
+            description: "house.json: the house's name and its rooms in order.")
     }
 }
 

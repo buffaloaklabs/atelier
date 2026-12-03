@@ -136,6 +136,8 @@ enum Samples {
         .place(item: layout.items[0]),
     ]
 
+    static let house = HouseManifest(name: "Maple Street", rooms: ["living", "primary-bedroom", "office-2"])
+
     static let manifest = ProjectManifest(
         id: "project-1", name: "Sample", createdAt: date, modifiedAt: date, activeVariant: "cozy",
         variants: [

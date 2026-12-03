@@ -20,7 +20,7 @@ struct SchemaCommandTests {
             written == [
                 "DesignBrief.schema.json", "DesignIntent.schema.json", "DesignProfile.schema.json",
                 "EditOperation.schema.json", "GroundTruth.schema.json", "HistoryEntry.schema.json",
-                "Layout.schema.json", "ProjectManifest.schema.json", "Room.schema.json",
+                "HouseManifest.schema.json", "Layout.schema.json", "ProjectManifest.schema.json", "Room.schema.json",
             ])
     }
 

@@ -12,7 +12,8 @@ Package.swift             One SwiftPM package: AtelierCore, AtelierDesigner, Ate
 Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, schema, rules, renderer
   Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, clearance field
   Units/                  `Length`: meters to feet and inches and back
-  Contracts/              Room, Layout, DesignIntent, EditOperation, ProjectManifest; validation; JSON coding
+  Contracts/              Room, Layout, DesignIntent, EditOperation, ProjectManifest, HouseManifest; validation;
+                          JSON coding
   Capture/                Vision Pro and RoomPlan capture mirrors, their extractors, synthetic captures, ground truth
   Schema/                 `JSONSchema`, its validator, and every contract's schema
   Rules/                  The design rules: engine, `RuleConstants`, `RuleContext`, access points; `Hard/`, `Soft/`
@@ -72,7 +73,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 
 ## Contracts
 
-`ARCHITECTURE.md` ("Contracts and files", "Capture and the owner", "Floor occupancy") describes them, and `Sources/AtelierCore/Contracts/` holds them: `Room` (`Wall`, `Opening`, `DoorSwing`, `FixedFeature`, `CaptureProvenance`, `ElementOrigin`, and the computed `annotationGaps`), `Layout` (`PlacedItem`, `Zone`, `FocalPoint`, `StyleDirection`, `LayoutProvenance`), `DesignIntent` (`ZoneIntent`, `ItemIntent`, `Relationship`), `DesignBrief`, `EditOperation`, `ProjectManifest` and `HistoryEntry`; `Sources/AtelierCore/Profiles/` holds `DesignProfile` (`ARCHITECTURE.md`, "Design profiles"), read from Markdown with YAML front matter. Every contract is `Codable`, `Sendable` and `Equatable`. `Room`, `Layout`, `DesignIntent`, `DesignBrief`, `DesignProfile`, `ProjectManifest` and `HistoryEntry` (each line of `history.jsonl`) carry `schemaVersion` at the top level, and each has a schema in `schemas/`.
+`ARCHITECTURE.md` ("Contracts and files", "Capture and the owner", "Floor occupancy") describes them, and `Sources/AtelierCore/Contracts/` holds them: `Room` (`Wall`, `Opening`, `DoorSwing`, `FixedFeature`, `CaptureProvenance`, `ElementOrigin`, and the computed `annotationGaps`), `Layout` (`PlacedItem`, `Zone`, `FocalPoint`, `StyleDirection`, `LayoutProvenance`), `DesignIntent` (`ZoneIntent`, `ItemIntent`, `Relationship`), `DesignBrief`, `EditOperation`, `ProjectManifest`, `HouseManifest` (`house.json`, the house's name and its rooms in order by slug) and `HistoryEntry`; `Sources/AtelierCore/Profiles/` holds `DesignProfile` (`ARCHITECTURE.md`, "Design profiles"), read from Markdown with YAML front matter. Every contract is `Codable`, `Sendable` and `Equatable`. `Room`, `Layout`, `DesignIntent`, `DesignBrief`, `DesignProfile`, `ProjectManifest`, `HouseManifest` and `HistoryEntry` (each line of `history.jsonl`) carry `schemaVersion` at the top level, and each has a schema in `schemas/`.
 
 - Read and write contract JSON only through `ContractCoding.encoder` and `.decoder` (sorted keys, pretty-printed, ISO 8601 dates written in UTC with milliseconds and read with or without fractional seconds).
 - Enums with associated values (`FocalPoint`, `Relationship`, `EditOperation`, `AlternativeScope`) encode as `{"type": "<case>", …fields}`.
