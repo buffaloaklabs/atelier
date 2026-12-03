@@ -223,6 +223,27 @@ struct IntentCommandTests {
         #expect(captured.errorText.contains("Raw answer: not JSON {"))
     }
 
+    /// The playbook is on by default (decision 235), a resume keeps the run's own setting, and `--playbook` overrides
+    /// both.
+    @Test func evalRunsPlaybookIsOnByDefaultAndAResumeKeepsItsRunsSetting() throws {
+        let plain = RunInfo(name: "plain", startedAt: Date(), models: ["m"], cases: [], attachPlanImage: false)
+        var withPlaybook = plain
+        withPlaybook.playbook = true
+        let noFlag = try EvalCommand.Run.parse(["--models", "m"])
+        #expect(noFlag.playbookSetting(resuming: nil) == .on)
+        #expect(noFlag.playbookSetting(resuming: plain) == .off)
+        #expect(noFlag.playbookSetting(resuming: withPlaybook) == .on)
+        let off = try EvalCommand.Run.parse(["--models", "m", "--playbook", "off"])
+        #expect(off.playbookSetting(resuming: nil) == .off)
+        #expect(off.playbookSetting(resuming: withPlaybook) == .off)
+        let on = try EvalCommand.Run.parse(["--models", "m", "--playbook", "on"])
+        #expect(on.playbookSetting(resuming: plain) == .on)
+        #expect(throws: (any Error).self) {
+            try EvalCommand.Run.parse(["--models", "m", "--playbook", "off", "--profile", "japandi"])
+        }
+        #expect(try EvalCommand.Run.parse(["--models", "m", "--profile", "japandi"]).playbook == nil)
+    }
+
     @Test func evalRunAcceptsPath() async throws {
         #expect(try EvalCommand.Run.parse(["--models", "m"]).path == .direct)
         #expect(try EvalCommand.Run.parse(["--models", "m", "--path", "intent"]).path == .intent)

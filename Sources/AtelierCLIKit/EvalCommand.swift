@@ -37,12 +37,13 @@ public struct EvalCommand: AsyncParsableCommand {
                 failure once. --path intent asks each model for a design intent in the relation vocabulary and has \
                 the solver place it; a resume must use the path the run was started with.
 
-                --playbook on puts the design playbook's selection for each case's room type into every prompt (off \
-                by default, the prompt as before the playbook). --profile runs each case once per profile named \
-                (repeatable; 'none' for no profile), and --profiles all once under each of the four shipped profiles \
-                and once under none; a profile needs --playbook on. Each outcome is scored under its profile and \
-                records its fit to it. A resume must use the playbook setting and the profiles the run was started \
-                with.
+                The design playbook's selection for each case's room type, with the owner's personal profile, goes \
+                into every prompt unless --playbook off, which measures the planner without it (the prompt as before \
+                the playbook). A resume keeps the run's own setting unless --playbook says otherwise. --profile runs \
+                each case once per profile named (repeatable; 'none' for no profile), and --profiles all once under \
+                each of the four shipped profiles and once under none; a profile needs the playbook. Each outcome is \
+                scored under its profile and records its fit to it. A resume must use the playbook setting and the \
+                profiles the run was started with.
                 """
         )
 
@@ -79,8 +80,11 @@ public struct EvalCommand: AsyncParsableCommand {
                 """)
         var allowPromptChange = false
 
-        @Option(help: ArgumentHelp("Whether the prompts carry the design playbook.", valueName: "on|off"))
-        var playbook: DesignCommand.PlaybookSwitch = .off
+        @Option(
+            help: ArgumentHelp(
+                "Whether the prompts carry the design playbook: on by default, and a resume keeps the run's setting.",
+                valueName: "on|off"))
+        var playbook: DesignCommand.PlaybookSwitch?
 
         @Option(
             name: .customLong("profile"),
@@ -112,13 +116,26 @@ public struct EvalCommand: AsyncParsableCommand {
             }
         }
 
-        /// The playbook with the owner's override and personal profile under `--playbook on`, else `nil`, and the
-        /// profile each case is run under (`nil` for none); exit 2 when the playbook cannot be loaded or a profile is
-        /// not in it.
+        /// The playbook setting a run uses: `--playbook` when given, else the resumed run's own setting, else on.
+        func playbookSetting(resuming previous: RunInfo?) -> DesignCommand.PlaybookSwitch {
+            if let playbook { return playbook }
+            if let previous { return previous.usesPlaybook ? .on : .off }
+            return .on
+        }
+
+        /// The playbook with the owner's override and personal profile when `setting` is on, else `nil`, and the
+        /// profile each case is run under (`nil` for none); exit 2 when the playbook cannot be loaded, a profile is not
+        /// in it, or a profile is asked for with the playbook off.
         func profiles(
-            _ environment: CommandEnvironment, console: Console
+            _ environment: CommandEnvironment, console: Console, setting: DesignCommand.PlaybookSwitch
         ) throws -> (playbook: Playbook?, profileIDs: [String?]) {
-            guard playbook == .on else { return (nil, [nil]) }
+            guard setting == .on else {
+                if allProfiles != nil || profileIDs.contains(where: { $0 != RunInfo.noProfile }) {
+                    console.error("A profile is read from the playbook, but the resumed run was made without it.")
+                    throw ExitCode(2)
+                }
+                return (nil, [nil])
+            }
             let loaded: Playbook
             do throws(PlaybookError) {
                 loaded = try PlaybookCommand.load(environment.variables)
@@ -200,15 +217,19 @@ public struct EvalCommand: AsyncParsableCommand {
             guard !names.isEmpty else { throw ArgumentParser.ValidationError("--models names no model.") }
             let descriptors = try names.map(environment.descriptor)
             let store: EvalRunStore
+            let previous: RunInfo?
             if let resume {
                 store = EvalRunStore(root: URL(fileURLWithPath: resume))
-                guard (try? store.runInfo()) != nil else {
+                guard let info = try? store.runInfo() else {
                     throw ArgumentParser.ValidationError("\(resume) is not an eval run directory (it has no run.json).")
                 }
+                previous = info
             } else {
                 store = try EvalRunStore.newRun(in: environment.dataDirectory, name: name)
+                previous = nil
             }
-            let (loadedPlaybook, runProfiles) = try profiles(environment, console: console)
+            let setting = playbookSetting(resuming: previous)
+            let (loadedPlaybook, runProfiles) = try profiles(environment, console: console, setting: setting)
             let ledger = try environment.ledger(cap: cap)
             if path == .intent,
                 let warning = EvalRunner.debugSolverWarning(
@@ -220,7 +241,7 @@ public struct EvalCommand: AsyncParsableCommand {
                 runProfiles == [nil] ? "" : " × \(runProfiles.count) profiles"
             console.output(
                 "Running \(selected.count) cases × \(descriptors.count) models\(profileNote) on the \(path.rawValue) "
-                    + "path, playbook \(playbook.rawValue), in \(store.root.path); ledger "
+                    + "path, playbook \(setting.rawValue), in \(store.root.path); ledger "
                     + "\(try await ledger.subscriptionCallsUsed) of \(ledger.cap.map(String.init) ?? "no cap") "
                     + "subscription calls used.")
             let runner = EvalRunner(
