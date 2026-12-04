@@ -47,7 +47,7 @@ Tests/                   Swift Testing suites for each library
 Evals/cases/             Sixteen eval cases: a fixture room, a brief, a minimum soft score and what the brief requires
 Evals/reference/         A hand-authored layout per eval case that passes it
 Fixtures/rooms/          Eight made-up fixture rooms
-Fixtures/layouts/        Made-up layouts, good and deliberately broken
+Fixtures/layouts/        Made-up layouts, good and deliberately broken, and solver-made style samples
 Fixtures/expected/       Golden rule reports for every fixture layout, and golden SVG plans for some
 Fixtures/intents/        A hand-written design intent per eval case, named as the case
 Playbook/                The shipped design playbook: general and room-type practice, and `profiles/`, four profiles
@@ -583,7 +583,7 @@ The window is concept A's plan table (decision 249), in plain `HSplitView` panes
 
 `House` keeps the owner's house in one directory, `ATELIER_DATA_DIR/house/` by default (`House.standardURL`, through `DataDirectory`): `house.json` (`HouseManifest`, the house's name and its rooms' slugs in sidebar order) and one `<slug>.atelier` project package per room beside it (decision 252). `addRoom` makes the slug from the room's name by Core's `Slug`, the rule `ProjectStore` uses for a variant file's stem (Latin letters without diacritics, lowercased, every run of other characters one hyphen, at most 80 characters, `room` when nothing is left), numbered `-2`, `-3`, … while the house lists it or a package of that name exists; it creates the package first and then appends the slug, so a failure in between leaves a package `house.json` does not list. `rooms()` lists every room in order, and a package it cannot read is listed by its slug with the reason in `problem`, so one broken room does not hide the others. `house.json` is written whole through an atomic replace and read again for every question; the studio app is its only writer in M4, so nothing locks it. A `house.json` with a newer `schemaVersion` is refused as `invalid`, saying so.
 
-`FixtureHouse.build` makes a house of the eight fixture rooms, each named and slugged after its fixture, with every fixture layout of the room as a variant named after it, `good` active and the empty `main` removed, for tests and the app's UI checks. It never replaces the owner's house directory (`House.standardURL()`), and otherwise replaces only a directory holding a `house.json` of the same name, or an empty one.
+`FixtureHouse.build` makes a house of the eight fixture rooms, each named and slugged after its fixture, with every fixture layout of the room as a variant named after it, `good` active and the empty `main` removed, for tests and the app's UI checks. Four rooms hold a style sample per shipped profile and one with none (`style-<profile-id>`, `style-none`; decision 284), so the strip shows one room in each style. It never replaces the owner's house directory (`House.standardURL()`), and otherwise replaces only a directory holding a `house.json` of the same name, or an empty one.
 
 ### Editing and undo
 

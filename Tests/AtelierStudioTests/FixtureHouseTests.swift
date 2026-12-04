@@ -23,9 +23,12 @@ struct FixtureHouseTests {
         let house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
         let store = try house.store(forRoom: "living-rect")
         let manifest = try store.manifest()
-        // Every fixture layout of the room: 30 since `pendant-too-low` (decision 275).
+        // Every fixture layout of the room: 35 since the style samples (decision 284).
         #expect(manifest.variants.count == fixtureCatalog.layouts(forRoom: "living-rect").count)
-        #expect(manifest.variants.count == 30)
+        #expect(manifest.variants.count == 35)
+        // The style samples keep the profile they were solved under, so the studio judges each under its style.
+        #expect(try store.layout(variant: "style-japandi").provenance.profileID == "japandi")
+        #expect(try store.layout(variant: "style-none").provenance.profileID == nil)
         #expect(Set(manifest.variants.map(\.name)) == Set(fixtureCatalog.layouts(forRoom: "living-rect")))
         #expect(manifest.activeVariant == "good")
         #expect(!manifest.variants.contains { $0.name == "main" })

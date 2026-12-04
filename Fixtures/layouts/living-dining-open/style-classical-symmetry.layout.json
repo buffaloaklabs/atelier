@@ -1,0 +1,248 @@
+{
+  "id" : "living-dining-open-style-classical-symmetry",
+  "items" : [
+    {
+      "elevation" : 0,
+      "id" : "tv-stand-1",
+      "kind" : "tvStand",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "tv-stand-1",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 0.9,
+        "z" : 0.27
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.6,
+        "width" : 1.8
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0.6,
+      "id" : "tv-1",
+      "kind" : "tv",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "tv-1",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 0.8,
+        "z" : 0.32
+      },
+      "size" : {
+        "depth" : 0.1,
+        "height" : 0.85,
+        "width" : 1.45
+      },
+      "yawDegrees" : 0,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "sofa-1",
+      "kind" : "sofa",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "sofa-1",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 2.204,
+        "z" : 2.451
+      },
+      "size" : {
+        "depth" : 0.95,
+        "height" : 0.8,
+        "width" : 2.15
+      },
+      "yawDegrees" : 225,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "coffee-table-1",
+      "kind" : "coffeeTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "coffee-table-1",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 1.466,
+        "z" : 1.613
+      },
+      "size" : {
+        "depth" : 0.5,
+        "height" : 0.4,
+        "width" : 1
+      },
+      "yawDegrees" : 45,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "rug-1",
+      "kind" : "rug",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "rug-1",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 1.783,
+        "z" : 2.479
+      },
+      "size" : {
+        "depth" : 2.4,
+        "height" : 0.005,
+        "width" : 3.1
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "media"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-table-1",
+      "kind" : "diningTable",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "dining-table-1",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 5.568,
+        "z" : 2.72
+      },
+      "size" : {
+        "depth" : 0.8,
+        "height" : 0.75,
+        "width" : 1.55
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-1",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "dining-chair-1",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 6.243,
+        "z" : 3.008
+      },
+      "size" : {
+        "depth" : 0.55,
+        "height" : 0.95,
+        "width" : 0.5
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-2",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "dining-chair-2",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 6.243,
+        "z" : 2.233
+      },
+      "size" : {
+        "depth" : 0.55,
+        "height" : 0.95,
+        "width" : 0.5
+      },
+      "yawDegrees" : 270,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-3",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "dining-chair-3",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 4.893,
+        "z" : 3.008
+      },
+      "size" : {
+        "depth" : 0.55,
+        "height" : 0.95,
+        "width" : 0.5
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 0,
+      "id" : "dining-chair-4",
+      "kind" : "diningChair",
+      "locked" : false,
+      "mount" : "floor",
+      "name" : "dining-chair-4",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 4.893,
+        "z" : 2.233
+      },
+      "size" : {
+        "depth" : 0.55,
+        "height" : 0.95,
+        "width" : 0.5
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "dining"
+    },
+    {
+      "elevation" : 2.54,
+      "id" : "ceiling-light-1",
+      "kind" : "ceilingLight",
+      "locked" : false,
+      "mount" : "surface",
+      "name" : "ceiling-light-1",
+      "placedBy" : "solver",
+      "position" : {
+        "x" : 1.49,
+        "z" : 1.445
+      },
+      "size" : {
+        "depth" : 0.6,
+        "height" : 0.2,
+        "width" : 0.6
+      },
+      "yawDegrees" : 90,
+      "zoneID" : "media"
+    }
+  ],
+  "name" : "Classical symmetry sample",
+  "provenance" : {
+    "createdAt" : "2026-12-04T12:00:00.000Z",
+    "path" : "intent",
+    "profileID" : "classical-symmetry"
+  },
+  "rationale" : "A style sample, not a broken variant: the solver's best layout for the case living-dining-open--everyday-open-plan's intent under the classical-symmetry profile, seed 1, positions rounded to the millimeter. Two areas made distinct by a sofa floating out in the room with its back to the dining side, facing the TV, and a table for four with its chairs around it.",
+  "roomID" : "living-dining-open",
+  "schemaVersion" : 1,
+  "zones" : [
+    {
+      "focalPoint" : {
+        "id" : "tv-1",
+        "type" : "item"
+      },
+      "id" : "media",
+      "purpose" : "media"
+    },
+    {
+      "id" : "dining",
+      "purpose" : "dining"
+    }
+  ]
+}

@@ -66,14 +66,17 @@ struct DesignProfileTests {
     }
 
     @Test func layoutProvenanceWithoutProfileEncodesAsBefore() throws {
-        // Every fixture layout's provenance encodes byte for byte as the type without `profileID` did; it is the
-        // only type that changed, so every layout and report that holds one encodes as before.
+        // Every fixture layout's provenance with no profile encodes byte for byte as the type without `profileID`
+        // did; it is the only type that changed, so every layout and report that holds one encodes as before. Only
+        // the style samples name a profile (decision 284), and they are left out.
         var checked = 0
         for room in fixtureCatalog.rooms() {
             for variant in fixtureCatalog.layouts(forRoom: room) {
                 let layout = try fixtureCatalog.layout(room: room, variant: variant)
                 let provenance = layout.provenance
-                #expect(provenance.profileID == nil)
+                let isStyleSample = variant.hasPrefix("style-") && variant != "style-none"
+                #expect((provenance.profileID != nil) == isStyleSample, "\(room)/\(variant)")
+                guard !isStyleSample else { continue }
                 let before = ProvenanceBeforeProfiles(
                     path: provenance.path, model: provenance.model, createdAt: provenance.createdAt)
                 let encoded = try ContractCoding.encoder.encode(provenance)
