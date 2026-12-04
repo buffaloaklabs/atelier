@@ -35,27 +35,29 @@ struct SolverProfileTests {
     /// screen behind a sofa only between its back and the entry's approach, changed `tv-and-reading-corner` again, with
     /// the same scores to three places and the same evaluations. Decision 272's two tiers changed the two office
     /// intents' debug outputs, through their shelves' `frontIsOpen` scores, and decision 275's `pendantHeadClearance`
-    /// changed all three debug ones, whose reports gain its summary; the release digests are measured once, by
-    /// `just solver-targets`, after the chair pitch of decision 274 and the pendant rule.
+    /// changed all three debug ones, whose reports gain its summary. Decisions 272 to 275 together changed all sixteen
+    /// release outputs: every report gains the pendant rule's summary, and the two tiers, the dining walkway and the
+    /// chair pitch rescore layouts and resize tables; the release digests were measured once, by `just solver-targets`,
+    /// at the pendant rule's commit.
     static let baseline: [String: UInt64] =
         S.isOptimized
         ? [
-            "bedroom-bay--bay-window-reading": 0xb1fc_a828_1dfd_ff2e,
-            "bedroom-bay--bedroom-office": 0xf86c_aaad_9fb3_713b,
-            "bedroom-rect--calm-guest-room": 0xd1e0_054f_6ca6_516c,
-            "bedroom-rect--keeping-the-bed": 0x1135_fe66_7cca_8faa,
-            "dining-rect--everyday-dining": 0x1dfd_51dd_e873_ed41,
-            "dining-rect--keeping-the-table": 0xbf97_d5ca_7ce2_5607,
-            "living-dining-open--dinner-party-hosts": 0x1397_7cf3_633a_2287,
-            "living-dining-open--everyday-open-plan": 0x6d1b_031b_52cc_85dd,
-            "living-l-shaped--fireplace-gathering": 0x4284_d6c1_f992_f82d,
-            "living-l-shaped--tv-and-reading-corner": 0x5c39_24e0_b4f9_6cc6,
-            "living-narrow--game-night": 0x457c_54fa_e4f0_8057,
-            "living-narrow--long-and-lean": 0xd7fa_42ee_300e_dc15,
-            "living-rect--family-movie-nights": 0xb91b_1440_9fe9_16f1,
-            "living-rect--keeping-the-sofa": 0x8a09_879d_8d92_f81a,
-            "office-small--keeping-the-desk": 0xd2c4_4527_b4ce_5caa,
-            "office-small--video-calls": 0x5148_9819_bc75_e1c7,
+            "bedroom-bay--bay-window-reading": 0xa1ef_16f9_d9dd_f087,
+            "bedroom-bay--bedroom-office": 0x4eb7_fa31_a132_98dc,
+            "bedroom-rect--calm-guest-room": 0x54aa_7fee_c310_7e89,
+            "bedroom-rect--keeping-the-bed": 0x1eff_6ea1_f83d_7cc6,
+            "dining-rect--everyday-dining": 0xb8cb_1c44_911c_266a,
+            "dining-rect--keeping-the-table": 0x87f4_26cc_2510_6fec,
+            "living-dining-open--dinner-party-hosts": 0x7f5a_fe50_f081_6161,
+            "living-dining-open--everyday-open-plan": 0xbf68_c858_72f5_2123,
+            "living-l-shaped--fireplace-gathering": 0xfe7f_0f3d_22f0_6c10,
+            "living-l-shaped--tv-and-reading-corner": 0xdb75_890d_5d12_29f9,
+            "living-narrow--game-night": 0x11ae_c8f7_94a3_cdc9,
+            "living-narrow--long-and-lean": 0xb691_c48c_c160_e4c8,
+            "living-rect--family-movie-nights": 0x0dbb_3960_e4ab_a5ba,
+            "living-rect--keeping-the-sofa": 0xb49c_853a_7abb_1845,
+            "office-small--keeping-the-desk": 0x5da2_c18d_c5f0_aa77,
+            "office-small--video-calls": 0x4452_29a9_675d_d0fc,
         ]
         : [
             "living-rect--keeping-the-sofa": 0x4a1e_470c_d7ac_524c,
