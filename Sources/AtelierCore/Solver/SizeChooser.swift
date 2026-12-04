@@ -50,11 +50,12 @@ public enum SizeChooser {
     /// The sizes for a table that `chairs` go `around`: `sizes(for:slots:)`'s depths and heights, each with the
     /// narrowest width in the table's range that gives the long side the chairs need (`seatingLength`), so the table is
     /// chosen for the chairs it must seat before any chair is placed. A wider table leaves the chairs no more room at a
-    /// table in a room and takes floor from the walkways around it. For each depth the width that seats them at `pitch`
-    /// (`diningChairPitch`, the book's optimal place setting) comes first, when the range holds it, and then the width
-    /// that seats them at a chair's width plus `gap`, so the search can still take the shorter table where the longer
-    /// one crowds the room (decision 274). When the range cannot hold that length either, the size takes the range's
-    /// largest width, and the chairs that do not fit are left out. Duplicates are left out.
+    /// table in a room and takes floor from the walkways around it. For each depth the width that seats them at a
+    /// chair's width plus `gap` comes first, and then, when the range holds it, the width that seats them at `pitch`
+    /// (`diningChairPitch`, the book's optimal place setting): the book's pitch spaces chairs around a table that fits,
+    /// and is not a reason to choose a longer one, and the search favors the size listed first (decision 274). When
+    /// the range cannot hold a length, the size takes the range's largest width, and the chairs that do not fit are
+    /// left out. Duplicates are left out.
     public static func tableSizes(
         for table: ItemIntent, chairs: [ItemIntent], slots: [WallSlot], gap: Double, pitch: Double = 0,
         lowFirst: Bool = false
@@ -63,7 +64,7 @@ public enum SizeChooser {
         for size in sizes(for: table, slots: slots, lowFirst: lowFirst) {
             let roomy = seatingLength(chairs: chairs, tableDepth: size.depth, gap: gap, pitch: pitch)
             let tight = seatingLength(chairs: chairs, tableDepth: size.depth, gap: gap)
-            let lengths = roomy <= table.widthRange.max + 1e-9 ? [roomy, tight] : [tight]
+            let lengths = roomy <= table.widthRange.max + 1e-9 ? [tight, roomy] : [tight]
             for needed in lengths {
                 var sized = size
                 sized.width = rounded(

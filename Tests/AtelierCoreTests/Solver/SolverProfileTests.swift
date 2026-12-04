@@ -40,7 +40,8 @@ struct SolverProfileTests {
     /// chair pitch rescore layouts and resize tables; the release digests were measured once, by `just solver-targets`,
     /// at the pendant rule's commit. The review's I1, which offers each table both lengths, changed `everyday-dining`
     /// and `everyday-open-plan` again, and its M4 and M7, a desk exempt under a pendant and a knee's score printed
-    /// as a ratio, changed ten release outputs and both office intents' debug ones.
+    /// as a ratio, changed ten release outputs and both office intents' debug ones. Listing the narrower table length
+    /// first (the coordinator's ruling on I1) changed `everyday-dining` and `everyday-open-plan` again.
     static let baseline: [String: UInt64] =
         S.isOptimized
         ? [
@@ -48,10 +49,10 @@ struct SolverProfileTests {
             "bedroom-bay--bedroom-office": 0x5bbd_d4ce_022d_bdea,
             "bedroom-rect--calm-guest-room": 0x73c2_1e53_3657_093b,
             "bedroom-rect--keeping-the-bed": 0x42aa_1687_4c10_41a6,
-            "dining-rect--everyday-dining": 0x4cfe_28e2_0170_dcc8,
+            "dining-rect--everyday-dining": 0x3171_3bea_c266_3836,
             "dining-rect--keeping-the-table": 0x87f4_26cc_2510_6fec,
             "living-dining-open--dinner-party-hosts": 0x8ed2_34bc_40ee_57eb,
-            "living-dining-open--everyday-open-plan": 0x6fb8_19cd_aa00_a136,
+            "living-dining-open--everyday-open-plan": 0x6a16_2c21_1977_0390,
             "living-l-shaped--fireplace-gathering": 0xfe7f_0f3d_22f0_6c10,
             "living-l-shaped--tv-and-reading-corner": 0x887a_2920_179d_c823,
             "living-narrow--game-night": 0x11ae_c8f7_94a3_cdc9,

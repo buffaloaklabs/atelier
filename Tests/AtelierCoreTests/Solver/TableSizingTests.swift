@@ -38,22 +38,21 @@ struct TableSizingTests {
     }
 
     /// The review's I1: six chairs at a table whose range runs 1.2–2.4 m. Both lengths are candidates for each depth,
-    /// the book's pitch first (2.3 m, three a side) and then the narrower one (1.2 m, two a side and one at each end),
-    /// so a room too small for the longer table can still take the shorter one (decision 274).
+    /// the narrower pitch's first (1.2 m, two a side and one at each end) and then the book's (2.3 m, three a side)
+    /// (decision 274).
     @Test func bothPitchesAreCandidates() {
         let gap = RuleConstants.standard.diningChairGap
         let pitch = RuleConstants.standard.diningChairPitch
         let chairs = (1...6).map { S.item("chair-\($0)", .diningChair, zone: "dining", width: 0.45...0.45) }
         let table = S.item("table-1", .diningTable, zone: "dining", width: 1.2...2.4, depth: 0.9...0.9)
         let sizes = SizeChooser.tableSizes(for: table, chairs: chairs, slots: [], gap: gap, pitch: pitch)
-        #expect(sizes.map(\.width) == [2.3, 1.2], "\(sizes)")
+        #expect(sizes.map(\.width) == [1.2, 2.3], "\(sizes)")
     }
 
     /// In a room 3 × 4 m with a passage in a corner, the six chairs' layout with the 1.2 m table scores 0.929 and the
-    /// one with the 2.3 m table 0.648, each solved alone. Offered both, book's pitch first, the search returns only
-    /// 2.3 m tables: the beam does not reach the better, shorter one (decision 274; the fix round's report). This
-    /// records the behavior for the coordinator's ruling.
-    @Test(.disabled("the search keeps the longer table here; see decision 274"))
+    /// one with the 2.3 m table 0.648, each solved alone. Offered both, the narrower pitch's length first, the search
+    /// takes the shorter table (decision 274).
+    @Test
     func aRoomTooSmallForTheLongerTableTakesTheShorterOne() throws {
         let chairs = (1...6).map { S.item("chair-\($0)", .diningChair, zone: "dining", width: 0.45...0.45) }
         let table = S.item(
@@ -86,7 +85,7 @@ struct TableSizingTests {
         let table = S.item("table-1", .diningTable, width: 1.0...2.2, depth: 0.9...0.9)
         #expect(
             SizeChooser.tableSizes(for: table, chairs: four, slots: [], gap: gap, pitch: pitch).map(\.width) == [
-                1.55, 1.0,
+                1.0, 1.55,
             ])
         let short = S.item("table-2", .diningTable, width: 1.0...1.4, depth: 0.9...0.9)
         #expect(
