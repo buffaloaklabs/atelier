@@ -3,7 +3,7 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The right-hand panel: the score and its change with the layout's style, the invalid banner whenever the report
+    /// The right-hand panel: the score and its change with the layout's style, the room's type, the invalid banner whenever the report
     /// is not valid, the findings sorted by change, the style fit (decision 286), and the selected item.
     struct Inspector: View {
         @Bindable var model: StudioModel
@@ -13,6 +13,7 @@
             if let session = model.session, let report = model.displayedReport {
                 VStack(alignment: .leading, spacing: 0) {
                     scoreHeader(report: report, session: session)
+                    RoomSection(model: model)
                     if let banner = InspectorText.invalidBanner(report) {
                         InvalidBanner(text: banner, isRepairing: model.isRepairing, canRepair: model.canRepair) {
                             Task { await model.proposeRepair() }
@@ -120,6 +121,47 @@
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
             }
+        }
+    }
+
+    /// The inspector's Room section (decision 287): the room's type, a picker whose change is one undoable step,
+    /// "Change Room Type", saved to the room. Off where the other edits are.
+    struct RoomSection: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            HStack(spacing: 6) {
+                Text("ROOM")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer().frame(width: 4)
+                Text("Type")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Picker("Type", selection: selection) {
+                    ForEach(RoomTypeText.choices, id: \.self) { roomType in
+                        Text(RoomTypeText.name(roomType)).tag(Optional(roomType))
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .controlSize(.small)
+                .fixedSize()
+                .disabled(!model.canChangeRoomType)
+                .help("What kind of room this is, for every layout of it. Changing it is one step you can undo.")
+                Spacer()
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 8)
+        }
+
+        private var selection: Binding<RoomType?> {
+            Binding(
+                get: { model.activeRoomType },
+                set: { roomType in
+                    guard let roomType else { return }
+                    Task { await model.setRoomType(roomType) }
+                })
         }
     }
 

@@ -21,6 +21,11 @@ import Foundation
 /// - The profile follows the layout: it is the one of `profiles` whose ID the layout's `provenance.profileID` names,
 ///   else `nil`, so a layout naming a profile the session was not given is judged as none. A `setProfile` edit, and an
 ///   undo or redo across one, rescores the layout under the profile it then names (decision 285).
+/// - The room's type is changed here too (decision 287), as one undoable step on the variant being edited, "Change Room
+///   Type", so the Edit menu's Undo reaches it where it reaches every other edit. It writes `room.json` through
+///   `ProjectStore.setRoomType`, which refuses when the file holds another type than this session's room, and appends no
+///   history line, since `EditOperation` speaks of layouts alone. Undo and redo write the type back the same way. Other
+///   sessions of the same room take the new type through `adoptRoomType(_:)`; their undo steps stay their own.
 /// - A session made with `init(layout:variant:room:profiles:)` has no store and saves nothing.
 ///
 /// Evaluating the full report costs tens of milliseconds in a large room, so a caller on the main actor runs commits
@@ -30,7 +35,7 @@ public struct EditSession: Sendable {
     public static let maximumUndoSteps = 200
 
     public let variant: String
-    public let room: PreparedRoom
+    public private(set) var room: PreparedRoom
     /// The profiles a layout's style may name: the playbook's, for the studio.
     public let profiles: [DesignProfile]
     /// The one of `profiles` the layout names; `nil` when it names none, or one not in `profiles`.
@@ -47,16 +52,26 @@ public struct EditSession: Sendable {
     /// `maximumUndoSteps`, smaller in tests.
     var undoLimit = EditSession.maximumUndoSteps
 
-    /// One undoable change: the layouts on either side of it.
-    private struct Step: Sendable {
-        var name: String
-        var before: Layout
-        var after: Layout
+    /// One undoable change: the layouts on either side of it, or the room's type before and after.
+    private enum Step: Sendable {
+        case layout(name: String, before: Layout, after: Layout)
+        case roomType(before: RoomType, after: RoomType)
+
+        var name: String {
+            switch self {
+            case .layout(let name, _, _): name
+            case .roomType: EditSession.roomTypeStepName
+            }
+        }
     }
+
+    /// The Edit menu's name for a change of the room's type.
+    public static let roomTypeStepName = "Change Room Type"
 
     public var canUndo: Bool { !undoSteps.isEmpty }
     public var canRedo: Bool { !redoSteps.isEmpty }
-    /// "Move armchair-1", "Repair", … for the Edit menu; `nil` when there is nothing to undo or redo.
+    /// "Move armchair-1", "Repair", "Change Room Type", … for the Edit menu; `nil` when there is nothing to undo or
+    /// redo.
     public var undoName: String? { undoSteps.last?.name }
     public var redoName: String? { redoSteps.last?.name }
 
@@ -106,7 +121,7 @@ public struct EditSession: Sendable {
         if let refusal = result.refused.first { return .refused(refusal) }
         guard let edited = result.layout else { return .invalid(result.issues) }
         let commit = try commit(edited, operations: [operation], actor: actor, at: date)
-        push(Step(name: EditSession.stepName(operation), before: commit.previous, after: commit.committed))
+        push(.layout(name: EditSession.stepName(operation), before: commit.previous, after: commit.committed))
         return .applied(commit.change)
     }
 
@@ -125,7 +140,7 @@ public struct EditSession: Sendable {
         guard valid != self.layout else { return .applied(ReportDelta(before: report, after: report)) }
         let operations = LayoutDiff.operations(from: self.layout, to: valid)
         let commit = try commit(valid, operations: operations, actor: actor, at: date)
-        push(Step(name: name, before: commit.previous, after: commit.committed))
+        push(.layout(name: name, before: commit.previous, after: commit.committed))
         return .applied(commit.change)
     }
 
@@ -134,7 +149,12 @@ public struct EditSession: Sendable {
     @discardableResult
     public mutating func undo(at date: Date = Date()) throws(EditSessionError) -> Bool {
         guard let step = undoSteps.last else { return false }
-        _ = try commit(step.before, operations: LayoutDiff.operations(from: layout, to: step.before), at: date)
+        switch step {
+        case .layout(_, let before, _):
+            _ = try commit(before, operations: LayoutDiff.operations(from: layout, to: before), at: date)
+        case .roomType(let before, _):
+            _ = try commitRoomType(before)
+        }
         undoSteps.removeLast()
         redoSteps.append(step)
         return true
@@ -145,10 +165,54 @@ public struct EditSession: Sendable {
     @discardableResult
     public mutating func redo(at date: Date = Date()) throws(EditSessionError) -> Bool {
         guard let step = redoSteps.last else { return false }
-        _ = try commit(step.after, operations: LayoutDiff.operations(from: layout, to: step.after), at: date)
+        switch step {
+        case .layout(_, _, let after):
+            _ = try commit(after, operations: LayoutDiff.operations(from: layout, to: after), at: date)
+        case .roomType(_, let after):
+            _ = try commitRoomType(after)
+        }
         redoSteps.removeLast()
         undoSteps.append(step)
         return true
+    }
+
+    // MARK: The room's type
+
+    /// Gives the room the type `roomType` as one undoable step, "Change Room Type": writes it to `room.json` when the
+    /// session has a store, then rescores the layout, so anything that reads the type reads the new one. `nil`, and no
+    /// step, when the room already has that type. Throws `.store(.roomTypeChanged)` when the file holds another type
+    /// than this session's room.
+    public mutating func setRoomType(_ roomType: RoomType) throws(EditSessionError) -> EditOutcome? {
+        let before = room.room.roomType
+        guard roomType != before else { return nil }
+        let change = try commitRoomType(roomType)
+        push(.roomType(before: before, after: roomType))
+        return .applied(change)
+    }
+
+    /// Takes a type another session of the same room wrote: the room gets `roomType` and the layout is rescored, with
+    /// nothing saved and no step pushed.
+    public mutating func adoptRoomType(_ roomType: RoomType) {
+        guard roomType != room.room.roomType else { return }
+        room = room.withRoomType(roomType)
+        report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .full, profile: profile)
+    }
+
+    /// Writes `roomType` over this session's room's type and rescores; everything that can throw happens first.
+    private mutating func commitRoomType(_ roomType: RoomType) throws(EditSessionError) -> ReportDelta {
+        if let store {
+            do throws(ProjectStoreError) {
+                try store.setRoomType(roomType, expecting: room.room.roomType)
+            } catch {
+                throw .store(error)
+            }
+        }
+        let next = room.withRoomType(roomType)
+        let nextReport = RuleCatalog.standard.evaluate(prepared: next, layout: layout, mode: .full, profile: profile)
+        let change = ReportDelta(before: report, after: nextReport)
+        room = next
+        report = nextReport
+        return change
     }
 
     // MARK: Committing

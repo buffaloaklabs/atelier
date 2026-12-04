@@ -28,6 +28,15 @@
             }
         }
 
+        @Test func parsesTheRoomType() throws {
+            let options = try StudioLaunchOptions.parse(["app", "--room-type", "unspecified"])
+            #expect(options.roomType == .unspecified)
+            #expect(try StudioLaunchOptions.parse(["app"]).roomType == nil)
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--room-type", "kitchen")) {
+                try StudioLaunchOptions.parse(["app", "--room-type", "kitchen"])
+            }
+        }
+
         @Test func parsesHideSidebar() throws {
             #expect(try StudioLaunchOptions.parse(["app", "--hide-sidebar"]).hidesSidebar)
             #expect(try !StudioLaunchOptions.parse(["app"]).hidesSidebar)

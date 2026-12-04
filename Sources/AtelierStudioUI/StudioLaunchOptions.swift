@@ -3,7 +3,7 @@
     import Foundation
 
     /// What the app was asked to open, from its command line: the house, a room, a layout and a reference, Compare All
-    /// and its selected rule, an edit to make, and a screenshot to write before quitting, for UI checks (`just mac-app-shots`).
+    /// and its selected rule, an edit to make, a room type to set, and a screenshot to write before quitting, for UI checks (`just mac-app-shots`).
     public struct StudioLaunchOptions: Sendable, Equatable {
         /// `--house <dir>`: open this house in place of `House.standardURL()`.
         public var house: URL?
@@ -21,6 +21,9 @@
         public var rule: String?
         /// `--improve`: run Improve on the layout at launch, so a screenshot shows its sheet.
         public var improve = false
+        /// `--room-type <type>`: give the room this type at launch, as the inspector's Type picker would, so a
+        /// screenshot shows the sidebar and the inspector after the change (`livingRoom`, …, `unspecified`).
+        public var roomType: RoomType?
         /// `--hide-sidebar`: open with the sidebar collapsed.
         public var hidesSidebar = false
         /// `--screenshot <file.png>`: write the window to the file and quit.
@@ -104,6 +107,10 @@
                 case "--compare-all": options.compareAll = true
                 case "--hide-sidebar": options.hidesSidebar = true
                 case "--improve": options.improve = true
+                case "--room-type":
+                    let text = try value(for: argument)
+                    guard let roomType = RoomType(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.roomType = roomType
                 case "--rule": options.rule = try value(for: argument)
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--move":

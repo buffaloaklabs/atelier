@@ -32,15 +32,27 @@
         }
     }
 
-    /// A room in the sidebar: its name, and how many annotation gaps it still has open, or why it cannot be opened.
+    /// A room in the sidebar: its name with its type in words under it (decision 287), and how many annotation gaps it
+    /// still has open, or why it cannot be opened.
     private struct RoomRow: View {
         let room: StudioModel.RoomEntry
         let isSelected: Bool
 
         var body: some View {
             HStack {
-                Label(room.name, systemImage: "square.split.bottomrightquarter")
-                    .foregroundStyle(isSelected ? Color.white : Color.primary)
+                Label {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(room.name)
+                        if let roomType = room.roomType {
+                            Text(RoomTypeText.name(roomType))
+                                .font(.caption)
+                                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondary)
+                        }
+                    }
+                } icon: {
+                    Image(systemName: "square.split.bottomrightquarter")
+                }
+                .foregroundStyle(isSelected ? Color.white : Color.primary)
                 Spacer()
                 if let problem = room.problem {
                     Image(systemName: "exclamationmark.triangle.fill")

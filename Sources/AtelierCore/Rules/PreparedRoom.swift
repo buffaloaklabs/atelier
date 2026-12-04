@@ -15,7 +15,7 @@ import Foundation
 /// `RuleCatalog.evaluate(room:layout:constants:)`, byte for byte.
 public struct PreparedRoom: Sendable {
     /// The validated room.
-    public let room: Room
+    public private(set) var room: Room
     public let constants: RuleConstants
 
     let outline: Polygon
@@ -48,6 +48,14 @@ public struct PreparedRoom: Sendable {
     /// Validates `room` and prepares the validated copy.
     public init(_ room: Room, constants: RuleConstants = .standard) throws(ValidationError) {
         self.init(validated: try room.validated(), constants: constants)
+    }
+
+    /// This room with `roomType` in place of its own. Nothing prepared here reads the type, so everything else, the
+    /// clearance field and routes included, is shared with this one.
+    public func withRoomType(_ roomType: RoomType) -> PreparedRoom {
+        var copy = self
+        copy.room.roomType = roomType
+        return copy
     }
 
     /// Prepares a room that has already been validated.

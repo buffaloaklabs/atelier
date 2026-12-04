@@ -206,4 +206,32 @@ struct ProjectStoreTests {
         try store.removeVariant(named: "Cozy")
         #expect(try store.manifest().variants.map(\.name) == ["main"])
     }
+
+    @Test func setRoomTypeChangesOnlyTheType() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let before = try store.manifest().modifiedAt
+        let original = Samples.room.roomType
+        let other: RoomType = original == .bedroom ? .homeOffice : .bedroom
+        try store.setRoomType(other, expecting: original)
+        var expected = Samples.room
+        expected.roomType = other
+        #expect(try store.room() == expected)
+        #expect(try store.manifest().modifiedAt >= before)
+        // Read again from a new store, as a relaunch would.
+        #expect(try ProjectStore(url: package).room().roomType == other)
+    }
+
+    @Test func setRoomTypeRefusesWhenTheFileHoldsAnotherType() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        let original = Samples.room.roomType
+        let stale: RoomType = original == .other ? .bedroom : .other
+        #expect(throws: ProjectStoreError.roomTypeChanged(expected: stale.rawValue, found: original.rawValue)) {
+            try store.setRoomType(.diningRoom, expecting: stale)
+        }
+        #expect(try store.room().roomType == original)
+    }
 }

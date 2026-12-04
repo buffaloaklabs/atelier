@@ -197,6 +197,25 @@ public struct ProjectStore: Sendable {
         }
     }
 
+    /// Sets the room's `roomType` to `roomType` when `room.json` holds `expected`, changing nothing else in the file:
+    /// the room is written as read, not as validation normalizes it. Under the manifest lock, with the manifest's
+    /// `modifiedAt` brought up to now. Throws `roomTypeChanged` when the file holds another type, so a caller never
+    /// writes over someone else's choice.
+    public func setRoomType(_ roomType: RoomType, expecting expected: RoomType) throws(ProjectStoreError) {
+        try withManifestLock { () throws(ProjectStoreError) in
+            var room = try read(Room.self, from: ProjectStore.roomFile, supported: Room.currentSchemaVersion)
+            guard room.roomType == expected else {
+                throw .roomTypeChanged(expected: expected.rawValue, found: room.roomType.rawValue)
+            }
+            guard room.roomType != roomType else { return }
+            room.roomType = roomType
+            try write(room, to: ProjectStore.roomFile)
+            var manifest = try manifest()
+            manifest.modifiedAt = ProjectStore.now()
+            try write(manifest, to: ProjectStore.manifestFile)
+        }
+    }
+
     /// Adds a variant named `name`, starting as a copy of the variant named `copying`, or empty when that is `nil`.
     @discardableResult
     public func addVariant(named name: String, copying source: String?) throws(ProjectStoreError) -> VariantInfo {
@@ -625,6 +644,8 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     case wrongRoom(layoutRoom: String, projectRoom: String)
     /// A path inside the package that must be a real directory is a symbolic link or a file.
     case unsafePath(path: String)
+    /// `room.json` holds another room type than the one a change expected: someone else changed it.
+    case roomTypeChanged(expected: String, found: String)
 
     public var description: String {
         switch self {
@@ -660,6 +681,9 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
             "\(path) is a symbolic link or not a directory; the project store only writes inside its own package."
         case .wrongRoom(let layoutRoom, let projectRoom):
             "The layout is for room '\(layoutRoom)', but this project's room is '\(projectRoom)'."
+        case .roomTypeChanged(let expected, let found):
+            "The room's type changed on disk since it was read (\(expected) then, \(found) now); open the room again "
+                + "to see the change."
         }
     }
 }

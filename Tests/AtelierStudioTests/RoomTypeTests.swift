@@ -1,0 +1,127 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+@testable import AtelierStudio
+
+/// The room's type in words, and its change as one undoable step of an edit session (decision 287).
+final class RoomTypeTests {
+    private let directory: URL
+    private let house: House
+
+    init() throws {
+        directory = try temporaryDirectory()
+        house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func store() throws -> ProjectStore {
+        try house.store(forRoom: "living-rect")
+    }
+
+    private func open(_ variant: String = "good") throws -> EditSession {
+        let store = try store()
+        return try EditSession.open(store: store, variant: variant, room: try PreparedRoom(store.room()), profiles: [])
+    }
+
+    @Test func everyTypeHasItsWords() {
+        #expect(RoomTypeText.name(.livingRoom) == "Living room")
+        #expect(RoomTypeText.name(.bedroom) == "Bedroom")
+        #expect(RoomTypeText.name(.homeOffice) == "Home office")
+        #expect(RoomTypeText.name(.diningRoom) == "Dining room")
+        #expect(RoomTypeText.name(.other) == "Other")
+        #expect(RoomTypeText.name(.unspecified) == "Not set")
+        #expect(Set(RoomTypeText.choices) == Set(RoomType.allCases))
+        #expect(RoomTypeText.choices.count == RoomType.allCases.count)
+    }
+
+    @Test func changingTheTypeIsOneUndoableStepSavedToTheRoom() throws {
+        var session = try open()
+        #expect(session.room.room.roomType == .livingRoom)
+        let historyBefore = try store().history()
+        let outcome = try session.setRoomType(.bedroom)
+        guard case .applied = outcome else {
+            Issue.record("not applied: \(String(describing: outcome))")
+            return
+        }
+        #expect(session.room.room.roomType == .bedroom)
+        #expect(session.undoName == "Change Room Type")
+        #expect(try store().room().roomType == .bedroom)
+        // A new store reads it, as the app does after a relaunch.
+        #expect(try ProjectStore(url: store().url).room().roomType == .bedroom)
+        #expect(try house.store(forRoom: "living-rect").room().annotationGaps.isEmpty)
+        // No history line: `EditOperation` speaks of layouts.
+        #expect(try store().history() == historyBefore)
+
+        #expect(try session.undo())
+        #expect(session.room.room.roomType == .livingRoom)
+        #expect(try store().room().roomType == .livingRoom)
+        #expect(session.redoName == "Change Room Type")
+
+        #expect(try session.redo())
+        #expect(session.room.room.roomType == .bedroom)
+        #expect(try store().room().roomType == .bedroom)
+        #expect(!session.canRedo)
+    }
+
+    @Test func settingTheSameTypeChangesNothing() throws {
+        var session = try open()
+        #expect(try session.setRoomType(.livingRoom) == nil)
+        #expect(!session.canUndo)
+    }
+
+    @Test func notSetIsAGapAgain() throws {
+        var session = try open()
+        _ = try session.setRoomType(.unspecified)
+        #expect(try store().room().annotationGaps.contains(.roomTypeUnspecified))
+    }
+
+    @Test func undoRestoresTheTypeAcrossLayoutSteps() throws {
+        var session = try open()
+        let original = session.layout
+        _ = try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+        _ = try session.setRoomType(.homeOffice)
+        _ = try session.apply(.lock(itemID: "bookshelf-1"))
+        while try session.undo() {}
+        #expect(session.layout == original)
+        #expect(session.room.room.roomType == .livingRoom)
+        #expect(try store().room().roomType == .livingRoom)
+        #expect(try store().layout(variant: "good") == original)
+    }
+
+    @Test func aTypeChangedOnDiskIsRefused() throws {
+        var session = try open()
+        try store().setRoomType(.diningRoom, expecting: .livingRoom)
+        #expect(throws: EditSessionError.store(.roomTypeChanged(expected: "livingRoom", found: "diningRoom"))) {
+            _ = try session.setRoomType(.bedroom)
+        }
+        #expect(session.room.room.roomType == .livingRoom)
+        #expect(!session.canUndo)
+        #expect(try store().room().roomType == .diningRoom)
+    }
+
+    @Test func anotherSessionAdoptsTheType() throws {
+        var first = try open("good")
+        var second = try open("no-lamps")
+        _ = try first.setRoomType(.bedroom)
+        second.adoptRoomType(.bedroom)
+        #expect(second.room.room.roomType == .bedroom)
+        #expect(!second.canUndo)
+        // The second session's next layout edit saves over the room as it now stands.
+        _ = try second.apply(.lock(itemID: "sofa-1"))
+        #expect(try store().room().roomType == .bedroom)
+    }
+
+    @Test func aRoomWithoutAStoreChangesInMemory() throws {
+        let store = try store()
+        var session = EditSession(
+            layout: try store.layout(variant: "good"), variant: "good", room: try PreparedRoom(store.room()),
+            profiles: [])
+        _ = try session.setRoomType(.other)
+        #expect(session.room.room.roomType == .other)
+        #expect(try store.room().roomType == .livingRoom)
+    }
+}

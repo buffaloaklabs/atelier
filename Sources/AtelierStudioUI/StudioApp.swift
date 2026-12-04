@@ -56,6 +56,13 @@
                         }
                     }
                 }
+                if let roomType = options.roomType {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.setRoomType(roomType)
+                    }
+                }
                 if options.improve {
                     let previous = pendingEdit
                     pendingEdit = Task {

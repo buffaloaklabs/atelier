@@ -21,6 +21,8 @@
             public var name: String
             /// What the room still needs from a person (`Room.annotationGaps`); 0 when the room cannot be read.
             public var gapCount: Int
+            /// The room's type; `nil` when the room cannot be read.
+            public var roomType: RoomType?
             /// Why the room cannot be opened, when it cannot.
             public var problem: String?
         }
@@ -288,13 +290,15 @@
 
         private static func entry(_ room: HouseRoom) -> RoomEntry {
             guard room.problem == nil else {
-                return RoomEntry(id: room.slug, name: room.name, gapCount: 0, problem: room.problem)
+                return RoomEntry(id: room.slug, name: room.name, gapCount: 0, roomType: nil, problem: room.problem)
             }
             do {
-                let gaps = try ProjectStore(url: room.url).room().annotationGaps.count
-                return RoomEntry(id: room.slug, name: room.name, gapCount: gaps, problem: nil)
+                let read = try ProjectStore(url: room.url).room()
+                return RoomEntry(
+                    id: room.slug, name: room.name, gapCount: read.annotationGaps.count, roomType: read.roomType,
+                    problem: nil)
             } catch {
-                return RoomEntry(id: room.slug, name: room.name, gapCount: 0, problem: error.description)
+                return RoomEntry(id: room.slug, name: room.name, gapCount: 0, roomType: nil, problem: error.description)
             }
         }
 
@@ -789,13 +793,14 @@
             isImproving = false
         }
 
-        private typealias Work = @Sendable (inout EditSession) throws(EditSessionError) -> EditOutcome?
+        typealias Work = @Sendable (inout EditSession) throws(EditSessionError) -> EditOutcome?
 
         /// Runs `work` on a copy of the active session off the main actor, after every commit queued before it, and
         /// keeps the result in that variant's session unless the session was read again meanwhile. It updates that
         /// variant's badge when its room is shown, and sets the notice and the delta only when that variant is still
         /// the one shown.
-        private func commit(_ work: @escaping Work) async -> EditOutcome? {
+        @discardableResult
+        func commit(_ work: @escaping Work) async -> EditOutcome? {
             // The variant active when the edit was asked for, whatever is selected by the time it runs.
             guard let selectedRoom, let activeVariant else { return nil }
             let key = StudioModel.key(selectedRoom, activeVariant)
@@ -815,6 +820,10 @@
                 }.value
                 guard self.sessionGenerations[key, default: 0] == generation else { return nil }
                 self.sessions[key] = updated
+                // A room type changed, undone or redone here is the room's, so every session of the room takes it.
+                if updated.room.room.roomType != session.room.room.roomType {
+                    self.roomTypeChanged(to: updated.room.room.roomType, slug: selectedRoom, committedBy: key)
+                }
                 // A drag begun while this edit was queued moves on the layout that includes it (decision 262).
                 self.rebaseDrag(for: key, session: updated)
                 // The badge belongs to the variant committed, whatever is shown; the notice and the delta speak of
@@ -839,6 +848,17 @@
             }
             commits = Task { _ = await task.value }
             return await task.value
+        }
+
+        /// Gives every other open session of the room `slug`, and the open room, the type `roomType` that the session
+        /// `key` wrote, and reads the sidebar's rooms again for its type and gap count.
+        private func roomTypeChanged(to roomType: RoomType, slug: String, committedBy key: String) {
+            if let current = openRoom, current.slug == slug { openRoom?.room = current.room.withRoomType(roomType) }
+            for (other, var session) in sessions where other != key && other.hasPrefix("\(slug)/") {
+                session.adoptRoomType(roomType)
+                sessions[other] = session
+            }
+            reloadRooms()
         }
 
         private func finish(
