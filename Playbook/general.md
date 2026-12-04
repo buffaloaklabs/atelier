@@ -33,7 +33,7 @@ Rules: `routeAvoidsSeating`
 ### Symmetry and asymmetry
 
 Principle: Symmetry gives a room order: pieces of matching outline and size answer each other across an axis, though they need not be identical, and an off-center door can be answered by a piece of its height and width.
-In a plan: Pair pieces of matching outline across the focal axis, and answer an off-center door with a tall piece on the opposite side.
+In a plan: Pair pieces of matching outline across the focal axis, and answer an off-center door with a tall piece on the opposite side. Where a design profile's guidance asks for something else, such as pieces off center, the profile's guidance takes precedence.
 Source: Wharton and Codman, The Decoration of Houses (1897), ch. III
 Rules: `balance`
 
