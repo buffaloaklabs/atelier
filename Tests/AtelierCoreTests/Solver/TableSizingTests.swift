@@ -37,6 +37,42 @@ struct TableSizingTests {
         #expect(SizeChooser.tableSizes(for: short, chairs: Self.chairs(6), slots: [], gap: gap).map(\.width) == [1.4])
     }
 
+    /// The review's I1: six chairs at a table whose range runs 1.2–2.4 m. Both lengths are candidates for each depth,
+    /// the book's pitch first (2.3 m, three a side) and then the narrower one (1.2 m, two a side and one at each end),
+    /// so a room too small for the longer table can still take the shorter one (decision 274).
+    @Test func bothPitchesAreCandidates() {
+        let gap = RuleConstants.standard.diningChairGap
+        let pitch = RuleConstants.standard.diningChairPitch
+        let chairs = (1...6).map { S.item("chair-\($0)", .diningChair, zone: "dining", width: 0.45...0.45) }
+        let table = S.item("table-1", .diningTable, zone: "dining", width: 1.2...2.4, depth: 0.9...0.9)
+        let sizes = SizeChooser.tableSizes(for: table, chairs: chairs, slots: [], gap: gap, pitch: pitch)
+        #expect(sizes.map(\.width) == [2.3, 1.2], "\(sizes)")
+    }
+
+    /// In a room 3 × 4 m with a passage in a corner, the six chairs' layout with the 1.2 m table scores 0.929 and the
+    /// one with the 2.3 m table 0.648, each solved alone. Offered both, book's pitch first, the search returns only
+    /// 2.3 m tables: the beam does not reach the better, shorter one (decision 274; the fix round's report). This
+    /// records the behavior for the coordinator's ruling.
+    @Test(.disabled("the search keeps the longer table here; see decision 274"))
+    func aRoomTooSmallForTheLongerTableTakesTheShorterOne() throws {
+        let chairs = (1...6).map { S.item("chair-\($0)", .diningChair, zone: "dining", width: 0.45...0.45) }
+        let table = S.item(
+            "table-1", .diningTable, zone: "dining", width: 1.2...2.4, depth: 0.9...0.9, anchor: true)
+        let room = makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 3, z: 4), Vec2(x: 3, z: 0)],
+            openings: [
+                Opening(
+                    id: "passage-1", kind: .passage, wallID: "wall-1", offset: 0.1, width: 0.8, sillHeight: 0,
+                    height: 2.03)
+            ])
+        let intent = S.intent(
+            [table] + chairs, [.around(items: chairs.map(\.id), target: .item(id: "table-1"))],
+            zones: [ZoneIntent(id: "dining", purpose: .dining)])
+        let output = try S.solve(intent, in: room, options: SolverOptions())
+        let best = try #require(output.layouts.first, "\(output.unplaced) \(output.notes)")
+        #expect(best.layout.item("table-1")?.size.width == 1.2, "\(best.layout.item("table-1")?.size as Any)")
+    }
+
     /// The book's optimal place setting first (decision 274): four chairs at a 0.9 m deep table take 0.76 m each, two
     /// a side, where the chair's width plus the gap seats one a side and one at each end; a range too short for that
     /// falls back to the narrower pitch.
@@ -49,7 +85,9 @@ struct TableSizingTests {
         #expect(abs(SizeChooser.seatingLength(chairs: four, tableDepth: 0.9, gap: gap) - 0.65) < 1e-9)
         let table = S.item("table-1", .diningTable, width: 1.0...2.2, depth: 0.9...0.9)
         #expect(
-            SizeChooser.tableSizes(for: table, chairs: four, slots: [], gap: gap, pitch: pitch).map(\.width) == [1.55])
+            SizeChooser.tableSizes(for: table, chairs: four, slots: [], gap: gap, pitch: pitch).map(\.width) == [
+                1.55, 1.0,
+            ])
         let short = S.item("table-2", .diningTable, width: 1.0...1.4, depth: 0.9...0.9)
         #expect(
             SizeChooser.tableSizes(for: short, chairs: four, slots: [], gap: gap, pitch: pitch).map(\.width) == [1.0])

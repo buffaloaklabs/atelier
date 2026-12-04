@@ -426,7 +426,7 @@ struct PoseProposerTests {
         }
     }
 
-    /// Six chairs 0.45 m wide at a 2.3 × 0.9 m table, the size `SizeChooser.tableSizes` gives them at
+    /// Six chairs 0.45 m wide at a 2.3 × 0.9 m table, the size `SizeChooser.tableSizes` gives them first, at
     /// `diningChairPitch` (2.28 m, rounded up): each long side seats three at the book's 0.76 m place setting, center to
     /// center, and the ends none (decision 274). At a 1.8 m table the long sides hold two each at that pitch, so
     /// `chairsGoAroundTheTable` seats three a side at the chair's width plus the gap, as before.
@@ -437,7 +437,7 @@ struct PoseProposerTests {
         let sized = SizeChooser.tableSizes(
             for: intent, chairs: chairs, slots: [], gap: RuleConstants.standard.diningChairGap,
             pitch: RuleConstants.standard.diningChairPitch)
-        #expect(sized.map(\.width) == [2.3])
+        #expect(sized.map(\.width) == [2.3, 1.2])
         let table = F.item(
             "dining-table-1", .diningTable, width: 2.3, depth: 0.9, height: 0.75, x: 1.8, z: 2.135, yaw: 90)
         let ids = chairs.map(\.id)

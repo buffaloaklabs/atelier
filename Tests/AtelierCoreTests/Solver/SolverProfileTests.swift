@@ -38,7 +38,8 @@ struct SolverProfileTests {
     /// changed all three debug ones, whose reports gain its summary. Decisions 272 to 275 together changed all sixteen
     /// release outputs: every report gains the pendant rule's summary, and the two tiers, the dining walkway and the
     /// chair pitch rescore layouts and resize tables; the release digests were measured once, by `just solver-targets`,
-    /// at the pendant rule's commit.
+    /// at the pendant rule's commit. The review's I1, which offers each table both lengths, changed `everyday-dining`
+    /// and `everyday-open-plan` again.
     static let baseline: [String: UInt64] =
         S.isOptimized
         ? [
@@ -46,10 +47,10 @@ struct SolverProfileTests {
             "bedroom-bay--bedroom-office": 0x4eb7_fa31_a132_98dc,
             "bedroom-rect--calm-guest-room": 0x54aa_7fee_c310_7e89,
             "bedroom-rect--keeping-the-bed": 0x1eff_6ea1_f83d_7cc6,
-            "dining-rect--everyday-dining": 0xb8cb_1c44_911c_266a,
+            "dining-rect--everyday-dining": 0xc51c_6171_70ca_a56c,
             "dining-rect--keeping-the-table": 0x87f4_26cc_2510_6fec,
             "living-dining-open--dinner-party-hosts": 0x7f5a_fe50_f081_6161,
-            "living-dining-open--everyday-open-plan": 0xbf68_c858_72f5_2123,
+            "living-dining-open--everyday-open-plan": 0xda8b_d524_1e46_091a,
             "living-l-shaped--fireplace-gathering": 0xfe7f_0f3d_22f0_6c10,
             "living-l-shaped--tv-and-reading-corner": 0xdb75_890d_5d12_29f9,
             "living-narrow--game-night": 0x11ae_c8f7_94a3_cdc9,
