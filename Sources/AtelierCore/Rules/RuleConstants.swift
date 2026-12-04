@@ -584,6 +584,14 @@ public struct RuleConstants: Sendable, Equatable {
     /// finding 2: chairs side by side at 0.000 m came from `around`'s own spacing).
     public var diningChairGap = 0.15
 
+    /// The solver's `around`: the pitch it seats dining chairs at first, center to center along a side: 0.76 m (30″).
+    /// Where a table's sides cannot seat every chair at it, `around` and the table's sizing fall back to the chair's width
+    /// plus `diningChairGap`, 0.60–0.65 m for chairs 0.45–0.50 m wide, about the book's minimal 24 in. No rule reads it.
+    /// Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.2, "Optimum Place Setting" and
+    /// "Minimum Place Setting" (PDF pages 266–269 of the owner's ebook, which prints no book page): 30 in of table edge
+    /// per diner optimal, 24 in minimal (decision 274).
+    public var diningChairPitch = 0.76
+
     /// Where the solver hangs a wall-mounted item's center: 1.3 m (about 4′ 3″) above the floor, between a seated
     /// viewer's eye height for a screen (about 1.07 m) and the gallery convention for art (about 1.45 m). Source:
     /// interpretation (the controller's ruling of 2026-09-29 on the chunk C review's finding 9).

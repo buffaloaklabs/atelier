@@ -1058,7 +1058,11 @@ struct Proposer {
     }
 
     /// Around a table: evenly along its long sides, then its ends, fronts at its edge, facing it. The relation's items
-    /// fill the long sides first, as many to a side as fit side by side, then one to each end; this item's own seat
+    /// fill the long sides first, as many to a side as fit side by side, then one to each end; as many fit as a long
+    /// side holds at `diningChairPitch`, the book's optimal place setting, when the two long sides seat every member at
+    /// it, and else at the chair's width plus `diningChairGap` (decision 274), a choice that depends only on the
+    /// table's size, the chair's width and the members' count. `SizeChooser.tableSizes` sizes a table's long sides for
+    /// the book's pitch when its range allows; this item's own seat
     /// comes first, then the others no placed member has taken, then seats that slide along each planned side (see
     /// below). Seats along each side the plan left empty come back apart, as a last resort: `propose` offers them
     /// only when no other seat is clear, since the even-spacing preference alone would rank a lone chair at an end
@@ -1073,57 +1077,75 @@ struct Proposer {
         let endIndices = box.width >= box.depth ? [1, 3] : [0, 2]
         let longLength = max(box.width, box.depth)
         let shortLength = min(box.width, box.depth)
-        // Neighboring chairs on a side keep `diningChairGap` between them: the seat pitch.
+        // Neighboring chairs on a side keep `diningChairGap` between them. The seat pitch is the book's optimal place
+        // setting when the long sides seat every member at it, else the chair's width plus that gap.
         let gap = c.diningChairGap
-        let seat = size.width + gap
-        let perLong = max(1, Self.seats(along: longLength, pitch: seat))
-        let perEnd = max(0, Self.seats(along: shortLength, pitch: seat))
         let count = members.count
-        let onLong = min(count, 2 * perLong)
-        var bySide: [Int: Int] = [longIndices[0]: (onLong + 1) / 2, longIndices[1]: onLong / 2]
-        let rest = count - onLong
-        bySide[endIndices[0]] = min(perEnd, (rest + 1) / 2)
-        bySide[endIndices[1]] = min(perEnd, rest / 2)
+        let tight = size.width + gap
+        let roomy = max(tight, c.diningChairPitch)
+        let seatsAtRoomy = 2 * max(1, Self.seats(along: longLength, pitch: roomy))
         let others = placed.filter { members.contains($0.id) && $0.id != item.id }
         func chairPose(_ side: (index: Int, edge: Segment, normal: Vec2), at along: Double) -> Pose {
             let point = side.edge.a + side.edge.direction * along + side.normal * (size.depth / 2)
             return Pose(position: point, yawDegrees: allowed(yawDegrees(of: -side.normal)))
         }
-        var seats: [Pose] = []
-        var slid: [Pose] = []
-        var unplanned: [Pose] = []
-        for index in longIndices + endIndices {
-            let side = sides[index]
-            let n = bySide[index] ?? 0
-            let length = side.edge.length
-            guard n > 0 else {
-                // A side the even plan gave no seat (a table's ends when every chair fits on its long sides) still
-                // seats a chair the planned sides cannot: its middle, then its ends, then in steps of a seat's pitch.
-                var alongs = [length / 2]
-                if length >= size.width {
-                    alongs += [size.width / 2, length - size.width / 2]
-                    var along = size.width / 2 + seat
-                    while along < length - size.width / 2 - 1e-9 {
-                        alongs.append(along)
-                        along += seat
+        /// The even plan at `seat`'s pitch: its seats, the seats that slide along its sides, and the seats along the
+        /// sides it leaves empty.
+        func plan(_ seat: Double) -> (seats: [Pose], slid: [Pose], unplanned: [Pose]) {
+            let perLong = max(1, Self.seats(along: longLength, pitch: seat))
+            let perEnd = max(0, Self.seats(along: shortLength, pitch: seat))
+            let onLong = min(count, 2 * perLong)
+            var bySide: [Int: Int] = [longIndices[0]: (onLong + 1) / 2, longIndices[1]: onLong / 2]
+            let rest = count - onLong
+            bySide[endIndices[0]] = min(perEnd, (rest + 1) / 2)
+            bySide[endIndices[1]] = min(perEnd, rest / 2)
+            var seats: [Pose] = []
+            var slid: [Pose] = []
+            var unplanned: [Pose] = []
+            for index in longIndices + endIndices {
+                let side = sides[index]
+                let n = bySide[index] ?? 0
+                let length = side.edge.length
+                guard n > 0 else {
+                    // A side the even plan gave no seat (a table's ends when every chair fits on its long sides) still
+                    // seats a chair the planned sides cannot: its middle, then its ends, then in steps of a seat's
+                    // pitch.
+                    var alongs = [length / 2]
+                    if length >= size.width {
+                        alongs += [size.width / 2, length - size.width / 2]
+                        var along = size.width / 2 + seat
+                        while along < length - size.width / 2 - 1e-9 {
+                            alongs.append(along)
+                            along += seat
+                        }
                     }
+                    unplanned += alongs.map { chairPose(side, at: $0) }
+                    continue
                 }
-                unplanned += alongs.map { chairPose(side, at: $0) }
-                continue
+                let even = (0..<n).map { length * (Double($0) + 0.5) / Double(n) }
+                seats += even.map { chairPose(side, at: $0) }
+                // When an even seat is blocked (a column under the table's edge, a wall), seats that slide along the
+                // same side: the even spacing again for the seats still free on it, then each end, then a seat's width
+                // either way from each even position, at the seat pitch; every one keeps its center on the side.
+                let taken = others.filter { RelationGeometry.Context.aroundSide(of: $0.position, box)?.index == index }
+                    .count
+                let free = max(1, n - taken)
+                var alongs = (0..<free).map { length * (Double($0) + 0.5) / Double(free) }
+                if length >= size.width { alongs += [size.width / 2, length - size.width / 2] }
+                alongs += even.flatMap { [$0 - seat, $0 + seat] }
+                slid += alongs.filter { $0 >= -1e-9 && $0 <= length + 1e-9 }.map { chairPose(side, at: $0) }
             }
-            let even = (0..<n).map { length * (Double($0) + 0.5) / Double(n) }
-            seats += even.map { chairPose(side, at: $0) }
-            // When an even seat is blocked (a column under the table's edge, a wall), seats that slide along the same
-            // side: the even spacing again for the seats still free on it, then each end, then a seat's width either
-            // way from each even position, at the seat pitch; every one keeps its center on the side.
-            let taken = others.filter { RelationGeometry.Context.aroundSide(of: $0.position, box)?.index == index }
-                .count
-            let free = max(1, n - taken)
-            var alongs = (0..<free).map { length * (Double($0) + 0.5) / Double(free) }
-            if length >= size.width { alongs += [size.width / 2, length - size.width / 2] }
-            let shift = seat
-            alongs += even.flatMap { [$0 - shift, $0 + shift] }
-            slid += alongs.filter { $0 >= -1e-9 && $0 <= length + 1e-9 }.map { chairPose(side, at: $0) }
+            return (seats, slid, unplanned)
+        }
+        let (seats, slid, planned) = plan(seatsAtRoomy >= count ? roomy : tight)
+        var unplanned = planned
+        if seatsAtRoomy >= count && roomy > tight + 1e-9 {
+            // The narrower pitch's seats come back as a last resort, so a chair whose seats at the book's pitch are
+            // all blocked (a column, a wall, a door's approach) still finds one, as it did before decision 274. Not
+            // sooner: the middle of a long side, an even seat for a lone chair, would take the room of two at the
+            // book's pitch.
+            let fallback = plan(tight)
+            unplanned += fallback.seats + fallback.slid + fallback.unplanned
         }
         // A pose is free when no other member stands on it, and none on the same side stands closer than the gap.
         func isFree(_ pose: Pose) -> Bool {

@@ -50,14 +50,20 @@ public enum SizeChooser {
     /// The sizes for a table that `chairs` go `around`: `sizes(for:slots:)`'s depths and heights, each with the
     /// narrowest width in the table's range that gives the long side the chairs need (`seatingLength`), so the table is
     /// chosen for the chairs it must seat before any chair is placed. A wider table leaves the chairs no more room at a
-    /// table in a room and takes floor from the walkways around it. When the range cannot hold that length, every size
+    /// table in a room and takes floor from the walkways around it. The length is the one that seats them at `pitch`
+    /// (`diningChairPitch`, the book's optimal place setting) when the range holds it, else at a chair's width plus
+    /// `gap` (decision 274), the same choice `around` makes. When the range cannot hold that length either, every size
     /// takes the range's largest width, and the chairs that do not fit are left out. Duplicates are left out.
     public static func tableSizes(
-        for table: ItemIntent, chairs: [ItemIntent], slots: [WallSlot], gap: Double, lowFirst: Bool = false
+        for table: ItemIntent, chairs: [ItemIntent], slots: [WallSlot], gap: Double, pitch: Double = 0,
+        lowFirst: Bool = false
     ) -> [ItemSize] {
         var result: [ItemSize] = []
         for var size in sizes(for: table, slots: slots, lowFirst: lowFirst) {
-            let needed = seatingLength(chairs: chairs, tableDepth: size.depth, gap: gap)
+            let roomy = seatingLength(chairs: chairs, tableDepth: size.depth, gap: gap, pitch: pitch)
+            let needed =
+                roomy <= table.widthRange.max + 1e-9
+                ? roomy : seatingLength(chairs: chairs, tableDepth: size.depth, gap: gap)
             size.width = rounded(
                 min(max(needed, table.widthRange.min), table.widthRange.max), in: table.widthRange, direction: .up)
             if size.width < needed - 1e-9 { size.width = table.widthRange.max }
@@ -76,14 +82,19 @@ public enum SizeChooser {
     /// Every member counts as a chair as wide as the widest its range allows, whatever its kind: every recorded
     /// `around` is dining chairs at a dining table, so a member of another kind (a bench along one side) is parked
     /// until one is written.
-    public static func seatingLength(chairs: [ItemIntent], tableDepth: Double, gap: Double) -> Double {
+    ///
+    /// With a `pitch` above a chair's width plus `gap`, each chair takes `pitch` instead of `width + gap`: the length
+    /// that seats them at the book's optimal place setting (decision 274).
+    public static func seatingLength(chairs: [ItemIntent], tableDepth: Double, gap: Double, pitch: Double = 0) -> Double
+    {
         guard let width = chairs.map(\.widthRange.max).max(), !chairs.isEmpty else { return 0 }
+        let seat = max(width + gap, pitch)
         // The tolerance is inside the quotient, so a depth that holds exactly one chair counts it.
-        let perEnd = max(0, Int(((tableDepth - gap) / (width + gap) + 1e-9).rounded(.down)))
+        let perEnd = max(0, Int(((tableDepth - gap) / seat + 1e-9).rounded(.down)))
         let onLong = max(chairs.count - 2 * perEnd, 0)
         let perSide = (onLong + 1) / 2
         guard perSide > 0 else { return 0 }
-        return Double(perSide) * (width + gap)
+        return Double(perSide) * seat
     }
 
     /// Up to three sizes for a rug that serves `members` (placed items, each with the legs its `onRug` relation asks

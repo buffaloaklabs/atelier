@@ -180,6 +180,7 @@ enum RuleConstantsPerturbations {
         number("besideDefaultGap", \.besideDefaultGap),
         number("besideFrontShare", \.besideFrontShare),
         number("diningChairGap", \.diningChairGap),
+        number("diningChairPitch", \.diningChairPitch),
         number("wallMountCenterHeight", \.wallMountCenterHeight),
         number("droppedItemPenalty", \.droppedItemPenalty),
     ]

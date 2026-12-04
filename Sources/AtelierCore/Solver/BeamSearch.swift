@@ -256,7 +256,8 @@ struct BeamSearch {
         let lowFirst = SizeChooser.prefersLow(search.profile)
         guard !chairs.isEmpty else { return SizeChooser.sizes(for: item, slots: slots, lowFirst: lowFirst) }
         return SizeChooser.tableSizes(
-            for: item, chairs: chairs, slots: slots, gap: search.room.constants.diningChairGap, lowFirst: lowFirst)
+            for: item, chairs: chairs, slots: slots, gap: search.room.constants.diningChairGap,
+            pitch: search.room.constants.diningChairPitch, lowFirst: lowFirst)
     }
 
     /// `candidates` with those that leave a pose for every dependent of `item` (`PlacementOrder.dependents`) moved to

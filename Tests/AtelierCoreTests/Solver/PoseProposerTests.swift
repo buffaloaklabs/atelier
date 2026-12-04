@@ -426,6 +426,46 @@ struct PoseProposerTests {
         }
     }
 
+    /// Six chairs 0.45 m wide at a 2.3 × 0.9 m table, the size `SizeChooser.tableSizes` gives them at
+    /// `diningChairPitch` (2.28 m, rounded up): each long side seats three at the book's 0.76 m place setting, center to
+    /// center, and the ends none (decision 274). At a 1.8 m table the long sides hold two each at that pitch, so
+    /// `chairsGoAroundTheTable` seats three a side at the chair's width plus the gap, as before.
+    @Test func chairsAroundATableTakeTheOptimalPlaceSettingFirst() throws {
+        let room = try PreparedRoom(try fixtureCatalog.room("dining-rect"))
+        let chairs = (1...6).map { SolverFixtures.item("dining-chair-\($0)", .diningChair, width: 0.45...0.45) }
+        let intent = SolverFixtures.item("dining-table-1", .diningTable, width: 1.2...2.4, depth: 0.9...0.9)
+        let sized = SizeChooser.tableSizes(
+            for: intent, chairs: chairs, slots: [], gap: RuleConstants.standard.diningChairGap,
+            pitch: RuleConstants.standard.diningChairPitch)
+        #expect(sized.map(\.width) == [2.3])
+        let table = F.item(
+            "dining-table-1", .diningTable, width: 2.3, depth: 0.9, height: 0.75, x: 1.8, z: 2.135, yaw: 90)
+        let ids = chairs.map(\.id)
+        let around = Relationship.around(items: ids, target: .item(id: "dining-table-1"))
+        let size = ItemSize(width: 0.45, depth: 0.52, height: 0.9)
+        var placed = [table]
+        for id in ids {
+            let item = I.intentItem(id, .diningChair)
+            let proposal = poses(item, size: size, [around], placed: placed, in: room)
+            let pose = try #require(proposal.poses.first, "\(id): \(proposal.reason ?? "")")
+            placed.append(try standing(item, size, pose, placed, room))
+        }
+        let sides = RelationGeometry.Context.sides(of: table.footprint)
+        var bySide: [Int: [PlacedItem]] = [:]
+        for chair in placed.dropFirst() {
+            let side = try #require(RelationGeometry.Context.aroundSide(of: chair.position, table.footprint))
+            bySide[side.index, default: []].append(chair)
+        }
+        #expect(bySide.values.map(\.count).sorted() == [3, 3], "\(placed.map { ($0.id, $0.position) })")
+        for (index, members) in bySide {
+            let direction = sides[index].edge.direction
+            let alongs = members.map { $0.position.dot(direction) }.sorted()
+            for (a, b) in zip(alongs, alongs.dropFirst()) {
+                #expect(b - a >= RuleConstants.standard.diningChairPitch - 1e-6, "side \(index): \(alongs)")
+            }
+        }
+    }
+
     /// Six chairs at a 1.4 × 0.5 m table whose long sides hold only two each at `diningChairGap` and whose ends hold
     /// none clear of the corner chairs: exactly four are seated, neighbors keep the gap, and the fifth and sixth get no
     /// pose (the re-review's N5).

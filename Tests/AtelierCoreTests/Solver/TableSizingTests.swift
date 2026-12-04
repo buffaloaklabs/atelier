@@ -36,6 +36,27 @@ struct TableSizingTests {
         let short = S.item("table-2", .diningTable, width: 1.0...1.4, depth: 0.6...0.6)
         #expect(SizeChooser.tableSizes(for: short, chairs: Self.chairs(6), slots: [], gap: gap).map(\.width) == [1.4])
     }
+
+    /// The book's optimal place setting first (decision 274): four chairs at a 0.9 m deep table take 0.76 m each, two
+    /// a side, where the chair's width plus the gap seats one a side and one at each end; a range too short for that
+    /// falls back to the narrower pitch.
+    @Test func aTableIsSizedAtTheOptimalPlaceSettingFirst() {
+        let gap = RuleConstants.standard.diningChairGap
+        let pitch = RuleConstants.standard.diningChairPitch
+        #expect(pitch == 0.76)
+        let four = Self.chairs(4)
+        #expect(abs(SizeChooser.seatingLength(chairs: four, tableDepth: 0.9, gap: gap, pitch: pitch) - 1.52) < 1e-9)
+        #expect(abs(SizeChooser.seatingLength(chairs: four, tableDepth: 0.9, gap: gap) - 0.65) < 1e-9)
+        let table = S.item("table-1", .diningTable, width: 1.0...2.2, depth: 0.9...0.9)
+        #expect(
+            SizeChooser.tableSizes(for: table, chairs: four, slots: [], gap: gap, pitch: pitch).map(\.width) == [1.55])
+        let short = S.item("table-2", .diningTable, width: 1.0...1.4, depth: 0.9...0.9)
+        #expect(
+            SizeChooser.tableSizes(for: short, chairs: four, slots: [], gap: gap, pitch: pitch).map(\.width) == [1.0])
+        // A chair wider than the pitch less the gap keeps its own width plus the gap.
+        let wide = Self.chairs(2, width: 0.65...0.65)
+        #expect(abs(SizeChooser.seatingLength(chairs: wide, tableDepth: 0.5, gap: gap, pitch: pitch) - 0.8) < 1e-9)
+    }
 }
 
 /// Run by `just solver-targets` with the other release-only solver tests.
