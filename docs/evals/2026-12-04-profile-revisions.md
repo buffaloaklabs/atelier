@@ -54,20 +54,28 @@ The 16 hand intents solved with seed 1, every layout hard-valid both ways. Each 
 | No profile | 2 of 8 | 2 of 8 | 1 of 8 | 2 of 11 | 5 of 11 | 0.58 | 0.31 | 0.96 |
 | `classical-symmetry` | 2 of 8 | 3 of 8 | 1 of 8 | 3 of 11 | 8 of 11 | 0.65 | 0.24 | 0.95 |
 
-The cases with a main group, `symmetry` and `focalAxisOffset` with no profile, then under the profile:
+Each case's fit under `classical-symmetry`, with no profile, then under the profile. The mean miss is `ProfileFit.miss`, the mean of the targeted readings' capped misses. `symmetry` and `focalAxisOffset` are measured only in the eight cases with a main group. The per-case values come from the same two solves, read again by the same build's `atelier profiles fit --profile classical-symmetry --json`, with no new solve.
 
-| Case | `symmetry` | `focalAxisOffset` (m) |
-|---|---|---|
-| `dinner-party-hosts` | 0.53 → 0.63 | 0.55 → 0.30 |
-| `everyday-open-plan` | 0.27 → 0.27 | 1.31 → 1.26 |
-| `fireplace-gathering` | 0.28 → 0.03 | 0.30 → 0.41 |
-| `tv-and-reading-corner` | 1.00 → 1.00 | 0.00 → 0.00 |
-| `game-night` | 0.30 → 0.20 | 1.02 → 1.58 |
-| `long-and-lean` | 0.87 → 1.00 | 0.06 → 0.00 |
-| `family-movie-nights` | 0.25 → 0.75 | 1.51 → 0.00 |
-| `keeping-the-sofa` | 0.36 → 0.38 | 0.34 → 0.36 |
+| Case | Mean miss | `symmetry` | `focalAxisOffset` (m) |
+|---|---|---|---|
+| `bay-window-reading` | 0.333 → 0.333 | — | — |
+| `bedroom-office` | 0.167 → 0.167 | — | — |
+| `calm-guest-room` | 0.200 → 0.000 | — | — |
+| `keeping-the-bed` | 0.000 → 0.000 | — | — |
+| `everyday-dining` | 0.167 → 0.167 | — | — |
+| `keeping-the-table` | 0.000 → 0.000 | — | — |
+| `dinner-party-hosts` | 0.550 → 0.314 | 0.53 → 0.63 | 0.55 → 0.30 |
+| `everyday-open-plan` | 0.714 → 0.714 | 0.27 → 0.27 | 1.31 → 1.26 |
+| `fireplace-gathering` | 0.270 → 0.282 | 0.28 → 0.03 | 0.30 → 0.41 |
+| `tv-and-reading-corner` | 0.222 → 0.222 | 1.00 → 1.00 | 0.00 → 0.00 |
+| `game-night` | 0.708 → 0.438 | 0.30 → 0.20 | 1.02 → 1.58 |
+| `long-and-lean` | 0.250 → 0.210 | 0.87 → 1.00 | 0.06 → 0.00 |
+| `family-movie-nights` | 0.571 → 0.200 | 0.25 → 0.75 | 1.51 → 0.00 |
+| `keeping-the-sofa` | 0.399 → 0.401 | 0.36 → 0.38 | 0.34 → 0.36 |
+| `keeping-the-desk` | 0.286 → 0.286 | — | — |
+| `video-calls` | 0.125 → 0.125 | — | — |
 
-The profile lowers the mean miss in four cases (`dinner-party-hosts`, `game-night`, `long-and-lean`, `family-movie-nights`), most by its other targets, and centers `family-movie-nights`'s group on its TV. `fireplace-gathering`, entry 248's case, does not move the right way: under the profile its group stands farther off the hearth's axis (0.41 m against 0.30 m) and its symmetry falls (0.03 against 0.28), so the focal-axis target alone does not fix the beam's path there (entries 226 and 248). `game-night` trades both readings for its other targets, with a lower mean miss.
+The profile lowers the mean miss in five cases. Four have a main group: `dinner-party-hosts`, `game-night`, `long-and-lean` and `family-movie-nights`. The fifth is `calm-guest-room`, which has none. It raises the miss slightly in two: `fireplace-gathering` (0.270 to 0.282) and `keeping-the-sofa` (0.399 to 0.401). The rest are unchanged. Most of the gain comes from the other targets. The profile centers `family-movie-nights`'s group on its TV. `fireplace-gathering`, entry 248's case, does not move the right way: under the profile its group stands farther off the hearth's axis (0.41 m against 0.30 m) and its symmetry falls (0.03 against 0.28). So the focal-axis target alone does not fix the beam's path there (entries 226 and 248; the coordinator's ruling is entry 282). `game-night` trades both readings for its other targets and ends with a lower mean miss.
 
 ## The release tests
 
