@@ -38,8 +38,11 @@
         /// Gives the active layout the style `profileID` (`nil` for none) as one undoable step, "Change Style", which
         /// rescores it under that profile. Nothing when the layout already has it or the style may not change.
         public func setStyle(_ profileID: String?) async {
-            guard canChangeStyle, profileID != activeStyleID else { return }
-            await apply(.setProfile(profileID: profileID))
+            guard canChangeStyle else { return }
+            // Compared inside the commit, after the edits queued before it, as a nudge reads its item.
+            await apply(computing: { session in
+                session.layout.provenance.profileID == profileID ? nil : .setProfile(profileID: profileID)
+            })
         }
 
         /// The profile the style fit section measures: the active layout's own, else the one chosen there.

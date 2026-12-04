@@ -17,8 +17,10 @@ public enum StyleFitText {
         }
 
         public var measure: TendencyMeasure
-        /// The CLI's name for the reading, the measure's raw value: "openFloor".
+        /// The reading in words for people: "Seats with a table and lamp".
         public var name: String
+        /// The CLI's name for the reading, the measure's raw value: "seatsServed"; the row's help text.
+        public var id: String
         /// "at least 0.85", "at most 0′ 6″", "0.45 to 0.75", "exactly 1".
         public var target: String
         /// "0.62", "1′ 4″", "n/a".
@@ -53,8 +55,34 @@ public enum StyleFitText {
                 case (nil, _): .nothingToMeasure
                 }
             return Row(
-                measure: reading.measure, name: reading.measure.rawValue,
+                measure: reading.measure, name: name(of: reading.measure), id: reading.measure.rawValue,
                 target: Self.target(target), reading: value(reading.value, of: reading.measure), status: status)
+        }
+    }
+
+    /// A reading's name in words, as the inspector's findings name their rules in words; the CLI's `profiles fit`
+    /// prints the raw value (`seatsServed`), which the row keeps as its help text.
+    public static func name(of measure: TendencyMeasure) -> String {
+        switch measure {
+        case .openFloor: "Open floor"
+        case .symmetry: "Symmetry about the focal point"
+        case .focalAxisOffset: "Group off the focal axis"
+        case .floated: "Seats floated off the walls"
+        case .seatingGroups: "Seating groups"
+        case .seatsServed: "Seats with a table and lamp"
+        case .lowness: "Low seats and tables"
+        case .tallPieces: "Tall pieces"
+        case .tallPiecesAgainstWalls: "Tall pieces against walls"
+        case .lampsPerTenSquareMeters: "Lamps for the floor area"
+        case .ceilingLightShare: "Ceiling lights' share"
+        case .rugs: "Rugs"
+        case .rugsOffDirections: "Rugs turned off the room's lines"
+        case .plants: "Plants"
+        case .angledPieces: "Angled pieces"
+        case .storageWalls: "Walls with storage"
+        case .casesUnderWindows: "Low cases under windows"
+        case .naturalFocalZones: "Seating facing a window or fire"
+        case .diningGap: "Dining apart from lounge seats"
         }
     }
 
@@ -103,7 +131,8 @@ public enum StyleFitText {
         }
     }
 
-    /// A number to two decimals with trailing zeros dropped, as the CLI's `ReportFormatter.number` writes it.
+    /// A number to two decimals with trailing zeros dropped, as the CLI's `ReportFormatter.number` writes it; the two
+    /// are kept alike by hand, since `AtelierStudio` does not import `AtelierDesigner`.
     static func number(_ value: Double) -> String {
         var text = String(format: "%.2f", value)
         while text.hasSuffix("0") { text.removeLast() }
@@ -119,7 +148,8 @@ public enum StyleFitText {
         perTenSquareMeters * squareMetersPerHundredSquareFeet / 10
     }
 
-    /// A deferral as `atelier check --profile` lists it: "DEFERRED balance → symmetry (sofa-1), scored 0.62, balance
+    /// A deferral as `atelier check --profile` lists it, the same text as `ReportFormatter.deferralLine`, kept alike by
+    /// hand: "DEFERRED balance → symmetry (sofa-1), scored 0.62, balance
     /// deferred 40%".
     public static func deferralLine(_ deferral: RuleDeferral) -> String {
         var line = "DEFERRED \(deferral.ruleID) → \(deferral.dimension.rawValue)"

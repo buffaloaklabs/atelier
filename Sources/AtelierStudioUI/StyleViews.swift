@@ -56,7 +56,7 @@
     }
 
     /// The inspector's style fit section (decision 286): each target the profile sets, with the reading, whether it is
-    /// met and the miss as a bar and a number, in the words of `atelier profiles fit`; then the findings the profile
+    /// met and the miss as a bar and a number, each reading named in words with the CLI's ID as its help; then the findings the profile
     /// defers, as `atelier check --profile` lists them. A layout with no style is measured against a profile chosen
     /// here. All of it reads the session's layout, so it holds during a drag.
     struct StyleFitSection: View {
@@ -91,7 +91,7 @@
                 if let fit = model.styleFit, let profile = model.fitProfile {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 5) {
-                            ForEach(StyleFitText.rows(fit), id: \.name) { row in
+                            ForEach(StyleFitText.rows(fit), id: \.id) { row in
                                 StyleFitRow(row: row)
                             }
                             let deferrals = model.session?.profile == nil ? [] : model.deferralLines
@@ -110,7 +110,7 @@
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxHeight: 300)
+                    .frame(maxHeight: 420)
                 }
             }
             .padding(.top, 4)
@@ -137,7 +137,7 @@
         }
     }
 
-    /// One target: its status, the CLI's name for the reading and the miss as a bar, over the target and the reading.
+    /// One target: its status, the reading in words and the miss as a bar, over the target and the reading.
     struct StyleFitRow: View {
         let row: StyleFitText.Row
 
@@ -145,26 +145,37 @@
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 symbol.frame(width: 14)
                 VStack(alignment: .leading, spacing: 1) {
-                    HStack(alignment: .center, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(row.name)
                             .font(.callout)
-                            .lineLimit(1)
+                            .lineLimit(2)
+                            .layoutPriority(1)
+                        Spacer(minLength: 4)
+                        Text(row.statusText)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize()
+                    }
+                    HStack(alignment: .center, spacing: 6) {
+                        Text("target \(row.target) · reads \(row.reading)")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(2)
                         Spacer(minLength: 4)
                         if case .outside(let miss) = row.status {
                             MissBar(miss: miss)
                         }
-                        Text(row.missText ?? row.statusText)
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                        if let missText = row.missText {
+                            Text(missText)
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
-                    Text("target \(row.target) · reads \(row.reading)")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
                 }
             }
-            .help("\(row.name): target \(row.target), reads \(row.reading), \(row.statusText)")
+            // The reading's ID, as `atelier profiles fit` prints it.
+            .help("\(row.id): target \(row.target), reads \(row.reading), \(row.statusText)")
         }
 
         @ViewBuilder

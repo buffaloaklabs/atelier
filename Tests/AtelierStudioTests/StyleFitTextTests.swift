@@ -58,12 +58,26 @@ struct StyleFitTextTests {
 
     @Test func rowsAreTheTargetedReadingsInOrder() {
         let rows = StyleFitText.rows(Self.fit())
-        #expect(rows.map(\.name) == ["symmetry", "focalAxisOffset", "diningGap"])
+        #expect(rows.map(\.id) == ["symmetry", "focalAxisOffset", "diningGap"])
+        #expect(
+            rows.map(\.name) == [
+                "Symmetry about the focal point", "Group off the focal axis", "Dining apart from lounge seats",
+            ])
         #expect(rows[0].target == "at least 0.85" && rows[0].reading == "0.60")
         #expect(rows[0].status == .outside(miss: 1) && rows[0].statusText == "outside")
         #expect(rows[0].missText == "miss 1.00")
         #expect(rows[1].reading == "0′ 4″" && rows[1].statusText == "inside" && rows[1].missText == nil)
         #expect(rows[2].reading == "n/a" && rows[2].statusText == "nothing to measure" && rows[2].missText == nil)
+    }
+
+    /// Every reading has a name in words, not its ID, and no two share one.
+    @Test func everyReadingHasANameInWords() {
+        let names = TendencyMeasure.allCases.map(StyleFitText.name(of:))
+        #expect(names.allSatisfy { $0.first?.isUppercase == true })
+        #expect(Set(names).count == TendencyMeasure.allCases.count)
+        for measure in TendencyMeasure.allCases {
+            #expect(StyleFitText.name(of: measure) != measure.rawValue, "\(measure)")
+        }
     }
 
     @Test func theSummaryCountsTargetsMet() {

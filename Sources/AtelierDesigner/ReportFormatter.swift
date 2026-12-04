@@ -106,6 +106,7 @@ public enum ReportFormatter {
         return lines.joined(separator: "\n") + "\n"
     }
 
+    /// The studio's `StyleFitText.deferralLine` writes the same text; keep the two alike.
     /// `DEFERRED balance → symmetry`, with the items the finding names, what it scored and, for a graded deferral, the
     /// share deferred (`balance deferred 40%`).
     static func deferralLine(_ deferral: RuleDeferral) -> String {
@@ -184,6 +185,7 @@ public enum ReportFormatter {
     }
 
     /// Up to two decimals, without trailing zeros.
+    /// The studio's `StyleFitText.number` writes numbers the same way; keep the two alike.
     public static func number(_ value: Double) -> String {
         var text = String(format: "%.2f", value)
         while text.hasSuffix("0") { text.removeLast() }
