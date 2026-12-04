@@ -61,6 +61,18 @@
         }
 
         private func section(_ title: String, empty: String, lines: [String]) -> some View {
+            SheetSection(title: title, empty: empty, lines: lines)
+        }
+    }
+
+    /// A titled list in a proposal's sheet, or what it says when the list is empty; repair's and Improve's sheets share
+    /// it.
+    struct SheetSection: View {
+        let title: String
+        let empty: String
+        let lines: [String]
+
+        var body: some View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(title.uppercased())
                     .font(.caption2.weight(.semibold))
@@ -78,7 +90,8 @@
                             }
                         }
                     }
-                    .frame(maxHeight: 160)
+                    // Tall enough for every line up to 160 points, so a short list is never cut off.
+                    .frame(minHeight: min(CGFloat(lines.count) * 20, 160), maxHeight: 160)
                 }
             }
         }

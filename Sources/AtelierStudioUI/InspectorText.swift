@@ -111,6 +111,11 @@
             return (all.filter(needsAttention), all.filter { !needsAttention($0) })
         }
 
+        /// Whether a soft finding of the report fails, so Improve is offered beside the findings (decision 271).
+        static func hasFailingSoftFinding(_ report: RuleReport) -> Bool {
+            report.findings.contains { $0.severity != .hard && $0.status == .fail }
+        }
+
         /// A change in words for its badge; `nil` for `unchanged`.
         static func change(_ change: ReportDelta.Change) -> String? {
             switch change {

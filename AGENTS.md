@@ -23,6 +23,8 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
                           `SizeChooser`, `PoseProposer`, `QuickChecks`, and the search: `LayoutSolver`, `BeamSearch`,
                           `HillClimb`, `Diversity`
   Repair/                 `LayoutRepairer`: the nearest moves that clear a layout's hard failures, or a rejection
+  Improve/                `LayoutImprover`: the solver's hill climb from a placed layout, locked items fixed, for a
+                          higher soft score
   Edits/                  `EditApplier`: a critic's `move`, `rotate` and `remove`, and a person's `lock`, `unlock`,
                           `resize` and `place`, applied through the validator
   Critique/               `CandidateComparison`: the table a critic reads, candidates side by side in Core's numbers
@@ -58,7 +60,7 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           `AtelierStudio`. `StudioModel` (the window's state, one `EditSession` per variant; `StudioModel+Editing`, the
                           drag, keys and inspector edits), `StudioApp` and `StudioWindow`, `StudioToolbar`, `Sidebar`,
                           `CanvasArea` and `PlanCanvas` (the plans), `LayoutStrip`, `Inspector`, `FindingRow` and
-                          `InspectorText`, `RepairSheet`, `CompareAllView`, `StudioCommands` (the Edit menu's Undo,
+                          `InspectorText`, `RepairSheet`, `ImproveSheet` and `ImproveText`, `CompareAllView`, `StudioCommands` (the Edit menu's Undo,
                           Redo and Delete, the View menu's sidebar item and the Layout menu), `StudioPlaybook`, `StudioLaunchOptions` (the command line) and `WindowSnapshot`
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
@@ -180,7 +182,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 | `swift run atelier eval ledger [--verbose]` / `eval record-manual --model <name> --note <text>` | Print the budget ledger (`ATELIER_DATA_DIR/evals/ledger.json`); count a call made by hand. |
 | `swift run atelier capture --help` | Extract rooms from Vision Pro or RoomPlan captures, convert a tape-measure worksheet, compare, synthesize. |
 | `just mac-app` | Generate `Apps/AtelierMac/AtelierMac.xcodeproj` and build Drawing Room, the studio app (`com.buffaloak.Atelier.Studio`, team `2T9N6267MP`, not sandboxed, the playbook as a resource), in release with `-allowProvisioningUpdates` into its own derived data, `Apps/AtelierMac/build/` (gitignored), and print the app bundle's path, `Apps/AtelierMac/build/Build/Products/Release/Drawing Room.app`. Not part of `just check`: `swift test` compiles the views (decision 255). |
-| `just mac-app-shots` | Build the app, open the made-up fixture house in it (`--fixture-house build/studio-house`, room `living-rect`) six times, and write the window each time with `--screenshot`, which waits for the evaluations, writes the PNG and quits; no screen-recording permission needed. It writes to `build/screenshots/`: `living-rect.png` (`good` with `no-lamps` as the reference), `living-rect-no-sidebar.png` (the same with `--hide-sidebar`), `living-rect-edited.png` (after `--move armchair-1@3.35,0.75`), `living-rect-invalid.png` (`chair-in-door-swing`), `living-rect-dragging.png` (mid-drag, `--drag armchair-1@3.35,0.75`) and `living-rect-compare.png` (`--compare-all --rule primaryWalkway`). Look at the PNGs after UI work. |
+| `just mac-app-shots` | Build the app, open the made-up fixture house in it (`--fixture-house build/studio-house`, room `living-rect`) seven times, and write the window each time with `--screenshot`, which waits for the evaluations, writes the PNG and quits; no screen-recording permission needed. It writes to `build/screenshots/`: `living-rect.png` (`good` with `no-lamps` as the reference), `living-rect-no-sidebar.png` (the same with `--hide-sidebar`), `living-rect-edited.png` (after `--move armchair-1@3.35,0.75`), `living-rect-invalid.png` (`chair-in-door-swing`), `living-rect-dragging.png` (mid-drag, `--drag armchair-1@3.35,0.75`) `living-rect-improve.png` (`no-lamps` with `--improve`, the improve sheet over the window) and `living-rect-compare.png` (`--compare-all --rule primaryWalkway`). Look at the PNGs after UI work. |
 | `just capture-apps` | Generate `Spikes/M1Capture/M1Capture.xcodeproj` and build both capture apps for a generic visionOS and iOS device (output in `Spikes/M1Capture/build`). |
 | `just install-capture <vision\|phone>` | Build one capture app with the current time in seconds since 1970 (`date +%s`) as its build number, then install (not launch) it on the owner's device, which upgrades it in place and keeps its captures, and check the device lists that build. The device identifier, the UDID from the Identifier column of `xcrun devicectl list devices`, comes from `ATELIER_VISION_DEVICE` / `ATELIER_PHONE_DEVICE` or the gitignored `.atelier-devices`; never commit one. The device must be unlocked at the end. |
 

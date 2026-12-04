@@ -56,6 +56,13 @@
                         }
                     }
                 }
+                if options.improve {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.proposeImprovement()
+                    }
+                }
                 if options.compareAll {
                     let rule = options.rule.map(RuleID.init(rawValue:))
                     let previous = pendingEdit
@@ -123,6 +130,8 @@
                 FileHandle.standardError.write(Data("The screenshot could not be written: \(error)\n".utf8))
                 exit(1)
             }
+            // A sheet still up holds `terminate` back for good, and the screenshot is all this run was for.
+            if window.attachedSheet != nil { exit(0) }
             NSApp.terminate(nil)
         }
     }

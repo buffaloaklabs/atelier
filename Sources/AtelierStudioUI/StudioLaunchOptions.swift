@@ -19,6 +19,8 @@
         public var compareAll: Bool
         /// `--rule <rule-id>`: with `--compare-all`, the rule whose row is selected.
         public var rule: String?
+        /// `--improve`: run Improve on the layout at launch, so a screenshot shows its sheet.
+        public var improve = false
         /// `--hide-sidebar`: open with the sidebar collapsed.
         public var hidesSidebar = false
         /// `--screenshot <file.png>`: write the window to the file and quit.
@@ -101,6 +103,7 @@
                 case "--reference": options.reference = try value(for: argument)
                 case "--compare-all": options.compareAll = true
                 case "--hide-sidebar": options.hidesSidebar = true
+                case "--improve": options.improve = true
                 case "--rule": options.rule = try value(for: argument)
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--move":

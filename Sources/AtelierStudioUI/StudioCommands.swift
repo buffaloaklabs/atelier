@@ -83,7 +83,8 @@
     }
 
     /// The Layout menu: Editing and Reference, the layout edited and the one drawn beside it, each a submenu of the
-    /// room's layouts with the chosen one checked; and Next Layout and Previous Layout (⌘] and ⌘[), which edit the
+    /// room's layouts with the chosen one checked; Improve…, which proposes a layout whose warnings score higher (decision
+    /// 271); and Next Layout and Previous Layout (⌘] and ⌘[), which edit the
     /// strip's neighbors.
     struct LayoutMenu: View {
         @Bindable var model: StudioModel
@@ -103,6 +104,10 @@
                 }
             }
             .disabled(model.variants.isEmpty)
+            Divider()
+            Button("Improve…") { Task { await model.proposeImprovement() } }
+                .disabled(
+                    model.session == nil || model.isImproving || model.isDragging || model.mode == .compareAll)
             Divider()
             Button("Next Layout") { model.selectAdjacentVariant(1) }
                 .keyboardShortcut("]", modifiers: .command)

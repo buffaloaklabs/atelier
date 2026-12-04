@@ -74,12 +74,26 @@
             let delta = model.dragPreview != nil ? nil : model.lastDelta
             let rows = InspectorText.findings(report, delta: delta)
             return VStack(alignment: .leading, spacing: 0) {
-                Text(delta == nil ? "FINDINGS" : "FINDINGS, CHANGED FIRST")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.top, 8)
-                    .padding(.bottom, 4)
+                HStack {
+                    Text(delta == nil ? "FINDINGS" : "FINDINGS, CHANGED FIRST")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    if InspectorText.hasFailingSoftFinding(report) {
+                        if model.isImproving {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Button("Improve…") { Task { await model.proposeImprovement() } }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(model.isDragging || model.isRepairing)
+                                .help("Look nearby for a layout whose warnings score higher, moving no locked item")
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+                .padding(.bottom, 4)
                 List {
                     ForEach(rows.attention.indices, id: \.self) { index in
                         FindingRow(change: rows.attention[index])

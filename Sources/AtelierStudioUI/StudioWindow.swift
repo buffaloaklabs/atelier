@@ -21,6 +21,12 @@
                 center
                     .frame(minWidth: 480, maxWidth: .infinity)
                     .layoutPriority(1)
+                    // On the center pane, since one view takes one sheet: the repair sheet is on the split.
+                    .sheet(isPresented: improvePresented) {
+                        if let proposal = model.improvementProposal {
+                            ImproveSheet(model: model, proposal: proposal)
+                        }
+                    }
                 inspector
                     .frame(minWidth: 280, idealWidth: 310, maxWidth: 340)
             }
@@ -35,6 +41,11 @@
 
         private var repairPresented: Binding<Bool> {
             Binding(get: { model.repairProposal != nil }, set: { if !$0 { model.dismissRepair() } })
+        }
+
+        private var improvePresented: Binding<Bool> {
+            Binding(
+                get: { model.improvementProposal != nil }, set: { if !$0 { model.dismissImprovement() } })
         }
 
         private var title: String {

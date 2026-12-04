@@ -31,6 +31,7 @@
         @Test func parsesHideSidebar() throws {
             #expect(try StudioLaunchOptions.parse(["app", "--hide-sidebar"]).hidesSidebar)
             #expect(try !StudioLaunchOptions.parse(["app"]).hidesSidebar)
+            #expect(try StudioLaunchOptions.parse(["app", "--improve"]).improve)
         }
 
         @Test func parsesEveryOption() throws {

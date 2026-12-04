@@ -84,6 +84,12 @@
         public private(set) var isRepairing = false
         /// How many items of the layout repaired were locked, which repair never moves.
         public private(set) var repairLockedCount = 0
+        /// The improvement last proposed for the active variant, shown in the improve sheet until accepted or dismissed.
+        public private(set) var improvementProposal: Improvement?
+        /// Whether Improve's search is running.
+        public private(set) var isImproving = false
+        /// How many items of the layout improved were locked, which Improve never moves.
+        public private(set) var improvementLockedCount = 0
         /// Whether the window shows the sidebar of rooms; the toolbar and the View menu collapse and expand it.
         public var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
@@ -225,6 +231,13 @@
         @ObservationIgnored private var comparisonTask:
             Task<(table: ComparisonTable, layouts: [String: Layout]), Never>?
 
+        /// The variant and layout the improvement was proposed for.
+        @ObservationIgnored private var improvementBasis: (key: String, layout: Layout)?
+        /// The search under way, canceled when the room, the variant or its layout changes.
+        @ObservationIgnored private var improveTask: Task<Improvement?, Never>?
+        /// How hard Improve searches: `ImproveOptions.standard`, about a second on `living-rect` in the app's release
+        /// build; tests lower the budget, since a debug build evaluates far slower.
+        @ObservationIgnored var improveOptions = ImproveOptions.standard
         /// The variant and layout the repair proposal was made for.
         @ObservationIgnored private var repairBasis: (key: String, layout: Layout)?
 
@@ -288,6 +301,8 @@
             variantsTask?.cancel()
             cancelDrag()
             dismissRepair()
+            cancelImprovement()
+            dismissImprovement()
             // Compare All follows the room: its table is built again for the room selected.
             let comparing = mode == .compareAll
             if comparing { leaveCompareAll() }
@@ -312,6 +327,8 @@
             guard let openRoom else { return }
             cancelDrag()
             dismissRepair()
+            cancelImprovement()
+            dismissImprovement()
             let key = StudioModel.key(openRoom.slug, name)
             if sessions[key] == nil {
                 do {
@@ -677,6 +694,78 @@
             repairBasis = nil
         }
 
+        // MARK: Improve
+
+        /// Looks for a layout with a higher soft score by the solver's local search from the session's layout
+        /// (`LayoutImprover`, decision 271), off the main actor, under the session's profile, with two workers. The
+        /// proposal is shown in the improve sheet; a result that arrives after the variant or its layout changed is
+        /// dropped, and one already under way is canceled when the room or variant changes.
+        public func proposeImprovement() async {
+            guard let selectedRoom, let activeVariant, let session, !isImproving else { return }
+            let key = StudioModel.key(selectedRoom, activeVariant)
+            let layout = session.layout
+            let room = session.room
+            let profile = session.profile
+            let options = improveOptions
+            isImproving = true
+            improvementProposal = nil
+            improvementBasis = nil
+            let task = Task.detached(priority: .userInitiated) { () -> Improvement? in
+                LayoutImprover.improve(prepared: room, layout: layout, profile: profile, options: options)
+            }
+            improveTask = task
+            let result = await task.value
+            guard improveTask == task else { return }
+            improveTask = nil
+            isImproving = false
+            guard !task.isCancelled, StudioModel.key(self.selectedRoom ?? "", self.activeVariant ?? "") == key else {
+                return
+            }
+            guard self.session?.layout == layout else {
+                notice = Notice(
+                    message: "The layout changed while Improve ran, so its result was dropped; improve it again.")
+                return
+            }
+            guard let result else {
+                notice = Notice(message: "Improve found no nearby layout that scores higher.")
+                return
+            }
+            improvementBasis = (key, layout)
+            improvementLockedCount = layout.items.filter(\.locked).count
+            improvementProposal = result
+        }
+
+        /// Replaces the layout with the proposal's as one undoable step named "Improve", actor `.solver`, once the edits
+        /// queued before it have landed. A layout changed since the proposal changes nothing and says why.
+        public func acceptImprovement() async {
+            guard improvementProposal != nil else { return }
+            await waitForQueuedCommits()
+            guard let proposal = improvementProposal else { return }
+            guard let basis = improvementBasis, let selectedRoom, let activeVariant,
+                basis.key == StudioModel.key(selectedRoom, activeVariant), session?.layout == basis.layout
+            else {
+                notice = Notice(message: "The layout changed since Improve proposed a change; improve it again.")
+                dismissImprovement()
+                return
+            }
+            dismissImprovement()
+            _ = await commit { session throws(EditSessionError) in
+                try session.replace(with: proposal.layout, named: "Improve", actor: .solver)
+            }
+        }
+
+        public func dismissImprovement() {
+            improvementProposal = nil
+            improvementBasis = nil
+        }
+
+        /// Stops an improvement under way: its result is dropped when it arrives.
+        func cancelImprovement() {
+            improveTask?.cancel()
+            improveTask = nil
+            isImproving = false
+        }
+
         private typealias Work = @Sendable (inout EditSession) throws(EditSessionError) -> EditOutcome?
 
         /// Runs `work` on a copy of the active session off the main actor, after every commit queued before it, and
@@ -710,6 +799,12 @@
                 self.updateEntry(from: updated, room: selectedRoom)
                 if self.selectedRoom == selectedRoom && self.activeVariant == activeVariant {
                     self.finish(result, before: session, after: updated)
+                }
+                // An improvement proposed for, or searching from, the layout this commit changed no longer applies to it.
+                if let basis = self.improvementBasis, basis.key == key, basis.layout != updated.layout {
+                    self.dismissImprovement()
+                    self.notice = Notice(
+                        message: "The layout changed, so the change Improve proposed was dropped; improve it again.")
                 }
                 // A repair proposed for the layout this commit changed no longer applies to it.
                 if let basis = self.repairBasis, basis.key == key, basis.layout != updated.layout {
@@ -766,6 +861,8 @@
             guard let openRoom else { return }
             cancelDrag()
             dismissRepair()
+            cancelImprovement()
+            dismissImprovement()
             comparisonTask?.cancel()
             mode = .compareAll
             comparisonGeneration += 1
