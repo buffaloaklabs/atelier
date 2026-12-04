@@ -62,6 +62,9 @@
         @Bindable var model: StudioModel
         @FocusState private var focused: Bool
         @State private var escapeWatch = EscapeWatch()
+        /// True while a drag gesture is under way. SwiftUI resets it when the gesture ends or is canceled, even when it
+        /// cancels without calling `onEnded`, so the Escape watch stops either way.
+        @GestureState private var isGesturing = false
 
         var body: some View {
             GeometryReader { geometry in
@@ -89,11 +92,15 @@
             .focused($focused)
             .onKeyPress(action: handle)
             .onDisappear { escapeWatch.stop() }
+            .onChange(of: isGesturing) { _, gesturing in
+                if !gesturing { escapeWatch.stop() }
+            }
         }
 
         private func dragGesture(scene: PlanScene, size: CGSize) -> some Gesture {
             // The model keeps the gesture's state (`CanvasGestureState`), so Escape cancels the rest of the gesture.
             DragGesture(minimumDistance: 2)
+                .updating($isGesturing) { _, gesturing, _ in gesturing = true }
                 .onChanged { value in
                     guard let point = roomPoint(value.location, scene: scene, size: size) else { return }
                     let gesture = Vec2(x: value.startLocation.x, z: value.startLocation.y)
