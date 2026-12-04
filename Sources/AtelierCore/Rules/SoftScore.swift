@@ -104,11 +104,11 @@ extension RuleMeasurement {
         let text = format(value)
         guard let ideal else { return text }
         guard let knee else { return "\(text) (ideal \(describe(ideal)))" }
-        return "\(text) (ideal \(describe(ideal)), \(format(knee.value)) scores \(String(format: "%.1f", knee.score)))"
+        return "\(text) (ideal \(describe(ideal)), \(format(knee.value)) scores \(format(knee.score, as: .ratio)))"
     }
 
-    private func format(_ number: Double) -> String {
-        switch unit {
+    private func format(_ number: Double, as unit: Unit? = nil) -> String {
+        switch unit ?? self.unit {
         case .meters: feetAndInches(number)
         case .degrees: String(format: "%.0f°", number)
         case .ratio: String(format: "%.2f", number)

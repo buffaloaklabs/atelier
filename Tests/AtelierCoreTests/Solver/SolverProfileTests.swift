@@ -39,31 +39,32 @@ struct SolverProfileTests {
     /// release outputs: every report gains the pendant rule's summary, and the two tiers, the dining walkway and the
     /// chair pitch rescore layouts and resize tables; the release digests were measured once, by `just solver-targets`,
     /// at the pendant rule's commit. The review's I1, which offers each table both lengths, changed `everyday-dining`
-    /// and `everyday-open-plan` again.
+    /// and `everyday-open-plan` again, and its M4 and M7, a desk exempt under a pendant and a knee's score printed
+    /// as a ratio, changed ten release outputs and both office intents' debug ones.
     static let baseline: [String: UInt64] =
         S.isOptimized
         ? [
-            "bedroom-bay--bay-window-reading": 0xa1ef_16f9_d9dd_f087,
-            "bedroom-bay--bedroom-office": 0x4eb7_fa31_a132_98dc,
-            "bedroom-rect--calm-guest-room": 0x54aa_7fee_c310_7e89,
-            "bedroom-rect--keeping-the-bed": 0x1eff_6ea1_f83d_7cc6,
-            "dining-rect--everyday-dining": 0xc51c_6171_70ca_a56c,
+            "bedroom-bay--bay-window-reading": 0xd81c_5582_cc92_cf4d,
+            "bedroom-bay--bedroom-office": 0x5bbd_d4ce_022d_bdea,
+            "bedroom-rect--calm-guest-room": 0x73c2_1e53_3657_093b,
+            "bedroom-rect--keeping-the-bed": 0x42aa_1687_4c10_41a6,
+            "dining-rect--everyday-dining": 0x4cfe_28e2_0170_dcc8,
             "dining-rect--keeping-the-table": 0x87f4_26cc_2510_6fec,
-            "living-dining-open--dinner-party-hosts": 0x7f5a_fe50_f081_6161,
-            "living-dining-open--everyday-open-plan": 0xda8b_d524_1e46_091a,
+            "living-dining-open--dinner-party-hosts": 0x8ed2_34bc_40ee_57eb,
+            "living-dining-open--everyday-open-plan": 0x6fb8_19cd_aa00_a136,
             "living-l-shaped--fireplace-gathering": 0xfe7f_0f3d_22f0_6c10,
-            "living-l-shaped--tv-and-reading-corner": 0xdb75_890d_5d12_29f9,
+            "living-l-shaped--tv-and-reading-corner": 0x887a_2920_179d_c823,
             "living-narrow--game-night": 0x11ae_c8f7_94a3_cdc9,
             "living-narrow--long-and-lean": 0xb691_c48c_c160_e4c8,
             "living-rect--family-movie-nights": 0x0dbb_3960_e4ab_a5ba,
             "living-rect--keeping-the-sofa": 0xb49c_853a_7abb_1845,
-            "office-small--keeping-the-desk": 0x5da2_c18d_c5f0_aa77,
-            "office-small--video-calls": 0x4452_29a9_675d_d0fc,
+            "office-small--keeping-the-desk": 0x46a7_6b27_e1ed_51a7,
+            "office-small--video-calls": 0x283d_1c7e_039d_997c,
         ]
         : [
             "living-rect--keeping-the-sofa": 0x4a1e_470c_d7ac_524c,
-            "office-small--keeping-the-desk": 0xe0fa_498b_121d_061d,
-            "office-small--video-calls": 0x179c_136a_d131_edb8,
+            "office-small--keeping-the-desk": 0x43c5_28fb_8315_e2bb,
+            "office-small--video-calls": 0xf8e3_dbfe_c823_4c1e,
         ]
 
     /// With no profile, every fixture intent's output is byte for byte what it was before profiles reached the search.

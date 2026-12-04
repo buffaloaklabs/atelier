@@ -53,7 +53,7 @@
     {"message":"No bed.","ruleID":"bedSideAccess","status":"notApplicable"},
     {"message":"No bed with a nightstand.","ruleID":"nightstandPairing","status":"notApplicable"},
     {"itemIDs":["sofa-1"],"measurements":[{"acceptable":{"min":0.3},"ideal":{"min":0.6},"key":"clearAhead","name":"clear in front of sofa-1","unit":"meters","value":0.18}],"message":"Three-seat sofa has 0′ 7″ (ideal at least 1′ 11½″) clear in front.","ruleID":"frontIsOpen","score":0,"status":"fail"},
-    {"itemIDs":["bookshelf-1"],"measurements":[{"acceptable":{"min":0.305},"ideal":{"min":0.76},"key":"clearAheadOfShelf","knee":{"score":0.8,"value":0.61},"name":"clear in front of bookshelf-1","unit":"meters","value":0.25}],"message":"Bookshelf has 0′ 10″ (ideal at least 2′ 6″, 2′ 0″ scores 0.8) clear in front.","ruleID":"frontIsOpen","score":0,"status":"fail"},
+    {"itemIDs":["bookshelf-1"],"measurements":[{"acceptable":{"min":0.305},"ideal":{"min":0.76},"key":"clearAheadOfShelf","knee":{"score":0.8,"value":0.61},"name":"clear in front of bookshelf-1","unit":"meters","value":0.25}],"message":"Bookshelf has 0′ 10″ (ideal at least 2′ 6″, 2′ 0″ scores 0.80) clear in front.","ruleID":"frontIsOpen","score":0,"status":"fail"},
     {"itemIDs":["plant-1"],"measurements":[{"acceptable":{"max":0.1},"key":"heightOverSill","name":"height over the sill","unit":"meters","value":0.24}],"message":"Fiddle-leaf fig rises 0′ 9½″ above the sill of window-2.","openingIDs":["window-2"],"ruleID":"windowBlocking","score":0,"status":"fail"},
     {"message":"No desk.","ruleID":"deskChairClearance","status":"notApplicable"},
     {"message":"No desk with a window in the room.","ruleID":"deskGlare","status":"notApplicable"},

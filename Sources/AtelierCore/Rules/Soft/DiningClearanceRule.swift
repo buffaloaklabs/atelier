@@ -32,7 +32,9 @@ public struct DiningClearanceRule: DesignRule {
     public let severity = Severity.soft(weight: 3)
     public let rationale =
         "Diners need room to pull their chairs out and sit down, and more where the way between two doors passes "
-        + "behind them, so others can walk behind a seated diner."
+        + "behind them, so others can walk behind a seated diner. That way is the room's own route between its "
+        + "entries, read with no furniture in the room; a route from an entry to a seating group or other area is not "
+        + "counted."
 
     public init() {}
 

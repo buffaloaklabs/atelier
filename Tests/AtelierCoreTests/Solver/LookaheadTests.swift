@@ -175,10 +175,11 @@ struct LookaheadTests {
     /// `SolverProfileTests.baseline`'s debug digests at Task 6's base, which those intents solved with the small
     /// options give, updated by Task 9 as `SolverProfileTests.baseline` is (the reports gain `surfaceSupported`) and by
     /// Task 10, whose `beside` preference reorders the poses of `keeping-the-desk`'s floor lamp beside its armchair, and
-    /// by decisions 272 and 275, whose two tiers rescore their shelves and whose pendant rule adds a summary.
+    /// by decisions 272 and 275, whose two tiers rescore their shelves and whose pendant rule adds a summary, and by the
+    /// review's M7, which prints a knee's score as a ratio.
     static let smallBaseline: [String: UInt64] = [
-        "office-small--keeping-the-desk": 0xe0fa_498b_121d_061d,
-        "office-small--video-calls": 0x179c_136a_d131_edb8,
+        "office-small--keeping-the-desk": 0x43c5_28fb_8315_e2bb,
+        "office-small--video-calls": 0xf8e3_dbfe_c823_4c1e,
     ]
 
     /// Six chairs around a table, an optional plant placed before them and a required shelf too long for any wall

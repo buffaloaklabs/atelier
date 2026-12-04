@@ -52,9 +52,10 @@ public struct RuleConstants: Sendable, Equatable {
     public var fireplaceClearance = 0.91
 
     /// The narrowest walkway from an entry to an item's use zone: 0.61 m (24″). Source: spec section 6,
-    /// `passageConnectivity`; Panero and Zelnik, *Human Dimension & Interior Space* (1979), the 24 in circulation zone of its residential drawings (section C2.1, "Corner Lounge
-    /// Seating with Circulation", PDF page 256 of the owner's ebook, which prints no book page; C2.2, "Minimum Dining
-    /// Area Width", PDF page 287; C2.3, "Twin Bed/Clearances and Dimensions", PDF page 296).
+    /// `passageConnectivity`; Panero and Zelnik, *Human Dimension & Interior Space* (1979), the 24 in circulation zone
+    /// of its residential drawings (section C2.1, "Corner Lounge Seating with Circulation", PDF page 256 of the owner's
+    /// ebook, which prints no book page; C2.2, "Minimum Dining Area Width", PDF page 287; C2.3, "Twin Bed/Clearances
+    /// and Dimensions", PDF page 296).
     public var minimumPassageWidth = 0.61
 
     /// The side of a clearance-field cell: 0.05 m (about 2″). A `RuleContext` uses 0.05 m instead when this lies
@@ -71,8 +72,9 @@ public struct RuleConstants: Sendable, Equatable {
 
     /// The narrowest gap on the last step from a walkway to an access point, inside the grown use zone, such as the
     /// legroom between a sofa and its coffee table: 0.35 m (14″). Source: spec section 6, "Reaching an item"; confirmed
-    /// in kind by Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C, "Reception Room Seating" (PDF pages 397–398 of the owner's ebook,
-    /// which prints no book page): 15 in in front of a seat lets the larger person sidestep past, an inch more.
+    /// in kind by Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C3.3, Reception Spaces,
+    /// "Reception Room Seating" (PDF pages 397–398 of the owner's ebook, which prints no book page): 15 in in front of
+    /// a seat lets the larger person sidestep past, an inch more.
     public var sidleWidth = 0.35
 
     /// Beds at least this wide are reached from both long sides, narrower ones from one: 1.3 m (about 4′ 3″).
@@ -87,8 +89,9 @@ public struct RuleConstants: Sendable, Equatable {
     /// value. Source: the owner's figure (2026-12-03).
     public var twoTierKneeScore = 0.8
 
-    /// `primaryWalkway`: the widest path between entries and from the main entry to each zone, ideally at least
-    /// 0.91 m (36″) and acceptably at least 0.61 m (24″). Source: spec section 6; Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C8.1, horizontal circulation spaces (PDF page 574 of the owner's ebook, which
+    /// `primaryWalkway`: the widest path between entries and from the main entry to each zone, ideally at least 0.91 m
+    /// (36″) and acceptably at least 0.61 m (24″). Source: spec section 6; Panero and Zelnik, *Human Dimension &
+    /// Interior Space* (1979), section C8.1, horizontal circulation spaces (PDF page 574 of the owner's ebook, which
     /// prints no book page): 36 in suggested for a single lane, and the 24 in circulation zone of its residential
     /// drawings (`minimumPassageWidth`).
     public var primaryWalkwayIdeal = 0.91...Double.infinity
@@ -143,12 +146,12 @@ public struct RuleConstants: Sendable, Equatable {
     public var doorClearDepthAcceptable = 0.76...Double.infinity
 
     /// `coffeeTableGap`: sofa front edge to the coffee table, ideally 0.36–0.46 m (14–18″), scoring 0 under 0.30 m
-    /// (12″) and over 0.51 m (20″). Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.1, "Lounge Seating/Clearances" and
-    /// "…/Clearance Relationships" (PDF pages 257–258 of the owner's ebook, which prints no book page): 16–18 in from a
-    /// seat's front to the table, the reach it prefers to room to walk through, and section C, "Reception Room Seating"
-    /// (PDF pages 397–398), 15–18 in; Merrell et al. (SIGGRAPH 2011) give the same 16–18 in. Widened to 14 in by Houzz,
-    /// Apartment Therapy and Homes & Gardens, with Houzz's "at least 12 in, less than 18–20 in" for the limits (the
-    /// design sources study, B4).
+    /// (12″) and over 0.51 m (20″). Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.1,
+    /// "Lounge Seating/Clearances" and "…/Clearance Relationships" (PDF pages 257–258 of the owner's ebook, which
+    /// prints no book page): 16–18 in from a seat's front to the table, the reach it prefers to room to walk through,
+    /// and section C3.3, Reception Spaces, "Reception Room Seating" (PDF pages 397–398), 15–18 in; Merrell et al.
+    /// (SIGGRAPH 2011) give the same 16–18 in. Widened to 14 in by Houzz, Apartment Therapy and Homes & Gardens, with
+    /// Houzz's "at least 12 in, less than 18–20 in" for the limits (the design sources study, B4).
     public var coffeeTableGapIdeal = 0.36...0.46
     public var coffeeTableGapAcceptable = 0.30...0.51
 
@@ -169,12 +172,12 @@ public struct RuleConstants: Sendable, Equatable {
     /// it runs along over this, so a piece sliding past the corner of a seat has no step. Source: interpretation.
     public var edgeOverlapRamp = 0.10
 
-    /// `conversationDistance`: between the centers of two seats in one conversation or media zone, comfortably
-    /// 1.2–2.1 m (4′–6′ 11″), scoring 0 at 0.91 m (3′) and at 2.7 m (8′ 10″) and beyond. The sources warn above
-    /// 2.44 m (8′), where the score reads 0.43. Source: Merrell et al. (SIGGRAPH 2011), "roughly four to eight feet
-    /// apart"; Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.1, "Lounge Seating/Clearances" (PDF page 257 of the owner's ebook,
-    /// which prints no book page): 84–112 in between two lounge chairs across a coffee table as the maximum for
-    /// conversation, which brackets the 2.7 m limit; Hall's social-close zone, 1.2–2.1 m; Sommer
+    /// `conversationDistance`: between the centers of two seats in one conversation or media zone, comfortably 1.2–2.1
+    /// m (4′–6′ 11″), scoring 0 at 0.91 m (3′) and at 2.7 m (8′ 10″) and beyond. The sources warn above 2.44 m (8′),
+    /// where the score reads 0.43. Source: Merrell et al. (SIGGRAPH 2011), "roughly four to eight feet apart"; Panero
+    /// and Zelnik, *Human Dimension & Interior Space* (1979), section C2.1, "Lounge Seating/Clearances" (PDF page 257
+    /// of the owner's ebook, which prints no book page): 84–112 in between two lounge chairs across a coffee table as
+    /// the maximum for conversation, which brackets the 2.7 m limit; Hall's social-close zone, 1.2–2.1 m; Sommer
     /// (1962), about 1.7 m for comfortable conversation face to face; the 2.7 m limit is the top of houseplanshelper's
     /// head-to-head maximum and the 0.91 m floor Apartment Therapy's "no less than 3 feet" (the design sources study,
     /// B5). Measuring between centers rather than front edges follows the study; the 0.91 m floor is interpretation.
@@ -426,10 +429,10 @@ public struct RuleConstants: Sendable, Equatable {
     /// thickness or a rounding, not meant for a different piece.
     public var settleReach = 0.15
 
-    /// `deskChairClearance`: clear floor behind a desk's chair side, ideally at least 0.91 m (36″), acceptably at
-    /// least 0.76 m (30″). Source: spec section 6; the acceptable 0.76 m is Panero and Zelnik, *Human Dimension & Interior Space* (1979)'s minimum chair
-    /// clearance zone behind a desk in a general office (section C3.2, PDF page 358 of the owner's ebook, which prints no
-    /// book page).
+    /// `deskChairClearance`: clear floor behind a desk's chair side, ideally at least 0.91 m (36″), acceptably at least
+    /// 0.76 m (30″). Source: spec section 6; the acceptable 0.76 m is Panero and Zelnik, *Human Dimension & Interior
+    /// Space* (1979)'s minimum chair clearance zone behind a desk in a general office (section C3.2, PDF page 358 of
+    /// the owner's ebook, which prints no book page).
     public var deskChairClearanceIdeal = 0.91...Double.infinity
     public var deskChairClearanceAcceptable = 0.76...Double.infinity
 
