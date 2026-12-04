@@ -54,7 +54,11 @@ struct PlaybookCommandTests {
         #expect(result.status == 0, "\(result.errors)")
         #expect(result.errors.isEmpty)
         #expect(result.output.contains("5 files, 4 profiles"), "\(result.output)")
-        #expect(result.output.contains("warning  shipped profiles/japandi.md (japandi): "), "\(result.output)")
+        // Japandi's entries all cite a source checked against the text (decision 278); Bohemian keeps one unsourced line.
+        #expect(!result.output.contains("warning  shipped profiles/japandi.md (japandi): "), "\(result.output)")
+        #expect(
+            result.output.contains("warning  shipped profiles/eclectic-bohemian.md (eclectic-bohemian): "),
+            "\(result.output)")
         #expect(result.output.contains("no lint findings"), "\(result.output)")
     }
 

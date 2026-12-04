@@ -96,9 +96,9 @@ struct CheckCommandTests {
     }
 
     @Test func checkWithAProfileNamesEveryDeferral() throws {
-        // `living-rect/good` meets part of classical symmetry's `symmetry` target, so `balance` defers in part.
+        // `living-l-shaped/good` meets part of classical symmetry's `symmetry` target, so `balance` defers in part.
         let result = try checkUnderPlaybook([
-            "living-rect", "good", "--profile", "classical-symmetry",
+            "living-l-shaped", "good", "--profile", "classical-symmetry",
         ])
         #expect(result.errors.isEmpty, "\(result.errors)")
         let header = try #require(result.output.split(separator: "\n").first)
@@ -108,7 +108,7 @@ struct CheckCommandTests {
         #expect(result.output.contains(", balance deferred "), "\(result.output)")
 
         let json = try checkUnderPlaybook([
-            "living-rect", "good", "--profile", "classical-symmetry", "--json",
+            "living-l-shaped", "good", "--profile", "classical-symmetry", "--json",
         ])
         let report = try ContractCoding.decoder.decode(RuleReport.self, from: Data(json.output.utf8))
         #expect(report.profileID == "classical-symmetry")
@@ -132,24 +132,24 @@ struct CheckCommandTests {
     }
 
     @Test func checkReadsTheLayoutsProfileWhenNoneIsGiven() throws {
-        var layout = try FixtureCatalog(root: fixturesRoot).layout(room: "living-rect", variant: "good")
+        var layout = try FixtureCatalog(root: fixturesRoot).layout(room: "living-l-shaped", variant: "good")
         layout.provenance.profileID = "classical-symmetry"
         let url = try temporaryDirectory().appendingPathComponent("layout.json")
         try ContractCoding.encoder.encode(layout).write(to: url)
-        let result = try checkUnderPlaybook(["living-rect", url.path])
+        let result = try checkUnderPlaybook(["living-l-shaped", url.path])
         #expect(result.errors.isEmpty, "\(result.errors)")
         #expect(result.output.contains("profile classical-symmetry"), "\(result.output)")
         #expect(result.output.contains("DEFERRED balance → symmetry"))
 
         // A profile given on the command line wins over the layout's.
-        let given = try checkUnderPlaybook(["living-rect", url.path, "--profile", "mid-century-modern"])
+        let given = try checkUnderPlaybook(["living-l-shaped", url.path, "--profile", "mid-century-modern"])
         #expect(given.output.contains("profile mid-century-modern"), "\(given.output)")
         #expect(!given.output.contains("DEFERRED balance"))
 
         // A layout naming a profile that is not loaded is checked with none, and says so.
         layout.provenance.profileID = "no-such-profile"
         try ContractCoding.encoder.encode(layout).write(to: url)
-        let unknown = try checkUnderPlaybook(["living-rect", url.path])
+        let unknown = try checkUnderPlaybook(["living-l-shaped", url.path])
         #expect(unknown.errors.contains("no-such-profile"), "\(unknown.errors)")
         #expect(!unknown.output.contains("without deferrals"))
     }

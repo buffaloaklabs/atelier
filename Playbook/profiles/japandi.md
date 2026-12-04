@@ -4,8 +4,17 @@ id: japandi
 title: Japandi
 kind: style
 summary: "Japanese-influenced minimalism: few pieces, low to the floor, with the open floor treated as part of the design and light kept warm, low and diffuse."
-version: 1
+version: 2
 sources:
+  - id: japanese-homes
+    citation: "Edward S. Morse, Japanese Homes and Their Surroundings (1886; 1895 printing, archive.org scan japanesehomes00mors), pp. 7, 113, 117, 135–136"
+    checked: source
+  - id: book-of-tea
+    citation: "Kakuzō Okakura, The Book of Tea (1906; 1921 printing, archive.org scan cu31924000402648), pp. ~92–97 (approximate: the scan's OCR)"
+    checked: source
+  - id: beauty-for-all
+    citation: "Ellen Key, Skönhet för alla (1899), essay “Skönhet i hemmen,” Project Gutenberg #39213, read in Swedish"
+    checked: source
   - id: japandi-living
     citation: "Laila Rietbergen and Marlous Snijder, Japandi Living (Lannoo, 2022), known through the publisher's description"
     checked: secondhand
@@ -17,11 +26,9 @@ sources:
     checked: secondhand
 tendencies:
   - measure: openFloor
-    minimum: 0.75
-  - measure: symmetry
-    maximum: 0.6
+    minimum: 0.78
   - measure: lowness
-    minimum: 0.7
+    minimum: 0.8
   - measure: lampsPerTenSquareMeters
     maximum: 1.0
   - measure: plants
@@ -51,10 +58,11 @@ materials: [oak, linen, paper, stone]
 
 ## Arrangement
 
-- Furnish with the fewest pieces that serve the room, and treat the open floor between them as part of the design. (source: japandi-living)
-- Choose low seating and low tables that keep the room's weight near the floor. (source: japandi-living)
+- Furnish with the fewest pieces that serve the room, and treat the open floor between them as part of the design. (source: japanese-homes)
+- Leave some of the room unfilled on purpose: it is furnished for the people in it, not they for the furniture. (source: beauty-for-all)
+- Choose low seating and low tables that keep the room's weight near the floor. (source: japanese-homes)
 - Light with a few low lamps that give a warm, diffuse glow, and keep any light overhead soft. (source: in-praise-of-shadows)
-- Place pieces off center rather than in mirrored pairs. (unsourced)
+- Set decoration and the pieces along a wall off center rather than in mirrored pairs, so no object divides the space into equal halves. (source: book-of-tea)
 - Let a single natural object, a plant or a piece of wood or stone, stand on its own. (source: wabi-sabi)
 
 ## Avoid

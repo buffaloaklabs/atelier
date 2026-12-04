@@ -110,11 +110,12 @@ struct ReportFormatterTests {
         #expect(!plain.contains("deferred"))
     }
 
-    /// A `balance` finding deferred in part is shown with its share, and counts at its weight times the rest.
+    /// A `balance` finding deferred in part is shown with its share, and counts at its weight times the rest:
+    /// `living-l-shaped/good` reads symmetry 0.75, inside classical symmetry's scale below its 0.85 minimum.
     @Test func aPartlyDeferredRuleShowsItsShare() throws {
         let catalog = FixtureCatalog(root: fixturesRoot)
-        let room = try catalog.room("living-rect")
-        let layout = try catalog.layout(room: "living-rect", variant: "good")
+        let room = try catalog.room("living-l-shaped")
+        let layout = try catalog.layout(room: "living-l-shaped", variant: "good")
         let shipped = fixturesRoot.deletingLastPathComponent().appendingPathComponent("Playbook")
         let profile = try #require(try Playbook.load(from: shipped).profile(id: "classical-symmetry"))
         let report = RuleCatalog.standard.evaluate(room: room, layout: layout, profile: profile)

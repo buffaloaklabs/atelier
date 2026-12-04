@@ -112,9 +112,8 @@ struct PlaybookPromptTests {
         #expect(body.contains(japandi.summary))
         // One phrase per target, each with the number from the profile's file.
         let expected: [TendencyMeasure: String] = [
-            .openFloor: "at least 75% of the floor left open",
-            .symmetry: "a symmetry of at most 60%",
-            .lowness: "a lowness of at least 70%",
+            .openFloor: "at least 78% of the floor left open",
+            .lowness: "a lowness of at least 80%",
             .lampsPerTenSquareMeters: "at most 1.00 floor or table lamps per 10 m²",
             .plants: "no more than 1 plant",
             .tallPieces: "no tall piece",
@@ -124,12 +123,10 @@ struct PlaybookPromptTests {
         for (measure, phrase) in expected {
             #expect(body.contains(phrase), "\(measure): \(body)")
         }
-        // Japandi keeps its rugs on the room's directions, and `balance` defers to its symmetry target.
+        // Japandi keeps its rugs on the room's directions, and with no symmetry target nothing defers (decision 278).
         #expect(body.contains("Rugs keep to the room's directions"), "\(body)")
-        #expect(
-            body.contains(
-                "balance counts toward the soft score only as far as the layout misses the profile's symmetry target"),
-            "\(body)")
+        #expect(body.contains("No rule gives way to this profile"), "\(body)")
+        #expect(!body.contains("balance counts toward the soft score"), "\(body)")
         #expect(!body.contains("wallAnchoring"), "\(body)")
         for entry in japandi.arrangement + japandi.avoid {
             #expect(body.contains(entry.text), "\(entry.text)")
@@ -168,7 +165,7 @@ struct PlaybookPromptTests {
             bohemian.contains(
                 "alignment's findings on a rug turned off the room's directions or a piece standing at a 15° step"),
             "\(bohemian)")
-        #expect(bohemian.contains("45–70% of the floor left open"), "\(bohemian)")
+        #expect(bohemian.contains("45–75% of the floor left open"), "\(bohemian)")
         #expect(bohemian.contains("at least 3 plants"), "\(bohemian)")
         let classical = try #require(
             DirectLayoutPrompt.sections(
@@ -178,6 +175,18 @@ struct PlaybookPromptTests {
         #expect(classical.contains("all of the tall pieces"), "\(classical)")
         #expect(classical.contains("exactly 1 rug"), "\(classical)")
         #expect(classical.contains("no rug turned off the room's directions"), "\(classical)")
+        #expect(classical.contains("a symmetry of at least 85%"), "\(classical)")
+        #expect(
+            classical.contains("the main seating group's center at most 0.15 m to the side of the line through"),
+            "\(classical)")
+        #expect(
+            classical.contains("at least 1 conversation or reading zone with a lounge seat whose focal point"),
+            "\(classical)")
+        // `balance` still defers to classical's symmetry target, and nothing to its focal-axis target (decision 276).
+        #expect(
+            classical.contains(
+                "balance counts toward the soft score only as far as the layout misses the profile's symmetry target"),
+            "\(classical)")
     }
 
     @Test func theIntentPathSaysTheSolverTurns() throws {

@@ -3,14 +3,17 @@ schemaVersion: 1
 id: classical-symmetry
 title: Classical symmetry
 kind: book
-summary: "A formal, balanced arrangement after The Decoration of Houses: a main group on the fireplace's axis, pieces paired across it, small groups each with its own lamp, and tall pieces against the walls. Not affiliated with or endorsed by anyone."
-version: 1
+summary: "A formal, balanced arrangement after The Decoration of Houses: a main group turned to the fireplace and centered on its axis, pieces paired across it, small groups each with its own lamp, and tall pieces against the walls. Not affiliated with or endorsed by anyone."
+version: 2
 sources:
   - id: decoration-of-houses
     citation: "Edith Wharton and Ogden Codman Jr., The Decoration of Houses (1897), Project Gutenberg #40367"
     checked: source
   - id: decoration-of-houses-ch2
     citation: "Edith Wharton and Ogden Codman Jr., The Decoration of Houses (1897), ch. II"
+    checked: source
+  - id: decoration-of-houses-p20
+    citation: "Edith Wharton and Ogden Codman Jr., The Decoration of Houses (1897), ch. II, p. 20 (archive.org scan decorationofhous00wharrich)"
     checked: source
   - id: decoration-of-houses-ch3
     citation: "Edith Wharton and Ogden Codman Jr., The Decoration of Houses (1897), ch. III"
@@ -21,9 +24,21 @@ sources:
   - id: decoration-of-houses-ch12
     citation: "Edith Wharton and Ogden Codman Jr., The Decoration of Houses (1897), ch. XII"
     checked: source
+  - id: practical-book-ch6
+    citation: "Harold Donaldson Eberlein, Abbot McClure and Edward Stratton Holloway, The Practical Book of Interior Decoration (Lippincott, 1919), ch. VI, pp. 283–290 (archive.org scan cu31924019525611)"
+    checked: source
+  - id: parsons-1915
+    citation: "Frank Alvah Parsons, Interior Decoration: Its Principles and Practice (Doubleday, Page, 1915), pp. ~80–86 (approximate: the archive.org scan's OCR)"
+    checked: source
 tendencies:
   - measure: symmetry
-    minimum: 0.75
+    minimum: 0.85
+  # The sources ask for the group centered on the hearth's axis and give no tolerance; 0.15 m, about the depth of a
+  # sofa's arm, is an interpretation (decision 277).
+  - measure: focalAxisOffset
+    maximum: 0.15
+  - measure: naturalFocalZones
+    minimum: 1
   - measure: floated
     maximum: 0.34
   - measure: tallPiecesAgainstWalls
@@ -59,11 +74,14 @@ materials: [walnut, marble, wool, linen]
 # Classical symmetry
 
 A profile after a book, not a person: it restates in its own words the arrangement Wharton and Codman's book describes,
-and is not affiliated with or endorsed by anyone.
+with two books of the same tradition by Parsons and by Eberlein, McClure and Holloway, and is not affiliated with or
+endorsed by anyone.
 
 ## Arrangement
 
-- Center the main seating group on the fireplace, or, without a fireplace, on the room's strongest feature, and pair pieces across that axis. (source: decoration-of-houses-ch2)
+- Make the fireplace the focus: center the main seating group on it, with the middle of the group on the hearth's axis (without a fireplace, on the room's strongest feature), and pair pieces across that axis. (source: decoration-of-houses-p20)
+- Place the pieces on the fireplace's two sides at equal distances from it, each answering its partner, so the group is balanced on the fireplace as its central object. (source: practical-book-ch6)
+- Turn the main group to the fireplace, or without one to a window, before a TV. (source: decoration-of-houses-p20)
 - Answer an off-center door with a tall piece of matching outline on the opposite side of the room. (source: decoration-of-houses-ch3)
 - Balance pieces by matching outline and size; they need not be identical. (source: decoration-of-houses-ch3)
 - Gather chairs in small groups around tables, each group with a lamp of its own. (source: decoration-of-houses-ch10)
@@ -77,3 +95,4 @@ and is not affiliated with or endorsed by anyone.
 - A seat in line with a doorway. (source: decoration-of-houses-ch3)
 - A rug fitted from wall to wall. (source: decoration-of-houses)
 - Tall pieces standing free in the middle of the room. (source: decoration-of-houses-ch12)
+- Pieces set across the room's corners, which break its lines. (source: parsons-1915)

@@ -60,7 +60,7 @@ struct ProfilesCommandTests {
                 #expect(result.output.contains("warning  \(warning)"), "\(warning)")
             }
         }
-        #expect(result.output.contains("symmetry at least 0.75"), "\(result.output)")
+        #expect(result.output.contains("symmetry at least 0.85"), "\(result.output)")
     }
 
     @Test func fitPrintsEveryReadingAndTarget() throws {

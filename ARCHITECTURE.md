@@ -325,9 +325,9 @@ The four shipped profiles. Their targets are profile data, in each file, not `Ru
 
 | Profile | Kind | Targets | Allows |
 |---|---|---|---|
-| `classical-symmetry` | `book` | `symmetry` ≥ 0.75, `floated` ≤ 0.34, `tallPiecesAgainstWalls` 1, `rugs` 1, `rugsOffDirections` 0, `angledPieces` 0, `seatsServed` ≥ 0.67 | nothing |
-| `eclectic-bohemian` | `style` | `openFloor` 0.45–0.70, `symmetry` ≤ 0.6, `rugs` ≥ 2, `rugsOffDirections` ≥ 1, `plants` ≥ 3, `angledPieces` ≥ 0.15, `lowness` ≥ 0.5 | rugs off the room's directions, angled furniture |
-| `japandi` | `style` | `openFloor` ≥ 0.75, `symmetry` ≤ 0.6, `lowness` ≥ 0.7, `lampsPerTenSquareMeters` ≤ 1.0, `plants` ≤ 1, `tallPieces` 0, `rugs` ≤ 1 | nothing |
+| `classical-symmetry` | `book` | `symmetry` ≥ 0.85, `focalAxisOffset` ≤ 0.15 m, `naturalFocalZones` ≥ 1, `floated` ≤ 0.34, `tallPiecesAgainstWalls` 1, `rugs` 1, `rugsOffDirections` 0, `angledPieces` 0, `seatsServed` ≥ 0.67 | nothing |
+| `eclectic-bohemian` | `style` | `openFloor` 0.45–0.75, `symmetry` ≤ 0.6, `rugs` ≥ 2, `rugsOffDirections` ≥ 1, `plants` ≥ 3, `angledPieces` ≥ 0.15, `lowness` ≥ 0.5 | rugs off the room's directions, angled furniture |
+| `japandi` | `style` | `openFloor` ≥ 0.78, `lowness` ≥ 0.8, `lampsPerTenSquareMeters` ≤ 1.0, `plants` ≤ 1, `tallPieces` 0, `rugs` ≤ 1 | nothing |
 | `mid-century-modern` | `style` | `storageWalls` ≤ 1, `casesUnderWindows` ≥ 1, `naturalFocalZones` ≥ 1, `diningGap` ≥ 2.0 m, `lowness` ≥ 0.7 | nothing |
 
 ### The yaws a profile allows

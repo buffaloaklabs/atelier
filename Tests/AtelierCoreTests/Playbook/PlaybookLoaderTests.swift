@@ -227,11 +227,7 @@ struct PlaybookLoaderTests {
             playbook.warnings == [
                 .profile(
                     origin: .shipped, path: "profiles/eclectic-bohemian.md", id: "eclectic-bohemian",
-                    warning: .unsourcedEntries(count: 1)),
-                .profile(
-                    origin: .shipped, path: "profiles/japandi.md", id: "japandi",
-                    warning: .unsourcedEntries(count: 1)),
-                .profile(origin: .shipped, path: "profiles/japandi.md", id: "japandi", warning: .onlySecondhandSources),
+                    warning: .unsourcedEntries(count: 1))
             ])
     }
 
@@ -245,7 +241,8 @@ struct PlaybookLoaderTests {
         }
         typealias Targets = [TendencyMeasure: ClosedRange<Double>]
         let classical: Targets = [
-            .symmetry: 0.75 ... .infinity, .floated: -.infinity...0.34, .tallPiecesAgainstWalls: 1...1,
+            .symmetry: 0.85 ... .infinity, .focalAxisOffset: -.infinity...0.15, .naturalFocalZones: 1 ... .infinity,
+            .floated: -.infinity...0.34, .tallPiecesAgainstWalls: 1...1,
             .rugs: 1...1, .rugsOffDirections: 0...0, .angledPieces: 0...0, .seatsServed: 0.67 ... .infinity,
         ]
         let midCentury: Targets = [
@@ -253,12 +250,12 @@ struct PlaybookLoaderTests {
             .diningGap: 2.0 ... .infinity, .lowness: 0.7 ... .infinity,
         ]
         let japandi: Targets = [
-            .openFloor: 0.75 ... .infinity, .symmetry: -.infinity...0.6, .lowness: 0.7 ... .infinity,
+            .openFloor: 0.78 ... .infinity, .lowness: 0.8 ... .infinity,
             .lampsPerTenSquareMeters: -.infinity...1.0, .plants: -.infinity...1, .tallPieces: 0...0,
             .rugs: -.infinity...1,
         ]
         let bohemian: Targets = [
-            .openFloor: 0.45...0.70, .symmetry: -.infinity...0.6, .rugs: 2 ... .infinity,
+            .openFloor: 0.45...0.75, .symmetry: -.infinity...0.6, .rugs: 2 ... .infinity,
             .rugsOffDirections: 1 ... .infinity, .plants: 3 ... .infinity, .angledPieces: 0.15 ... .infinity,
             .lowness: 0.5 ... .infinity,
         ]
