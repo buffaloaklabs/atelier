@@ -96,7 +96,9 @@ struct HillClimb {
         func reserve(_ extra: Int = 0) -> Int { Self.wiggles.count * (moved.count + extra) }
         // Focused moves first, drawn among what the imperfect findings name and what pinches their walkways.
         var focusedSteps = 0
-        while focusedSteps < max(steps, 0), idle < Self.widenAfter {
+        // A canceled task stops between moves, so a caller that no longer wants the result (the studio's Improve) does
+        // not wait for the rest of the climb; a climb that is not canceled is unchanged.
+        while focusedSteps < max(steps, 0), idle < Self.widenAfter, !Task.isCancelled {
             focusedSteps += 1
             // A layout scoring 1 cannot rise.
             guard score < 1 else { break }
@@ -141,7 +143,7 @@ struct HillClimb {
         }
         // Then, since what narrows a walkway is often named by no finding, every move of every item is judged at once
         // and the best that holds is kept, again and again, until none gains: the layout is at a local optimum.
-        while score < 1 {
+        while score < 1, !Task.isCancelled {
             let supports = Resting.supports(of: layout.items, tolerance: room.constants.restingTolerance)
             let free = layout.items.filter { movable.contains($0.id) && !$0.locked }
             let base = layout

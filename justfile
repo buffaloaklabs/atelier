@@ -25,11 +25,12 @@ test:
 # valid layout, the best scoring at least 0.80 and the case's minimum, and under 5 seconds, measured one intent at a
 # time in a process of its own while the load average is under 10 (it waits up to two minutes per intent for that, and
 # fails when it cannot measure). Then the solver's property tests over all sixteen, and its tests under design profiles
-# (`SolverProfileTests`, whose byte-identity test checks all sixteen with no profile), in a second process.
+# (`SolverProfileTests`, whose byte-identity test checks all sixteen with no profile) and Improve's search at its standard
+# budget (`LayoutImproverReleaseTests`), in a second process.
 solver-targets:
     swift build --configuration release -Xswiftc -enable-testing --build-tests
     ATELIER_SOLVER_TARGETS=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter solvesEveryFixtureIntent
-    ATELIER_FIELD_REFERENCE_ALL=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter 'SolverIntentTests|SolverProfileTests|LookaheadTests|FasterFieldTests' --skip solvesEveryFixtureIntent
+    ATELIER_FIELD_REFERENCE_ALL=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter 'SolverIntentTests|SolverProfileTests|LookaheadTests|FasterFieldTests|LayoutImproverReleaseTests' --skip solvesEveryFixtureIntent
 
 # Everything that must pass before a commit.
 check: lint test schema-check fixtures

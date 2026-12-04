@@ -31,5 +31,18 @@
             model.mode = .compareAll
             #expect(!model.canRemoveSelection)
         }
+
+        /// The Delete key does not reach past a proposal's sheet to the plan behind it.
+        @Test func deleteIsOffWhileAProposalIsShown() async throws {
+            let model = StudioModel(house: try smallFixtureHouse(), playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.selectedItemID = "armchair-1"
+            await model.proposeRepair()
+            #expect(model.repairProposal != nil)
+            #expect(!model.canRemoveSelection)
+            model.dismissRepair()
+            #expect(model.canRemoveSelection)
+        }
     }
 #endif

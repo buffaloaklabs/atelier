@@ -427,9 +427,11 @@
         }
 
         /// Whether Delete removes the selection: an item is selected in the edited layout, no inspector text field has
-        /// focus, no drag is under way, and the window is not in Compare All.
+        /// focus, no drag is under way, no repair or improvement sheet is up, and the window is not in Compare All.
         public var canRemoveSelection: Bool {
-            guard let id = selectedItemID, mode == .edit, !isEditingText, !isDragging else { return false }
+            guard let id = selectedItemID, mode == .edit, !isEditingText, !isDragging, repairProposal == nil,
+                improvementProposal == nil
+            else { return false }
             return session?.layout.item(id) != nil
         }
 

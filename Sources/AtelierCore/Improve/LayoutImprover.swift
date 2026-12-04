@@ -58,6 +58,17 @@ public struct Improvement: Sendable, Equatable {
     public var repaired: Bool
     /// The rule evaluations made.
     public var evaluations: Int
+
+    public init(
+        layout: Layout, report: RuleReport, reportBefore: RuleReport, moves: [Move], repaired: Bool, evaluations: Int
+    ) {
+        self.layout = layout
+        self.report = report
+        self.reportBefore = reportBefore
+        self.moves = moves
+        self.repaired = repaired
+        self.evaluations = evaluations
+    }
 }
 
 /// Raises a layout's soft score by the solver's local search, for a layout a person placed (decision 271).
@@ -66,12 +77,15 @@ public struct Improvement: Sendable, Equatable {
 /// then refined by the solver's hill climb (`HillClimb`) from where it stands: 5 and 10 cm steps, turns to a
 /// neighboring allowed direction and swaps of same-kind pieces, each kept only when the layout stays valid, the
 /// objective (the soft score, less the profile's term under a profile) rises, no saturated finding is pushed further
-/// out and the gain survives a wiggle. The layout has no design intent, so the climb keeps no relation; every item that
-/// is not locked may move, and a locked item never moves. The result keeps the input's IDs, zones, style and provenance.
+/// out and the gain survives a wiggle. The layout has no design intent, so the climb keeps no relation. A locked item
+/// never moves, and neither does an item that carries a locked rider, directly or through other riders, since a moved
+/// support takes its riders with it; every other item may move. The result keeps the input's IDs, zones, style and
+/// provenance.
 public enum LayoutImprover {
     /// The improvement of `layout` in `prepared` under `profile`, or `nil` when repair rejects the layout, the climb
-    /// finds no layout with a higher soft score, or the task is canceled before the climb. A result's soft score is always higher than the input's when the input
-    /// is valid, and never lower than the repaired layout's when it is not.
+    /// finds no layout with a higher soft score, or the task is canceled. A result's soft score is always higher than
+    /// the input's when the input is valid, and never lower than the repaired layout's when it is not; and so is the
+    /// score without deferrals, which the studio shows, under a profile.
     public static func improve(
         prepared: PreparedRoom, layout: Layout, profile: DesignProfile?, options: ImproveOptions = .standard
     ) -> Improvement? {
@@ -97,8 +111,9 @@ public enum LayoutImprover {
         }
         // A caller that no longer wants the result (the studio, when the layout changed) stops it before the climb.
         if Task.isCancelled { return nil }
+        let fixed = fixedItems(in: start, tolerance: prepared.constants.restingTolerance)
         let search = SolverSearch(
-            intent: intent(of: start), kept: start.items.filter(\.locked), room: prepared,
+            intent: intent(of: start, fixed: fixed), kept: start.items.filter { fixed.contains($0.id) }, room: prepared,
             options: SolverOptions(hillClimbSteps: options.steps, workers: options.workers),
             workers: max(options.workers, 1), provenance: start.provenance, profile: profile)
         var generator = SeededGenerator(seed: options.seed)
@@ -106,24 +121,36 @@ public enum LayoutImprover {
             start, report: startReport, steps: options.steps,
             evaluationLimit: max(options.evaluationBudget - evaluations - 1, 0), generator: &generator)
         evaluations += climb.evaluations
+        if Task.isCancelled { return nil }
         let report = RuleCatalog.standard.evaluate(
             prepared: prepared, layout: climb.layout, mode: .full, profile: profile)
         evaluations += 1
         guard report.isValid else { return nil }
+        // The score under the profile, and the one without deferrals that the studio shows, may each never fall.
+        func shown(_ report: RuleReport) -> Double { report.softScoreWithoutDeferrals ?? report.softScore }
         if repaired {
-            guard report.softScore >= startReport.softScore else { return nil }
+            guard report.softScore >= startReport.softScore, shown(report) >= shown(startReport) else { return nil }
         } else {
-            guard climb.layout != layout, report.softScore > before.softScore else { return nil }
+            guard climb.layout != layout, report.softScore > before.softScore, shown(report) >= shown(before) else {
+                return nil
+            }
         }
         return Improvement(
             layout: climb.layout, report: report, reportBefore: before, moves: moves(from: layout, to: climb.layout),
             repaired: repaired, evaluations: evaluations)
     }
 
-    /// A design intent of `layout`'s unlocked items at their own sizes, in their zones, with no relation: what the hill
-    /// climb reads to know which items may move.
-    static func intent(of layout: Layout) -> DesignIntent {
-        let items = layout.items.filter { !$0.locked }.map { item in
+    /// The items the climb may not move: the locked ones, and every item that carries a locked rider, directly or
+    /// through other riders (`RepairSession.stacks`, as repair holds them).
+    static func fixedItems(in layout: Layout, tolerance: Double) -> Set<String> {
+        let held = RepairSession.stacks(in: layout, tolerance: tolerance).heldBy.keys
+        return Set(layout.items.filter(\.locked).map(\.id)).union(held)
+    }
+
+    /// A design intent of `layout`'s items other than `fixed`, at their own sizes, in their zones, with no relation:
+    /// what the hill climb reads to know which items may move.
+    static func intent(of layout: Layout, fixed: Set<String>) -> DesignIntent {
+        let items = layout.items.filter { !fixed.contains($0.id) }.map { item in
             ItemIntent(
                 id: item.id, kind: item.kind, zoneID: item.zoneID ?? "",
                 widthRange: LengthRange(min: item.size.width, max: item.size.width),

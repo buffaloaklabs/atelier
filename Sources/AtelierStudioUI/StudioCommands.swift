@@ -3,10 +3,11 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The Edit menu's Undo and Redo in place of the standard items (decision 259), and Delete, which removes the
-    /// selected item (decision 268). They undo the active layout's steps,
-    /// named for them ("Undo Move armchair-1"); while one of the inspector's text fields has focus they go to the
-    /// field's text instead, through the responder chain, so ⌘Z still undoes typing.
+    /// The menu bar's commands: the Edit menu's Undo and Redo in place of the standard items (decision 259), its Delete,
+    /// which removes the selected item (decision 268), the View menu's sidebar item (decision 269) and the Layout menu
+    /// (decisions 270 and 271). Undo and Redo undo the active layout's steps, named for them ("Undo Move armchair-1");
+    /// while one of the inspector's text fields has focus they go to the field's text instead, through the responder
+    /// chain, so ⌘Z still undoes typing.
     struct StudioCommands: Commands {
         let launch: StudioLaunch
 
@@ -83,8 +84,7 @@
     }
 
     /// The Layout menu: Editing and Reference, the layout edited and the one drawn beside it, each a submenu of the
-    /// room's layouts with the chosen one checked; Improve…, which proposes a layout whose warnings score higher (decision
-    /// 271); and Next Layout and Previous Layout (⌘] and ⌘[), which edit the
+    /// room's layouts with the chosen one checked; Repair… and Improve… (decision 271); and Next Layout and Previous Layout (⌘] and ⌘[), which edit the
     /// strip's neighbors.
     struct LayoutMenu: View {
         @Bindable var model: StudioModel
@@ -95,7 +95,7 @@
                     Text(variant.id).tag(Optional(variant.id))
                 }
             }
-            .disabled(model.variants.isEmpty || model.isDragging)
+            .disabled(!choosing)
             Picker("Reference", selection: $model.referenceVariant) {
                 Text("None").tag(String?.none)
                 Divider()
@@ -103,18 +103,26 @@
                     Text(variant.id).tag(Optional(variant.id))
                 }
             }
-            .disabled(model.variants.isEmpty)
+            .disabled(!choosing)
             Divider()
+            // Repair and Improve never run together (decision 271).
+            Button("Repair…") { Task { await model.proposeRepair() } }
+                .disabled(!model.canRepair)
             Button("Improve…") { Task { await model.proposeImprovement() } }
-                .disabled(
-                    model.session == nil || model.isImproving || model.isDragging || model.mode == .compareAll)
+                .disabled(!model.canImprove)
             Divider()
             Button("Next Layout") { model.selectAdjacentVariant(1) }
                 .keyboardShortcut("]", modifiers: .command)
-                .disabled(model.variants.count < 2 || model.isDragging)
+                .disabled(!choosing || model.variants.count < 2)
             Button("Previous Layout") { model.selectAdjacentVariant(-1) }
                 .keyboardShortcut("[", modifiers: .command)
-                .disabled(model.variants.count < 2 || model.isDragging)
+                .disabled(!choosing || model.variants.count < 2)
+        }
+
+        /// Whether the layouts may be chosen: they are listed, no drag is under way, and the window is not in Compare
+        /// All, whose table and pinned plans choose what they show.
+        private var choosing: Bool {
+            !model.variants.isEmpty && !model.isDragging && model.mode == .edit
         }
 
         private var edited: Binding<String?> {

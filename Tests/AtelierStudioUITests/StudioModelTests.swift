@@ -55,6 +55,15 @@
             #expect(model.activeVariant == names[0])
         }
 
+        /// Compare All chooses what it shows from its own table, so Next and Previous Layout do nothing there.
+        @Test func nextLayoutDoesNothingInCompareAll() async throws {
+            let model = try await openLivingRect()
+            let active = model.activeVariant
+            model.mode = .compareAll
+            model.selectAdjacentVariant(1)
+            #expect(model.activeVariant == active)
+        }
+
         @Test func variantScoresAreTheCatalogsOwn() async throws {
             let model = try await openLivingRect()
             let room = try PreparedRoom(try fixtureCatalog.room("living-rect"))

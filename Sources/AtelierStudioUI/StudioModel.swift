@@ -235,9 +235,13 @@
         @ObservationIgnored private var improvementBasis: (key: String, layout: Layout)?
         /// The search under way, canceled when the room, the variant or its layout changes.
         @ObservationIgnored private var improveTask: Task<Improvement?, Never>?
-        /// How hard Improve searches: `ImproveOptions.standard`, about a second on `living-rect` in the app's release
-        /// build; tests lower the budget, since a debug build evaluates far slower.
-        @ObservationIgnored var improveOptions = ImproveOptions.standard
+        /// The search Improve runs: `LayoutImprover.improve` with `ImproveOptions.standard`, about a second on
+        /// `living-rect` in the app's release build. Tests put a stand-in here, so they exercise the model without a
+        /// search, which a debug build runs far slower.
+        public typealias Improver = @Sendable (PreparedRoom, Layout, DesignProfile?) -> Improvement?
+        @ObservationIgnored var improver: Improver = { room, layout, profile in
+            LayoutImprover.improve(prepared: room, layout: layout, profile: profile, options: .standard)
+        }
         /// The variant and layout the repair proposal was made for.
         @ObservationIgnored private var repairBasis: (key: String, layout: Layout)?
 
@@ -347,9 +351,9 @@
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
         /// menu's Next Layout (1) and Previous Layout (-1). Nothing while the room's layouts are being evaluated, with
-        /// fewer than two, or during a drag.
+        /// fewer than two, during a drag, or in Compare All.
         public func selectAdjacentVariant(_ offset: Int) {
-            guard variants.count > 1, !isDragging else { return }
+            guard variants.count > 1, !isDragging, mode == .edit else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
                 selectVariant(names[0])
@@ -637,8 +641,18 @@
         /// profile `allowsRugsOffDirections`, `extraYaws` when it `allowsAngledFurniture`) and `batchSize` 2, which
         /// keeps a repair to two cores, and shows the result. A result that arrives after the variant or its layout
         /// changed is dropped.
+        /// Whether Repair may start: a layout is open, no repair or Improve is running or proposed, no drag is under
+        /// way and the window is not in Compare All. Repair and Improve never run together (decision 271).
+        public var canRepair: Bool {
+            session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
+                && !isDragging && mode == .edit
+        }
+
+        /// Whether Improve may start, on the same terms as `canRepair`.
+        public var canImprove: Bool { canRepair }
+
         public func proposeRepair() async {
-            guard let selectedRoom, let activeVariant, let session, !isRepairing else { return }
+            guard canRepair, let selectedRoom, let activeVariant, let session else { return }
             let key = StudioModel.key(selectedRoom, activeVariant)
             let layout = session.layout
             let room = session.room
@@ -697,21 +711,22 @@
         // MARK: Improve
 
         /// Looks for a layout with a higher soft score by the solver's local search from the session's layout
-        /// (`LayoutImprover`, decision 271), off the main actor, under the session's profile, with two workers. The
+        /// (`improver`, `LayoutImprover` by default; decision 271), off the main actor, under the session's profile. The
         /// proposal is shown in the improve sheet; a result that arrives after the variant or its layout changed is
-        /// dropped, and one already under way is canceled when the room or variant changes.
+        /// dropped, and a search under way is canceled, and stops, when the room, the variant or the mode changes. It
+        /// does not start while Repair runs or is proposed, nor while another search runs.
         public func proposeImprovement() async {
-            guard let selectedRoom, let activeVariant, let session, !isImproving else { return }
+            guard canImprove, let selectedRoom, let activeVariant, let session else { return }
             let key = StudioModel.key(selectedRoom, activeVariant)
             let layout = session.layout
             let room = session.room
             let profile = session.profile
-            let options = improveOptions
             isImproving = true
             improvementProposal = nil
             improvementBasis = nil
+            let improver = self.improver
             let task = Task.detached(priority: .userInitiated) { () -> Improvement? in
-                LayoutImprover.improve(prepared: room, layout: layout, profile: profile, options: options)
+                improver(room, layout, profile)
             }
             improveTask = task
             let result = await task.value

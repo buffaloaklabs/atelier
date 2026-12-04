@@ -14,7 +14,7 @@
                 VStack(alignment: .leading, spacing: 0) {
                     scoreHeader(report: report, session: session)
                     if let banner = InspectorText.invalidBanner(report) {
-                        InvalidBanner(text: banner, isRepairing: model.isRepairing) {
+                        InvalidBanner(text: banner, isRepairing: model.isRepairing, canRepair: model.canRepair) {
                             Task { await model.proposeRepair() }
                         }
                     }
@@ -86,7 +86,7 @@
                             Button("Improve…") { Task { await model.proposeImprovement() } }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
-                                .disabled(model.isDragging || model.isRepairing)
+                                .disabled(!model.canImprove)
                                 .help("Look nearby for a layout whose warnings score higher, moving no locked item")
                         }
                     }
@@ -124,6 +124,8 @@
     struct InvalidBanner: View {
         let text: String
         let isRepairing: Bool
+        /// Whether Repair may start; off while Improve runs or is proposed (decision 271).
+        let canRepair: Bool
         let repair: () -> Void
 
         var body: some View {
@@ -141,6 +143,7 @@
                     Button("Repair…", action: repair)
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                        .disabled(!canRepair)
                         .help("Clear the hard failures by the nearest moves")
                 }
             }

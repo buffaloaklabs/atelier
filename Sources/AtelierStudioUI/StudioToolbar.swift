@@ -30,7 +30,7 @@
                 .disabled(model.selectedRoom == nil || model.isDragging)
                 .help("Every layout of the room over one table of the rules")
                 Button("Repair", systemImage: "wrench.adjustable") { Task { await model.proposeRepair() } }
-                    .disabled(model.session == nil || model.isRepairing || model.isDragging || comparing)
+                    .disabled(!model.canRepair)
                     .help("Clear the layout's hard failures by the nearest moves")
             }
         }
