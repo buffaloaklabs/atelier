@@ -4,7 +4,7 @@ id: mid-century-modern
 title: Mid-century modern
 kind: style
 summary: "Few, low, movable pieces: storage gathered along a single wall and under the windows, the seating group turned to the view or the fireplace, and dining set well apart from it."
-version: 2
+version: 3
 sources:
   - id: tomorrows-house
     citation: "George Nelson and Henry Wright, Tomorrow's House: A Complete Guide for the Home-Builder (Simon and Schuster, 1945), pp. 17–19, 116, 139–141, pictures 33–35"
@@ -53,7 +53,7 @@ materials: [teak, walnut, wool, brass]
 ## Arrangement
 
 - Gather the storage along a single wall, as a long run of cases or built-in units, rather than in separate case pieces spread around the room. (source: tomorrows-house)
-- Set low cases in a row under the windows, their tops below the sill. (source: herman-miller-1948)
+- Wherever a window's wall is free, set a low case under the window, its top below the sill, and under a row of windows set the cases in a row. (source: herman-miller-1948)
 - Turn the main seating group toward a large window and its view, as the focus a fireplace would otherwise be. (source: tomorrows-house)
 - Where there is a fireplace, arrange the sofa and chairs around it as the conversation group. (source: easier-living)
 - Set the dining table well away from the seating group and out of the traffic. (source: living-spaces)
