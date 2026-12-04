@@ -516,4 +516,24 @@ struct DeferralTests {
         }
         #expect((shares.max() ?? 0) - (shares.min() ?? 0) > 0.1, "\(shares)")
     }
+
+    /// Every styled sample (decision 284) is hard-valid under the profile it names, and its report carries that ID.
+    @Test func everyStyleSampleIsValidUnderItsOwnProfile() throws {
+        var checked = 0
+        for room in fixtureCatalog.rooms() {
+            for variant in fixtureCatalog.layouts(forRoom: room)
+            where variant.hasPrefix("style-") && variant != "style-none" {
+                let profileID = String(variant.dropFirst("style-".count))
+                let layout = try fixtureCatalog.layout(room: room, variant: variant)
+                #expect(layout.provenance.profileID == profileID, "\(room)/\(variant)")
+                let profile = try #require(Self.shippedProfiles.first { $0.id == profileID }, "\(profileID)")
+                let report = RuleCatalog.standard.evaluate(
+                    room: try fixtureCatalog.room(room), layout: layout, profile: profile)
+                #expect(report.isValid, "\(room)/\(variant)")
+                #expect(report.profileID == profileID, "\(room)/\(variant)")
+                checked += 1
+            }
+        }
+        #expect(checked == 16)
+    }
 }
