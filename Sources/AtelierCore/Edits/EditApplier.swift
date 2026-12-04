@@ -4,13 +4,13 @@ import Foundation
 ///
 /// Operations apply in order, each to the layout as the earlier ones left it. `move`, `rotate`, `remove`, `lock`,
 /// `unlock`, `resize`, `place` and `setProfile` are supported; every other case is refused as `unsupported`. The critic
-/// proposes only `move`, `rotate` and `remove` (`ProposedEdit`); the other five are a person's (decisions 251 and 285). An operation is refused,
-/// and the layout left as it was, when it names no item in the layout (`unknownItem`), a locked item or an item carrying
-/// a locked rider (`lockedItem`, so every kept item), a position, yaw or size that is not finite (`notFinite`), a
-/// position outside the room (`outsideRoom`), a yaw the item may not take (`yawNotAllowed`), an ID already in the layout
-/// (`duplicateItem`), or an item an earlier operation removed or already moved, turned or resized the same way
-/// (`sameItemTwice`: a move then a turn of one item are two edits, two moves are one too many). A refusal leaves the
-/// other operations to apply.
+/// proposes only `move`, `rotate` and `remove` (`ProposedEdit`); the other five are a person's (decisions 251 and 285).
+/// An operation is refused, and the layout left as it was, when it names no item in the layout (`unknownItem`), a
+/// locked item or an item carrying a locked rider (`lockedItem`, so every kept item), a position, yaw or size that is
+/// not finite (`notFinite`), a position outside the room (`outsideRoom`), a yaw the item may not take
+/// (`yawNotAllowed`), an ID already in the layout (`duplicateItem`), or an item an earlier operation removed or already
+/// moved, turned or resized the same way (`sameItemTwice`: a move then a turn of one item are two edits, two moves are
+/// one too many). A refusal leaves the other operations to apply.
 ///
 /// - `move` puts the item's footprint center at the position, and what rests on it (`Resting.supports`, followed
 ///   through stacks, as repair carries riders) moves by the same offset. It is refused as `outsideRoom` when the item's
@@ -30,17 +30,15 @@ import Foundation
 ///   where it is. A size not above zero is applied and left to the validator to report.
 /// - `place` appends a hand-placed item at the end of `items`, `placedBy` `user`, its yaw turned to the nearest allowed
 ///   one by `rotate`'s rule, refused as `outsideRoom` by `move`'s test of its center.
-///
 /// - `setProfile` names the layout's design profile, its style, in `provenance.profileID`, or clears it with `nil`; it
 ///   moves nothing, and the operations after it in the batch still take their yaws from the `profile` given. An ID no
 ///   profile could have (`DesignProfile.isValidID`) is refused as `invalidProfileID`; whether the playbook holds the
 ///   profile is the caller's to judge (decision 285).
 ///
 /// The edited layout's provenance is `edited`, keeping the input's `model`, `profileID` (or the last `setProfile`'s)
-/// and `createdAt`, so the same
-/// operations on the same layout always give the same result. When it does not validate (`Layout.validated(in:)`),
-/// `layout` is `nil` and `issues` holds why. When no operation applied, `layout` is the input unchanged, not
-/// validated again. Whether the edited layout passes the rules is the caller's to judge.
+/// and `createdAt`, so the same operations on the same layout always give the same result. When it does not validate
+/// (`Layout.validated(in:)`), `layout` is `nil` and `issues` holds why. When no operation applied, `layout` is the
+/// input unchanged, not validated again. Whether the edited layout passes the rules is the caller's to judge.
 public enum EditApplier {
     public static func apply(
         _ operations: [EditOperation], to layout: Layout, in room: PreparedRoom, profile: DesignProfile? = nil
