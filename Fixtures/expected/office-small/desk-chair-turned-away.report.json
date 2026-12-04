@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.8967,
+  "softScore" : 0.9009,
   "summaries" : [
     {"failures":0,"findings":5,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -39,7 +39,8 @@
     {"failures":1,"findings":1,"ruleID":"deskChairAtDesk","score":0,"status":"fail"},
     {"failures":0,"findings":1,"ruleID":"diningClearance","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
-    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":1,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"pendantHeadClearance","score":1,"status":"pass"}
   ],
   "findings" : [
     {"message":"No fireplace.","ruleID":"fireplaceClear","status":"notApplicable"},

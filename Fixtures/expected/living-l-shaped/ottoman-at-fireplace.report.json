@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.9375,
+  "softScore" : 0.9397,
   "summaries" : [
     {"failures":0,"findings":8,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -39,7 +39,8 @@
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"diningClearance","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
-    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":0.992,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":0.992,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"pendantHeadClearance","score":1,"status":"pass"}
   ],
   "findings" : [
     {"featureIDs":["fireplace-1"],"itemIDs":["ottoman-1"],"measurements":[{"acceptable":{"min":0.91},"key":"clearDepth","name":"distance from the fireplace","unit":"meters","value":0.2}],"message":"Ottoman is 0′ 8″ from fireplace-1; keep 3′ 0″ clear.","ruleID":"fireplaceClear","status":"fail"},

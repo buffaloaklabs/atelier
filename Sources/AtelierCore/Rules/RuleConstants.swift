@@ -503,6 +503,19 @@ public struct RuleConstants: Sendable, Equatable {
     public var ceilingLightCenterShareIdeal = 0.0...0.10
     public var ceilingLightCenterShareAcceptable = 0.0...0.25
 
+    /// `pendantHeadClearance`: the height of a ceiling light's bottom above the floor where people walk under it,
+    /// ideally at least 2.13 m (7′ 0″), scoring 0 at 1.93 m (6′ 4″). Source: Panero and Zelnik, *Human Dimension &
+    /// Interior Space* (1979), section C2.3, "Sleeping Lofts/End Elevation" (PDF pages 307–309 of the owner's ebook,
+    /// which prints no book page): 84 in, the minimum clearance "based upon codes" for walking under an overhead
+    /// obstruction, which they say may be lower where the space under it is not walked through; the International
+    /// Residential Code's 7 ft minimum ceiling in habitable rooms and hallways (R305.1, through the City of Boise's
+    /// handout #434); Kichler's and Visual Comfort's 7 ft in entries, living rooms and bedrooms. The 1.93 m is the
+    /// code's lowest allowance for an obstruction below a basement ceiling (R305.1, exception 3), about the stature of
+    /// the 99th-percentile man of the book's 1960–62 survey with shoes (table 2B, "Stature", PDF page 180); taking it as
+    /// the zero is interpretation (the pendant research of 2026-12-02, decision 275).
+    public var pendantClearanceIdeal = 2.13...Double.infinity
+    public var pendantClearanceAcceptable = 1.93...Double.infinity
+
     // MARK: Profile tendencies
 
     /// The tendency readings (`TendencyReadings`): a lounge seat counts as floated when its footprint stands at least

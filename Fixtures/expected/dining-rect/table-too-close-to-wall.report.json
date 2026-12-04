@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.7457,
+  "softScore" : 0.7392,
   "summaries" : [
     {"failures":0,"findings":6,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -39,7 +39,8 @@
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","status":"notApplicable"},
     {"failures":1,"findings":1,"ruleID":"diningClearance","score":0,"status":"fail"},
     {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
-    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":1,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"pendantHeadClearance","score":0.5889,"status":"pass"}
   ],
   "findings" : [
     {"message":"No door swings into the room.","ruleID":"doorSwingClear","status":"notApplicable"},

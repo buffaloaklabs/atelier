@@ -23,9 +23,9 @@ struct FixtureHouseTests {
         let house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
         let store = try house.store(forRoom: "living-rect")
         let manifest = try store.manifest()
-        // Every fixture layout of the room: 29 when this was written.
+        // Every fixture layout of the room: 30 since `pendant-too-low` (decision 275).
         #expect(manifest.variants.count == fixtureCatalog.layouts(forRoom: "living-rect").count)
-        #expect(manifest.variants.count == 29)
+        #expect(manifest.variants.count == 30)
         #expect(Set(manifest.variants.map(\.name)) == Set(fixtureCatalog.layouts(forRoom: "living-rect")))
         #expect(manifest.activeVariant == "good")
         #expect(!manifest.variants.contains { $0.name == "main" })

@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.9105,
+  "softScore" : 0.9137,
   "summaries" : [
     {"failures":1,"findings":7,"ruleID":"containment","status":"fail"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -39,7 +39,8 @@
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"diningClearance","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
-    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":0.8667,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":0.8667,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"pendantHeadClearance","score":1,"status":"pass"}
   ],
   "findings" : [
     {"itemIDs":["armchair-2"],"measurements":[{"acceptable":{"max":0.01,"min":0},"key":"outside","name":"distance outside the room","unit":"meters","value":0.525}],"message":"Armchair runs 1′ 8½″ outside the room.","ruleID":"containment","status":"fail"},

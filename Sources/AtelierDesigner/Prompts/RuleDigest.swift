@@ -208,6 +208,12 @@ public enum RuleDigest {
                 + "\(M.percent(c.ceilingLightCenterShareIdeal)) and acceptably "
                 + "\(M.percent(c.ceilingLightCenterShareAcceptable)) of the box's extent that way."
         },
+        "pendantHeadClearance": { c in
+            "a ceiling light's bottom (its elevation) is ideally \(M.meters(c.pendantClearanceIdeal)) and acceptably "
+                + "\(M.meters(c.pendantClearanceAcceptable)) above the floor where people walk under it; over a dining "
+                + "table, coffee table, bed or seat, where nobody walks, it may hang lower, in the share of the light "
+                + "over them."
+        },
         "diningClearance": { c in
             "on every side of a dining table, the clear floor from its edge to the nearest wall or item other than "
                 + "its own dining chairs (those within \(M.meters(c.diningChairReach)) of it) is ideally "

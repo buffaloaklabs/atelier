@@ -165,6 +165,8 @@ enum RuleConstantsPerturbations {
         range("ceilingLightTableAlongAcceptable", \.ceilingLightTableAlongAcceptable),
         range("ceilingLightCenterShareIdeal", \.ceilingLightCenterShareIdeal),
         range("ceilingLightCenterShareAcceptable", \.ceilingLightCenterShareAcceptable),
+        range("pendantClearanceIdeal", \.pendantClearanceIdeal),
+        range("pendantClearanceAcceptable", \.pendantClearanceAcceptable),
         number("floatedWallClearance", \.floatedWallClearance),
         number("tallPieceHeight", \.tallPieceHeight),
         number("seatTableReach", \.seatTableReach),

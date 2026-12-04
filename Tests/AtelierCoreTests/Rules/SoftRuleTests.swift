@@ -147,6 +147,10 @@ struct SoftRuleTests {
             broken: ("living-rect", "ceiling-light-off-center"), brokenSubject: "ceiling-light-1",
             measurement: "offset from the middle of zone 'media' as a share of its extent", measured: 0.418,
             notApplicable: nil),
+        Case(
+            rule: "pendantHeadClearance", weight: 1, good: ("living-rect", "good"),
+            broken: ("living-rect", "pendant-too-low"), brokenSubject: "ceiling-light-1",
+            measurement: "height of ceiling-light-1's bottom above the floor", measured: 1.88, notApplicable: nil),
     ]
 
     /// Every soft variant, which must still pass every hard rule.
@@ -165,6 +169,7 @@ struct SoftRuleTests {
         ("living-rect", "plant-ahead-of-door"), ("living-rect", "reading-chair-facing-wall"),
         ("living-rect", "armchair-back-to-door"), ("living-rect", "armchair-against-coffee-table"),
         ("living-rect", "sofa-back-to-door"), ("living-rect", "ceiling-light-off-center"),
+        ("living-rect", "pendant-too-low"),
         ("bedroom-rect", "bench-off-the-foot"),
     ]
 
@@ -225,7 +230,10 @@ struct SoftRuleTests {
                     makeItem(
                         id: "art-1", kind: .wallArt, size: ItemSize(width: 1.0, depth: 0.04, height: 0.7),
                         position: Vec2(x: 2, z: 4.86), yawDegrees: 180, elevation: 1.4, mount: .wall),
-                ] as [PlacedItem]).filter { testCase.rule != "ceilingLightCentered" || $0.kind != .ceilingLight }
+                ] as [PlacedItem]).filter {
+                    !["ceilingLightCentered", "pendantHeadClearance"].contains(testCase.rule)
+                        || $0.kind != .ceilingLight
+                }
             report = RuleCatalog.standard.evaluate(room: room, layout: makeLayout(items: decor, roomID: room.id))
             #expect(report.findings.contains { $0.status != .notApplicable }, "the catalog ran the rules")
         }

@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 1,
   "isValid" : false,
-  "softScore" : 0.8445,
+  "softScore" : 0.8484,
   "summaries" : [
     {"failures":0,"findings":11,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -39,7 +39,8 @@
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","status":"notApplicable"},
     {"failures":1,"findings":1,"ruleID":"diningClearance","score":0,"status":"fail"},
     {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
-    {"failures":0,"findings":2,"ruleID":"ceilingLightCentered","score":0.9738,"status":"pass"}
+    {"failures":0,"findings":2,"ruleID":"ceilingLightCentered","score":0.9738,"status":"pass"},
+    {"failures":0,"findings":2,"ruleID":"pendantHeadClearance","score":1,"status":"pass"}
   ],
   "findings" : [
     {"featureIDs":["column-1"],"itemIDs":["sideboard-1"],"measurements":[{"acceptable":{"max":0,"min":0},"key":"overlap","name":"overlap","unit":"meters","value":0.375}],"message":"Sideboard stands on column-1 (column).","ruleID":"fixedFeatureClear","status":"fail"},

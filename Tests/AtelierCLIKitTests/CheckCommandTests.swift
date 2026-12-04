@@ -30,7 +30,7 @@ struct CheckCommandTests {
     @Test func checkBrokenLayoutExitsOneAndNamesTheRule() throws {
         let result = try check(["living-rect", "chair-in-door-swing"])
         #expect(result.status == 1)
-        #expect(result.output.hasPrefix("INVALID · soft score 0.81"))
+        #expect(result.output.hasPrefix("INVALID · soft score 0.82"))
         #expect(result.output.contains("doorSwingClear"))
         #expect(result.output.contains("Lounge chair is in the swing of door-1."))
     }

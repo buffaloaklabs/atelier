@@ -43,7 +43,7 @@
             await model.enterCompareAll()
             #expect(model.mode == .compareAll)
             let table = try #require(model.comparison)
-            // 29 now; the plan said 26 (decision 264).
+            // 30 now; the plan said 26 (decisions 264 and 275).
             #expect(table.columns.count == fixtureCatalog.layouts(forRoom: "living-rect").count)
             #expect(Set(table.columns.map(\.id)) == Set(fixtureCatalog.layouts(forRoom: "living-rect")))
             #expect(table.rows.map(\.id) == RuleCatalog.standard.rules.map(\.id))

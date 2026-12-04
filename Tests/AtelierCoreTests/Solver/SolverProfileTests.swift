@@ -34,8 +34,9 @@ struct SolverProfileTests {
     /// every report gains their summaries, and the new soft scores rerank the search. Their review's fix, which counts a
     /// screen behind a sofa only between its back and the entry's approach, changed `tv-and-reading-corner` again, with
     /// the same scores to three places and the same evaluations. Decision 272's two tiers changed the two office
-    /// intents' debug outputs, through their shelves' `frontIsOpen` scores; the release digests are measured once, by
-    /// `just solver-targets`, after the chair pitch of decision 274.
+    /// intents' debug outputs, through their shelves' `frontIsOpen` scores, and decision 275's `pendantHeadClearance`
+    /// changed all three debug ones, whose reports gain its summary; the release digests are measured once, by
+    /// `just solver-targets`, after the chair pitch of decision 274 and the pendant rule.
     static let baseline: [String: UInt64] =
         S.isOptimized
         ? [
@@ -57,9 +58,9 @@ struct SolverProfileTests {
             "office-small--video-calls": 0x5148_9819_bc75_e1c7,
         ]
         : [
-            "living-rect--keeping-the-sofa": 0x2651_e7cf_8b11_a3e3,
-            "office-small--keeping-the-desk": 0x2a18_a51e_0f83_4e1f,
-            "office-small--video-calls": 0x1767_fec8_aab2_d9b1,
+            "living-rect--keeping-the-sofa": 0x4a1e_470c_d7ac_524c,
+            "office-small--keeping-the-desk": 0xe0fa_498b_121d_061d,
+            "office-small--video-calls": 0x179c_136a_d131_edb8,
         ]
 
     /// With no profile, every fixture intent's output is byte for byte what it was before profiles reached the search.

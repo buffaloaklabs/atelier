@@ -39,7 +39,8 @@
     {"failures":0,"findings":1,"ruleID":"deskChairAtDesk","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"diningClearance","status":"notApplicable"},
     {"failures":0,"findings":1,"ruleID":"lightingLayers","score":1,"status":"pass"},
-    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":1,"status":"pass"}
+    {"failures":0,"findings":1,"ruleID":"ceilingLightCentered","score":1,"status":"pass"},
+    {"failures":0,"findings":1,"ruleID":"pendantHeadClearance","score":1,"status":"pass"}
   ],
   "findings" : [
     {"message":"No fireplace.","ruleID":"fireplaceClear","status":"notApplicable"},

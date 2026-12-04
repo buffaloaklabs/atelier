@@ -47,6 +47,7 @@ public struct RuleCatalog: Sendable {
         DiningClearanceRule(),
         LightingLayersRule(),
         CeilingLightCenteredRule(),
+        PendantHeadClearanceRule(),
     ])
 
     /// Runs every rule, in catalog order, on `layout` in `room`. Both must already be validated

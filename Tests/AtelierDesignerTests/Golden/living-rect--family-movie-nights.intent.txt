@@ -89,6 +89,7 @@ Soft rules. Each finding scores 1 inside its ideal range and falls to 0 at the e
 - deskGlare (Desk glare, weight 1): seen from a desk's center, every window lies more than 30° off the desk's front-to-back line, so the desk neither faces a window nor backs onto one; light from the side is best. Each desk scores 1 or 0.
 - lightingLayers (Lighting layers, weight 1): the room has a ceiling light (kind ceilingLight, mount surface), and every desk chair and every lounge seat in a reading or work zone has a floor or table lamp within 1.20 m. Pass or fail.
 - ceilingLightCentered (Ceiling light centered, weight 1): each ceiling light hangs over the middle of what it lights, judged against whichever it is best centered on: a dining table's center (offset ideally at most 0.08 m each way, acceptably at most 0.15 m across the table and at most 0.30 m along it); the middle of a zone's floor items, or the room's center, the offset along each side of their box ideally at most 10% and acceptably at most 25% of the box's extent that way.
+- pendantHeadClearance (Pendant head clearance, weight 1): a ceiling light's bottom (its elevation) is ideally at least 2.13 m and acceptably at least 1.93 m above the floor where people walk under it; over a dining table, coffee table, bed or seat, where nobody walks, it may hang lower, in the share of the light over them.
 
 ## Typical furniture sizes
 
