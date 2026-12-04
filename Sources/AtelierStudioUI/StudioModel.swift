@@ -875,6 +875,11 @@
             reloadRooms()
         }
 
+        /// Puts back the score's change an edit that changes no score replaced.
+        func restoreDelta(_ delta: ReportDelta?) {
+            lastDelta = delta
+        }
+
         private func finish(
             _ result: Result<EditOutcome?, EditSessionError>, before: EditSession, after: EditSession
         ) {

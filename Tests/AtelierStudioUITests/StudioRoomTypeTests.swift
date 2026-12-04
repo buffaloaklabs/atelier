@@ -59,6 +59,17 @@
             #expect(try house.store(forRoom: "living-rect").room().roomType == .unspecified)
         }
 
+        @Test func aTypeChangeLeavesTheScoresChangeAlone() async throws {
+            let model = try await openGood()
+            #expect(model.lastDelta == nil)
+            await model.setRoomType(.bedroom)
+            #expect(model.lastDelta == nil)
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            let moved = try #require(model.lastDelta)
+            await model.setRoomType(.homeOffice)
+            #expect(model.lastDelta == moved)
+        }
+
         @Test func theTypeSurvivesReopeningTheHouse() async throws {
             let model = try await openGood()
             await model.setRoomType(.diningRoom)
