@@ -5,11 +5,12 @@ import Foundation
 /// A reading with nothing to measure is `nil`: a share whose whole is empty (no lounge seat, no tall piece, no light),
 /// `symmetry` and `focalAxisOffset` without a main group (and the second with no lounge seat in it), and the storage
 /// and zone readings where they do not apply (fewer than two case pieces, no case piece or no window, no conversation
-/// or reading zone with a lounge seat, no dining piece beside a lounge seat). Any other count is never `nil`; a layout with nothing in it counts 0. The definitions are in the doc
-/// comments of `SpaceTendencies` (`openFloor`, `floated`, `tallPieces`, `tallPiecesAgainstWalls`, `angledPieces`),
-/// `GroupTendencies` (`symmetry`, `focalAxisOffset`, `seatingGroups`, `seatsServed`), `PieceTendencies` (`lowness`,
-/// `lampsPerTenSquareMeters`, `ceilingLightShare`, `rugs`, `rugsOffDirections`, `plants`), `StorageTendencies`
-/// (`storageWalls`, `casesUnderWindows`) and `ZoneTendencies` (`naturalFocalZones`, `diningGap`).
+/// or reading zone with a lounge seat, no dining piece beside a lounge seat). Any other count is never `nil`; a layout
+/// with nothing in it counts 0. The definitions are in the doc comments of `SpaceTendencies` (`openFloor`,
+/// `floated`, `tallPieces`, `tallPiecesAgainstWalls`, `angledPieces`), `GroupTendencies` (`symmetry`,
+/// `focalAxisOffset`, `seatingGroups`, `seatsServed`), `PieceTendencies` (`lowness`, `lampsPerTenSquareMeters`,
+/// `ceilingLightShare`, `rugs`, `rugsOffDirections`, `plants`), `StorageTendencies` (`storageWalls`,
+/// `casesUnderWindows`) and `ZoneTendencies` (`naturalFocalZones`, `diningGap`).
 ///
 /// The items are read in order of their IDs, so the readings do not depend on the order of the layout's items, to the
 /// last bit. No reading changes a rule's finding: a profile's only effect on scoring is the deferral of a few soft
