@@ -59,7 +59,7 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           drag, keys and inspector edits), `StudioApp` and `StudioWindow`, `StudioToolbar`, `Sidebar`,
                           `CanvasArea` and `PlanCanvas` (the plans), `LayoutStrip`, `Inspector`, `FindingRow` and
                           `InspectorText`, `RepairSheet`, `CompareAllView`, `StudioCommands` (the Edit menu's Undo,
-                          Redo and Delete), `StudioPlaybook`, `StudioLaunchOptions` (the command line) and `WindowSnapshot`
+                          Redo and Delete, the View menu's sidebar item and the Layout menu), `StudioPlaybook`, `StudioLaunchOptions` (the command line) and `WindowSnapshot`
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Tests/AtelierUSDTests/    Tests for the USDZ export, which read each file back with USDKit

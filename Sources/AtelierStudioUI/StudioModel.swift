@@ -328,6 +328,20 @@
             showLatestRelease()
         }
 
+        /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
+        /// menu's Next Layout (1) and Previous Layout (-1). Nothing while the room's layouts are being evaluated, with
+        /// fewer than two, or during a drag.
+        public func selectAdjacentVariant(_ offset: Int) {
+            guard variants.count > 1, !isDragging else { return }
+            let names = variants.map(\.id)
+            guard let active = activeVariant, let index = names.firstIndex(of: active) else {
+                selectVariant(names[0])
+                return
+            }
+            let count = names.count
+            selectVariant(names[((index + offset) % count + count) % count])
+        }
+
         /// Collapses the sidebar when it shows, and expands it when it does not.
         public func toggleSidebar() {
             showsSidebar.toggle()

@@ -40,6 +40,21 @@
             #expect(model.showsSidebar)
         }
 
+        @Test func nextAndPreviousLayoutWrapAround() async throws {
+            let model = try await openLivingRect()
+            let names = model.variants.map(\.id)
+            #expect(names.count > 2)
+            model.selectVariant(names[0])
+            model.selectAdjacentVariant(1)
+            #expect(model.activeVariant == names[1])
+            model.selectAdjacentVariant(-1)
+            #expect(model.activeVariant == names[0])
+            model.selectAdjacentVariant(-1)
+            #expect(model.activeVariant == names.last)
+            model.selectAdjacentVariant(1)
+            #expect(model.activeVariant == names[0])
+        }
+
         @Test func variantScoresAreTheCatalogsOwn() async throws {
             let model = try await openLivingRect()
             let room = try PreparedRoom(try fixtureCatalog.room("living-rect"))

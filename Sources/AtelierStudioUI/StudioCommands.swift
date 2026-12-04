@@ -19,6 +19,12 @@
                     .keyboardShortcut("z", modifiers: [.command, .shift])
                     .disabled(!isEditingText && (launch.model?.session?.canRedo != true || isComparing))
             }
+            // The layout edited and the one drawn beside it, chosen here rather than in the toolbar (decision 270).
+            CommandMenu("Layout") {
+                if let model = launch.model {
+                    LayoutMenu(model: model)
+                }
+            }
             // The View menu's standard place for it; the window's split is plain panes, not a split view controller, so
             // the system's own Toggle Sidebar would find nothing to toggle (decision 269).
             CommandGroup(replacing: .sidebar) {
@@ -73,6 +79,45 @@
             }
             guard let model = launch.model, model.mode == .edit else { return }
             Task { undo ? await model.undo() : await model.redo() }
+        }
+    }
+
+    /// The Layout menu: Editing and Reference, the layout edited and the one drawn beside it, each a submenu of the
+    /// room's layouts with the chosen one checked; and Next Layout and Previous Layout (⌘] and ⌘[), which edit the
+    /// strip's neighbors.
+    struct LayoutMenu: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            Picker("Editing", selection: edited) {
+                ForEach(model.variants) { variant in
+                    Text(variant.id).tag(Optional(variant.id))
+                }
+            }
+            .disabled(model.variants.isEmpty || model.isDragging)
+            Picker("Reference", selection: $model.referenceVariant) {
+                Text("None").tag(String?.none)
+                Divider()
+                ForEach(model.variants) { variant in
+                    Text(variant.id).tag(Optional(variant.id))
+                }
+            }
+            .disabled(model.variants.isEmpty)
+            Divider()
+            Button("Next Layout") { model.selectAdjacentVariant(1) }
+                .keyboardShortcut("]", modifiers: .command)
+                .disabled(model.variants.count < 2 || model.isDragging)
+            Button("Previous Layout") { model.selectAdjacentVariant(-1) }
+                .keyboardShortcut("[", modifiers: .command)
+                .disabled(model.variants.count < 2 || model.isDragging)
+        }
+
+        private var edited: Binding<String?> {
+            Binding(
+                get: { model.activeVariant },
+                set: { name in
+                    if let name, name != model.activeVariant { model.selectVariant(name) }
+                })
         }
     }
 #endif

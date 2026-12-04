@@ -13,7 +13,7 @@
             HStack(spacing: 0) {
                 if let active = model.activeVariant {
                     VStack(spacing: 0) {
-                        PaneTitle(title: active, caption: model.referenceVariant == nil ? nil : "Editing")
+                        PaneTitle(title: active, caption: "Editing")
                         EditablePlan(model: model)
                     }
                 }
