@@ -126,6 +126,20 @@
         /// The last fit measured, with what it was measured from, so the inspector measures once per layout and
         /// profile.
         @ObservationIgnored var fitCache: (layout: Layout, profileID: String, fit: ProfileFit)?
+        /// Whether the style gallery is up (decision 289).
+        public var showsStyleGallery = false
+        /// The style photos, read when the gallery opens; `nil` before, or when the index cannot be read.
+        public internal(set) var photoLibrary: StylePhotoLibrary?
+        /// Why the style photos' index cannot be read, when it cannot.
+        public internal(set) var photoLibraryError: String?
+        /// The active layout's fit to each style, measured off the main actor when the gallery opens.
+        public internal(set) var galleryFits: GalleryFits?
+        /// The style photos' folder: `StylePhotoLibrary.standardURL()`, a made-up one in tests.
+        @ObservationIgnored var photoLibraryURL = StylePhotoLibrary.standardURL()
+        /// The gallery's measuring and thumbnail loading, which a screenshot waits for.
+        @ObservationIgnored var galleryTask: Task<Void, Never>?
+        /// The style photos' thumbnails and larger images, cached for the window's life.
+        public let photoImages = StylePhotoImages()
 
         /// The active variant's session.
         public var session: EditSession? {

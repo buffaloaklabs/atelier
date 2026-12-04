@@ -70,5 +70,95 @@
         public var deferralLines: [String] {
             (session?.report.deferrals ?? []).map(StyleFitText.deferralLine)
         }
+
+        // MARK: The style gallery
+
+        /// Opens the style gallery (decision 289): reads the photo library again, so photos added since show, measures
+        /// the layout's fit to every style off the main actor, and decodes the thumbnails the gallery shows first.
+        /// Nothing when the style may not change, since the gallery is the style picker.
+        public func openStyleGallery() {
+            guard canChangeStyle else { return }
+            do throws(StylePhotoLibraryError) {
+                photoLibrary = try StylePhotoLibrary.load(at: photoLibraryURL)
+                photoLibraryError = nil
+            } catch {
+                photoLibrary = nil
+                photoLibraryError = error.description
+            }
+            showsStyleGallery = true
+            prepareGallery()
+        }
+
+        /// Closes the style gallery.
+        public func closeStyleGallery() {
+            showsStyleGallery = false
+        }
+
+        /// Chooses a style from the gallery: the same undoable "Change Style" as the picker's, then closes it.
+        public func chooseGalleryStyle(_ profileID: String?) async {
+            guard canChangeStyle else { return }
+            showsStyleGallery = false
+            await setStyle(profileID)
+        }
+
+        /// The photos the gallery shows for the profile `profileID` in the active room: up to three of the room's
+        /// type, or of the living room for an `other` or unset room, labeled so. Empty with no library.
+        public func galleryPhotos(for profileID: String) -> StylePhotoSelection {
+            let roomType = session?.room.room.roomType ?? .unspecified
+            guard let photoLibrary else {
+                let shown = StylePhotoSelection.photoRoomType(for: roomType)
+                return StylePhotoSelection(photos: [], roomType: shown, isFallback: shown != roomType)
+            }
+            return photoLibrary.photos(profileID: profileID, roomType: roomType)
+        }
+
+        /// The gallery's short fit line for the profile `profileID`, in the style fit header's words ("5 of 8 targets
+        /// met, mean miss 0.12"); "measuring…" until the fits of the layout shown are measured.
+        public func galleryFitLine(for profileID: String) -> String {
+            guard let session, let fits = galleryFits, fits.layout == session.layout,
+                let fit = fits.fits[profileID]
+            else { return "measuring…" }
+            return StyleFitText.summary(fit)
+        }
+
+        /// The fits to every style, for one layout.
+        public struct GalleryFits: Equatable, Sendable {
+            public var layout: Layout
+            public var fits: [String: ProfileFit]
+        }
+
+        /// Waits for the gallery's fits and first thumbnails; for a screenshot and tests.
+        func waitForGallery() async {
+            await galleryTask?.value
+        }
+
+        /// Measures the tendency readings once off the main actor and the fit to each style from them, then decodes
+        /// the thumbnails of every style's photos.
+        func prepareGallery() {
+            guard let session else { return }
+            let layout = session.layout
+            let room = session.room
+            let profiles = styleChoices
+            let urls = profiles.flatMap { galleryPhotos(for: $0.id).photos.map(\.url) }
+            let previous = galleryTask
+            galleryTask = Task { [weak self] in
+                await previous?.value
+                if self?.galleryFits?.layout != layout {
+                    let fits = await Task.detached(priority: .userInitiated) {
+                        let readings = TendencyReadings.measure(layout, in: room)
+                        var fits: [String: ProfileFit] = [:]
+                        for profile in profiles {
+                            fits[profile.id] = ProfileFit.fit(readings, profile: profile, constants: room.constants)
+                        }
+                        return fits
+                    }.value
+                    self?.galleryFits = GalleryFits(layout: layout, fits: fits)
+                }
+                guard let images = self?.photoImages else { return }
+                await withTaskGroup(of: Void.self) { group in
+                    for url in urls { group.addTask { await images.loadThumbnail(url) } }
+                }
+            }
+        }
     }
 #endif

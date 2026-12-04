@@ -63,6 +63,14 @@
                         await model.setRoomType(roomType)
                     }
                 }
+                if options.styleGallery {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        model.openStyleGallery()
+                        await model.waitForGallery()
+                    }
+                }
                 if options.improve {
                     let previous = pendingEdit
                     pendingEdit = Task {

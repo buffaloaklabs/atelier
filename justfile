@@ -99,6 +99,13 @@ mac-app-shots:
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --compare-all --rule primaryWalkway --screenshot "$PWD/build/screenshots/living-rect-compare.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-l-shaped --layout style-classical-symmetry --reference style-none --screenshot "$PWD/build/screenshots/living-l-shaped-style.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --room-type unspecified --screenshot "$PWD/build/screenshots/living-rect-room-type.png"
+    # The style gallery reads made-up libraries under `build/`, never the owner's photos (decision 289).
+    rm -rf build/style-shot-data build/style-shot-empty
+    swift Tools/SampleStylePhotos/main.swift "$PWD/build/style-shot-data/style-photos" >&2
+    mkdir -p build/style-shot-empty
+    ATELIER_DATA_DIR="$PWD/build/style-shot-data" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery.png"
+    ATELIER_DATA_DIR="$PWD/build/style-shot-data" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --room-type other --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery-other.png"
+    ATELIER_DATA_DIR="$PWD/build/style-shot-empty" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery-empty.png"
 
 # Run `atelier eval` with the given arguments through the signed CLI, so `pcc` works. Each argument reaches it as given,
 # spaces and all. `ATELIER_PLAYBOOK_DIR` defaults to the repo's `Playbook/`, so the playbook is found wherever the

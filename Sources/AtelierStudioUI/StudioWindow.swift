@@ -29,6 +29,10 @@
                     }
                 inspector
                     .frame(minWidth: 280, idealWidth: 310, maxWidth: 340)
+                    // On the inspector, since one view takes one sheet (decision 289).
+                    .sheet(isPresented: $model.showsStyleGallery) {
+                        StyleGallery(model: model)
+                    }
             }
             .toolbar { StudioToolbar(model: model) }
             .navigationTitle(title)

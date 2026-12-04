@@ -30,20 +30,24 @@
         }
     }
 
-    /// The inspector's style row: a pop-up of the styles.
+    /// The inspector's style row: the layout's style, as a button that opens the style gallery (decision 289).
     struct StylePicker: View {
         @Bindable var model: StudioModel
 
         var body: some View {
-            Picker("Style", selection: StyleChoices.selection(model)) {
-                StyleChoices(model: model)
+            Button {
+                model.openStyleGallery()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(model.activeStyleName)
+                    Image(systemName: "photo.on.rectangle")
+                        .foregroundStyle(.secondary)
+                }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
             .controlSize(.small)
             .fixedSize()
             .disabled(!model.canChangeStyle)
-            .help(help)
+            .help(help + " Click to see the styles with photos.")
         }
 
         private var help: String {

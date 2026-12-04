@@ -84,7 +84,7 @@
     }
 
     /// The Layout menu: Editing and Reference, the layout edited and the one drawn beside it, each a submenu of the
-    /// room's layouts with the chosen one checked; Style, the edited layout's style (decision 285); Repair… and
+    /// room's layouts with the chosen one checked; Style, the edited layout's style with the style gallery (decisions 285 and 289); Repair… and
     /// Improve… (decision 271); and Next Layout and Previous Layout (⌘] and ⌘[), which edit the strip's neighbors.
     struct LayoutMenu: View {
         @Bindable var model: StudioModel
@@ -104,9 +104,15 @@
                 }
             }
             .disabled(!choosing)
-            // The active layout's style, as the inspector's picker sets it (decision 285).
-            Picker("Style", selection: StyleChoices.selection(model)) {
-                StyleChoices(model: model)
+            // The active layout's style, as the inspector's gallery sets it (decisions 285 and 289).
+            Menu("Style") {
+                Picker("Style", selection: StyleChoices.selection(model)) {
+                    StyleChoices(model: model)
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+                Divider()
+                Button("Style Gallery…") { model.openStyleGallery() }
             }
             .disabled(!model.canChangeStyle)
             Divider()

@@ -28,10 +28,11 @@
             }
         }
 
-        @Test func parsesTheRoomType() throws {
-            let options = try StudioLaunchOptions.parse(["app", "--room-type", "unspecified"])
+        @Test func parsesTheRoomTypeAndTheStyleGallery() throws {
+            let options = try StudioLaunchOptions.parse(["app", "--room-type", "unspecified", "--style-gallery"])
             #expect(options.roomType == .unspecified)
-            #expect(try StudioLaunchOptions.parse(["app"]).roomType == nil)
+            #expect(options.styleGallery)
+            #expect(try !StudioLaunchOptions.parse(["app"]).styleGallery)
             #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--room-type", "kitchen")) {
                 try StudioLaunchOptions.parse(["app", "--room-type", "kitchen"])
             }
