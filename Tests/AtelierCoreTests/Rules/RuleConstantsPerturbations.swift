@@ -156,6 +156,8 @@ enum RuleConstantsPerturbations {
         range("deskChairAngleAcceptable", \.deskChairAngleAcceptable),
         range("diningClearanceIdeal", \.diningClearanceIdeal),
         range("diningClearanceAcceptable", \.diningClearanceAcceptable),
+        range("diningClearanceWalkwayIdeal", \.diningClearanceWalkwayIdeal),
+        number("diningWalkwayRamp", \.diningWalkwayRamp),
         number("diningChairReach", \.diningChairReach),
         number("lampReach", \.lampReach),
         range("ceilingLightTableOffsetIdeal", \.ceilingLightTableOffsetIdeal),

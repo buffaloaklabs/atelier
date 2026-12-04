@@ -52,6 +52,6 @@
     {"message":"No desk.","ruleID":"deskChairClearance","status":"notApplicable"},
     {"message":"No desk with a window in the room.","ruleID":"deskGlare","status":"notApplicable"},
     {"message":"No desk chair.","ruleID":"deskChairAtDesk","status":"notApplicable"},
-    {"itemIDs":["dining-table-1","dining-chair-1","dining-chair-2","dining-chair-3","dining-chair-4"],"measurements":[{"acceptable":{"min":0.76},"ideal":{"min":0.91},"key":"clearAround","name":"clear around the table","unit":"meters","value":0.25}],"message":"Dining table has 0′ 10″ (ideal at least 3′ 0″) clear on its tightest side.","ruleID":"diningClearance","score":0,"status":"fail"}
+    {"itemIDs":["dining-table-1","dining-chair-1","dining-chair-2","dining-chair-3","dining-chair-4"],"measurements":[{"acceptable":{"min":0.76},"ideal":{"min":0.91},"key":"clearAround","name":"clear around the table","unit":"meters","value":0.25},{"acceptable":{"min":0.76},"ideal":{"min":1.22},"key":"clearBehindDiners","knee":{"score":0.8,"value":0.91},"name":"clear behind the diners on the front side","unit":"meters","value":1.95}],"message":"Dining table has 0′ 10″ (ideal at least 3′ 0″) clear on its tightest side; a walkway passes behind the diners on its front side, which has 6′ 5″ (ideal at least 4′ 0″, 3′ 0″ scores 0.8).","ruleID":"diningClearance","score":0,"status":"fail"}
   ]
 }

@@ -453,9 +453,27 @@ public struct RuleConstants: Sendable, Equatable {
     public var deskChairAngleAcceptable = 0.0...45
 
     /// `diningClearance`: clear floor from a dining table's edge to the nearest wall or item other than its chairs,
-    /// ideally at least 0.91 m (36″), acceptably at least 0.76 m (30″). Source: spec section 6.
+    /// ideally at least 0.91 m (36″), acceptably at least 0.76 m (30″). Source: spec section 6; Panero and Zelnik,
+    /// *Human Dimension & Interior Space* (1979), section C2.2, "Minimum Chair Clearance/No Circulation" (PDF page 284 of
+    /// the owner's ebook, which prints no book page): 36 in for every chair movement through a meal with nobody passing,
+    /// and 30–36 in to reach and pull out a chair (PDF page 277). Where a walkway passes behind the diners this is the
+    /// knee of `diningClearanceWalkwayIdeal`'s two tiers (decision 273).
     public var diningClearanceIdeal = 0.91...Double.infinity
     public var diningClearanceAcceptable = 0.76...Double.infinity
+
+    /// `diningClearance`: where a walkway passes behind a seated diner, the clear floor from the table's edge, ideally
+    /// at least 1.22 m (48″), scoring `twoTierKneeScore` at `diningClearanceIdeal`'s 0.91 m and 0 at
+    /// `diningClearanceAcceptable`'s 0.76 m. The band behind a diner in which a route counts reaches this far from the
+    /// table's edge. Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.2: 48 in the
+    /// minimum for one lane of circulation behind a seated diner ("Minimum Dining Area Width", PDF page 287 of the
+    /// owner's ebook, which prints no book page; the text on PDF pages 274 and 277) (decisions 272 and 273).
+    public var diningClearanceWalkwayIdeal = 1.22...Double.infinity
+
+    /// `diningClearance`: how long a stretch of the room's route between two entries must run through the band behind a
+    /// diner before the walkway counts in full: 0.30 m (12″). A route clipping the band's corner counts in proportion,
+    /// so the walkway fades in with no step as a table or chair moves. Source: interpretation (decision 273): shorter
+    /// than a chair's width, so a route running along behind one chair counts in full.
+    public var diningWalkwayRamp = 0.30
 
     /// `diningClearance`: a dining chair belongs to a table when it is within 0.5 m (20″) of it. Source:
     /// interpretation.

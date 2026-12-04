@@ -211,7 +211,11 @@ public enum RuleDigest {
         "diningClearance": { c in
             "on every side of a dining table, the clear floor from its edge to the nearest wall or item other than "
                 + "its own dining chairs (those within \(M.meters(c.diningChairReach)) of it) is ideally "
-                + "\(M.meters(c.diningClearanceIdeal)) and acceptably \(M.meters(c.diningClearanceAcceptable))."
+                + "\(M.meters(c.diningClearanceIdeal)) and acceptably \(M.meters(c.diningClearanceAcceptable)). "
+                + "Where the room's own route between two of its doors or passages runs behind a dining chair (within "
+                + "\(M.meters(c.diningClearanceWalkwayIdeal.lowerBound)) of the table's edge), that side is ideally "
+                + "\(M.meters(c.diningClearanceWalkwayIdeal)), so someone can walk behind a seated diner; "
+                + "\(M.meters(c.diningClearanceIdeal.lowerBound)) there scores \(M.number(c.twoTierKneeScore))."
         },
         "doorwayUncrowded": { c in
             "along the wall of each door, closet door and passage, the nearest floor item (not a rug) standing within "

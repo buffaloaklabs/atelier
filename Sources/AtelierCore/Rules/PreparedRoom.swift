@@ -41,7 +41,8 @@ public struct PreparedRoom: Sendable {
     let directions: RoomDirections
     /// The side of a clearance-field cell: `constants.gridCellSize` when it lies in 0.01…0.25 m, else 0.05 m.
     let cellSize: Double
-    private let layer: LayerBox
+    private let layer: LazyBox<ClearanceLayer>
+    private let routes: LazyBox<[[Vec2]]>
     private let ways = WayAroundCache()
 
     /// Validates `room` and prepares the validated copy.
@@ -97,9 +98,47 @@ public struct PreparedRoom: Sendable {
         self.cellSize = cellSize
         let doorways = entries.compactMap { $0.segment(in: room) }
         let fixed = blockingFeatures.map(\.footprint.shape)
-        self.layer = LayerBox {
+        let layer = LazyBox {
             ClearanceLayer(outline: outline, obstacles: fixed, openings: doorways, cellSize: cellSize)
         }
+        self.layer = layer
+        let minimumWidth = constants.minimumPassageWidth
+        let starts = interiorPoints
+        self.routes = LazyBox {
+            Self.entryRoutes(layer: layer.value, entries: entries, interiorPoints: starts, minimumWidth: minimumWidth)
+        }
+    }
+
+    /// The room's own routes between each pair of its entries, in room order (the pairs no route joins left out):
+    /// in the room with its walls, doorways and floor-blocking features and no furniture, the route a walkway as wide
+    /// as the widest path between the two, and at most `minimumPassageWidth`, takes, as `RuleContext.mainRoute` finds
+    /// a layout's. The line people walk between two doors, which furniture has to make way for; `diningClearance` reads
+    /// it (decision 273). It depends on the room alone, so it is found once, on first use, and never moves with the
+    /// furniture. Empty for a room with fewer than two entries.
+    var entryRoutes: [[Vec2]] {
+        routes.value
+    }
+
+    private static func entryRoutes(
+        layer: ClearanceLayer, entries: [Opening], interiorPoints: [String: Vec2], minimumWidth: Double
+    ) -> [[Vec2]] {
+        guard entries.count >= 2 else { return [] }
+        let field = ClearanceField(layer: layer, adding: [])
+        var routes: [[Vec2]] = []
+        for (index, entry) in entries.enumerated() {
+            guard let from = interiorPoints[entry.id], let start = field.index(of: from) else { continue }
+            let widths = field.bottleneck(from: [(start, field.exactClearance(at: from))])
+            for other in entries[(index + 1)...] {
+                guard let to = interiorPoints[other.id], let end = field.index(of: to) else { continue }
+                let widest = min(2 * widths[end], 2 * field.exactClearance(at: to))
+                guard widest > 1e-9,
+                    let route = field.route(from: start, to: end, minimumWidth: min(widest, minimumWidth)),
+                    route.count >= 2
+                else { continue }
+                routes.append(route)
+            }
+        }
+        return routes
     }
 
     /// The measured width of the widest route joining two entries in the room with its fixed features, no items, and
@@ -155,16 +194,16 @@ public struct PreparedRoom: Sendable {
 }
 
 /// A value built once, on first use, from any thread.
-private final class LayerBox: @unchecked Sendable {
+private final class LazyBox<Value: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
-    private let build: @Sendable () -> ClearanceLayer
-    private var built: ClearanceLayer?
+    private let build: @Sendable () -> Value
+    private var built: Value?
 
-    init(_ build: @escaping @Sendable () -> ClearanceLayer) {
+    init(_ build: @escaping @Sendable () -> Value) {
         self.build = build
     }
 
-    var value: ClearanceLayer {
+    var value: Value {
         lock.withLock {
             if let built { return built }
             let layer = build()
