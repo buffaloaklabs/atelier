@@ -2,7 +2,7 @@ import Foundation
 
 /// How far a layout sits from a design profile's targets, reading by reading.
 ///
-/// Every one of the eighteen readings is listed, in `TendencyMeasure`'s order, with its value and the profile's target
+/// Every one of the nineteen readings is listed, in `TendencyMeasure`'s order, with its value and the profile's target
 /// when it sets one. A targeted reading is `inside` when its value meets the target, within `Tendency.tolerance` of a
 /// bound, and its `miss` is how far outside the target it lies over its unit's scale (`tendencyRatioScale` for a share,
 /// `tendencyCountScale` for a count, `tendencyDensityScale` for a density per 10 m², `tendencyDistanceScale` for a

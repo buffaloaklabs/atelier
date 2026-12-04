@@ -574,7 +574,8 @@ struct SolverProfileTests {
         #expect(
             TendencyMeasure.allCases.filter(\.isPoseMeasure)
                 == [
-                    .symmetry, .floated, .lowness, .tallPiecesAgainstWalls, .rugsOffDirections, .angledPieces,
+                    .symmetry, .focalAxisOffset, .floated, .lowness, .tallPiecesAgainstWalls, .rugsOffDirections,
+                    .angledPieces,
                     .storageWalls, .casesUnderWindows, .diningGap,
                 ])
         let room = try PreparedRoom(fixtureCatalog.room("living-rect"))

@@ -1,13 +1,13 @@
 import Foundation
 
-/// The eighteen readings a layout gives on the twelve tendency dimensions (`TendencyMeasure`), measured by Core.
+/// The nineteen readings a layout gives on the twelve tendency dimensions (`TendencyMeasure`), measured by Core.
 ///
 /// A reading with nothing to measure is `nil`: a share whose whole is empty (no lounge seat, no tall piece, no light),
-/// `symmetry` without a main group, and the storage and zone readings where they do not apply (fewer than two case
-/// pieces, no case piece or no window, no conversation or reading zone with a lounge seat, no dining piece beside a
-/// lounge seat). Any other count is never `nil`; a layout with nothing in it counts 0. The definitions are in the doc
+/// `symmetry` and `focalAxisOffset` without a main group (and the second with no lounge seat in it), and the storage
+/// and zone readings where they do not apply (fewer than two case pieces, no case piece or no window, no conversation
+/// or reading zone with a lounge seat, no dining piece beside a lounge seat). Any other count is never `nil`; a layout with nothing in it counts 0. The definitions are in the doc
 /// comments of `SpaceTendencies` (`openFloor`, `floated`, `tallPieces`, `tallPiecesAgainstWalls`, `angledPieces`),
-/// `GroupTendencies` (`symmetry`, `seatingGroups`, `seatsServed`), `PieceTendencies` (`lowness`,
+/// `GroupTendencies` (`symmetry`, `focalAxisOffset`, `seatingGroups`, `seatsServed`), `PieceTendencies` (`lowness`,
 /// `lampsPerTenSquareMeters`, `ceilingLightShare`, `rugs`, `rugsOffDirections`, `plants`), `StorageTendencies`
 /// (`storageWalls`, `casesUnderWindows`) and `ZoneTendencies` (`naturalFocalZones`, `diningGap`).
 ///

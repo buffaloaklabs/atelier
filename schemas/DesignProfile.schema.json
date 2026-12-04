@@ -167,6 +167,7 @@
           "enum" : [
             "openFloor",
             "symmetry",
+            "focalAxisOffset",
             "floated",
             "seatingGroups",
             "seatsServed",

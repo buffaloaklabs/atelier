@@ -3,7 +3,7 @@ import Testing
 
 @testable import AtelierCore
 
-/// The eighteen readings a layout gives on the twelve tendency dimensions (`TendencyReadings`).
+/// The nineteen readings a layout gives on the twelve tendency dimensions (`TendencyReadings`).
 struct TendencyReadingsTests {
     /// `living-rect/good`, every reading computed by hand from the fixture files.
     ///
@@ -12,6 +12,9 @@ struct TendencyReadingsTests {
     /// - `symmetry`: the media zone's axis is x = 1.775 through `tv-1`, which faces +z. Mismatches: `tv-stand-1` 0,
     ///   `sofa-1` and `coffee-table-1` 0.05 each (their mirrors stand 0.05 m from themselves), `armchair-1` and
     ///   `side-table-1` 1 (nothing within 1 m of their mirrors at x = 0.225 and 0.35): 1 − 2.1 / 5 = 0.58.
+    /// - `focalAxisOffset`: the same group and axis; its pieces are `sofa-1` (2.09 m², 0.025 m off the axis),
+    ///   `coffee-table-1` (0.72 m², 0.025 m) and `armchair-1` (0.7225 m², 1.55 m), all on the same side:
+    ///   (0.05225 + 0.018 + 1.119875) / 3.5325 = 0.3369 m.
     /// - `floated`: `armchair-1` stands 0.52 m from `wall-3`; `sofa-1` touches `wall-2` and `reading-chair-1` stands
     ///   0.15 m from `wall-1`: 1 / 3.
     /// - `seatingGroups`: `sofa-1` and `armchair-1` are 1.81 m apart, within 2.7 m; `reading-chair-1` is 3.67 m from the
@@ -30,7 +33,8 @@ struct TendencyReadingsTests {
         let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
         let r = TendencyReadings.measure(try fixtureCatalog.layout(room: "living-rect", variant: "good"), in: room)
         let expected: [(TendencyMeasure, Double)] = [
-            (.openFloor, 0.7231), (.symmetry, 0.58), (.floated, 1.0 / 3), (.seatingGroups, 2),
+            (.openFloor, 0.7231), (.symmetry, 0.58), (.focalAxisOffset, 0.3369), (.floated, 1.0 / 3),
+            (.seatingGroups, 2),
             (.seatsServed, 2.0 / 3), (.lowness, 0.4817), (.tallPieces, 1), (.tallPiecesAgainstWalls, 1),
             (.lampsPerTenSquareMeters, 0.9598), (.ceilingLightShare, 1.0 / 3), (.rugs, 1),
             (.rugsOffDirections, 0), (.plants, 1), (.angledPieces, 0), (.storageWalls, 2), (.casesUnderWindows, 0),
@@ -166,6 +170,56 @@ struct TendencyReadingsTests {
         #expect(abs(symmetry - 1) < 1e-9, "\(symmetry)")
     }
 
+    /// A TV on a stand at x = 1.775 facing +z: the media zone's axis. Two 0.8 m armchairs mirrored across it cancel,
+    /// a 1.0 × 0.5 m coffee table stands on it, and a side table beside one chair is not read, so a sofa on the axis
+    /// reads 0. The 2.2 × 0.95 m sofa moved 0.5 m toward +x reads 0.5 × 2.09 / (2.09 + 0.64 + 0.64 + 0.5) = 0.2700 m,
+    /// and 0.5 m toward −x the same. With the lounge seats gone the group holds a coffee table alone and reads `nil`;
+    /// with no zone, there is no main group.
+    @Test func focalAxisOffsetIsTheGroupsAreaWeightedCenterOffTheAxis() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let axis = 1.775
+        func layout(sofaX: Double?, chairs: Bool = true, zones: Bool = true) -> Layout {
+            var items = [
+                makeItem(id: "tv-stand-1", kind: .tvStand, width: 1.6, depth: 0.45, position: Vec2(x: axis, z: 0.225)),
+                makeItem(
+                    id: "coffee-table-1", kind: .coffeeTable, width: 1.0, depth: 0.5, position: Vec2(x: axis, z: 3.3)),
+            ]
+            if let sofaX {
+                items.append(
+                    makeItem(
+                        id: "sofa-1", kind: .sofa, width: 2.2, depth: 0.95, position: Vec2(x: sofaX, z: 4.4),
+                        yawDegrees: 180))
+            }
+            if chairs {
+                items += [
+                    makeItem(id: "armchair-1", position: Vec2(x: axis - 1.4, z: 3), yawDegrees: 90),
+                    makeItem(id: "armchair-2", position: Vec2(x: axis + 1.4, z: 3), yawDegrees: 270),
+                    makeItem(
+                        id: "side-table-1", kind: .sideTable, width: 0.5, depth: 0.5,
+                        position: Vec2(x: axis + 1.4, z: 3.8)),
+                ]
+            }
+            items = items.map { item in
+                var item = item
+                item.zoneID = "media"
+                return item
+            }
+            return makeLayout(
+                items: items,
+                zones: zones ? [Zone(id: "media", purpose: .media, focalPoint: .item(id: "tv-stand-1"))] : [],
+                roomID: "living-rect")
+        }
+        func reading(_ layout: Layout) -> Double? { TendencyReadings.measure(layout, in: room)[.focalAxisOffset] }
+        let centered = try #require(reading(layout(sofaX: axis)))
+        #expect(abs(centered) < 1e-9, "\(centered)")
+        for sofaX in [axis + 0.5, axis - 0.5] {
+            let off = try #require(reading(layout(sofaX: sofaX)))
+            #expect(abs(off - 0.5 * 2.09 / 3.87) < 1e-9, "\(off)")
+        }
+        #expect(reading(layout(sofaX: nil, chairs: false)) == nil)
+        #expect(reading(layout(sofaX: axis, zones: false)) == nil)
+    }
+
     /// `living-l-shaped`'s fireplace, its front edge's middle at (3.0, 4.5) facing −z: a sofa on its axis and two
     /// armchairs mirrored across it read 1. An axis along the hearth's wall would mirror the sofa out of the room.
     @Test func aGroupFacingAFireplaceMirrorsAcrossItsFrontNormal() throws {
@@ -284,7 +338,8 @@ struct TendencyReadingsTests {
         let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
         let readings = TendencyReadings.measure(makeLayout(roomID: "living-rect"), in: room)
         let unmeasured: [TendencyMeasure] = [
-            .symmetry, .floated, .seatsServed, .lowness, .tallPiecesAgainstWalls, .ceilingLightShare, .angledPieces,
+            .symmetry, .focalAxisOffset, .floated, .seatsServed, .lowness, .tallPiecesAgainstWalls, .ceilingLightShare,
+            .angledPieces,
             .storageWalls, .casesUnderWindows, .naturalFocalZones, .diningGap,
         ]
         for measure in TendencyMeasure.allCases {

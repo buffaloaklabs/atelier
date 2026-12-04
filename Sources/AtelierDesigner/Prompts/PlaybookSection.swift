@@ -253,6 +253,10 @@ public enum PlaybookSection {
         case .symmetry:
             return "a symmetry of \(share(tendency)) in the main seating group, where 100% means every piece is "
                 + "mirrored by a piece of its size across the line through the group's focal point"
+        case .focalAxisOffset:
+            return "the main seating group's center \(bounds(tendency, format: PromptFormat.meters)) to the side of "
+                + "the line through its focal point (its seats, coffee tables and ottomans, each weighted by its "
+                + "footprint)"
         case .floated:
             return "\(share(tendency)) of the lounge seats standing free, at least "
                 + "\(PromptFormat.meters(c.floatedWallClearance)) from every wall"

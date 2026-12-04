@@ -29,13 +29,14 @@ public enum TendencyUnit: String, Codable, Sendable, CaseIterable {
     case meters
 }
 
-/// One reading of a layout that a profile can target. Six dimensions have two parts, so the twelve dimensions are
-/// measured as eighteen readings: `seatingGroups` and `seatsServed`, `tallPieces` and `tallPiecesAgainstWalls`,
-/// `lampsPerTenSquareMeters` and `ceilingLightShare`, `rugs` and `rugsOffDirections`, `storageWalls` and
-/// `casesUnderWindows` (`storage`), `naturalFocalZones` and `diningGap` (`zones`).
+/// One reading of a layout that a profile can target. Seven dimensions have two parts, so the twelve dimensions are
+/// measured as nineteen readings: `symmetry` and `focalAxisOffset`, `seatingGroups` and `seatsServed`, `tallPieces`
+/// and `tallPiecesAgainstWalls`, `lampsPerTenSquareMeters` and `ceilingLightShare`, `rugs` and `rugsOffDirections`,
+/// `storageWalls` and `casesUnderWindows` (`storage`), `naturalFocalZones` and `diningGap` (`zones`).
 public enum TendencyMeasure: String, Codable, Sendable, CaseIterable {
     case openFloor
     case symmetry
+    case focalAxisOffset
     case floated
     case seatingGroups
     case seatsServed
@@ -57,7 +58,7 @@ public enum TendencyMeasure: String, Codable, Sendable, CaseIterable {
     public var dimension: TendencyDimension {
         switch self {
         case .openFloor: .openFloor
-        case .symmetry: .symmetry
+        case .symmetry, .focalAxisOffset: .symmetry
         case .floated: .floated
         case .seatingGroups, .seatsServed: .seatingGroups
         case .lowness: .lowness
@@ -72,15 +73,15 @@ public enum TendencyMeasure: String, Codable, Sendable, CaseIterable {
     }
 
     /// Whether the reading depends on where and how the placed pieces stand rather than on which pieces there are, so
-    /// its value on a partial layout estimates the complete one's: `floated`, `symmetry`, `angledPieces`,
-    /// `rugsOffDirections`, `tallPiecesAgainstWalls`, `lowness`, `storageWalls`, `casesUnderWindows` and `diningGap`.
-    /// The solver's beam judges partial layouts on these alone; the counts, `openFloor` and `naturalFocalZones` (which
-    /// reads the zones' focal points, fixed by the intent) enter only on complete layouts, since the intent, not the
-    /// search, decides what is placed.
+    /// its value on a partial layout estimates the complete one's: `floated`, `symmetry`, `focalAxisOffset`,
+    /// `angledPieces`, `rugsOffDirections`, `tallPiecesAgainstWalls`, `lowness`, `storageWalls`, `casesUnderWindows`
+    /// and `diningGap`. The solver's beam judges partial layouts on these alone; the counts, `openFloor` and
+    /// `naturalFocalZones` (which reads the zones' focal points, fixed by the intent) enter only on complete layouts,
+    /// since the intent, not the search, decides what is placed.
     public var isPoseMeasure: Bool {
         switch self {
-        case .floated, .symmetry, .angledPieces, .rugsOffDirections, .tallPiecesAgainstWalls, .lowness, .storageWalls,
-            .casesUnderWindows, .diningGap:
+        case .floated, .symmetry, .focalAxisOffset, .angledPieces, .rugsOffDirections, .tallPiecesAgainstWalls,
+            .lowness, .storageWalls, .casesUnderWindows, .diningGap:
             true
         case .openFloor, .seatingGroups, .seatsServed, .tallPieces, .lampsPerTenSquareMeters, .ceilingLightShare,
             .rugs, .plants, .naturalFocalZones:
@@ -97,7 +98,7 @@ public enum TendencyMeasure: String, Codable, Sendable, CaseIterable {
             .naturalFocalZones:
             .count
         case .lampsPerTenSquareMeters: .perTenSquareMeters
-        case .diningGap: .meters
+        case .focalAxisOffset, .diningGap: .meters
         }
     }
 }
