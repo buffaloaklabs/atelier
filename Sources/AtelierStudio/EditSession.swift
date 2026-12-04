@@ -18,7 +18,10 @@ import Foundation
 ///   yaws, a removal takes riders). Each step keeps the layouts before and after, and undo and redo restore them,
 ///   recording what they changed as `LayoutDiff` operations with actor `user`. The history is a record of changes,
 ///   not a replay log.
-/// - A session made with `init(layout:variant:room:profile:)` has no store and saves nothing.
+/// - The profile follows the layout: it is the one of `profiles` whose ID the layout's `provenance.profileID` names,
+///   else `nil`, so a layout naming a profile the session was not given is judged as none. A `setProfile` edit, and an
+///   undo or redo across one, rescores the layout under the profile it then names (decision 285).
+/// - A session made with `init(layout:variant:room:profiles:)` has no store and saves nothing.
 ///
 /// Evaluating the full report costs tens of milliseconds in a large room, so a caller on the main actor runs commits
 /// off it (decision 250).
@@ -28,7 +31,10 @@ public struct EditSession: Sendable {
 
     public let variant: String
     public let room: PreparedRoom
-    public let profile: DesignProfile?
+    /// The profiles a layout's style may name: the playbook's, for the studio.
+    public let profiles: [DesignProfile]
+    /// The one of `profiles` the layout names; `nil` when it names none, or one not in `profiles`.
+    public private(set) var profile: DesignProfile?
     public private(set) var layout: Layout
     /// `.full`, under `profile`.
     public private(set) var report: RuleReport
@@ -56,7 +62,7 @@ public struct EditSession: Sendable {
 
     /// Reads the variant from `store` (validated) and evaluates it.
     public static func open(
-        store: ProjectStore, variant: String, room: PreparedRoom, profile: DesignProfile?
+        store: ProjectStore, variant: String, room: PreparedRoom, profiles: [DesignProfile]
     ) throws(EditSessionError) -> EditSession {
         let layout: Layout
         do {
@@ -64,17 +70,21 @@ public struct EditSession: Sendable {
         } catch {
             throw .store(error)
         }
-        return EditSession(layout: layout, variant: variant, room: room, profile: profile, store: store)
+        return EditSession(layout: layout, variant: variant, room: room, profiles: profiles, store: store)
     }
 
     /// A session that saves nothing, for previews and tests.
-    public init(layout: Layout, variant: String, room: PreparedRoom, profile: DesignProfile?) {
-        self.init(layout: layout, variant: variant, room: room, profile: profile, store: nil)
+    public init(layout: Layout, variant: String, room: PreparedRoom, profiles: [DesignProfile]) {
+        self.init(layout: layout, variant: variant, room: room, profiles: profiles, store: nil)
     }
 
-    private init(layout: Layout, variant: String, room: PreparedRoom, profile: DesignProfile?, store: ProjectStore?) {
+    private init(
+        layout: Layout, variant: String, room: PreparedRoom, profiles: [DesignProfile], store: ProjectStore?
+    ) {
         self.variant = variant
         self.room = room
+        self.profiles = profiles
+        let profile = EditSession.profile(for: layout, in: profiles)
         self.profile = profile
         self.layout = layout
         self.store = store
@@ -150,11 +160,13 @@ public struct EditSession: Sendable {
     ) throws(EditSessionError) -> (previous: Layout, committed: Layout, change: ReportDelta) {
         var committed = next
         if let store { committed = try persist(next, operations: operations, actor: actor, at: date, in: store) }
+        let nextProfile = EditSession.profile(for: committed, in: profiles)
         let nextReport = RuleCatalog.standard.evaluate(
-            prepared: room, layout: committed, mode: .full, profile: profile)
+            prepared: room, layout: committed, mode: .full, profile: nextProfile)
         let change = ReportDelta(before: report, after: nextReport)
         let previous = layout
         layout = committed
+        profile = nextProfile
         report = nextReport
         persisted = committed
         return (previous, committed, change)
@@ -195,6 +207,12 @@ public struct EditSession: Sendable {
         }
     }
 
+    /// The one of `profiles` that `layout`'s provenance names; `nil` when it names none or one not among them.
+    public static func profile(for layout: Layout, in profiles: [DesignProfile]) -> DesignProfile? {
+        guard let id = layout.provenance.profileID else { return nil }
+        return profiles.first { $0.id == id }
+    }
+
     private mutating func push(_ step: Step) {
         undoSteps.append(step)
         if undoSteps.count > undoLimit { undoSteps.removeFirst(undoSteps.count - undoLimit) }
@@ -216,6 +234,7 @@ public struct EditSession: Sendable {
         case .restyle: "Restyle"
         case .changeZoneIntent(let zoneID, _): "Change \(zoneID)"
         case .tryAlternative: "Try an Alternative"
+        case .setProfile: "Change Style"
         }
     }
 }

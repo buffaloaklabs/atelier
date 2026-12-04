@@ -1,0 +1,103 @@
+#if os(macOS)
+    import AtelierCore
+    import Foundation
+    import Testing
+
+    @testable import AtelierStudio
+    @testable import AtelierStudioUI
+
+    /// The layout's style in the window: the picker's choices, a change of style as one undoable step that rescores the
+    /// layout and its badge, and the style fit section (decisions 285 and 286).
+    @MainActor
+    struct StudioStyleTests {
+        private let house: House
+        private let playbook: Playbook
+
+        init() throws {
+            house = try smallFixtureHouse()
+            playbook = try Playbook.load(from: repoRoot.appending(path: "Playbook"))
+        }
+
+        private func openGood() async throws -> StudioModel {
+            let model = StudioModel(house: house, playbook: playbook)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            return model
+        }
+
+        @Test func theChoicesAreThePlaybooksProfilesByTitle() async throws {
+            let model = try await openGood()
+            let titles = model.styleChoices.map(\.title)
+            #expect(titles == titles.sorted())
+            #expect(Set(model.styleChoices.map(\.id)) == Set(playbook.profiles.map(\.id)))
+            #expect(model.activeStyleID == nil && model.activeStyleName == "None")
+        }
+
+        @Test func changingTheStyleRescoresTheLayoutAndItsBadge() async throws {
+            let model = try await openGood()
+            let plain = try #require(model.session?.report)
+            await model.setStyle("classical-symmetry")
+            let session = try #require(model.session)
+            #expect(session.profile?.id == "classical-symmetry")
+            #expect(session.report.profileID == "classical-symmetry")
+            #expect(model.activeStyleName == session.profile?.title)
+            let entry = try #require(model.variants.first { $0.id == "good" })
+            #expect(entry.profileID == "classical-symmetry")
+            #expect(entry.softScore == session.report.softScore)
+            #expect(session.undoName == "Change Style")
+            #expect(try house.store(forRoom: "living-rect").history().count == 1)
+            await model.undo()
+            #expect(model.session?.profile == nil)
+            #expect(model.session?.report == plain)
+            #expect(model.variants.first { $0.id == "good" }?.profileID == nil)
+        }
+
+        @Test func choosingTheSameStyleChangesNothing() async throws {
+            let model = try await openGood()
+            await model.setStyle(nil)
+            #expect(model.session?.canUndo == false)
+            #expect(try house.store(forRoom: "living-rect").history().isEmpty)
+        }
+
+        @Test func theStyleIsNotChangedInCompareAllOrDuringADrag() async throws {
+            let model = try await openGood()
+            #expect(model.canChangeStyle)
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            model.beginDrag(itemID: "armchair-1", at: start)
+            #expect(!model.canChangeStyle)
+            await model.setStyle("japandi")
+            #expect(model.activeStyleID == nil)
+            model.cancelDrag()
+            model.mode = .compareAll
+            #expect(!model.canChangeStyle)
+        }
+
+        @Test func anUnknownStyleIsNamedSoAndJudgedAsNone() async throws {
+            let model = try await openGood()
+            await model.apply(.setProfile(profileID: "art-deco"))
+            #expect(model.activeStyleID == "art-deco")
+            #expect(model.activeStyleName == "art-deco (unknown)")
+            #expect(model.session?.profile == nil)
+            #expect(model.styleFit == nil)
+        }
+
+        @Test func theFitIsTheLayoutsOwnOrTheOneChosen() async throws {
+            let model = try await openGood()
+            #expect(model.styleFit == nil)
+            model.fitProfileID = "japandi"
+            let japandi = try #require(playbook.profile(id: "japandi"))
+            let session = try #require(model.session)
+            #expect(model.styleFit == ProfileFit.measure(session.layout, in: session.room, profile: japandi))
+            #expect(model.activeStyleID == nil)
+            await model.setStyle("classical-symmetry")
+            #expect(model.styleFit?.profileID == "classical-symmetry")
+        }
+
+        @Test func theDeferralsAreListedAsCheckListsThem() async throws {
+            let model = try await openGood()
+            await model.setStyle("classical-symmetry")
+            let report = try #require(model.session?.report)
+            #expect(model.deferralLines == (report.deferrals ?? []).map(StyleFitText.deferralLine))
+        }
+    }
+#endif

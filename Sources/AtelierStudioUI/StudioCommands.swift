@@ -84,7 +84,7 @@
     }
 
     /// The Layout menu: Editing and Reference, the layout edited and the one drawn beside it, each a submenu of the
-    /// room's layouts with the chosen one checked; Repair… and Improve… (decision 271); and Next Layout and Previous Layout (⌘] and ⌘[), which edit the
+    /// room's layouts with the chosen one checked; Style, the edited layout's style (decision 285); Repair… and Improve… (decision 271); and Next Layout and Previous Layout (⌘] and ⌘[), which edit the
     /// strip's neighbors.
     struct LayoutMenu: View {
         @Bindable var model: StudioModel
@@ -104,6 +104,11 @@
                 }
             }
             .disabled(!choosing)
+            // The active layout's style, as the inspector's picker sets it (decision 285).
+            Picker("Style", selection: StyleChoices.selection(model)) {
+                StyleChoices(model: model)
+            }
+            .disabled(!model.canChangeStyle)
             Divider()
             // Repair and Improve never run together (decision 271).
             Button("Repair…") { Task { await model.proposeRepair() } }

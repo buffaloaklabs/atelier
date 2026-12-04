@@ -479,6 +479,13 @@ extension EditOperation: SchemaDescribed {
             .tagged(Tag.tryAlternative.rawValue, ["scope": AlternativeScope.reference]),
             .tagged(Tag.resize.rawValue, ["itemID": .identifier, "size": ItemSize.reference]),
             .tagged(Tag.place.rawValue, ["item": PlacedItem.reference]),
+            .tagged(
+                Tag.setProfile.rawValue,
+                [
+                    "profileID": .string(
+                        enum: nil, pattern: DesignProfile.idPattern,
+                        description: "The design profile the layout takes as its style; absent for none.")
+                ], optional: ["profileID"]),
         ])
     }
 }

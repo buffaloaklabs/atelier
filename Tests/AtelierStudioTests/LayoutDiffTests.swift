@@ -29,6 +29,19 @@ struct LayoutDiffTests {
         #expect(LayoutDiff.operations(from: before, to: after).isEmpty)
     }
 
+    /// The profile is the one part of provenance compared: a style change is recorded as `setProfile`, after the
+    /// item changes (decision 285).
+    @Test func aChangedProfileIsASetProfileAfterTheItems() throws {
+        let before = try good()
+        var after = edit(before, "plant-1") { $0.position = Vec2(x: 1.2, z: 1) }
+        after.provenance.profileID = "japandi"
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [
+                .move(itemID: "plant-1", position: Vec2(x: 1.2, z: 1)), .setProfile(profileID: "japandi"),
+            ])
+        #expect(LayoutDiff.operations(from: after, to: before).last == .setProfile(profileID: nil))
+    }
+
     /// In the order of `after`'s items: `sofa-1` comes before `armchair-1` in the fixture.
     @Test func aMoveAndALock() throws {
         let before = try good()

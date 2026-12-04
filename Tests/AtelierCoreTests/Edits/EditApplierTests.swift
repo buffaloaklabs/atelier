@@ -573,4 +573,49 @@ struct EditApplierTests {
         #expect(result.applied == [0, 1, 2, 3] && result.refused.isEmpty)
         #expect(result.layout?.item("plant-1")?.position == Vec2(x: 1.2, z: 1))
     }
+
+    // MARK: setProfile (decision 285)
+
+    @Test func setProfileNamesTheStyleAndMovesNothing() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply([.setProfile(profileID: "japandi")], to: layout, in: room)
+        let styled = try #require(result.layout)
+        #expect(result.applied == [0] && result.refused.isEmpty)
+        #expect(styled.provenance.profileID == "japandi")
+        #expect(styled.provenance.path == .edited)
+        #expect(styled.provenance.createdAt == layout.provenance.createdAt)
+        #expect(styled.items == layout.items && styled.zones == layout.zones)
+    }
+
+    @Test func setProfileWithNoIDClearsTheStyle() throws {
+        let room = try Self.room()
+        var layout = try Self.layout()
+        layout.provenance.profileID = "japandi"
+        let result = EditApplier.apply([.setProfile(profileID: nil)], to: layout, in: room)
+        #expect(result.applied == [0])
+        #expect(try #require(result.layout).provenance.profileID == nil)
+    }
+
+    @Test func setProfileRefusesAnIDNoProfileCouldHave() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply(
+            [.setProfile(profileID: "Not An ID"), .setProfile(profileID: "")], to: layout, in: room)
+        #expect(result.applied.isEmpty)
+        #expect(result.refused.map(\.reason) == [.invalidProfileID, .invalidProfileID])
+        #expect(result.layout == layout)
+    }
+
+    @Test func setProfileAppliesBesideAnItemEdit() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let result = EditApplier.apply(
+            [.setProfile(profileID: "classical-symmetry"), .move(itemID: "plant-1", position: Vec2(x: 1.2, z: 1))],
+            to: layout, in: room)
+        let edited = try #require(result.layout)
+        #expect(result.applied == [0, 1])
+        #expect(edited.provenance.profileID == "classical-symmetry")
+        #expect(edited.item("plant-1")?.position == Vec2(x: 1.2, z: 1))
+    }
 }

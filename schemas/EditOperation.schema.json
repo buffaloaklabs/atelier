@@ -534,6 +534,23 @@
         "type"
       ],
       "type" : "object"
+    },
+    {
+      "additionalProperties" : false,
+      "properties" : {
+        "profileID" : {
+          "description" : "The design profile the layout takes as its style; absent for none.",
+          "pattern" : "^[a-z0-9-]{1,80}$",
+          "type" : "string"
+        },
+        "type" : {
+          "const" : "setProfile"
+        }
+      },
+      "required" : [
+        "type"
+      ],
+      "type" : "object"
     }
   ]
 }

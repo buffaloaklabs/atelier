@@ -3,8 +3,8 @@ import Foundation
 /// Applies a critic's or a person's edit operations to a layout through the validator, never as raw coordinate writes.
 ///
 /// Operations apply in order, each to the layout as the earlier ones left it. `move`, `rotate`, `remove`, `lock`,
-/// `unlock`, `resize` and `place` are supported; every other case is refused as `unsupported`. The critic proposes only
-/// `move`, `rotate` and `remove` (`ProposedEdit`); the other four are a person's (decision 251). An operation is refused,
+/// `unlock`, `resize`, `place` and `setProfile` are supported; every other case is refused as `unsupported`. The critic
+/// proposes only `move`, `rotate` and `remove` (`ProposedEdit`); the other five are a person's (decisions 251 and 285). An operation is refused,
 /// and the layout left as it was, when it names no item in the layout (`unknownItem`), a locked item or an item carrying
 /// a locked rider (`lockedItem`, so every kept item), a position, yaw or size that is not finite (`notFinite`), a
 /// position outside the room (`outsideRoom`), a yaw the item may not take (`yawNotAllowed`), an ID already in the layout
@@ -31,7 +31,13 @@ import Foundation
 /// - `place` appends a hand-placed item at the end of `items`, `placedBy` `user`, its yaw turned to the nearest allowed
 ///   one by `rotate`'s rule, refused as `outsideRoom` by `move`'s test of its center.
 ///
-/// The edited layout's provenance is `edited`, keeping the input's `model`, `profileID` and `createdAt`, so the same
+/// - `setProfile` names the layout's design profile, its style, in `provenance.profileID`, or clears it with `nil`; it
+///   moves nothing, and the operations after it in the batch still take their yaws from the `profile` given. An ID no
+///   profile could have (`DesignProfile.isValidID`) is refused as `invalidProfileID`; whether the playbook holds the
+///   profile is the caller's to judge (decision 285).
+///
+/// The edited layout's provenance is `edited`, keeping the input's `model`, `profileID` (or the last `setProfile`'s)
+/// and `createdAt`, so the same
 /// operations on the same layout always give the same result. When it does not validate (`Layout.validated(in:)`),
 /// `layout` is `nil` and `issues` holds why. When no operation applied, `layout` is the input unchanged, not
 /// validated again. Whether the edited layout passes the rules is the caller's to judge.
@@ -50,7 +56,7 @@ public enum EditApplier {
         var edited = editing.layout
         edited.provenance = LayoutProvenance(
             path: .edited, model: layout.provenance.model, createdAt: layout.provenance.createdAt,
-            profileID: layout.provenance.profileID)
+            profileID: editing.profileID)
 
         do {
             edited = try edited.validated(in: room.room)
@@ -89,7 +95,7 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case unknownItem
         /// The item is locked, or carries a locked item.
         case lockedItem
-        /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize` and `place` are applied.
+        /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize`, `place` and `setProfile` are applied.
         case unsupported
         /// The position, yaw or size is not a finite number.
         case notFinite
@@ -101,6 +107,8 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case yawNotAllowed
         /// A placed item's ID is already in the layout.
         case duplicateItem
+        /// A `setProfile` names an ID no design profile could have.
+        case invalidProfileID
     }
 
     /// The operation's index in the list given to `apply`.
@@ -128,9 +136,12 @@ private struct Editing {
     var movedBy: [String: Int] = [:]
     var turnedBy: [String: Int] = [:]
     var resizedBy: [String: Int] = [:]
+    /// The profile the layout names, as the `setProfile` operations so far left it.
+    var profileID: String?
 
     init(layout: Layout, room: PreparedRoom, profile: DesignProfile?) {
         self.layout = layout
+        profileID = layout.provenance.profileID
         self.room = room
         self.profile = profile
     }
@@ -205,11 +216,16 @@ private struct Editing {
             for record in [\Editing.removed, \.movedBy, \.turnedBy, \.resizedBy] {
                 self[keyPath: record][item.id] = nil
             }
+        case .setProfile(let id):
+            if let id, !DesignProfile.isValidID(id) {
+                return refuse(index, .invalidProfileID, "names the profile '\(id)', an ID no design profile can have")
+            }
+            profileID = id
         case .swap, .add, .restyle, .changeZoneIntent, .tryAlternative:
             return refuse(
                 index, .unsupported,
                 "is a \(name(of: operation)), which is not applied to a layout; only move, rotate, remove, lock, "
-                    + "unlock, resize and place are")
+                    + "unlock, resize, place and setProfile are")
         }
         applied.append(index)
     }
@@ -366,6 +382,7 @@ private struct Editing {
         case .tryAlternative: "tryAlternative"
         case .resize: "resize"
         case .place: "place"
+        case .setProfile: "setProfile"
         }
     }
 }

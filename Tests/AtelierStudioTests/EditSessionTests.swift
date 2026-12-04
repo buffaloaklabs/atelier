@@ -28,7 +28,7 @@ final class EditSessionTests {
 
     private func openGood() throws -> EditSession {
         let store = try store()
-        return try EditSession.open(store: store, variant: "good", room: try PreparedRoom(store.room()), profile: nil)
+        return try EditSession.open(store: store, variant: "good", room: try PreparedRoom(store.room()), profiles: [])
     }
 
     private func requireApplied(_ outcome: EditOutcome) throws -> ReportDelta {
@@ -155,7 +155,7 @@ final class EditSessionTests {
                 },
                 ftruncate: { system.ftruncate($0, $1) }))
         var session = try EditSession.open(
-            store: failing, variant: "good", room: try PreparedRoom(good.room()), profile: nil)
+            store: failing, variant: "good", room: try PreparedRoom(good.room()), profiles: [])
         let original = session.layout
         let before = try Data(contentsOf: variantFile())
         #expect(throws: EditSessionError.self) {
@@ -186,7 +186,7 @@ final class EditSessionTests {
                 },
                 ftruncate: { system.ftruncate($0, $1) }))
         var session = try EditSession.open(
-            store: failing, variant: "good", room: try PreparedRoom(good.room()), profile: nil)
+            store: failing, variant: "good", room: try PreparedRoom(good.room()), profiles: [])
         let original = session.layout
         #expect {
             try session.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
@@ -256,7 +256,7 @@ final class EditSessionTests {
         let store = try store()
         var session = EditSession(
             layout: try store.layout(variant: "good"), variant: "good", room: try PreparedRoom(store.room()),
-            profile: nil)
+            profiles: [])
         session.undoLimit = 3
         for yaw in [180.0, 90, 180, 90] {
             _ = try requireApplied(try session.apply(.rotate(itemID: "reading-chair-1", yawDegrees: yaw)))
@@ -267,5 +267,70 @@ final class EditSessionTests {
         #expect(session.layout.item("reading-chair-1")?.yawDegrees == 180)
         // A session without a store writes nothing.
         #expect(try store.history().isEmpty)
+    }
+
+    // MARK: Changing the style (decision 285)
+
+    private static let shippedProfiles: [DesignProfile] =
+        (try? Playbook.load(from: repoRoot.appending(path: "Playbook")).profiles) ?? []
+
+    private func openGoodWithProfiles() throws -> EditSession {
+        let store = try store()
+        return try EditSession.open(
+            store: store, variant: "good", room: try PreparedRoom(store.room()), profiles: Self.shippedProfiles)
+    }
+
+    @Test func aChangeOfStyleRescoresUnderTheNewProfile() throws {
+        var session = try openGoodWithProfiles()
+        #expect(session.profile == nil && session.report.profileID == nil)
+        let classical = try #require(Self.shippedProfiles.first { $0.id == "classical-symmetry" })
+        _ = try requireApplied(try session.apply(.setProfile(profileID: "classical-symmetry")))
+        #expect(session.layout.provenance.profileID == "classical-symmetry")
+        #expect(session.profile == classical)
+        #expect(
+            session.report
+                == RuleCatalog.standard.evaluate(
+                    prepared: session.room, layout: session.layout, mode: .full, profile: classical))
+        #expect(session.report.profileID == "classical-symmetry")
+        #expect(session.undoName == "Change Style")
+        #expect(try store().layout(variant: "good").provenance.profileID == "classical-symmetry")
+        let line = try #require(try store().history().last)
+        #expect(line.operation == .setProfile(profileID: "classical-symmetry") && line.actor == .user)
+    }
+
+    @Test func undoAndRedoRestoreTheStyleAndItsScore() throws {
+        var session = try openGoodWithProfiles()
+        let plain = session.report
+        _ = try requireApplied(try session.apply(.setProfile(profileID: "japandi")))
+        let styled = session.report
+        #expect(try session.undo())
+        #expect(session.profile == nil && session.layout.provenance.profileID == nil)
+        #expect(session.report == plain)
+        #expect(try store().history().last?.operation == .setProfile(profileID: nil))
+        #expect(session.redoName == "Change Style")
+        #expect(try session.redo())
+        #expect(session.profile?.id == "japandi")
+        #expect(session.report == styled)
+        #expect(try store().history().last?.operation == .setProfile(profileID: "japandi"))
+    }
+
+    /// A style the profiles given do not hold is kept on the layout and judged as none, as the studio judges a layout
+    /// naming a profile the playbook lacks.
+    @Test func anUnknownStyleIsJudgedAsNone() throws {
+        var session = try openGoodWithProfiles()
+        let plain = session.report
+        _ = try requireApplied(try session.apply(.setProfile(profileID: "art-deco")))
+        #expect(session.layout.provenance.profileID == "art-deco")
+        #expect(session.profile == nil)
+        #expect(session.report == plain)
+    }
+
+    @Test func aSessionOpensUnderTheProfileItsLayoutNames() throws {
+        let store = try store()
+        let session = try EditSession.open(
+            store: store, variant: "style-japandi", room: try PreparedRoom(store.room()),
+            profiles: Self.shippedProfiles)
+        #expect(session.profile?.id == "japandi")
+        #expect(session.report.profileID == "japandi")
     }
 }

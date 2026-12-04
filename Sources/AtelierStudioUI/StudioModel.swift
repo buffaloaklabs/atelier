@@ -116,6 +116,14 @@
         public var selectedRule: RuleID?
         /// Whether the table lists hard rules first and then the rules on which the layouts differ most.
         public var sortsByDifference = false
+        /// Whether the inspector's style fit section is open (decision 286).
+        public var showsStyleFit = true
+        /// The profile the style fit section measures a layout with no style against, chosen there; a layout with a
+        /// style is measured against its own.
+        public var fitProfileID: String?
+        /// The last fit measured, with what it was measured from, so the inspector measures once per layout and
+        /// profile.
+        @ObservationIgnored var fitCache: (layout: Layout, profileID: String, fit: ProfileFit)?
 
         /// The active variant's session.
         public var session: EditSession? {
@@ -124,7 +132,7 @@
         }
 
         private let house: House
-        private let playbook: Playbook?
+        let playbook: Playbook?
         /// Every session opened in this window, by `slug/variant`.
         private var sessions: [String: EditSession] = [:]
         /// Bumped when a variant's session is replaced by reading it again, or deleted. A commit reads it when it
@@ -487,14 +495,14 @@
         }
 
         private func openSession(_ variant: String, in room: OpenRoom) throws(EditSessionError) -> EditSession {
-            let layout: Layout
-            do {
-                layout = try room.store.layout(variant: variant)
-            } catch {
-                throw .store(error)
-            }
-            return try EditSession.open(
-                store: room.store, variant: variant, room: room.room, profile: profile(for: layout))
+            try EditSession.open(
+                store: room.store, variant: variant, room: room.room, profiles: StudioModel.profiles(in: playbook))
+        }
+
+        /// Every profile a layout may be judged under: the playbook's design profiles and the owner's personal one.
+        nonisolated static func profiles(in playbook: Playbook?) -> [DesignProfile] {
+            guard let playbook else { return [] }
+            return playbook.profiles + (playbook.personal.map { [$0] } ?? [])
         }
 
         /// Evaluates every variant with `.scores` off the main actor and publishes the list when the room is still the

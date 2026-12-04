@@ -24,6 +24,9 @@ public enum EditOperation: Sendable, Equatable {
     /// Put a hand-placed item into the layout. Not the same as `add`, which states an item for the designer to size
     /// and place.
     case place(item: PlacedItem)
+    /// Give the layout the design profile whose ID is `profileID`, its style, or none with `nil`: the layout is then
+    /// judged under that profile. Only the provenance changes (decision 285).
+    case setProfile(profileID: String?)
 }
 
 /// What `tryAlternative` rearranges. Encodes as `{"type": "<case>", …fields}`.
@@ -46,6 +49,7 @@ extension EditOperation: Codable {
         case purpose
         case scope
         case size
+        case profileID
     }
 
     enum Tag: String, Codable, CaseIterable {
@@ -61,6 +65,7 @@ extension EditOperation: Codable {
         case tryAlternative
         case resize
         case place
+        case setProfile
     }
 
     public init(from decoder: any Decoder) throws {
@@ -86,6 +91,8 @@ extension EditOperation: Codable {
             self = .tryAlternative(scope: try container.decode(AlternativeScope.self, forKey: .scope))
         case .resize: self = .resize(itemID: try itemID(), size: try container.decode(ItemSize.self, forKey: .size))
         case .place: self = .place(item: try container.decode(PlacedItem.self, forKey: .item))
+        case .setProfile:
+            self = .setProfile(profileID: try container.decodeIfPresent(String.self, forKey: .profileID))
         }
     }
 
@@ -133,6 +140,9 @@ extension EditOperation: Codable {
         case .place(let item):
             try container.encode(Tag.place, forKey: .type)
             try container.encode(item, forKey: .item)
+        case .setProfile(let profileID):
+            try container.encode(Tag.setProfile, forKey: .type)
+            try container.encodeIfPresent(profileID, forKey: .profileID)
         }
     }
 }

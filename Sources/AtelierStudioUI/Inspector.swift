@@ -3,8 +3,8 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The right-hand panel: the score and its change, the invalid banner whenever the report is not valid, the
-    /// findings sorted by change, and the selected item.
+    /// The right-hand panel: the score and its change with the layout's style, the invalid banner whenever the report
+    /// is not valid, the findings sorted by change, the style fit (decision 286), and the selected item.
     struct Inspector: View {
         @Bindable var model: StudioModel
         @State private var showsPassing = false
@@ -23,6 +23,8 @@
                     }
                     Divider()
                     findings(report)
+                    Divider()
+                    StyleFitSection(model: model)
                     if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
                         Divider()
                         SelectedItemView(model: model, item: item)
@@ -51,12 +53,14 @@
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    if let profile = session.profile {
-                        Text(profile.id)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .help("Judged under the profile \(profile.id)")
-                    }
+                }
+                // Its own row, so the score's change ("0.97 → 0.73") keeps the width it needs.
+                HStack(spacing: 6) {
+                    Text("Style")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    StylePicker(model: model)
+                    Spacer()
                 }
             }
             .padding(.horizontal, 12)
