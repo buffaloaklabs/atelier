@@ -1062,11 +1062,11 @@ struct Proposer {
     /// side holds at `diningChairPitch`, the book's optimal place setting, when the two long sides seat every member at
     /// it, and else at the chair's width plus `diningChairGap` (decision 274), a choice that depends only on the
     /// table's size, the chair's width and the members' count. `SizeChooser.tableSizes` also offers a table sized for
-    /// the book's pitch when its range allows, after the narrower one; this item's own seat
-    /// comes first, then the others no placed member has taken, then seats that slide along each planned side (see
-    /// below). Seats along each side the plan left empty come back apart, as a last resort: `propose` offers them
-    /// only when no other seat is clear, since the even-spacing preference alone would rank a lone chair at an end
-    /// above an uneven long side and pull chairs off the long sides one by one.
+    /// the book's pitch when its range allows, after the narrower one. This item's own seat comes first, then the
+    /// others no placed member has taken, then seats that slide along each planned side (see below). Seats along each
+    /// side the plan left empty come back apart, as a last resort: `propose` offers them only when no other seat is
+    /// clear, since the even-spacing preference alone would rank a lone chair at an end above an uneven long side and
+    /// pull chairs off the long sides one by one.
     func around(_ target: RelationTarget, members: [String]) -> (seats: [Pose], lastResort: [Pose]) {
         guard let box = target.box else {
             // A point on a wall or an opening: face it from the ray into the room.

@@ -49,33 +49,11 @@ struct TableSizingTests {
         #expect(sizes.map(\.width) == [1.2, 2.3], "\(sizes)")
     }
 
-    /// In a room 3 × 4 m with a passage in a corner, the six chairs' layout with the 1.2 m table scores 0.929 and the
-    /// one with the 2.3 m table 0.648, each solved alone. Offered both, the narrower pitch's length first, the search
-    /// takes the shorter table (decision 274).
-    @Test
-    func aRoomTooSmallForTheLongerTableTakesTheShorterOne() throws {
-        let chairs = (1...6).map { S.item("chair-\($0)", .diningChair, zone: "dining", width: 0.45...0.45) }
-        let table = S.item(
-            "table-1", .diningTable, zone: "dining", width: 1.2...2.4, depth: 0.9...0.9, anchor: true)
-        let room = makeRoom(
-            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 3, z: 4), Vec2(x: 3, z: 0)],
-            openings: [
-                Opening(
-                    id: "passage-1", kind: .passage, wallID: "wall-1", offset: 0.1, width: 0.8, sillHeight: 0,
-                    height: 2.03)
-            ])
-        let intent = S.intent(
-            [table] + chairs, [.around(items: chairs.map(\.id), target: .item(id: "table-1"))],
-            zones: [ZoneIntent(id: "dining", purpose: .dining)])
-        let output = try S.solve(intent, in: room, options: SolverOptions())
-        let best = try #require(output.layouts.first, "\(output.unplaced) \(output.notes)")
-        #expect(best.layout.item("table-1")?.size.width == 1.2, "\(best.layout.item("table-1")?.size as Any)")
-    }
-
-    /// The book's optimal place setting first (decision 274): four chairs at a 0.9 m deep table take 0.76 m each, two
-    /// a side, where the chair's width plus the gap seats one a side and one at each end; a range too short for that
-    /// falls back to the narrower pitch.
-    @Test func aTableIsSizedAtTheOptimalPlaceSettingFirst() {
+    /// The book's optimal place setting is the second length (decision 274): four chairs at a 0.9 m deep table need
+    /// 1.52 m at 0.76 m each, two a side, where the chair's width plus the gap seats one a side and one at each end in
+    /// 0.65 m; each depth lists the narrower length first, then the book's when the range holds it, and a range too
+    /// short for the book's lists the narrower one alone.
+    @Test func tableSizesListTheOptimalPlaceSettingSecond() {
         let gap = RuleConstants.standard.diningChairGap
         let pitch = RuleConstants.standard.diningChairPitch
         #expect(pitch == 0.76)
@@ -98,6 +76,32 @@ struct TableSizingTests {
 
 /// Run by `just solver-targets` with the other release-only solver tests.
 extension SolverIntentTests {
+    /// In a room 3 × 4 m with a passage in a corner, the six chairs' layout with the 1.2 m table scores 0.929 and the
+    /// one with the 2.3 m table 0.648, each solved alone. Offered both, the narrower pitch's length first, the search
+    /// takes the shorter table (decision 274). A full default solve, so it runs in a release build, in
+    /// `just solver-targets`.
+    @Test(.enabled(if: SolverFixtures.isOptimized))
+    func aRoomTooSmallForTheLongerTableTakesTheShorterOne() throws {
+        let chairs = (1...6).map {
+            SolverFixtures.item("chair-\($0)", .diningChair, zone: "dining", width: 0.45...0.45)
+        }
+        let table = SolverFixtures.item(
+            "table-1", .diningTable, zone: "dining", width: 1.2...2.4, depth: 0.9...0.9, anchor: true)
+        let room = makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 4), Vec2(x: 3, z: 4), Vec2(x: 3, z: 0)],
+            openings: [
+                Opening(
+                    id: "passage-1", kind: .passage, wallID: "wall-1", offset: 0.1, width: 0.8, sillHeight: 0,
+                    height: 2.03)
+            ])
+        let intent = SolverFixtures.intent(
+            [table] + chairs, [.around(items: chairs.map(\.id), target: .item(id: "table-1"))],
+            zones: [ZoneIntent(id: "dining", purpose: .dining)])
+        let output = try SolverFixtures.solve(intent, in: room, options: SolverOptions())
+        let best = try #require(output.layouts.first, "\(output.unplaced) \(output.notes)")
+        #expect(best.layout.item("table-1")?.size.width == 1.2, "\(best.layout.item("table-1")?.size as Any)")
+    }
+
     /// The hand intent the chair gap first cost two chairs now seats all six (the controller's ruling on fix round 2).
     @Test(.enabled(if: SolverFixtures.isOptimized))
     func everydayDiningSeatsAllSixChairs() throws {

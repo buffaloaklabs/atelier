@@ -156,14 +156,14 @@ public struct RuleConstants: Sendable, Equatable {
     public var coffeeTableGapAcceptable = 0.30...0.51
 
     /// `seatSidesClear`: the clear floor from a lounge seat's side edge to a coffee, console or dining table standing
-    /// beside that side: ideally at least 0.38 m (15″), scoring 0 at contact, 0.01 m (about ⅜″), `containmentTolerance`.
-    /// Side tables and nightstands, which belong beside a seat (2 to 6 in from the arm: Evan Clabots and Laura Lubin, in
-    /// Homes & Gardens), are not judged. Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section
-    /// C, "Reception Room Seating" (the owner's ebook, PDF pages 397–398, which print no book page): 15 in in front of a
-    /// seat lets the larger person sidestep past, the nearest figure for where a gap stops being a dead slot and becomes
-    /// usable. The book, like every source in the four-rules research of 2026-12-02, gives no clearance between a seat's
-    /// side and a table: every drawing puts the coffee table ahead of the seats, so applying the figure to a seat's side,
-    /// and the 0.01 m, are interpretation.
+    /// beside that side: ideally at least 0.38 m (15″), scoring 0 at contact, 0.01 m (about ⅜″),
+    /// `containmentTolerance`. Side tables and nightstands, which belong beside a seat (2 to 6 in from the arm: Evan
+    /// Clabots and Laura Lubin, in Homes & Gardens), are not judged. Source: Panero and Zelnik, *Human Dimension &
+    /// Interior Space* (1979), section C3.3, Reception Spaces, "Reception Room Seating" (the owner's ebook, PDF pages
+    /// 397–398, which print no book page): 15 in in front of a seat lets the larger person sidestep past, the nearest
+    /// figure for where a gap stops being a dead slot and becomes usable. The book, like every source in the four-rules
+    /// research of 2026-12-02, gives no clearance between a seat's side and a table: every drawing puts the coffee
+    /// table ahead of the seats, so applying the figure to a seat's side, and the 0.01 m, are interpretation.
     public var seatSideTableGapIdeal = 0.38...Double.infinity
     public var seatSideTableGapAcceptable = 0.01...Double.infinity
 
@@ -235,10 +235,10 @@ public struct RuleConstants: Sendable, Equatable {
     public var seatingOffsetAcceptableShare = 0.5
 
     /// `bedSideAccess`: clear width beside each accessed side of a bed, ideally at least 0.76 m (30″), scoring
-    /// `twoTierKneeScore` at `bedSideKnee` and 0 at 0.46 m (18″). Source: Panero and Zelnik, *Human Dimension & Interior
-    /// Space* (1979), section C2.3, "Single Bed/Clearances and Dimensions" (PDF pages 298–299 of the owner's ebook, which
-    /// prints no book page): 26 to 30 in beside a bed about 24 in high to make it, the upper figure taken (decision
-    /// 272). The acceptable 0.46 m is spec section 6's, which the book does not support.
+    /// `twoTierKneeScore` at `bedSideKnee` and 0 at 0.46 m (18″). Source: Panero and Zelnik, *Human Dimension &
+    /// Interior Space* (1979), section C2.3, "Single Bed/Clearances and Dimensions" (PDF pages 298–299 of the owner's
+    /// ebook, which prints no book page): 26 to 30 in beside a bed about 24 in high to make it, the upper figure taken
+    /// (decision 272). The acceptable 0.46 m is spec section 6's, which the book does not support.
     public var bedSideIdeal = 0.76...Double.infinity
     public var bedSideAcceptable = 0.46...Double.infinity
 
@@ -377,9 +377,10 @@ public struct RuleConstants: Sendable, Equatable {
     /// dresser's front to the bed, the lower figure taken, as are Dimensions.com's 1.07–1.22 m (decision 272).
     public var frontUseDepthDresser = 1.07
 
-    /// `frontIsOpen`: the knee of a dresser's two tiers, 0.91 m (36″), the use depth before decision 272; it scores 0 at
-    /// `frontOpenAcceptableShare` of this. Source: Dimensions.com's dresser clearances (drawer 0.41–0.51 m, 1.07–1.22 m
-    /// in all) and the kitchen work aisle of NKBA guideline 6, by analogy, through the design sources study (B12).
+    /// `frontIsOpen`: the knee of a dresser's two tiers, 0.91 m (36″), the use depth before decision 272; it scores 0
+    /// at `frontOpenAcceptableShare` of this. Source: Dimensions.com's dresser clearances (drawer 0.41–0.51 m,
+    /// 1.07–1.22 m in all) and the kitchen work aisle of NKBA guideline 6, by analogy, through the design sources study
+    /// (B12).
     public var frontUseDepthDresserKnee = 0.91
 
     /// `frontIsOpen`: the clear floor a side table or nightstand needs in front of it, for a small drawer: 0.40 m
@@ -387,8 +388,8 @@ public struct RuleConstants: Sendable, Equatable {
     public var frontUseDepthSmallTable = 0.40
 
     /// `frontIsOpen`: the share of an item's use depth at which the clear floor in front of it scores 0: one half. For
-    /// shelving and a dresser, whose use depths have two tiers, it is a share of the knee, the use depth before decision
-    /// 272, so their acceptable limits stay where they were. Source: interpretation.
+    /// shelving and a dresser, whose use depths have two tiers, it is a share of the knee, the use depth before
+    /// decision 272, so their acceptable limits stay where they were. Source: interpretation.
     public var frontOpenAcceptableShare = 0.5
 
     /// `alignment`: how far a floor item is turned from parallel or perpendicular to the walls it lines up with,
@@ -457,10 +458,10 @@ public struct RuleConstants: Sendable, Equatable {
 
     /// `diningClearance`: clear floor from a dining table's edge to the nearest wall or item other than its chairs,
     /// ideally at least 0.91 m (36″), acceptably at least 0.76 m (30″). Source: spec section 6; Panero and Zelnik,
-    /// *Human Dimension & Interior Space* (1979), section C2.2, "Minimum Chair Clearance/No Circulation" (PDF page 284 of
-    /// the owner's ebook, which prints no book page): 36 in for every chair movement through a meal with nobody passing,
-    /// and 30–36 in to reach and pull out a chair (PDF page 277). Where a walkway passes behind the diners this is the
-    /// knee of `diningClearanceWalkwayIdeal`'s two tiers (decision 273).
+    /// *Human Dimension & Interior Space* (1979), section C2.2, "Minimum Chair Clearance/No Circulation" (PDF page 284
+    /// of the owner's ebook, which prints no book page): 36 in for every chair movement through a meal with nobody
+    /// passing, and 30–36 in to reach and pull out a chair (PDF page 277). Where a walkway passes behind the diners
+    /// this is the knee of `diningClearanceWalkwayIdeal`'s two tiers (decision 273).
     public var diningClearanceIdeal = 0.91...Double.infinity
     public var diningClearanceAcceptable = 0.76...Double.infinity
 
@@ -514,8 +515,8 @@ public struct RuleConstants: Sendable, Equatable {
     /// Residential Code's 7 ft minimum ceiling in habitable rooms and hallways (R305.1, through the City of Boise's
     /// handout #434); Kichler's and Visual Comfort's 7 ft in entries, living rooms and bedrooms. The 1.93 m is the
     /// code's lowest allowance for an obstruction below a basement ceiling (R305.1, exception 3), about the stature of
-    /// the 99th-percentile man of the book's 1960–62 survey with shoes (table 2B, "Stature", PDF page 180); taking it as
-    /// the zero is interpretation (the pendant research of 2026-12-02, decision 275).
+    /// the 99th-percentile man of the book's 1960–62 survey with shoes (table 2B, "Stature", PDF page 180); taking it
+    /// as the zero is interpretation (the pendant research of 2026-12-02, decision 275).
     public var pendantClearanceIdeal = 2.13...Double.infinity
     public var pendantClearanceAcceptable = 1.93...Double.infinity
 
@@ -601,11 +602,11 @@ public struct RuleConstants: Sendable, Equatable {
     public var diningChairGap = 0.15
 
     /// The solver's `around`: the pitch it seats dining chairs at first, center to center along a side: 0.76 m (30″).
-    /// Where a table's sides cannot seat every chair at it, `around` and the table's sizing fall back to the chair's width
-    /// plus `diningChairGap`, 0.60–0.65 m for chairs 0.45–0.50 m wide, about the book's minimal 24 in. No rule reads it.
-    /// Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.2, "Optimum Place Setting" and
-    /// "Minimum Place Setting" (PDF pages 266–269 of the owner's ebook, which prints no book page): 30 in of table edge
-    /// per diner optimal, 24 in minimal (decision 274).
+    /// Where a table's sides cannot seat every chair at it, `around` falls back to the chair's width plus
+    /// `diningChairGap`, 0.60–0.65 m for chairs 0.45–0.50 m wide, about the book's minimal 24 in; the table's sizing
+    /// lists the length at that pitch first and the length at this one second. No rule reads it. Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.2, "Optimum Place
+    /// Setting" and "Minimum Place Setting" (PDF pages 266–269 of the owner's ebook, which prints no book page): 30 in
+    /// of table edge per diner optimal, 24 in minimal (decision 274).
     public var diningChairPitch = 0.76
 
     /// Where the solver hangs a wall-mounted item's center: 1.3 m (about 4′ 3″) above the floor, between a seated
