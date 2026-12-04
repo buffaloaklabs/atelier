@@ -5,8 +5,10 @@ import Foundation
 ///
 /// A light's bottom is its `elevation`, which every contract gives as the item's bottom above the floor; a pendant's
 /// drop below the ceiling is the ceiling's height less its elevation and height, so the rule reads the elevation
-/// itself (decision 275). A light over a dining table, a coffee table, a bed or a seat (a sofa, loveseat, sectional,
-/// armchair, bench, ottoman, desk or dining chair), where nobody walks, may hang lower: the share of the light's
+/// itself (decision 275). A light over a dining table, a coffee table, a desk, a bed or a seat (a sofa, loveseat,
+/// sectional, armchair, bench, ottoman, desk chair or dining chair), where nobody walks, may hang lower: Panero and
+/// Zelnik's loft note (section C2.3, "Sleeping Lofts/End Elevation", PDF page 309 of the owner's ebook) lets the
+/// clearance drop where the space below is used for dining or a desk rather than walked through. The share of the light's
 /// footprint those items' footprints cover, at most 1, exempts it in proportion, and the finding scores
 /// `1 − (1 − share) × (1 − height score)`. So a light sliding off a table toward a walkway is judged more and more
 /// fully, with no step. The kinds have no kitchen island; one would join them. `notApplicable` with no ceiling light.
@@ -15,15 +17,15 @@ public struct PendantHeadClearanceRule: DesignRule {
     public let name = "Pendant head clearance"
     public let severity = Severity.soft(weight: 1)
     public let rationale =
-        "A light hanging where people walk must clear their heads; over a table, a bed or a seat, where nobody walks "
+        "A light hanging where people walk must clear their heads; over a table, a desk, a bed or a seat, where nobody walks "
         + "under it, it may hang lower."
 
     public init() {}
 
-    /// The kinds a light may hang low over: tables people sit at, a bed, and seats.
+    /// The kinds a light may hang low over: tables people sit at, a desk, a bed, and seats.
     static func exempts(_ kind: FurnitureKind) -> Bool {
         switch kind {
-        case .diningTable, .coffeeTable, .bed, .ottoman: true
+        case .diningTable, .coffeeTable, .desk, .bed, .ottoman: true
         default: kind.isSeating
         }
     }

@@ -211,7 +211,7 @@ public enum RuleDigest {
         "pendantHeadClearance": { c in
             "a ceiling light's bottom (its elevation) is ideally \(M.meters(c.pendantClearanceIdeal)) and acceptably "
                 + "\(M.meters(c.pendantClearanceAcceptable)) above the floor where people walk under it; over a dining "
-                + "table, coffee table, bed or seat, where nobody walks, it may hang lower, in the share of the light "
+                + "table, coffee table, desk, bed or seat, where nobody walks, it may hang lower, in the share of the light "
                 + "over them."
         },
         "diningClearance": { c in

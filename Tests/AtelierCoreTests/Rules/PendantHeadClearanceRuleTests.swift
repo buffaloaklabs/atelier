@@ -54,6 +54,17 @@ struct PendantHeadClearanceRuleTests {
         #expect(largest <= 0.01, "\(largest)")
     }
 
+    /// The book's loft note names a desk as a use that lets the clearance drop (the review's M4); a sideboard is not
+    /// exempt.
+    @Test func theExemptKindsIncludeADesk() {
+        for kind in [FurnitureKind.diningTable, .coffeeTable, .desk, .bed, .sofa, .armchair, .deskChair, .ottoman] {
+            #expect(PendantHeadClearanceRule.exempts(kind), "\(kind)")
+        }
+        for kind in [FurnitureKind.sideboard, .consoleTable, .bookshelf, .rug] {
+            #expect(!PendantHeadClearanceRule.exempts(kind), "\(kind)")
+        }
+    }
+
     @Test func noCeilingLightIsNotApplicable() throws {
         let room = try fixtureCatalog.room("living-rect")
         var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
