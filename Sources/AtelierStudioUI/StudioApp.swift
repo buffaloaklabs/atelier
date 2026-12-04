@@ -85,6 +85,7 @@
             if let room = options.room ?? model.rooms.first?.id { model.selectRoom(room) }
             if let layout = options.layout { model.selectVariant(layout) }
             if let reference = options.reference { model.referenceVariant = reference }
+            if options.hidesSidebar { model.showsSidebar = false }
 
             switch loaded {
             case nil:

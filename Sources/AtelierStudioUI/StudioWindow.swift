@@ -12,9 +12,12 @@
         var body: some View {
             // Plain splits rather than `NavigationSplitView`, whose floating sidebar draws in layers a window snapshot
             // cannot capture, so `--screenshot` would show it empty.
+            // Collapsing the sidebar takes its pane out of the split (decision 269).
             HSplitView {
-                Sidebar(model: model)
-                    .frame(minWidth: 170, idealWidth: 190, maxWidth: 240)
+                if model.showsSidebar {
+                    Sidebar(model: model)
+                        .frame(minWidth: 170, idealWidth: 190, maxWidth: 240)
+                }
                 center
                     .frame(minWidth: 480, maxWidth: .infinity)
                     .layoutPriority(1)

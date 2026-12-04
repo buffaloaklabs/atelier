@@ -90,6 +90,7 @@ mac-app-shots:
     mkdir -p build/screenshots
     export ATELIER_FIXTURES_DIR="$PWD/Fixtures"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --screenshot "$PWD/build/screenshots/living-rect.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --hide-sidebar --screenshot "$PWD/build/screenshots/living-rect-no-sidebar.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --move armchair-1@3.35,0.75 --screenshot "$PWD/build/screenshots/living-rect-edited.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout chair-in-door-swing --screenshot "$PWD/build/screenshots/living-rect-invalid.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --drag armchair-1@3.35,0.75 --screenshot "$PWD/build/screenshots/living-rect-dragging.png"

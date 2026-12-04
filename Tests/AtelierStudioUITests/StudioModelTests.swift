@@ -31,6 +31,15 @@
             #expect(model.notice == nil)
         }
 
+        @Test func theSidebarCollapsesAndExpands() async throws {
+            let model = StudioModel(house: try fixtureHouse(), playbook: nil)
+            #expect(model.showsSidebar)
+            model.toggleSidebar()
+            #expect(!model.showsSidebar)
+            model.toggleSidebar()
+            #expect(model.showsSidebar)
+        }
+
         @Test func variantScoresAreTheCatalogsOwn() async throws {
             let model = try await openLivingRect()
             let room = try PreparedRoom(try fixtureCatalog.room("living-rect"))

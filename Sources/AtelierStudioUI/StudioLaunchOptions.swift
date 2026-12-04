@@ -19,6 +19,8 @@
         public var compareAll: Bool
         /// `--rule <rule-id>`: with `--compare-all`, the rule whose row is selected.
         public var rule: String?
+        /// `--hide-sidebar`: open with the sidebar collapsed.
+        public var hidesSidebar = false
         /// `--screenshot <file.png>`: write the window to the file and quit.
         public var screenshot: URL?
         /// `--move <item>@<x>,<z>`: move an item of the layout to a room point in meters, as a drag would, and select
@@ -98,6 +100,7 @@
                 case "--layout": options.layout = try value(for: argument)
                 case "--reference": options.reference = try value(for: argument)
                 case "--compare-all": options.compareAll = true
+                case "--hide-sidebar": options.hidesSidebar = true
                 case "--rule": options.rule = try value(for: argument)
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--move":

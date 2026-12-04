@@ -19,6 +19,15 @@
                     .keyboardShortcut("z", modifiers: [.command, .shift])
                     .disabled(!isEditingText && (launch.model?.session?.canRedo != true || isComparing))
             }
+            // The View menu's standard place for it; the window's split is plain panes, not a split view controller, so
+            // the system's own Toggle Sidebar would find nothing to toggle (decision 269).
+            CommandGroup(replacing: .sidebar) {
+                Button(launch.model?.showsSidebar == false ? "Show Sidebar" : "Hide Sidebar") {
+                    launch.model?.toggleSidebar()
+                }
+                .keyboardShortcut("s", modifiers: [.control, .command])
+                .disabled(launch.model == nil)
+            }
             // The pasteboard group, so Delete is one item: the system's own Delete would stand beside it. Cut, Copy,
             // Paste and Select All go to the inspector's text fields, the only text the window edits.
             CommandGroup(replacing: .pasteboard) {

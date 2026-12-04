@@ -9,6 +9,12 @@
 
         var body: some ToolbarContent {
             ToolbarItem(placement: .navigation) {
+                Button(model.showsSidebar ? "Hide Sidebar" : "Show Sidebar", systemImage: "sidebar.left") {
+                    model.toggleSidebar()
+                }
+                .help(model.showsSidebar ? "Hide the rooms" : "Show the rooms")
+            }
+            ToolbarItem(placement: .navigation) {
                 HStack(spacing: 6) {
                     labeled("Editing", value: model.activeVariant ?? "None") {
                         Picker("Editing", selection: layoutSelection) {

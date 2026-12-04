@@ -84,6 +84,8 @@
         public private(set) var isRepairing = false
         /// How many items of the layout repaired were locked, which repair never moves.
         public private(set) var repairLockedCount = 0
+        /// Whether the window shows the sidebar of rooms; the toolbar and the View menu collapse and expand it.
+        public var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
         public var isEditingText = false
         /// The house's name, for the window's title.
@@ -324,6 +326,11 @@
             selectedItemID = nil
             lastDelta = nil
             showLatestRelease()
+        }
+
+        /// Collapses the sidebar when it shows, and expands it when it does not.
+        public func toggleSidebar() {
+            showsSidebar.toggle()
         }
 
         /// Rereads the active variant from disk, dropping its undo stack (after a `changedOnDisk` notice).
