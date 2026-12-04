@@ -148,7 +148,7 @@
     "path" : "intent",
     "profileID" : "classical-symmetry"
   },
-  "rationale" : "A style sample, not a broken variant: the solver's best layout for the case living-rect--family-movie-nights's intent under the classical-symmetry profile, seed 1, positions rounded to the millimeter. A media room built on the sofa looking straight at a TV on a low console, with a coffee table in reach, a rug under the front of the sofa and the table, and a lamp at the sofa's end.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-rect--family-movie-nights's intent under the classical-symmetry profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for a sofa looking straight at a TV on a low console, a coffee table in reach, a rug under the sofa's front and the table, and a lamp at the sofa's end. This solve does all of that: the sofa floats facing the TV on the top wall across the coffee table, with the floor lamp at its right end. Known misses: the lamp on one side leaves symmetry at 0.75 (the profile asks for 0.85), the floated sofa misses the profile's floated target, and the rug reaches 0′ 5″ past the sofa's right end where 0′ 6″ is ideal.",
   "roomID" : "living-rect",
   "schemaVersion" : 1,
   "zones" : [

@@ -228,7 +228,7 @@
     "path" : "intent",
     "profileID" : "classical-symmetry"
   },
-  "rationale" : "A style sample, not a broken variant: the solver's best layout for the case living-dining-open--everyday-open-plan's intent under the classical-symmetry profile, seed 1, positions rounded to the millimeter. Two areas made distinct by a sofa floating out in the room with its back to the dining side, facing the TV, and a table for four with its chairs around it.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-dining-open--everyday-open-plan's intent under the classical-symmetry profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for two areas made distinct by a sofa floating with its back to the dining side, facing the TV, and a table for four with its chairs around it. This solve floats the sofa turned 45 degrees toward a TV on the top wall, its back to the dining table, with the four chairs in pairs on the table's long sides. Known misses: the turned sofa stands 4′ 1½″ off the TV's axis, so symmetry and the focal axis miss with 2 of the profile's 7 targets met, and the coffee table and sofa leave less than 4′ 0″ in front of passage-1 and door-2.",
   "roomID" : "living-dining-open",
   "schemaVersion" : 1,
   "zones" : [

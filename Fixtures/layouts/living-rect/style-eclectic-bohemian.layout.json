@@ -148,7 +148,7 @@
     "path" : "intent",
     "profileID" : "eclectic-bohemian"
   },
-  "rationale" : "A style sample, not a broken variant: the solver's best layout for the case living-rect--family-movie-nights's intent under the eclectic-bohemian profile, seed 1, positions rounded to the millimeter. A media room built on the sofa looking straight at a TV on a low console, with a coffee table in reach, a rug under the front of the sofa and the table, and a lamp at the sofa's end.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-rect--family-movie-nights's intent under the eclectic-bohemian profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for a sofa looking straight at a TV on a low console, a coffee table in reach, a rug under the sofa's front and the table, and a lamp at the sofa's end. This solve turns the sofa 45 degrees from the middle of the room toward a TV on the left wall, with the coffee table and an angled rug between and the floor lamp at its end; it is the same layout as the solve with no profile. Known misses: one rug, no plants and floor more open than the profile asks for, so 3 of its 7 targets are met.",
   "roomID" : "living-rect",
   "schemaVersion" : 1,
   "zones" : [

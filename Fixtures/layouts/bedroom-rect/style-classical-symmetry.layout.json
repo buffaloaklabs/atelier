@@ -168,7 +168,7 @@
     "path" : "intent",
     "profileID" : "classical-symmetry"
   },
-  "rationale" : "A style sample, not a broken variant: the solver's best layout for the case bedroom-rect--calm-guest-room's intent under the classical-symmetry profile, seed 1, positions rounded to the millimeter. A calm guest room: the bed on a wall with a nightstand and reading lamp at each side of its head, a bench on another wall for a suitcase, and little else.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case bedroom-rect--calm-guest-room's intent under the classical-symmetry profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for the bed on a wall with a nightstand and reading lamp at each side of its head, a bench on another wall for a suitcase, and little else. This solve does that: the bed's head on the left wall, a nightstand and lamp each side of it, the bench on the bottom wall, and a rug under the bed; it meets all 5 of the profile's targets, though its two nightstands differ in size. Known miss: the furniture's center stands 2′ 5″ from the room's center.",
   "roomID" : "bedroom-rect",
   "schemaVersion" : 1,
   "zones" : [

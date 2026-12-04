@@ -228,7 +228,7 @@
     "path" : "intent",
     "profileID" : "mid-century-modern"
   },
-  "rationale" : "A style sample, not a broken variant: the solver's best layout for the case living-dining-open--everyday-open-plan's intent under the mid-century-modern profile, seed 1, positions rounded to the millimeter. Two areas made distinct by a sofa floating out in the room with its back to the dining side, facing the TV, and a table for four with its chairs around it.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-dining-open--everyday-open-plan's intent under the mid-century-modern profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for two areas made distinct by a sofa floating with its back to the dining side, facing the TV, and a table for four with its chairs around it. This solve floats the sofa turned 45 degrees toward a TV low on the left wall, its back to the dining table, with the four chairs around the table. Known misses: the TV console stands 0′ 10″ from passage-1's frame, the seats stand higher than the profile's lowness target, and no low case stands under a window.",
   "roomID" : "living-dining-open",
   "schemaVersion" : 1,
   "zones" : [

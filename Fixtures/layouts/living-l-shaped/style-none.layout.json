@@ -147,7 +147,7 @@
     "createdAt" : "2026-12-04T12:00:00.000Z",
     "path" : "intent"
   },
-  "rationale" : "A style sample, not a broken variant: the solver's best layout for the case living-l-shaped--fireplace-gathering's intent with no profile, seed 1, positions rounded to the millimeter. A conversation group arranged on the fireplace: the sofa faces the hearth on its center line, two armchairs turn toward the coffee table between them, and a rug holds the front legs of every seat.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-l-shaped--fireplace-gathering's intent with no profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for a conversation group on the fireplace: the sofa facing the hearth on its center line, two armchairs turned toward the coffee table between them, and a rug under every seat's front legs. This solve faces the sofa to the hearth 1′ 4½″ left of its center line, with the coffee table before it and the armchairs facing each other across the room, 10′ 8″ apart. Known misses: the armchairs are too far apart for conversation and the furniture covers 13% of the floor (entry 282: the search does not yet place the group about the hearth's axis).",
   "roomID" : "living-l-shaped",
   "schemaVersion" : 1,
   "zones" : [

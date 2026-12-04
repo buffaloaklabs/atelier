@@ -148,7 +148,7 @@
     "path" : "intent",
     "profileID" : "mid-century-modern"
   },
-  "rationale" : "A style sample, not a broken variant: the solver's best layout for the case living-l-shaped--fireplace-gathering's intent under the mid-century-modern profile, seed 1, positions rounded to the millimeter. A conversation group arranged on the fireplace: the sofa faces the hearth on its center line, two armchairs turn toward the coffee table between them, and a rug holds the front legs of every seat.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-l-shaped--fireplace-gathering's intent under the mid-century-modern profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for a conversation group on the fireplace: the sofa facing the hearth on its center line, two armchairs turned toward the coffee table between them, and a rug under every seat's front legs. This solve stands the sofa in the room's upper wing, 1′ 9″ left of the hearth's center line, turns armchair-1 45 degrees near the hearth and puts armchair-2 against the right arm, 9′ 9″ from it, with the coffee table 0′ 4½″ right of the center line. Known misses: the armchairs are too far apart for conversation (entry 282), the coffee table is short for the sofa, and the seats stand higher than the profile's lowness target.",
   "roomID" : "living-l-shaped",
   "schemaVersion" : 1,
   "zones" : [

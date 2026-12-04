@@ -228,7 +228,7 @@
     "path" : "intent",
     "profileID" : "eclectic-bohemian"
   },
-  "rationale" : "A style sample, not a broken variant: the solver's best layout for the case living-dining-open--everyday-open-plan's intent under the eclectic-bohemian profile, seed 1, positions rounded to the millimeter. Two areas made distinct by a sofa floating out in the room with its back to the dining side, facing the TV, and a table for four with its chairs around it.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-dining-open--everyday-open-plan's intent under the eclectic-bohemian profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for two areas made distinct by a sofa floating with its back to the dining side, facing the TV, and a table for four with its chairs around it. This solve floats the sofa turned 30 degrees toward a TV on the top wall, its back to the dining table, with a chair on each side of the table. Known misses: one rug, no plants and open floor meet 3 of the profile's 7 targets, and the way from door-1 to the other openings narrows to 2′ 6½″.",
   "roomID" : "living-dining-open",
   "schemaVersion" : 1,
   "zones" : [

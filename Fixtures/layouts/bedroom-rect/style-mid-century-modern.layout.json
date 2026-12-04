@@ -168,7 +168,7 @@
     "path" : "intent",
     "profileID" : "mid-century-modern"
   },
-  "rationale" : "A style sample, not a broken variant: the solver's best layout for the case bedroom-rect--calm-guest-room's intent under the mid-century-modern profile, seed 1, positions rounded to the millimeter. A calm guest room: the bed on a wall with a nightstand and reading lamp at each side of its head, a bench on another wall for a suitcase, and little else.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case bedroom-rect--calm-guest-room's intent under the mid-century-modern profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for the bed on a wall with a nightstand and reading lamp at each side of its head, a bench on another wall for a suitcase, and little else. This solve does that: the bed's head on the left wall, a nightstand and lamp each side of it, the bench on the bottom wall, and a rug under the bed; it is the same layout as the solve with no profile and meets the profile's one target that applies. Known miss: the furniture's center stands 2′ 3½″ from the room's center.",
   "roomID" : "bedroom-rect",
   "schemaVersion" : 1,
   "zones" : [
