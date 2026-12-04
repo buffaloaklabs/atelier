@@ -75,7 +75,7 @@ Rules: `lightingLayers`
 
 Principle: What is used from its front needs floor in front of it: a drawer has to open, a shelf has to be reached, and a seat should look into the room.
 In a plan: Keep {threshold:frontIsOpen/clearAheadOfShelf} of floor clear ahead of shelving and {threshold:frontIsOpen/clearAheadOfDresser} ahead of a dresser, and turn no seat to face a nearby wall.
-Source: Merrell et al., Interactive Furniture Layout Using Interior Design Guidelines (SIGGRAPH 2011), table 1, crediting Panero and Repetto
+Source: Panero and Zelnik, Human Dimension & Interior Space (1979), section C2.1, "Wall Unit/Access by Female" (PDF pages 260–261 of the owner's ebook) and section C2.3, "Dresser/Bed Clearances" (PDF pages 303–304); Merrell et al., Interactive Furniture Layout Using Interior Design Guidelines (SIGGRAPH 2011), table 1, crediting Panero and Repetto
 Rules: `frontIsOpen`, `seatFacesRoom`
 
 ### Doorways left clear

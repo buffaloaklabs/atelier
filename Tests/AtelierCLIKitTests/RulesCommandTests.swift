@@ -18,12 +18,16 @@ struct RulesCommandTests {
         let tables = RulesCommand.markdown().components(separatedBy: "\n\n")
         let thresholds = try #require(tables.last)
         #expect(
-            thresholds.hasPrefix("| Rule | Key | Unit | Ideal | Acceptable | Constants |\n|---|---|---|---|---|---|\n"))
+            thresholds.hasPrefix(
+                "| Rule | Key | Unit | Ideal | Knee | Acceptable | Constants |\n|---|---|---|---|---|---|---|\n"))
         let count = RuleCatalog.standard.rules.map { $0.thresholds(.standard).count }.reduce(0, +)
         #expect(thresholds.split(separator: "\n").count == 2 + count)
         #expect(
             thresholds.contains(
-                "| `passageConnectivity` | `walkwayWidth` | meters | | at least 0.61 | `minimumPassageWidth` |"))
+                "| `passageConnectivity` | `walkwayWidth` | meters | | | at least 0.61 | `minimumPassageWidth` |"))
+        #expect(
+            thresholds.contains(
+                "| `bedSideAccess` | `sideClearance` | meters | at least 0.76 | 0.61 scores 0.8 | at least 0.46 |"))
     }
 
     @Test func rulesJSONListsThresholds() throws {

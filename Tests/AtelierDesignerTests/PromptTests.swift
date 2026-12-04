@@ -355,13 +355,17 @@ struct PromptTests {
 
     @Test func digestStatesTheFrontUseDepths() throws {
         var constants = RuleConstants.standard
-        constants.frontUseDepthShelving = 0.63
-        constants.frontUseDepthDresser = 0.93
+        constants.frontUseDepthShelving = 0.78
+        constants.frontUseDepthShelvingKnee = 0.63
+        constants.frontUseDepthDresser = 1.09
+        constants.frontUseDepthDresserKnee = 0.93
+        constants.twoTierKneeScore = 0.75
         constants.frontUseDepthSmallTable = 0.42
         constants.frontOpenAcceptableShare = 0.4
         let line = try digestLine("frontIsOpen", constants: constants)
         for text in [
-            "0.63 m (scoring 0 at 0.252 m) for a bookshelf", "0.93 m (scoring 0 at 0.372 m) for a dresser",
+            "0.78 m (scoring 0.75 at 0.63 m and 0 at 0.252 m) for a bookshelf",
+            "1.09 m (scoring 0.75 at 0.93 m and 0 at 0.372 m) for a dresser",
             "0.42 m (scoring 0 at 0.168 m) for a side table", "0.60 m (scoring 0 at 0.240 m) for a sofa",
             "at least 40% of it", "coffee tables and ottomans never count", "any other item the seat faces counts",
         ] {

@@ -29,7 +29,7 @@
     {"failures":0,"findings":1,"ruleID":"rugSizing","score":1,"status":"pass"},
     {"failures":0,"findings":4,"ruleID":"furnitureScale","score":1,"status":"pass"},
     {"failures":1,"findings":3,"ruleID":"wallAnchoring","score":0.1667,"status":"fail"},
-    {"failures":1,"findings":6,"ruleID":"frontIsOpen","score":0.1728,"status":"fail"},
+    {"failures":1,"findings":6,"ruleID":"frontIsOpen","score":0.1716,"status":"fail"},
     {"failures":0,"findings":8,"ruleID":"alignment","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"balance","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"deadZone","score":1,"status":"pass"},

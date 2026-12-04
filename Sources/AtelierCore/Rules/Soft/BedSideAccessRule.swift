@@ -1,6 +1,9 @@
 import Foundation
 
-/// Each accessed side of a bed has at least 0.61 m of clear floor beside it, and its foot at least 0.76 m.
+/// Each accessed side of a bed has at least 0.76 m of clear floor beside it, and its foot at least 0.76 m.
+///
+/// A side's clearance has two tiers (decision 272): 0.76 m, Panero and Zelnik's room to make the bed, scores 1; 0.61 m,
+/// the figure before, scores `twoTierKneeScore`; 0.46 m scores 0; linear between.
 ///
 /// The accessed sides are the bed's access points: both long sides of a bed at least 1.3 m wide, the more open side
 /// of a narrower one. A side is measured along the half of its length toward the foot, where a person gets in; the
@@ -40,7 +43,8 @@ public struct BedSideAccessRule: DesignRule {
                 return RuleMeasurement(
                     key: "sideClearance", name: "clear beside the \(side.rawValue) side",
                     value: context.clearDistance(from: footHalf, direction: direction, ignoring: [bed.id]),
-                    unit: .meters, ideal: constants.bedSideIdeal, acceptable: constants.bedSideAcceptable)
+                    unit: .meters, ideal: constants.bedSideIdeal, acceptable: constants.bedSideAcceptable,
+                    knee: Self.sideKnee(constants))
             }
             let direct = RuleMeasurement(
                 key: "footClearance", name: "clear at the foot",
@@ -72,7 +76,8 @@ public struct BedSideAccessRule: DesignRule {
             unit: .meters, ideal: constants.bedFootIdeal, acceptable: constants.bedFootAcceptable)
         func score(_ measurement: RuleMeasurement) -> Double {
             SoftScore.score(
-                measurement.value, ideal: measurement.ideal ?? 0...0, acceptable: measurement.acceptable ?? 0...0)
+                measurement.value, ideal: measurement.ideal ?? 0...0, acceptable: measurement.acceptable ?? 0...0,
+                knee: measurement.knee)
         }
         let foot = bench.share * score(past) + (1 - bench.share) * score(direct)
         let value = ((sides.map(score) + [foot]).min() ?? 1) * 1e9
@@ -94,11 +99,17 @@ public struct BedSideAccessRule: DesignRule {
 }
 
 extension BedSideAccessRule {
+    /// The side clearance's knee: `bedSideKnee`, scoring `twoTierKneeScore`.
+    static func sideKnee(_ c: RuleConstants) -> SoftScore.Knee {
+        SoftScore.Knee(value: c.bedSideKnee, score: c.twoTierKneeScore)
+    }
+
     public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
         [
             RuleThreshold(
                 key: "sideClearance", unit: .meters, ideal: c.bedSideIdeal, acceptable: c.bedSideAcceptable,
-                constants: ["bedSideIdeal", "bedSideAcceptable"]),
+                knee: Self.sideKnee(c),
+                constants: ["bedSideIdeal", "bedSideAcceptable", "bedSideKnee", "twoTierKneeScore"]),
             RuleThreshold(
                 key: "footClearance", unit: .meters, ideal: c.bedFootIdeal, acceptable: c.bedFootAcceptable,
                 constants: ["bedFootIdeal", "bedFootAcceptable"]),
@@ -110,7 +121,8 @@ extension BedSideAccessRule {
     }
 
     public var constantsRead: [String] {
-        ["bedSideIdeal", "bedSideAcceptable", "bedFootIdeal", "bedFootAcceptable"] + ContextConstants.accessPoints
+        ["bedSideIdeal", "bedSideAcceptable", "bedSideKnee", "twoTierKneeScore", "bedFootIdeal", "bedFootAcceptable"]
+            + ContextConstants.accessPoints
             + ContextConstants.sweeps
     }
 }

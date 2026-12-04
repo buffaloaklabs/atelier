@@ -3,8 +3,10 @@ import Foundation
 /// Every floor item used from its front has open floor ahead of it: the clear distance straight ahead of its front edge
 /// (`RuleContext.clearDistance`, the sweep) is at least the kind's use depth, and scores 0 at half of it.
 ///
-/// The kinds judged, with their use depths: a bookshelf 0.61 m and a dresser 0.91 m (`frontUseDepthShelving`,
-/// `frontUseDepthDresser`); a side table or nightstand 0.40 m, for its drawer (`frontUseDepthSmallTable`); and every
+/// The kinds judged, with their use depths: a bookshelf 0.76 m and a dresser 1.07 m (`frontUseDepthShelving`,
+/// `frontUseDepthDresser`), each with two tiers (decision 272): Panero and Zelnik's figure scores 1, the depth before,
+/// 0.61 m and 0.91 m (`frontUseDepthShelvingKnee`, `frontUseDepthDresserKnee`), scores `twoTierKneeScore`, and half of
+/// that earlier depth scores 0; a side table or nightstand 0.40 m, for its drawer (`frontUseDepthSmallTable`); and every
 /// other kind whose use zone lies along its front (`AccessPoint`: sofas, loveseats, sectionals, armchairs, benches, TV
 /// stands, sideboards, wardrobes) the depth of that zone, `accessZoneDepth`. A desk is left to `deskChairClearance`,
 /// which sweeps the same floor with its chair set aside; chairs pulled up to a table or desk, beds, and kinds without a
@@ -31,6 +33,7 @@ public struct FrontIsOpenRule: DesignRule {
         guard !items.isEmpty else { return [notApplicable("Nothing used from its front.")] }
         return items.map { item in
             let depth = Self.useDepth(of: item.kind, constants) ?? 0
+            let knee = Self.knee(of: item.kind, constants)
             let box = item.footprint
             let passed = Self.approvedAhead(of: item, context: context)
             // A front edge that starts inside another floor item, as in a layout the hard rules reject, reads 0: a
@@ -47,7 +50,7 @@ public struct FrontIsOpenRule: DesignRule {
             let measurement = RuleMeasurement(
                 key: Self.key(for: item.kind), name: "clear in front of \(item.id)", value: clear, unit: .meters,
                 ideal: depth...Double.infinity,
-                acceptable: (depth * constants.frontOpenAcceptableShare)...Double.infinity)
+                acceptable: ((knee?.value ?? depth) * constants.frontOpenAcceptableShare)...Double.infinity, knee: knee)
             return scored(
                 "\(item.name) has \(measurement.described) clear in front.", itemIDs: [item.id],
                 measurements: [measurement],
@@ -77,6 +80,15 @@ public struct FrontIsOpenRule: DesignRule {
         }
     }
 
+    /// The knee of a `kind`'s two tiers, or `nil` for a kind with a single ramp: shelving and dressers have one.
+    static func knee(of kind: FurnitureKind, _ c: RuleConstants) -> SoftScore.Knee? {
+        switch kind {
+        case .bookshelf: SoftScore.Knee(value: c.frontUseDepthShelvingKnee, score: c.twoTierKneeScore)
+        case .dresser: SoftScore.Knee(value: c.frontUseDepthDresserKnee, score: c.twoTierKneeScore)
+        default: nil
+        }
+    }
+
     /// The items the sweep passes over for a lounge seat: every coffee table and ottoman on the floor, wherever it
     /// stands, since any geometric test of "in front" makes a step at its edge and armchairs around a coffee table sit
     /// at that edge (fix round 2 of Task 6), and its zone's focal TV with the stand under it, whose distance
@@ -101,23 +113,31 @@ public struct FrontIsOpenRule: DesignRule {
 extension FrontIsOpenRule {
     public func thresholds(_ c: RuleConstants) -> [RuleThreshold] {
         let share = c.frontOpenAcceptableShare
-        func threshold(_ key: String, _ depth: Double, _ constant: String) -> RuleThreshold {
+        func threshold(_ key: String, _ depth: Double, _ constant: String, knee: (Double, String)? = nil)
+            -> RuleThreshold
+        {
             RuleThreshold(
-                key: key, unit: .meters, ideal: depth...Double.infinity, acceptable: (depth * share)...Double.infinity,
-                constants: [constant, "frontOpenAcceptableShare"])
+                key: key, unit: .meters, ideal: depth...Double.infinity,
+                acceptable: ((knee?.0 ?? depth) * share)...Double.infinity,
+                knee: knee.map { SoftScore.Knee(value: $0.0, score: c.twoTierKneeScore) },
+                constants: [constant] + (knee.map { [$0.1, "twoTierKneeScore"] } ?? []) + ["frontOpenAcceptableShare"])
         }
         return [
             threshold("clearAhead", c.accessZoneDepth, "accessZoneDepth"),
-            threshold("clearAheadOfShelf", c.frontUseDepthShelving, "frontUseDepthShelving"),
-            threshold("clearAheadOfDresser", c.frontUseDepthDresser, "frontUseDepthDresser"),
+            threshold(
+                "clearAheadOfShelf", c.frontUseDepthShelving, "frontUseDepthShelving",
+                knee: (c.frontUseDepthShelvingKnee, "frontUseDepthShelvingKnee")),
+            threshold(
+                "clearAheadOfDresser", c.frontUseDepthDresser, "frontUseDepthDresser",
+                knee: (c.frontUseDepthDresserKnee, "frontUseDepthDresserKnee")),
             threshold("clearAheadOfDrawer", c.frontUseDepthSmallTable, "frontUseDepthSmallTable"),
         ]
     }
 
     public var constantsRead: [String] {
         [
-            "frontUseDepthShelving", "frontUseDepthDresser", "frontUseDepthSmallTable", "accessZoneDepth",
-            "frontOpenAcceptableShare",
+            "frontUseDepthShelving", "frontUseDepthShelvingKnee", "frontUseDepthDresser", "frontUseDepthDresserKnee",
+            "twoTierKneeScore", "frontUseDepthSmallTable", "accessZoneDepth", "frontOpenAcceptableShare",
         ] + ContextConstants.sweeps
     }
 }

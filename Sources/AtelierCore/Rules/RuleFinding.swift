@@ -23,6 +23,10 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
     public var unit: Unit
     public var ideal: ClosedRange<Double>?
     public var acceptable: ClosedRange<Double>?
+    /// The middle point of a two-tier threshold, between `ideal` and the edge of `acceptable` (`SoftScore.Knee`); `nil`
+    /// for a single linear ramp. JSON carries `knee` only when there is one, so a report without knees encodes as it did
+    /// before they existed.
+    public var knee: SoftScore.Knee?
     /// Whether the value came out finite. A NaN or infinite value is stored as 0 with this `false`, and the finding
     /// holding it fails (see `RuleFinding.init`). JSON carries `"unmeasured": true` only in that case.
     public var isMeasured: Bool
@@ -33,7 +37,8 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
         value: Double,
         unit: Unit,
         ideal: ClosedRange<Double>? = nil,
-        acceptable: ClosedRange<Double>? = nil
+        acceptable: ClosedRange<Double>? = nil,
+        knee: SoftScore.Knee? = nil
     ) {
         self.key = key
         self.name = name
@@ -42,6 +47,7 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
         self.unit = unit
         self.ideal = ideal
         self.acceptable = acceptable
+        self.knee = knee
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -51,6 +57,7 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
         case unit
         case ideal
         case acceptable
+        case knee
         case unmeasured
     }
 
@@ -62,6 +69,7 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
         self.unit = try container.decode(Unit.self, forKey: .unit)
         self.ideal = try container.decodeIfPresent(Bounds.self, forKey: .ideal)?.range
         self.acceptable = try container.decodeIfPresent(Bounds.self, forKey: .acceptable)?.range
+        self.knee = try container.decodeIfPresent(SoftScore.Knee.self, forKey: .knee)
         self.isMeasured = !(try container.decodeIfPresent(Bool.self, forKey: .unmeasured) ?? false)
     }
 
@@ -73,6 +81,7 @@ public struct RuleMeasurement: Codable, Sendable, Equatable {
         try container.encode(unit, forKey: .unit)
         try container.encodeIfPresent(ideal.map(Bounds.init), forKey: .ideal)
         try container.encodeIfPresent(acceptable.map(Bounds.init), forKey: .acceptable)
+        try container.encodeIfPresent(knee, forKey: .knee)
         if !isMeasured { try container.encode(true, forKey: .unmeasured) }
     }
 

@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.8746,
+  "softScore" : 0.8629,
   "summaries" : [
     {"failures":0,"findings":7,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -29,7 +29,7 @@
     {"failures":0,"findings":1,"ruleID":"rugSizing","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"furnitureScale","score":1,"status":"pass"},
     {"failures":0,"findings":2,"ruleID":"wallAnchoring","score":1,"status":"pass"},
-    {"failures":0,"findings":4,"ruleID":"frontIsOpen","score":1,"status":"pass"},
+    {"failures":0,"findings":4,"ruleID":"frontIsOpen","score":0.8477,"status":"pass"},
     {"failures":0,"findings":6,"ruleID":"alignment","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"balance","score":0.8167,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"deadZone","score":1,"status":"pass"},
@@ -53,7 +53,7 @@
     {"message":"No TV with a seat in its zone.","ruleID":"tvViewingDistance","status":"notApplicable"},
     {"message":"No seated zone with a focal point.","ruleID":"seatingFacesFocal","status":"notApplicable"},
     {"message":"No sofa, loveseat, sectional or armchair.","ruleID":"seatFacesRoom","status":"notApplicable"},
-    {"itemIDs":["bed-1"],"measurements":[{"acceptable":{"min":0.46},"ideal":{"min":0.61},"key":"sideClearance","name":"clear beside the left side","unit":"meters","value":1.07},{"acceptable":{"min":0.46},"ideal":{"min":0.61},"key":"sideClearance","name":"clear beside the right side","unit":"meters","value":0.92},{"acceptable":{"min":0.61},"ideal":{"min":0.76},"key":"footClearance","name":"clear at the foot","unit":"meters","value":0.05}],"message":"Queen bed: clear beside the left side 3′ 6″ (ideal at least 2′ 0″); clear beside the right side 3′ 0″ (ideal at least 2′ 0″); clear at the foot 0′ 2″ (ideal at least 2′ 6″).","ruleID":"bedSideAccess","score":0,"status":"fail"},
+    {"itemIDs":["bed-1"],"measurements":[{"acceptable":{"min":0.46},"ideal":{"min":0.76},"key":"sideClearance","knee":{"score":0.8,"value":0.61},"name":"clear beside the left side","unit":"meters","value":1.07},{"acceptable":{"min":0.46},"ideal":{"min":0.76},"key":"sideClearance","knee":{"score":0.8,"value":0.61},"name":"clear beside the right side","unit":"meters","value":0.92},{"acceptable":{"min":0.61},"ideal":{"min":0.76},"key":"footClearance","name":"clear at the foot","unit":"meters","value":0.05}],"message":"Queen bed: clear beside the left side 3′ 6″ (ideal at least 2′ 6″, 2′ 0″ scores 0.8); clear beside the right side 3′ 0″ (ideal at least 2′ 6″, 2′ 0″ scores 0.8); clear at the foot 0′ 2″ (ideal at least 2′ 6″).","ruleID":"bedSideAccess","score":0,"status":"fail"},
     {"message":"No desk.","ruleID":"deskChairClearance","status":"notApplicable"},
     {"message":"No desk with a window in the room.","ruleID":"deskGlare","status":"notApplicable"},
     {"message":"No desk chair.","ruleID":"deskChairAtDesk","status":"notApplicable"},

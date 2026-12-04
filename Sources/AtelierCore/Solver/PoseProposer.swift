@@ -495,12 +495,14 @@ struct Proposer {
     }
 
     /// Whether a piece used from its front (shelving, a dresser, a side table or nightstand) faces a wall, a
-    /// floor-blocking feature or a placed piece closer than `frontIsOpen`'s use depth for its kind.
+    /// floor-blocking feature or a placed piece closer than `frontIsOpen`'s use depth for its kind; for shelving and a
+    /// dresser, the knee of their two tiers, the depth before decision 272, so a pose `frontIsOpen` scores at
+    /// `twoTierKneeScore` or better is not demoted and the search, not the proposer, weighs the book's figure.
     func frontBlocked(_ candidate: PlacedItem) -> Bool {
         let depth: Double
         switch candidate.kind {
-        case .bookshelf: depth = c.frontUseDepthShelving
-        case .dresser: depth = c.frontUseDepthDresser
+        case .bookshelf: depth = c.frontUseDepthShelvingKnee
+        case .dresser: depth = c.frontUseDepthDresserKnee
         case .sideTable, .nightstand: depth = c.frontUseDepthSmallTable
         default: return false
         }

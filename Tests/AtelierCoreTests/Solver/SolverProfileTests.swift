@@ -33,7 +33,9 @@ struct SolverProfileTests {
     /// again; its `flanking` still differs from the base. The four rules of entries 238 to 241 changed all nineteen:
     /// every report gains their summaries, and the new soft scores rerank the search. Their review's fix, which counts a
     /// screen behind a sofa only between its back and the entry's approach, changed `tv-and-reading-corner` again, with
-    /// the same scores to three places and the same evaluations.
+    /// the same scores to three places and the same evaluations. Decision 272's two tiers changed the two office
+    /// intents' debug outputs, through their shelves' `frontIsOpen` scores; the release digests are measured once, by
+    /// `just solver-targets`, after the chair pitch of decision 274.
     static let baseline: [String: UInt64] =
         S.isOptimized
         ? [
@@ -56,8 +58,8 @@ struct SolverProfileTests {
         ]
         : [
             "living-rect--keeping-the-sofa": 0x2651_e7cf_8b11_a3e3,
-            "office-small--keeping-the-desk": 0x4830_c7c0_7a0c_688c,
-            "office-small--video-calls": 0x5735_0857_7cc0_a4d3,
+            "office-small--keeping-the-desk": 0x2a18_a51e_0f83_4e1f,
+            "office-small--video-calls": 0x1767_fec8_aab2_d9b1,
         ]
 
     /// With no profile, every fixture intent's output is byte for byte what it was before profiles reached the search.

@@ -135,6 +135,9 @@ public enum ReportFormatter {
         if let ideal = measurement.ideal {
             parts.append("ideal \(range(ideal, measurement.unit, units))")
         }
+        if let knee = measurement.knee {
+            parts.append("\(number(knee.score)) at \(value(knee.value, measurement.unit, units))")
+        }
         if let acceptable = measurement.acceptable {
             parts.append("acceptable \(range(acceptable, measurement.unit, units))")
         }

@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.9045,
+  "softScore" : 0.8947,
   "summaries" : [
     {"failures":0,"findings":8,"ruleID":"containment","status":"pass"},
     {"failures":0,"findings":1,"ruleID":"noOverlap","status":"pass"},
@@ -29,7 +29,7 @@
     {"failures":0,"findings":1,"ruleID":"rugSizing","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"furnitureScale","score":1,"status":"pass"},
     {"failures":0,"findings":2,"ruleID":"wallAnchoring","score":1,"status":"pass"},
-    {"failures":0,"findings":4,"ruleID":"frontIsOpen","score":1,"status":"pass"},
+    {"failures":0,"findings":4,"ruleID":"frontIsOpen","score":0.868,"status":"pass"},
     {"failures":0,"findings":6,"ruleID":"alignment","score":1,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"balance","score":0.9547,"status":"pass"},
     {"failures":0,"findings":1,"ruleID":"deadZone","score":1,"status":"pass"},

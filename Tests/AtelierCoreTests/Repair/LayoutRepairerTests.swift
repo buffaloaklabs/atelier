@@ -457,7 +457,7 @@ struct LayoutRepairerTests {
         let ottoman = try #require(result.layout?.item("chair-9"))
         #expect(ottoman.position.distance(to: moved.position) > 0.01)
         #expect(result.softLosses.allSatisfy { $0.after > 0 }, "\(result.softLosses)")
-        #expect(result.softLosses.map(\.description).contains("frontIsOpen (shelf-2) 1.00 → 0.22"))
+        #expect(result.softLosses.map(\.description).contains("frontIsOpen (shelf-2) 1.00 → 0.18"))
     }
 
     /// A kept repair names every soft finding it took below its input value, with both values.

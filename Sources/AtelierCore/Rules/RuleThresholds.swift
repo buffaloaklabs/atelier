@@ -4,23 +4,26 @@ import Foundation
 ///
 /// `ideal` and `acceptable` are the ranges a finding's measurement with this key carries (`nil` when it carries none,
 /// or when the range depends on the layout, as a nightstand's reach toward the bed's foot does), and `constants` names
-/// the `RuleConstants` properties they come from. Ranges encode as `RuleMeasurement`'s do: `{"min": …, "max": …}`, an
+/// the `RuleConstants` properties they come from. `knee` is the middle point of a two-tier threshold (`SoftScore.Knee`),
+/// `nil` for a single ramp. Ranges encode as `RuleMeasurement`'s do: `{"min": …, "max": …}`, an
 /// open end left out.
 public struct RuleThreshold: Codable, Sendable, Equatable {
     public var key: String
     public var unit: RuleMeasurement.Unit
     public var ideal: ClosedRange<Double>?
     public var acceptable: ClosedRange<Double>?
+    public var knee: SoftScore.Knee?
     public var constants: [String]
 
     public init(
         key: String, unit: RuleMeasurement.Unit, ideal: ClosedRange<Double>? = nil,
-        acceptable: ClosedRange<Double>? = nil, constants: [String] = []
+        acceptable: ClosedRange<Double>? = nil, knee: SoftScore.Knee? = nil, constants: [String] = []
     ) {
         self.key = key
         self.unit = unit
         self.ideal = ideal
         self.acceptable = acceptable
+        self.knee = knee
         self.constants = constants
     }
 
@@ -29,6 +32,7 @@ public struct RuleThreshold: Codable, Sendable, Equatable {
         case unit
         case ideal
         case acceptable
+        case knee
         case constants
     }
 
@@ -38,6 +42,7 @@ public struct RuleThreshold: Codable, Sendable, Equatable {
         unit = try container.decode(RuleMeasurement.Unit.self, forKey: .unit)
         ideal = try container.decodeIfPresent(RuleMeasurement.Bounds.self, forKey: .ideal)?.range
         acceptable = try container.decodeIfPresent(RuleMeasurement.Bounds.self, forKey: .acceptable)?.range
+        knee = try container.decodeIfPresent(SoftScore.Knee.self, forKey: .knee)
         constants = try container.decode([String].self, forKey: .constants)
     }
 
@@ -47,6 +52,7 @@ public struct RuleThreshold: Codable, Sendable, Equatable {
         try container.encode(unit, forKey: .unit)
         try container.encodeIfPresent(ideal.map(RuleMeasurement.Bounds.init), forKey: .ideal)
         try container.encodeIfPresent(acceptable.map(RuleMeasurement.Bounds.init), forKey: .acceptable)
+        try container.encodeIfPresent(knee, forKey: .knee)
         try container.encode(constants, forKey: .constants)
     }
 }

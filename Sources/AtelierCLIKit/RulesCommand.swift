@@ -66,20 +66,25 @@ public struct RulesCommand: ParsableCommand {
     }
 
     /// Two tables for `RuleCatalog.standard`: one row per rule (ID, name, severity, rationale), then one row per
-    /// threshold (rule, key, unit, ideal and acceptable ranges, the constants they come from).
+    /// threshold (rule, key, unit, ideal range, the knee of a two-tier threshold, acceptable range, the constants they
+    /// come from).
     static func markdown() -> String {
         var lines = ["| ID | Name | Severity | Rationale |", "|---|---|---|---|"]
         for rule in RuleCatalog.standard.rules {
             let rationale = rule.rationale.replacingOccurrences(of: "|", with: "\\|")
             lines.append("| `\(rule.id)` | \(rule.name) | \(severity(rule.severity)) | \(rationale) |")
         }
-        lines += ["", "| Rule | Key | Unit | Ideal | Acceptable | Constants |", "|---|---|---|---|---|---|"]
+        lines += [
+            "", "| Rule | Key | Unit | Ideal | Knee | Acceptable | Constants |", "|---|---|---|---|---|---|---|",
+        ]
         for rule in RuleCatalog.standard.rules {
             for threshold in rule.thresholds(.standard) {
                 let constants = threshold.constants.map { "`\($0)`" }.joined(separator: ", ")
                 let cells = [
                     "`\(rule.id)`", "`\(threshold.key)`", threshold.unit.rawValue,
-                    threshold.ideal.map(describe) ?? "", threshold.acceptable.map(describe) ?? "", constants,
+                    threshold.ideal.map(describe) ?? "",
+                    threshold.knee.map { "\(number($0.value)) scores \(number($0.score))" } ?? "",
+                    threshold.acceptable.map(describe) ?? "", constants,
                 ]
                 lines.append("|" + cells.map { $0.isEmpty ? " |" : " \($0) |" }.joined())
             }

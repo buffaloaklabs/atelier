@@ -28,6 +28,7 @@ struct RuleThresholdTests {
                     if let acceptable = threshold?.acceptable {
                         #expect(measurement.acceptable == acceptable, "\(label): acceptable")
                     }
+                    #expect(measurement.knee == threshold?.knee, "\(label): knee")
                     #expect(!ids.contains { measurement.key.contains($0) }, "\(label): key '\(measurement.key)'")
                     #expect(measurement.key.allSatisfy { $0.isLetter }, "\(label): key '\(measurement.key)'")
                     seen.insert("\(finding.ruleID)/\(measurement.key)")

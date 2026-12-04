@@ -170,7 +170,8 @@ public enum RuleDigest {
         },
         "bedSideAccess": { c in
             "beside each accessed long side of a bed, along the half toward the foot, the clear floor is ideally "
-                + "\(M.meters(c.bedSideIdeal)) and acceptably \(M.meters(c.bedSideAcceptable)); past the foot it is "
+                + "\(M.meters(c.bedSideIdeal)) (\(M.meters(c.bedSideKnee)) still scores "
+                + "\(M.number(c.twoTierKneeScore))) and acceptably \(M.meters(c.bedSideAcceptable)); past the foot it is "
                 + "ideally \(M.meters(c.bedFootIdeal)) and acceptably \(M.meters(c.bedFootAcceptable)). A bench at "
                 + "the foot belongs with the bed: facing the way the bed faces (its back to the foot, turned "
                 + "ideally \(M.degrees(c.footBenchAngleIdeal)) and acceptably \(M.degrees(c.footBenchAngleAcceptable))), "
@@ -313,11 +314,17 @@ public enum RuleDigest {
             func depth(_ meters: Double) -> String {
                 "\(M.meters(meters)) (scoring 0 at \(M.preciseMeters(meters * share)))"
             }
+            func tiers(_ meters: Double, knee: Double) -> String {
+                "\(M.meters(meters)) (scoring \(M.number(c.twoTierKneeScore)) at \(M.meters(knee)) and 0 at "
+                    + "\(M.preciseMeters(knee * share)))"
+            }
             return
                 "straight ahead of the front edge of each floor item used from its front, the floor is clear of walls "
                 + "and floor items for ideally at least its use depth and acceptably at least "
-                + "\(M.percent(share)) of it: \(depth(c.frontUseDepthShelving)) for a bookshelf, "
-                + "\(depth(c.frontUseDepthDresser)) for a dresser, \(depth(c.frontUseDepthSmallTable)) for a side "
+                + "\(M.percent(share)) of it (for a bookshelf or dresser, of the depth scoring "
+                + "\(M.number(c.twoTierKneeScore))): \(tiers(c.frontUseDepthShelving, knee: c.frontUseDepthShelvingKnee)) "
+                + "for a bookshelf, \(tiers(c.frontUseDepthDresser, knee: c.frontUseDepthDresserKnee)) for a dresser, "
+                + "\(depth(c.frontUseDepthSmallTable)) for a side "
                 + "table or nightstand (its drawer), and \(depth(c.accessZoneDepth)) for a sofa, loveseat, "
                 + "sectional, armchair, bench, TV stand, sideboard or wardrobe, so none of them faces a wall or another "
                 + "piece at close range. For a lounge seat, coffee tables and ottomans never count, and the TV its "

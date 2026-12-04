@@ -199,8 +199,8 @@ struct FrontIsOpenRuleTests {
 
     @Test func eachKindHasItsUseDepth() {
         let c = RuleConstants.standard
-        #expect(FrontIsOpenRule.useDepth(of: .bookshelf, c) == 0.61)
-        #expect(FrontIsOpenRule.useDepth(of: .dresser, c) == 0.91)
+        #expect(FrontIsOpenRule.useDepth(of: .bookshelf, c) == 0.76)
+        #expect(FrontIsOpenRule.useDepth(of: .dresser, c) == 1.07)
         #expect(FrontIsOpenRule.useDepth(of: .sideTable, c) == 0.40)
         #expect(FrontIsOpenRule.useDepth(of: .nightstand, c) == 0.40)
         for kind in [FurnitureKind.sofa, .loveseat, .sectional, .armchair, .bench, .tvStand, .sideboard, .wardrobe] {
@@ -224,15 +224,17 @@ struct FrontIsOpenRuleTests {
 
     @Test func thresholdsAndConstantsAreDeclared() {
         let c = RuleConstants.standard
-        #expect(c.frontUseDepthShelving == 0.61 && c.frontUseDepthDresser == 0.91)
+        #expect(c.frontUseDepthShelving == 0.76 && c.frontUseDepthDresser == 1.07)
+        #expect(c.frontUseDepthShelvingKnee == 0.61 && c.frontUseDepthDresserKnee == 0.91)
         #expect(c.frontUseDepthSmallTable == 0.40 && c.frontOpenAcceptableShare == 0.5)
         let thresholds = Self.rule.thresholds(c)
         #expect(
             thresholds.map(\.key) == ["clearAhead", "clearAheadOfShelf", "clearAheadOfDresser", "clearAheadOfDrawer"])
-        #expect(thresholds[2].ideal == 0.91...Double.infinity && thresholds[2].acceptable == 0.455...Double.infinity)
+        #expect(thresholds[2].ideal == 1.07...Double.infinity && thresholds[2].acceptable == 0.455...Double.infinity)
+        #expect(thresholds[2].knee == SoftScore.Knee(value: 0.91, score: 0.8))
         for name in [
-            "frontUseDepthShelving", "frontUseDepthDresser", "frontUseDepthSmallTable", "frontOpenAcceptableShare",
-            "accessZoneDepth",
+            "frontUseDepthShelving", "frontUseDepthShelvingKnee", "frontUseDepthDresser", "frontUseDepthDresserKnee",
+            "twoTierKneeScore", "frontUseDepthSmallTable", "frontOpenAcceptableShare", "accessZoneDepth",
         ] {
             #expect(Self.rule.constantsRead.contains(name), "\(name)")
         }

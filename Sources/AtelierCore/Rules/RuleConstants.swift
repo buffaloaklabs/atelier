@@ -77,6 +77,12 @@ public struct RuleConstants: Sendable, Equatable {
 
     // MARK: Soft rules
 
+    /// The score of a two-tier threshold's middle point (`SoftScore.Knee`): 0.8. Where Panero and Zelnik, *Human
+    /// Dimension & Interior Space* (1979), ask more than the figure a rule used before, the book's figure scores 1, the
+    /// earlier figure this, and the earlier acceptable limit 0, linear between (decision 272). A score, so no imperial
+    /// value. Source: the owner's figure (2026-12-03).
+    public var twoTierKneeScore = 0.8
+
     /// `primaryWalkway`: the widest path between entries and from the main entry to each zone, ideally at least
     /// 0.91 m (36″) and acceptably at least 0.61 m (24″). Source: spec section 6.
     public var primaryWalkwayIdeal = 0.91...Double.infinity
@@ -214,10 +220,17 @@ public struct RuleConstants: Sendable, Equatable {
     public var seatingOffsetIdealShare = 0.25
     public var seatingOffsetAcceptableShare = 0.5
 
-    /// `bedSideAccess`: clear width beside each accessed side of a bed, ideally at least 0.61 m (24″), acceptably at
-    /// least 0.46 m (18″). Source: spec section 6.
-    public var bedSideIdeal = 0.61...Double.infinity
+    /// `bedSideAccess`: clear width beside each accessed side of a bed, ideally at least 0.76 m (30″), scoring
+    /// `twoTierKneeScore` at `bedSideKnee` and 0 at 0.46 m (18″). Source: Panero and Zelnik, *Human Dimension & Interior
+    /// Space* (1979), section C2.3, "Single Bed/Clearances and Dimensions" (PDF pages 298–299 of the owner's ebook, which
+    /// prints no book page): 26 to 30 in beside a bed about 24 in high to make it, the upper figure taken (decision
+    /// 272). The acceptable 0.46 m is spec section 6's, which the book does not support.
+    public var bedSideIdeal = 0.76...Double.infinity
     public var bedSideAcceptable = 0.46...Double.infinity
+
+    /// `bedSideAccess`: the knee of the side clearance's two tiers, 0.61 m (24″), the ideal before decision 272.
+    /// Source: spec section 6.
+    public var bedSideKnee = 0.61
 
     /// `bedSideAccess`: clear floor past the foot of a bed, ideally at least 0.76 m (30″), acceptably at least
     /// 0.61 m (24″). Source: spec section 6.
@@ -332,22 +345,36 @@ public struct RuleConstants: Sendable, Equatable {
     public var sofaWalkwayBehindIdeal = 0.91...Double.infinity
     public var sofaWalkwayBehindAcceptable = 0.60...Double.infinity
 
-    /// `frontIsOpen`: the clear floor a bookshelf or other shelving needs in front of it: 0.61 m (24″). Source:
-    /// Merrell et al., "Interactive Furniture Layout Using Interior Design Guidelines" (SIGGRAPH 2011), table 1,
-    /// crediting Panero and Repetto, *Anatomy for Interior Designers* (1975); secondhand, through Merrell.
-    public var frontUseDepthShelving = 0.61
+    /// `frontIsOpen`: the clear floor a bookshelf or other shelving needs in front of it to score 1: 0.76 m (30″).
+    /// Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.1, "Wall Unit/Access by Female"
+    /// (PDF pages 260–261 of the owner's ebook, which prints no book page): 30 in, the smallest of its figures for a
+    /// kneeling person reaching low storage, which it gives for a cabinet with doors (decision 272).
+    public var frontUseDepthShelving = 0.76
 
-    /// `frontIsOpen`: the clear floor a dresser needs in front of it, for its drawers and the person opening them:
-    /// 0.91 m (36″). Source: Dimensions.com's dresser clearances (drawer 0.41–0.51 m, 1.07–1.22 m in all) and the
-    /// kitchen work aisle of NKBA guideline 6, by analogy, through the design sources study (B12).
-    public var frontUseDepthDresser = 0.91
+    /// `frontIsOpen`: the knee of shelving's two tiers, 0.61 m (24″), the use depth before decision 272; it scores 0 at
+    /// `frontOpenAcceptableShare` of this. Source: Merrell et al., "Interactive Furniture Layout Using Interior Design
+    /// Guidelines" (SIGGRAPH 2011), table 1, crediting Panero and Repetto, *Anatomy for Interior Designers* (1975);
+    /// secondhand, through Merrell.
+    public var frontUseDepthShelvingKnee = 0.61
+
+    /// `frontIsOpen`: the clear floor a dresser needs in front of it to score 1, for its drawers and the person opening
+    /// them: 1.07 m (42″). Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.3,
+    /// "Dresser/Bed Clearances" (PDF pages 303–304 of the owner's ebook, which prints no book page): 42 to 48 in from a
+    /// dresser's front to the bed, the lower figure taken, as are Dimensions.com's 1.07–1.22 m (decision 272).
+    public var frontUseDepthDresser = 1.07
+
+    /// `frontIsOpen`: the knee of a dresser's two tiers, 0.91 m (36″), the use depth before decision 272; it scores 0 at
+    /// `frontOpenAcceptableShare` of this. Source: Dimensions.com's dresser clearances (drawer 0.41–0.51 m, 1.07–1.22 m
+    /// in all) and the kitchen work aisle of NKBA guideline 6, by analogy, through the design sources study (B12).
+    public var frontUseDepthDresserKnee = 0.91
 
     /// `frontIsOpen`: the clear floor a side table or nightstand needs in front of it, for a small drawer: 0.40 m
     /// (16″). Source: the controller's figure (rulings of 2026-09-28), unsourced; interpretation.
     public var frontUseDepthSmallTable = 0.40
 
-    /// `frontIsOpen`: the share of an item's use depth at which the clear floor in front of it scores 0: one half.
-    /// Source: interpretation.
+    /// `frontIsOpen`: the share of an item's use depth at which the clear floor in front of it scores 0: one half. For
+    /// shelving and a dresser, whose use depths have two tiers, it is a share of the knee, the use depth before decision
+    /// 272, so their acceptable limits stay where they were. Source: interpretation.
     public var frontOpenAcceptableShare = 0.5
 
     /// `alignment`: how far a floor item is turned from parallel or perpendicular to the walls it lines up with,

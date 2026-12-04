@@ -158,80 +158,80 @@ An item occupies the floor when its `mount` is `floor` and its kind is not `rug`
 | `lightingLayers` | Lighting layers | soft, weight 1 | A room needs general light to move around in, and task light where people read or work. |
 | `ceilingLightCentered` | Ceiling light centered | soft, weight 1 | A ceiling light belongs over the middle of what it lights, the dining table or the seating group, or the room when it lights the whole room; one off to the side makes the room feel awkward. |
 
-| Rule | Key | Unit | Ideal | Acceptable | Constants |
-|---|---|---|---|---|---|
-| `containment` | `outside` | meters | | at most 0.01 | `containmentTolerance` |
-| `containment` | `wallGap` | meters | | at most 0.05 | `wallMountTolerance` |
-| `containment` | `openingOverlap` | meters | | exactly 0 | |
-| `noOverlap` | `overlap` | meters | | at most 0.01 | `containmentTolerance` |
-| `fixedFeatureClear` | `overlap` | meters | | exactly 0 | |
-| `doorSwingClear` | `swingReach` | meters | | exactly 0 | |
-| `doorApproachClear` | `clearDepth` | meters | | at least 0.76 | `doorApproachDepth` |
-| `fireplaceClear` | `clearDepth` | meters | | at least 0.91 | `fireplaceClearance` |
-| `surfaceSupported` | `gapBelow` | meters | | at most 0.05 | `restingTolerance` |
-| `surfaceSupported` | `gapToCeiling` | meters | | at least -0.05 | `restingTolerance` |
-| `passageConnectivity` | `walkwayWidth` | meters | | at least 0.61 | `minimumPassageWidth` |
-| `passageConnectivity` | `stepWidth` | meters | | at least 0.35 | `sidleWidth` |
-| `primaryWalkway` | `walkwayBetweenEntries` | meters | at least 0.91 | at least 0.61 | `primaryWalkwayIdeal`, `primaryWalkwayAcceptable` |
-| `primaryWalkway` | `walkwayToZone` | meters | at least 0.91 | at least 0.61 | `primaryWalkwayIdeal`, `primaryWalkwayAcceptable` |
-| `routeAvoidsSeating` | `routeInCorridor` | meters | exactly 0 | at most 0.3 | `routeInCorridorIdeal`, `routeInCorridorAcceptable` |
-| `routeAvoidsSeating` | `wayAround` | meters | | | `sidleWidth`, `minimumPassageWidth` |
-| `groupOpensToEntry` | `closedShare` | ratio | exactly 0 | at most 0.5 | `groupClosedShareIdeal`, `groupClosedShareAcceptable` |
-| `sofaBackToEntry` | `backGap` | meters | at least 0.91 | at least 0.61 | `sofaBackEntryIdeal`, `sofaBackEntryAcceptable` |
-| `sofaBackToEntry` | `backShare` | ratio | | | `edgeOverlapRamp`, `seatingFacingAngleIdeal`, `seatingFacingAngleAcceptable` |
-| `doorwayUncrowded` | `clearBeside` | meters | at least 0.46 | at least 0.15 | `doorwayClearIdeal`, `doorwayClearAcceptable`, `doorApproachDepth` |
-| `doorClearDepth` | `clearDepth` | meters | at least 1.22 | at least 0.76 | `doorClearDepthIdeal`, `doorClearDepthAcceptable` |
-| `coffeeTableGap` | `gap` | meters | 0.36 to 0.46 | 0.3 to 0.51 | `coffeeTableGapIdeal`, `coffeeTableGapAcceptable` |
-| `seatSidesClear` | `sideGap` | meters | at least 0.38 | at least 0.01 | `seatSideTableGapIdeal`, `seatSideTableGapAcceptable` |
-| `seatSidesClear` | `sideShare` | ratio | | | `edgeOverlapRamp` |
-| `conversationDistance` | `distance` | meters | 1.2 to 2.1 | 0.91 to 2.7 | `conversationDistanceIdeal`, `conversationDistanceAcceptable` |
-| `tvViewingDistance` | `diagonals` | ratio | 1.2 to 1.6 | 0.73 to 2.5 | `tvViewingIdeal`, `tvViewingAcceptable`, `tvWidthPerDiagonal` |
-| `tvViewingDistance` | `distance` | meters | | | |
-| `seatingFacesFocal` | `angle` | degrees | at most 15 | at most 30 | `seatingFacingAngleIdeal`, `seatingFacingAngleAcceptable` |
-| `seatingFacesFocal` | `offset` | meters | | | `seatingOffsetIdeal`, `seatingOffsetAcceptable`, `seatingOffsetIdealShare`, `seatingOffsetAcceptableShare` |
-| `seatFacesRoom` | `wallAhead` | meters | at least 1.2 | at least 0.6 | `seatWallAheadIdeal`, `seatWallAheadAcceptable` |
-| `seatFacesRoom` | `centerBehind` | meters | exactly 0 | at most 1 | `seatCenterBehindIdeal`, `seatCenterBehindAcceptable` |
-| `seatFacesRoom` | `focalAngle` | degrees | at most 15 | at most 30 | `seatingFacingAngleIdeal`, `seatingFacingAngleAcceptable` |
-| `bedSideAccess` | `sideClearance` | meters | at least 0.61 | at least 0.46 | `bedSideIdeal`, `bedSideAcceptable` |
-| `bedSideAccess` | `footClearance` | meters | at least 0.76 | at least 0.61 | `bedFootIdeal`, `bedFootAcceptable` |
-| `bedSideAccess` | `footPastBench` | meters | at least 0.76 | at least 0.61 | `bedFootIdeal`, `bedFootAcceptable` |
-| `bedSideAccess` | `footBenchShare` | ratio | | | `footBenchGapIdeal`, `footBenchGapAcceptable`, `footBenchOverhangIdeal`, `footBenchOverhangAcceptable`, `footBenchAngleIdeal`, `footBenchAngleAcceptable` |
-| `nightstandPairing` | `gap` | meters | at most 0.05 | at most 0.15 | `nightstandGapIdeal`, `nightstandGapAcceptable` |
-| `nightstandPairing` | `headDistance` | meters | | | `nightstandHeadShare`, `nightstandHeadTolerance` |
-| `nightstandPairing` | `sideReach` | meters | at least 0 | at least 0 | |
-| `rugSizing` | `pastDiningTable` | meters | at least 0.61 | at least 0.45 | `rugPastDiningTableIdeal`, `rugPastDiningTableAcceptable` |
-| `rugSizing` | `pastBedSides` | meters | at least 0.45 | at least 0.3 | `rugPastBedIdeal`, `rugPastBedAcceptable` |
-| `rugSizing` | `underSeat` | meters | at least 0.15 | at least 0 | `rugUnderSeatIdeal`, `rugUnderSeatAcceptable` |
-| `rugSizing` | `pastSofaEnd` | meters | at least 0.15 | at least 0 | `rugPastSofaIdeal`, `rugPastSofaAcceptable` |
-| `rugSizing` | `borderToWall` | meters | at least 0.25 | at least 0.1 | `rugBorderIdeal`, `rugBorderAcceptable` |
-| `rugSizing` | `widestBorder` | meters | at most 0.6 | at most 0.9 | `roomRugBorderIdeal`, `roomRugBorderAcceptable`, `roomRugReach`, `roomRugReachRamp` |
-| `rugSizing` | `roomRugShare` | ratio | | | `roomRugReach`, `roomRugReachRamp` |
-| `furnitureScale` | `sofaToWall` | ratio | at most 0.6667 | at most 0.75 | `sofaToWallIdeal`, `sofaToWallAcceptable` |
-| `furnitureScale` | `coffeeTableToSofa` | ratio | 0.5 to 0.6667 | 0.4 to 0.8 | `coffeeTableToSofaIdeal`, `coffeeTableToSofaAcceptable` |
-| `furnitureScale` | `standToTV` | ratio | at least 1 | at least 0.85 | `tvStandToTVIdeal`, `tvStandToTVAcceptable` |
-| `furnitureScale` | `floorCoverage` | ratio | 0.2 to 0.5 | 0.15 to 0.6 | `floorCoverageIdeal`, `floorCoverageAcceptable` |
-| `wallAnchoring` | `sofaAgainstWall` | meters | at most 0.15 | at most 0.15 | `sofaAgainstWall`, `sofaWalkwayBehindAcceptable` |
-| `wallAnchoring` | `sofaWalkwayBehind` | meters | at least 0.91 | at least 0.6 | `sofaWalkwayBehindIdeal`, `sofaWalkwayBehindAcceptable`, `sofaAgainstWall` |
-| `wallAnchoring` | `backGap` | meters | at most 0.08 | at most 0.15 | `anchoredBackGapIdeal`, `anchoredBackGapAcceptable` |
-| `frontIsOpen` | `clearAhead` | meters | at least 0.6 | at least 0.3 | `accessZoneDepth`, `frontOpenAcceptableShare` |
-| `frontIsOpen` | `clearAheadOfShelf` | meters | at least 0.61 | at least 0.305 | `frontUseDepthShelving`, `frontOpenAcceptableShare` |
-| `frontIsOpen` | `clearAheadOfDresser` | meters | at least 0.91 | at least 0.455 | `frontUseDepthDresser`, `frontOpenAcceptableShare` |
-| `frontIsOpen` | `clearAheadOfDrawer` | meters | at least 0.4 | at least 0.2 | `frontUseDepthSmallTable`, `frontOpenAcceptableShare` |
-| `alignment` | `turn` | degrees | at most 3 | at most 8 | `alignmentIdeal`, `alignmentAcceptable` |
-| `balance` | `centerOffset` | ratio | at most 0.1 | at most 0.25 | `balanceIdeal`, `balanceAcceptable` |
-| `deadZone` | `emptyCircleShare` | ratio | at most 0.25 | at most 0.4 | `deadZoneIdeal`, `deadZoneAcceptable` |
-| `deadZone` | `emptyCircleRadius` | meters | | | |
-| `windowBlocking` | `heightOverSill` | meters | | at most 0.1 | `windowSillAllowance` |
-| `deskChairClearance` | `clearBehind` | meters | at least 0.91 | at least 0.76 | `deskChairClearanceIdeal`, `deskChairClearanceAcceptable` |
-| `deskGlare` | `windowAngle` | degrees | | 30 to 90 | `deskGlareAngle` |
-| `deskChairAtDesk` | `chairDistance` | meters | at most 0.15 | at most 0.3 | `deskChairDistanceIdeal`, `deskChairDistanceAcceptable` |
-| `deskChairAtDesk` | `chairAngle` | degrees | at most 15 | at most 45 | `deskChairAngleIdeal`, `deskChairAngleAcceptable` |
-| `diningClearance` | `clearAround` | meters | at least 0.91 | at least 0.76 | `diningClearanceIdeal`, `diningClearanceAcceptable` |
-| `lightingLayers` | `lampDistance` | meters | | at most 1.2 | `lampReach` |
-| `ceilingLightCentered` | `tableAcross` | meters | at most 0.08 | at most 0.15 | `ceilingLightTableOffsetIdeal`, `ceilingLightTableAcrossAcceptable` |
-| `ceilingLightCentered` | `tableAlong` | meters | at most 0.08 | at most 0.3 | `ceilingLightTableOffsetIdeal`, `ceilingLightTableAlongAcceptable` |
-| `ceilingLightCentered` | `groupShare` | ratio | at most 0.1 | at most 0.25 | `ceilingLightCenterShareIdeal`, `ceilingLightCenterShareAcceptable` |
-| `ceilingLightCentered` | `roomShare` | ratio | at most 0.1 | at most 0.25 | `ceilingLightCenterShareIdeal`, `ceilingLightCenterShareAcceptable` |
+| Rule | Key | Unit | Ideal | Knee | Acceptable | Constants |
+|---|---|---|---|---|---|---|
+| `containment` | `outside` | meters | | | at most 0.01 | `containmentTolerance` |
+| `containment` | `wallGap` | meters | | | at most 0.05 | `wallMountTolerance` |
+| `containment` | `openingOverlap` | meters | | | exactly 0 | |
+| `noOverlap` | `overlap` | meters | | | at most 0.01 | `containmentTolerance` |
+| `fixedFeatureClear` | `overlap` | meters | | | exactly 0 | |
+| `doorSwingClear` | `swingReach` | meters | | | exactly 0 | |
+| `doorApproachClear` | `clearDepth` | meters | | | at least 0.76 | `doorApproachDepth` |
+| `fireplaceClear` | `clearDepth` | meters | | | at least 0.91 | `fireplaceClearance` |
+| `surfaceSupported` | `gapBelow` | meters | | | at most 0.05 | `restingTolerance` |
+| `surfaceSupported` | `gapToCeiling` | meters | | | at least -0.05 | `restingTolerance` |
+| `passageConnectivity` | `walkwayWidth` | meters | | | at least 0.61 | `minimumPassageWidth` |
+| `passageConnectivity` | `stepWidth` | meters | | | at least 0.35 | `sidleWidth` |
+| `primaryWalkway` | `walkwayBetweenEntries` | meters | at least 0.91 | | at least 0.61 | `primaryWalkwayIdeal`, `primaryWalkwayAcceptable` |
+| `primaryWalkway` | `walkwayToZone` | meters | at least 0.91 | | at least 0.61 | `primaryWalkwayIdeal`, `primaryWalkwayAcceptable` |
+| `routeAvoidsSeating` | `routeInCorridor` | meters | exactly 0 | | at most 0.3 | `routeInCorridorIdeal`, `routeInCorridorAcceptable` |
+| `routeAvoidsSeating` | `wayAround` | meters | | | | `sidleWidth`, `minimumPassageWidth` |
+| `groupOpensToEntry` | `closedShare` | ratio | exactly 0 | | at most 0.5 | `groupClosedShareIdeal`, `groupClosedShareAcceptable` |
+| `sofaBackToEntry` | `backGap` | meters | at least 0.91 | | at least 0.61 | `sofaBackEntryIdeal`, `sofaBackEntryAcceptable` |
+| `sofaBackToEntry` | `backShare` | ratio | | | | `edgeOverlapRamp`, `seatingFacingAngleIdeal`, `seatingFacingAngleAcceptable` |
+| `doorwayUncrowded` | `clearBeside` | meters | at least 0.46 | | at least 0.15 | `doorwayClearIdeal`, `doorwayClearAcceptable`, `doorApproachDepth` |
+| `doorClearDepth` | `clearDepth` | meters | at least 1.22 | | at least 0.76 | `doorClearDepthIdeal`, `doorClearDepthAcceptable` |
+| `coffeeTableGap` | `gap` | meters | 0.36 to 0.46 | | 0.3 to 0.51 | `coffeeTableGapIdeal`, `coffeeTableGapAcceptable` |
+| `seatSidesClear` | `sideGap` | meters | at least 0.38 | | at least 0.01 | `seatSideTableGapIdeal`, `seatSideTableGapAcceptable` |
+| `seatSidesClear` | `sideShare` | ratio | | | | `edgeOverlapRamp` |
+| `conversationDistance` | `distance` | meters | 1.2 to 2.1 | | 0.91 to 2.7 | `conversationDistanceIdeal`, `conversationDistanceAcceptable` |
+| `tvViewingDistance` | `diagonals` | ratio | 1.2 to 1.6 | | 0.73 to 2.5 | `tvViewingIdeal`, `tvViewingAcceptable`, `tvWidthPerDiagonal` |
+| `tvViewingDistance` | `distance` | meters | | | | |
+| `seatingFacesFocal` | `angle` | degrees | at most 15 | | at most 30 | `seatingFacingAngleIdeal`, `seatingFacingAngleAcceptable` |
+| `seatingFacesFocal` | `offset` | meters | | | | `seatingOffsetIdeal`, `seatingOffsetAcceptable`, `seatingOffsetIdealShare`, `seatingOffsetAcceptableShare` |
+| `seatFacesRoom` | `wallAhead` | meters | at least 1.2 | | at least 0.6 | `seatWallAheadIdeal`, `seatWallAheadAcceptable` |
+| `seatFacesRoom` | `centerBehind` | meters | exactly 0 | | at most 1 | `seatCenterBehindIdeal`, `seatCenterBehindAcceptable` |
+| `seatFacesRoom` | `focalAngle` | degrees | at most 15 | | at most 30 | `seatingFacingAngleIdeal`, `seatingFacingAngleAcceptable` |
+| `bedSideAccess` | `sideClearance` | meters | at least 0.76 | 0.61 scores 0.8 | at least 0.46 | `bedSideIdeal`, `bedSideAcceptable`, `bedSideKnee`, `twoTierKneeScore` |
+| `bedSideAccess` | `footClearance` | meters | at least 0.76 | | at least 0.61 | `bedFootIdeal`, `bedFootAcceptable` |
+| `bedSideAccess` | `footPastBench` | meters | at least 0.76 | | at least 0.61 | `bedFootIdeal`, `bedFootAcceptable` |
+| `bedSideAccess` | `footBenchShare` | ratio | | | | `footBenchGapIdeal`, `footBenchGapAcceptable`, `footBenchOverhangIdeal`, `footBenchOverhangAcceptable`, `footBenchAngleIdeal`, `footBenchAngleAcceptable` |
+| `nightstandPairing` | `gap` | meters | at most 0.05 | | at most 0.15 | `nightstandGapIdeal`, `nightstandGapAcceptable` |
+| `nightstandPairing` | `headDistance` | meters | | | | `nightstandHeadShare`, `nightstandHeadTolerance` |
+| `nightstandPairing` | `sideReach` | meters | at least 0 | | at least 0 | |
+| `rugSizing` | `pastDiningTable` | meters | at least 0.61 | | at least 0.45 | `rugPastDiningTableIdeal`, `rugPastDiningTableAcceptable` |
+| `rugSizing` | `pastBedSides` | meters | at least 0.45 | | at least 0.3 | `rugPastBedIdeal`, `rugPastBedAcceptable` |
+| `rugSizing` | `underSeat` | meters | at least 0.15 | | at least 0 | `rugUnderSeatIdeal`, `rugUnderSeatAcceptable` |
+| `rugSizing` | `pastSofaEnd` | meters | at least 0.15 | | at least 0 | `rugPastSofaIdeal`, `rugPastSofaAcceptable` |
+| `rugSizing` | `borderToWall` | meters | at least 0.25 | | at least 0.1 | `rugBorderIdeal`, `rugBorderAcceptable` |
+| `rugSizing` | `widestBorder` | meters | at most 0.6 | | at most 0.9 | `roomRugBorderIdeal`, `roomRugBorderAcceptable`, `roomRugReach`, `roomRugReachRamp` |
+| `rugSizing` | `roomRugShare` | ratio | | | | `roomRugReach`, `roomRugReachRamp` |
+| `furnitureScale` | `sofaToWall` | ratio | at most 0.6667 | | at most 0.75 | `sofaToWallIdeal`, `sofaToWallAcceptable` |
+| `furnitureScale` | `coffeeTableToSofa` | ratio | 0.5 to 0.6667 | | 0.4 to 0.8 | `coffeeTableToSofaIdeal`, `coffeeTableToSofaAcceptable` |
+| `furnitureScale` | `standToTV` | ratio | at least 1 | | at least 0.85 | `tvStandToTVIdeal`, `tvStandToTVAcceptable` |
+| `furnitureScale` | `floorCoverage` | ratio | 0.2 to 0.5 | | 0.15 to 0.6 | `floorCoverageIdeal`, `floorCoverageAcceptable` |
+| `wallAnchoring` | `sofaAgainstWall` | meters | at most 0.15 | | at most 0.15 | `sofaAgainstWall`, `sofaWalkwayBehindAcceptable` |
+| `wallAnchoring` | `sofaWalkwayBehind` | meters | at least 0.91 | | at least 0.6 | `sofaWalkwayBehindIdeal`, `sofaWalkwayBehindAcceptable`, `sofaAgainstWall` |
+| `wallAnchoring` | `backGap` | meters | at most 0.08 | | at most 0.15 | `anchoredBackGapIdeal`, `anchoredBackGapAcceptable` |
+| `frontIsOpen` | `clearAhead` | meters | at least 0.6 | | at least 0.3 | `accessZoneDepth`, `frontOpenAcceptableShare` |
+| `frontIsOpen` | `clearAheadOfShelf` | meters | at least 0.76 | 0.61 scores 0.8 | at least 0.305 | `frontUseDepthShelving`, `frontUseDepthShelvingKnee`, `twoTierKneeScore`, `frontOpenAcceptableShare` |
+| `frontIsOpen` | `clearAheadOfDresser` | meters | at least 1.07 | 0.91 scores 0.8 | at least 0.455 | `frontUseDepthDresser`, `frontUseDepthDresserKnee`, `twoTierKneeScore`, `frontOpenAcceptableShare` |
+| `frontIsOpen` | `clearAheadOfDrawer` | meters | at least 0.4 | | at least 0.2 | `frontUseDepthSmallTable`, `frontOpenAcceptableShare` |
+| `alignment` | `turn` | degrees | at most 3 | | at most 8 | `alignmentIdeal`, `alignmentAcceptable` |
+| `balance` | `centerOffset` | ratio | at most 0.1 | | at most 0.25 | `balanceIdeal`, `balanceAcceptable` |
+| `deadZone` | `emptyCircleShare` | ratio | at most 0.25 | | at most 0.4 | `deadZoneIdeal`, `deadZoneAcceptable` |
+| `deadZone` | `emptyCircleRadius` | meters | | | | |
+| `windowBlocking` | `heightOverSill` | meters | | | at most 0.1 | `windowSillAllowance` |
+| `deskChairClearance` | `clearBehind` | meters | at least 0.91 | | at least 0.76 | `deskChairClearanceIdeal`, `deskChairClearanceAcceptable` |
+| `deskGlare` | `windowAngle` | degrees | | | 30 to 90 | `deskGlareAngle` |
+| `deskChairAtDesk` | `chairDistance` | meters | at most 0.15 | | at most 0.3 | `deskChairDistanceIdeal`, `deskChairDistanceAcceptable` |
+| `deskChairAtDesk` | `chairAngle` | degrees | at most 15 | | at most 45 | `deskChairAngleIdeal`, `deskChairAngleAcceptable` |
+| `diningClearance` | `clearAround` | meters | at least 0.91 | | at least 0.76 | `diningClearanceIdeal`, `diningClearanceAcceptable` |
+| `lightingLayers` | `lampDistance` | meters | | | at most 1.2 | `lampReach` |
+| `ceilingLightCentered` | `tableAcross` | meters | at most 0.08 | | at most 0.15 | `ceilingLightTableOffsetIdeal`, `ceilingLightTableAcrossAcceptable` |
+| `ceilingLightCentered` | `tableAlong` | meters | at most 0.08 | | at most 0.3 | `ceilingLightTableOffsetIdeal`, `ceilingLightTableAlongAcceptable` |
+| `ceilingLightCentered` | `groupShare` | ratio | at most 0.1 | | at most 0.25 | `ceilingLightCenterShareIdeal`, `ceilingLightCenterShareAcceptable` |
+| `ceilingLightCentered` | `roomShare` | ratio | at most 0.1 | | at most 0.25 | `ceilingLightCenterShareIdeal`, `ceilingLightCenterShareAcceptable` |
 
 Each kind of measurement a rule makes has a stable `key` (`RuleMeasurement.key`), the same in every finding and free of IDs, so `(rule, key)` names one kind; the IDs stay on the finding and in the measurement's `name`, the text for people. A key names a kind, not a subject: where a finding holds several readings of one kind (both sides of a bed, each seat's lamp), which side or seat each belongs to is only in `name`. Each rule declares, per key, the ranges it judges against and the `RuleConstants` properties they come from (`DesignRule.thresholds(_:)`, `RuleThreshold`), and every property its findings depend on, including those it reaches through `RuleContext` (`DesignRule.constantsRead`); a test perturbs each property and fails when a rule that does not list it changes. `atelier rules --json` prints both.
 
@@ -248,7 +248,7 @@ Every threshold lives in `RuleConstants`, with its imperial value and its source
 - `seatFacesRoom` judges every floor sofa, loveseat, sectional and armchair by two readings: the sweep of its front edge to the first wall or floor-blocking feature (`wallDistance`; items are `frontIsOpen`'s), ideally 1.2 m and scoring 0 at 0.6 m, and how far the room's center (the outline's centroid) lies behind the seat's center along its facing, ideally not at all and scoring 0 at 1.0 m, a distance rather than an angle so a seat near the center does not jump as it turns, and from the seat's center so a seat standing on the room's center reads 0 at any yaw. A seat facing its zone's focal point scores the better of those and the angle `seatingFacesFocal` reads, so the wall holding a TV, a fireplace or a window is not held against it; a window exempts a seat only when the zone names it as its focal point.
 - `routeAvoidsSeating` judges the primary seat of each conversation, media and reading zone with a focal point, the seats `seatingFacesFocal` judges. The seat's viewing corridor is the convex hull of its front edge and the focal item's front edge, or of its front edge and the focal point when that is not an item (a fireplace's front, an opening's middle, a point on a wall). The routes are the ones `primaryWalkway` draws between each pair of entries: the shortest route through cells at least as wide as the widest path between the two, capped at `minimumPassageWidth` (`RuleContext.mainRoute(from:to:)`), searched once per pair and context and shared by both rules, so in `.full` the rule adds no route search and in `.scores` it adds one per pair. A seat's finding measures the longest stretch any one route runs inside its corridor, 0.30 m or less being acceptable (a route that clips a corner), and names that route's entries. What the room forces is not charged to the layout: for a focal point the room fixes (a fixed feature or an opening; a point on a wall is the layout's choice) and a pair whose route crosses the corridor, the widest route joining the two entries is measured in the room with its fixed features and no items, with only the seat's footprint, squared to the nearest of the room's allowed directions about its center, and its corridor added (`PreparedRoom.wayAround`, W, cached there by the seat's pose and the pair, so layouts that leave the seat in place share it). The layout answers for the share `g = clamp((W − sidleWidth) / (w − sidleWidth), 0, 1)`, `w` being the width the main route is judged at, and the pair scores `1 − g × (1 − s)`, `s` the crossing's own score: a ramp, not a switch. A focal item the layout places, or a point on a wall, is judged in full. Every seat with a focal point gets one finding, its lowest-scoring pair. A room with one entry, or a layout with no seat facing a focal point, is not judged.
 - `groupOpensToEntry` judges each conversation, media and reading zone with two or more lounge seats from its entry (the room's main entry, else the door or passage whose interior point is nearest the mean of the seats' centers): from that point the seats span an angle, and the measurement is the share of it the backs of seats facing away from the entry cover, overlaps once, ideally 0 and scoring 0 at one half. An angle rather than a length, so a back seen end on covers nothing and a seat turning past it makes no step. A seat facing its zone's focal point when the room fixes it (a fixed feature or an opening) has its back counted by a ramp on that angle, as `seatingFacesFocal` reads it: not at all within 15°, fully beyond 30°, linearly between, so a sofa facing a hearth across the room from the main door, as in `living-l-shaped`, is not marked down; a TV or other focal item the layout places earns no exemption. `itemIDs` are sorted.
-- `frontIsOpen` sweeps straight ahead of the front edge of each floor item used from its front and compares the clear floor with the kind's use depth, scoring 0 at half of it (`frontOpenAcceptableShare`): 0.61 m for a bookshelf, 0.91 m for a dresser, 0.40 m for a side table or nightstand, and `accessZoneDepth` for the kinds whose access point is at their front (seating other than desk and dining chairs, TV stands, sideboards, wardrobes). Each depth class has its own key (`clearAheadOfShelf`, `clearAheadOfDresser`, `clearAheadOfDrawer`, `clearAhead`). Desks are left to `deskChairClearance`; chairs pulled up to a table or desk, beds, and kinds without a use zone are not judged. For a lounge seat, coffee tables and ottomans are never obstacles, wherever they stand, and the sweep passes over its zone's focal TV and the stand under it at any distance, since `coffeeTableGap` and `tvViewingDistance` judge those distances; any other focal item is an obstacle like anything else. For the other kinds judged, nothing is passed over.
+- `frontIsOpen` sweeps straight ahead of the front edge of each floor item used from its front and compares the clear floor with the kind's use depth, scoring 0 at half of it (`frontOpenAcceptableShare`): 0.76 m for a bookshelf and 1.07 m for a dresser, each in two tiers whose knee is the earlier depth (0.61 m and 0.91 m, scoring 0.8) and which score 0 at half of that knee, 0.40 m for a side table or nightstand, and `accessZoneDepth` for the kinds whose access point is at their front (seating other than desk and dining chairs, TV stands, sideboards, wardrobes). Each depth class has its own key (`clearAheadOfShelf`, `clearAheadOfDresser`, `clearAheadOfDrawer`, `clearAhead`). Desks are left to `deskChairClearance`; chairs pulled up to a table or desk, beds, and kinds without a use zone are not judged. For a lounge seat, coffee tables and ottomans are never obstacles, wherever they stand, and the sweep passes over its zone's focal TV and the stand under it at any distance, since `coffeeTableGap` and `tvViewingDistance` judge those distances; any other focal item is an obstacle like anything else. For the other kinds judged, nothing is passed over.
 - `windowBlocking` reads a floor item together with what stands on it: its top is the highest top among it and the surface items resting on it, directly or through others (`Resting.supports`, the reading repair carries riders by: a surface item rests on the floor or surface item whose top is within `restingTolerance`, 0.05 m, of its elevation and whose footprint overlaps its own most, a tie going to the lower ID). A TV on a low stand before a window is one tall piece. A failing finding names each stack ("tv-1 on tv-stand-1 rises …") and its `itemIDs` and violation overlays hold the riders with the floor item. Only the floor item's footprint is tested against the window's zone, so a rider overhanging into the zone from a floor item outside it is not counted, and an item more than the tolerance above what is under it rests on nothing.
 - `surfaceSupported` is hard: a surface item other than a ceiling light fails unless `Resting.supports` names something it rests on, by the reading `windowBlocking` and repair use (a floor or surface item, not a rug, whose top lies within `restingTolerance`, 0.05 m, of its elevation and whose footprint overlaps its own), and a ceiling light fails only when its top lies more than `restingTolerance` above the ceiling, through it: a pendant on a cord hangs below the ceiling by design, so any drop passes, and how low a light may hang is not judged. One finding per surface item, with `gapBelow` (to the top of what it rests on or, when it rests on nothing, of the nearest piece under its footprint; none when only the floor or a rug is under it) or `gapToCeiling` (signed: the ceiling's height less the light's top, acceptable from −0.05 m up); `notApplicable` when the layout has no surface item.
 - `seatSidesClear` reads each side of a floor sofa, loveseat, sectional and armchair in the band straight out from its side edge, 0.38 m deep (`EdgeBand`): a coffee, console or dining table standing in it is clipped to it, the gap is how far out the clipped part begins, ideally 0.38 m (15 in, Panero and Zelnik's room to sidestep past a seat) and scoring 0 at contact (0.01 m), and the table counts by how much of the side it runs along, fully from `edgeOverlapRamp` (0.10 m), the side scoring `1 − share × (1 − score)`. A band rather than a sweep, so a table's corner sliding past the seat's front into it has no step; a table ahead of the front is `coffeeTableGap`'s. Side tables and nightstands belong beside a seat and are not read. When the layout has a coffee, console or dining table, every seat has a finding, naming only the seat in `itemIDs`, so it stays one finding whichever table is nearest.
@@ -297,6 +297,7 @@ Path rules run on a `ClearanceField`: a 5 cm grid (`gridCellSize`) over the room
 ### Scoring
 
 - A soft finding scores 1 inside its ideal range, falls linearly to 0 at the edge of its acceptable range, and is 0 outside it (`SoftScore.score`); with several measurements it scores the lowest. It passes while its score is above 0. A pass-or-fail soft rule scores 1 or 0.
+- A threshold may have two tiers (decision 272): a knee (`SoftScore.Knee`), a value between the ideal range and the edge of the acceptable range with its own score. The score then falls linearly from 1 at the ideal's bound to the knee's score at the knee, and linearly from there to 0 at the acceptable bound, with no step; the other side of the ideal keeps its single ramp. Every knee scores `twoTierKneeScore` (0.8, the owner's figure): where Panero and Zelnik ask more than the figure a rule used before, the book's figure is the ideal, the earlier figure the knee, and the earlier acceptable limit stays. A measurement and a threshold carry `knee` only when they have one, so a report without knees encodes as before, and the threshold table above shows it in its Knee column. The two-tier thresholds are `bedSideAccess`'s sides (1 at 0.76 m, 0.8 at 0.61 m, 0 at 0.46 m), `frontIsOpen`'s shelving (0.76, 0.61, 0.305 m) and dresser (1.07, 0.91, 0.455 m).
 - A soft rule with several findings (one per item, window or pair) scores `0.75 × its worst finding + 0.25 × the mean of its findings` (`RuleReport.ruleScore`), so one serious offender is not averaged away and fixing the others still counts.
 - `softScore` is the weight-weighted mean of the soft rules that have an applicable finding, and 1 when none does.
 - Every rule returns at least one finding: `notApplicable` when there is nothing to check, and for every rule when the layout is empty. A measurement that comes out infinite or NaN fails its finding and says "Could not measure".
