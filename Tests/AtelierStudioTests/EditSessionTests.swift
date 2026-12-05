@@ -333,4 +333,29 @@ final class EditSessionTests {
         #expect(session.profile?.id == "japandi")
         #expect(session.report.profileID == "japandi")
     }
+
+    /// Choosing a piece is one undoable step, recorded as one `setPiece` line at version 3 (decision 306).
+    @Test func choosingAPieceIsOneUndoableStep() throws {
+        var session = try openGood()
+        let original = session.layout
+        let harbor = PieceAssignment(
+            pieceID: "harbor-sofa", kind: .sofa, size: ItemSize(width: 2.134, depth: 0.94, height: 0.838))
+        _ = try requireApplied(try session.apply(.setPiece(itemID: "sofa-1", piece: harbor)))
+        #expect(session.undoName == "Choose Piece for sofa-1")
+        #expect(session.layout.item("sofa-1")?.pieceID == "harbor-sofa")
+        let history = try store().history()
+        #expect(history.map(\.operation) == [.setPiece(itemID: "sofa-1", piece: harbor)])
+        #expect(history.map(\.schemaVersion) == [HistoryEntry.pieceSchemaVersion])
+        #expect(try session.undo())
+        #expect(session.layout == original)
+        #expect(try store().layout(variant: "good") == original)
+        #expect(
+            try store().history().suffix(2).map(\.operation) == [
+                .setPiece(itemID: "sofa-1", piece: nil),
+                .resize(itemID: "sofa-1", size: ItemSize(width: 2.2, depth: 0.95, height: 0.85)),
+            ])
+        #expect(try session.redo())
+        _ = try requireApplied(try session.apply(.setPiece(itemID: "sofa-1", piece: nil)))
+        #expect(session.undoName == "Clear Piece from sofa-1")
+    }
 }

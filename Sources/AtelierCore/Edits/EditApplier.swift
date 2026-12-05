@@ -3,8 +3,9 @@ import Foundation
 /// Applies a critic's or a person's edit operations to a layout through the validator, never as raw coordinate writes.
 ///
 /// Operations apply in order, each to the layout as the earlier ones left it. `move`, `rotate`, `remove`, `lock`,
-/// `unlock`, `resize`, `place` and `setProfile` are supported; every other case is refused as `unsupported`. The critic
-/// proposes only `move`, `rotate` and `remove` (`ProposedEdit`); the other five are a person's (decisions 251 and 285).
+/// `unlock`, `resize`, `place`, `setProfile` and `setPiece` are supported; every other case is refused as
+/// `unsupported`. The critic proposes only `move`, `rotate` and `remove` (`ProposedEdit`); the other six are a person's
+/// (decisions 251, 285 and 306).
 /// An operation is refused, and the layout left as it was, when it names no item in the layout (`unknownItem`), a
 /// locked item or an item carrying a locked rider (`lockedItem`, so every kept item), a position, yaw or size that is
 /// not finite (`notFinite`), a position outside the room (`outsideRoom`), a yaw the item may not take
@@ -30,6 +31,12 @@ import Foundation
 ///   where it is. A size not above zero is applied and left to the validator to report.
 /// - `place` appends a hand-placed item at the end of `items`, `placedBy` `user`, its yaw turned to the nearest allowed
 ///   one by `rotate`'s rule, refused as `outsideRoom` by `move`'s test of its center.
+/// - `setPiece` puts a catalog piece on an item of the piece's kind: its `pieceID` and its size, keeping its
+///   `position`, `yawDegrees` and `mount`, with `resize`'s refusals (a `resize` or `setPiece` of the item earlier in
+///   the batch is `sameItemTwice`), and `pieceMismatch` for a piece of another kind or an ID no piece can have. Unlike
+///   `resize` it keeps what stands or hangs right (decision 306): a ceiling light keeps its top, a wall-mounted item
+///   keeps its center height (neither falls below the floor), and what rests on the item, followed through stacks,
+///   rises or falls by the change in the item's top. `nil` clears `pieceID`, keeping the size, so nothing moves.
 /// - `setProfile` names the layout's design profile, its style, in `provenance.profileID`, or clears it with `nil`; it
 ///   moves nothing, and the operations after it in the batch still take their yaws from the `profile` given. An ID no
 ///   profile could have (`DesignProfile.isValidID`) is refused as `invalidProfileID`; whether the playbook holds the
@@ -93,7 +100,7 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case unknownItem
         /// The item is locked, or carries a locked item.
         case lockedItem
-        /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize`, `place` and `setProfile` are applied.
+        /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize`, `place`, `setProfile` and `setPiece` are applied.
         case unsupported
         /// The position, yaw or size is not a finite number.
         case notFinite
@@ -107,6 +114,8 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case duplicateItem
         /// A `setProfile` names an ID no design profile could have.
         case invalidProfileID
+        /// A `setPiece` names a piece of another kind than the item's, or a piece ID no piece can have.
+        case pieceMismatch
     }
 
     /// The operation's index in the list given to `apply`.
@@ -189,6 +198,32 @@ private struct Editing {
             guard let position = layout.items.firstIndex(where: { $0.id == itemID }) else { return }
             layout.items[position].size = size
             resizedBy[itemID] = index
+        case .setPiece(let itemID, let piece):
+            guard let item = target(itemID, at: index, earlier: resizedBy, verb: "resized") else { return }
+            guard let piece else {
+                guard let position = layout.items.firstIndex(where: { $0.id == itemID }) else { return }
+                layout.items[position].pieceID = nil
+                resizedBy[itemID] = index
+                break
+            }
+            guard Piece.isValidID(piece.pieceID) else {
+                return refuse(index, .pieceMismatch, "names the piece '\(piece.pieceID)', an ID no piece can have")
+            }
+            guard piece.kind == item.kind else {
+                return refuse(
+                    index, .pieceMismatch,
+                    "puts '\(piece.pieceID)', a \(piece.kind.rawValue), on '\(itemID)', a \(item.kind.rawValue); a "
+                        + "piece goes only on an item of its kind")
+            }
+            let size = piece.size
+            guard size.width.isFinite, size.depth.isFinite, size.height.isFinite else {
+                return refuse(
+                    index, .notFinite,
+                    "puts '\(piece.pieceID)' on '\(itemID)' at \(size.width) × \(size.depth) × \(size.height), not a "
+                        + "finite size")
+            }
+            setPiece(piece, on: item)
+            resizedBy[itemID] = index
         case .place(var item):
             guard layout.item(item.id) == nil else {
                 return refuse(index, .duplicateItem, "places '\(item.id)', an ID already in the layout")
@@ -223,7 +258,7 @@ private struct Editing {
             return refuse(
                 index, .unsupported,
                 "is a \(name(of: operation)), which is not applied to a layout; only move, rotate, remove, lock, "
-                    + "unlock, resize, place and setProfile are")
+                    + "unlock, resize, place, setProfile and setPiece are")
         }
         applied.append(index)
     }
@@ -362,6 +397,30 @@ private struct Editing {
         if let yaw { layout.items[index].yawDegrees = yaw }
     }
 
+    /// Gives `item` the piece's ID and size. A ceiling light keeps its top and a wall-mounted item its center height,
+    /// neither below the floor; what rests on the item, followed through stacks, moves up or down by the change in the
+    /// item's top, so it still rests there.
+    private mutating func setPiece(_ piece: PieceAssignment, on item: PlacedItem) {
+        guard let index = layout.items.firstIndex(where: { $0.id == item.id }) else { return }
+        let carried = riders(of: item.id)
+        let heightChange = piece.size.height - item.size.height
+        var elevation = item.elevation
+        if item.kind == .ceilingLight {
+            elevation = max(0, item.elevation - heightChange)
+        } else if item.mount == .wall {
+            elevation = max(0, item.elevation - heightChange / 2)
+        }
+        let topChange = (elevation + piece.size.height) - (item.elevation + item.size.height)
+        layout.items[index].pieceID = piece.pieceID
+        layout.items[index].size = piece.size
+        layout.items[index].elevation = elevation
+        guard topChange != 0 else { return }
+        for id in carried {
+            guard let riderIndex = layout.items.firstIndex(where: { $0.id == id }) else { continue }
+            layout.items[riderIndex].elevation = max(0, layout.items[riderIndex].elevation + topChange)
+        }
+    }
+
     private mutating func refuse(_ index: Int, _ reason: RefusedEdit.Reason, _ message: String) {
         refused.append(RefusedEdit(index: index, reason: reason, message: "Operation \(index) \(message)."))
     }
@@ -381,6 +440,7 @@ private struct Editing {
         case .resize: "resize"
         case .place: "place"
         case .setProfile: "setProfile"
+        case .setPiece: "setPiece"
         }
     }
 }

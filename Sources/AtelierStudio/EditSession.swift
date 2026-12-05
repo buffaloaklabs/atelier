@@ -447,6 +447,8 @@ public struct EditSession: Sendable {
         case .changeZoneIntent(let zoneID, _): "Change \(zoneID)"
         case .tryAlternative: "Try an Alternative"
         case .setProfile: "Change Style"
+        case .setPiece(let itemID, let piece):
+            piece == nil ? "Clear Piece from \(itemID)" : "Choose Piece for \(itemID)"
         }
     }
 }

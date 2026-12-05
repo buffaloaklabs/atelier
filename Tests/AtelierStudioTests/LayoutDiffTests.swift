@@ -105,4 +105,40 @@ struct LayoutDiffTests {
                 .place(item: after.item("table-lamp-1")!),
             ])
     }
+
+    private let harbor = PieceAssignment(
+        pieceID: "harbor-sofa", kind: .sofa, size: ItemSize(width: 2.134, depth: 0.94, height: 0.838))
+
+    private func withHarbor() throws -> Layout {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        return try #require(
+            EditApplier.apply([.setPiece(itemID: "sofa-1", piece: harbor)], to: try good(), in: room).layout)
+    }
+
+    /// A piece put on an item is one `setPiece` carrying its size, never a `resize` or a `place` (decision 306).
+    @Test func aPieceChangeIsOneSetPiece() throws {
+        #expect(
+            LayoutDiff.operations(from: try good(), to: try withHarbor()) == [
+                .setPiece(itemID: "sofa-1", piece: harbor)
+            ])
+    }
+
+    @Test func clearingAPieceIsSetPieceNil() throws {
+        #expect(
+            LayoutDiff.operations(from: try withHarbor(), to: try good()) == [
+                .setPiece(itemID: "sofa-1", piece: nil),
+                .resize(itemID: "sofa-1", size: ItemSize(width: 2.2, depth: 0.95, height: 0.85)),
+            ])
+    }
+
+    /// A ceiling light's new piece changes its elevation too, which the `setPiece` explains.
+    @Test func aPieceThatMovesTheItemUpOrDownIsStillOneSetPiece() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("living-rect"))
+        let light = PieceAssignment(
+            pieceID: "tall-pendant", kind: .ceilingLight, size: ItemSize(width: 0.5, depth: 0.5, height: 0.3))
+        let after = try #require(
+            EditApplier.apply([.setPiece(itemID: "ceiling-light-1", piece: light)], to: try good(), in: room).layout)
+        #expect(
+            LayoutDiff.operations(from: try good(), to: after) == [.setPiece(itemID: "ceiling-light-1", piece: light)])
+    }
 }

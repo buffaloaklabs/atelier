@@ -28,7 +28,7 @@ public enum ContractSchemas {
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HouseManifest.self,
             HistoryEntry.self, RoomTypeChange.self,
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
-            DesignProfile.self, Piece.self, PieceList.self,
+            DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -490,6 +490,8 @@ extension EditOperation: SchemaDescribed {
                         enum: nil, pattern: DesignProfile.idPattern,
                         description: "The design profile the layout takes as its style; absent for none.")
                 ], optional: ["profileID"]),
+            .tagged(
+                Tag.setPiece.rawValue, ["itemID": .identifier, "piece": PieceAssignment.reference], optional: ["piece"]),
         ])
     }
 }
@@ -578,6 +580,19 @@ extension Piece: SchemaDescribed {
             ],
             optional: ["maker", "productURL", "modelFile", "notes"],
             description: "A real product the owner may put in the house.")
+    }
+}
+
+extension PieceAssignment: SchemaDescribed {
+    public static let schemaName = "PieceAssignment"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "pieceID": .string(enum: nil, pattern: Piece.idPattern, description: nil),
+                "kind": .cases(of: FurnitureKind.self),
+                "size": ItemSize.reference,
+            ],
+            description: "A catalog piece put on an item: its ID, and its kind and size when it was chosen.")
     }
 }
 

@@ -51,14 +51,17 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// One recorded change, as a line of a project's `history.jsonl`: an edit of a variant's layout, or a change of the
 /// room's type made while editing a variant (decision 290).
 ///
-/// A line holds `operation` for a layout edit and `roomType` for a change of the room's type, never both. A layout
-/// edit's line keeps `schemaVersion` 1, as before room-type lines existed, so an older build still reads it; a
-/// room-type line is version 2, so an older build refuses it as written by a newer version rather than as malformed.
+/// A line holds `operation` for a layout edit and `roomType` for a change of the room's type, never both. A line is
+/// written at the lowest version that holds it: a layout edit's line keeps `schemaVersion` 1, as before room-type lines
+/// existed, so an older build still reads it; a room-type line is version 2 and a `setPiece` line version 3
+/// (decision 306), so an older build refuses either as written by a newer version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = 2
-    /// The version a layout edit's line is written at.
+    public static let currentSchemaVersion = 3
+    /// The version a layout edit's line is written at, other than a `setPiece`'s.
     public static let editSchemaVersion = 1
+    /// The version a `setPiece` line is written at.
+    public static let pieceSchemaVersion = 3
     /// The version a room-type line is written at.
     public static let roomTypeSchemaVersion = 2
 
@@ -94,15 +97,15 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         if case .roomType(let change) = change { change } else { nil }
     }
 
-    /// A layout edit's line.
+    /// A layout edit's line, at `schemaVersion` when given, else the lowest version that holds `operation`.
     public init(
-        schemaVersion: Int = HistoryEntry.editSchemaVersion,
+        schemaVersion: Int? = nil,
         timestamp: Date,
         variant: String,
         operation: EditOperation,
         actor: Actor
     ) {
-        self.schemaVersion = schemaVersion
+        self.schemaVersion = schemaVersion ?? HistoryEntry.schemaVersion(for: operation)
         self.timestamp = timestamp
         self.variant = variant
         self.change = .edit(operation)
@@ -122,6 +125,11 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         self.variant = variant
         self.change = .roomType(roomType)
         self.actor = actor
+    }
+
+    /// The lowest version that holds `operation`: `pieceSchemaVersion` for a `setPiece`, else `editSchemaVersion`.
+    public static func schemaVersion(for operation: EditOperation) -> Int {
+        if case .setPiece = operation { pieceSchemaVersion } else { editSchemaVersion }
     }
 
     private enum CodingKeys: String, CodingKey {

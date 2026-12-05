@@ -301,6 +301,26 @@
             "type"
           ],
           "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "itemID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "piece" : {
+              "$ref" : "#/$defs/PieceAssignment"
+            },
+            "type" : {
+              "const" : "setPiece"
+            }
+          },
+          "required" : [
+            "itemID",
+            "type"
+          ],
+          "type" : "object"
         }
       ]
     },
@@ -429,6 +449,59 @@
       "required" : [
         "max",
         "min"
+      ],
+      "type" : "object"
+    },
+    "PieceAssignment" : {
+      "additionalProperties" : false,
+      "description" : "A catalog piece put on an item: its ID, and its kind and size when it was chosen.",
+      "properties" : {
+        "kind" : {
+          "enum" : [
+            "sofa",
+            "loveseat",
+            "sectional",
+            "armchair",
+            "ottoman",
+            "bench",
+            "coffeeTable",
+            "sideTable",
+            "consoleTable",
+            "tvStand",
+            "tv",
+            "bookshelf",
+            "rug",
+            "floorLamp",
+            "tableLamp",
+            "ceilingLight",
+            "plant",
+            "bed",
+            "nightstand",
+            "dresser",
+            "wardrobe",
+            "desk",
+            "deskChair",
+            "diningTable",
+            "diningChair",
+            "sideboard",
+            "wallArt",
+            "mirror",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "pieceID" : {
+          "pattern" : "^[a-z0-9-]{1,80}$",
+          "type" : "string"
+        },
+        "size" : {
+          "$ref" : "#/$defs/ItemSize"
+        }
+      },
+      "required" : [
+        "kind",
+        "pieceID",
+        "size"
       ],
       "type" : "object"
     },

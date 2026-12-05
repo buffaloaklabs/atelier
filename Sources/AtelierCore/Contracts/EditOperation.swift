@@ -27,6 +27,27 @@ public enum EditOperation: Sendable, Equatable {
     /// Give the layout the design profile whose ID is `profileID`, its style, or none with `nil`: the layout is then
     /// judged under that profile. Only the provenance changes (decision 285).
     case setProfile(profileID: String?)
+    /// Put a catalog piece on an item: its `pieceID` and its size, keeping its position, yaw and mount, and what stands
+    /// on it or hangs from it right (decision 306); `nil` clears `pieceID` and keeps the size.
+    case setPiece(itemID: String, piece: PieceAssignment?)
+}
+
+/// What `setPiece` puts on an item: the piece's ID, and its kind and size as the catalog held them when it was chosen,
+/// so the history records the size the item took and `EditApplier` needs no catalog (decision 306).
+public struct PieceAssignment: Codable, Sendable, Equatable {
+    public var pieceID: String
+    public var kind: FurnitureKind
+    public var size: ItemSize
+
+    public init(pieceID: String, kind: FurnitureKind, size: ItemSize) {
+        self.pieceID = pieceID
+        self.kind = kind
+        self.size = size
+    }
+
+    public init(_ piece: Piece) {
+        self.init(pieceID: piece.id, kind: piece.kind, size: piece.size)
+    }
 }
 
 /// What `tryAlternative` rearranges. Encodes as `{"type": "<case>", …fields}`.
@@ -50,6 +71,7 @@ extension EditOperation: Codable {
         case scope
         case size
         case profileID
+        case piece
     }
 
     enum Tag: String, Codable, CaseIterable {
@@ -66,6 +88,7 @@ extension EditOperation: Codable {
         case resize
         case place
         case setProfile
+        case setPiece
     }
 
     public init(from decoder: any Decoder) throws {
@@ -93,6 +116,9 @@ extension EditOperation: Codable {
         case .place: self = .place(item: try container.decode(PlacedItem.self, forKey: .item))
         case .setProfile:
             self = .setProfile(profileID: try container.decodeIfPresent(String.self, forKey: .profileID))
+        case .setPiece:
+            self = .setPiece(
+                itemID: try itemID(), piece: try container.decodeIfPresent(PieceAssignment.self, forKey: .piece))
         }
     }
 
@@ -143,6 +169,10 @@ extension EditOperation: Codable {
         case .setProfile(let profileID):
             try container.encode(Tag.setProfile, forKey: .type)
             try container.encodeIfPresent(profileID, forKey: .profileID)
+        case .setPiece(let itemID, let piece):
+            try container.encode(Tag.setPiece, forKey: .type)
+            try container.encode(itemID, forKey: .itemID)
+            try container.encodeIfPresent(piece, forKey: .piece)
         }
     }
 }
