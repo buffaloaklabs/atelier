@@ -267,7 +267,8 @@ struct RuleEngineTests {
 
     @Test func goldenReportsAreSmall() throws {
         // Only the rule reports; the renderer's plan goldens have their own budget. 400 KB since the style samples
-        // (decision 284), which added about 93 KB to the 280 KB before them.
+        // (decision 284), which added about 93 KB to the 280 KB before them; a rule's summary is one short line since
+        // decision 295, which took the 75 goldens from about 373 KB to under 300 KB.
         let expected = fixturesRoot.appendingPathComponent("expected")
         let files = try FileManager.default.subpathsOfDirectory(atPath: expected.path)
             .filter { $0.hasSuffix(".report.json") }

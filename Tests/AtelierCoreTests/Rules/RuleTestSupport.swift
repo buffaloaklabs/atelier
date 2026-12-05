@@ -74,13 +74,6 @@ func goldenText(_ report: RuleReport) throws -> String {
     func line(_ object: some Encodable) throws -> String {
         String(decoding: try encoder.encode(object), as: UTF8.self)
     }
-    struct Summary: Encodable {
-        var ruleID: RuleID
-        var status: RuleFinding.Status
-        var score: Double?
-        var findings: Int
-        var failures: Int
-    }
     struct Finding: Encodable {
         var ruleID: RuleID
         var status: RuleFinding.Status
@@ -91,11 +84,15 @@ func goldenText(_ report: RuleReport) throws -> String {
         var message: String
         var measurements: [RuleMeasurement]?
     }
+    // One short string per rule (decision 295): "frontIsOpen: fail 0.125, 4 findings, 2 failing", the count of findings
+    // only when it is not 1 and of failures only when there are any. A summary as a JSON object took two thirds of the
+    // goldens' bytes.
     let summaries = try report.summaries.map { summary in
-        try line(
-            Summary(
-                ruleID: summary.ruleID, status: summary.status, score: summary.score,
-                findings: summary.findingCount, failures: summary.failureCount))
+        var text = "\(summary.ruleID.rawValue): \(summary.status.rawValue)"
+        if let score = summary.score { text += " " + (try line(score)) }
+        if summary.findingCount != 1 { text += ", \(summary.findingCount) findings" }
+        if summary.failureCount > 0 { text += ", \(summary.failureCount) failing" }
+        return try line(text)
     }
     let findings = try report.findings.filter { $0.status != .pass }.map { finding in
         try line(
