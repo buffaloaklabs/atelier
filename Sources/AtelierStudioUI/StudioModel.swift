@@ -354,7 +354,8 @@
         }
 
         public func selectVariant(_ name: String) {
-            guard let openRoom else { return }
+            // The style gallery speaks of the layout it opened over (decision 289).
+            guard let openRoom, !showsStyleGallery else { return }
             cancelDrag()
             dismissRepair()
             cancelImprovement()
@@ -377,9 +378,9 @@
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
         /// menu's Next Layout (1) and Previous Layout (-1). Nothing while the room's layouts are being evaluated, with
-        /// fewer than two, during a drag, or in Compare All.
+        /// fewer than two, during a drag, in Compare All, or while the style gallery is up.
         public func selectAdjacentVariant(_ offset: Int) {
-            guard variants.count > 1, !isDragging, mode == .edit else { return }
+            guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
                 selectVariant(names[0])
@@ -679,10 +680,11 @@
         /// keeps a repair to two cores, and shows the result. A result that arrives after the variant or its layout
         /// changed is dropped.
         /// Whether Repair may start: a layout is open, no repair or Improve is running or proposed, no drag is under
-        /// way and the window is not in Compare All. Repair and Improve never run together (decision 271).
+        /// way, the window is not in Compare All and the style gallery is not up (decision 289). Repair and Improve
+        /// never run together (decision 271).
         public var canRepair: Bool {
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
-                && !isDragging && mode == .edit
+                && !isDragging && mode == .edit && !showsStyleGallery
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.

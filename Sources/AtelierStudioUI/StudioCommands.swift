@@ -130,10 +130,10 @@
                 .disabled(!choosing || model.variants.count < 2)
         }
 
-        /// Whether the layouts may be chosen: they are listed, no drag is under way, and the window is not in Compare
-        /// All, whose table and pinned plans choose what they show.
+        /// Whether the layouts may be chosen: they are listed, no drag is under way, the style gallery is not up, and
+        /// the window is not in Compare All, whose table and pinned plans choose what they show.
         private var choosing: Bool {
-            !model.variants.isEmpty && !model.isDragging && model.mode == .edit
+            !model.variants.isEmpty && !model.isDragging && model.mode == .edit && !model.showsStyleGallery
         }
 
         private var edited: Binding<String?> {

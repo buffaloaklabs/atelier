@@ -131,6 +131,22 @@
             #expect(!model.showsStyleGallery)
         }
 
+        @Test func repairImproveAndTheLayoutEditedWaitWhileTheGalleryIsUp() async throws {
+            let model = try await open()
+            #expect(model.canRepair && model.canImprove)
+            model.openStyleGallery()
+            #expect(!model.canRepair && !model.canImprove)
+            let active = model.activeVariant
+            model.selectAdjacentVariant(1)
+            #expect(model.activeVariant == active)
+            model.selectVariant("no-lamps")
+            #expect(model.activeVariant == active)
+            model.closeStyleGallery()
+            #expect(model.canRepair)
+            model.selectVariant("no-lamps")
+            #expect(model.activeVariant == "no-lamps")
+        }
+
         @Test func anUnreadableFileIsRememberedAsFailed() async throws {
             try Data("not an image".utf8).write(to: photos.appending(path: "broken.png"))
             let images = StylePhotoImages()
@@ -138,6 +154,35 @@
             await images.loadThumbnail(url)
             #expect(images.failed.contains(url))
             #expect(images.thumbnails[url] == nil)
+        }
+
+        @Test func aThumbnailCoversItsCellForAnyShape() {
+            // Landscape 3:2, portrait 2:3, wide 3:1, and an image already smaller than the cell.
+            #expect(StylePhotoImages.coveringLongSide(width: 1600, height: 1067) == 330)
+            #expect(StylePhotoImages.coveringLongSide(width: 1067, height: 1600) == 480)
+            #expect(StylePhotoImages.coveringLongSide(width: 1500, height: 500) == 660)
+            #expect(StylePhotoImages.coveringLongSide(width: 100, height: 80) == 100)
+            for (width, height) in [(1600, 1067), (1067, 1600), (1500, 500), (1200, 1200)] {
+                let long = Double(StylePhotoImages.coveringLongSide(width: width, height: height))
+                let scale = long / Double(max(width, height))
+                #expect(Double(width) * scale >= 319.99 && Double(height) * scale >= 219.99)
+            }
+        }
+
+        @Test func aPortraitThumbnailIsDecodedTallEnoughToFill() async throws {
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 400, height: 600, bitsPerComponent: 8, bytesPerRow: 0,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            let url = photos.appending(path: "portrait.png")
+            let destination = try #require(
+                CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, try #require(context.makeImage()), nil)
+            #expect(CGImageDestinationFinalize(destination))
+            let image = try #require(StylePhotoImages.decode(url, maximumPixels: nil))
+            #expect(image.width >= 320)
+            #expect(image.height == 480)
         }
 
         @Test func aThumbnailIsDecodedOnceAndCached() async throws {
