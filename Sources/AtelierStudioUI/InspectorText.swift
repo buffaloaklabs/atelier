@@ -85,11 +85,19 @@
             ItemFactory.words(kind)
         }
 
+        /// One row of the findings: the finding and whether the row names its rule. Of a rule's rows side by side only
+        /// the first names it ("Everything reachable"); the rest show their items and value under it (decision 296).
+        struct FindingLine: Equatable {
+            var change: ReportDelta.FindingChange
+            var namesRule: Bool
+        }
+
         /// The findings the inspector lists, split in two: those that need attention (failing, or changed by the last
         /// edit), in `ReportDelta`'s order or with no delta failing first in catalog order; and the rest, passing or
-        /// deferred, which the inspector folds into a count. Findings not applicable on both sides are left out.
+        /// deferred, which the inspector folds into a count. Findings not applicable on both sides are left out. In
+        /// each part a rule's findings stand together where its first one stands, and only the first names the rule.
         static func findings(_ report: RuleReport, delta: ReportDelta?)
-            -> (attention: [ReportDelta.FindingChange], passing: [ReportDelta.FindingChange])
+            -> (attention: [FindingLine], passing: [FindingLine])
         {
             let all: [ReportDelta.FindingChange]
             if let delta {
@@ -105,7 +113,24 @@
             let needsAttention = { (change: ReportDelta.FindingChange) in
                 change.change != .unchanged || (change.after ?? change.before)?.status == .fail
             }
-            return (all.filter(needsAttention), all.filter { !needsAttention($0) })
+            return (grouped(all.filter(needsAttention)), grouped(all.filter { !needsAttention($0) }))
+        }
+
+        /// Gathers each rule's findings where its first one stands, keeping their order, and names the rule once.
+        static func grouped(_ changes: [ReportDelta.FindingChange]) -> [FindingLine] {
+            func rule(_ change: ReportDelta.FindingChange) -> RuleID? { (change.after ?? change.before)?.ruleID }
+            var order: [RuleID?] = []
+            var byRule: [RuleID?: [ReportDelta.FindingChange]] = [:]
+            for change in changes {
+                let id = rule(change)
+                if byRule[id] == nil { order.append(id) }
+                byRule[id, default: []].append(change)
+            }
+            return order.flatMap { id in
+                (byRule[id] ?? []).enumerated().map { index, change in
+                    FindingLine(change: change, namesRule: index == 0)
+                }
+            }
         }
 
         /// Whether a soft finding of the report fails, so Improve is offered beside the findings (decision 271).

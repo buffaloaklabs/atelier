@@ -4,9 +4,10 @@
     import SwiftUI
 
     /// One finding in the inspector: its status, rule and measured value, its score or the score's change, and what
-    /// the change was.
+    /// the change was. A row after the first of its rule leaves the rule's name to that row (decision 296).
     struct FindingRow: View {
         let change: ReportDelta.FindingChange
+        var namesRule = true
 
         private var finding: RuleFinding? { change.after ?? change.before }
 
@@ -17,9 +18,11 @@
                         .frame(width: 14)
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(alignment: .firstTextBaseline, spacing: 4) {
-                            Text(InspectorText.ruleName(finding.ruleID))
-                                .font(.callout)
-                                .lineLimit(2)
+                            if namesRule {
+                                Text(InspectorText.ruleName(finding.ruleID))
+                                    .font(.callout)
+                                    .lineLimit(2)
+                            }
                             if let label = InspectorText.change(change.change) {
                                 Text(label.uppercased())
                                     .font(.system(size: 9, weight: .semibold))

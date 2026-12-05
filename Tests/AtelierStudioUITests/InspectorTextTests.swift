@@ -53,9 +53,29 @@
         @Test func passingFindingsFoldIntoACount() throws {
             let (attention, passing) = InspectorText.findings(try report("walkway-20-inches"), delta: nil)
             #expect(!attention.isEmpty)
-            #expect(attention.allSatisfy { $0.after?.status == .fail })
+            #expect(attention.allSatisfy { $0.change.after?.status == .fail })
             #expect(!passing.isEmpty)
-            #expect(passing.allSatisfy { $0.after?.status != .fail })
+            #expect(passing.allSatisfy { $0.change.after?.status != .fail })
+        }
+
+        /// A rule with several findings is named once, by its first row, with its other rows right under it
+        /// (decision 296).
+        @Test func eachRuleIsNamedOnce() throws {
+            for variant in ["walkway-20-inches", "good", "everything-on-one-side"] {
+                let (attention, passing) = InspectorText.findings(try report(variant), delta: nil)
+                for lines in [attention, passing] {
+                    let rules = lines.map { $0.change.after?.ruleID }
+                    let named = lines.filter(\.namesRule).map { $0.change.after?.ruleID }
+                    #expect(named.count == Set(rules.map { $0?.rawValue }).count, "\(variant)")
+                    // A rule's rows are side by side, its first naming it.
+                    for (index, line) in lines.enumerated() {
+                        let previous = index > 0 ? lines[index - 1].change.after?.ruleID : nil
+                        #expect(line.namesRule == (previous != line.change.after?.ruleID), "\(variant) \(index)")
+                    }
+                }
+            }
+            let passing = InspectorText.findings(try report("good"), delta: nil).passing
+            #expect(passing.count > passing.filter(\.namesRule).count)
         }
 
         @Test func aSizeIsWidthByDepthByHeight() {

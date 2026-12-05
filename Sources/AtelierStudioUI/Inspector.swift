@@ -102,13 +102,13 @@
                 .padding(.bottom, 4)
                 List {
                     ForEach(rows.attention.indices, id: \.self) { index in
-                        FindingRow(change: rows.attention[index])
+                        FindingRow(change: rows.attention[index].change, namesRule: rows.attention[index].namesRule)
                             .listRowSeparator(.hidden)
                     }
                     if !rows.passing.isEmpty {
                         DisclosureGroup(isExpanded: $showsPassing) {
                             ForEach(rows.passing.indices, id: \.self) { index in
-                                FindingRow(change: rows.passing[index])
+                                FindingRow(change: rows.passing[index].change, namesRule: rows.passing[index].namesRule)
                                     .listRowSeparator(.hidden)
                             }
                         } label: {
