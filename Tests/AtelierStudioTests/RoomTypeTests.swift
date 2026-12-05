@@ -115,6 +115,50 @@ final class RoomTypeTests {
         #expect(try store().room().roomType == .bedroom)
     }
 
+    @Test func undoAndRedoNeverOverwriteALaterChangeFromAnotherSession() throws {
+        var good = try open("good")
+        var noLamps = try open("no-lamps")
+        _ = try good.apply(.lock(itemID: "sofa-1"))
+        _ = try good.setRoomType(.bedroom)
+        noLamps.adoptRoomType(.bedroom)
+        _ = try noLamps.setRoomType(.homeOffice)
+        good.adoptRoomType(.homeOffice)
+
+        // Undo in `good` would write living room over the office: the step is dropped, writing nothing.
+        #expect(try good.undo())
+        #expect(good.droppedStepNotice == EditSession.staleUndoNotice)
+        #expect(try store().room().roomType == .homeOffice)
+        #expect(good.room.room.roomType == .homeOffice)
+        #expect(!good.canRedo)
+        // The layout step beneath is still reachable.
+        #expect(good.undoName == "Lock sofa-1")
+        #expect(try good.undo())
+        #expect(good.droppedStepNotice == nil)
+        #expect(try store().layout(variant: "good").item("sofa-1")?.locked != true)
+
+        // Redo is a compare-and-swap too: `no-lamps` undoes to bedroom, then `good` changes it, and the redo of the
+        // office is dropped.
+        #expect(try noLamps.undo())
+        #expect(try store().room().roomType == .bedroom)
+        good.adoptRoomType(.bedroom)
+        _ = try good.setRoomType(.diningRoom)
+        #expect(try noLamps.redo())
+        #expect(noLamps.droppedStepNotice == EditSession.staleRedoNotice)
+        #expect(noLamps.room.room.roomType == .diningRoom)
+        #expect(try store().room().roomType == .diningRoom)
+        #expect(!noLamps.canRedo && !noLamps.canUndo)
+    }
+
+    @Test func aTypeChangedOnDiskMakesItsUndoStale() throws {
+        var session = try open()
+        _ = try session.setRoomType(.bedroom)
+        try store().setRoomType(.other, expecting: .bedroom)
+        #expect(try session.undo())
+        #expect(session.droppedStepNotice == EditSession.staleUndoNotice)
+        #expect(session.room.room.roomType == .other)
+        #expect(try store().room().roomType == .other)
+    }
+
     @Test func aRoomWithoutAStoreChangesInMemory() throws {
         let store = try store()
         var session = EditSession(

@@ -16,13 +16,15 @@
         /// Gives the room the type `roomType` as one undoable step, "Change Room Type", on the active variant's
         /// undo; saved to the room's `room.json`, and taken by every open variant of the room. Compared inside the
         /// commit, after the edits queued before it. Nothing when the room already has the type or it may not change.
-        /// The inspector keeps the score's change from the last layout edit: no rule reads the type, so a type change
-        /// would otherwise show "0.97 → 0.97" and sort the findings by a change that did not happen.
+        /// The commit's outcome is `nil`, as an undo's is, so the inspector keeps the score's change from the last
+        /// layout edit: no rule reads the type, so a type change would otherwise show "0.97 → 0.97" and sort the
+        /// findings by a change that did not happen. A refusal still becomes the notice.
         public func setRoomType(_ roomType: RoomType) async {
             guard canChangeRoomType else { return }
-            let delta = lastDelta
-            let outcome = await commit { session throws(EditSessionError) in try session.setRoomType(roomType) }
-            if case .applied = outcome { restoreDelta(delta) }
+            await commit { session throws(EditSessionError) in
+                _ = try session.setRoomType(roomType)
+                return nil
+            }
         }
     }
 #endif

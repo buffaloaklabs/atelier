@@ -645,20 +645,31 @@
             }
         }
 
-        /// Undoes the active variant's last step; nothing when there is none.
+        /// Undoes the active variant's last step; nothing when there is none. A room-type step the room has moved past
+        /// is dropped, and the notice says so (decision 287).
         public func undo() async {
+            let variant = activeVariant
             _ = await commit { session throws(EditSessionError) in
                 try session.undo()
                 return nil
             }
+            showDroppedStep(of: variant)
         }
 
         /// Redoes the active variant's last undone step; nothing when there is none.
         public func redo() async {
+            let variant = activeVariant
             _ = await commit { session throws(EditSessionError) in
                 try session.redo()
                 return nil
             }
+            showDroppedStep(of: variant)
+        }
+
+        /// Shows the notice of an undo or redo that dropped a stale room-type step, while its variant is shown.
+        private func showDroppedStep(of variant: String?) {
+            guard variant == activeVariant, let message = session?.droppedStepNotice else { return }
+            notice = Notice(message: message)
         }
 
         // MARK: Repair
@@ -873,11 +884,6 @@
                 sessions[other] = session
             }
             reloadRooms()
-        }
-
-        /// Puts back the score's change an edit that changes no score replaced.
-        func restoreDelta(_ delta: ReportDelta?) {
-            lastDelta = delta
         }
 
         private func finish(

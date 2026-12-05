@@ -70,6 +70,32 @@
             #expect(model.lastDelta == moved)
         }
 
+        @Test func undoingAStaleTypeStepSaysSoAndKeepsTheOtherVariantsChoice() async throws {
+            let model = try await openGood()
+            await model.setRoomType(.bedroom)
+            model.selectVariant("no-lamps")
+            await model.setRoomType(.homeOffice)
+            model.selectVariant("good")
+            #expect(model.activeRoomType == .homeOffice)
+            await model.undo()
+            #expect(model.notice?.message == EditSession.staleUndoNotice)
+            #expect(model.activeRoomType == .homeOffice)
+            #expect(try house.store(forRoom: "living-rect").room().roomType == .homeOffice)
+            #expect(model.session?.canUndo == false)
+        }
+
+        @Test func undoingAndRedoingATypeChangeLeavesTheScoresChangeAlone() async throws {
+            let model = try await openGood()
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            let moved = try #require(model.lastDelta)
+            await model.setRoomType(.bedroom)
+            await model.undo()
+            #expect(model.lastDelta == moved)
+            await model.redo()
+            #expect(model.lastDelta == moved)
+            #expect(model.activeRoomType == .bedroom)
+        }
+
         @Test func theTypeSurvivesReopeningTheHouse() async throws {
             let model = try await openGood()
             await model.setRoomType(.diningRoom)
