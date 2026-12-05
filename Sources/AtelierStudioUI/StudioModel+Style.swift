@@ -11,10 +11,8 @@
         /// the gallery all list from here.
         var styleChoices: [DesignProfile] {
             let shipped = (playbook?.profiles ?? []).sorted { ($0.title, $0.id) < ($1.title, $1.id) }
-            guard let personal = playbook?.personal, !shipped.contains(where: { $0.id == personal.id }) else {
-                return shipped
-            }
-            return shipped + [personal]
+            // The personal profile, when `profiles(in:)` keeps it, is its last.
+            return shipped + StudioModel.profiles(in: playbook).dropFirst(playbook?.profiles.count ?? 0)
         }
 
         /// The profile ID the active layout's provenance names; `nil` for none.

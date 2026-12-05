@@ -547,8 +547,7 @@
 
         nonisolated static func profile(for layout: Layout, in playbook: Playbook?) -> DesignProfile? {
             guard let id = layout.provenance.profileID, let playbook else { return nil }
-            if let profile = playbook.profile(id: id) { return profile }
-            return playbook.personal?.id == id ? playbook.personal : nil
+            return profiles(in: playbook).first { $0.id == id }
         }
 
         /// Wait until the room's variants are evaluated; internal, for tests.
@@ -569,10 +568,14 @@
             return session
         }
 
-        /// Every profile a layout may be judged under: the playbook's design profiles and the owner's personal one.
+        /// Every profile a layout may be judged under: the playbook's design profiles and the owner's personal one,
+        /// unless a design profile has its ID, which then stands for it here as in `styleChoices` (decision 304).
         nonisolated static func profiles(in playbook: Playbook?) -> [DesignProfile] {
             guard let playbook else { return [] }
-            return playbook.profiles + (playbook.personal.map { [$0] } ?? [])
+            guard let personal = playbook.personal, !playbook.profiles.contains(where: { $0.id == personal.id }) else {
+                return playbook.profiles
+            }
+            return playbook.profiles + [personal]
         }
 
         /// Evaluates every variant with `.scores` off the main actor and publishes the list when the room is still the

@@ -54,6 +54,26 @@
             #expect(model.fitProfile?.id == "owner")
         }
 
+        /// A personal profile whose ID a design profile has is left out everywhere: the choices, the session's
+        /// profiles and a layout's lookup all take the design profile (decision 304).
+        @Test func aPersonalProfileSharingADesignProfilesIDIsLeftOut() throws {
+            var personal = try #require(
+                Playbook.load(
+                    from: repoRoot.appending(path: "Playbook"),
+                    personalProfile: repoRoot.appending(path: "Tests/Support/Playbook/extra/personal.md")
+                ).personal)
+            let shipped = try #require(playbook.profiles.first)
+            personal.id = shipped.id
+            var colliding = playbook
+            colliding.personal = personal
+            let model = StudioModel(house: house, playbook: colliding)
+            #expect(model.styleChoices.map(\.id).filter { $0 == shipped.id }.count == 1)
+            #expect(model.styleChoices.allSatisfy { $0.kind != .personal })
+            let profiles = StudioModel.profiles(in: colliding)
+            #expect(profiles.count == playbook.profiles.count)
+            #expect(profiles.first { $0.id == shipped.id } == shipped)
+        }
+
         @Test func withoutAPersonalProfileOnlyThePlaybooksAreOffered() async throws {
             let model = try await openGood()
             #expect(playbook.personal == nil)
