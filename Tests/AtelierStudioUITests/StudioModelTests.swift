@@ -31,6 +31,22 @@
             #expect(model.notice == nil)
         }
 
+        /// The canvas and the reference pane fit one region that holds both plans' drawings and leaves out the
+        /// canvas's empty margin (decision 298).
+        @Test func theCanvasFitsThePlansBothPanesDraw() async throws {
+            let model = try await openLivingRect()
+            let edited = try #require(model.planScene(for: "good"))
+            let alone = try #require(model.canvasRegion)
+            #expect(alone.contains(try #require(edited.contentBounds(leavingOut: PlanPainter.cornerStyles))))
+            // Smaller than the canvas: the empty band above the plan, where the title would go, is left out.
+            #expect((alone.maxX - alone.minX) * (alone.maxY - alone.minY) < edited.bounds.width * edited.bounds.height)
+            model.referenceVariant = "walkway-20-inches"
+            let reference = try #require(model.planScene(for: "walkway-20-inches"))
+            let both = try #require(model.canvasRegion)
+            #expect(both.contains(alone))
+            #expect(both.contains(try #require(reference.contentBounds(leavingOut: PlanPainter.cornerStyles))))
+        }
+
         @Test func theSidebarCollapsesAndExpands() async throws {
             let model = StudioModel(house: try fixtureHouse(), playbook: nil)
             #expect(model.showsSidebar)

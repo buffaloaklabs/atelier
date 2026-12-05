@@ -37,22 +37,26 @@
         let zoom: Double
         let pan: CGSize
         let drag: Drag?
+        /// The part of the scene fitted to the view, for a full plan; the whole canvas when `nil` (decision 298).
+        let region: PlanScene.Rect?
 
         @Environment(\.colorScheme) private var colorScheme
 
         init(
-            scene: PlanScene, detail: Detail = .full, zoom: Double = 1, pan: CGSize = .zero, drag: Drag? = nil
+            scene: PlanScene, detail: Detail = .full, zoom: Double = 1, pan: CGSize = .zero, drag: Drag? = nil,
+            region: PlanScene.Rect? = nil
         ) {
             self.scene = scene
             self.detail = detail
             self.zoom = zoom
             self.pan = pan
             self.drag = drag
+            self.region = region
         }
 
         var body: some View {
             let theme = colorScheme == .dark ? PlanTheme.dark : PlanTheme.light
-            let painter = PlanPainter(scene: scene, detail: detail, theme: theme, drag: drag)
+            let painter = PlanPainter(scene: scene, detail: detail, theme: theme, drag: drag, fitted: region)
             Canvas { context, size in
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(PlanPainter.color(theme.background)))
                 painter.draw(in: &context, size: size, zoom: zoom, pan: pan)
@@ -68,12 +72,18 @@
         let drag: PlanCanvas.Drag?
         /// The bounds of the floor's outline, which the builder always draws first.
         let floorBounds: PlanScene.Rect?
+        /// The part of a full plan fitted to the view, in place of the whole canvas (decision 298).
+        let fitted: PlanScene.Rect?
 
-        init(scene: PlanScene, detail: PlanCanvas.Detail, theme: PlanTheme, drag: PlanCanvas.Drag?) {
+        init(
+            scene: PlanScene, detail: PlanCanvas.Detail, theme: PlanTheme, drag: PlanCanvas.Drag?,
+            fitted: PlanScene.Rect? = nil
+        ) {
             self.scene = scene
             self.detail = detail
             self.theme = theme
             self.drag = drag
+            self.fitted = fitted
             let floor = scene.elements.filter { $0.style == .floor }.compactMap { PlanPainter.bounds($0.shape) }
             floorBounds = floor.dropFirst().reduce(floor.first) { union, next in
                 union.map {
@@ -87,15 +97,21 @@
         /// The style classes that are annotations rather than the plan: left out without `.annotations`.
         static let annotationStyles: Set<PlanScene.StyleClass> = [.dimension, .ruler, .scaleBar, .axis]
 
-        /// The part of the scene drawn: the whole canvas, or for a thumbnail the floor's bounds with room for the walls.
+        /// The part of the scene fitted to the view: the region given, else the whole canvas, or for a thumbnail the
+        /// floor's bounds with room for the walls.
         var region: PlanScene.Rect {
             let whole = PlanScene.Rect(minX: 0, minY: 0, maxX: scene.bounds.width, maxY: scene.bounds.height)
-            guard !detail.contains(.annotations), let floor = floorBounds else { return whole }
+            guard !detail.contains(.annotations), let floor = floorBounds else { return fitted ?? whole }
             return floor.expanded(by: PlanScene.wallThickness * 2)
         }
 
+        /// The annotations that sit in the canvas's corners rather than on the plan: a fitted plan leaves them out, since
+        /// its region does not reach the corners (decision 298), and the dimension lines give its lengths.
+        static let cornerStyles: Set<PlanScene.StyleClass> = [.scaleBar, .axis, .ruler]
+
         /// Whether an element is drawn at this detail.
         func includes(_ element: PlanScene.Element) -> Bool {
+            if fitted != nil, PlanPainter.cornerStyles.contains(element.style) { return false }
             if case .text = element.shape { return detail.contains(.text) }
             if detail.contains(.annotations) { return true }
             if PlanPainter.annotationStyles.contains(element.style) { return false }

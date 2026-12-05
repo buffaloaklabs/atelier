@@ -5,7 +5,8 @@
     import SwiftUI
 
     /// The edited plan, and the reference plan beside it when one is chosen. Both are the same room drawn with the same
-    /// options in panes of the same size, so they share a scale. The edited plan takes clicks, drags and keys.
+    /// options in panes of the same size, each fitted to the part of the plan both draw (`StudioModel.canvasRegion`,
+    /// decision 298), so they share a scale. The edited plan takes clicks, drags and keys.
     struct CanvasArea: View {
         @Bindable var model: StudioModel
 
@@ -22,7 +23,7 @@
                     VStack(spacing: 0) {
                         PaneTitle(title: reference, caption: "Reference")
                         if let scene = model.planScene(for: reference) {
-                            PlanCanvas(scene: scene)
+                            PlanCanvas(scene: scene, region: model.canvasRegion)
                         } else {
                             Color(nsColor: .textBackgroundColor)
                         }
@@ -70,7 +71,9 @@
             GeometryReader { geometry in
                 if let scene = model.displayedScene {
                     ZStack {
-                        PlanCanvas(scene: scene, zoom: PlanMapping.zoom, pan: PlanMapping.pan, drag: model.canvasDrag)
+                        PlanCanvas(
+                            scene: scene, zoom: PlanMapping.zoom, pan: PlanMapping.pan, drag: model.canvasDrag,
+                            region: model.canvasRegion)
                         SelectionOutline(model: model, scene: scene)
                             .allowsHitTesting(false)
                     }
@@ -118,7 +121,7 @@
         }
 
         private func roomPoint(_ location: CGPoint, scene: PlanScene, size: CGSize) -> Vec2? {
-            PlanMapping(scene: scene, size: size).roomPoint(location)
+            PlanMapping(scene: scene, size: size, region: model.canvasRegion).roomPoint(location)
         }
 
         private func handle(_ press: KeyPress) -> KeyPress.Result {
@@ -200,18 +203,19 @@
         }
     }
 
-    /// The one mapping between the edited plan's view points and room meters, at the canvas's zoom and pan, which the
-    /// drawing, hit-testing and the selection outline share.
+    /// The one mapping between the edited plan's view points and room meters, at the canvas's zoom and pan and over
+    /// the region fitted to the pane, which the drawing, hit-testing and the selection outline share.
     struct PlanMapping {
-        /// The canvas draws the whole plan fitted; zoom and pan come later.
+        /// The canvas fits `region` to the pane (decision 298); a zoom and pan of the person's own come later.
         static let zoom = 1.0
         static let pan = CGSize.zero
 
         let scene: PlanScene
         let size: CGSize
+        var region: PlanScene.Rect? = nil
 
         private var painter: PlanPainter {
-            PlanPainter(scene: scene, detail: .full, theme: .light, drag: nil)
+            PlanPainter(scene: scene, detail: .full, theme: .light, drag: nil, fitted: region)
         }
 
         /// A view point in room meters, through `PlanPainter.scenePoint` and the scene's frame.
@@ -242,7 +246,7 @@
         var body: some View {
             Canvas { context, size in
                 guard let id = model.selectedItemID, let item = model.displayedLayout?.item(id) else { return }
-                let mapping = PlanMapping(scene: scene, size: size)
+                let mapping = PlanMapping(scene: scene, size: size, region: model.canvasRegion)
                 let points = item.footprint.corners.compactMap(mapping.viewPoint)
                 guard points.count == 4 else { return }
                 var path = Path()

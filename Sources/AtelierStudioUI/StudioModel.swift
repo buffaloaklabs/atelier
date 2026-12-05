@@ -437,6 +437,32 @@
 
         /// The full plan of a variant of the selected room whose session is open, with its report, built once per
         /// layout and report and kept until either changes.
+        /// The part of the plans the canvas and the reference pane fit to their panes (decision 298): the drawing of
+        /// the edited layout as saved and of the reference, with a little room around it, so both fill their panes at
+        /// one scale. A drag's scene is not counted, so the plan holds still under the pointer; `nil` with nothing open.
+        var canvasRegion: PlanScene.Rect? {
+            StudioModel.fittedRegion(of: [activeVariant, referenceVariant].compactMap { $0.flatMap(planScene(for:)) })
+        }
+
+        /// The union of the scenes' drawings, the scale bar and axis marker in the canvas's corners left out, grown by
+        /// `fitMargin` and kept on the canvas; `nil` for none.
+        nonisolated static func fittedRegion(
+            of scenes: [PlanScene], pixelsPerMeter: Double = planOptions.pixelsPerMeter
+        ) -> PlanScene.Rect? {
+            guard let first = scenes.first else { return nil }
+            let canvas = PlanScene.Rect(minX: 0, minY: 0, maxX: first.bounds.width, maxY: first.bounds.height)
+            let union = scenes.compactMap { $0.contentBounds(leavingOut: PlanPainter.cornerStyles) }
+                .reduce(nil as PlanScene.Rect?) { $0?.union($1) ?? $1 }
+            guard let union else { return nil }
+            let grown = union.expanded(by: fitMargin * pixelsPerMeter)
+            return PlanScene.Rect(
+                minX: max(grown.minX, canvas.minX), minY: max(grown.minY, canvas.minY),
+                maxX: min(grown.maxX, canvas.maxX), maxY: min(grown.maxY, canvas.maxY))
+        }
+
+        /// The room left around a fitted plan's drawing, in meters.
+        nonisolated static let fitMargin = 0.15
+
         func planScene(for variant: String) -> PlanScene? {
             guard let selectedRoom, let session = openedSession(variant) else { return nil }
             let key = StudioModel.key(selectedRoom, variant)
@@ -588,10 +614,11 @@
             showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false, showLegend: false)
 
         /// The options of Compare All's pinned plans, three to a row: the canvas's, less the wall IDs and dimensions,
-        /// which the editing canvas shows. The margin stays the canvas's 1.7 m: at 0.9 m and at 1.25 m the opening
-        /// labels beside the side walls ("WINDOW window-1") ran off the pane.
+        /// which the editing canvas shows, at 45 scene units per meter, so the fixed-size labels read about a third
+        /// larger against the room in a pane fitted to the plan (decision 298). The margin, 2.5 m, keeps the opening
+        /// labels beside the side walls ("WINDOW window-1") on the canvas at that scale; at 1.7 m they were cut off.
         nonisolated static let compareOptions = PlanOptions(
-            showDimensions: false, showWallIDs: false, showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7,
+            showDimensions: false, showWallIDs: false, showCoordinateTicks: false, pixelsPerMeter: 45, margin: 2.5,
             showTitle: false, showLegend: false)
 
         /// The options of a strip thumbnail: no dimensions, wall IDs, rulers or clearances, which it does not draw.
@@ -1061,6 +1088,14 @@
         /// A layout's plan in Compare All: with a rule selected, that rule's findings alone with every clearance and
         /// walkway drawn, passing or not; otherwise the full report as the canvas draws it. Built once per variant and
         /// rule.
+        /// The part of the pinned plans each pane fits: every pinned plan's drawing with a little room around it, so the
+        /// plans fill their panes and keep one scale (decision 298); `nil` with nothing pinned.
+        var pinnedRegion: PlanScene.Rect? {
+            StudioModel.fittedRegion(
+                of: pinnedVariants.compactMap(pinnedScene(for:)),
+                pixelsPerMeter: StudioModel.compareOptions.pixelsPerMeter)
+        }
+
         func pinnedScene(for variant: String) -> PlanScene? {
             guard let comparison, let layout = comparisonLayouts[variant], let room = openRoom?.room.room else {
                 return nil

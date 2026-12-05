@@ -116,6 +116,25 @@
             #expect(painter.region.maxX - painter.region.minX < scene.bounds.width)
         }
 
+        /// A full plan fits the region given to the view, not the whole canvas (decision 298).
+        @Test func aFullPlanFitsTheRegionGiven() throws {
+            let scene = try goodScene()
+            let content = try #require(scene.contentBounds(leavingOut: PlanPainter.cornerStyles))
+            let painter = PlanPainter(scene: scene, detail: .full, theme: .light, drag: nil, fitted: content)
+            #expect(painter.region == content)
+            let size = CGSize(width: 800, height: 600)
+            let fitted = painter.viewport(size: size, zoom: 1, pan: .zero).scale
+            let whole = PlanPainter(scene: scene, detail: .full, theme: .light, drag: nil)
+            #expect(fitted > whole.viewport(size: size, zoom: 1, pan: .zero).scale)
+            // The region's corners land on the view's edges along the axis that limits the fit.
+            let corner = painter.viewport(size: size, zoom: 1, pan: .zero).viewPoint(
+                PlanScene.Point(x: 0, y: 0))
+            #expect(abs(corner.x) < 1e-6 || abs(corner.y) < 1e-6)
+            // The scale bar and the axis marker are left out of a fitted plan.
+            #expect(!scene.elements.filter(painter.includes).contains { PlanPainter.cornerStyles.contains($0.style) })
+            #expect(scene.elements.contains { $0.style == .scaleBar })
+        }
+
         /// The arc's yaw convention: start 0 is down the page, and a sweep of 90 turns counterclockwise on the page,
         /// toward +x, so the quarter circle stays in the lower right quadrant.
         @Test func anArcTurnsTheSceneWay() {

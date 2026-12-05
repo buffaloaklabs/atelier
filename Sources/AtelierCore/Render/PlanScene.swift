@@ -62,6 +62,13 @@ public struct PlanScene: Sendable, Equatable {
         public func expanded(by amount: Double) -> Rect {
             Rect(minX: minX - amount, minY: minY - amount, maxX: maxX + amount, maxY: maxY + amount)
         }
+
+        /// The smallest rectangle holding both.
+        public func union(_ other: Rect) -> Rect {
+            Rect(
+                minX: Swift.min(minX, other.minX), minY: Swift.min(minY, other.minY),
+                maxX: Swift.max(maxX, other.maxX), maxY: Swift.max(maxY, other.maxY))
+        }
     }
 
     /// What an element depicts, which decides how every back end colors it.
@@ -157,6 +164,32 @@ public struct PlanScene: Sendable, Equatable {
 
     /// How thick walls are drawn, in scene units.
     public static let wallThickness = 6.0
+
+    /// The box every element covers but those of `leftOut` (a text block by `textBox`, a stroke by half the wall
+    /// thickness beyond its points), or `nil` when none is left: the drawing without the canvas's empty margin, which a
+    /// view fits to its pane (decision 298).
+    public func contentBounds(leavingOut leftOut: Set<StyleClass> = []) -> Rect? {
+        var union: Rect?
+        for element in elements where !leftOut.contains(element.style) {
+            let box: Rect?
+            switch element.shape {
+            case .polyline(let points), .polygon(let points):
+                guard let first = points.first else { continue }
+                box = points.reduce(Rect(minX: first.x, minY: first.y, maxX: first.x, maxY: first.y)) {
+                    Rect(
+                        minX: Swift.min($0.minX, $1.x), minY: Swift.min($0.minY, $1.y),
+                        maxX: Swift.max($0.maxX, $1.x), maxY: Swift.max($0.maxY, $1.y))
+                }.expanded(by: PlanScene.wallThickness / 2)
+            case .circle(let center, let radius), .arc(let center, let radius, _, _):
+                box = Rect(
+                    minX: center.x - radius, minY: center.y - radius, maxX: center.x + radius, maxY: center.y + radius)
+            case .text(let lines, let position, let anchor, let fontSize, _):
+                box = PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize)
+            }
+            if let box { union = union.map { $0.union(box) } ?? box }
+        }
+        return union
+    }
 
     /// The point at `degrees` (yaw convention: 0 down the page, 90 to the right) on a circle.
     public static func arcPoint(center: Point, radius: Double, degrees: Double) -> Point {

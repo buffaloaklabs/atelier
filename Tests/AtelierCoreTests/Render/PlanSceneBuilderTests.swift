@@ -136,6 +136,45 @@ struct PlanSceneBuilderTests {
         }
     }
 
+    // MARK: Content bounds (decision 298)
+
+    @Test func theContentBoundsHoldEveryElementAndLeaveTheMargin() throws {
+        let scene = try fixtureScene("living-rect", "good", withReport: true)
+        let content = try #require(scene.contentBounds())
+        let canvas = PlanScene.Rect(minX: 0, minY: 0, maxX: scene.bounds.width, maxY: scene.bounds.height)
+        #expect(canvas.contains(content))
+        for text in scene.texts(style: .label) { #expect(content.contains(text.box), "\(text.lines)") }
+        // The room's walls are inside, and the empty margin beyond the rulers is not.
+        let floor = try #require(scene.elements.first { $0.style == .floor })
+        if case .polygon(let points) = floor.shape {
+            for point in points {
+                #expect(content.contains(PlanScene.Rect(minX: point.x, minY: point.y, maxX: point.x, maxY: point.y)))
+            }
+        }
+        #expect(content.maxY - content.minY < scene.bounds.height)
+        #expect(PlanScene(bounds: PlanScene.Size(width: 10, height: 10), elements: []).contentBounds() == nil)
+        // Leaving out the scale bar and the axis marker, which sit in the canvas's corners, narrows it.
+        let plan = try #require(scene.contentBounds(leavingOut: [.scaleBar, .axis, .ruler]))
+        #expect(content.contains(plan))
+        #expect(plan.maxX - plan.minX < content.maxX - content.minX)
+    }
+
+    @Test func aTextBlocksBoxCountsTowardTheContent() {
+        let scene = PlanScene(
+            bounds: PlanScene.Size(width: 500, height: 500),
+            elements: [
+                PlanScene.Element(.polyline([.init(x: 100, y: 100), .init(x: 200, y: 100)]), style: .wall),
+                PlanScene.Element(
+                    .text(
+                        lines: ["DOOR door-1"], position: .init(x: 300, y: 100), anchor: .start, fontSize: 10,
+                        bold: false),
+                    style: .label),
+            ])
+        let text = PlanScene.textBox(lines: ["DOOR door-1"], at: .init(x: 300, y: 100), anchor: .start, fontSize: 10)
+        #expect(scene.contentBounds() == PlanScene.Rect(minX: 97, minY: 94, maxX: text.maxX, maxY: 106))
+        #expect(scene.contentBounds(leavingOut: [.label]) == PlanScene.Rect(minX: 97, minY: 97, maxX: 203, maxY: 103))
+    }
+
     // MARK: Hard and soft failures (final review, finding 2)
 
     @Test func hardFailuresAreRedAndTaggedWithTheRuleAndTheMeasuredValue() throws {

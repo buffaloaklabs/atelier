@@ -79,7 +79,7 @@
                         VStack(spacing: 0) {
                             PinnedTitle(model: model, variant: variant)
                             if let scene = model.pinnedScene(for: variant) {
-                                PlanCanvas(scene: scene)
+                                PlanCanvas(scene: scene, region: model.pinnedRegion)
                             } else {
                                 Color(nsColor: .textBackgroundColor)
                             }
