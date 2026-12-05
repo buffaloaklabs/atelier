@@ -14,8 +14,8 @@ import Foundation
 ///   cannot be appended after the save, the earlier layout is saved back and the error thrown; any history lines
 ///   already appended for the commit stay. When the earlier layout cannot be saved back either, the edit is on disk
 ///   and the error is `unconfirmedSave`: the caller opens the variant again.
-/// - Undo does not replay an inverse operation: `EditApplier` cannot invert exactly (a turn snaps, riders take their own
-///   yaws, a removal takes riders). Each step keeps the layouts before and after, and undo and redo restore them,
+/// - Undo does not replay an inverse operation: `EditApplier` cannot invert exactly (a turn snaps, riders take their
+///   own yaws, a removal takes riders). Each step keeps the layouts before and after, and undo and redo restore them,
 ///   recording what they changed as `LayoutDiff` operations with actor `user`. The history is a record of changes,
 ///   not a replay log.
 /// - The profile follows the layout: it is the one of `profiles` whose ID the layout's `provenance.profileID` names,
@@ -24,8 +24,8 @@ import Foundation
 /// - The room's type is changed here too (decision 287), as one undoable step on the variant being edited, "Change Room
 ///   Type", so the Edit menu's Undo reaches it where it reaches every other edit. It writes `room.json` through
 ///   `ProjectStore.setRoomType`, which refuses when the file holds another type than this session's room, and appends
-///   no history line, since `EditOperation` speaks of layouts alone. Undo and redo write the type back only while the room
-///   still holds the type the step left (a compare-and-swap); a step the room has moved past is dropped with
+///   no history line, since `EditOperation` speaks of layouts alone. Undo and redo write the type back only while the
+///   room still holds the type the step left (a compare-and-swap); a step the room has moved past is dropped with
 ///   `droppedStepNotice`. Other sessions of the same room take the new type through `adoptRoomType(_:)`; their undo
 ///   steps stay their own.
 /// - A session made with `init(layout:variant:room:profiles:)` has no store and saves nothing.
