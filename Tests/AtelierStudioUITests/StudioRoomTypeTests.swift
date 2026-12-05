@@ -83,13 +83,31 @@
             #expect(model.lastDelta == moved)
         }
 
-        @Test func undoingAStaleTypeStepSaysSoAndKeepsTheOtherVariantsChoice() async throws {
+        /// A change made in one layout is undone from another, newest first, whichever layout made it (decision 291).
+        @Test func undoInAnyVariantReachesTheRoomsLatestChange() async throws {
             let model = try await openGood()
             await model.setRoomType(.bedroom)
             model.selectVariant("no-lamps")
+            #expect(model.session?.undoName == "Change Room Type")
             await model.setRoomType(.homeOffice)
             model.selectVariant("good")
             #expect(model.activeRoomType == .homeOffice)
+            await model.undo()
+            #expect(model.notice == nil)
+            #expect(model.activeRoomType == .bedroom)
+            #expect(try house.store(forRoom: "living-rect").room().roomType == .bedroom)
+            #expect(model.openedSession("no-lamps")?.room.room.roomType == .bedroom)
+            #expect(model.openedSession("no-lamps")?.roomTypeSteps.count == 1)
+            await model.undo()
+            #expect(model.activeRoomType == .livingRoom)
+            #expect(model.session?.canUndo == false)
+            #expect(model.openedSession("no-lamps")?.canUndo == false)
+        }
+
+        @Test func undoingATypeChangedOnDiskSaysSo() async throws {
+            let model = try await openGood()
+            await model.setRoomType(.bedroom)
+            try house.store(forRoom: "living-rect").setRoomType(.homeOffice, expecting: .bedroom)
             await model.undo()
             #expect(model.notice?.message == EditSession.staleUndoNotice)
             #expect(model.activeRoomType == .homeOffice)

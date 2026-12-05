@@ -513,9 +513,15 @@
             await variantsTask?.value
         }
 
+        /// Opens a variant's session, which takes the room-type steps of a session of the room already open, so Undo
+        /// reaches a change of the room's type from every variant (decision 291).
         private func openSession(_ variant: String, in room: OpenRoom) throws(EditSessionError) -> EditSession {
-            try EditSession.open(
+            var session = try EditSession.open(
                 store: room.store, variant: variant, room: room.room, profiles: StudioModel.profiles(in: playbook))
+            if let peer = sessions.first(where: { $0.key.hasPrefix("\(room.slug)/") })?.value {
+                session.seedRoomTypeSteps(peer.roomTypeSteps)
+            }
+            return session
         }
 
         /// Every profile a layout may be judged under: the playbook's design profiles and the owner's personal one.
@@ -836,20 +842,22 @@
                 await previous?.value
                 guard let self, let session = self.sessions[key] else { return nil }
                 let generation = self.sessionGenerations[key, default: 0]
-                let (updated, result) = await Task.detached(priority: .userInitiated) {
+                let (updated, result, event) = await Task.detached(priority: .userInitiated) {
                     var copy = session
                     do throws(EditSessionError) {
                         let outcome = try work(&copy)
-                        return (copy, Result<EditOutcome?, EditSessionError>.success(outcome))
+                        let event = copy.takeRoomTypeEvent()
+                        return (copy, Result<EditOutcome?, EditSessionError>.success(outcome), event)
                     } catch {
-                        return (copy, .failure(error))
+                        return (copy, .failure(error), nil)
                     }
                 }.value
                 guard self.sessionGenerations[key, default: 0] == generation else { return nil }
                 self.sessions[key] = updated
-                // A room type changed, undone or redone here is the room's, so every session of the room takes it.
-                if updated.room.room.roomType != session.room.room.roomType {
-                    self.roomTypeChanged(to: updated.room.room.roomType, slug: selectedRoom, committedBy: key)
+                // A room type changed, undone or redone here is the room's, so every session of the room takes it, with
+                // the step on its undo (decision 291).
+                if let event {
+                    self.roomTypeChanged(event, to: updated.room.room.roomType, slug: selectedRoom, committedBy: key)
                 }
                 // A drag begun while this edit was queued moves on the layout that includes it (decision 262).
                 self.rebaseDrag(for: key, session: updated)
@@ -877,12 +885,15 @@
             return await task.value
         }
 
-        /// Gives every other open session of the room `slug`, and the open room, the type `roomType` that the session
-        /// `key` wrote, and reads the sidebar's rooms again for its type and gap count.
-        private func roomTypeChanged(to roomType: RoomType, slug: String, committedBy key: String) {
+        /// Gives every other open session of the room `slug` the room-type event of the session `key` (the type it left
+        /// and the step on or off its undo), and the open room the type `roomType`, and reads the sidebar's rooms again
+        /// for its type and gap count.
+        private func roomTypeChanged(
+            _ event: RoomTypeEvent, to roomType: RoomType, slug: String, committedBy key: String
+        ) {
             if let current = openRoom, current.slug == slug { openRoom?.room = current.room.withRoomType(roomType) }
             for (other, var session) in sessions where other != key && other.hasPrefix("\(slug)/") {
-                session.adoptRoomType(roomType)
+                session.adopt(event)
                 sessions[other] = session
             }
             reloadRooms()

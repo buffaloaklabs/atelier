@@ -201,6 +201,110 @@ final class RoomTypeTests {
         #expect(!noLamps.canRedo && !noLamps.canUndo)
     }
 
+    // MARK: The room's step in every session (decision 291)
+
+    /// The session's room-type event, which must be there.
+    private func taken(_ session: inout EditSession) throws -> RoomTypeEvent {
+        let event = session.takeRoomTypeEvent()
+        return try #require(event)
+    }
+
+    @Test func anotherSessionThatAdoptsTheChangeCanUndoIt() throws {
+        var good = try open("good")
+        var noLamps = try open("no-lamps")
+        _ = try noLamps.apply(.lock(itemID: "sofa-1"))
+        _ = try good.setRoomType(.bedroom)
+        let changed = try taken(&good)
+        #expect(good.takeRoomTypeEvent() == nil)
+        noLamps.adopt(changed)
+        #expect(noLamps.room.room.roomType == .bedroom)
+        // The change is the newest step in `no-lamps` too, above its own lock.
+        #expect(noLamps.undoName == "Change Room Type")
+        #expect(noLamps.roomTypeSteps.count == 1)
+
+        #expect(try noLamps.undo())
+        #expect(noLamps.droppedStepNotice == nil)
+        #expect(try store().room().roomType == .livingRoom)
+        #expect(noLamps.redoName == "Change Room Type")
+        let undone = try taken(&noLamps)
+        good.adopt(undone)
+        #expect(good.room.room.roomType == .livingRoom)
+        #expect(!good.canUndo)
+        // The lock beneath is still `no-lamps`' to undo.
+        #expect(noLamps.undoName == "Lock sofa-1")
+
+        // Only the session that undid it redoes it; the others take the step back.
+        #expect(try noLamps.redo())
+        #expect(try store().room().roomType == .bedroom)
+        good.adopt(try taken(&noLamps))
+        #expect(good.room.room.roomType == .bedroom)
+        #expect(good.undoName == "Change Room Type")
+    }
+
+    @Test func undoFollowsTheOrderTheChangesWereMadeAcrossSessions() throws {
+        var good = try open("good")
+        var noLamps = try open("no-lamps")
+        _ = try good.setRoomType(.bedroom)
+        noLamps.adopt(try taken(&good))
+        _ = try noLamps.setRoomType(.homeOffice)
+        good.adopt(try taken(&noLamps))
+
+        // Undo in `good` undoes the later change first, made in `no-lamps`, then its own.
+        #expect(try good.undo())
+        #expect(good.droppedStepNotice == nil)
+        #expect(try store().room().roomType == .bedroom)
+        noLamps.adopt(try taken(&good))
+        #expect(noLamps.room.room.roomType == .bedroom)
+        #expect(noLamps.roomTypeSteps.count == 1)
+        #expect(try good.undo())
+        #expect(try store().room().roomType == .livingRoom)
+        noLamps.adopt(try taken(&good))
+        #expect(!noLamps.canUndo && !good.canUndo)
+    }
+
+    @Test func aNewChangeSupersedesAnUndoneOneElsewhere() throws {
+        var good = try open("good")
+        var noLamps = try open("no-lamps")
+        _ = try good.setRoomType(.bedroom)
+        noLamps.adopt(try taken(&good))
+        _ = try good.undo()
+        noLamps.adopt(try taken(&good))
+        _ = try noLamps.setRoomType(.diningRoom)
+        good.adopt(try taken(&noLamps))
+        // `good`'s redo of the bedroom is gone: a later change took its place.
+        #expect(!good.canRedo)
+        #expect(good.undoName == "Change Room Type")
+    }
+
+    @Test func aDroppedStepLeavesEverySession() throws {
+        var good = try open("good")
+        var noLamps = try open("no-lamps")
+        _ = try good.setRoomType(.bedroom)
+        noLamps.adopt(try taken(&good))
+        try store().setRoomType(.other, expecting: .bedroom)
+        #expect(try good.undo())
+        #expect(good.droppedStepNotice == EditSession.staleUndoNotice)
+        noLamps.adopt(try taken(&good))
+        #expect(noLamps.room.room.roomType == .other)
+        #expect(!noLamps.canUndo)
+    }
+
+    @Test func aSessionOpenedLaterTakesTheRoomsSteps() throws {
+        var good = try open("good")
+        _ = try good.setRoomType(.bedroom)
+        _ = try good.apply(.lock(itemID: "sofa-1"))
+        var later = try open("no-lamps")
+        later.seedRoomTypeSteps(good.roomTypeSteps)
+        #expect(later.undoName == "Change Room Type")
+        #expect(try later.undo())
+        #expect(try store().room().roomType == .livingRoom)
+        // A session with steps of its own is not seeded.
+        var busy = try open("walkway-20-inches")
+        _ = try busy.apply(.lock(itemID: "sofa-1"))
+        busy.seedRoomTypeSteps(good.roomTypeSteps)
+        #expect(busy.undoName == "Lock sofa-1")
+    }
+
     @Test func aTypeChangedOnDiskMakesItsUndoStale() throws {
         var session = try open()
         _ = try session.setRoomType(.bedroom)
