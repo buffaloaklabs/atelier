@@ -31,9 +31,9 @@
             #expect(model.notice == nil)
         }
 
-        /// The canvas and the reference pane fit one region, the room's own drawing, which no edit or reference
-        /// changes (decisions 298 and 303).
-        @Test func theCanvasFitsTheRoomsDrawingWhateverTheLayout() async throws {
+        /// The canvas and the reference pane fit one region: the room's own drawing, grown for the layouts' items and
+        /// hard failures, measured again only when a layout shown changes (decisions 298 and 303).
+        @Test func theCanvasFitsTheRoomsDrawingAndTheLayoutsShown() async throws {
             let model = try await openLivingRect()
             let edited = try #require(model.planScene(for: "good"))
             let region = try #require(model.canvasRegion)
@@ -42,10 +42,64 @@
                 (region.maxX - region.minX) * (region.maxY - region.minY) < edited.bounds.width * edited.bounds.height)
             let floor = try #require(PlanPainter(scene: edited, detail: .full, theme: .light, drag: nil).floorBounds)
             #expect(region.contains(floor))
+            #expect(model.canvasRegion == region)
             model.referenceVariant = "walkway-20-inches"
-            #expect(model.canvasRegion == region)
-            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
-            #expect(model.canvasRegion == region)
+            let both = try #require(model.canvasRegion)
+            #expect(both.contains(region))
+            let reference = try #require(model.planScene(for: "walkway-20-inches"))
+            for box in StudioModelTests.failureBoxes(reference) { #expect(both.contains(box), "\(box)") }
+        }
+
+        /// The boxes of a scene's hard failures: their shapes and their tags.
+        static func failureBoxes(_ scene: PlanScene) -> [PlanScene.Rect] {
+            let others = Set(PlanScene.StyleClass.allCases).subtracting([.violation])
+            var boxes = scene.contentBounds(leavingOut: others).map { [$0] } ?? []
+            for element in scene.elements where element.style == .violation {
+                if case .text(let lines, let position, let anchor, let size, _) = element.shape {
+                    boxes.append(PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: size))
+                }
+            }
+            return boxes
+        }
+
+        /// An item standing outside the room fails `containment`, and the region holds it and its tag, so the red
+        /// marking is never cut off at the pane's edge (decision 303).
+        @Test func theRegionHoldsAFailureOutsideTheRoom() async throws {
+            let model = StudioModel(house: try fixtureHouse(), playbook: nil)
+            model.selectRoom("living-l-shaped")
+            await model.waitForVariants()
+            model.selectVariant("armchair-in-notch")
+            let scene = try #require(model.planScene(for: "armchair-in-notch"))
+            let region = try #require(model.canvasRegion)
+            let boxes = StudioModelTests.failureBoxes(scene)
+            #expect(!boxes.isEmpty)
+            for box in boxes { #expect(region.contains(box), "\(box) outside \(region)") }
+        }
+
+        /// A room changed on disk and opened again is measured again, not read from the region of the room it was.
+        @Test func aRoomChangedOnDiskAndOpenedAgainGetsItsNewRegion() async throws {
+            let house = try fixtureHouse()
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            let before = try #require(model.canvasRegion)
+            // Move the room's right wall 1 m out.
+            let store = try house.store(forRoom: "living-rect")
+            var room = try store.room()
+            let right = room.outline.map(\.x).max() ?? 0
+            func moved(_ point: Vec2) -> Vec2 { point.x == right ? Vec2(x: point.x + 1, z: point.z) : point }
+            room.outline = room.outline.map(moved)
+            for index in room.walls.indices {
+                room.walls[index].start = moved(room.walls[index].start)
+                room.walls[index].end = moved(room.walls[index].end)
+            }
+            try ContractCoding.encoder.encode(room).write(to: store.url.appending(path: "room.json"))
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            let after = try #require(model.canvasRegion)
+            #expect(after.maxX - after.minX > before.maxX - before.minX + 30)
         }
 
         @Test func theSidebarCollapsesAndExpands() async throws {
