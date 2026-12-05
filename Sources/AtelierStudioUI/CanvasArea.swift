@@ -33,7 +33,8 @@
         }
     }
 
-    /// A plan pane's title bar.
+    /// A plan pane's title bar. A long layout name is cut in the middle, with the whole name as help, so it never
+    /// pushes the caption out or widens the pane (decision 299).
     struct PaneTitle: View {
         let title: String
         let caption: String?
@@ -46,8 +47,12 @@
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.secondary)
                     }
-                    Text(title).font(.callout.weight(.medium))
-                    Spacer()
+                    Text(title)
+                        .font(.callout.weight(.medium))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .help(title)
+                    Spacer(minLength: 4)
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 26)

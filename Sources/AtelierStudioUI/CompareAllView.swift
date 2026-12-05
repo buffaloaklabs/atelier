@@ -106,6 +106,7 @@
                         .font(.callout.weight(.medium))
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(variant)
                     if variant == model.activeVariant {
                         Text("EDITING")
                             .font(.caption2.weight(.semibold))
