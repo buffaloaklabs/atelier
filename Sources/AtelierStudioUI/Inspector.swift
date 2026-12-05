@@ -131,6 +131,10 @@
         @Bindable var model: StudioModel
 
         var body: some View {
+            // Read the type here, not only inside the binding: the picker's menu evaluates the binding outside the
+            // body, so a type read only there is not observed, and switching rooms would leave the menu showing the
+            // last room's type.
+            let current = model.activeRoomType
             HStack(spacing: 6) {
                 Text("ROOM")
                     .font(.caption2.weight(.semibold))
@@ -139,7 +143,7 @@
                 Text("Type")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Picker("Type", selection: selection) {
+                Picker("Type", selection: selection(current)) {
                     ForEach(RoomTypeText.choices, id: \.self) { roomType in
                         Text(RoomTypeText.name(roomType)).tag(Optional(roomType))
                     }
@@ -156,9 +160,9 @@
             .padding(.bottom, 8)
         }
 
-        private var selection: Binding<RoomType?> {
+        private func selection(_ current: RoomType?) -> Binding<RoomType?> {
             Binding(
-                get: { model.activeRoomType },
+                get: { current },
                 set: { roomType in
                     guard let roomType else { return }
                     Task { await model.setRoomType(roomType) }

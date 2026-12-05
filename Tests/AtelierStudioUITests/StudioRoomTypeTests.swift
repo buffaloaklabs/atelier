@@ -59,6 +59,19 @@
             #expect(try house.store(forRoom: "living-rect").room().roomType == .unspecified)
         }
 
+        @Test func anotherRoomKeepsItsOwnTypeAfterAChange() async throws {
+            let model = try await openGood()
+            await model.setRoomType(.homeOffice)
+            #expect(model.activeRoomType == .homeOffice)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            #expect(model.activeRoomType == .bedroom)
+            #expect(model.rooms.first { $0.id == "bedroom-rect" }?.roomType == .bedroom)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            #expect(model.activeRoomType == .homeOffice)
+        }
+
         @Test func aTypeChangeLeavesTheScoresChangeAlone() async throws {
             let model = try await openGood()
             #expect(model.lastDelta == nil)
