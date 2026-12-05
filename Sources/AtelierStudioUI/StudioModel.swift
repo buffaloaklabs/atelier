@@ -14,54 +14,54 @@
     /// - `apply`, `undo` and `redo` commit off the main actor (decision 250), one at a time in the order called. They
     ///   never throw: a refusal, an invalid result or a store error becomes `notice`.
     @MainActor @Observable
-    public final class StudioModel {
-        public struct RoomEntry: Identifiable, Equatable, Sendable {
+    final class StudioModel {
+        struct RoomEntry: Identifiable, Equatable, Sendable {
             /// The room's slug.
-            public var id: String
-            public var name: String
+            var id: String
+            var name: String
             /// What the room still needs from a person (`Room.annotationGaps`); 0 when the room cannot be read.
-            public var gapCount: Int
+            var gapCount: Int
             /// The room's type; `nil` when the room cannot be read.
-            public var roomType: RoomType?
+            var roomType: RoomType?
             /// Why the room cannot be opened, when it cannot.
-            public var problem: String?
+            var problem: String?
         }
 
-        public struct VariantEntry: Identifiable, Equatable, Sendable {
+        struct VariantEntry: Identifiable, Equatable, Sendable {
             /// The variant's name.
-            public var id: String
-            public var softScore: Double
-            public var isValid: Bool
+            var id: String
+            var softScore: Double
+            var isValid: Bool
             /// The profile the layout's provenance names, if any.
-            public var profileID: String?
+            var profileID: String?
             /// Why the variant cannot be read, when it cannot; it then reads as invalid with a score of 0.
-            public var problem: String?
+            var problem: String?
         }
 
-        public enum Mode: Equatable, Sendable {
+        enum Mode: Equatable, Sendable {
             case edit
             case compareAll
         }
 
         /// A message for the person; `offersReload` when the variant changed on disk (`EditSessionError.changedOnDisk`)
         /// or an edit's save could not be confirmed, so reading the variant again is the way on.
-        public struct Notice: Equatable, Sendable {
-            public var message: String
-            public var offersReload: Bool
+        struct Notice: Equatable, Sendable {
+            var message: String
+            var offersReload: Bool
 
-            public init(message: String, offersReload: Bool = false) {
+            init(message: String, offersReload: Bool = false) {
                 self.message = message
                 self.offersReload = offersReload
             }
         }
 
-        public private(set) var rooms: [RoomEntry] = []
-        public private(set) var selectedRoom: String?
+        private(set) var rooms: [RoomEntry] = []
+        private(set) var selectedRoom: String?
         /// The selected room's variants in the project's order, once evaluated; empty until then.
-        public private(set) var variants: [VariantEntry] = []
-        public private(set) var activeVariant: String?
+        private(set) var variants: [VariantEntry] = []
+        private(set) var activeVariant: String?
         /// The variant drawn beside the active one; its session is opened when it is set.
-        public var referenceVariant: String? {
+        var referenceVariant: String? {
             didSet {
                 guard let referenceVariant, referenceVariant != oldValue else { return }
                 openReference(referenceVariant)
@@ -69,45 +69,45 @@
         }
         /// Each variant's plan for the strip, built at `PlanCanvas.Detail.thumbnail`'s options off the main actor with
         /// the room's variants, and again after a commit changes that variant's layout.
-        public private(set) var thumbnails: [String: PlanScene] = [:]
-        public var mode: Mode = .edit
-        public var selectedItemID: String?
+        private(set) var thumbnails: [String: PlanScene] = [:]
+        var mode: Mode = .edit
+        var selectedItemID: String?
         /// The latest live check during a drag; `nil` outside one.
-        public internal(set) var liveCheck: LiveChecker.Check?
+        internal(set) var liveCheck: LiveChecker.Check?
         /// The item being dragged; `nil` outside a drag.
-        public internal(set) var draggedItemID: String?
+        internal(set) var draggedItemID: String?
         /// The drag's last accepted preview, drawn in place of the session's layout until the drag's commit lands.
-        public internal(set) var dragPreview: Layout?
+        internal(set) var dragPreview: Layout?
         /// The scene last rebuilt during a drag, with a live check's overlays (decision 256).
-        public internal(set) var dragScene: PlanScene?
+        internal(set) var dragScene: PlanScene?
         /// The repair last proposed for the active variant, shown in the repair sheet until accepted or dismissed.
-        public private(set) var repairProposal: RepairResult?
+        private(set) var repairProposal: RepairResult?
         /// Whether a repair is running.
-        public private(set) var isRepairing = false
+        private(set) var isRepairing = false
         /// How many items of the layout repaired were locked, which repair never moves.
-        public private(set) var repairLockedCount = 0
+        private(set) var repairLockedCount = 0
         /// The improvement last proposed for the active variant, shown in the improve sheet until accepted or dismissed.
-        public private(set) var improvementProposal: Improvement?
+        private(set) var improvementProposal: Improvement?
         /// Whether Improve's search is running.
-        public private(set) var isImproving = false
+        private(set) var isImproving = false
         /// How many items of the layout improved were locked, which Improve never moves.
-        public private(set) var improvementLockedCount = 0
+        private(set) var improvementLockedCount = 0
         /// Whether the window shows the sidebar of rooms; the toolbar and the View menu collapse and expand it.
-        public var showsSidebar = true
+        var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
-        public var isEditingText = false
+        var isEditingText = false
         /// The house's name, for the window's title.
-        public let houseName: String
+        let houseName: String
         /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
-        public private(set) var lastDelta: ReportDelta?
+        private(set) var lastDelta: ReportDelta?
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.
-        public var notice: Notice?
+        var notice: Notice?
         /// Compare All's table of every rule against every layout of the room; `nil` outside Compare All and while it
         /// is built.
-        public private(set) var comparison: ComparisonTable?
+        private(set) var comparison: ComparisonTable?
         /// The layouts whose plans Compare All draws over its table, at most three; `enterCompareAll` pins the active
         /// layout and the two others with the best plain scores, valid ones first.
-        public var pinnedVariants: [String] = [] {
+        var pinnedVariants: [String] = [] {
             didSet {
                 if pinnedVariants.count > StudioModel.maximumPinned {
                     pinnedVariants = Array(pinnedVariants.suffix(StudioModel.maximumPinned))
@@ -115,34 +115,34 @@
             }
         }
         /// The rule whose zones every pinned plan draws, and whose findings the inspector lists.
-        public var selectedRule: RuleID?
+        var selectedRule: RuleID?
         /// Whether the table lists hard rules first and then the rules on which the layouts differ most.
-        public var sortsByDifference = false
+        var sortsByDifference = false
         /// Whether the inspector's style fit section is open (decision 286).
-        public var showsStyleFit = true
+        var showsStyleFit = true
         /// The profile the style fit section measures a layout with no style against, chosen there; a layout with a
         /// style is measured against its own.
-        public var fitProfileID: String?
+        var fitProfileID: String?
         /// The last fit measured, with what it was measured from, so the inspector measures once per layout and
         /// profile.
         @ObservationIgnored var fitCache: (layout: Layout, profileID: String, fit: ProfileFit)?
         /// Whether the style gallery is up (decision 289).
-        public var showsStyleGallery = false
+        var showsStyleGallery = false
         /// The style photos, read when the gallery opens; `nil` before, or when the index cannot be read.
-        public internal(set) var photoLibrary: StylePhotoLibrary?
+        internal(set) var photoLibrary: StylePhotoLibrary?
         /// Why the style photos' index cannot be read, when it cannot.
-        public internal(set) var photoLibraryError: String?
+        internal(set) var photoLibraryError: String?
         /// The active layout's fit to each style, measured off the main actor when the gallery opens.
-        public internal(set) var galleryFits: GalleryFits?
+        internal(set) var galleryFits: GalleryFits?
         /// The style photos' folder: `StylePhotoLibrary.standardURL()`, a made-up one in tests.
         @ObservationIgnored var photoLibraryURL = StylePhotoLibrary.standardURL()
         /// The gallery's measuring and thumbnail loading, which a screenshot waits for.
         @ObservationIgnored var galleryTask: Task<Void, Never>?
         /// The style photos' thumbnails and larger images, cached for the window's life.
-        public let photoImages = StylePhotoImages()
+        let photoImages = StylePhotoImages()
 
         /// The active variant's session.
-        public var session: EditSession? {
+        var session: EditSession? {
             guard let selectedRoom, let activeVariant else { return nil }
             return sessions[StudioModel.key(selectedRoom, activeVariant)]
         }
@@ -171,7 +171,7 @@
         @ObservationIgnored var dragBounds: PlanScene.Size?
         /// The hard report of the released layout when the last live check was of an earlier one, shown until the
         /// drag's commit lands.
-        public internal(set) var releaseReport: RuleReport?
+        internal(set) var releaseReport: RuleReport?
         @ObservationIgnored var rebuildSchedule = SceneRebuildSchedule()
         /// The drags released whose commits have not landed, oldest first. When a drag ends without a move, or a
         /// release lands while a later one is still landing, the drawing falls back to the latest of these rather than
@@ -243,7 +243,7 @@
 
         }
 
-        public var isDragging: Bool { draggedItemID != nil }
+        var isDragging: Bool { draggedItemID != nil }
 
         /// The layouts Compare All's table was built from, by variant.
         @ObservationIgnored private(set) var comparisonLayouts: [String: Layout] = [:]
@@ -262,7 +262,7 @@
         /// The search Improve runs: `LayoutImprover.improve` with `ImproveOptions.standard`, about a second on
         /// `living-rect` in the app's release build. Tests put a stand-in here, so they exercise the model without a
         /// search, which a debug build runs far slower.
-        public typealias Improver = @Sendable (PreparedRoom, Layout, DesignProfile?) -> Improvement?
+        typealias Improver = @Sendable (PreparedRoom, Layout, DesignProfile?) -> Improvement?
         @ObservationIgnored var improver: Improver = { room, layout, profile in
             LayoutImprover.improve(prepared: room, layout: layout, profile: profile, options: .standard)
         }
@@ -284,7 +284,7 @@
             var room: PreparedRoom
         }
 
-        public init(house: House, playbook: Playbook?) {
+        init(house: House, playbook: Playbook?) {
             self.house = house
             houseName = (try? house.manifest().name) ?? "Drawing Room"
             self.playbook = playbook
@@ -293,7 +293,7 @@
 
         // MARK: Rooms and variants
 
-        public func reloadRooms() {
+        func reloadRooms() {
             do {
                 rooms = try house.rooms().map(StudioModel.entry)
             } catch {
@@ -316,7 +316,7 @@
             }
         }
 
-        public func selectRoom(_ slug: String) {
+        func selectRoom(_ slug: String) {
             let store: ProjectStore
             let prepared: PreparedRoom
             let manifest: ProjectManifest
@@ -353,7 +353,7 @@
             if comparing { Task { await enterCompareAll() } }
         }
 
-        public func selectVariant(_ name: String) {
+        func selectVariant(_ name: String) {
             // The style gallery speaks of the layout it opened over (decision 289).
             guard let openRoom, !showsStyleGallery else { return }
             cancelDrag()
@@ -379,7 +379,7 @@
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
         /// menu's Next Layout (1) and Previous Layout (-1). Nothing while the room's layouts are being evaluated, with
         /// fewer than two, during a drag, in Compare All, or while the style gallery is up.
-        public func selectAdjacentVariant(_ offset: Int) {
+        func selectAdjacentVariant(_ offset: Int) {
             guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
@@ -391,12 +391,12 @@
         }
 
         /// Collapses the sidebar when it shows, and expands it when it does not.
-        public func toggleSidebar() {
+        func toggleSidebar() {
             showsSidebar.toggle()
         }
 
         /// Rereads the active variant from disk, dropping its undo stack (after a `changedOnDisk` notice).
-        public func reloadActiveVariant() {
+        func reloadActiveVariant() {
             guard let openRoom, let activeVariant else { return }
             let key = StudioModel.key(openRoom.slug, activeVariant)
             do {
@@ -430,14 +430,14 @@
         }
 
         /// The session of a variant of the selected room already opened (the active one or the reference).
-        public func openedSession(_ variant: String) -> EditSession? {
+        func openedSession(_ variant: String) -> EditSession? {
             guard let selectedRoom else { return nil }
             return sessions[StudioModel.key(selectedRoom, variant)]
         }
 
         /// The full plan of a variant of the selected room whose session is open, with its report, built once per
         /// layout and report and kept until either changes.
-        public func planScene(for variant: String) -> PlanScene? {
+        func planScene(for variant: String) -> PlanScene? {
             guard let selectedRoom, let session = openedSession(variant) else { return nil }
             let key = StudioModel.key(selectedRoom, variant)
             if let cached = scenes[key], cached.layout == session.layout, cached.report == session.report {
@@ -454,7 +454,7 @@
         /// store refuses its own active variant, with the store's message. Waits first for the commits queued, so a
         /// save of that variant still landing cannot put it back after the store removed it (decision 266), and drops
         /// its session.
-        public func deleteVariant(_ name: String) async {
+        func deleteVariant(_ name: String) async {
             guard let openRoom else { return }
             let key = StudioModel.key(openRoom.slug, name)
             if activeKey == key {
@@ -498,7 +498,7 @@
         }
 
         /// The profile the layout's provenance names, when the playbook holds it; else `nil`.
-        public func profile(for layout: Layout) -> DesignProfile? {
+        func profile(for layout: Layout) -> DesignProfile? {
             StudioModel.profile(for: layout, in: playbook)
         }
 
@@ -637,7 +637,7 @@
         /// Applies one operation to the active variant through its session, off the main actor. Sets `lastDelta` when
         /// it applies, and `notice` when it is refused, does not validate or cannot be saved.
         @discardableResult
-        public func apply(_ operation: EditOperation) async -> EditOutcome? {
+        func apply(_ operation: EditOperation) async -> EditOutcome? {
             await commit { session throws(EditSessionError) in try session.apply(operation) }
         }
 
@@ -654,7 +654,7 @@
 
         /// Undoes the active variant's last step; nothing when there is none. A room-type step the room has moved past
         /// is dropped, and the notice says so (decision 287).
-        public func undo() async {
+        func undo() async {
             let variant = activeVariant
             _ = await commit { session throws(EditSessionError) in
                 try session.undo()
@@ -664,7 +664,7 @@
         }
 
         /// Redoes the active variant's last undone step; nothing when there is none.
-        public func redo() async {
+        func redo() async {
             let variant = activeVariant
             _ = await commit { session throws(EditSessionError) in
                 try session.redo()
@@ -688,15 +688,15 @@
         /// Whether Repair may start: a layout is open, no repair or Improve is running or proposed, no drag is under
         /// way, the window is not in Compare All and the style gallery is not up (decision 289). Repair and Improve
         /// never run together (decision 271).
-        public var canRepair: Bool {
+        var canRepair: Bool {
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
                 && !isDragging && mode == .edit && !showsStyleGallery
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.
-        public var canImprove: Bool { canRepair }
+        var canImprove: Bool { canRepair }
 
-        public func proposeRepair() async {
+        func proposeRepair() async {
             guard canRepair, let selectedRoom, let activeVariant, let session else { return }
             let key = StudioModel.key(selectedRoom, activeVariant)
             let layout = session.layout
@@ -725,7 +725,7 @@
         /// Replaces the layout with the proposal's as one undoable step named "Repair", actor `.solver`, once the edits
         /// queued before it have landed. A rejection, or a layout changed since the proposal, changes nothing and says
         /// why.
-        public func acceptRepair() async {
+        func acceptRepair() async {
             guard repairProposal != nil else { return }
             // An edit queued before the click lands first; one that changes the layout drops the proposal, with its
             // notice, so the repair cannot overwrite it (decision 266).
@@ -748,7 +748,7 @@
             }
         }
 
-        public func dismissRepair() {
+        func dismissRepair() {
             repairProposal = nil
             repairBasis = nil
         }
@@ -760,7 +760,7 @@
         /// proposal is shown in the improve sheet; a result that arrives after the variant or its layout changed is
         /// dropped, and a search under way is canceled, and stops, when the room, the variant or the mode changes. It
         /// does not start while Repair runs or is proposed, nor while another search runs.
-        public func proposeImprovement() async {
+        func proposeImprovement() async {
             guard canImprove, let selectedRoom, let activeVariant, let session else { return }
             let key = StudioModel.key(selectedRoom, activeVariant)
             let layout = session.layout
@@ -797,7 +797,7 @@
 
         /// Replaces the layout with the proposal's as one undoable step named "Improve", actor `.solver`, once the edits
         /// queued before it have landed. A layout changed since the proposal changes nothing and says why.
-        public func acceptImprovement() async {
+        func acceptImprovement() async {
             guard improvementProposal != nil else { return }
             await waitForQueuedCommits()
             guard let proposal = improvementProposal else { return }
@@ -814,7 +814,7 @@
             }
         }
 
-        public func dismissImprovement() {
+        func dismissImprovement() {
             improvementProposal = nil
             improvementBasis = nil
         }
@@ -934,7 +934,7 @@
         /// open session when it has one (else as stored) and judged under its own profile, after every commit queued
         /// before it has landed. A variant that cannot be read is left out. Pins the active layout and the two others
         /// with the best plain scores, valid ones first. `prebuilt` skips the build, for tests that share one table.
-        public func enterCompareAll() async {
+        func enterCompareAll() async {
             await enterCompareAll(prebuilt: nil)
         }
 
@@ -1009,7 +1009,7 @@
         }
 
         /// Returns to editing the active layout, its undo as it was; a table still being built is canceled.
-        public func leaveCompareAll() {
+        func leaveCompareAll() {
             comparisonTask?.cancel()
             comparisonTask = nil
             mode = .edit
@@ -1019,13 +1019,13 @@
         }
 
         /// Leaves Compare All to edit `variant` (a double click on its column).
-        public func edit(_ variant: String) {
+        func edit(_ variant: String) {
             leaveCompareAll()
             selectVariant(variant)
         }
 
         /// Pins `variant`, unpinning the earliest pinned when three already are, or unpins it.
-        public func togglePin(_ variant: String) {
+        func togglePin(_ variant: String) {
             if let index = pinnedVariants.firstIndex(of: variant) {
                 pinnedVariants.remove(at: index)
             } else {
@@ -1034,7 +1034,7 @@
         }
 
         /// The table's rows in the order shown: catalog order, or by difference.
-        public var displayedRows: [ComparisonTable.Row] {
+        var displayedRows: [ComparisonTable.Row] {
             guard let comparison else { return [] }
             return sortsByDifference ? comparison.sortedByDifference().rows : comparison.rows
         }
@@ -1042,7 +1042,7 @@
         /// The table's columns in the order shown, as indices into `comparison.columns` (and each row's cells): the
         /// pinned layouts first in pin order, so the one edited sits under the first plan, then the rest, valid ones
         /// first, by plain score (decision 265). The table itself keeps the project's order.
-        public var displayedColumns: [Int] {
+        var displayedColumns: [Int] {
             guard let columns = comparison?.columns else { return [] }
             let pinned = pinnedVariants.compactMap { variant in columns.firstIndex { $0.id == variant } }
             let rest = columns.indices.filter { !pinned.contains($0) }
@@ -1054,7 +1054,7 @@
         }
 
         /// A column of the table by variant.
-        public func comparisonColumn(_ variant: String) -> ComparisonTable.Column? {
+        func comparisonColumn(_ variant: String) -> ComparisonTable.Column? {
             comparison?.columns.first { $0.id == variant }
         }
 

@@ -5,44 +5,44 @@
     /// What the app was asked to open, from its command line: the house, a room, a layout and a reference, Compare All
     /// and its selected rule, an edit to make, a room type to set, the style gallery, and a screenshot to write before
     /// quitting, for UI checks (`just mac-app-shots`).
-    public struct StudioLaunchOptions: Sendable, Equatable {
+    struct StudioLaunchOptions: Sendable, Equatable {
         /// `--house <dir>`: open this house in place of `House.standardURL()`.
-        public var house: URL?
+        var house: URL?
         /// `--fixture-house <dir>`: build `FixtureHouse` there and open it.
-        public var fixtureHouse: URL?
+        var fixtureHouse: URL?
         /// `--room <slug>`
-        public var room: String?
+        var room: String?
         /// `--layout <variant>`
-        public var layout: String?
+        var layout: String?
         /// `--reference <variant>`
-        public var reference: String?
+        var reference: String?
         /// `--compare-all`
-        public var compareAll: Bool
+        var compareAll: Bool
         /// `--rule <rule-id>`: with `--compare-all`, the rule whose row is selected.
-        public var rule: String?
+        var rule: String?
         /// `--improve`: run Improve on the layout at launch, so a screenshot shows its sheet.
-        public var improve = false
+        var improve = false
         /// `--room-type <type>`: give the room this type at launch, as the inspector's Type picker would, so a
         /// screenshot shows the sidebar and the inspector after the change (`livingRoom`, …, `unspecified`).
-        public var roomType: RoomType?
+        var roomType: RoomType?
         /// `--style-gallery`: open the style gallery at launch, so a screenshot shows it.
-        public var styleGallery = false
+        var styleGallery = false
         /// `--hide-sidebar`: open with the sidebar collapsed.
-        public var hidesSidebar = false
+        var hidesSidebar = false
         /// `--screenshot <file.png>`: write the window to the file and quit.
-        public var screenshot: URL?
+        var screenshot: URL?
         /// `--move <item>@<x>,<z>`: move an item of the layout to a room point in meters, as a drag would, and select
         /// it, so a screenshot shows the inspector after an edit.
-        public var move: Move?
+        var move: Move?
         /// `--drag <item>@<x>,<z>`: grab an item and hold it at a room point without letting go, so a screenshot shows
         /// the window mid-drag, with the live check's plan and banner.
-        public var drag: Move?
+        var drag: Move?
 
-        public struct Move: Sendable, Equatable {
-            public var itemID: String
-            public var position: Vec2
+        struct Move: Sendable, Equatable {
+            var itemID: String
+            var position: Vec2
 
-            public init(itemID: String, position: Vec2) {
+            init(itemID: String, position: Vec2) {
                 self.itemID = itemID
                 self.position = position
             }
@@ -59,7 +59,7 @@
             }
         }
 
-        public init(
+        init(
             house: URL? = nil, fixtureHouse: URL? = nil, room: String? = nil, layout: String? = nil,
             reference: String? = nil, compareAll: Bool = false, screenshot: URL? = nil
         ) {
@@ -72,13 +72,13 @@
             self.screenshot = screenshot
         }
 
-        public enum ParseError: Error, Sendable, Equatable, CustomStringConvertible {
+        enum ParseError: Error, Sendable, Equatable, CustomStringConvertible {
             case unknownOption(String)
             case missingValue(String)
             case invalidValue(String, String)
             case conflicting(String, String)
 
-            public var description: String {
+            var description: String {
                 switch self {
                 case .unknownOption(let option): "Unknown option '\(option)'."
                 case .missingValue(let option): "'\(option)' needs a value."
@@ -90,7 +90,7 @@
 
         /// The options in `arguments`, a process's arguments with `argv[0]` first. Skips `argv[0]` and the `-NS…` and
         /// `-Apple…` pairs Cocoa and Xcode pass (`-NSDocumentRevisionsDebugMode YES`).
-        public static func parse(_ arguments: [String]) throws(ParseError) -> StudioLaunchOptions {
+        static func parse(_ arguments: [String]) throws(ParseError) -> StudioLaunchOptions {
             var options = StudioLaunchOptions()
             var remaining = arguments.dropFirst()[...]
             func value(for option: String) throws(ParseError) -> String {

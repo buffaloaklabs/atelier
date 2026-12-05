@@ -9,7 +9,7 @@
         /// The design profiles a style may be chosen from, each by its title: the playbook's, sorted by title, then the
         /// owner's personal profile when it loads (decision 293), which the picker, the Layout menu's Style submenu and
         /// the gallery all list from here.
-        public var styleChoices: [DesignProfile] {
+        var styleChoices: [DesignProfile] {
             let shipped = (playbook?.profiles ?? []).sorted { ($0.title, $0.id) < ($1.title, $1.id) }
             guard let personal = playbook?.personal, !shipped.contains(where: { $0.id == personal.id }) else {
                 return shipped
@@ -18,13 +18,13 @@
         }
 
         /// The profile ID the active layout's provenance names; `nil` for none.
-        public var activeStyleID: String? {
+        var activeStyleID: String? {
             session?.layout.provenance.profileID
         }
 
         /// The active layout's style for people: the profile's title, "None", or the ID with "(unknown)" when the
         /// playbook does not hold it, in which case the layout is judged as none.
-        public var activeStyleName: String {
+        var activeStyleName: String {
             guard let id = activeStyleID else { return "None" }
             return session?.profile?.title ?? StudioModel.unknownStyleName(id)
         }
@@ -36,13 +36,13 @@
 
         /// Whether the style may be changed: a layout is open, the window is not in Compare All, no drag is under way
         /// and no repair or Improve sheet is up, as for the other edits.
-        public var canChangeStyle: Bool {
+        var canChangeStyle: Bool {
             session != nil && mode == .edit && !isDragging && repairProposal == nil && improvementProposal == nil
         }
 
         /// Gives the active layout the style `profileID` (`nil` for none) as one undoable step, "Change Style", which
         /// rescores it under that profile. Nothing when the layout already has it or the style may not change.
-        public func setStyle(_ profileID: String?) async {
+        func setStyle(_ profileID: String?) async {
             guard canChangeStyle else { return }
             // Compared inside the commit, after the edits queued before it, as a nudge reads its item.
             await apply(computing: { session in
@@ -51,7 +51,7 @@
         }
 
         /// The profile the style fit section measures: the active layout's own, else the one chosen there.
-        public var fitProfile: DesignProfile? {
+        var fitProfile: DesignProfile? {
             if let profile = session?.profile { return profile }
             guard let id = fitProfileID else { return nil }
             return styleChoices.first { $0.id == id }
@@ -60,7 +60,7 @@
         /// The active layout's fit to `fitProfile`, measured by Core once per layout and profile. It reads the session's
         /// layout, not a drag's preview, so during a drag it holds its last value until the release lands (decision
         /// 286).
-        public var styleFit: ProfileFit? {
+        var styleFit: ProfileFit? {
             guard let session, let profile = fitProfile else { return nil }
             if let cached = fitCache, cached.profileID == profile.id, cached.layout == session.layout {
                 return cached.fit
@@ -72,7 +72,7 @@
 
         /// The findings the active layout's profile defers, one line each as `atelier check --profile` lists them; from
         /// the session's report, so they too hold during a drag.
-        public var deferralLines: [String] {
+        var deferralLines: [String] {
             (session?.report.deferrals ?? []).map(StyleFitText.deferralLine)
         }
 
@@ -81,7 +81,7 @@
         /// Opens the style gallery (decision 289): reads the photo library again, so photos added since show, measures
         /// the layout's fit to every style off the main actor, and decodes the thumbnails the gallery shows first.
         /// Nothing when the style may not change, since the gallery is the style picker.
-        public func openStyleGallery() {
+        func openStyleGallery() {
             guard canChangeStyle else { return }
             do throws(StylePhotoLibraryError) {
                 photoLibrary = try StylePhotoLibrary.load(at: photoLibraryURL)
@@ -95,12 +95,12 @@
         }
 
         /// Closes the style gallery.
-        public func closeStyleGallery() {
+        func closeStyleGallery() {
             showsStyleGallery = false
         }
 
         /// Chooses a style from the gallery: the same undoable "Change Style" as the picker's, then closes it.
-        public func chooseGalleryStyle(_ profileID: String?) async {
+        func chooseGalleryStyle(_ profileID: String?) async {
             guard canChangeStyle else { return }
             showsStyleGallery = false
             await setStyle(profileID)
@@ -108,7 +108,7 @@
 
         /// The photos the gallery shows for the profile `profileID` in the active room: up to three of the room's
         /// type, or of the living room for an `other` or unset room, labeled so. Empty with no library.
-        public func galleryPhotos(for profileID: String) -> StylePhotoSelection {
+        func galleryPhotos(for profileID: String) -> StylePhotoSelection {
             let roomType = session?.room.room.roomType ?? .unspecified
             guard let photoLibrary else {
                 let shown = StylePhotoSelection.photoRoomType(for: roomType)
@@ -119,7 +119,7 @@
 
         /// The gallery's short fit line for the profile `profileID`, in the style fit header's words ("5 of 8 targets
         /// met, mean miss 0.12"); "measuring…" until the fits of the layout shown are measured.
-        public func galleryFitLine(for profileID: String) -> String {
+        func galleryFitLine(for profileID: String) -> String {
             guard let session, let fits = galleryFits, fits.layout == session.layout,
                 let fit = fits.fits[profileID]
             else { return "measuring…" }
@@ -127,9 +127,9 @@
         }
 
         /// The fits to every style, for one layout.
-        public struct GalleryFits: Equatable, Sendable {
-            public var layout: Layout
-            public var fits: [String: ProfileFit]
+        struct GalleryFits: Equatable, Sendable {
+            var layout: Layout
+            var fits: [String: ProfileFit]
         }
 
         /// Waits for the gallery's fits and first thumbnails; for a screenshot and tests.

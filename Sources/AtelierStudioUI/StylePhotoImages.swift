@@ -8,30 +8,30 @@
     /// actor through ImageIO at the size shown and kept for the window's life, so reopening the gallery or scrolling
     /// it decodes nothing again. A file that cannot be decoded is remembered as failed and drawn as a placeholder.
     @MainActor @Observable
-    public final class StylePhotoImages {
+    final class StylePhotoImages {
         /// The pixels a thumbnail must cover: the gallery's 160 by 110 point cells (`StylePhotoThumbnail.size`) at 2x,
         /// for a Retina display.
         nonisolated static let thumbnailCover = (width: 320, height: 220)
         /// The longest side of the larger view in pixels.
         nonisolated static let largePixels = 1600
 
-        public private(set) var thumbnails: [URL: NSImage] = [:]
-        public private(set) var larges: [URL: NSImage] = [:]
+        private(set) var thumbnails: [URL: NSImage] = [:]
+        private(set) var larges: [URL: NSImage] = [:]
         /// The files that could not be decoded.
-        public private(set) var failed: Set<URL> = []
+        private(set) var failed: Set<URL> = []
         @ObservationIgnored private var loading: [String: Task<Void, Never>] = [:]
 
-        public init() {}
+        init() {}
 
         /// Decodes `url`'s thumbnail unless it is cached, failed or already loading; returns when it is done.
-        public func loadThumbnail(_ url: URL) async {
+        func loadThumbnail(_ url: URL) async {
             await load(url, pixels: nil, key: "t:\(url.path)") { image in
                 self.thumbnails[url] = image
             }
         }
 
         /// Decodes `url` at the larger view's size unless it is cached; returns when it is done.
-        public func loadLarge(_ url: URL) async {
+        func loadLarge(_ url: URL) async {
             await load(url, pixels: StylePhotoImages.largePixels, key: "l:\(url.path)") { image in
                 self.larges[url] = image
             }

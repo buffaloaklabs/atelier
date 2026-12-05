@@ -10,35 +10,26 @@
     /// During a drag (decision 256) the canvas moves the dragged items' existing drawing by `drag`'s translation on
     /// every frame, without a new scene; the caller rebuilds the scene, with the live check's overlays, when
     /// `SceneRebuildSchedule` says so, and always when the drag ends.
-    public struct PlanCanvas: View {
+    struct PlanCanvas: View {
         /// What to draw beyond the plan itself.
-        public struct Detail: OptionSet, Sendable {
-            public let rawValue: Int
-
-            public init(rawValue: Int) {
-                self.rawValue = rawValue
-            }
+        struct Detail: OptionSet, Sendable {
+            let rawValue: Int
 
             /// Text: the title, labels, tags and widths.
-            public static let text = Detail(rawValue: 1 << 0)
+            static let text = Detail(rawValue: 1 << 0)
             /// Dimension lines, rulers, the origin marker, the scale bar, the axis marker, the legend and leaders.
-            public static let annotations = Detail(rawValue: 1 << 1)
+            static let annotations = Detail(rawValue: 1 << 1)
 
-            public static let full: Detail = [.text, .annotations]
+            static let full: Detail = [.text, .annotations]
             /// For thumbnails: the room and its items alone, fitted to the floor rather than the whole canvas.
-            public static let thumbnail: Detail = []
+            static let thumbnail: Detail = []
         }
 
         /// Items whose drawing moves with a drag: the dragged item and anything resting on it.
-        public struct Drag: Sendable, Equatable {
-            public var itemIDs: Set<String>
+        struct Drag: Sendable, Equatable {
+            var itemIDs: Set<String>
             /// In room meters.
-            public var translation: Vec2
-
-            public init(itemIDs: Set<String>, translation: Vec2) {
-                self.itemIDs = itemIDs
-                self.translation = translation
-            }
+            var translation: Vec2
         }
 
         let scene: PlanScene
@@ -49,7 +40,7 @@
 
         @Environment(\.colorScheme) private var colorScheme
 
-        public init(
+        init(
             scene: PlanScene, detail: Detail = .full, zoom: Double = 1, pan: CGSize = .zero, drag: Drag? = nil
         ) {
             self.scene = scene
@@ -59,7 +50,7 @@
             self.drag = drag
         }
 
-        public var body: some View {
+        var body: some View {
             let theme = colorScheme == .dark ? PlanTheme.dark : PlanTheme.light
             let painter = PlanPainter(scene: scene, detail: detail, theme: theme, drag: drag)
             Canvas { context, size in

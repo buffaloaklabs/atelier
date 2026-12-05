@@ -8,28 +8,28 @@
     extension StudioModel {
         /// The layout drawn: the drag's last accepted preview while dragging (and until its commit lands), else the
         /// session's layout.
-        public var displayedLayout: Layout? {
+        var displayedLayout: Layout? {
             dragPreview ?? session?.layout
         }
 
         /// The report the inspector reads: during a drag, and from release until its commit lands, the hard report of
         /// the layout drawn (the latest live check's, else the released layout's, which a drag grabbed before that
         /// release lands starts with), so the invalid banner never drops out; else the session's.
-        public var displayedReport: RuleReport? {
+        var displayedReport: RuleReport? {
             if dragPreview != nil, let hard = liveCheck?.hard ?? releaseReport { return hard }
             return session?.report
         }
 
         /// The plan drawn on the canvas for the active variant: during a drag the scene last rebuilt with a live
         /// check's overlays, else the session's plan.
-        public var displayedScene: PlanScene? {
+        var displayedScene: PlanScene? {
             if let dragScene { return dragScene }
             return activeVariant.flatMap(planScene(for:))
         }
 
         /// What the canvas moves without a new scene: the items the drag moved, by how far they stand from where the
         /// drawn scene has them (decision 256).
-        public var canvasDrag: PlanCanvas.Drag? {
+        var canvasDrag: PlanCanvas.Drag? {
             guard let preview = dragPreview, let drawn = dragSceneLayout ?? session?.layout else { return nil }
             guard let itemID = draggedItemID, let moved = preview.item(itemID), let shown = drawn.item(itemID) else {
                 return nil
@@ -43,7 +43,7 @@
         // MARK: Selection
 
         /// Selects the topmost item at a room point (`ItemHitTest`); nothing there clears the selection.
-        public func select(at roomPoint: Vec2) {
+        func select(at roomPoint: Vec2) {
             guard let layout = displayedLayout else { return }
             selectedItemID = ItemHitTest.item(at: roomPoint, in: layout)
         }
@@ -55,7 +55,7 @@
         /// room meters. A gesture canceled with Escape is ignored until it ends (`CanvasGestureState`, decision 266).
         /// Returns whether this move began the gesture.
         @discardableResult
-        public func gestureMoved(_ gesture: Vec2, from start: Vec2?, to point: Vec2) -> Bool {
+        func gestureMoved(_ gesture: Vec2, from start: Vec2?, to point: Vec2) -> Bool {
             switch canvasGesture.changed(gesture) {
             case .ignore:
                 return false
@@ -82,7 +82,7 @@
         }
 
         /// Escape: abandons the drag and the rest of the gesture under way. Returns whether there was either.
-        public func escapePressed() -> Bool {
+        func escapePressed() -> Bool {
             let canceledGesture = canvasGesture.cancel()
             guard isDragging || canceledGesture else { return false }
             cancelDrag()
@@ -92,7 +92,7 @@
         // MARK: Dragging
 
         /// Starts dragging `itemID` from `roomPoint`. A locked item does not drag: the notice says how to unlock it.
-        public func beginDrag(itemID: String, at roomPoint: Vec2) {
+        func beginDrag(itemID: String, at roomPoint: Vec2) {
             cancelDrag()
             // The layout drawn, which holds a released drag's move until its commit lands, so grabbing the item again
             // meanwhile starts where it is drawn (decision 259).
@@ -147,7 +147,7 @@
 
         /// Moves the dragged item by the pointer's offset from where the drag began, through `EditSession.preview`; an
         /// accepted move is drawn and sent to the live checker, and a refused one keeps the last accepted preview.
-        public func drag(to roomPoint: Vec2) {
+        func drag(to roomPoint: Vec2) {
             guard var state = drag, let session, StudioModel.key(selectedRoom ?? "", activeVariant ?? "") == state.key
             else { return }
             state.pointer = roomPoint
@@ -221,7 +221,7 @@
         }
 
         /// Abandons the drag (Escape): nothing is applied, and the drawing falls back to a release still landing.
-        public func cancelDrag() {
+        func cancelDrag() {
             guard let state = drag else { return }
             stopDrag(state)
             showLatestRelease()
@@ -404,7 +404,7 @@
 
         /// Turns the selection to the next allowed yaw (`RotationStep`), counterclockwise or clockwise, from its yaw as it
         /// stands when the commit runs, so quick presses each turn one more step.
-        public func rotateSelected(counterclockwise: Bool) async {
+        func rotateSelected(counterclockwise: Bool) async {
             guard let session, let id = selectedItemID, let item = session.layout.item(id) else { return }
             guard
                 RotationStep.next(
@@ -426,21 +426,21 @@
 
         /// Moves the selection by `offset` meters from where it stands when the commit runs, one step each (the arrow
         /// keys: 1″, or 1′ with Shift).
-        public func nudgeSelected(by offset: Vec2) async {
+        func nudgeSelected(by offset: Vec2) async {
             guard let id = selectedItemID, session?.layout.item(id) != nil else { return }
             await apply(computing: { session in
                 session.layout.item(id).map { .move(itemID: id, position: $0.position + offset) }
             })
         }
 
-        public func setSelectedLocked(_ locked: Bool) async {
+        func setSelectedLocked(_ locked: Bool) async {
             guard let id = selectedItemID, session?.layout.item(id) != nil else { return }
             await apply(locked ? .lock(itemID: id) : .unlock(itemID: id))
         }
 
         /// Whether Delete removes the selection: an item is selected in the edited layout, no inspector text field has
         /// focus, no drag is under way, no repair or improvement sheet is up, and the window is not in Compare All.
-        public var canRemoveSelection: Bool {
+        var canRemoveSelection: Bool {
             guard let id = selectedItemID, mode == .edit, !isEditingText, !isDragging, repairProposal == nil,
                 improvementProposal == nil
             else { return false }
@@ -448,14 +448,14 @@
         }
 
         /// Removes the selection (and what rests on it); the selection clears when the removal applies.
-        public func removeSelected() async {
+        func removeSelected() async {
             guard let id = selectedItemID, session?.layout.item(id) != nil else { return }
             if case .applied = await apply(.remove(itemID: id)), selectedItemID == id { selectedItemID = nil }
         }
 
         /// Gives the selection a new size from text typed in feet and inches (`Length.parse`); `nil` or empty keeps a
         /// dimension. Text that is not a length changes nothing and says so.
-        public func resizeSelected(width: String?, depth: String?, height: String?) async {
+        func resizeSelected(width: String?, depth: String?, height: String?) async {
             guard let session, let id = selectedItemID, let item = session.layout.item(id) else { return }
             var typed: [Double?] = []
             for text in [width, depth, height] {
@@ -487,7 +487,7 @@
         }
 
         /// Adds a new floor item of `kind` (`ItemFactory`) at the room outline's centroid and selects it.
-        public func add(_ kind: FurnitureKind) async {
+        func add(_ kind: FurnitureKind) async {
             guard let session else { return }
             let item = ItemFactory.item(
                 kind: kind, at: session.room.room.outlinePolygon.centroid, in: session.layout)

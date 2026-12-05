@@ -3,12 +3,12 @@
     import Foundation
 
     /// A window's content as a PNG, drawn by the window itself, so it needs no screen-recording permission.
-    public enum WindowSnapshot {
-        public enum SnapshotError: Error, CustomStringConvertible {
+    enum WindowSnapshot {
+        enum SnapshotError: Error, CustomStringConvertible {
             case noContent
             case encoding
 
-            public var description: String {
+            var description: String {
                 switch self {
                 case .noContent: "The window has no content to draw."
                 case .encoding: "The window's picture could not be encoded as PNG."
@@ -19,7 +19,7 @@
         /// Writes the window's content view to `url` as PNG, creating its folder when needed, with the sheet the
         /// window shows, if any, drawn over it where it stands.
         @MainActor
-        public static func write(_ window: NSWindow, to url: URL) throws {
+        static func write(_ window: NSWindow, to url: URL) throws {
             let scale = window.backingScaleFactor
             var image = try picture(of: window, scale: scale)
             if let sheet = window.attachedSheet {
