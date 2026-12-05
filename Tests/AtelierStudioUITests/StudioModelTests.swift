@@ -31,20 +31,21 @@
             #expect(model.notice == nil)
         }
 
-        /// The canvas and the reference pane fit one region that holds both plans' drawings and leaves out the
-        /// canvas's empty margin (decision 298).
-        @Test func theCanvasFitsThePlansBothPanesDraw() async throws {
+        /// The canvas and the reference pane fit one region, the room's own drawing, which no edit or reference
+        /// changes (decisions 298 and 303).
+        @Test func theCanvasFitsTheRoomsDrawingWhateverTheLayout() async throws {
             let model = try await openLivingRect()
             let edited = try #require(model.planScene(for: "good"))
-            let alone = try #require(model.canvasRegion)
-            #expect(alone.contains(try #require(edited.contentBounds(leavingOut: PlanPainter.cornerStyles))))
+            let region = try #require(model.canvasRegion)
             // Smaller than the canvas: the empty band above the plan, where the title would go, is left out.
-            #expect((alone.maxX - alone.minX) * (alone.maxY - alone.minY) < edited.bounds.width * edited.bounds.height)
+            #expect(
+                (region.maxX - region.minX) * (region.maxY - region.minY) < edited.bounds.width * edited.bounds.height)
+            let floor = try #require(PlanPainter(scene: edited, detail: .full, theme: .light, drag: nil).floorBounds)
+            #expect(region.contains(floor))
             model.referenceVariant = "walkway-20-inches"
-            let reference = try #require(model.planScene(for: "walkway-20-inches"))
-            let both = try #require(model.canvasRegion)
-            #expect(both.contains(alone))
-            #expect(both.contains(try #require(reference.contentBounds(leavingOut: PlanPainter.cornerStyles))))
+            #expect(model.canvasRegion == region)
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            #expect(model.canvasRegion == region)
         }
 
         @Test func theSidebarCollapsesAndExpands() async throws {
