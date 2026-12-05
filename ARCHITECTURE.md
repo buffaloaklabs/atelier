@@ -336,7 +336,7 @@ Furniture keeps to the room's allowed directions unless a profile has `allowsAng
 
 ### Profile commands
 
-- `atelier profiles list` prints each loaded profile's ID, kind, title, targets, what it allows and its warnings; `atelier profiles fit <room> <layout> [--profile <id>]… [--profiles all] [--json]` prints the layout's readings and, per profile, each target, whether it is met and its miss, and with no profile the readings alone. Both exit 2 on an unknown profile or when something cannot be loaded.
+- `atelier profiles list` prints each loaded profile's ID, kind, title, targets, what it allows and its warnings; `atelier profiles fit <room> <layout> [--profile <id>]… [--profiles all] [--json]` prints the layout's readings, each named in words as the studio names it and then by its ID (`TendencyMeasure.displayName`, decision 292: "Seats with a table and lamp (seatsServed)"), and, per profile, each target, whether it is met and its miss, and with no profile the readings alone; `--json` is unchanged. Both exit 2 on an unknown profile or when something cannot be loaded.
 - `atelier check <room> <layout> --profile <id>` evaluates under the profile, or, without the flag, under the profile the layout's provenance names when the playbook holds it (a layout naming one it does not hold is checked with none, with a note). The header adds the profile and the score without deferrals, and one `DEFERRED <rule> → <dimension>` line per deferral.
 
 ## Profile fit

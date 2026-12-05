@@ -60,30 +60,10 @@ public enum StyleFitText {
         }
     }
 
-    /// A reading's name in words, as the inspector's findings name their rules in words; the CLI's `profiles fit`
-    /// prints the raw value (`seatsServed`), which the row keeps as its help text.
+    /// A reading's name in words (`TendencyMeasure.displayName`, which `atelier profiles fit` prints too), as the
+    /// inspector's findings name their rules in words; the row keeps the raw value (`seatsServed`) as its help text.
     public static func name(of measure: TendencyMeasure) -> String {
-        switch measure {
-        case .openFloor: "Open floor"
-        case .symmetry: "Symmetry about the focal point"
-        case .focalAxisOffset: "Group off the focal axis"
-        case .floated: "Seats floated off the walls"
-        case .seatingGroups: "Seating groups"
-        case .seatsServed: "Seats with a table and lamp"
-        case .lowness: "Low seats and tables"
-        case .tallPieces: "Tall pieces"
-        case .tallPiecesAgainstWalls: "Tall pieces against walls"
-        case .lampsPerTenSquareMeters: "Lamps for the floor area"
-        case .ceilingLightShare: "Ceiling lights' share"
-        case .rugs: "Rugs"
-        case .rugsOffDirections: "Rugs turned off the room's lines"
-        case .plants: "Plants"
-        case .angledPieces: "Angled pieces"
-        case .storageWalls: "Walls with storage"
-        case .casesUnderWindows: "Low cases under windows"
-        case .naturalFocalZones: "Seating facing a window or fire"
-        case .diningGap: "Dining apart from lounge seats"
-        }
+        measure.displayName
     }
 
     /// "5 of 7 targets met, mean miss 0.12", as the CLI's header says it; "nothing to measure" when no target has a

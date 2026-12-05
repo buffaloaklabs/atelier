@@ -183,6 +183,12 @@ public struct ProfilesCommand: ParsableCommand {
             }
         }
 
+        /// A reading as the table names it: its name in words, as the studio shows it, then its ID, as `--json` and
+        /// the profiles' targets write it (decision 292): "Seats with a table and lamp (seatsServed)".
+        static func readingName(_ measure: TendencyMeasure) -> String {
+            "\(measure.displayName) (\(measure.rawValue))"
+        }
+
         /// One profile's fit, or the readings alone with no profile: a header, then a line per reading.
         static func table(_ fit: ProfileFit, profile: DesignProfile?) -> String {
             var lines: [String] = []
@@ -194,9 +200,10 @@ public struct ProfilesCommand: ParsableCommand {
             } else {
                 lines.append("Readings, no profile:")
             }
-            let width = TendencyMeasure.allCases.map(\.rawValue.count).max() ?? 0
+            let width = TendencyMeasure.allCases.map { Self.readingName($0).count }.max() ?? 0
             for reading in fit.readings {
-                let name = reading.measure.rawValue.padding(toLength: width, withPad: " ", startingAt: 0)
+                let name = Self.readingName(reading.measure).padding(
+                    toLength: width, withPad: " ", startingAt: 0)
                 var line = "  \(name)  \(ProfilesCommand.value(reading.value, of: reading.measure))"
                 if profile != nil {
                     if let target = reading.target {

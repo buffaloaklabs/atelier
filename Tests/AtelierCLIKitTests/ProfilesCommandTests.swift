@@ -75,7 +75,8 @@ struct ProfilesCommandTests {
             lines.first?.hasPrefix("japandi (\(profile.title)): \(fit.inside) of \(fit.targeted) targets met")
                 == true, "\(result.output)")
         for reading in fit.readings {
-            let line = try #require(lines.first { $0.hasPrefix("  \(reading.measure.rawValue) ") }, "\(reading)")
+            let name = "\(reading.measure.displayName) (\(reading.measure.rawValue))"
+            let line = try #require(lines.first { $0.hasPrefix("  \(name) ") }, "\(reading)")
             if let target = reading.target {
                 #expect(line.contains(ProfilesCommand.describe(target)), "\(line)")
                 #expect(line.contains(reading.inside == true ? "inside" : "outside") || reading.inside == nil)
@@ -94,8 +95,9 @@ struct ProfilesCommandTests {
         let result = try run(["fit", "living-rect", "good"])
         #expect(result.status == 0, "\(result.errors)")
         #expect(result.output.hasPrefix("Readings, no profile:"), "\(result.output)")
+        // Each reading in words, as the studio names it, with its ID (decision 292).
         for measure in TendencyMeasure.allCases {
-            #expect(result.output.contains("  \(measure.rawValue) "), "\(measure)")
+            #expect(result.output.contains("  \(measure.displayName) (\(measure.rawValue)) "), "\(measure)")
         }
         #expect(!result.output.contains("target"))
     }

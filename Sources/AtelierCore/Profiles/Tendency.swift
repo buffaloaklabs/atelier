@@ -54,6 +54,32 @@ public enum TendencyMeasure: String, Codable, Sendable, CaseIterable {
     case naturalFocalZones
     case diningGap
 
+    /// The reading's name in words for people, which the studio's style fit section and `atelier profiles fit` both
+    /// print (decision 292): "Seats with a table and lamp" for `seatsServed`.
+    public var displayName: String {
+        switch self {
+        case .openFloor: "Open floor"
+        case .symmetry: "Symmetry about the focal point"
+        case .focalAxisOffset: "Group off the focal axis"
+        case .floated: "Seats floated off the walls"
+        case .seatingGroups: "Seating groups"
+        case .seatsServed: "Seats with a table and lamp"
+        case .lowness: "Low seats and tables"
+        case .tallPieces: "Tall pieces"
+        case .tallPiecesAgainstWalls: "Tall pieces against walls"
+        case .lampsPerTenSquareMeters: "Lamps for the floor area"
+        case .ceilingLightShare: "Ceiling lights' share"
+        case .rugs: "Rugs"
+        case .rugsOffDirections: "Rugs turned off the room's lines"
+        case .plants: "Plants"
+        case .angledPieces: "Angled pieces"
+        case .storageWalls: "Walls with storage"
+        case .casesUnderWindows: "Low cases under windows"
+        case .naturalFocalZones: "Seating facing a window or fire"
+        case .diningGap: "Dining apart from lounge seats"
+        }
+    }
+
     /// The dimension this reading is a part of.
     public var dimension: TendencyDimension {
         switch self {
