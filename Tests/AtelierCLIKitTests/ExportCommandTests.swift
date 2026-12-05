@@ -3,6 +3,8 @@ import Foundation
 import Testing
 
 @testable import AtelierCLIKit
+@testable import AtelierCore
+@testable import AtelierStudio
 
 struct ExportCommandTests {
     private func export(_ arguments: [String]) throws -> (output: String, errors: String) {
@@ -101,5 +103,30 @@ struct ExportCommandTests {
         #expect(throws: (any Error).self) {
             try ExportUSDZCommand.parse(["living-rect", "--wall-opacity", "0", "--output", "room.usdz"])
         }
+    }
+
+    /// `--pieces` reads a catalog through `PieceCatalog`: a piece whose model cannot be measured is drawn as a box,
+    /// with a note, and the export still succeeds (decision 312). The model here is made up and no USD.
+    @Test func exportReadsPiecesFromACatalog() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let pieces = directory.appendingPathComponent("pieces")
+        let catalog = PieceCatalog(url: pieces)
+        let piece = try catalog.add(
+            PieceDraft(name: "Harbor Sofa", kind: .sofa, size: ItemSize(width: 2.134, depth: 0.94, height: 0.838)))
+        let model = directory.appendingPathComponent("made-up.usdz")
+        try (Data([0x50, 0x4B, 0x03, 0x04]) + Data(repeating: 1, count: 60)).write(to: model)
+        try catalog.attachModel(from: model, to: piece.id)
+        var layout = try FixtureCatalog(root: fixturesRoot).layout(room: "living-rect", variant: "good")
+        let index = try #require(layout.items.firstIndex { $0.id == "sofa-1" })
+        layout.items[index].pieceID = piece.id
+        let layoutURL = directory.appendingPathComponent("good.layout.json")
+        try ContractCoding.encoder.encode(layout).write(to: layoutURL)
+        let url = directory.appendingPathComponent("living-rect.usdz")
+        let result = try export(["living-rect", layoutURL.path, "--pieces", pieces.path, "--output", url.path])
+        #expect(result.errors.isEmpty)
+        #expect(result.output.contains("Note: sofa-1: its model is drawn as a box"))
+        #expect(result.output.hasSuffix("Wrote \(url.path)\n"))
+        #expect(FileManager.default.fileExists(atPath: url.path))
     }
 }

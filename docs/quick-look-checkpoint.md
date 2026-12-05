@@ -70,6 +70,20 @@ For each measurement, move the model so one of its edges lines up with something
 
 If you are short of time, measure the first four rows and the sofa's length.
 
+## 4a. A piece's own model (optional)
+
+When a piece in your catalog has a 3D model attached, and a layout puts that piece on an item, export the room with the
+catalog so the item is drawn as the model:
+
+```bash
+swift run atelier export usdz <room> <layout.json> --pieces "$HOME/Library/Application Support/Atelier/house/pieces" --output ~/Desktop/room.usdz
+```
+
+The command prints a note for any piece whose model it drew as a plain box instead, with the reason. On the headset,
+check that the model stands on the floor where the box would, faces the same way as the box's darker front strip did,
+and measures what the piece's width, depth and height say. A model facing another way is the one thing the export
+cannot see.
+
 ## 5. Report back
 
 Tell the developer:

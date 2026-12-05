@@ -48,6 +48,8 @@ let package = Package(
             name: "AtelierCLIKit",
             dependencies: [
                 "AtelierCore", "AtelierDesigner", "AtelierEvals", "AtelierUSD",
+                // `PieceCatalog`'s checked reading for `export usdz --pieces` (decision 312).
+                "AtelierStudio",
                 // The CLI-backed models and the registry; macOS only.
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
@@ -68,7 +70,7 @@ let package = Package(
             ]
         ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
-        .testTarget(name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"]),
+        .testTarget(name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"], resources: [.copy("Resources")]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
         // Also makes `swift test` compile every view, so `just check` catches a broken app without `xcodebuild`.
         .testTarget(name: "AtelierStudioUITests", dependencies: ["AtelierStudioUI", "AtelierStudio"]),

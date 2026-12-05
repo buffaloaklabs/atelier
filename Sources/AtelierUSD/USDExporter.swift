@@ -15,6 +15,10 @@ import USDKit
 /// - `Items/<item>`: one transform per item, at its position and elevation and turned by its yaw about +Y (USD's
 ///   `rotateY`, which turns +z toward +x as `yawDegrees` does), holding a `Body` box at the item's size and, for a
 ///   kind with a front (`FurnitureKind.hasFront`), a darker `Front` strip across the top of its front face. A rug is `rugHeight` high.
+///   An item whose piece has a model in `USDExportOptions.pieceModels` holds `Model` instead: a transform that scales
+///   and moves the model so its bounds fill the item's size from y = 0 up, centered on the item (turning a Z-up model
+///   to Y up), over `Asset`, which references the model's `defaultPrim`, or its first root prim with a note. A model
+///   that cannot be measured is drawn as the box, with a note (decision 312).
 /// - `Looks/<material>`: matte `UsdPreviewSurface` materials, neutral for the shell and one color per group of kinds
 ///   (`Palette`).
 ///
@@ -30,16 +34,18 @@ public enum USDExporter {
     /// Writes `room` and `layout` to `url`, which must end in `.usdz`. Both are validated first, which throws
     /// `AtelierCore.ValidationError`; a path that is not `.usdz`, or a failed write, throws `USDExportError`. The file
     /// is written beside `url` and renamed into place, so a failed export leaves no partial file.
+    @discardableResult
     public static func export(
         room: Room, layout: Layout?, to url: URL, options: USDExportOptions = .standard
-    ) throws {
+    ) throws -> USDExportResult {
         guard url.pathExtension.lowercased() == "usdz" else { throw USDExportError.notUSDZ(url.path) }
         guard options.wallOpacity.isFinite, options.wallOpacity > 0, options.wallOpacity <= 1 else {
             throw USDExportError.wallOpacityOutOfRange(options.wallOpacity)
         }
         let room = try room.validated()
         let layout = try layout?.validated(in: room)
-        let stage = try makeStage(room: room, layout: layout, options: options)
+        var notes: [String] = []
+        let stage = try makeStage(room: room, layout: layout, options: options, notes: &notes)
 
         // Checked first, so an unwritable folder is reported in our words, naming the output rather than the
         // temporary file, and before USD prints its own error.
@@ -69,10 +75,19 @@ public enum USDExporter {
             try? FileManager.default.removeItem(at: temporary)
             throw USDExportError.writeFailed(url.path, reason)
         }
+        return USDExportResult(notes: notes)
     }
 
     /// The stage for a validated room and layout.
     static func makeStage(room: Room, layout: Layout?, options: USDExportOptions) throws -> USDStage {
+        var notes: [String] = []
+        return try makeStage(room: room, layout: layout, options: options, notes: &notes)
+    }
+
+    /// The stage, noting each model drawn as a box and why, and each referenced through its first root prim.
+    static func makeStage(
+        room: Room, layout: Layout?, options: USDExportOptions, notes: inout [String]
+    ) throws -> USDStage {
         let stage = USDStage()
         stage.upAxis = USDToken("Y")
         stage.metersPerUnit = 1
@@ -127,20 +142,31 @@ public enum USDExporter {
         if let layout {
             writer.define("/Room/Items", type: "Xform")
             for (item, name) in zip(layout.items, USDNames.primNames(for: layout.items.map(\.id))) {
-                try addItem(item, at: "/Room/Items/\(name)", writer: writer)
+                try addItem(item, at: "/Room/Items/\(name)", writer: writer, models: options.pieceModels, notes: &notes)
             }
         }
         return stage
     }
 
     /// An item's transform and its boxes, in its own frame: centered on the origin, front toward +z, from y = 0 up.
-    private static func addItem(_ item: PlacedItem, at path: String, writer: StageWriter) throws {
+    private static func addItem(
+        _ item: PlacedItem, at path: String, writer: StageWriter, models: [String: URL], notes: inout [String]
+    ) throws {
         let prim = writer.define(path, type: "Xform", displayName: item.id)
         prim.addTransformOperation(type: .translate)
         prim.addTransformOperation(type: .rotateY)
         prim.attribute(named: USDToken("xformOp:translate"))
             .setValue(USDValue.Vec3d(item.position.x, item.elevation, item.position.z))
         prim.attribute(named: USDToken("xformOp:rotateY")).setValue(item.yawDegrees)
+        if let pieceID = item.pieceID, let model = models[pieceID] {
+            switch addModel(model, of: item, at: path, writer: writer) {
+            case .success(let note):
+                if let note { notes.append(note) }
+                return
+            case .failure(let error):
+                notes.append("\(item.id): its model is drawn as a box: \(error.description)")
+            }
+        }
 
         let width = item.size.width
         let depth = item.size.depth
@@ -165,8 +191,77 @@ public enum USDExporter {
         try writer.mesh("\(path)/Front", marker, material: group.materialName + "Front")
     }
 
+    /// `Model` under the item: the model's bounds scaled to the item's size, standing on y = 0 and centered, over
+    /// `Asset`, which references the model. A note when the model has no `defaultPrim`.
+    private static func addModel(
+        _ url: URL, of item: PlacedItem, at path: String, writer: StageWriter
+    ) -> Result<String?, PieceModelError> {
+        let measured: (min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool)
+        let target: USDLayer.Path
+        let usedRoot: Bool
+        do throws(PieceModelError) {
+            measured = try PieceModelCheck.measure(modelAt: url)
+            (target, usedRoot) = try referencedPrim(in: url)
+        } catch {
+            return .failure(error)
+        }
+        let bounds = measured.bounds
+        guard bounds.width > 0, bounds.depth > 0, bounds.height > 0 else { return .failure(.noMeshes) }
+        let metersPerUnit = (try? USDStage.open(url).metersPerUnit).flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? 1
+        let scale = SIMD3(
+            item.size.width / bounds.width, item.size.height / bounds.height, item.size.depth / bounds.depth)
+        let center = (measured.min + measured.max) / 2
+        let translate = SIMD3(-scale.x * center.x, -scale.y * measured.min.y, -scale.z * center.z)
+        let model = writer.define("\(path)/Model", type: "Xform")
+        model.addTransformOperation(type: .translate)
+        model.addTransformOperation(type: .scale)
+        model.attribute(named: USDToken("xformOp:translate")).setValue(
+            USDValue.Vec3d(translate.x, translate.y, translate.z))
+        model.attribute(named: USDToken("xformOp:scale")).setValue(
+            USDValue.Vec3d(scale.x * metersPerUnit, scale.y * metersPerUnit, scale.z * metersPerUnit))
+        if measured.zUp {
+            model.addTransformOperation(type: .rotateX)
+            model.attribute(named: USDToken("xformOp:rotateX")).setValue(-90.0)
+        }
+        let asset = writer.define("\(path)/Model/Asset", type: "Xform")
+        do {
+            try asset.references.add(USDPrim.Reference(assetPath: url.path, primPath: target))
+        } catch {
+            return .failure(.unreadable(String(describing: error)))
+        }
+        return .success(
+            usedRoot
+                ? "\(item.id): its model has no default prim, so its first root prim, \(target.description), is used"
+                : nil)
+    }
+
+    /// The prim a model is referenced through: its `defaultPrim`, else its first root prim (`true`).
+    private static func referencedPrim(in url: URL) throws(PieceModelError) -> (USDLayer.Path, Bool) {
+        let stage: USDStage
+        do {
+            stage = try USDStage.open(url)
+        } catch {
+            throw .unreadable(String(describing: error))
+        }
+        if let prim = stage.defaultPrim { return (prim.path, false) }
+        guard let first = stage.allDescendants.first(where: { $0.parent?.path == .absoluteRoot }) else {
+            throw .noMeshes
+        }
+        return (first.path, true)
+    }
+
     private static func box(width: Double, depth: Double, centerZ: Double) -> OrientedBox {
         OrientedBox(center: Vec2(x: 0, z: centerZ), width: width, depth: depth, yawDegrees: 0)
+    }
+}
+
+/// What an export noted: a model drawn as a box and why, a model referenced through its first root prim for want of a
+/// `defaultPrim`.
+public struct USDExportResult: Sendable, Equatable {
+    public var notes: [String]
+
+    public init(notes: [String]) {
+        self.notes = notes
     }
 }
 

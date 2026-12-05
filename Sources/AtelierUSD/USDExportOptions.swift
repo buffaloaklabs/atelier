@@ -9,9 +9,14 @@ public struct USDExportOptions: Sendable, Equatable {
     /// The walls' opacity, in (0, 1]. Below 1 the walls are translucent; their geometry does not change.
     public var wallOpacity: Double
 
-    public init(includeCeiling: Bool = false, wallOpacity: Double = 1.0) {
+    /// Model files by piece ID. An item whose `pieceID` is here is drawn as its model, scaled to the item's size, in
+    /// place of its box; any other item is drawn as before (decision 312).
+    public var pieceModels: [String: URL]
+
+    public init(includeCeiling: Bool = false, wallOpacity: Double = 1.0, pieceModels: [String: URL] = [:]) {
         self.includeCeiling = includeCeiling
         self.wallOpacity = wallOpacity
+        self.pieceModels = pieceModels
     }
 
     /// No ceiling, opaque walls.

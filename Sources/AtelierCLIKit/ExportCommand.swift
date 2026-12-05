@@ -1,5 +1,6 @@
 import ArgumentParser
 import AtelierCore
+import AtelierStudio
 import AtelierUSD
 import Foundation
 
@@ -21,7 +22,9 @@ public struct ExportUSDZCommand: ParsableCommand {
         abstract: "Write a room, and optionally a layout, as a USDZ file for Quick Look at true scale.",
         discussion: """
             Meters, Y up, in the room's own frame. Walls are 10 cm thick outside the wall line, so the room's inside \
-            measures what the room file says. Exits 2 on a usage or load error.
+            measures what the room file says. With --pieces, an item naming a piece of that catalog whose model passes \
+            the catalog's checks is drawn as the model, scaled to the item's size; the export prints a note for each \
+            model drawn as a box. Exits 2 on a usage or load error.
             """
     )
 
@@ -40,13 +43,16 @@ public struct ExportUSDZCommand: ParsableCommand {
     @Option(help: "The walls' opacity, greater than 0 and at most 1; below 1 the walls are translucent.")
     var wallOpacity = 1.0
 
+    @Option(help: "A house's pieces folder, holding catalog.json and models/, whose models replace the pieces' boxes.")
+    var pieces: String?
+
     /// Where fixture names are looked up; tests point it at the repo's fixtures.
     var fixturesRoot: URL?
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case room, layout, output, ceiling, wallOpacity
+        case room, layout, output, ceiling, wallOpacity, pieces
     }
 
     public func validate() throws {
@@ -80,13 +86,34 @@ public struct ExportUSDZCommand: ParsableCommand {
             throw ExitCode(2)
         }
 
+        var models: [String: URL] = [:]
+        var notes: [String] = []
+        if let pieces {
+            let catalog = PieceCatalog(url: URL(fileURLWithPath: pieces))
+            let listed: [Piece]
+            do {
+                listed = try catalog.pieces()
+            } catch {
+                print(error.description, to: &errors)
+                throw ExitCode(2)
+            }
+            let named = Set(loadedLayout?.items.compactMap(\.pieceID) ?? [])
+            for piece in listed where named.contains(piece.id) && piece.modelFile != nil {
+                switch catalog.modelURL(for: piece) {
+                case .success(let file): models[piece.id] = file
+                case .failure(let problem): notes.append("\(piece.id): its model is drawn as a box: \(problem)")
+                }
+            }
+        }
+
         let url = URL(fileURLWithPath: output)
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try USDExporter.export(
+            let result = try USDExporter.export(
                 room: loadedRoom, layout: loadedLayout, to: url,
-                options: USDExportOptions(includeCeiling: ceiling, wallOpacity: wallOpacity))
+                options: USDExportOptions(includeCeiling: ceiling, wallOpacity: wallOpacity, pieceModels: models))
+            notes += result.notes
         } catch let error as USDExportError {
             print(error.description, to: &errors)
             throw ExitCode.failure
@@ -94,6 +121,7 @@ public struct ExportUSDZCommand: ParsableCommand {
             print("Could not write \(url.path): \(error.localizedDescription)", to: &errors)
             throw ExitCode.failure
         }
+        for note in notes { print("Note: \(note)", to: &standardOutput) }
         print("Wrote \(url.path)", to: &standardOutput)
     }
 }
