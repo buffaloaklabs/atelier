@@ -211,7 +211,9 @@ private struct SceneBuilder {
         }
         if options.showTitle, let report {
             let failing = orderedUnique(
-                report.findings.filter { $0.severity == .hard && $0.status == .fail }.map(\.ruleID.rawValue))
+                report.findings.filter { $0.severity == .hard && $0.status == .fail }.map {
+                    RuleCatalog.displayName(of: $0.ruleID)
+                })
             var status = report.isValid ? "VALID" : "INVALID, fails \(failing.joined(separator: ", "))"
             status += String(format: " · soft score %.2f", report.softScore)
             addFixedText(
@@ -578,7 +580,8 @@ private struct SceneBuilder {
         }
     }
 
-    /// A hard failure's tag, "rule: value", and what it goes beside: the first item the finding names, else its first
+    /// A hard failure's tag, "rule: value" with the rule named for people (`RuleCatalog.displayName(of:)`, decision
+    /// 294), and what it goes beside: the first item the finding names, else its first
     /// violation shape, else its first opening. The value is the first measurement outside its acceptable range (else
     /// the first), in feet and inches for a length, followed by what it measures when that is not a width or a clear
     /// depth (`PlanSceneBuilder.valueNoun(of:in:)`).
@@ -587,7 +590,7 @@ private struct SceneBuilder {
             finding.measurements.first { measurement in
                 measurement.acceptable.map { !$0.contains(measurement.value) } ?? false
             } ?? finding.measurements.first
-        var text = finding.ruleID.rawValue
+        var text = RuleCatalog.displayName(of: finding.ruleID)
         if let measurement {
             text += ": " + SceneBuilder.shortValue(measurement)
             if let noun = PlanSceneBuilder.valueNoun(of: measurement, in: finding) { text += " " + noun }

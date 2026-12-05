@@ -17,6 +17,6 @@ struct RenderedPlanSVGTests {
         for item in layout.items where item.mount == .floor {
             #expect(svg.contains(item.id), "\(item.id)")
         }
-        #expect(svg.contains("doorSwingClear"))
+        #expect(svg.contains("Door swing clear"))
     }
 }

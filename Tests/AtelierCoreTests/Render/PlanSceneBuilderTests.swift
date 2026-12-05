@@ -142,19 +142,19 @@ struct PlanSceneBuilderTests {
         let scene = try fixtureScene("living-rect", "walkway-20-inches", withReport: true)
         #expect(scene.polygons(style: .violation, subject: "sofa-1").count == 1)
         let tags = scene.texts(style: .violation).map { $0.lines.joined(separator: " ") }
-        #expect(tags.contains("passageConnectivity: 1′ 8″"), "\(tags)")
+        #expect(tags.contains("Everything reachable: 1′ 8″"), "\(tags)")
         let notch = try fixtureScene("living-l-shaped", "armchair-in-notch", withReport: true)
         let notchTags = notch.texts(style: .violation).map { $0.lines.joined(separator: " ") }
-        #expect(notchTags.contains { $0.hasPrefix("containment: ") }, "\(notchTags)")
+        #expect(notchTags.contains { $0.hasPrefix("Inside the room: ") }, "\(notchTags)")
     }
 
     /// The re-review's N3: a tag whose value is not a width says what it measures, after the value; a width's tag
     /// stays as it was.
     @Test(arguments: [
-        ("living-rect", "table-overlaps-sofa", "noOverlap: 1′ 4½″ overlap"),
-        ("living-l-shaped", "armchair-in-notch", "containment: 1′ 8½″ outside"),
-        ("living-dining-open", "sideboard-on-column", "fixedFeatureClear: 1′ 3″ overlap"),
-        ("living-rect", "walkway-20-inches", "passageConnectivity: 1′ 8″"),
+        ("living-rect", "table-overlaps-sofa", "No overlapping items: 1′ 4½″ overlap"),
+        ("living-l-shaped", "armchair-in-notch", "Inside the room: 1′ 8½″ outside"),
+        ("living-dining-open", "sideboard-on-column", "Fixed features clear: 1′ 3″ overlap"),
+        ("living-rect", "walkway-20-inches", "Everything reachable: 1′ 8″"),
     ])
     func aTagNamesWhatItsValueMeasuresUnlessItIsAWidth(room: String, variant: String, tag: String) throws {
         let scene = try fixtureScene(room, variant, withReport: true)
@@ -180,8 +180,8 @@ struct PlanSceneBuilderTests {
             let scene = PlanSceneBuilder.build(room: room, layout: layout, report: report, options: PlanOptions())
             return scene.texts(style: .violation).map { $0.lines.joined(separator: " ") }
         }
-        #expect(tags(offWall: 0).contains { $0.hasPrefix("containment: ") && $0.hasSuffix(" over \(window.id)") })
-        #expect(tags(offWall: 0.3).contains { $0.hasPrefix("containment: ") && $0.hasSuffix(" off the wall") })
+        #expect(tags(offWall: 0).contains { $0.hasPrefix("Inside the room: ") && $0.hasSuffix(" over \(window.id)") })
+        #expect(tags(offWall: 0.3).contains { $0.hasPrefix("Inside the room: ") && $0.hasSuffix(" off the wall") })
     }
 
     @Test func softFailuresAreAmberAndUntagged() throws {

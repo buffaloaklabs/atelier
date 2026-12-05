@@ -31,13 +31,10 @@
             return text
         }
 
-        /// Each rule's name for people, from the rules themselves ("Door swing clear"), by ID (decision 261).
-        static let ruleNames: [RuleID: String] = Dictionary(
-            RuleCatalog.standard.rules.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-
-        /// The rule's name for people; its ID when no rule of the catalog has it.
+        /// The rule's name for people, from Core's one table, which the plan's tags read too (decisions 261 and 294);
+        /// its ID when no rule of the catalog has it.
         static func ruleName(_ id: RuleID) -> String {
-            ruleNames[id] ?? id.rawValue
+            RuleCatalog.displayName(of: id)
         }
 
         /// The finding's telling measurement, the first outside its acceptable range (else the first), as a person
