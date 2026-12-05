@@ -73,13 +73,13 @@
         var mode: Mode = .edit
         var selectedItemID: String?
         /// The latest live check during a drag; `nil` outside one.
-        internal(set) var liveCheck: LiveChecker.Check?
+        var liveCheck: LiveChecker.Check?
         /// The item being dragged; `nil` outside a drag.
-        internal(set) var draggedItemID: String?
+        var draggedItemID: String?
         /// The drag's last accepted preview, drawn in place of the session's layout until the drag's commit lands.
-        internal(set) var dragPreview: Layout?
+        var dragPreview: Layout?
         /// The scene last rebuilt during a drag, with a live check's overlays (decision 256).
-        internal(set) var dragScene: PlanScene?
+        var dragScene: PlanScene?
         /// The repair last proposed for the active variant, shown in the repair sheet until accepted or dismissed.
         private(set) var repairProposal: RepairResult?
         /// Whether a repair is running.
@@ -129,11 +129,11 @@
         /// Whether the style gallery is up (decision 289).
         var showsStyleGallery = false
         /// The style photos, read when the gallery opens; `nil` before, or when the index cannot be read.
-        internal(set) var photoLibrary: StylePhotoLibrary?
+        var photoLibrary: StylePhotoLibrary?
         /// Why the style photos' index cannot be read, when it cannot.
-        internal(set) var photoLibraryError: String?
+        var photoLibraryError: String?
         /// The active layout's fit to each style, measured off the main actor when the gallery opens.
-        internal(set) var galleryFits: GalleryFits?
+        var galleryFits: GalleryFits?
         /// The style photos' folder: `StylePhotoLibrary.standardURL()`, a made-up one in tests.
         @ObservationIgnored var photoLibraryURL = StylePhotoLibrary.standardURL()
         /// The gallery's measuring and thumbnail loading, which a screenshot waits for.
@@ -171,7 +171,7 @@
         @ObservationIgnored var dragBounds: PlanScene.Size?
         /// The hard report of the released layout when the last live check was of an earlier one, shown until the
         /// drag's commit lands.
-        internal(set) var releaseReport: RuleReport?
+        var releaseReport: RuleReport?
         @ObservationIgnored var rebuildSchedule = SceneRebuildSchedule()
         /// The drags released whose commits have not landed, oldest first. When a drag ends without a move, or a
         /// release lands while a later one is still landing, the drawing falls back to the latest of these rather than
