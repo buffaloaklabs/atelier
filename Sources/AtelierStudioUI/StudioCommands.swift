@@ -84,8 +84,9 @@
     }
 
     /// The Layout menu: Editing and Reference, the layout edited and the one drawn beside it, each a submenu of the
-    /// room's layouts with the chosen one checked; Style, the edited layout's style with the style gallery (decisions 285 and 289); Repair… and
-    /// Improve… (decision 271); and Next Layout and Previous Layout (⌘] and ⌘[), which edit the strip's neighbors.
+    /// room's layouts with the chosen one checked; Style, the edited layout's style with the style gallery (decisions
+    /// 285 and 289); Repair… and Improve… (decision 271); and Next Layout and Previous Layout (⌘] and ⌘[), which edit
+    /// the strip's neighbors.
     struct LayoutMenu: View {
         @Bindable var model: StudioModel
 

@@ -3,7 +3,8 @@
     import Foundation
 
     /// What the app was asked to open, from its command line: the house, a room, a layout and a reference, Compare All
-    /// and its selected rule, an edit to make, a room type to set, the style gallery, and a screenshot to write before quitting, for UI checks (`just mac-app-shots`).
+    /// and its selected rule, an edit to make, a room type to set, the style gallery, and a screenshot to write before
+    /// quitting, for UI checks (`just mac-app-shots`).
     public struct StudioLaunchOptions: Sendable, Equatable {
         /// `--house <dir>`: open this house in place of `House.standardURL()`.
         public var house: URL?

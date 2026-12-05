@@ -3,8 +3,9 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The right-hand panel: the score and its change with the layout's style, the room's type, the invalid banner whenever the report
-    /// is not valid, the findings sorted by change, the style fit (decision 286), and the selected item.
+    /// The right-hand panel: the score and its change with the layout's style, the room's type, the invalid banner
+    /// whenever the report is not valid, the findings sorted by change, the style fit (decision 286), and the selected
+    /// item.
     struct Inspector: View {
         @Bindable var model: StudioModel
         @State private var showsPassing = false
