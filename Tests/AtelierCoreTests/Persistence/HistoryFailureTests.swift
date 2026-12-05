@@ -228,8 +228,26 @@ struct RoomTypeHistoryTests {
         }
     }
 
-    /// An older build supports version 1 and checks a line's version before decoding it, so it refuses a room-type
-    /// line as newer; this build refuses a version-3 line the same way.
+    /// A build that reads version 1 checks a line's version before decoding it, so it refuses a room-type line as newer
+    /// rather than as malformed, and still reads an edit's line (decision 290).
+    @Test func aVersionOneReaderRefusesARoomTypeLineAsNewer() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let store = try ProjectStore.create(
+            at: directory.appendingPathComponent("Living.atelier"), name: "Living room", room: Samples.room)
+        let line = try ContractCoding.encoder.encode(roomTypeLine)
+        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "line", found: 2, supported: 1)) {
+            _ = try store.decode(HistoryEntry.self, from: line, file: "line", supported: 1)
+        }
+        let edit = HistoryEntry(timestamp: Date(), variant: "main", operation: .lock(itemID: "a"), actor: .user)
+        let editLine = try ContractCoding.encoder.encode(edit)
+        #expect(
+            try store.decode(HistoryEntry.self, from: editLine, file: "line", supported: 1).operation
+                == .lock(itemID: "a"))
+    }
+
+    /// This build refuses a version-3 line the same way.
     @Test func aStoreReadsTheLineBackAndRefusesANewerOne() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

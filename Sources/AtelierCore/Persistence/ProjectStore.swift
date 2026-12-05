@@ -506,7 +506,8 @@ public struct ProjectStore: Sendable {
         try decode(type, from: contents(of: file), file: file, supported: supported)
     }
 
-    private func decode<Value: Decodable>(
+    /// Decodes a file or line written at most at version `supported`; internal so a test can read as an older build.
+    func decode<Value: Decodable>(
         _ type: Value.Type,
         from data: Data,
         file: String,
