@@ -397,7 +397,8 @@
             showsSidebar.toggle()
         }
 
-        /// Rereads the active variant from disk, dropping its undo stack (after a `changedOnDisk` notice).
+        /// Rereads the active variant from disk, dropping its own undo steps (after a `changedOnDisk` notice); the room's
+        /// room-type steps come back from another open session of the room (decision 291).
         func reloadActiveVariant() {
             guard let openRoom, let activeVariant else { return }
             let key = StudioModel.key(openRoom.slug, activeVariant)
@@ -560,7 +561,9 @@
         private func openSession(_ variant: String, in room: OpenRoom) throws(EditSessionError) -> EditSession {
             var session = try EditSession.open(
                 store: room.store, variant: variant, room: room.room, profiles: StudioModel.profiles(in: playbook))
-            if let peer = sessions.first(where: { $0.key.hasPrefix("\(room.slug)/") })?.value {
+            // Another session of the room, never the one this replaces.
+            let key = StudioModel.key(room.slug, variant)
+            if let peer = sessions.first(where: { $0.key != key && $0.key.hasPrefix("\(room.slug)/") })?.value {
                 session.seedRoomTypeSteps(peer.roomTypeSteps)
             }
             return session
