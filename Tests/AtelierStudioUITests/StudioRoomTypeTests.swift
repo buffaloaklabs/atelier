@@ -104,6 +104,20 @@
             #expect(model.openedSession("no-lamps")?.canUndo == false)
         }
 
+        /// A variant read again from disk keeps the room's type step, taken from another open session of the room
+        /// (decision 291).
+        @Test func aVariantReadAgainKeepsTheRoomsTypeStep() async throws {
+            let model = try await openGood()
+            model.referenceVariant = "no-lamps"
+            await model.setRoomType(.bedroom)
+            model.reloadActiveVariant()
+            #expect(model.session?.undoName == "Change Room Type")
+            #expect(model.session?.roomTypeSteps.count == 1)
+            await model.undo()
+            #expect(model.activeRoomType == .livingRoom)
+            #expect(try house.store(forRoom: "living-rect").room().roomType == .livingRoom)
+        }
+
         @Test func undoingATypeChangedOnDiskSaysSo() async throws {
             let model = try await openGood()
             await model.setRoomType(.bedroom)
