@@ -117,4 +117,25 @@ struct FixtureCatalogTests {
             FixtureCatalog.locateRoot(environment: [:], startingAt: URL(fileURLWithPath: "/", isDirectory: true)) == nil
         )
     }
+
+    /// The made-up pieces, sized against `living-rect/good` (decision 305; the plan's ruling 7).
+    @Test func theFixturePiecesAreMadeUp() throws {
+        let list = try catalog.pieces()
+        #expect(
+            list.pieces.map(\.id) == [
+                "harbor-sofa", "grand-sofa", "long-haul-sofa", "reading-lounge-chair", "paper-shade-lamp",
+            ])
+        #expect(
+            list.pieces.map(\.size) == [
+                ItemSize(width: 2.134, depth: 0.94, height: 0.838), ItemSize(width: 2.743, depth: 0.94, height: 0.838),
+                ItemSize(width: 3.81, depth: 0.94, height: 0.813), ItemSize(width: 0.813, depth: 0.864, height: 0.787),
+                ItemSize(width: 0.305, depth: 0.305, height: 0.61),
+            ])
+        #expect(list.pieces.map(\.status) == [.considering, .considering, .considering, .owned, .chosen])
+        for piece in list.pieces {
+            #expect(piece.maker == "Made-up Maker")
+            #expect(piece.productURL?.hasPrefix("https://example.com/") == true)
+            #expect(piece.modelFile == nil)
+        }
+    }
 }

@@ -1,0 +1,20 @@
+{
+  "depth" : {
+    "meters" : 0.9144,
+    "quote" : "36\"D"
+  },
+  "dropped" : [],
+  "height" : {
+    "meters" : 0.8382,
+    "quote" : "33\"H"
+  },
+  "kind" : "loveseat",
+  "maker" : "Made-up Maker",
+  "name" : "Harbor Loveseat",
+  "notes" : "Made-up proposal for the piece sheet's screenshot; seat height 18 inches.",
+  "productURL" : "https://example.com/pieces/harbor-loveseat",
+  "width" : {
+    "meters" : 1.6256,
+    "quote" : "64\"W"
+  }
+}

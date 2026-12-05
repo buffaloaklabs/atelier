@@ -3,7 +3,8 @@ import Foundation
 /// Finds the checked-in fixture rooms, layouts and design intents by name.
 ///
 /// Rooms live at `<root>/rooms/<name>.room.json`, layouts at `<root>/layouts/<room>/<variant>.layout.json` and intents
-/// at `<root>/intents/<name>.intent.json`, one per eval case and named as the case.
+/// at `<root>/intents/<name>.intent.json`, one per eval case and named as the case; the made-up piece catalog at
+/// `<root>/pieces/catalog.json`.
 public struct FixtureCatalog: Sendable {
     public let root: URL
 
@@ -94,6 +95,21 @@ public struct FixtureCatalog: Sendable {
             return try layout.validated(in: room)
         } catch {
             throw .invalid(fixture: fixture, error)
+        }
+    }
+
+    /// `<root>/pieces/catalog.json`: the made-up pieces (decision 305).
+    public var piecesURL: URL {
+        root.appendingPathComponent("pieces").appendingPathComponent("catalog.json")
+    }
+
+    /// The made-up piece catalog, decoded and validated.
+    public func pieces() throws(FixtureCatalogError) -> PieceList {
+        let list = try decode(PieceList.self, from: piecesURL, fixture: "pieces/catalog")
+        do {
+            return try list.validated()
+        } catch {
+            throw .invalid(fixture: "pieces/catalog", error)
         }
     }
 

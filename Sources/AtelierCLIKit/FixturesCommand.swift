@@ -10,7 +10,7 @@ public struct FixturesCommand: ParsableCommand {
         commandName: "fixtures",
         abstract: "Load, validate and evaluate every fixture room and layout, every eval case, and the playbook.",
         discussion: """
-            Prints one line per fixture. A layout that breaks a design rule on purpose is fine; the command exits 1 \
+            Prints one line per fixture, and one for the made-up piece catalog. A layout that breaks a design rule on purpose is fine; the command exits 1 \
             when a file fails to load, breaks its JSON Schema or fails contract validation, and when the directory is \
             missing or holds no fixtures. Every eval case must load and its reference layout must pass it. The shipped \
             playbook must load and pass its lint, read alone, without the owner's override.
@@ -118,6 +118,16 @@ public struct FixturesCommand: ParsableCommand {
                 case .failure(let error): fail("layout", fixture, error.description)
                 case nil: fail("layout", fixture, "was not checked")
                 }
+            }
+        }
+        // The made-up piece catalog, when the fixtures hold one.
+        if FileManager.default.fileExists(atPath: catalog.piecesURL.path) {
+            total += 1
+            do {
+                let list = try FixturesCommand.load(PieceList.self, from: catalog.piecesURL) { try $0.validated() }
+                print("ok  pieces  catalog  \(list.pieces.count) pieces", to: &output)
+            } catch {
+                fail("pieces", "catalog", error.description)
             }
         }
         let evalsDirectory =

@@ -84,6 +84,8 @@ Fixtures/layouts/         Made-up layouts, `<room>/<variant>.layout.json`: `good
                           `style-<profile-id>` and `style-none` samples in four rooms, made by the solver (decision 284)
 Fixtures/expected/        Golden rule reports, `<room>/<variant>.report.json`, and golden plans, `<room>/<variant>.svg`
 Fixtures/ground-truth/    Made-up tape-measure ground truth, `<name>.truth.json`
+Fixtures/pieces/          Made-up pieces: `catalog.json` (`PieceList`, five pieces sized against `living-rect/good`) and
+                          `sample-proposal.json` (a `PieceFormProposal` for the piece sheet's screenshot)
 Fixtures/intents/         A hand-written design intent per eval case, `<case>.intent.json`; `atelier fixtures` validates each
 Playbook/                 The shipped design playbook: `general.md` and one file per room type, entries citing their
                           sources, numbers only as `{threshold:<ruleID>/<key>}`; `profiles/`, four profiles, none
@@ -161,7 +163,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 | `just check` | Everything that must pass before a commit: lint, tests, schema currency, fixtures. |
 | `just schema` | Regenerate `schemas/` (`swift run atelier schema --output schemas`). |
 | `just schema-check` | Fail if `schemas/` is stale (`swift run atelier schema --check schemas`). |
-| `just fixtures` | Load, schema-check, validate and evaluate every fixture, check that every eval case loads and its reference layout passes it, and load and lint the shipped playbook alone (`swift run atelier fixtures`). |
+| `just fixtures` | Load, schema-check, validate and evaluate every fixture and the made-up piece catalog, check that every eval case loads and its reference layout passes it, and load and lint the shipped playbook alone (`swift run atelier fixtures`). |
 | `swift run atelier playbook check` | Load the shipped playbook with the owner's override and personal profile, and print each warning and lint finding; exit 0 clean, 1 on a finding, 2 when it cannot load. |
 | `swift run atelier playbook select <room-type> [--profile <id>] [--budget <tokens>]` | Print the playbook selection a prompt would carry, placeholders filled, and its estimated tokens. |
 | `just render-all` | Draw every fixture room and layout to `build/plans/` as SVG and PNG. |

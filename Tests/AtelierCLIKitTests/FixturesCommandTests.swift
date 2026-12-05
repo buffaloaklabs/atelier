@@ -24,6 +24,8 @@ struct FixturesCommandTests {
                 #expect(lines.contains { $0.hasPrefix("ok  layout  \(room)/\(variant) ") }, "\(room)/\(variant)")
             }
         }
+        expected += 1
+        #expect(lines.contains("ok  pieces  catalog  5 pieces"))
         #expect(lines.filter { $0.hasPrefix("ok  ") }.count == expected)
         #expect(lines.last == "\(expected) fixtures, all valid.")
     }
@@ -120,6 +122,29 @@ struct FixturesCommandTests {
         #expect(throws: ExitCode.failure) { try command.run(output: &output, errors: &errors) }
         #expect(output.contains("ok  room    living-rect"))
         #expect(errors.contains("FAIL layout  living-rect/bad"))
+        #expect(output.hasSuffix("2 fixtures, 1 failed.\n"))
+    }
+
+    /// A piece catalog that does not validate fails the command (decision 305).
+    @Test func aBrokenPieceCatalogFailsTheCommand() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let rooms = root.appendingPathComponent("rooms")
+        let pieces = root.appendingPathComponent("pieces")
+        try FileManager.default.createDirectory(at: rooms, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: pieces, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(
+            at: fixturesRoot.appendingPathComponent("rooms/living-rect.room.json"),
+            to: rooms.appendingPathComponent("living-rect.room.json"))
+        var list = try FixtureCatalog(root: fixturesRoot).pieces()
+        list.pieces.append(list.pieces[0])
+        try ContractCoding.encoder.encode(list).write(to: pieces.appendingPathComponent("catalog.json"))
+
+        let command = try FixturesCommand.parse(["--root", root.path])
+        var output = ""
+        var errors = ""
+        #expect(throws: ExitCode.failure) { try command.run(output: &output, errors: &errors) }
+        #expect(errors.contains("FAIL pieces  catalog"))
         #expect(output.hasSuffix("2 fixtures, 1 failed.\n"))
     }
 

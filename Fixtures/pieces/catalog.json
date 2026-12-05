@@ -1,0 +1,75 @@
+{
+  "pieces" : [
+    {
+      "id" : "harbor-sofa",
+      "kind" : "sofa",
+      "maker" : "Made-up Maker",
+      "name" : "Harbor Sofa",
+      "notes" : "A made-up fixture piece; no such product exists.",
+      "productURL" : "https://example.com/pieces/harbor-sofa",
+      "size" : {
+        "depth" : 0.94,
+        "height" : 0.838,
+        "width" : 2.134
+      },
+      "status" : "considering"
+    },
+    {
+      "id" : "grand-sofa",
+      "kind" : "sofa",
+      "maker" : "Made-up Maker",
+      "name" : "Grand Sofa",
+      "notes" : "A made-up fixture piece; no such product exists.",
+      "productURL" : "https://example.com/pieces/grand-sofa",
+      "size" : {
+        "depth" : 0.94,
+        "height" : 0.838,
+        "width" : 2.743
+      },
+      "status" : "considering"
+    },
+    {
+      "id" : "long-haul-sofa",
+      "kind" : "sofa",
+      "maker" : "Made-up Maker",
+      "name" : "Long Haul Sofa",
+      "notes" : "A made-up fixture piece; no such product exists.",
+      "productURL" : "https://example.com/pieces/long-haul-sofa",
+      "size" : {
+        "depth" : 0.94,
+        "height" : 0.813,
+        "width" : 3.81
+      },
+      "status" : "considering"
+    },
+    {
+      "id" : "reading-lounge-chair",
+      "kind" : "armchair",
+      "maker" : "Made-up Maker",
+      "name" : "Reading Lounge Chair",
+      "notes" : "A made-up fixture piece; no such product exists.",
+      "productURL" : "https://example.com/pieces/reading-lounge-chair",
+      "size" : {
+        "depth" : 0.864,
+        "height" : 0.787,
+        "width" : 0.813
+      },
+      "status" : "owned"
+    },
+    {
+      "id" : "paper-shade-lamp",
+      "kind" : "tableLamp",
+      "maker" : "Made-up Maker",
+      "name" : "Paper Shade Lamp",
+      "notes" : "A made-up fixture piece; no such product exists.",
+      "productURL" : "https://example.com/pieces/paper-shade-lamp",
+      "size" : {
+        "depth" : 0.305,
+        "height" : 0.61,
+        "width" : 0.305
+      },
+      "status" : "chosen"
+    }
+  ],
+  "schemaVersion" : 1
+}
