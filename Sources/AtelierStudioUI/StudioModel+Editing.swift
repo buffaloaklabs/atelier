@@ -71,12 +71,14 @@
             }
         }
 
-        /// The canvas's drag gesture ended. The gesture's state changes at once, so the next gesture begins afresh;
-        /// the drag's commit runs in the task returned, `nil` when the gesture was canceled or there is no drag.
+        /// The canvas's drag gesture ended. The gesture's state changes at once, so the next gesture begins afresh, and
+        /// so does the drag's release (`releaseDrag`), so a press that follows cannot cancel the drag before its move
+        /// is recorded (decision 297); only the commit runs in the task returned, `nil` when the gesture was canceled
+        /// or there is nothing to commit.
         @discardableResult
-        public func gestureEnded() -> Task<Void, Never>? {
-            guard canvasGesture.ended(), drag != nil else { return nil }
-            return Task { await self.endDrag() }
+        func gestureEnded() -> Task<Void, Never>? {
+            guard canvasGesture.ended(), let commit = releaseDrag() else { return nil }
+            return Task { await commit() }
         }
 
         /// Escape: abandons the drag and the rest of the gesture under way. Returns whether there was either.
@@ -175,17 +177,25 @@
         /// is refused, leaves the layout as it was and posts the refusal. A drag ended without a move falls back to the
         /// drawing of an earlier release still landing, and a release that lands while a later drag is under way or
         /// still landing leaves that drag's drawing alone (decision 262).
-        public func endDrag() async {
-            guard let state = drag else { return }
+        func endDrag() async {
+            await releaseDrag()?()
+        }
+
+        /// Ends the drag at once, on the main actor: stops it and records the pending release, whose drawing stays until
+        /// its commit lands, and returns that commit; `nil` when there is no drag or nothing to commit (a refused or
+        /// moveless drag, which this settles). Ending a drag in two halves keeps a press that follows the release from
+        /// canceling the drag before its move is recorded, and the late commit from ending a later drag (decision 297).
+        func releaseDrag() -> (@MainActor () async -> Void)? {
+            guard let state = drag else { return nil }
             stopDrag(state)
             if let refusal = state.refusal {
                 notice = Notice(message: refusal.message)
                 showLatestRelease()
-                return
+                return nil
             }
             guard let preview = state.preview, let item = preview.item(state.itemID), let session else {
                 showLatestRelease()
-                return
+                return nil
             }
             // The last live check may be of an earlier position; the banner shows the released one's until the
             // commit lands.
@@ -201,11 +211,13 @@
                     token: state.token, key: state.key, itemID: state.itemID, position: item.position, layout: preview,
                     report: report, scene: scene))
             showLatestRelease()
-            // The preview stays drawn until the commit lands, so the item does not jump back meanwhile.
-            await apply(.move(itemID: state.itemID, position: item.position))
-            pendingReleases.removeAll { $0.token == state.token }
-            // A later drag under way draws itself; otherwise the latest release still landing, or the session.
-            if drag == nil { showLatestRelease() }
+            return { [self] in
+                // The preview stays drawn until the commit lands, so the item does not jump back meanwhile.
+                _ = await self.apply(.move(itemID: state.itemID, position: item.position))
+                self.pendingReleases.removeAll { $0.token == state.token }
+                // A later drag under way draws itself; otherwise the latest release still landing, or the session.
+                if self.drag == nil { self.showLatestRelease() }
+            }
         }
 
         /// Abandons the drag (Escape): nothing is applied, and the drawing falls back to a release still landing.

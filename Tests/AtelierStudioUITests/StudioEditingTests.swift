@@ -121,6 +121,26 @@
             #expect(try historyCount() == 1)
         }
 
+        /// A press that grabs another item right after a release, before the release's task runs, does not cancel the
+        /// released drag: the release is recorded when the gesture ends, and its move commits (decision 297).
+        @Test func aGrabRightAfterAReleaseKeepsTheReleasedMove() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let target = start + Vec2(x: 0.1, z: 0)
+            #expect(model.gestureMoved(Vec2(x: 100, z: 200), from: start, to: target))
+            let release = model.gestureEnded()
+            #expect(!model.isDragging)
+            #expect(model.displayedLayout?.item("armchair-1").map { isClose($0.position, target) } == true)
+            // The next press lands before the release's task has run.
+            let sofa = try #require(model.session?.layout.item("sofa-1")).position
+            #expect(model.gestureMoved(Vec2(x: 300, z: 200), from: sofa, to: sofa + Vec2(x: 0, z: 0.05)))
+            #expect(model.isDragging)
+            model.cancelDrag()
+            await release?.value
+            #expect(model.session?.layout.item("armchair-1").map { isClose($0.position, target) } == true)
+            #expect(try historyCount() == 1)
+        }
+
         @Test func resizeParsesFeetAndInches() async throws {
             let model = try await openLivingRect()
             model.selectedItemID = "sofa-1"
