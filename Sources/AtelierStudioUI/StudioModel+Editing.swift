@@ -211,9 +211,11 @@
                     token: state.token, key: state.key, itemID: state.itemID, position: item.position, layout: preview,
                     report: report, scene: scene))
             showLatestRelease()
+            // The variant the drag moved in: a layout chosen after the release (⌘]) does not take its move.
+            let target = activeTarget
             return { [self] in
                 // The preview stays drawn until the commit lands, so the item does not jump back meanwhile.
-                _ = await self.apply(.move(itemID: state.itemID, position: item.position))
+                _ = await self.apply(.move(itemID: state.itemID, position: item.position), to: target)
                 self.pendingReleases.removeAll { $0.token == state.token }
                 // A later drag under way draws itself; otherwise the latest release still landing, or the session.
                 if self.drag == nil { self.showLatestRelease() }

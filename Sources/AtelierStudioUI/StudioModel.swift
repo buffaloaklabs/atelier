@@ -664,8 +664,20 @@
         /// Applies one operation to the active variant through its session, off the main actor. Sets `lastDelta` when
         /// it applies, and `notice` when it is refused, does not validate or cannot be saved.
         @discardableResult
-        func apply(_ operation: EditOperation) async -> EditOutcome? {
-            await commit { session throws(EditSessionError) in try session.apply(operation) }
+        func apply(_ operation: EditOperation, to target: CommitTarget? = nil) async -> EditOutcome? {
+            await commit(to: target) { session throws(EditSessionError) in try session.apply(operation) }
+        }
+
+        /// A room and one of its variants, which a commit is made to.
+        struct CommitTarget: Equatable, Sendable {
+            var room: String
+            var variant: String
+        }
+
+        /// The room and variant shown; `nil` with none open.
+        var activeTarget: CommitTarget? {
+            guard let selectedRoom, let activeVariant else { return nil }
+            return CommitTarget(room: selectedRoom, variant: activeVariant)
         }
 
         /// Applies the operation `make` builds from the active variant's session as it stands when the commit runs, after
@@ -859,10 +871,14 @@
         /// keeps the result in that variant's session unless the session was read again meanwhile. It updates that
         /// variant's badge when its room is shown, and sets the notice and the delta only when that variant is still
         /// the one shown.
+        /// `target` names the room and variant to commit to, for an edit asked for before the call, such as a drag's
+        /// release (decision 302); without it, the active one.
         @discardableResult
-        func commit(_ work: @escaping Work) async -> EditOutcome? {
+        func commit(to target: CommitTarget? = nil, _ work: @escaping Work) async -> EditOutcome? {
             // The variant active when the edit was asked for, whatever is selected by the time it runs.
-            guard let selectedRoom, let activeVariant else { return nil }
+            guard let target = target ?? activeTarget else { return nil }
+            let selectedRoom = target.room
+            let activeVariant = target.variant
             let key = StudioModel.key(selectedRoom, activeVariant)
             let previous = commits
             let task = Task<EditOutcome?, Never> { [weak self] in

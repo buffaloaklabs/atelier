@@ -141,6 +141,24 @@
             #expect(try historyCount() == 1)
         }
 
+        /// A layout chosen right after a release, before the release's task runs, does not take the move: the commit
+        /// goes to the layout the drag moved in (decision 302).
+        @Test func aLayoutChosenRightAfterAReleaseDoesNotTakeItsMove() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            let target = start + Vec2(x: 0.1, z: 0)
+            #expect(model.gestureMoved(Vec2(x: 100, z: 200), from: start, to: target))
+            let release = model.gestureEnded()
+            model.selectAdjacentVariant(1)
+            let next = try #require(model.activeVariant)
+            #expect(next != "good")
+            let nextBefore = try house.store(forRoom: "living-rect").layout(variant: next)
+            await release?.value
+            #expect(try house.store(forRoom: "living-rect").layout(variant: next) == nextBefore)
+            let good = try house.store(forRoom: "living-rect").layout(variant: "good")
+            #expect(good.item("armchair-1").map { isClose($0.position, target) } == true)
+        }
+
         @Test func resizeParsesFeetAndInches() async throws {
             let model = try await openLivingRect()
             model.selectedItemID = "sofa-1"
