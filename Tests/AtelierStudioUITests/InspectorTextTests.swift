@@ -78,6 +78,26 @@
             #expect(passing.count > passing.filter(\.namesRule).count)
         }
 
+        /// The owner's hand test: with an armchair across the door, "Everything reachable" is named once in the
+        /// findings, its unreachable items in rows under it, after the edit as before (decisions 296 and 331).
+        @Test func aBlockedDoorNamesEverythingReachableOnce() throws {
+            let room = try fixtureCatalog.room("living-rect")
+            let good = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+            var blocked = good
+            let index = try #require(blocked.items.firstIndex { $0.id == "armchair-1" })
+            blocked.items[index].position = Vec2(x: 3.8, z: 0.75)
+            let before = RuleCatalog.standard.evaluate(room: room, layout: good)
+            let after = RuleCatalog.standard.evaluate(room: room, layout: blocked)
+            for delta in [nil, ReportDelta(before: before, after: after)] {
+                let (attention, passing) = InspectorText.findings(after, delta: delta)
+                let lines = attention + passing
+                let reachable = lines.filter { $0.change.after?.ruleID.rawValue == "passageConnectivity" }
+                #expect(reachable.count > 1)
+                #expect(reachable.filter(\.namesRule).count == 1)
+                #expect(reachable.first?.namesRule == true)
+            }
+        }
+
         @Test func aSizeIsWidthByDepthByHeight() {
             let sofa = ItemSize(width: 2.1336, depth: 0.9144, height: 0.8128)
             #expect(InspectorText.size(sofa) == "7′ 0″ × 3′ 0″ × 2′ 8″")

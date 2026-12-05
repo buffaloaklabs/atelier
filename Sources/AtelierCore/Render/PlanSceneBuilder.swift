@@ -567,8 +567,11 @@ private struct SceneBuilder {
                 default: layers.violations.append(element)
                 }
             }
+            // A rule failing the same way for several items (every item behind one blocked door) is tagged once,
+            // beside the first; the others are outlined in red without a tag (decision 331).
             if failing && finding.severity == .hard, let tag = tag(for: finding),
-                tagged.insert("\(finding.ruleID.rawValue)|\(tag.subject)").inserted
+                tagged.insert("\(finding.ruleID.rawValue)|\(tag.subject)").inserted,
+                tagged.insert("\(finding.ruleID.rawValue)|text|\(tag.text)").inserted
             {
                 annotationLabels.append(([tag.text], tag.subject, tag.box, .violation))
             }

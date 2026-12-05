@@ -187,6 +187,27 @@ struct PlanSceneBuilderTests {
         #expect(notchTags.contains { $0.hasPrefix("Inside the room: ") }, "\(notchTags)")
     }
 
+    /// A rule failing the same way for several items is tagged once: an armchair across the door leaves five items
+    /// unreachable through the same 0′ 2″, and the plan said "Everything reachable: 0′ 2″" five times (decision 331).
+    /// Each item is still outlined in red.
+    @Test func aRuleFailingTheSameWayForSeveralItemsIsTaggedOnce() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        let index = try #require(layout.items.firstIndex { $0.id == "armchair-1" })
+        layout.items[index].position = Vec2(x: 3.8, z: 0.75)
+        let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+        let unreachable = report.failures("passageConnectivity")
+        #expect(unreachable.count > 1)
+        let scene = PlanSceneBuilder.build(room: room, layout: layout, report: report, options: PlanOptions())
+        let tags = scene.texts(style: .violation).map { $0.lines.joined(separator: " ") }
+        #expect(tags.filter { $0.hasPrefix("Everything reachable") }.count == 1, "\(tags)")
+        for finding in unreachable {
+            for id in finding.itemIDs {
+                #expect(scene.polygons(style: .violation, subject: id).count == 1, "\(id)")
+            }
+        }
+    }
+
     /// The re-review's N3: a tag whose value is not a width says what it measures, after the value; a width's tag
     /// stays as it was.
     @Test(arguments: [
