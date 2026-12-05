@@ -7,10 +7,13 @@ import Foundation
 ///
 /// - `index.json` is `{"schemaVersion": 1, "photos": [{"profileID", "roomType", "file", "photographer",
 ///   "sourcePage", "license", "fetched"}]}`; `photographer`, `sourcePage` and `fetched` may be absent.
-/// - A missing folder or index is no error: the library is empty, and the studio shows placeholders.
-/// - An index with a newer `schemaVersion` than this build reads is refused, as `ProjectStore` refuses a newer file.
+/// - A missing folder or index is no error: the library is empty, and the studio shows placeholders. An index that is
+///   not a regular file (a symbolic link, a directory, a pipe) is refused as unreadable.
+/// - An index with a newer `schemaVersion` than this build reads is refused, as `ProjectStore` refuses a newer file,
+///   and one below 1 as unreadable.
 /// - An entry whose file is missing, whose file resolves outside the folder (through `..`, an absolute path or a
-///   symbolic link), or whose room type this build does not know is skipped and listed in `problems`.
+///   symbolic link), whose file is not a regular file, or whose room type this build does not know is skipped and
+///   listed in `problems`. A photo's `url` is its file with every symbolic link resolved.
 /// - A `sourcePage` that is not an `http` or `https` URL is dropped, so the gallery opens only web pages.
 public struct StylePhotoLibrary: Sendable, Equatable {
     public static let folderName = "style-photos"
@@ -43,9 +46,11 @@ public struct StylePhotoLibrary: Sendable, Equatable {
     /// Reads the library in `url`; an empty library when the folder or its index is missing.
     public static func load(at url: URL) throws(StylePhotoLibraryError) -> StylePhotoLibrary {
         let index = url.appending(path: indexFile)
-        guard FileManager.default.fileExists(atPath: index.path) else {
+        guard (try? FileManager.default.attributesOfItem(atPath: index.path)) != nil else {
             return StylePhotoLibrary(url: url, photos: [])
         }
+        // Only a regular file: reading a pipe would never end, and a symbolic link could lead anywhere.
+        guard isRegularFile(index) else { throw .unreadable(reason: "\(indexFile) is not a regular file") }
         let data: Data
         do {
             data = try Data(contentsOf: index)
@@ -63,6 +68,9 @@ public struct StylePhotoLibrary: Sendable, Equatable {
             decoded = try JSONDecoder().decode(Index.self, from: data)
         } catch {
             throw .unreadable(reason: String(describing: error))
+        }
+        guard decoded.schemaVersion >= 1 else {
+            throw .unreadable(reason: "schemaVersion is \(decoded.schemaVersion); it must be at least 1")
         }
         var photos: [StylePhoto] = []
         var problems: [StylePhotoProblem] = []
@@ -101,7 +109,8 @@ public struct StylePhotoLibrary: Sendable, Equatable {
 
     // MARK: Files
 
-    /// The file `name` names inside `folder`, once it is known to stay inside it and to be a regular file there.
+    /// The file `name` names inside `folder`, with every symbolic link resolved, once it is known to stay inside it and
+    /// to be a regular file.
     static func resolve(_ name: String, in folder: URL) -> Result<URL, StylePhotoProblem.Reason> {
         let base = folder.standardizedFileURL
         guard !name.isEmpty, !name.hasPrefix("/"), !name.hasPrefix("~") else { return .failure(.outsideLibrary) }
@@ -113,10 +122,19 @@ public struct StylePhotoLibrary: Sendable, Equatable {
             return .failure(.missing)
         }
         guard !isDirectory.boolValue else { return .failure(.missing) }
-        // Through every symbolic link, on both sides, so a link that leaves the folder is caught.
-        let resolved = candidate.resolvingSymlinksInPath().path
-        guard isInside(resolved, base.resolvingSymlinksInPath().path) else { return .failure(.outsideLibrary) }
-        return .success(candidate)
+        // Through every symbolic link, on both sides, so a link that leaves the folder is caught. A hard link to a file
+        // elsewhere cannot be told from the file itself, so it is read (decision 288).
+        let resolved = candidate.resolvingSymlinksInPath()
+        guard isInside(resolved.path, base.resolvingSymlinksInPath().path) else { return .failure(.outsideLibrary) }
+        // A pipe or a device would hold an image decoder forever.
+        guard isRegularFile(resolved) else { return .failure(.notARegularFile) }
+        return .success(resolved)
+    }
+
+    /// Whether `url` itself, not followed through a symbolic link, is a regular file.
+    static func isRegularFile(_ url: URL) -> Bool {
+        let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+        return attributes?[.type] as? FileAttributeType == .typeRegular
     }
 
     private static func isInside(_ path: String, _ folder: String) -> Bool {
@@ -157,7 +175,7 @@ public struct StylePhoto: Sendable, Equatable, Identifiable {
     public var roomType: RoomType
     /// The file's name as the index gives it, relative to the library's folder.
     public var file: String
-    /// The file, inside the library's folder.
+    /// The file inside the library's folder, with every symbolic link resolved.
     public var url: URL
     public var photographer: String?
     /// The page the photo came from; only an `http` or `https` URL is kept.
@@ -226,6 +244,8 @@ public struct StylePhotoProblem: Sendable, Equatable, CustomStringConvertible {
         case missing
         /// The listed file resolves outside the folder.
         case outsideLibrary
+        /// The listed file is a pipe, a device or another file that is not a regular one.
+        case notARegularFile
         /// The entry's room type is none this build knows.
         case unknownRoomType(String)
     }
@@ -242,6 +262,7 @@ public struct StylePhotoProblem: Sendable, Equatable, CustomStringConvertible {
         switch reason {
         case .missing: "\(file) is listed but missing."
         case .outsideLibrary: "\(file) is outside the photo folder, so it is not shown."
+        case .notARegularFile: "\(file) is not a regular file, so it is not shown."
         case .unknownRoomType(let type): "\(file) is for the room type '\(type)', which this build does not know."
         }
     }

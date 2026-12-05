@@ -166,4 +166,51 @@ final class StylePhotoLibraryTests {
         #expect(photos[0].sourcePage == nil)
         #expect(photos[1].sourcePage?.host() == "www.pexels.com")
     }
+
+    @Test func anIndexThatIsNotARegularFileIsRefused() throws {
+        try FileManager.default.createDirectory(
+            at: folder.appending(path: "index.json"), withIntermediateDirectories: false)
+        #expect(throws: StylePhotoLibraryError.unreadable(reason: "index.json is not a regular file")) {
+            try StylePhotoLibrary.load(at: folder)
+        }
+        try FileManager.default.removeItem(at: folder.appending(path: "index.json"))
+        let elsewhere = directory.appending(path: "elsewhere.json")
+        try Data(#"{"schemaVersion": 1, "photos": []}"#.utf8).write(to: elsewhere)
+        try FileManager.default.createSymbolicLink(
+            at: folder.appending(path: "index.json"), withDestinationURL: elsewhere)
+        #expect(throws: StylePhotoLibraryError.unreadable(reason: "index.json is not a regular file")) {
+            try StylePhotoLibrary.load(at: folder)
+        }
+        try FileManager.default.removeItem(at: folder.appending(path: "index.json"))
+        #expect(mkfifo(folder.appending(path: "index.json").path, 0o644) == 0)
+        #expect(throws: StylePhotoLibraryError.unreadable(reason: "index.json is not a regular file")) {
+            try StylePhotoLibrary.load(at: folder)
+        }
+    }
+
+    @Test func aSchemaVersionBelowOneIsRefused() throws {
+        try index([], schemaVersion: 0)
+        #expect(throws: StylePhotoLibraryError.unreadable(reason: "schemaVersion is 0; it must be at least 1")) {
+            try StylePhotoLibrary.load(at: folder)
+        }
+    }
+
+    @Test func aPhotoThatIsNotARegularFileIsSkipped() throws {
+        #expect(mkfifo(folder.appending(path: "pipe.jpg").path, 0o644) == 0)
+        try index([entry("japandi", "bedroom", "pipe.jpg")])
+        let library = try StylePhotoLibrary.load(at: folder)
+        #expect(library.isEmpty)
+        #expect(library.problems == [StylePhotoProblem(file: "pipe.jpg", reason: .notARegularFile)])
+    }
+
+    @Test func aPhotosURLIsItsFileWithLinksResolved() throws {
+        try image("real.jpg")
+        try FileManager.default.createSymbolicLink(
+            at: folder.appending(path: "alias.jpg"), withDestinationURL: folder.appending(path: "real.jpg"))
+        try index([entry("japandi", "bedroom", "alias.jpg")])
+        let photo = try #require(try StylePhotoLibrary.load(at: folder).photos.first)
+        #expect(photo.file == "alias.jpg")
+        #expect(photo.url.lastPathComponent == "real.jpg")
+        #expect(photo.url == folder.appending(path: "real.jpg").resolvingSymlinksInPath())
+    }
 }
