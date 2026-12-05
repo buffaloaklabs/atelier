@@ -1,0 +1,345 @@
+import AtelierCore
+import Foundation
+
+/// The house's catalog of pieces: `<house>/pieces/catalog.json` (`PieceList`) and `<house>/pieces/models/<id>.usdz`
+/// (decision 307). Read again for every question; written whole through a temporary file and a rename. The studio is
+/// its only writer, as of `house.json`, so nothing locks it.
+///
+/// A model is only ever read from `models/<id>.usdz`, and only when `models/` is a real directory (not a symbolic
+/// link) and the file itself, not followed through a link, is a regular file whose resolved folder is `models/`; a
+/// hard link cannot be told from the file itself (decision 288). A dropped model is copied in, never referenced: the
+/// source, links resolved, must be a regular file ending `.usdz` in any case, at most `maximumModelBytes`, beginning
+/// with the zip signature; it is copied to a hidden temporary file in `models/` and renamed into place.
+public struct PieceCatalog: Sendable {
+    /// The largest model file attached: 512 MiB.
+    public static let maximumModelBytes: Int64 = 512 * 1024 * 1024
+    static let catalogFile = "catalog.json"
+    static let modelsFolder = "models"
+    /// The longest piece ID, as `Piece.idPattern` allows.
+    static let maximumIDLength = 80
+
+    /// The `pieces/` folder.
+    public let url: URL
+
+    /// The catalog of `house`: its `pieces/` folder.
+    public init(house: House) {
+        url = house.url.appending(path: "pieces")
+    }
+
+    /// A `pieces/` folder given directly, as `atelier export usdz --pieces` gives it.
+    public init(url: URL) {
+        self.url = url
+    }
+
+    var catalogURL: URL { url.appending(path: PieceCatalog.catalogFile) }
+    var modelsURL: URL { url.appending(path: PieceCatalog.modelsFolder) }
+
+    // MARK: Reading
+
+    /// Every piece in file order; an empty list when the folder or the file is missing.
+    public func pieces() throws(PieceCatalogError) -> [Piece] {
+        try list().pieces
+    }
+
+    /// The piece `id`; `nil` when the catalog has none.
+    public func piece(_ id: String) throws(PieceCatalogError) -> Piece? {
+        try pieces().first { $0.id == id }
+    }
+
+    /// `catalog.json`, read and validated; an empty list when it is missing.
+    func list() throws(PieceCatalogError) -> PieceList {
+        let file = PieceCatalog.catalogFile
+        switch FileKind.of(catalogURL) {
+        case .missing: return PieceList(pieces: [])
+        case .regular: break
+        case .directory, .other: throw .unreadable(reason: "\(file) is not a regular file")
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: catalogURL)
+        } catch {
+            throw .unreadable(reason: error.localizedDescription)
+        }
+        // Check the version before decoding the rest: a newer file may not decode at all.
+        if let version = try? JSONDecoder().decode(VersionProbe.self, from: data).schemaVersion {
+            if version > PieceList.currentSchemaVersion {
+                throw .newerSchemaVersion(found: version, supported: PieceList.currentSchemaVersion)
+            }
+            if version < 1 { throw .unreadable(reason: "schemaVersion is \(version); it must be at least 1") }
+        }
+        let decoded: PieceList
+        do {
+            decoded = try ContractCoding.decoder.decode(PieceList.self, from: data)
+        } catch {
+            throw .unreadable(reason: String(describing: error))
+        }
+        do {
+            return try decoded.validated()
+        } catch {
+            throw .invalid(error.issues)
+        }
+    }
+
+    // MARK: Changing
+
+    /// Adds a piece, its ID made from `draft.name` by `Slug` (fallback "piece", numbered while taken).
+    @discardableResult
+    public func add(_ draft: PieceDraft) throws(PieceCatalogError) -> Piece {
+        var list = try list()
+        let taken = Set(list.pieces.map(\.id))
+        let id = Slug.unique(
+            base: Slug.base(of: draft.name, fallback: "piece"), maximumLength: PieceCatalog.maximumIDLength
+        ) { taken.contains($0) }
+        let piece = Piece(
+            id: id, name: draft.name, maker: draft.maker, productURL: draft.productURL, kind: draft.kind,
+            size: draft.size, modelFile: nil, notes: draft.notes, status: draft.status)
+        list.pieces.append(piece)
+        try write(list)
+        return piece
+    }
+
+    /// Replaces the piece with the same ID; the ID and `modelFile` are kept as stored. A change of `kind` is refused
+    /// with `kindInUse` when `placements` (from `PiecePlacements`) lists the piece, naming those layouts.
+    public func update(_ piece: Piece, placements: [PiecePlacement] = []) throws(PieceCatalogError) {
+        var list = try list()
+        guard let index = list.pieces.firstIndex(where: { $0.id == piece.id }) else {
+            throw .unknownPiece(piece.id)
+        }
+        let stored = list.pieces[index]
+        if piece.kind != stored.kind, !placements.isEmpty {
+            throw .kindInUse(pieceID: piece.id, layouts: placements.map { "\($0.roomName) · \($0.variant)" })
+        }
+        var updated = piece
+        updated.modelFile = stored.modelFile
+        list.pieces[index] = updated
+        try write(list)
+    }
+
+    /// Sets the piece's status, changing nothing else.
+    public func setStatus(_ status: Piece.Status, of id: String) throws(PieceCatalogError) {
+        var list = try list()
+        guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+        list.pieces[index].status = status
+        try write(list)
+    }
+
+    /// Copies a dropped USDZ in as `models/<id>.usdz` and sets `modelFile`; replaces an earlier model.
+    @discardableResult
+    public func attachModel(from source: URL, to id: String) throws(PieceCatalogError) -> Piece {
+        var list = try list()
+        guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+        try PieceCatalog.checkModelSource(source)
+        let resolved = source.resolvingSymlinksInPath()
+        try prepareModelsFolder()
+        let name = Piece.modelFileName(for: id)
+        let target = modelsURL.appending(path: name)
+        let temporary = modelsURL.appending(path: ".\(name).\(UUID().uuidString).tmp")
+        do {
+            try FileManager.default.copyItem(at: resolved, to: temporary)
+        } catch {
+            try? FileManager.default.removeItem(at: temporary)
+            throw .unwritable(path: target.path, reason: error.localizedDescription)
+        }
+        guard rename(temporary.path, target.path) == 0 else {
+            let reason = String(cString: strerror(errno))
+            try? FileManager.default.removeItem(at: temporary)
+            throw .unwritable(path: target.path, reason: reason)
+        }
+        list.pieces[index].modelFile = name
+        try write(list)
+        return list.pieces[index]
+    }
+
+    /// Removes `models/<id>.usdz` and clears `modelFile`.
+    public func detachModel(from id: String) throws(PieceCatalogError) {
+        var list = try list()
+        guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+        let target = modelsURL.appending(path: Piece.modelFileName(for: id))
+        if FileKind.of(modelsURL) == .directory, FileKind.of(target) != .missing {
+            do {
+                try FileManager.default.removeItem(at: target)
+            } catch {
+                throw .unwritable(path: target.path, reason: error.localizedDescription)
+            }
+        }
+        list.pieces[index].modelFile = nil
+        try write(list)
+    }
+
+    /// The model's file when `models/` is a real directory and `models/<id>.usdz` a regular file inside it.
+    public func modelURL(for piece: Piece) -> Result<URL, PieceModelProblem> {
+        guard let name = piece.modelFile else { return .failure(.noModel) }
+        guard name == Piece.modelFileName(for: piece.id) else { return .failure(.outsideFolder(name)) }
+        switch FileKind.of(modelsURL) {
+        case .missing: return .failure(.missing(name))
+        case .directory: break
+        default: return .failure(.modelsFolderIsALink)
+        }
+        let file = modelsURL.appending(path: name)
+        switch FileKind.of(file) {
+        case .missing: return .failure(.missing(name))
+        case .regular: break
+        default: return .failure(.notARegularFile(name))
+        }
+        let folder = modelsURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let parent = file.resolvingSymlinksInPath().deletingLastPathComponent().standardizedFileURL.path
+        guard parent == folder else { return .failure(.outsideFolder(name)) }
+        return .success(file)
+    }
+
+    // MARK: Files
+
+    /// Writes `list` whole, validated, through a temporary file and a rename, creating `pieces/` when needed.
+    func write(_ list: PieceList) throws(PieceCatalogError) {
+        let valid: PieceList
+        do {
+            valid = try list.validated()
+        } catch {
+            throw .invalid(error.issues)
+        }
+        do {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            let data = try ContractCoding.encoder.encode(valid) + Data("\n".utf8)
+            try data.write(to: catalogURL, options: [.atomic])
+        } catch {
+            throw .unwritable(path: catalogURL.path, reason: error.localizedDescription)
+        }
+    }
+
+    /// Creates `models/` when missing; refuses one that is a symbolic link or not a directory.
+    private func prepareModelsFolder() throws(PieceCatalogError) {
+        switch FileKind.of(modelsURL) {
+        case .directory: return
+        case .missing:
+            do {
+                try FileManager.default.createDirectory(at: modelsURL, withIntermediateDirectories: true)
+            } catch {
+                throw .unwritable(path: modelsURL.path, reason: error.localizedDescription)
+            }
+        default:
+            throw .unwritable(path: modelsURL.path, reason: PieceModelProblem.modelsFolderIsALink.description)
+        }
+    }
+
+    /// Checks a dropped file before it is copied in: links resolved, a regular file ending `.usdz`, at most
+    /// `maximumModelBytes`, beginning with the zip signature. Read with `O_NONBLOCK` after `lstat`, so a pipe never
+    /// blocks.
+    static func checkModelSource(_ source: URL) throws(PieceCatalogError) {
+        let path = source.path
+        func refuse(_ reason: String) -> PieceCatalogError { .notAModel(path: path, reason: reason) }
+        let resolved = source.resolvingSymlinksInPath()
+        guard resolved.pathExtension.lowercased() == "usdz" else { throw refuse("it is not a .usdz file") }
+        var status = stat()
+        guard lstat(resolved.path, &status) == 0 else { throw refuse(String(cString: strerror(errno))) }
+        guard (status.st_mode & S_IFMT) == S_IFREG else { throw refuse("it is not a regular file") }
+        guard Int64(status.st_size) <= maximumModelBytes else { throw refuse("it is larger than 512 MiB") }
+        let descriptor = open(resolved.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+        guard descriptor >= 0 else { throw refuse(String(cString: strerror(errno))) }
+        defer { close(descriptor) }
+        var opened = stat()
+        guard fstat(descriptor, &opened) == 0, (opened.st_mode & S_IFMT) == S_IFREG else {
+            throw refuse("it is not a regular file")
+        }
+        var signature = [UInt8](repeating: 0, count: 4)
+        let count = read(descriptor, &signature, 4)
+        guard count == 4, signature == [0x50, 0x4B, 0x03, 0x04] else {
+            throw refuse("it does not begin as a USDZ package does")
+        }
+    }
+
+    /// What a path itself is, not followed through a symbolic link.
+    enum FileKind: Equatable {
+        case missing, regular, directory, other
+
+        static func of(_ url: URL) -> FileKind {
+            var status = stat()
+            guard lstat(url.path, &status) == 0 else { return .missing }
+            switch status.st_mode & S_IFMT {
+            case S_IFREG: return .regular
+            case S_IFDIR: return .directory
+            default: return .other
+            }
+        }
+    }
+
+    private struct VersionProbe: Decodable {
+        var schemaVersion: Int
+    }
+}
+
+/// What the piece form makes: a piece without an ID or model.
+public struct PieceDraft: Sendable, Equatable {
+    public var name: String
+    public var maker: String?
+    public var productURL: String?
+    public var kind: FurnitureKind
+    public var size: ItemSize
+    public var notes: String?
+    public var status: Piece.Status
+
+    public init(
+        name: String, maker: String? = nil, productURL: String? = nil, kind: FurnitureKind, size: ItemSize,
+        notes: String? = nil, status: Piece.Status = .considering
+    ) {
+        self.name = name
+        self.maker = maker
+        self.productURL = productURL
+        self.kind = kind
+        self.size = size
+        self.notes = notes
+        self.status = status
+    }
+}
+
+/// Why a piece's model cannot be read.
+public enum PieceModelProblem: Error, Sendable, Equatable, CustomStringConvertible {
+    case noModel
+    case missing(String)
+    case notARegularFile(String)
+    case outsideFolder(String)
+    case modelsFolderIsALink
+
+    public var description: String {
+        switch self {
+        case .noModel: "The piece has no model."
+        case .missing(let name): "The model \(name) is missing from the catalog's models folder."
+        case .notARegularFile(let name): "The model \(name) is not a regular file."
+        case .outsideFolder(let name): "The model \(name) lies outside the catalog's models folder."
+        case .modelsFolderIsALink: "The catalog's models folder is not a real folder."
+        }
+    }
+}
+
+public enum PieceCatalogError: Error, Sendable, Equatable, CustomStringConvertible {
+    /// `catalog.json` is not a regular file, does not decode, or has a schema version below 1.
+    case unreadable(reason: String)
+    /// `catalog.json` was written by a newer build.
+    case newerSchemaVersion(found: Int, supported: Int)
+    case invalid([ValidationIssue])
+    case unknownPiece(String)
+    /// The piece's kind cannot change while layouts use it; each is "<room> · <variant>".
+    case kindInUse(pieceID: String, layouts: [String])
+    /// The dropped file is not a model the catalog takes.
+    case notAModel(path: String, reason: String)
+    case unwritable(path: String, reason: String)
+
+    public var description: String {
+        switch self {
+        case .unreadable(let reason):
+            "The pieces catalog could not be read: \(reason)"
+        case .newerSchemaVersion(let found, let supported):
+            ProjectStoreError.newerSchemaVersion(file: PieceCatalog.catalogFile, found: found, supported: supported)
+                .description
+        case .invalid(let issues):
+            "The pieces catalog is invalid: " + issues.map(\.description).joined(separator: "; ")
+        case .unknownPiece(let id):
+            "The catalog has no piece '\(id)'."
+        case .kindInUse(let pieceID, let layouts):
+            "The kind of '\(pieceID)' cannot change while layouts use it: \(layouts.joined(separator: ", "))."
+        case .notAModel(let path, let reason):
+            "\(path) cannot be attached: \(reason)."
+        case .unwritable(let path, let reason):
+            "\(path) could not be written: \(reason)"
+        }
+    }
+}

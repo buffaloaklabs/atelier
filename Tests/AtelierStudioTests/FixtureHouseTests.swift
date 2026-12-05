@@ -76,4 +76,14 @@ struct FixtureHouseTests {
         #expect(throws: (any Error).self) { try FixtureHouse.build(at: url, catalog: fixtureCatalog) }
         #expect(try other.manifest() == HouseManifest(name: "Elm Street", rooms: []))
     }
+
+    @Test func theFixtureHouseCarriesTheFixturePieces() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
+        let pieces = try PieceCatalog(house: house).pieces()
+        #expect(pieces.count == 5)
+        #expect(pieces == (try fixtureCatalog.pieces()).pieces)
+        #expect(PieceCatalog(house: house).url == house.url.appending(path: "pieces"))
+    }
 }
