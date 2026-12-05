@@ -181,10 +181,11 @@
             await releaseDrag()?()
         }
 
-        /// Ends the drag at once, on the main actor: stops it and records the pending release, whose drawing stays until
-        /// its commit lands, and returns that commit; `nil` when there is no drag or nothing to commit (a refused or
-        /// moveless drag, which this settles). Ending a drag in two halves keeps a press that follows the release from
-        /// canceling the drag before its move is recorded, and the late commit from ending a later drag (decision 297).
+        /// Ends the drag at once, on the main actor: stops it and records the pending release, whose drawing stays
+        /// until its commit lands, and returns that commit; `nil` when there is no drag or nothing to commit (a refused
+        /// or moveless drag, which this settles). Ending a drag in two halves keeps a press that follows the release
+        /// from canceling the drag before its move is recorded, and the late commit from ending a later drag (decision
+        /// 297).
         func releaseDrag() -> (@MainActor () async -> Void)? {
             guard let state = drag else { return nil }
             stopDrag(state)

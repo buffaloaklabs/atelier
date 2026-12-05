@@ -105,8 +105,8 @@
             return floor.expanded(by: PlanScene.wallThickness * 2)
         }
 
-        /// The annotations that sit in the canvas's corners rather than on the plan: a fitted plan leaves them out, since
-        /// its region does not reach the corners (decision 298), and the dimension lines give its lengths.
+        /// The annotations that sit in the canvas's corners rather than on the plan: a fitted plan leaves them out,
+        /// since its region does not reach the corners (decision 298), and the dimension lines give its lengths.
         static let cornerStyles: Set<PlanScene.StyleClass> = [.scaleBar, .axis, .ruler]
 
         /// Whether an element is drawn at this detail.

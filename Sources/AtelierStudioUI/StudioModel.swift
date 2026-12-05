@@ -397,8 +397,8 @@
             showsSidebar.toggle()
         }
 
-        /// Rereads the active variant from disk, dropping its own undo steps (after a `changedOnDisk` notice); the room's
-        /// room-type steps come back from another open session of the room (decision 291).
+        /// Rereads the active variant from disk, dropping its own undo steps (after a `changedOnDisk` notice); the
+        /// room's room-type steps come back from another open session of the room (decision 291).
         func reloadActiveVariant() {
             guard let openRoom, let activeVariant else { return }
             let key = StudioModel.key(openRoom.slug, activeVariant)

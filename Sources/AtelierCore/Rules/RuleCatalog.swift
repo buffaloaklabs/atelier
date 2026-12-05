@@ -8,7 +8,6 @@ public struct RuleCatalog: Sendable {
         self.rules = rules
     }
 
-    /// The rules of spec section 6: the eight hard rules, then the soft rules, in the spec's order.
     /// Each standard rule's name for people ("Door swing clear"), by ID: the one table that the plan's tags and the
     /// studio's inspector and Compare All name rules from (decisions 261 and 294).
     public static let displayNames: [RuleID: String] = Dictionary(
@@ -19,6 +18,7 @@ public struct RuleCatalog: Sendable {
         displayNames[id] ?? id.rawValue
     }
 
+    /// The rules of spec section 6: the eight hard rules, then the soft rules, in the spec's order.
     public static let standard = RuleCatalog(rules: [
         ContainmentRule(),
         NoOverlapRule(),
