@@ -492,6 +492,11 @@
         "name" : {
           "type" : "string"
         },
+        "pieceID" : {
+          "description" : "The catalog piece the item stands for, whose size it takes; absent for none.",
+          "pattern" : "^[a-z0-9-]{1,80}$",
+          "type" : "string"
+        },
         "placedBy" : {
           "enum" : [
             "designer",

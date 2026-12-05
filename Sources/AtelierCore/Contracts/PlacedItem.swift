@@ -23,6 +23,10 @@ public struct PlacedItem: Codable, Sendable, Equatable {
     public var placedBy: PlacedBy
     public var zoneID: String?
     public var rationale: String?
+    /// The catalog piece the item stands for (`Piece.id`), whose size it takes; absent for a generic item, so a
+    /// layout without pieces encodes as before (decision 305). Whether the house's catalog holds it is the studio's
+    /// to judge.
+    public var pieceID: String?
 
     public init(
         id: String,
@@ -36,7 +40,8 @@ public struct PlacedItem: Codable, Sendable, Equatable {
         locked: Bool = false,
         placedBy: PlacedBy,
         zoneID: String? = nil,
-        rationale: String? = nil
+        rationale: String? = nil,
+        pieceID: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -50,6 +55,7 @@ public struct PlacedItem: Codable, Sendable, Equatable {
         self.placedBy = placedBy
         self.zoneID = zoneID
         self.rationale = rationale
+        self.pieceID = pieceID
     }
 
     public var footprint: OrientedBox {

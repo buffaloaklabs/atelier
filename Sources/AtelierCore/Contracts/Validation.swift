@@ -308,7 +308,7 @@ extension Layout {
     ///
     /// Reports duplicate IDs, sizes that are not greater than zero, non-finite numbers, a yaw outside [0, 360), zone
     /// IDs and focal points that name nothing, a zone whose focal point is one of its own seats, a layout made for
-    /// another room, and malformed palette colors. An empty
+    /// another room, a `pieceID` no piece can have (`Piece.isValidID`), and malformed palette colors. An empty
     /// layout is valid. Use `Angle.normalized(_:)` on a model's yaw before building the layout.
     public func validated(in room: Room) throws(ValidationError) -> Layout {
         var issues = IssueList()
@@ -339,6 +339,9 @@ extension Layout {
             issues.checkNonNegative(item.elevation, at: "\(path)/elevation")
             if let zoneID = item.zoneID, !zoneIDs.contains(zoneID) {
                 issues.add("\(path)/zoneID", "names unknown zone '\(zoneID)'")
+            }
+            if let pieceID = item.pieceID, !Piece.isValidID(pieceID) {
+                issues.add("\(path)/pieceID", "is '\(pieceID)', an ID no piece can have")
             }
         }
 

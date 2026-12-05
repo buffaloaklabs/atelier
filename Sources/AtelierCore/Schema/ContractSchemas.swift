@@ -14,6 +14,7 @@ public enum ContractSchemas {
         (HistoryEntry.schemaName, HistoryEntry.jsonSchema),
         (DesignBrief.schemaName, DesignBrief.jsonSchema),
         (DesignProfile.schemaName, DesignProfile.jsonSchema),
+        (PieceList.schemaName, PieceList.jsonSchema),
     ]
 
     /// Every schema-described type by name, for resolving `ref`s.
@@ -27,7 +28,7 @@ public enum ContractSchemas {
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HouseManifest.self,
             HistoryEntry.self, RoomTypeChange.self,
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
-            DesignProfile.self,
+            DesignProfile.self, Piece.self, PieceList.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -256,8 +257,11 @@ extension PlacedItem: SchemaDescribed {
                 "placedBy": .cases(of: PlacedBy.self),
                 "zoneID": .identifier,
                 "rationale": .text,
+                "pieceID": .string(
+                    enum: nil, pattern: Piece.idPattern,
+                    description: "The catalog piece the item stands for, whose size it takes; absent for none."),
             ],
-            optional: ["zoneID", "rationale"])
+            optional: ["zoneID", "rationale", "pieceID"])
     }
 }
 
@@ -549,6 +553,40 @@ extension HouseManifest: SchemaDescribed {
                     items: .string(enum: nil, pattern: HouseManifest.slugPattern, description: nil), minItems: nil),
             ],
             description: "house.json: the house's name and its rooms in order.")
+    }
+}
+
+// MARK: - Pieces
+
+extension Piece: SchemaDescribed {
+    public static let schemaName = "Piece"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "id": .string(
+                    enum: nil, pattern: Piece.idPattern, description: "Lowercase letters, digits and hyphens."),
+                "name": .text,
+                "maker": .text,
+                "productURL": .string(enum: nil, pattern: "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+", description: nil),
+                "kind": .cases(of: FurnitureKind.self),
+                "size": ItemSize.reference,
+                "modelFile": .string(
+                    enum: nil, pattern: "^[a-z0-9-]{1,80}\\.usdz$",
+                    description: "`<id>.usdz` under `pieces/models/`, when a model is attached."),
+                "notes": .text,
+                "status": .cases(of: Status.self),
+            ],
+            optional: ["maker", "productURL", "modelFile", "notes"],
+            description: "A real product the owner may put in the house.")
+    }
+}
+
+extension PieceList: SchemaDescribed {
+    public static let schemaName = "PieceList"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["schemaVersion": .schemaVersion, "pieces": .array(items: Piece.reference, minItems: nil)],
+            description: "pieces/catalog.json in the house directory: the house's catalog of pieces.")
     }
 }
 

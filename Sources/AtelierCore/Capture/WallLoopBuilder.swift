@@ -144,8 +144,8 @@ public enum WallLoopBuilder {
     /// between them within `mergeAngleDegrees` and `mergeDistance`, as two observations of one wall must be to merge,
     /// and overlapping the gap along that line.
     public static func liesAlongGap(_ segment: Segment, from: Vec2, to: Vec2, _ tolerances: Tolerances) -> Bool {
-        let gap = Piece(a: from, b: to, height: 0, ids: [])
-        let candidate = Piece(a: segment.a, b: segment.b, height: 0, ids: [])
+        let gap = WallPiece(a: from, b: to, height: 0, ids: [])
+        let candidate = WallPiece(a: segment.a, b: segment.b, height: 0, ids: [])
         guard gap.length > 1e-9, candidate.length > 1e-9 else { return false }
         guard Builder(tolerances: tolerances).isCollinear(gap, candidate) else { return false }
         let along = [segment.a, segment.b].map { ($0 - from).dot(gap.direction) }
@@ -159,7 +159,7 @@ public enum WallLoopBuilder {
 // MARK: - Implementation
 
 /// A directed wall piece during chaining.
-private struct Piece {
+private struct WallPiece {
     var a: Vec2
     var b: Vec2
     var height: Double
@@ -168,7 +168,7 @@ private struct Piece {
     var direction: Vec2 { (b - a).normalized }
     var length: Double { a.distance(to: b) }
     var midpoint: Vec2 { (a + b) * 0.5 }
-    var reversed: Piece { Piece(a: b, b: a, height: height, ids: ids) }
+    var reversed: WallPiece { WallPiece(a: b, b: a, height: height, ids: ids) }
     var label: String { ids.joined(separator: "+") }
 
     /// Distance from `point` to this piece's infinite line.
@@ -201,7 +201,7 @@ private enum Junction {
 
 /// One wall of the loop: either fitted from observed pieces, or inferred across a gap.
 private struct LoopWall {
-    var pieces: [Piece]
+    var pieces: [WallPiece]
     /// A point on the fitted line and its unit direction; unused for an inferred wall.
     var point: Vec2
     var direction: Vec2
@@ -240,9 +240,9 @@ private struct Builder {
     mutating func build(
         _ observations: [WallObservation]
     ) throws(CaptureError) -> (outline: [Vec2], walls: [WallObservation], log: [ExtractionLog.Entry]) {
-        var pieces: [Piece] = []
+        var pieces: [WallPiece] = []
         for observation in observations {
-            let piece = Piece(
+            let piece = WallPiece(
                 a: observation.segment.a, b: observation.segment.b, height: observation.height,
                 ids: observation.sourceIDs)
             guard piece.a.isFinite, piece.b.isFinite, piece.length >= 0.05 else {
@@ -294,7 +294,7 @@ private struct Builder {
     /// Whether two pieces lie along one line: within `mergeAngleDegrees`, and each within `mergeDistance` of the
     /// other's line at the ends where they come closest. Measuring there, rather than at the middles, keeps a piece
     /// turned slightly by noise from drifting out of tolerance over a long gap such as a doorway.
-    func isCollinear(_ first: Piece, _ second: Piece) -> Bool {
+    func isCollinear(_ first: WallPiece, _ second: WallPiece) -> Bool {
         guard abs(first.direction.cross(second.direction)) <= sineOfMergeAngle else { return false }
         let pairs = [(first.a, second.a), (first.a, second.b), (first.b, second.a), (first.b, second.b)]
         guard let (near, other) = pairs.min(by: { $0.0.distance(to: $0.1) < $1.0.distance(to: $1.1) }) else {
@@ -305,12 +305,12 @@ private struct Builder {
     }
 
     /// `second` turned to run the same way as `first`.
-    private func aligned(_ second: Piece, with first: Piece) -> Piece {
+    private func aligned(_ second: WallPiece, with first: WallPiece) -> WallPiece {
         second.direction.dot(first.direction) < 0 ? second.reversed : second
     }
 
     /// How far along `first`'s direction `second` starts after `first` ends; negative when they overlap.
-    private func gapAlong(_ first: Piece, _ second: Piece) -> Double {
+    private func gapAlong(_ first: WallPiece, _ second: WallPiece) -> Double {
         let other = aligned(second, with: first)
         let direction = first.direction
         let firstEnd = (first.b - first.a).dot(direction)
@@ -320,7 +320,7 @@ private struct Builder {
     }
 
     /// One piece along the length-weighted mean line of `pieces` (all running the same way), spanning all of them.
-    private func fit(_ pieces: [Piece]) -> (point: Vec2, direction: Vec2) {
+    private func fit(_ pieces: [WallPiece]) -> (point: Vec2, direction: Vec2) {
         let reference = pieces[0].direction
         var direction = Vec2.zero
         var point = Vec2.zero
@@ -334,7 +334,7 @@ private struct Builder {
         return (point * (1 / total), direction.normalized)
     }
 
-    private mutating func mergeOverlapping(_ input: [Piece]) -> [Piece] {
+    private mutating func mergeOverlapping(_ input: [WallPiece]) -> [WallPiece] {
         var pieces = input
         var merged = true
         while merged {
@@ -348,7 +348,7 @@ private struct Builder {
                     let other = aligned(q, with: p)
                     let line = fit([p, other])
                     let along = [p.a, p.b, other.a, other.b].map { ($0 - line.point).dot(line.direction) }
-                    let combined = Piece(
+                    let combined = WallPiece(
                         a: line.point + line.direction * (along.min() ?? 0),
                         b: line.point + line.direction * (along.max() ?? 0),
                         height: max(p.height, q.height), ids: p.ids + q.ids)
@@ -373,7 +373,9 @@ private struct Builder {
     // MARK: Chaining
 
     /// How `next` could follow `current`, with `next` turned the right way, or `nil` when it cannot.
-    private func junction(from current: Piece, to candidate: Piece, allowFlip: Bool) -> (Piece, Junction, Double)? {
+    private func junction(from current: WallPiece, to candidate: WallPiece, allowFlip: Bool) -> (
+        WallPiece, Junction, Double
+    )? {
         if isCollinear(current, candidate) {
             let next = aligned(candidate, with: current)
             if !allowFlip && next.a != candidate.a { return nil }
@@ -401,9 +403,10 @@ private struct Builder {
     }
 
     /// Extends `chain` forward from its last piece until nothing unused can follow.
-    private func extend(_ chain: inout [Piece], joins: inout [Junction], pieces: [Piece], used: inout Set<Int>) {
+    private func extend(_ chain: inout [WallPiece], joins: inout [Junction], pieces: [WallPiece], used: inout Set<Int>)
+    {
         while let current = chain.last {
-            var best: (index: Int, piece: Piece, junction: Junction, cost: Double)?
+            var best: (index: Int, piece: WallPiece, junction: Junction, cost: Double)?
             for index in pieces.indices where !used.contains(index) {
                 guard let (next, junction, cost) = junction(from: current, to: pieces[index], allowFlip: true)
                 else { continue }
@@ -420,7 +423,7 @@ private struct Builder {
 
     /// The pieces in loop order, each turned to run along the loop, and the junction after each one; the last
     /// junction closes the loop back to the first piece.
-    private mutating func chainPieces(_ pieces: [Piece]) -> (chain: [Piece], joins: [Junction]) {
+    private mutating func chainPieces(_ pieces: [WallPiece]) -> (chain: [WallPiece], joins: [Junction]) {
         let startIndex = pieces.indices.max { pieces[$0].length < pieces[$1].length }!
         var used: Set<Int> = [startIndex]
 
@@ -454,9 +457,9 @@ private struct Builder {
     // MARK: Walls and corners
 
     private mutating func groupIntoWalls(
-        chain: [Piece],
+        chain: [WallPiece],
         joins: [Junction],
-        all pieces: [Piece]
+        all pieces: [WallPiece]
     ) throws(CaptureError) -> [LoopWall] {
         guard let breakIndex = joins.lastIndex(where: { !$0.isCollinear }) else {
             throw .noClosedOutline(found: describe(pieces, prefix: "every observation lies along one line"))
@@ -465,7 +468,7 @@ private struct Builder {
         let count = chain.count
         let order = (0..<count).map { (breakIndex + 1 + $0) % count }
         var walls: [LoopWall] = []
-        var group: [Piece] = []
+        var group: [WallPiece] = []
         for index in order {
             group.append(chain[index])
             let join = joins[index]
@@ -706,7 +709,7 @@ private struct Builder {
         return (vertices, result)
     }
 
-    private func describe(_ pieces: [Piece], prefix: String) -> String {
+    private func describe(_ pieces: [WallPiece], prefix: String) -> String {
         let list = pieces.map { "\($0.label) (\(String(format: "%.2f", $0.length)) m)" }.joined(separator: ", ")
         return pieces.isEmpty ? prefix : "\(prefix): \(list)"
     }

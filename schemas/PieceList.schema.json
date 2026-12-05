@@ -1,0 +1,131 @@
+{
+  "$defs" : {
+    "ItemSize" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "depth" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "width" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "depth",
+        "height",
+        "width"
+      ],
+      "type" : "object"
+    },
+    "Piece" : {
+      "additionalProperties" : false,
+      "description" : "A real product the owner may put in the house.",
+      "properties" : {
+        "id" : {
+          "description" : "Lowercase letters, digits and hyphens.",
+          "pattern" : "^[a-z0-9-]{1,80}$",
+          "type" : "string"
+        },
+        "kind" : {
+          "enum" : [
+            "sofa",
+            "loveseat",
+            "sectional",
+            "armchair",
+            "ottoman",
+            "bench",
+            "coffeeTable",
+            "sideTable",
+            "consoleTable",
+            "tvStand",
+            "tv",
+            "bookshelf",
+            "rug",
+            "floorLamp",
+            "tableLamp",
+            "ceilingLight",
+            "plant",
+            "bed",
+            "nightstand",
+            "dresser",
+            "wardrobe",
+            "desk",
+            "deskChair",
+            "diningTable",
+            "diningChair",
+            "sideboard",
+            "wallArt",
+            "mirror",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "maker" : {
+          "type" : "string"
+        },
+        "modelFile" : {
+          "description" : "`<id>.usdz` under `pieces/models/`, when a model is attached.",
+          "pattern" : "^[a-z0-9-]{1,80}\\.usdz$",
+          "type" : "string"
+        },
+        "name" : {
+          "type" : "string"
+        },
+        "notes" : {
+          "type" : "string"
+        },
+        "productURL" : {
+          "pattern" : "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+",
+          "type" : "string"
+        },
+        "size" : {
+          "$ref" : "#/$defs/ItemSize"
+        },
+        "status" : {
+          "enum" : [
+            "considering",
+            "chosen",
+            "owned"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "id",
+        "kind",
+        "name",
+        "size",
+        "status"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "pieces/catalog.json in the house directory: the house's catalog of pieces.",
+  "properties" : {
+    "pieces" : {
+      "items" : {
+        "$ref" : "#/$defs/Piece"
+      },
+      "type" : "array"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    }
+  },
+  "required" : [
+    "pieces",
+    "schemaVersion"
+  ],
+  "type" : "object"
+}
