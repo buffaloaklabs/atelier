@@ -32,7 +32,9 @@ import Foundation
 ///   it. The session that changes, undoes, redoes or drops the step reports it as a `RoomTypeEvent`
 ///   (`takeRoomTypeEvent()`), and the caller hands it to the room's other sessions (`adopt(_:)`): a change or redo
 ///   puts the step on their undo stacks, an undo or a drop takes it off. Only the session that undid a step can redo
-///   it. A session opened later takes the steps of one already open (`seedRoomTypeSteps(_:)`).
+///   it, and the caller may hand that redo to the session of the variant that made the step (`handOverRedo(of:)`,
+///   `takeRedo(_:)`; decision 330). A session opened later takes the steps of one already open
+///   (`seedRoomTypeSteps(_:)`).
 /// - A session made with `init(layout:variant:room:profiles:)` has no store and saves nothing.
 ///
 /// Evaluating the full report costs tens of milliseconds in a large room, so a caller on the main actor runs commits
@@ -226,7 +228,7 @@ public struct EditSession: Sendable {
         let before = room.room.roomType
         guard roomType != before else { return nil }
         let change = try commitRoomType(roomType, expecting: before, at: date)
-        let step = RoomTypeStep(before: before, after: roomType)
+        let step = RoomTypeStep(before: before, after: roomType, variant: variant)
         push(.roomType(step))
         roomTypeEvent = .changed(step)
         return .applied(change)
@@ -262,6 +264,22 @@ public struct EditSession: Sendable {
             undoSteps.removeAll { $0.roomTypeStep?.id == step.id }
             redoSteps.removeAll { $0.roomTypeStep?.id == step.id }
         }
+    }
+
+    /// Gives up the room-type step `step` waiting to be redone here, the last one undone, so the session of the
+    /// variant that made it can take it (`takeRedo(_:)`; decision 330). `false`, and nothing changed, when it is not
+    /// the step on top of the redo stack.
+    @discardableResult
+    public mutating func handOverRedo(of step: RoomTypeStep) -> Bool {
+        guard redoSteps.last?.roomTypeStep?.id == step.id else { return false }
+        redoSteps.removeLast()
+        return true
+    }
+
+    /// Puts the room-type step `step`, undone in another session of the room, on this session's redo stack, so Redo
+    /// here writes it again (decision 330). The room already holds its `before`, which the undo's event gave here.
+    public mutating func takeRedo(_ step: RoomTypeStep) {
+        redoSteps.append(.roomType(step))
     }
 
     /// The room-type steps on the undo stack, oldest first, for a session of the room opened later.
@@ -435,11 +453,15 @@ public struct RoomTypeStep: Sendable, Equatable {
     public let id: UUID
     public let before: RoomType
     public let after: RoomType
+    /// The variant whose session made the change, which an undo or redo elsewhere shows (decision 330); `nil` when
+    /// unknown.
+    public let variant: String?
 
-    public init(id: UUID = UUID(), before: RoomType, after: RoomType) {
+    public init(id: UUID = UUID(), before: RoomType, after: RoomType, variant: String? = nil) {
         self.id = id
         self.before = before
         self.after = after
+        self.variant = variant
     }
 }
 

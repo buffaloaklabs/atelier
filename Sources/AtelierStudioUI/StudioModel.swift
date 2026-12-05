@@ -973,6 +973,8 @@
                 self.updateEntry(from: updated, room: selectedRoom)
                 if self.selectedRoom == selectedRoom && self.activeVariant == activeVariant {
                     self.finish(result, before: session, after: updated)
+                    // An undo or redo of a room-type step made in another layout shows that layout (decision 330).
+                    if let event { self.revealOrigin(of: event, slug: selectedRoom, committedBy: activeVariant) }
                 }
                 // An improvement proposed for, or searching from, the layout this commit changed no longer applies to it.
                 if let basis = self.improvementBasis, basis.key == key, basis.layout != updated.layout {
@@ -1004,6 +1006,27 @@
                 sessions[other] = session
             }
             reloadRooms()
+        }
+
+        /// Shows the layout whose session made the room-type step of `event`, an undo or a redo committed by the
+        /// variant `committer` while it is shown, as a document editor reveals what it undoes (decision 330). An undo
+        /// hands its redo to that layout's session, so Redo, there, writes the step again. Nothing when the step was
+        /// made here, was dropped, names no variant or one not open, or in Compare All or under the style gallery.
+        private func revealOrigin(of event: RoomTypeEvent, slug: String, committedBy committer: String) {
+            let step: RoomTypeStep
+            switch event {
+            case .changed(let changed): step = changed
+            case .undone(let undone): step = undone
+            case .dropped: return
+            }
+            let committerKey = StudioModel.key(slug, committer)
+            guard let origin = step.variant, origin != committer, mode == .edit, !showsStyleGallery else { return }
+            let originKey = StudioModel.key(slug, origin)
+            guard sessions[originKey] != nil else { return }
+            if case .undone = event, sessions[committerKey]?.handOverRedo(of: step) == true {
+                sessions[originKey]?.takeRedo(step)
+            }
+            selectVariant(origin)
         }
 
         private func finish(

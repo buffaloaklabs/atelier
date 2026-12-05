@@ -83,7 +83,8 @@
             #expect(model.lastDelta == moved)
         }
 
-        /// A change made in one layout is undone from another, newest first, whichever layout made it (decision 291).
+        /// A change made in one layout is undone from another, newest first, whichever layout made it (decision 291),
+        /// and each undo shows the layout that made its change (decision 330).
         @Test func undoInAnyVariantReachesTheRoomsLatestChange() async throws {
             let model = try await openGood()
             await model.setRoomType(.bedroom)
@@ -94,14 +95,71 @@
             #expect(model.activeRoomType == .homeOffice)
             await model.undo()
             #expect(model.notice == nil)
+            #expect(model.activeVariant == "no-lamps")
             #expect(model.activeRoomType == .bedroom)
             #expect(try house.store(forRoom: "living-rect").room().roomType == .bedroom)
             #expect(model.openedSession("no-lamps")?.room.room.roomType == .bedroom)
             #expect(model.openedSession("no-lamps")?.roomTypeSteps.count == 1)
             await model.undo()
+            #expect(model.activeVariant == "good")
             #expect(model.activeRoomType == .livingRoom)
             #expect(model.session?.canUndo == false)
             #expect(model.openedSession("no-lamps")?.canUndo == false)
+        }
+
+        /// Undo of a type change made in another layout shows the layout that made it, as a document editor reveals
+        /// what it undoes, and its Redo is there (decision 330).
+        @Test func undoingATypeChangeMadeInAnotherLayoutShowsThatLayout() async throws {
+            let model = try await openGood()
+            await model.setRoomType(.bedroom)
+            model.selectVariant("no-lamps")
+            await model.undo()
+            #expect(model.activeVariant == "good")
+            #expect(model.activeRoomType == .livingRoom)
+            #expect(try house.store(forRoom: "living-rect").room().roomType == .livingRoom)
+            #expect(model.session?.redoName == "Change Room Type")
+            #expect(model.openedSession("no-lamps")?.canRedo == false)
+            #expect(model.notice == nil)
+            await model.redo()
+            #expect(model.activeVariant == "good")
+            #expect(model.activeRoomType == .bedroom)
+            #expect(model.openedSession("no-lamps")?.undoName == "Change Room Type")
+            await model.undo()
+            #expect(model.activeVariant == "good")
+            #expect(model.activeRoomType == .livingRoom)
+        }
+
+        /// An undo or redo of a change made in the layout shown stays there (decision 330).
+        @Test func undoingATypeChangeMadeHereStaysHere() async throws {
+            let model = try await openGood()
+            model.referenceVariant = "no-lamps"
+            await model.setRoomType(.bedroom)
+            await model.undo()
+            #expect(model.activeVariant == "good")
+            #expect(model.session?.canRedo == true)
+            await model.redo()
+            #expect(model.activeVariant == "good")
+            #expect(model.activeRoomType == .bedroom)
+        }
+
+        /// An undo that lands after the person has moved to a third layout leaves the view where it is and keeps its
+        /// Redo with the layout that undid it; that Redo, later, shows the layout that made the change (decision 330).
+        @Test func aRedoOfATypeChangeMadeInAnotherLayoutShowsThatLayout() async throws {
+            let model = try await openGood()
+            await model.setRoomType(.bedroom)
+            model.selectVariant("no-lamps")
+            let undo = Task { await model.undo() }
+            await Task.yield()
+            model.selectVariant("walkway-20-inches")
+            await undo.value
+            #expect(model.activeVariant == "walkway-20-inches")
+            #expect(model.activeRoomType == .livingRoom)
+            #expect(model.openedSession("no-lamps")?.canRedo == true)
+            #expect(model.openedSession("good")?.canRedo == false)
+            model.selectVariant("no-lamps")
+            await model.redo()
+            #expect(model.activeVariant == "good")
+            #expect(model.activeRoomType == .bedroom)
         }
 
         /// A variant read again from disk keeps the room's type step, taken from another open session of the room
