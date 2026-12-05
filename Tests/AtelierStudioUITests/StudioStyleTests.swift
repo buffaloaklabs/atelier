@@ -33,6 +33,33 @@
             #expect(model.activeStyleID == nil && model.activeStyleName == "None")
         }
 
+        /// The owner's personal profile is a style too, after the playbook's, by its title (decision 293); a made-up
+        /// one under a temporary data directory stands in for the owner's.
+        @Test func thePersonalProfileIsOfferedByItsTitle() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            try FileManager.default.copyItem(
+                at: repoRoot.appending(path: "Tests/Support/Playbook/extra/personal.md"),
+                to: data.appending(path: "profile.md"))
+            let loaded = try #require(StudioPlaybook.load(environment: ["ATELIER_DATA_DIR": data.path])).get()
+            let personal = try #require(loaded.personal)
+            let model = StudioModel(house: house, playbook: loaded)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            #expect(
+                model.styleChoices.map(\.id) == loaded.profiles.sorted { $0.title < $1.title }.map(\.id) + ["owner"])
+            await model.setStyle(personal.id)
+            #expect(model.session?.profile?.id == "owner")
+            #expect(model.activeStyleName == "The owner's taste")
+            #expect(model.fitProfile?.id == "owner")
+        }
+
+        @Test func withoutAPersonalProfileOnlyThePlaybooksAreOffered() async throws {
+            let model = try await openGood()
+            #expect(playbook.personal == nil)
+            #expect(model.styleChoices.count == playbook.profiles.count)
+        }
+
         @Test func changingTheStyleRescoresTheLayoutAndItsBadge() async throws {
             let model = try await openGood()
             let plain = try #require(model.session?.report)

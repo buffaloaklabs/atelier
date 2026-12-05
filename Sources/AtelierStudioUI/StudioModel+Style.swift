@@ -6,10 +6,15 @@
     /// The layout's style: the inspector's and the Layout menu's style picker, and the inspector's style fit section
     /// (decisions 285 and 286).
     extension StudioModel {
-        /// The design profiles a style may be chosen from, by title: the playbook's, not the owner's personal profile,
-        /// which goes into every prompt rather than being a style.
+        /// The design profiles a style may be chosen from, each by its title: the playbook's, sorted by title, then the
+        /// owner's personal profile when it loads (decision 293), which the picker, the Layout menu's Style submenu and
+        /// the gallery all list from here.
         public var styleChoices: [DesignProfile] {
-            (playbook?.profiles ?? []).sorted { ($0.title, $0.id) < ($1.title, $1.id) }
+            let shipped = (playbook?.profiles ?? []).sorted { ($0.title, $0.id) < ($1.title, $1.id) }
+            guard let personal = playbook?.personal, !shipped.contains(where: { $0.id == personal.id }) else {
+                return shipped
+            }
+            return shipped + [personal]
         }
 
         /// The profile ID the active layout's provenance names; `nil` for none.
