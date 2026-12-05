@@ -23,10 +23,11 @@ import Foundation
 ///   undo or redo across one, rescores the layout under the profile it then names (decision 285).
 /// - The room's type is changed here too (decision 287), as one undoable step on the variant being edited, "Change Room
 ///   Type", so the Edit menu's Undo reaches it where it reaches every other edit. It writes `room.json` through
-///   `ProjectStore.setRoomType`, which refuses when the file holds another type than this session's room, and appends
-///   no history line, since `EditOperation` speaks of layouts alone. Undo and redo write the type back only while the
-///   room still holds the type the step left (a compare-and-swap); a step the room has moved past is dropped with
-///   `droppedStepNotice`. Other sessions of the same room take the new type through `adoptRoomType(_:)`; their undo
+///   `ProjectStore.setRoomType`, which refuses when the file holds another type than this session's room, then appends
+///   a room-type history line naming this variant (decision 290); undo and redo append one too, each recording the
+///   change it made. Undo and redo write the type back only while the room still holds the type the step left (a
+///   compare-and-swap); a step the room has moved past is dropped with `droppedStepNotice`, writing nothing.
+///   Other sessions of the same room take the new type through `adoptRoomType(_:)`; their undo
 ///   steps stay their own.
 /// - A session made with `init(layout:variant:room:profiles:)` has no store and saves nothing.
 ///
@@ -168,7 +169,7 @@ public struct EditSession: Sendable {
         case .layout(_, let before, _):
             _ = try commit(before, operations: LayoutDiff.operations(from: layout, to: before), at: date)
         case .roomType(let before, let after):
-            guard try swapRoomType(to: before, expecting: after) else {
+            guard try swapRoomType(to: before, expecting: after, at: date) else {
                 undoSteps.removeLast()
                 droppedStepNotice = EditSession.staleUndoNotice
                 return true
@@ -190,7 +191,7 @@ public struct EditSession: Sendable {
         case .layout(_, _, let after):
             _ = try commit(after, operations: LayoutDiff.operations(from: layout, to: after), at: date)
         case .roomType(let before, let after):
-            guard try swapRoomType(to: after, expecting: before) else {
+            guard try swapRoomType(to: after, expecting: before, at: date) else {
                 redoSteps.removeLast()
                 droppedStepNotice = EditSession.staleRedoNotice
                 return true
@@ -203,14 +204,16 @@ public struct EditSession: Sendable {
 
     // MARK: The room's type
 
-    /// Gives the room the type `roomType` as one undoable step, "Change Room Type": writes it to `room.json` when the
-    /// session has a store, then rescores the layout, so anything that reads the type reads the new one. `nil`, and no
-    /// step, when the room already has that type. Throws `.store(.roomTypeChanged)` when the file holds another type
-    /// than this session's room.
-    public mutating func setRoomType(_ roomType: RoomType) throws(EditSessionError) -> EditOutcome? {
+    /// Gives the room the type `roomType` as one undoable step, "Change Room Type": writes it to `room.json` and
+    /// appends its history line when the session has a store, then rescores the layout, so anything that reads the
+    /// type reads the new one. `nil`, and no step, when the room already has that type. Throws
+    /// `.store(.roomTypeChanged)` when the file holds another type than this session's room.
+    public mutating func setRoomType(_ roomType: RoomType, at date: Date = Date()) throws(EditSessionError)
+        -> EditOutcome?
+    {
         let before = room.room.roomType
         guard roomType != before else { return nil }
-        let change = try commitRoomType(roomType, expecting: before)
+        let change = try commitRoomType(roomType, expecting: before, at: date)
         push(.roomType(before: before, after: roomType))
         return .applied(change)
     }
@@ -225,11 +228,11 @@ public struct EditSession: Sendable {
 
     /// A compare-and-swap of the room's type for undo and redo: writes `roomType` when the room holds `expected` and
     /// returns `true`; returns `false`, writing nothing, when it holds another type, which the session then takes.
-    private mutating func swapRoomType(to roomType: RoomType, expecting expected: RoomType) throws(EditSessionError)
-        -> Bool
-    {
+    private mutating func swapRoomType(
+        to roomType: RoomType, expecting expected: RoomType, at date: Date
+    ) throws(EditSessionError) -> Bool {
         do throws(EditSessionError) {
-            _ = try commitRoomType(roomType, expecting: expected)
+            _ = try commitRoomType(roomType, expecting: expected, at: date)
             return true
         } catch .store(.roomTypeChanged(_, let found)) {
             if let found = RoomType(rawValue: found) { adoptRoomType(found) }
@@ -237,16 +240,32 @@ public struct EditSession: Sendable {
         }
     }
 
-    /// Writes `roomType` when the room holds `expected` (the file, with a store; the session's room, without), then
-    /// rescores; everything that can throw happens first. Throws `.store(.roomTypeChanged)` when it holds another.
-    private mutating func commitRoomType(_ roomType: RoomType, expecting expected: RoomType) throws(EditSessionError)
-        -> ReportDelta
-    {
+    /// Writes `roomType` when the room holds `expected` (the file, with a store; the session's room, without) and
+    /// appends its history line, then rescores; everything that can throw happens first. Throws
+    /// `.store(.roomTypeChanged)` when it holds another. When the line cannot be appended, the earlier type is written
+    /// back and the error thrown, or `unconfirmedSave` when that fails too, as a layout's commit does.
+    private mutating func commitRoomType(
+        _ roomType: RoomType, expecting expected: RoomType, at date: Date
+    ) throws(EditSessionError) -> ReportDelta {
         if let store {
             do throws(ProjectStoreError) {
                 try store.setRoomType(roomType, expecting: expected)
             } catch {
                 throw .store(error)
+            }
+            do throws(ProjectStoreError) {
+                try store.append(
+                    HistoryEntry(
+                        timestamp: date, variant: variant, roomType: RoomTypeChange(from: expected, to: roomType),
+                        actor: .user))
+            } catch {
+                let failure = error
+                do throws(ProjectStoreError) {
+                    try store.setRoomType(expected, expecting: roomType)
+                } catch _ {
+                    throw .unconfirmedSave(failure)
+                }
+                throw .store(failure)
             }
         } else if room.room.roomType != expected {
             throw .store(.roomTypeChanged(expected: expected.rawValue, found: room.room.roomType.rawValue))

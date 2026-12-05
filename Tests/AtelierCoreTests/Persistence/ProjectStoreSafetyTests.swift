@@ -115,7 +115,7 @@ struct ProjectStoreSafetyTests {
         #expect(text.contains("\"schemaVersion\":1"))
         try Data((text + text.replacingOccurrences(of: "\"schemaVersion\":1", with: "\"schemaVersion\":4")).utf8)
             .write(to: url)
-        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 4, supported: 1)) {
+        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 4, supported: 2)) {
             try store.history()
         }
     }

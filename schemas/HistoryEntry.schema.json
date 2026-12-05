@@ -534,6 +534,39 @@
       ],
       "type" : "object"
     },
+    "RoomTypeChange" : {
+      "additionalProperties" : false,
+      "description" : "The room's type before and after a change.",
+      "properties" : {
+        "from" : {
+          "enum" : [
+            "livingRoom",
+            "bedroom",
+            "homeOffice",
+            "diningRoom",
+            "other",
+            "unspecified"
+          ],
+          "type" : "string"
+        },
+        "to" : {
+          "enum" : [
+            "livingRoom",
+            "bedroom",
+            "homeOffice",
+            "diningRoom",
+            "other",
+            "unspecified"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "from",
+        "to"
+      ],
+      "type" : "object"
+    },
     "Vec2" : {
       "additionalProperties" : false,
       "description" : "A point on the floor plane in meters: +x points right and +z points down the page.",
@@ -555,38 +588,78 @@
     }
   },
   "$schema" : "https://json-schema.org/draft/2020-12/schema",
-  "additionalProperties" : false,
-  "description" : "One line of history.jsonl in a <Name>.atelier project package: one applied edit.",
-  "properties" : {
-    "actor" : {
-      "enum" : [
-        "user",
-        "designer",
-        "solver"
+  "oneOf" : [
+    {
+      "additionalProperties" : false,
+      "description" : "One line of history.jsonl in a <Name>.atelier project package: one applied edit.",
+      "properties" : {
+        "actor" : {
+          "enum" : [
+            "user",
+            "designer",
+            "solver"
+          ],
+          "type" : "string"
+        },
+        "operation" : {
+          "$ref" : "#/$defs/EditOperation"
+        },
+        "schemaVersion" : {
+          "type" : "integer"
+        },
+        "timestamp" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        },
+        "variant" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "actor",
+        "operation",
+        "schemaVersion",
+        "timestamp",
+        "variant"
       ],
-      "type" : "string"
+      "type" : "object"
     },
-    "operation" : {
-      "$ref" : "#/$defs/EditOperation"
-    },
-    "schemaVersion" : {
-      "type" : "integer"
-    },
-    "timestamp" : {
-      "description" : "ISO 8601 date and time.",
-      "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
-      "type" : "string"
-    },
-    "variant" : {
-      "type" : "string"
+    {
+      "additionalProperties" : false,
+      "description" : "One line of history.jsonl in a <Name>.atelier project package: a change of the room's type, made while editing the variant named.",
+      "properties" : {
+        "actor" : {
+          "enum" : [
+            "user",
+            "designer",
+            "solver"
+          ],
+          "type" : "string"
+        },
+        "roomType" : {
+          "$ref" : "#/$defs/RoomTypeChange"
+        },
+        "schemaVersion" : {
+          "type" : "integer"
+        },
+        "timestamp" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        },
+        "variant" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "actor",
+        "roomType",
+        "schemaVersion",
+        "timestamp",
+        "variant"
+      ],
+      "type" : "object"
     }
-  },
-  "required" : [
-    "actor",
-    "operation",
-    "schemaVersion",
-    "timestamp",
-    "variant"
-  ],
-  "type" : "object"
+  ]
 }

@@ -25,7 +25,7 @@ public enum ContractSchemas {
             StyleDirection.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HouseManifest.self,
-            HistoryEntry.self,
+            HistoryEntry.self, RoomTypeChange.self,
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
             DesignProfile.self,
         ]
@@ -555,15 +555,36 @@ extension HouseManifest: SchemaDescribed {
 extension HistoryEntry: SchemaDescribed {
     public static let schemaName = "HistoryEntry"
     public static var jsonSchema: JSONSchema {
+        .oneOf([
+            .record(
+                [
+                    "schemaVersion": .schemaVersion,
+                    "timestamp": .date,
+                    "variant": .text,
+                    "operation": EditOperation.reference,
+                    "actor": .cases(of: Actor.self),
+                ],
+                description: "One line of history.jsonl in a <Name>.atelier project package: one applied edit."),
+            .record(
+                [
+                    "schemaVersion": .schemaVersion,
+                    "timestamp": .date,
+                    "variant": .text,
+                    "roomType": RoomTypeChange.reference,
+                    "actor": .cases(of: Actor.self),
+                ],
+                description: "One line of history.jsonl in a <Name>.atelier project package: a change of the room's "
+                    + "type, made while editing the variant named."),
+        ])
+    }
+}
+
+extension RoomTypeChange: SchemaDescribed {
+    public static let schemaName = "RoomTypeChange"
+    public static var jsonSchema: JSONSchema {
         .record(
-            [
-                "schemaVersion": .schemaVersion,
-                "timestamp": .date,
-                "variant": .text,
-                "operation": EditOperation.reference,
-                "actor": .cases(of: Actor.self),
-            ],
-            description: "One line of history.jsonl in a <Name>.atelier project package: one applied edit.")
+            ["from": .cases(of: RoomType.self), "to": .cases(of: RoomType.self)],
+            description: "The room's type before and after a change.")
     }
 }
 

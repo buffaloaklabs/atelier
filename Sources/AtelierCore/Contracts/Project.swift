@@ -48,9 +48,19 @@ public struct VariantInfo: Codable, Sendable, Equatable {
     }
 }
 
-/// One applied edit, as a line of a project's `history.jsonl`.
+/// One recorded change, as a line of a project's `history.jsonl`: an edit of a variant's layout, or a change of the
+/// room's type made while editing a variant (decision 290).
+///
+/// A line holds `operation` for a layout edit and `roomType` for a change of the room's type, never both. A layout
+/// edit's line keeps `schemaVersion` 1, as before room-type lines existed, so an older build still reads it; a
+/// room-type line is version 2, so an older build refuses it as written by a newer version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    /// The newest line this build reads.
+    public static let currentSchemaVersion = 2
+    /// The version a layout edit's line is written at.
+    public static let editSchemaVersion = 1
+    /// The version a room-type line is written at.
+    public static let roomTypeSchemaVersion = 2
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -58,16 +68,35 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         case solver
     }
 
+    /// What a line records.
+    public enum Change: Sendable, Equatable {
+        /// An edit of the variant's layout.
+        case edit(EditOperation)
+        /// The room's type changed, as a person did, undid or redid it while editing the variant.
+        case roomType(RoomTypeChange)
+    }
+
     /// Carried on every line, since each line of `history.jsonl` stands alone.
     public var schemaVersion: Int
     public var timestamp: Date
-    /// The `name` of the variant the edit was applied to.
+    /// The `name` of the variant the edit was applied to, or that was being edited when the room's type changed.
     public var variant: String
-    public var operation: EditOperation
+    public var change: Change
     public var actor: Actor
 
+    /// The layout edit; `nil` on a room-type line.
+    public var operation: EditOperation? {
+        if case .edit(let operation) = change { operation } else { nil }
+    }
+
+    /// The room-type change; `nil` on a layout edit's line.
+    public var roomTypeChange: RoomTypeChange? {
+        if case .roomType(let change) = change { change } else { nil }
+    }
+
+    /// A layout edit's line.
     public init(
-        schemaVersion: Int = HistoryEntry.currentSchemaVersion,
+        schemaVersion: Int = HistoryEntry.editSchemaVersion,
         timestamp: Date,
         variant: String,
         operation: EditOperation,
@@ -76,7 +105,68 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         self.schemaVersion = schemaVersion
         self.timestamp = timestamp
         self.variant = variant
-        self.operation = operation
+        self.change = .edit(operation)
         self.actor = actor
+    }
+
+    /// A room-type line.
+    public init(
+        schemaVersion: Int = HistoryEntry.roomTypeSchemaVersion,
+        timestamp: Date,
+        variant: String,
+        roomType: RoomTypeChange,
+        actor: Actor
+    ) {
+        self.schemaVersion = schemaVersion
+        self.timestamp = timestamp
+        self.variant = variant
+        self.change = .roomType(roomType)
+        self.actor = actor
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case schemaVersion, timestamp, variant, operation, roomType, actor
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+        timestamp = try container.decode(Date.self, forKey: .timestamp)
+        variant = try container.decode(String.self, forKey: .variant)
+        actor = try container.decode(Actor.self, forKey: .actor)
+        let operation = try container.decodeIfPresent(EditOperation.self, forKey: .operation)
+        let roomType = try container.decodeIfPresent(RoomTypeChange.self, forKey: .roomType)
+        switch (operation, roomType) {
+        case (let operation?, nil): change = .edit(operation)
+        case (nil, let roomType?): change = .roomType(roomType)
+        default:
+            throw DecodingError.dataCorrupted(
+                DecodingError.Context(
+                    codingPath: decoder.codingPath,
+                    debugDescription: "A history line holds exactly one of `operation` and `roomType`."))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(schemaVersion, forKey: .schemaVersion)
+        try container.encode(timestamp, forKey: .timestamp)
+        try container.encode(variant, forKey: .variant)
+        try container.encode(actor, forKey: .actor)
+        switch change {
+        case .edit(let operation): try container.encode(operation, forKey: .operation)
+        case .roomType(let roomType): try container.encode(roomType, forKey: .roomType)
+        }
+    }
+}
+
+/// The room's type before and after a change, as a history line records it.
+public struct RoomTypeChange: Codable, Sendable, Equatable {
+    public var from: RoomType
+    public var to: RoomType
+
+    public init(from: RoomType, to: RoomType) {
+        self.from = from
+        self.to = to
     }
 }

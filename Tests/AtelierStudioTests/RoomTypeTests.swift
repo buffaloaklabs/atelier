@@ -4,7 +4,8 @@ import Testing
 @testable import AtelierCore
 @testable import AtelierStudio
 
-/// The room's type in words, and its change as one undoable step of an edit session (decision 287).
+/// The room's type in words, and its change as one undoable step of an edit session (decision 287), recorded in the
+/// history (decision 290).
 final class RoomTypeTests {
     private let directory: URL
     private let house: House
@@ -53,8 +54,13 @@ final class RoomTypeTests {
         // A new store reads it, as the app does after a relaunch.
         #expect(try ProjectStore(url: store().url).room().roomType == .bedroom)
         #expect(try house.store(forRoom: "living-rect").room().annotationGaps.isEmpty)
-        // No history line: `EditOperation` speaks of layouts.
-        #expect(try store().history() == historyBefore)
+        // One history line, a room-type line naming the variant (decision 290).
+        func newLines() throws -> [RoomTypeChange?] {
+            try store().history().dropFirst(historyBefore.count).map(\.roomTypeChange)
+        }
+        #expect(try newLines() == [RoomTypeChange(from: .livingRoom, to: .bedroom)])
+        #expect(try store().history().last?.variant == "good")
+        #expect(try store().history().last?.actor == .user)
 
         #expect(try session.undo())
         #expect(session.room.room.roomType == .livingRoom)
@@ -65,6 +71,52 @@ final class RoomTypeTests {
         #expect(session.room.room.roomType == .bedroom)
         #expect(try store().room().roomType == .bedroom)
         #expect(!session.canRedo)
+        // Undo and redo record what they changed, as a layout's undo does.
+        #expect(
+            try newLines() == [
+                RoomTypeChange(from: .livingRoom, to: .bedroom), RoomTypeChange(from: .bedroom, to: .livingRoom),
+                RoomTypeChange(from: .livingRoom, to: .bedroom),
+            ])
+    }
+
+    @Test func aDroppedStepWritesNoLine() throws {
+        var session = try open()
+        _ = try session.setRoomType(.bedroom)
+        try store().setRoomType(.other, expecting: .bedroom)
+        let before = try store().history()
+        #expect(try session.undo())
+        #expect(session.droppedStepNotice == EditSession.staleUndoNotice)
+        #expect(try store().history() == before)
+    }
+
+    @Test func aLineThatCannotBeRecordedPutsTheTypeBack() throws {
+        let system = POSIXCalls.system
+        let failing = ProjectStore(
+            url: try store().url,
+            posix: POSIXCalls(
+                write: { _, _, _ in
+                    errno = EIO
+                    return -1
+                }, pread: system.pread, fsync: system.fsync, ftruncate: system.ftruncate))
+        let before = try store().history()
+        var session = try EditSession.open(
+            store: failing, variant: "good", room: try PreparedRoom(failing.room()), profiles: [])
+        #expect(throws: EditSessionError.self) { _ = try session.setRoomType(.bedroom) }
+        #expect(session.room.room.roomType == .livingRoom)
+        #expect(!session.canUndo)
+        #expect(try store().room().roomType == .livingRoom)
+        #expect(try store().history() == before)
+    }
+
+    @Test func aRoomWithoutAStoreWritesNoLine() throws {
+        let store = try store()
+        let before = try store.history()
+        var session = EditSession(
+            layout: try store.layout(variant: "good"), variant: "good", room: try PreparedRoom(store.room()),
+            profiles: [])
+        _ = try session.setRoomType(.other)
+        _ = try session.undo()
+        #expect(try store.history() == before)
     }
 
     @Test func settingTheSameTypeChangesNothing() throws {

@@ -175,12 +175,74 @@ struct HistoryFailureTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         try store.append(
             HistoryEntry(timestamp: Date(), variant: "main", operation: .remove(itemID: "b"), actor: .designer))
+        try store.append(
+            HistoryEntry(
+                timestamp: Date(), variant: "main", roomType: RoomTypeChange(from: .livingRoom, to: .bedroom),
+                actor: .user))
         let lines = try Data(contentsOf: history).split(separator: UInt8(ascii: "\n"))
-        #expect(lines.count == 2)
+        #expect(lines.count == 3)
         for line in lines {
             let issues = JSONSchemaValidator.validate(
                 Data(line), against: HistoryEntry.jsonSchema, definitions: ContractSchemas.definitions)
             #expect(issues == [], "\(String(decoding: line, as: UTF8.self))")
+        }
+    }
+}
+
+/// A room-type line (decision 290): its own shape and version, read back as written, and refused as newer by a build
+/// that reads only version 1.
+struct RoomTypeHistoryTests {
+    private let roomTypeLine = HistoryEntry(
+        timestamp: Date(timeIntervalSince1970: 1_800_000_000), variant: "main",
+        roomType: RoomTypeChange(from: .livingRoom, to: .homeOffice), actor: .user)
+
+    @Test func aRoomTypeLineIsVersionTwoAndAnEditLineStaysVersionOne() throws {
+        #expect(roomTypeLine.schemaVersion == 2)
+        #expect(roomTypeLine.operation == nil)
+        #expect(roomTypeLine.roomTypeChange == RoomTypeChange(from: .livingRoom, to: .homeOffice))
+        let edit = HistoryEntry(timestamp: Date(), variant: "main", operation: .lock(itemID: "a"), actor: .user)
+        #expect(edit.schemaVersion == 1)
+        #expect(edit.roomTypeChange == nil)
+        let text = String(decoding: try ContractCoding.encoder.encode(roomTypeLine), as: UTF8.self)
+        #expect(text.contains("\"roomType\""))
+        #expect(!text.contains("\"operation\""))
+        #expect(try ContractCoding.decoder.decode(HistoryEntry.self, from: Data(text.utf8)) == roomTypeLine)
+    }
+
+    @Test func aLineWithBothOrNeitherIsRefused() throws {
+        let both = """
+            {"actor":"user","operation":{"itemID":"a","type":"lock"},"roomType":{"from":"bedroom","to":"other"},\
+            "schemaVersion":2,"timestamp":"2026-12-05T00:00:00Z","variant":"main"}
+            """
+        let neither = """
+            {"actor":"user","schemaVersion":2,"timestamp":"2026-12-05T00:00:00Z","variant":"main"}
+            """
+        for text in [both, neither] {
+            #expect(throws: DecodingError.self) {
+                try ContractCoding.decoder.decode(HistoryEntry.self, from: Data(text.utf8))
+            }
+            #expect(
+                !JSONSchemaValidator.validate(
+                    Data(text.utf8), against: HistoryEntry.jsonSchema, definitions: ContractSchemas.definitions
+                ).isEmpty)
+        }
+    }
+
+    /// An older build supports version 1 and checks a line's version before decoding it, so it refuses a room-type
+    /// line as newer; this build refuses a version-3 line the same way.
+    @Test func aStoreReadsTheLineBackAndRefusesANewerOne() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let package = directory.appendingPathComponent("Living.atelier")
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        try store.append(roomTypeLine)
+        #expect(try store.history() == [roomTypeLine])
+        var newer = roomTypeLine
+        newer.schemaVersion = 3
+        try store.append(newer)
+        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 3, supported: 2)) {
+            try store.history()
         }
     }
 }
