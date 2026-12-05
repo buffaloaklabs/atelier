@@ -18,6 +18,7 @@ let package = Package(
         .library(name: "AtelierCLIKit", targets: ["AtelierCLIKit"]),
         .library(name: "AtelierStudio", targets: ["AtelierStudio"]),
         .library(name: "AtelierStudioUI", targets: ["AtelierStudioUI"]),
+        .library(name: "AtelierStudioModels", targets: ["AtelierStudioModels"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
     dependencies: [
@@ -57,11 +58,24 @@ let package = Package(
         .target(name: "AtelierStudio", dependencies: ["AtelierCore"]),
         // macOS only: the studio's SwiftUI views and model, over AtelierStudio; its sources sit inside `#if os(macOS)`.
         .target(name: "AtelierStudioUI", dependencies: ["AtelierStudio"]),
+        // macOS only, its sources inside `#if os(macOS)`: what connects the studio to the models and the ledger. The
+        // views see only `AtelierStudio`'s protocols, so `AtelierStudioUI` links no model (decision 310).
+        .target(
+            name: "AtelierStudioModels",
+            dependencies: [
+                "AtelierStudio", "AtelierDesigner", "AtelierEvals",
+                .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
+            ]
+        ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
         .testTarget(name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
         // Also makes `swift test` compile every view, so `just check` catches a broken app without `xcodebuild`.
         .testTarget(name: "AtelierStudioUITests", dependencies: ["AtelierStudioUI", "AtelierStudio"]),
+        .testTarget(
+            name: "AtelierStudioModelsTests",
+            dependencies: ["AtelierStudioModels", "AtelierDesignerTestSupport", "AtelierEvals"]
+        ),
         .testTarget(
             name: "AtelierCLIKitTests",
             dependencies: [

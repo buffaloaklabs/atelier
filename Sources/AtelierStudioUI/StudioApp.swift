@@ -5,10 +5,27 @@
     import Foundation
     import SwiftUI
 
+    /// What the app gives the studio that its views cannot make themselves: the piece extraction, which needs a
+    /// model, from `AtelierStudioModels` (decision 310). Absent in tests and when no models are linked.
+    public struct StudioServices: Sendable {
+        public var pieceExtractor: (any PieceExtracting)?
+
+        public init(pieceExtractor: (any PieceExtracting)? = nil) {
+            self.pieceExtractor = pieceExtractor
+        }
+    }
+
     /// The Drawing Room app's scene: one window over the house the command line names (`StudioLaunchOptions`), the
     /// owner's house by default.
     public struct StudioApp: App {
-        public init() {}
+        /// The studio with `services`, which the window's model takes when it opens.
+        public init(services: StudioServices) {
+            StudioLaunch.services = services
+        }
+
+        public init() {
+            self.init(services: StudioServices())
+        }
 
         public var body: some Scene {
             Window("Drawing Room", id: "studio") {
@@ -24,6 +41,8 @@
     @MainActor @Observable
     final class StudioLaunch {
         static let shared = StudioLaunch(arguments: CommandLine.arguments)
+        /// What `StudioApp.init(services:)` was given, set before `shared` is first read.
+        static var services = StudioServices()
 
         let options: StudioLaunchOptions
         private(set) var model: StudioModel?

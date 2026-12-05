@@ -32,6 +32,8 @@ targets:
     dependencies:
       - package: Atelier
         product: AtelierStudioUI
+      - package: Atelier
+        product: AtelierStudioModels
     info:
       path: Sources/Info.plist
       properties:

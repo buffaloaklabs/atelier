@@ -1,7 +1,12 @@
+import AtelierStudioModels
 import AtelierStudioUI
 import SwiftUI
 
+/// Drawing Room: the studio, given the piece extraction that `AtelierStudioModels` connects to the models and the
+/// ledger (decision 310).
 @main
 struct AtelierMacApp: App {
-    var body: some Scene { StudioApp().body }
+    private let studio = StudioApp(services: StudioServices(pieceExtractor: StudioPieceExtractor()))
+
+    var body: some Scene { studio.body }
 }
