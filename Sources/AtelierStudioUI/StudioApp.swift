@@ -39,6 +39,15 @@
     public struct StudioApp: App {
         /// The studio with `services`, which the window's model takes when it opens.
         public init(services: StudioServices) {
+            self.init(services: services, arguments: CommandLine.arguments)
+        }
+
+        /// The studio for the process's `arguments`. A `--screenshot` launch is bounded from here, before any scene
+        /// exists, so a launch that stalls before SwiftUI builds the window is bounded too (decision 380).
+        init(services: StudioServices, arguments: [String]) {
+            if StudioLaunch.watchdog == nil {
+                StudioLaunch.watchdog = ScreenshotWatchdog.start(forArguments: arguments)
+            }
             StudioLaunch.services = services
         }
 
@@ -62,14 +71,14 @@
         static let shared = StudioLaunch(arguments: CommandLine.arguments)
         /// What `StudioApp.init(services:)` was given, set before `shared` is first read.
         static var services = StudioServices()
+        /// The bound on a `--screenshot` launch (decision 378), started by `StudioApp.init(services:)` (decision 380).
+        static var watchdog: ScreenshotWatchdog?
 
         let options: StudioLaunchOptions
         private(set) var model: StudioModel?
         private(set) var failure: String?
         /// The edit `--move` asked for, until it has committed.
         private var pendingEdit: Task<Void, Never>?
-        /// The bound on a `--screenshot` launch (decision 378).
-        private var watchdog: ScreenshotWatchdog?
 
         init(arguments: [String]) {
             do {
@@ -79,10 +88,8 @@
                 failure = error.description
                 return
             }
-            if let url = options.screenshot {
-                watchdog = ScreenshotWatchdog(
-                    deadline: ScreenshotWatchdog.standardDeadline, expire: ScreenshotWatchdog.expire(writingTo: url))
-                watchdog?.reached("opening the house, before the window opened")
+            if options.screenshot != nil {
+                StudioLaunch.watchdog?.reached("opening the house, before the window opened")
             }
             do {
                 let model = try StudioLaunch.open(options)
@@ -300,13 +307,13 @@
         /// and quits, with status 1 when it cannot.
         func takeScreenshotIfAsked() async {
             guard let url = options.screenshot else { return }
-            watchdog?.reached("waiting for the layouts' evaluations")
+            StudioLaunch.watchdog?.reached("waiting for the layouts' evaluations")
             await model?.waitForVariants()
             await model?.waitForPlacements()
             await model?.waitForModelChecks()
-            watchdog?.reached("waiting for the launch's edit, sheet or run")
+            StudioLaunch.watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
-            watchdog?.reached("drawing the window")
+            StudioLaunch.watchdog?.reached("drawing the window")
             // One more turn of the run loop, so the window draws what the evaluations changed.
             await withCheckedContinuation { continuation in
                 RunLoop.main.perform { continuation.resume() }
@@ -320,7 +327,7 @@
             }
             do {
                 try WindowSnapshot.write(window, to: url)
-                watchdog?.disarm()
+                StudioLaunch.watchdog?.disarm()
             } catch {
                 FileHandle.standardError.write(Data("The screenshot could not be written: \(error)\n".utf8))
                 exit(1)
