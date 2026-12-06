@@ -1,0 +1,342 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import SwiftUI
+
+    /// The editor of one checklist row (decision 351): it starts from the room as it is, or from MagicPlan's proposal
+    /// ("Proposed by MagicPlan", with Confirm), and its Save stays off until the answer is complete. Lengths are typed
+    /// in feet and inches (or meters) and read with `Length.parse`.
+    struct AnswerEditor: View {
+        let room: Room
+        let row: AnnotationChecklist.Row
+        let proposals: MagicPlanProposals
+        /// Fixing a found room that does not validate, rather than answering a house room.
+        let isFixing: Bool
+        let save: @MainActor (RoomAnswer) async -> Void
+        /// The room type's own path, `setRoomType`; `nil` where it does not apply.
+        let saveType: (@MainActor (RoomType) async -> Void)?
+        /// Draws an answer on the plan before it is saved; `nil` where there is no plan to draw it on.
+        let preview: (@MainActor (RoomAnswer?) -> Void)?
+
+        var body: some View {
+            switch row.editor {
+            case .roomType:
+                RoomTypeEditor(current: room.roomType, proposal: proposals.roomType) { roomType in
+                    await saveType?(roomType)
+                }
+            case .ceilingHeight:
+                LengthsEditor(
+                    fields: [("Ceiling height", room.ceilingHeight)],
+                    note: "From the floor to the main flat ceiling.", action: isFixing ? "Apply" : "Save"
+                ) { values in
+                    await save(.ceilingHeight(values[0]))
+                }
+            case .mainEntry(let candidates):
+                MainEntryEditor(candidates: candidates, current: room.mainEntryID) { id in
+                    await save(.mainEntry(openingID: id))
+                }
+            case .door(let openingID):
+                if let opening = room.opening(openingID) {
+                    DoorEditor(opening: opening, proposal: row.proposal, save: save, preview: preview)
+                }
+            case .addWayIn:
+                WayInEditor(room: room, save: save)
+            case .confirmWall(let id):
+                ConfirmEditor(note: "To correct it, capture or import the room again.") {
+                    await save(.confirmWall(wallID: id))
+                }
+            case .confirmFixedFeature(let id):
+                ConfirmEditor(note: "To correct it, capture or import the room again.") {
+                    await save(.confirmFixedFeature(featureID: id))
+                }
+            case .confirmOpening(let id):
+                if let opening = room.opening(id) {
+                    LengthsEditor(
+                        fields: [("Offset from the wall's start", opening.offset), ("Width", opening.width)],
+                        note: "Check its position and width with the tape.", action: "Confirm"
+                    ) { values in
+                        await save(.confirmOpening(openingID: id, offset: values[0], width: values[1]))
+                    }
+                }
+            case .measurement(let id):
+                if let opening = room.opening(id) {
+                    LengthsEditor(
+                        fields: [("Sill", opening.sillHeight), ("Height", opening.height)],
+                        note: "Sill: the floor to the bottom of the opening. Height: from there to its top.",
+                        action: isFixing ? "Apply" : "Save", allowsZero: [true, false]
+                    ) { values in
+                        await save(.measurement(openingID: id, sillHeight: values[0], height: values[1]))
+                    }
+                }
+            }
+        }
+    }
+
+    /// Fields of lengths in feet and inches, each starting at its value.
+    struct LengthsEditor: View {
+        let fields: [(String, Double)]
+        let note: String?
+        let action: String
+        var allowsZero: [Bool] = []
+        let save: @MainActor ([Double]) async -> Void
+        @State private var texts: [String] = []
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(fields.indices, id: \.self) { index in
+                    HStack {
+                        Text(fields[index].0).font(.callout)
+                        Spacer()
+                        TextField(
+                            fields[index].0,
+                            text: Binding(
+                                get: { texts.indices.contains(index) ? texts[index] : "" },
+                                set: { if texts.indices.contains(index) { texts[index] = $0 } })
+                        )
+                        .labelsHidden()
+                        .frame(width: 100)
+                    }
+                }
+                if let note {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    Spacer()
+                    Button(action) {
+                        guard let values else { return }
+                        Task { await save(values) }
+                    }
+                    .disabled(values == nil)
+                }
+            }
+            .onAppear { texts = fields.map { Length.feetAndInches($0.1) } }
+        }
+
+        /// Every field read as a length, or `nil` when one is not.
+        private var values: [Double]? {
+            guard texts.count == fields.count else { return nil }
+            var result: [Double] = []
+            for (index, text) in texts.enumerated() {
+                guard let value = Length.parse(text), value.isFinite else { return nil }
+                let zeroAllowed = allowsZero.indices.contains(index) && allowsZero[index]
+                guard zeroAllowed ? value >= 0 : value > 0 else { return nil }
+                result.append(value)
+            }
+            return result
+        }
+    }
+
+    struct RoomTypeEditor: View {
+        let current: RoomType
+        let proposal: RoomType?
+        let save: @MainActor (RoomType) async -> Void
+        @State private var choice: RoomType = .unspecified
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                if proposal != nil, current == .unspecified {
+                    Text("Proposed by MagicPlan").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                }
+                Picker("Type", selection: $choice) {
+                    ForEach(RoomTypeText.choices, id: \.self) { Text(RoomTypeText.name($0)).tag($0) }
+                }
+                .labelsHidden()
+                HStack {
+                    Spacer()
+                    Button(proposal != nil && choice == proposal && current == .unspecified ? "Confirm" : "Save") {
+                        Task { await save(choice) }
+                    }
+                    .disabled(choice == current)
+                }
+            }
+            .onAppear { choice = current == .unspecified ? (proposal ?? .unspecified) : current }
+        }
+    }
+
+    struct MainEntryEditor: View {
+        let candidates: [String]
+        let current: String?
+        let save: @MainActor (String) async -> Void
+        @State private var choice: String?
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Main entry", selection: $choice) {
+                    Text("Choose…").tag(String?.none)
+                    ForEach(candidates, id: \.self) { Text($0).tag(Optional($0)) }
+                }
+                .labelsHidden()
+                Text("The way people mostly come in.").font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Spacer()
+                    Button("Save") {
+                        guard let choice else { return }
+                        Task { await save(choice) }
+                    }
+                    .disabled(choice == nil || choice == current)
+                }
+            }
+            .onAppear { choice = current }
+        }
+    }
+
+    /// A door: Door or Closet door; Hinged, Sliding, Pocket or Bifold; for hinged, the hinge end as you face the door
+    /// from inside the room and Into or Out of the room, both required; for bifold, the direction, optional. The swing
+    /// is drawn on the plan as it is chosen.
+    struct DoorEditor: View {
+        let opening: Opening
+        let proposal: AnnotationChecklist.Proposal?
+        let save: @MainActor (RoomAnswer) async -> Void
+        let preview: (@MainActor (RoomAnswer?) -> Void)?
+
+        @State private var isCloset = false
+        @State private var style: DoorSwing.Style?
+        @State private var hand: DoorText.Hand?
+        @State private var direction: DoorSwing.Direction?
+        @State private var started = false
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                if case .swing = proposal {
+                    Text("Proposed by MagicPlan").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                }
+                Picker("Kind", selection: $isCloset) {
+                    Text("Door").tag(false)
+                    Text("Closet door").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Picker("Moves", selection: $style) {
+                    Text("Choose…").tag(DoorSwing.Style?.none)
+                    Text("Hinged").tag(DoorSwing.Style?.some(.hinged))
+                    Text("Sliding").tag(DoorSwing.Style?.some(.sliding))
+                    Text("Pocket").tag(DoorSwing.Style?.some(.pocket))
+                    Text("Bifold").tag(DoorSwing.Style?.some(.bifold))
+                }
+                if style == .hinged {
+                    Picker("Hinge", selection: $hand) {
+                        Text("Choose…").tag(DoorText.Hand?.none)
+                        Text("Left").tag(DoorText.Hand?.some(.left))
+                        Text("Right").tag(DoorText.Hand?.some(.right))
+                    }
+                    Text("As you face the door from inside the room.").font(.caption).foregroundStyle(.secondary)
+                }
+                if style == .hinged || style == .bifold {
+                    Picker("Opens", selection: $direction) {
+                        Text(style == .bifold ? "Not said" : "Choose…").tag(DoorSwing.Direction?.none)
+                        Text("Into the room").tag(DoorSwing.Direction?.some(.inward))
+                        Text("Out of the room").tag(DoorSwing.Direction?.some(.outward))
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button(answer != nil && answer == proposedAnswer ? "Confirm" : "Save") {
+                        guard let answer else { return }
+                        Task { await save(answer) }
+                    }
+                    .disabled(answer == nil)
+                }
+            }
+            .onAppear(perform: start)
+            .onChange(of: answer) { _, answer in preview?(answer) }
+        }
+
+        /// The answer the choices make, or `nil` while one it needs is missing.
+        var answer: RoomAnswer? {
+            guard let style else { return nil }
+            var swing = DoorSwing(style: style)
+            if style == .hinged {
+                guard let hand, let direction else { return nil }
+                swing.hinge = DoorText.hinge(for: hand)
+                swing.direction = direction
+            } else if style == .bifold {
+                swing.direction = direction
+            }
+            return .door(openingID: opening.id, kind: isCloset ? .closetDoor : .door, swing: swing)
+        }
+
+        private var proposedAnswer: RoomAnswer? {
+            guard case .swing(let swing) = proposal else { return nil }
+            return .door(openingID: opening.id, kind: .door, swing: swing)
+        }
+
+        private func start() {
+            guard !started else { return }
+            started = true
+            let swing: DoorSwing? = if case .swing(let proposed) = proposal { proposed } else { opening.swing }
+            isCloset = opening.kind == .closetDoor
+            style = swing?.style
+            hand = swing?.hinge.map(DoorText.hand(of:))
+            direction = swing?.direction
+        }
+    }
+
+    /// Add a Way In: a door or passage on a chosen wall, at an offset and width, 6′ 8″ tall from the floor.
+    struct WayInEditor: View {
+        let room: Room
+        let save: @MainActor (RoomAnswer) async -> Void
+        @State private var kind: Opening.Kind = .door
+        @State private var wallID = ""
+        @State private var offset = ""
+        @State private var width = "2′ 8″"
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                Picker("Kind", selection: $kind) {
+                    Text("Door").tag(Opening.Kind.door)
+                    Text("Passage").tag(Opening.Kind.passage)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                Picker("Wall", selection: $wallID) {
+                    ForEach(room.walls, id: \.id) { wall in
+                        Text("\(wall.id), \(Length.feetAndInches(wall.length))").tag(wall.id)
+                    }
+                }
+                HStack {
+                    Text("From the wall's start").font(.callout)
+                    Spacer()
+                    TextField("Offset", text: $offset).labelsHidden().frame(width: 100)
+                }
+                HStack {
+                    Text("Width").font(.callout)
+                    Spacer()
+                    TextField("Width", text: $width).labelsHidden().frame(width: 100)
+                }
+                Text("6′ 8″ tall, from the floor.").font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Spacer()
+                    Button("Add") {
+                        guard let answer else { return }
+                        Task { await save(answer) }
+                    }
+                    .disabled(answer == nil)
+                }
+            }
+            .onAppear { if wallID.isEmpty { wallID = room.walls.first?.id ?? "" } }
+        }
+
+        private var answer: RoomAnswer? {
+            guard let offset = Length.parse(offset), offset >= 0, let width = Length.parse(width), width > 0,
+                room.wall(wallID) != nil
+            else { return nil }
+            return .addWayIn(
+                kind: kind, wallID: wallID, offset: offset, width: width, height: RoomAnswer.standardDoorHeight)
+        }
+    }
+
+    struct ConfirmEditor: View {
+        let note: String
+        let confirm: @MainActor () async -> Void
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Spacer()
+                    Button("Confirm") { Task { await confirm() } }
+                }
+            }
+        }
+    }
+#endif

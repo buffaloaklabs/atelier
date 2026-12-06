@@ -99,5 +99,50 @@
                 try StudioLaunchOptions.parse(["app", "--add", "lamp@1,2"])
             }
         }
+
+        @Test func parsesTheImportOptions() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", "/tmp/h", "--import", "/tmp/plan", "--add-found", "0=Made-up-Living",
+                "--answer-row", "door-1", "--preview-swing", "hinged,right,in",
+            ])
+            #expect(options.importPath == URL(fileURLWithPath: "/tmp/plan"))
+            #expect(options.addFound == .init(index: 0, name: "Made-up-Living"))
+            #expect(options.answerRow == "door-1")
+            #expect(options.previewSwing == DoorSwing(style: .hinged, hinge: .nearStart, direction: .inward))
+            let selecting = try StudioLaunchOptions.parse([
+                "app", "--house", "/tmp/h", "--import", "/tmp/plan", "--select-found", "4", "--room", "living-rect",
+            ])
+            #expect(selecting.selectFound == 4 && selecting.room == "living-rect")
+            let annotating = try StudioLaunchOptions.parse([
+                "app", "--house", "/tmp/h", "--annotate", "living-rect", "--answer-row", "ceilingHeight",
+            ])
+            #expect(annotating.annotate == "living-rect")
+            #expect(StudioLaunchOptions.swing("pocket") == DoorSwing(style: .pocket))
+            #expect(StudioLaunchOptions.swing("hinged,up,in") == nil)
+        }
+
+        @Test func refusesImportConflicts() {
+            func refuses(_ arguments: [String]) {
+                #expect(throws: StudioLaunchOptions.ParseError.self, "\(arguments)") {
+                    try StudioLaunchOptions.parse(["app", "--house", "/tmp/h"] + arguments)
+                }
+            }
+            refuses(["--import", "/tmp/p", "--annotate", "living-rect"])
+            refuses(["--import", "/tmp/p", "--compare-all"])
+            refuses(["--import", "/tmp/p", "--style-gallery"])
+            refuses(["--import", "/tmp/p", "--move", "a@1,1"])
+            refuses(["--annotate", "living-rect", "--improve"])
+            refuses(["--annotate", "living-rect", "--room", "living-rect"])
+            refuses(["--annotate", "living-rect", "--layout", "good"])
+            refuses(["--select-found", "1"])
+            refuses(["--add-found", "0=Name"])
+            refuses(["--answer-row", "door-1"])
+            refuses(["--annotate", "living-rect", "--preview-swing", "pocket"])
+            refuses(["--import", "/tmp/p", "--select-found", "1", "--add-found", "0=Name"])
+            refuses(["--import", "/tmp/p", "--add-found", "zero=Name"])
+            #expect(throws: StudioLaunchOptions.ParseError.self) {
+                try StudioLaunchOptions.parse(["app", "--import", "/tmp/p"])
+            }
+        }
     }
 #endif

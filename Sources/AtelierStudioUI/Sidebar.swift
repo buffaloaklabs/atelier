@@ -2,8 +2,8 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The house's rooms, each with how many things it still needs from a person, and its pieces (`PiecesSection`).
-    /// Imports join it in a later phase.
+    /// The house's rooms, each with how many things it still needs from a person, its pieces (`PiecesSection`) and its
+    /// imports (`ImportsSection`). A room with things to fill in offers Fill In Room Details… on a secondary click.
     struct Sidebar: View {
         @Bindable var model: StudioModel
 
@@ -19,13 +19,22 @@
                         .padding(.top, 10)
                         .padding(.bottom, 4)
                     ForEach(model.rooms) { room in
-                        RoomRow(room: room, isSelected: room.id == model.selectedRoom)
-                            .contentShape(Rectangle())
-                            .onTapGesture {
-                                if room.id != model.selectedRoom { model.selectRoom(room.id) }
-                            }
+                        RoomRow(
+                            room: room,
+                            isSelected: model.mode == .importing
+                                ? room.id == model.annotation?.slug : room.id == model.selectedRoom
+                        )
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            if room.id != model.selectedRoom || model.mode == .importing { model.selectRoom(room.id) }
+                        }
+                        .contextMenu {
+                            Button("Fill In Room Details…") { model.annotateRoom(room.id) }
+                                .disabled(room.problem != nil)
+                        }
                     }
                     PiecesSection(model: model)
+                    ImportsSection(model: model)
                 }
                 .padding(.horizontal, 8)
             }

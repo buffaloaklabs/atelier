@@ -307,6 +307,19 @@ public struct EditSession: Sendable {
         report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .full, profile: profile)
     }
 
+    /// Takes a room that changed by an answer (decision 363): the session's prepared room becomes `room`, its layout is
+    /// checked against it and rescored, with nothing saved and no step pushed. Throws `.store(.invalid(…))` when the
+    /// layout does not validate in it, leaving the session as it was.
+    public mutating func adoptRoom(_ next: PreparedRoom) throws(EditSessionError) {
+        do {
+            _ = try layout.validated(in: next.room)
+        } catch {
+            throw .store(.invalid(file: "designs/\(variant).json", reason: error.description))
+        }
+        room = next
+        report = RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .full, profile: profile)
+    }
+
     /// A compare-and-swap of the room's type for undo and redo: writes `roomType` when the room holds `expected` and
     /// returns `true`; returns `false`, writing nothing, when it holds another type, which the session then takes.
     private mutating func swapRoomType(

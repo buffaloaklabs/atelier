@@ -157,7 +157,30 @@
                 Spacer()
             }
             .padding(.horizontal, 12)
-            .padding(.bottom, 8)
+            .padding(.bottom, 4)
+            // The room's ceiling, which can be corrected at any time, and what is still to fill in (decision 363).
+            if let room = model.session?.room.room, let slug = model.selectedRoom {
+                HStack(spacing: 6) {
+                    Text("Ceiling \(Length.feetAndInches(room.ceilingHeight))")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Button("Change…") { model.annotateRoom(slug, row: "ceilingHeight") }
+                        .controlSize(.small)
+                        .disabled(!model.canChangeRoomType)
+                    Spacer()
+                    let gaps = room.annotationGaps.count
+                    if gaps > 0 {
+                        Text(gaps == 1 ? "1 thing to fill in" : "\(gaps) things to fill in")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Button("Fill In…") { model.annotateRoom(slug) }
+                            .controlSize(.small)
+                            .disabled(!model.canChangeRoomType)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+            }
         }
 
         private func selection(_ current: RoomType?) -> Binding<RoomType?> {

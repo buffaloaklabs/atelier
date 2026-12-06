@@ -1,0 +1,406 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+
+    /// Importing rooms and answering their gaps: the import mode (decisions 360 to 363).
+    extension StudioModel {
+        /// A record shown in the import mode, with the found room selected and its plan.
+        struct ImportReview: Equatable {
+            var record: ImportRecord
+            var selectedRoom: Int
+            var scene: PlanScene
+            var marks: AnnotationMarks
+            var checklist: AnnotationChecklist
+
+            var found: FoundRoom { record.rooms[selectedRoom] }
+        }
+
+        /// A house room whose gaps are being answered beside its plan.
+        struct AnnotationState: Equatable {
+            var slug: String
+            var room: Room
+            /// `ImportLibrary.pending(forRoom:)`: MagicPlan's proposals and the values still to measure.
+            var proposals: MagicPlanProposals
+            var unconfirmed: [UnconfirmedValue]
+            var checklist: AnnotationChecklist
+            var selectedRow: String?
+            /// The room with the editor's answer applied, drawn but not saved.
+            var preview: Room?
+            var scene: PlanScene
+            var marks: AnnotationMarks
+        }
+
+        /// Whether a file may be imported: no drag, repair or improvement under way, not in Compare All, and no import
+        /// being read.
+        var canImport: Bool {
+            !isDragging && repairProposal == nil && improvementProposal == nil && mode != .compareAll
+                && !isReadingImport && piecePicker == nil && pieceSheet == nil && !showsStyleGallery
+        }
+
+        var importLibrary: ImportLibrary { ImportLibrary(house: house) }
+
+        /// The house's import records, newest first, read again.
+        func reloadImports() {
+            let listing = importLibrary.records()
+            imports = listing.records
+            importProblems = listing.problems
+        }
+
+        /// Reads `url` (a `plan.xml`, its folder, or a capture) off the main actor into a new record and shows it.
+        func importFile(at url: URL) async {
+            guard canImport else { return }
+            leaveEditing()
+            isReadingImport = true
+            let library = importLibrary
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { () throws(ImportLibraryError) -> ImportRecord in try library.create(from: url) }
+            }.value
+            isReadingImport = false
+            switch result {
+            case .success(let record):
+                reloadImports()
+                openImport(record.id)
+            case .failure(let error):
+                notice = Notice(message: "The file could not be imported: \(error.description)")
+            }
+        }
+
+        /// Shows the record `id` in the import mode, its first room selected.
+        func openImport(_ id: String) {
+            let record: ImportRecord
+            do {
+                record = try importLibrary.record(id)
+            } catch {
+                notice = Notice(message: error.description)
+                return
+            }
+            guard !record.rooms.isEmpty else {
+                notice = Notice(message: "The import found no rooms.")
+                return
+            }
+            leaveEditing()
+            annotation = nil
+            mode = .importing
+            importReview = StudioModel.review(record, selecting: 0)
+        }
+
+        /// Selects the found room `index` of the record shown.
+        func selectFoundRoom(_ index: Int) {
+            guard let review = importReview, review.record.rooms.indices.contains(index) else { return }
+            importReview = StudioModel.review(review.record, selecting: index)
+        }
+
+        /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist.
+        func addFoundRoom(_ index: Int, name: String, ceilingHeight: Double, roomType: RoomType) async {
+            guard let review = importReview else { return }
+            let library = importLibrary
+            let id = review.record.id
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { () throws(ImportLibraryError) -> HouseRoom in
+                    try library.add(index, of: id, name: name, ceilingHeight: ceilingHeight, roomType: roomType)
+                }
+            }.value
+            switch result {
+            case .success(let added):
+                reloadRooms()
+                reloadImports()
+                annotateRoom(added.slug)
+            case .failure(let error):
+                notice = Notice(message: error.description)
+            }
+        }
+
+        /// Marks the found room `index` skipped.
+        func skipFoundRoom(_ index: Int) {
+            guard let review = importReview else { return }
+            do {
+                try importLibrary.skip(index, of: review.record.id)
+                reloadImports()
+                if let record = try? importLibrary.record(review.record.id) {
+                    importReview = StudioModel.review(record, selecting: index)
+                }
+            } catch {
+                notice = Notice(message: error.description)
+            }
+        }
+
+        /// Fixes a pending found room that does not validate (decision 357) with `answer`; Add to House follows.
+        func fixFoundRoom(_ index: Int, with answer: RoomAnswer) async {
+            guard let review = importReview else { return }
+            let library = importLibrary
+            let id = review.record.id
+            let result = await Task.detached(priority: .userInitiated) {
+                Result { () throws(ImportLibraryError) -> FoundRoom in try library.fix(index, of: id, with: answer) }
+            }.value
+            switch result {
+            case .success:
+                notice = nil
+                if let record = try? importLibrary.record(id) {
+                    importReview = StudioModel.review(record, selecting: index)
+                }
+                reloadImports()
+            case .failure(let error):
+                notice = Notice(message: error.description)
+            }
+        }
+
+        /// Shows the house room `slug`'s checklist beside its plan, with `row` selected.
+        func annotateRoom(_ slug: String, row: String? = nil) {
+            let room: Room
+            do {
+                room = try house.store(forRoom: slug).room()
+            } catch {
+                notice = Notice(message: "Room '\(slug)' cannot be opened: \(String(describing: error))")
+                return
+            }
+            if mode != .importing { importEntryRoom = selectedRoom }
+            leaveEditing()
+            importReview = nil
+            mode = .importing
+            let pending = importLibrary.pending(forRoom: slug)
+            annotation = StudioModel.annotationState(
+                slug: slug, room: room, proposals: pending.proposals, unconfirmed: pending.unconfirmed,
+                selectedRow: nil, preview: nil)
+            if let row { selectRow(row) }
+        }
+
+        /// Selects the checklist's row `id`, whose editor opens; a door MagicPlan proposed a swing for is drawn with it.
+        func selectRow(_ id: String?) {
+            guard let state = annotation else { return }
+            annotation = StudioModel.annotationState(
+                slug: state.slug, room: state.room, proposals: state.proposals, unconfirmed: state.unconfirmed,
+                selectedRow: id, preview: StudioModel.proposedPreview(state.room, checklist: state.checklist, row: id))
+        }
+
+        /// The room with the proposal of the door row `id` applied, which the door editor opens on.
+        static func proposedPreview(_ room: Room, checklist: AnnotationChecklist, row id: String?) -> Room? {
+            guard let id, let row = checklist.row(id), case .swing(let swing) = row.proposal,
+                case .door(let openingID) = row.editor
+            else { return nil }
+            return try? room.answering(.door(openingID: openingID, kind: .door, swing: swing))
+        }
+
+        /// Draws the room with `answer` applied, without saving: the door editor's swing before Save.
+        func previewAnswer(_ answer: RoomAnswer?) {
+            guard let state = annotation else { return }
+            let preview = answer.flatMap { try? state.room.answering($0) }
+            annotation = StudioModel.annotationState(
+                slug: state.slug, room: state.room, proposals: state.proposals, unconfirmed: state.unconfirmed,
+                selectedRow: state.selectedRow, preview: preview)
+        }
+
+        /// Writes `answer` to the annotated room: `Room.answering`, then `ProjectStore.replaceRoom` off the main actor,
+        /// after every commit queued before it, then every open layout of the room takes the room
+        /// (`roomChanged(to:slug:)`). A refusal becomes the notice; a room changed on disk is read again. After a lower
+        /// ceiling, the notice names each layout of the room that now fails a hard rule it did not fail before. An
+        /// answer leaves `lastDelta` alone, as a room-type change does.
+        func answer(_ answer: RoomAnswer) async {
+            guard let state = annotation else { return }
+            let answered: Room
+            do {
+                answered = try state.room.answering(answer)
+            } catch {
+                notice = Notice(message: error.description)
+                return
+            }
+            await waitForQueuedCommits()
+            let slug = state.slug
+            let store: ProjectStore
+            do {
+                store = try house.store(forRoom: slug)
+            } catch {
+                notice = Notice(message: error.description)
+                return
+            }
+            let variant = activeVariant(ofRoom: slug, store: store)
+            let entry = HistoryEntry(timestamp: Date(), variant: variant, roomAnswer: answer, actor: .user)
+            let expected = state.room
+            let lowered = if case .ceilingHeight(let height) = answer { height < expected.ceilingHeight } else { false }
+            let result = await Task.detached(priority: .userInitiated) {
+                () -> Result<(PreparedRoom, [String]), ProjectStoreError> in
+                do throws(ProjectStoreError) {
+                    let before = lowered ? StudioModel.hardFailing(store: store, room: expected) : []
+                    try store.replaceRoom(with: answered, expecting: expected, recording: entry)
+                    let stored = try store.room()
+                    let after = lowered ? StudioModel.hardFailing(store: store, room: stored) : []
+                    let prepared: PreparedRoom
+                    do {
+                        prepared = try PreparedRoom(stored)
+                    } catch {
+                        throw .invalid(file: "room.json", reason: String(describing: error))
+                    }
+                    return .success((prepared, after.filter { !before.contains($0) }))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            switch result {
+            case .success(let (prepared, broken)):
+                for value in state.unconfirmed where ImportLibrary.answer(answer, settles: value) {
+                    try? importLibrary.confirm(value, forRoom: slug)
+                }
+                await roomChanged(to: prepared, slug: slug)
+                refreshAnnotation(slug: slug, keeping: state.selectedRow)
+                notice =
+                    broken.isEmpty
+                    ? nil
+                    : Notice(
+                        message: "The lower ceiling leaves \(broken.count) layout\(broken.count == 1 ? "" : "s") "
+                            + "failing: \(broken.joined(separator: ", ")).")
+            case .failure(.roomChanged):
+                refreshAnnotation(slug: slug, keeping: state.selectedRow)
+                notice = Notice(message: ProjectStoreError.roomChanged.description)
+            case .failure(let error):
+                notice = Notice(message: error.description)
+            }
+        }
+
+        /// The checklist's Room type row: `setRoomType` on a session of the room when one is open, an undoable step on
+        /// it; else `ProjectStore.setRoomType(_:expecting:)` with a `RoomTypeChange` line naming the active variant
+        /// (decision 290).
+        func setRoomType(_ roomType: RoomType, ofRoom slug: String) async {
+            guard let state = annotation, state.slug == slug else { return }
+            if let target = openTarget(ofRoom: slug) {
+                await commit(to: target) { session throws(EditSessionError) in
+                    _ = try session.setRoomType(roomType)
+                    return nil
+                }
+            } else {
+                let store: ProjectStore
+                do {
+                    store = try house.store(forRoom: slug)
+                } catch {
+                    notice = Notice(message: error.description)
+                    return
+                }
+                let expected = state.room.roomType
+                guard expected != roomType else { return }
+                let variant = activeVariant(ofRoom: slug, store: store)
+                let result = await Task.detached(priority: .userInitiated) {
+                    () -> Result<Void, ProjectStoreError> in
+                    do throws(ProjectStoreError) {
+                        try store.setRoomType(roomType, expecting: expected)
+                        do throws(ProjectStoreError) {
+                            try store.append(
+                                HistoryEntry(
+                                    timestamp: Date(), variant: variant,
+                                    roomType: RoomTypeChange(from: expected, to: roomType), actor: .user))
+                        } catch {
+                            let failure = error
+                            do throws(ProjectStoreError) {
+                                try store.setRoomType(expected, expecting: roomType)
+                            } catch _ {
+                                throw .unconfirmedSave(failure)
+                            }
+                            throw failure
+                        }
+                        return .success(())
+                    } catch {
+                        return .failure(error)
+                    }
+                }.value
+                if case .failure(let error) = result { notice = Notice(message: error.description) }
+                reloadRooms()
+            }
+            refreshAnnotation(slug: slug, keeping: state.selectedRow)
+        }
+
+        /// Back to editing: the annotated room when one was, else the room selected before the import mode.
+        func endImport() {
+            let slug = annotation?.slug ?? importEntryRoom
+            mode = .edit
+            importReview = nil
+            annotation = nil
+            importEntryRoom = nil
+            if let slug, slug != selectedRoom, rooms.contains(where: { $0.id == slug }) {
+                selectRoom(slug)
+            } else if selectedRoom == nil, let first = rooms.first {
+                selectRoom(first.id)
+            }
+        }
+
+        // MARK: Helpers
+
+        /// Cancels what the edit mode had under way, as entering Compare All does.
+        private func leaveEditing() {
+            closePiecePicker()
+            cancelDrag()
+            cancelAdding()
+            dismissRepair()
+            cancelImprovement()
+            dismissImprovement()
+        }
+
+        /// The room and variant whose session takes a room-type step for `slug`: the active one when the room is open,
+        /// else the last opened variant of it with a session.
+        private func openTarget(ofRoom slug: String) -> CommitTarget? {
+            if selectedRoom == slug, let activeVariant, sessions[StudioModel.key(slug, activeVariant)] != nil {
+                return CommitTarget(room: slug, variant: activeVariant)
+            }
+            let prefix = "\(slug)/"
+            guard let key = sessions.keys.sorted().first(where: { $0.hasPrefix(prefix) }) else { return nil }
+            return CommitTarget(room: slug, variant: String(key.dropFirst(prefix.count)))
+        }
+
+        /// The variant an answer's history line names: the one edited when the room is open, else the manifest's.
+        private func activeVariant(ofRoom slug: String, store: ProjectStore) -> String {
+            if selectedRoom == slug, let activeVariant { return activeVariant }
+            return (try? store.manifest().activeVariant) ?? "main"
+        }
+
+        /// Reads the annotated room again from disk, keeping the row selected.
+        func refreshAnnotation(slug: String, keeping row: String?) {
+            guard let room = try? house.store(forRoom: slug).room() else { return }
+            let pending = importLibrary.pending(forRoom: slug)
+            let rowStillThere = row.flatMap { id in
+                AnnotationChecklist(
+                    room: room, unconfirmed: pending.unconfirmed, proposals: pending.proposals
+                ).row(id) != nil ? id : nil
+            }
+            annotation = StudioModel.annotationState(
+                slug: slug, room: room, proposals: pending.proposals, unconfirmed: pending.unconfirmed,
+                selectedRow: rowStillThere, preview: nil)
+        }
+
+        /// The variants of the room whose stored layouts fail a hard rule in `room`.
+        nonisolated static func hardFailing(store: ProjectStore, room: Room) -> [String] {
+            guard let manifest = try? store.manifest(), let prepared = try? PreparedRoom(room) else { return [] }
+            return manifest.variants.compactMap { info in
+                guard let layout = try? store.layout(variant: info.name) else { return nil }
+                let report = RuleCatalog.standard.evaluate(prepared: prepared, layout: layout, mode: .hardOnly)
+                return report.isValid ? nil : info.name
+            }
+        }
+
+        /// The import mode's plan: the canvas's options with no clearances, since no layout is drawn.
+        nonisolated static let annotationPlanOptions = PlanOptions(
+            showClearances: .none, showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false,
+            showLegend: false)
+
+        static func review(_ record: ImportRecord, selecting index: Int) -> ImportReview {
+            let found = record.rooms[index]
+            let scene = PlanSceneBuilder.build(
+                room: found.room, layout: nil, report: nil, options: annotationPlanOptions)
+            return ImportReview(
+                record: record, selectedRoom: index, scene: scene,
+                marks: AnnotationMarks(
+                    room: found.room, issues: found.issues, unconfirmed: found.unconfirmed, proposals: found.proposals),
+                checklist: AnnotationChecklist(
+                    room: found.room, issues: found.issues, unconfirmed: found.unconfirmed, proposals: found.proposals))
+        }
+
+        static func annotationState(
+            slug: String, room: Room, proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue],
+            selectedRow: String?, preview: Room?
+        ) -> AnnotationState {
+            let drawn = preview ?? room
+            return AnnotationState(
+                slug: slug, room: room, proposals: proposals, unconfirmed: unconfirmed,
+                checklist: AnnotationChecklist(room: room, unconfirmed: unconfirmed, proposals: proposals),
+                selectedRow: selectedRow, preview: preview,
+                scene: PlanSceneBuilder.build(room: drawn, layout: nil, report: nil, options: annotationPlanOptions),
+                marks: AnnotationMarks(room: room, unconfirmed: unconfirmed, proposals: proposals))
+        }
+    }
+#endif

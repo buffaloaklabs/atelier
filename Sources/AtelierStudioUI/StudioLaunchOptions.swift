@@ -1,5 +1,6 @@
 #if os(macOS)
     import AtelierCore
+    import AtelierStudio
     import Foundation
 
     /// What the app was asked to open, from its command line: the house, a room, a layout and a reference, Compare All
@@ -48,6 +49,36 @@
         /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if
         /// a model had proposed it, so a screenshot shows the marks without a model call.
         var pieceProposal: URL?
+        /// `--import <path>`: read a `plan.xml`, its folder, or a capture into an import record and show it.
+        var importPath: URL?
+        /// `--select-found <index>`: select that found room of the import shown.
+        var selectFound: Int?
+        /// `--add-found <index>=<name>`: add that found room with the file's ceiling height and no type, and show its
+        /// checklist.
+        var addFound: FoundChoice?
+        /// `--annotate <slug>`: show that house room's checklist.
+        var annotate: String?
+        /// `--answer-row <row-id>`: select a checklist row, opening its editor.
+        var answerRow: String?
+        /// `--preview-swing <hinged|sliding|pocket|bifold>[,<left|right>,<in|out>]`: with `--answer-row` on a door,
+        /// draw that swing on the plan in place of the editor's starting one.
+        var previewSwing: DoorSwing?
+
+        struct FoundChoice: Sendable, Equatable {
+            var index: Int
+            var name: String
+        }
+
+        /// `hinged,right,in`, `pocket`.
+        static func swing(_ text: String) -> DoorSwing? {
+            let parts = text.split(separator: ",").map(String.init)
+            guard let first = parts.first, let style = DoorSwing.Style(rawValue: first) else { return nil }
+            if style != .hinged { return parts.count == 1 ? DoorSwing(style: style) : nil }
+            guard parts.count == 3, let hand = ["left": DoorText.Hand.left, "right": .right][parts[1]],
+                let direction = ["in": DoorSwing.Direction.inward, "out": .outward][parts[2]]
+            else { return nil }
+            return DoorSwing(style: .hinged, hinge: DoorText.hinge(for: hand), direction: direction)
+        }
 
         struct PieceChoice: Sendable, Equatable {
             var itemID: String
@@ -98,6 +129,36 @@
             self.reference = reference
             self.compareAll = compareAll
             self.screenshot = screenshot
+        }
+
+        /// The import mode's options (decision 363): `--import` and `--annotate` exclude each other and every other
+        /// mode or sheet; `--room` and `--layout` say which room is selected underneath an import, and conflict with
+        /// `--annotate`; `--select-found` and `--add-found` need `--import`; `--answer-row` needs `--annotate` or
+        /// `--add-found`; `--preview-swing` needs `--answer-row`; each needs a house.
+        func checkImportOptions() throws(ParseError) {
+            let mode = importPath != nil ? "--import" : annotate != nil ? "--annotate" : nil
+            if importPath != nil && annotate != nil { throw .conflicting("--import", "--annotate") }
+            if let mode {
+                let others: [(Bool, String)] = [
+                    (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
+                    (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
+                    (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
+                    (setPiece != nil, "--set-piece"), (add != nil, "--add"), (roomType != nil, "--room-type"),
+                ]
+                if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
+                if house == nil && fixtureHouse == nil { throw .missingValue("--house") }
+            }
+            if annotate != nil {
+                if room != nil { throw .conflicting("--annotate", "--room") }
+                if layout != nil { throw .conflicting("--annotate", "--layout") }
+            }
+            if selectFound != nil && importPath == nil { throw .conflicting("--select-found", "without --import") }
+            if addFound != nil && importPath == nil { throw .conflicting("--add-found", "without --import") }
+            if selectFound != nil && addFound != nil { throw .conflicting("--select-found", "--add-found") }
+            if answerRow != nil && annotate == nil && addFound == nil {
+                throw .conflicting("--answer-row", "without --annotate or --add-found")
+            }
+            if previewSwing != nil && answerRow == nil { throw .conflicting("--preview-swing", "without --answer-row") }
         }
 
         enum ParseError: Error, Sendable, Equatable, CustomStringConvertible {
@@ -158,6 +219,24 @@
                     }
                     options.setPiece = PieceChoice(itemID: parts[0], pieceID: parts[1])
                 case "--piece-proposal": options.pieceProposal = try fileURL(for: argument)
+                case "--import": options.importPath = try fileURL(for: argument)
+                case "--select-found":
+                    let text = try value(for: argument)
+                    guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
+                    options.selectFound = index
+                case "--add-found":
+                    let text = try value(for: argument)
+                    let parts = text.split(separator: "=", maxSplits: 1).map(String.init)
+                    guard parts.count == 2, let index = Int(parts[0]), index >= 0, !parts[1].isEmpty else {
+                        throw .invalidValue(argument, text)
+                    }
+                    options.addFound = FoundChoice(index: index, name: parts[1])
+                case "--annotate": options.annotate = try value(for: argument)
+                case "--answer-row": options.answerRow = try value(for: argument)
+                case "--preview-swing":
+                    let text = try value(for: argument)
+                    guard let swing = StudioLaunchOptions.swing(text) else { throw .invalidValue(argument, text) }
+                    options.previewSwing = swing
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--move":
                     let text = try value(for: argument)
@@ -176,6 +255,7 @@
             if options.house != nil && options.fixtureHouse != nil {
                 throw .conflicting("--house", "--fixture-house")
             }
+            try options.checkImportOptions()
             return options
         }
     }

@@ -42,6 +42,8 @@
         enum Mode: Equatable, Sendable {
             case edit
             case compareAll
+            /// Rooms found in an import, or a house room's checklist, beside its plan (decision 363).
+            case importing
         }
 
         /// A message for the person; `offersReload` when the variant changed on disk (`EditSessionError.changedOnDisk`)
@@ -299,6 +301,21 @@
             var room: PreparedRoom
         }
 
+        // MARK: Import (`StudioModel+Import`)
+
+        /// The house's import records, newest first.
+        var imports: [ImportRecord] = []
+        /// A line for each import record that could not be read.
+        var importProblems: [String] = []
+        /// The record shown in the import mode, with its selected room; `nil` when a house room is annotated.
+        var importReview: ImportReview?
+        /// The house room whose checklist the import mode shows.
+        var annotation: AnnotationState?
+        /// Whether an import is being read.
+        var isReadingImport = false
+        /// The room selected when the import mode was entered, which `endImport` returns to when no room was annotated.
+        @ObservationIgnored var importEntryRoom: String?
+
         // MARK: Pieces (`StudioModel+Pieces`)
 
         /// The kind waiting for a click on the plan, after Add Item chose a mounted kind (decision 314); Escape, a
@@ -340,6 +357,7 @@
             self.pieceExtractor = pieceExtractor
             reloadRooms()
             reloadPieces()
+            reloadImports()
         }
 
         // MARK: Rooms and variants
@@ -380,6 +398,13 @@
                 return
             }
             variantsTask?.cancel()
+            // Choosing a room in the sidebar leaves the import mode for it.
+            if mode == .importing {
+                mode = .edit
+                importReview = nil
+                annotation = nil
+                importEntryRoom = nil
+            }
             closePiecePicker()
             cancelDrag()
             cancelAdding()
@@ -1142,6 +1167,56 @@
         /// Gives every other open session of the room `slug` the room-type event of the session `key` (the type it left
         /// and the step on or off its undo), and the open room the type `roomType`, and reads the sidebar's rooms again
         /// for its type and gap count.
+        /// Everything that holds the room `slug` takes `room` after an answer changed it (decision 363): the open room
+        /// when it is `slug`, and every session of it, selected or not, which checks its layout against the room and
+        /// rescores it (`EditSession.adoptRoom`) off the main actor; a session whose layout no longer fits is read
+        /// again. The style fits, Compare All's table and the repair and improve proposals are dropped, the plans and
+        /// thumbnails built again, and the sidebar's rooms read again.
+        func roomChanged(to room: PreparedRoom, slug: String) async {
+            if openRoom?.slug == slug { openRoom?.room = room }
+            let keys = sessions.keys.filter { $0.hasPrefix("\(slug)/") }
+            for key in keys {
+                guard let session = sessions[key] else { continue }
+                let adopted = await Task.detached(priority: .userInitiated) {
+                    var copy = session
+                    do throws(EditSessionError) {
+                        try copy.adoptRoom(room)
+                        return Optional(copy)
+                    } catch {
+                        return nil
+                    }
+                }.value
+                if let adopted {
+                    sessions[key] = adopted
+                } else {
+                    sessions[key] = nil
+                }
+                sessionGenerations[key, default: 0] += 1
+                scenes[key] = nil
+                if let adopted, selectedRoom == slug {
+                    updateEntry(from: adopted, room: slug)
+                    refreshThumbnail(of: adopted, room: slug)
+                }
+            }
+            fitCache = nil
+            galleryFits = nil
+            comparison = nil
+            dismissRepair()
+            dismissImprovement()
+            if selectedRoom == slug, let openRoom {
+                // Variants not open are scored again from disk against the new room.
+                let closed = variants.map(\.id).filter { sessions[StudioModel.key(slug, $0)] == nil }
+                if !closed.isEmpty { evaluateVariants(closed, store: openRoom.store, room: room, slug: slug) }
+            }
+            reloadRooms()
+        }
+
+        /// Whether the Edit menu's Undo and Redo and the layout's edits are off: in Compare All, the import mode, or
+        /// while the piece picker is up.
+        var editsAreOff: Bool {
+            mode != .edit || piecePicker != nil
+        }
+
         private func roomTypeChanged(
             _ event: RoomTypeEvent, to roomType: RoomType, slug: String, committedBy key: String
         ) {

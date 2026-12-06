@@ -83,7 +83,9 @@
 
         @ViewBuilder
         private var inspector: some View {
-            if model.mode == .compareAll {
+            if model.mode == .importing {
+                ImportView(model: model)
+            } else if model.mode == .compareAll {
                 CompareInspector(model: model)
             } else {
                 Inspector(model: model)
@@ -92,7 +94,9 @@
 
         @ViewBuilder
         private var center: some View {
-            if model.selectedRoom != nil, model.mode == .compareAll {
+            if model.mode == .importing {
+                AnnotationCanvas(model: model)
+            } else if model.selectedRoom != nil, model.mode == .compareAll {
                 CompareAllView(model: model)
             } else if model.selectedRoom != nil {
                 VStack(spacing: 0) {

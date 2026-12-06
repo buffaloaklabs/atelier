@@ -1,0 +1,372 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import SwiftUI
+
+    /// The import mode's pane, in place of the inspector (decision 363): for an import, the rooms found by floor, the
+    /// selected one's warnings and problems, Add to House… and Skip; for a house room, its checklist, open rows first,
+    /// with the editor of the row selected. Done ends the mode.
+    struct ImportView: View {
+        @Bindable var model: StudioModel
+        @State private var adding: AddRoomForm?
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                header
+                if let notice = model.notice {
+                    Text(notice.message)
+                        .font(.callout)
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.yellow.opacity(0.15))
+                }
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        if let review = model.importReview {
+                            FoundRooms(model: model, review: review, adding: $adding)
+                        } else if let state = model.annotation {
+                            ChecklistView(model: model, state: state)
+                        }
+                    }
+                }
+            }
+            .sheet(item: $adding) { form in
+                AddRoomSheet(model: model, form: form)
+            }
+        }
+
+        private var header: some View {
+            HStack {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(model.annotation != nil ? "FILL IN" : "IMPORT")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(title)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer()
+                Button("Done") { model.endImport() }
+                    .keyboardShortcut(.cancelAction)
+            }
+            .padding(12)
+        }
+
+        private var title: String {
+            if let state = model.annotation { return state.room.name }
+            if let review = model.importReview { return review.record.sourceName }
+            return ""
+        }
+    }
+
+    /// The Add sheet's fields: the name, the ceiling height in feet and inches, and the type.
+    struct AddRoomForm: Identifiable, Equatable {
+        var id: Int { index }
+        var index: Int
+        var name: String
+        var ceiling: String
+        var ceilingSource: String?
+        var roomType: RoomType
+        var proposedType: RoomType?
+
+        init(index: Int, found: FoundRoom) {
+            self.index = index
+            name = found.name
+            ceiling = Length.feetAndInches(found.room.ceilingHeight)
+            ceilingSource = found.ceilingSource
+            roomType = .unspecified
+            proposedType = found.proposals.roomType
+        }
+
+        /// The ceiling typed, in meters: feet and inches or meters, as `Length.parse` reads them; `nil` when it is not a
+        /// length.
+        static func ceiling(from text: String) -> Double? {
+            Length.parse(text).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+        }
+
+        /// The types offered: MagicPlan's proposal first when there is one, then the rest.
+        var choices: [RoomType] {
+            guard let proposedType else { return RoomTypeText.choices }
+            return [proposedType] + RoomTypeText.choices.filter { $0 != proposedType }
+        }
+    }
+
+    /// The rooms found in an import, grouped by floor.
+    struct FoundRooms: View {
+        @Bindable var model: StudioModel
+        let review: StudioModel.ImportReview
+        @Binding var adding: AddRoomForm?
+        @State private var showsWarnings = false
+
+        var body: some View {
+            let floors = FoundRooms.floors(review.record)
+            ForEach(floors, id: \.name) { floor in
+                Text(floor.name.uppercased())
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
+                ForEach(floor.indices, id: \.self) { index in
+                    FoundRoomRow(found: review.record.rooms[index], isSelected: index == review.selectedRoom)
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.selectFoundRoom(index) }
+                }
+            }
+            Divider().padding(.top, 8)
+            selected
+        }
+
+        @ViewBuilder
+        private var selected: some View {
+            let found = review.found
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Button("Add to House…") { adding = AddRoomForm(index: review.selectedRoom, found: found) }
+                        .disabled(!found.canAdd)
+                    Button("Skip") { model.skipFoundRoom(review.selectedRoom) }
+                        .disabled(found.isAdded || found.status == .skipped)
+                    Spacer()
+                }
+                if !found.issues.isEmpty {
+                    Text(
+                        found.issues.count == 1
+                            ? "1 problem to fix first" : "\(found.issues.count) problems to fix first"
+                    )
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(.red)
+                    ForEach(review.checklist.open.filter { $0.group == .problem }) { row in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(row.detail).font(.callout)
+                            AnswerEditor(
+                                room: found.room, row: row, proposals: .none, isFixing: true,
+                                save: { answer in await model.fixFoundRoom(review.selectedRoom, with: answer) },
+                                saveType: nil, preview: nil)
+                        }
+                        .padding(8)
+                        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+                let warnings = found.log.warnings
+                if !warnings.isEmpty {
+                    DisclosureGroup(
+                        "\(warnings.count) warning\(warnings.count == 1 ? "" : "s")", isExpanded: $showsWarnings
+                    ) {
+                        ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
+                            Text("\(warning.subject): \(warning.message)")
+                                .font(.caption)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .font(.callout)
+                }
+            }
+            .padding(12)
+        }
+
+        /// The record's floors in order, each with its rooms' indices; a capture's room is under "Captured".
+        static func floors(_ record: ImportRecord) -> [(name: String, indices: [Int])] {
+            var floors: [(name: String, indices: [Int])] = []
+            for (index, found) in record.rooms.enumerated() {
+                let name = found.floor ?? "Captured"
+                if let at = floors.firstIndex(where: { $0.name == name }) {
+                    floors[at].indices.append(index)
+                } else {
+                    floors.append((name, [index]))
+                }
+            }
+            return floors
+        }
+    }
+
+    /// A room found: its name, size in feet and inches, walls and openings counted, warnings and status.
+    struct FoundRoomRow: View {
+        let found: FoundRoom
+        let isSelected: Bool
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack {
+                    Text(found.name).font(.callout.weight(.medium))
+                    Spacer()
+                    Text(status)
+                        .font(.caption)
+                        .foregroundStyle(found.issues.isEmpty ? Color.secondary : Color.red)
+                }
+                Text(FoundRoomRow.summary(found))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(isSelected ? Color.accentColor.opacity(0.18) : Color.clear)
+        }
+
+        private var status: String {
+            switch found.status {
+            case .added: return "Added"
+            case .skipped: return "Skipped"
+            case .pending:
+                guard found.issues.isEmpty else {
+                    return found.issues.count == 1
+                        ? "1 problem to fix first" : "\(found.issues.count) problems to fix first"
+                }
+                return ""
+            }
+        }
+
+        /// "14′ 0″ × 16′ 0″ · 4 walls · 3 openings · 1 warning".
+        static func summary(_ found: FoundRoom) -> String {
+            let xs = found.room.outline.map(\.x)
+            let zs = found.room.outline.map(\.z)
+            let width = (xs.max() ?? 0) - (xs.min() ?? 0)
+            let depth = (zs.max() ?? 0) - (zs.min() ?? 0)
+            var parts = [
+                "\(Length.feetAndInches(width)) × \(Length.feetAndInches(depth))",
+                "\(found.room.walls.count) walls",
+                "\(found.room.openings.count) opening\(found.room.openings.count == 1 ? "" : "s")",
+            ]
+            let warnings = found.log.warnings.count
+            if warnings > 0 { parts.append("\(warnings) warning\(warnings == 1 ? "" : "s")") }
+            return parts.joined(separator: " · ")
+        }
+    }
+
+    /// Add to House: the name, the ceiling height with where it came from, and the type.
+    struct AddRoomSheet: View {
+        @Bindable var model: StudioModel
+        @State var form: AddRoomForm
+        @Environment(\.dismiss) private var dismiss
+
+        var body: some View {
+            Form {
+                TextField("Name", text: $form.name)
+                TextField("Ceiling height", text: $form.ceiling)
+                if let source = form.ceilingSource {
+                    Text("MagicPlan's height: \(source).")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Picker("Type", selection: $form.roomType) {
+                    ForEach(form.choices, id: \.self) { roomType in
+                        Text(
+                            roomType == form.proposedType
+                                ? "\(RoomTypeText.name(roomType)) (proposed by MagicPlan)" : RoomTypeText.name(roomType)
+                        ).tag(roomType)
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel") { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Add to House") {
+                        guard let height = AddRoomForm.ceiling(from: form.ceiling) else { return }
+                        let form = form
+                        dismiss()
+                        Task {
+                            await model.addFoundRoom(
+                                form.index, name: form.name, ceilingHeight: height, roomType: form.roomType)
+                        }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(
+                        form.name.trimmingCharacters(in: .whitespaces).isEmpty
+                            || AddRoomForm.ceiling(from: form.ceiling) == nil)
+                }
+            }
+            .padding(20)
+            .frame(width: 380)
+        }
+    }
+
+    /// A house room's checklist: Problems never occur here; the gaps, then To Measure, then Answered.
+    struct ChecklistView: View {
+        @Bindable var model: StudioModel
+        let state: StudioModel.AnnotationState
+
+        var body: some View {
+            let gaps = state.checklist.open.filter { $0.group == .gap }
+            let measure = state.checklist.open.filter { $0.group == .toMeasure }
+            section("TO ANSWER", rows: gaps, numbered: true, note: gaps.isEmpty ? "Nothing left to answer." : nil)
+            if !measure.isEmpty {
+                section(
+                    "TO MEASURE", rows: measure, numbered: true,
+                    note:
+                        "MagicPlan never had these values, so they are its defaults. Measure a sill from the floor to "
+                        + "the bottom of the opening, and a height from there to its top.")
+            }
+            section("ANSWERED", rows: state.checklist.answered, numbered: false, note: nil)
+        }
+
+        @ViewBuilder
+        private func section(_ title: String, rows: [AnnotationChecklist.Row], numbered: Bool, note: String?)
+            -> some View
+        {
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 12)
+                .padding(.top, 10)
+            if let note {
+                Text(note)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 2)
+            }
+            ForEach(rows) { row in
+                let number = numbered ? (state.checklist.open.firstIndex(of: row).map { $0 + 1 }) : nil
+                ChecklistRow(row: row, number: number, isSelected: row.id == state.selectedRow)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.selectRow(row.id == state.selectedRow ? nil : row.id) }
+                if row.id == state.selectedRow {
+                    AnswerEditor(
+                        room: state.room, row: row, proposals: state.proposals, isFixing: false,
+                        save: { answer in await model.answer(answer) },
+                        saveType: { roomType in await model.setRoomType(roomType, ofRoom: state.slug) },
+                        preview: { answer in model.previewAnswer(answer) }
+                    )
+                    .id(row.id)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Color.accentColor.opacity(0.06))
+                }
+            }
+        }
+    }
+
+    struct ChecklistRow: View {
+        let row: AnnotationChecklist.Row
+        let number: Int?
+        let isSelected: Bool
+
+        var body: some View {
+            HStack(alignment: .top, spacing: 8) {
+                if let number {
+                    Text("\(number)")
+                        .font(.caption.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.white)
+                        .frame(width: 18, height: 18)
+                        .background(row.group == .toMeasure ? Color.orange : Color.accentColor, in: Circle())
+                } else {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .frame(width: 18, height: 18)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(row.title).font(.callout.weight(.medium))
+                    Text(row.detail)
+                        .font(.caption)
+                        .foregroundStyle(row.proposal != nil ? Color.accentColor : Color.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+        }
+    }
+#endif

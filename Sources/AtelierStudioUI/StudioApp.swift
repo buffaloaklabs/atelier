@@ -123,6 +123,30 @@
                         await model.proposeImprovement()
                     }
                 }
+                if let path = options.importPath {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.importFile(at: path)
+                        if let index = options.selectFound { model.selectFoundRoom(index) }
+                        if let choice = options.addFound, let rooms = model.importReview?.record.rooms,
+                            rooms.indices.contains(choice.index)
+                        {
+                            await model.addFoundRoom(
+                                choice.index, name: choice.name, ceilingHeight: rooms[choice.index].room.ceilingHeight,
+                                roomType: .unspecified)
+                        }
+                        StudioLaunch.answerRow(options, model: model)
+                    }
+                }
+                if let slug = options.annotate {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        model.annotateRoom(slug)
+                        StudioLaunch.answerRow(options, model: model)
+                    }
+                }
                 if options.compareAll {
                     let rule = options.rule.map(RuleID.init(rawValue:))
                     let previous = pendingEdit
@@ -134,6 +158,15 @@
                 }
             } catch {
                 failure = "The house could not be opened: \(error)"
+            }
+        }
+
+        /// `--answer-row` and `--preview-swing`: the row selected, and a swing drawn in place of the editor's.
+        @MainActor private static func answerRow(_ options: StudioLaunchOptions, model: StudioModel) {
+            guard let row = options.answerRow else { return }
+            model.selectRow(row)
+            if let swing = options.previewSwing, case .door(let id)? = model.annotation?.checklist.row(row)?.editor {
+                model.previewAnswer(.door(openingID: id, kind: .door, swing: swing))
             }
         }
 

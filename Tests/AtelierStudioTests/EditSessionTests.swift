@@ -358,4 +358,40 @@ final class EditSessionTests {
         _ = try requireApplied(try session.apply(.setPiece(itemID: "sofa-1", piece: nil)))
         #expect(session.undoName == "Clear Piece from sofa-1")
     }
+
+    // MARK: A room that changed by an answer (decision 363)
+
+    @Test func adoptingARoomRescoresTheLayout() throws {
+        let store = try store()
+        var room = try store.room()
+        room.openings[0].swing = nil
+        var session = EditSession(
+            layout: try store.layout(variant: "good"), variant: "good", room: try PreparedRoom(room), profiles: [])
+        let before = session.report
+        let layout = session.layout
+        var swung = room
+        swung.openings[0].swing = DoorSwing(style: .hinged, hinge: .nearEnd, direction: .inward)
+        let next = try PreparedRoom(swung.validated())
+        try session.adoptRoom(next)
+        #expect(session.room.room == next.room)
+        #expect(session.layout == layout)
+        #expect(session.report == RuleCatalog.standard.evaluate(prepared: next, layout: layout, mode: .full))
+        #expect(session.report != before)
+        #expect(!session.canUndo)
+    }
+
+    @Test func adoptingARoomTheLayoutDoesNotFitThrows() throws {
+        let store = try store()
+        var layout = try store.layout(variant: "good")
+        let media = try #require(layout.zones.firstIndex { $0.id == "media" })
+        layout.zones[media].focalPoint = .opening(id: "window-2")
+        var session = EditSession(
+            layout: layout, variant: "good", room: try PreparedRoom(store.room()), profiles: [])
+        let report = session.report
+        var without = try store.room()
+        without.openings.removeAll { $0.id == "window-2" }
+        #expect(throws: EditSessionError.self) { try session.adoptRoom(try PreparedRoom(without.validated())) }
+        #expect(session.report == report)
+        #expect(session.room.room.opening("window-2") != nil)
+    }
 }

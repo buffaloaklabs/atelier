@@ -25,6 +25,12 @@
                 Button("New Piece…") { launch.model?.openNewPiece() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(launch.model == nil || launch.model?.pieceSheet != nil)
+                // A MagicPlan plan.xml, its folder, or a capture file (decision 363).
+                Button("Import…") {
+                    if let model = launch.model { ImportPanel.run(model) }
+                }
+                .keyboardShortcut("i", modifiers: [.command, .shift])
+                .disabled(launch.model?.canImport != true)
             }
             CommandMenu("Layout") {
                 if let model = launch.model {
@@ -67,7 +73,7 @@
         /// Compare All edits nothing, so its table cannot go stale under it; nor does the piece picker, whose cells
         /// describe the layouts it opened over (decision 316).
         private var isComparing: Bool {
-            launch.model?.mode == .compareAll || launch.model?.piecePicker != nil
+            launch.model?.editsAreOff ?? false
         }
 
         private var isEditingText: Bool {

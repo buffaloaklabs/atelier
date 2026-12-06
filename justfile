@@ -117,6 +117,17 @@ mac-app-shots:
     ATELIER_DATA_DIR="$PWD/build/style-shot-data" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery.png"
     ATELIER_DATA_DIR="$PWD/build/style-shot-data" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --room-type other --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery-other.png"
     ATELIER_DATA_DIR="$PWD/build/style-shot-empty" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery-empty.png"
+    # Import: a made-up MagicPlan plan.xml of two fixture rooms with the real file's traps, and a made-up Vision Pro
+    # capture, never the owner's (decision 363). Found room 4 is the laundry whose window rises above its ceiling.
+    rm -rf build/import-shot
+    swift run atelier capture synthesize-magicplan --room living-rect --room bedroom-rect --traps --output "$PWD/build/import-shot/magicplan" >&2
+    swift run atelier capture synthesize --room living-l-shaped --source vision --noise standard --seed 1 --output "$PWD/build/import-shot/vision-capture.json" >&2
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --screenshot "$PWD/build/screenshots/import-found.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 0=Made-up-Living --screenshot "$PWD/build/screenshots/import-checklist.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 0=Made-up-Living --answer-row door-1 --screenshot "$PWD/build/screenshots/import-door.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 2=Made-up-Hall --answer-row measure-ceiling --screenshot "$PWD/build/screenshots/import-measure.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --select-found 4 --screenshot "$PWD/build/screenshots/import-problem.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/vision-capture.json" --add-found 0=Made-up-Corner-Room --screenshot "$PWD/build/screenshots/import-capture.png"
 
 # Run `atelier eval` with the given arguments through the signed CLI, so `pcc` works. Each argument reaches it as given,
 # spaces and all. `ATELIER_PLAYBOOK_DIR` defaults to the repo's `Playbook/`, so the playbook is found wherever the
