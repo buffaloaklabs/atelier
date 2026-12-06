@@ -133,16 +133,16 @@ struct MagicPlanPlanFileTests {
         #expect(file.floors[0].rooms[0].type == "Bedroom")
     }
 
-    @Test func somethingElseIsNotAPlan() {
+    @Test func somethingElseIsNotAPlan() throws {
         #expect(throws: MagicPlanPlanFileError.notAPlan) { try read("<svg/>") }
         #expect(throws: MagicPlanPlanFileError.notAPlan) { try read("<plan/>") }
         #expect(throws: MagicPlanPlanFileError.self) { try read("not xml at all") }
-        #expect(throws: MagicPlanPlanFileError.malformed(element: "point", reason: "no interior_y")) {
-            try read(
-                """
-                <plan><floor floorType="0" uid="f"><floorRoom uid="r" x="0" y="0" type="Hall">\
-                <point interior_x="0"/></floorRoom></floor></plan>
-                """)
-        }
+        // A point that cannot be read is the room's problem, not the file's (decision 365).
+        let missing = try read(
+            """
+            <plan><floor floorType="0" uid="f"><floorRoom uid="r" x="0" y="0" type="Hall">\
+            <point interior_x="0"/></floorRoom></floor></plan>
+            """)
+        #expect(missing.floors[0].rooms[0].problems.first == "point 1: no interior_y")
     }
 }

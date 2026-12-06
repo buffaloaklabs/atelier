@@ -23,6 +23,10 @@ public struct AnnotationChecklist: Sendable, Equatable {
         case confirmFixedFeature(String)
         /// An opening's sill and height, to confirm, correct or fix.
         case measurement(openingID: String)
+        /// The room's highest point under a vault (decision 364).
+        case ceilingPeak
+        /// Nothing here fixes it: the file itself has to be corrected in MagicPlan and imported again.
+        case reimport
     }
 
     public enum Proposal: Sendable, Equatable {
@@ -31,7 +35,8 @@ public struct AnnotationChecklist: Sendable, Equatable {
     }
 
     public enum Group: Sendable, Equatable {
-        case problem, gap, toMeasure, answered
+        /// An opening that reaches the ceiling, whose height must come down before the ceiling can (decision 368).
+        case problem, gap, toMeasure, answered, atCeiling
     }
 
     public struct Row: Sendable, Equatable, Identifiable {
@@ -49,10 +54,15 @@ public struct AnnotationChecklist: Sendable, Equatable {
         /// MagicPlan's proposal for an open door or room-type row, as the editor's starting value; `nil` when there is
         /// none or the row is answered.
         public var proposal: Proposal?
+        /// A second way to answer the row: a problem of an opening above the ceiling offers the room's highest point.
+        public var alternative: Editor? = nil
     }
 
     public private(set) var open: [Row] = []
     public private(set) var answered: [Row] = []
+    /// Each opening whose top reaches the ceiling, with its sill and height editor: the ceiling cannot be lowered
+    /// below it until its height comes down (decision 368). Not open, never counted.
+    public private(set) var atCeiling: [Row] = []
     /// The room's annotation gaps, the sidebar's badge: To Measure rows and problems do not count.
     public let gapCount: Int
 
@@ -63,23 +73,61 @@ public struct AnnotationChecklist: Sendable, Equatable {
         let gaps = room.annotationGaps
         gapCount = gaps.count
         for (index, issue) in issues.enumerated() {
-            let opening = Self.opening(named: issue, in: room)
-            open.append(
-                Row(
-                    id: "problem-\(index + 1)", title: "Problem \(index + 1)",
-                    detail: (opening.map { "\($0.id) " } ?? "") + issue.problem,
-                    editor: opening.map { .measurement(openingID: $0.id) } ?? .ceilingHeight, subject: opening?.id,
-                    isOpen: true, group: .problem, proposal: nil))
+            open.append(Self.problemRow(issue, number: index + 1, in: room))
         }
         for gap in gaps {
             open.append(Self.row(for: gap, in: room, proposals: proposals))
         }
         open += Self.measureRows(room: room, unconfirmed: unconfirmed)
         answered = Self.answeredRows(room: room)
+        let listed = Set(open.compactMap(\.subject))
+        atCeiling = room.openings.filter {
+            !listed.contains($0.id) && $0.sillHeight + $0.height >= room.ceilingHeight - 1e-6
+        }.map { opening in
+            Row(
+                id: "top-\(opening.id)", title: opening.id,
+                detail: "Reaches the ceiling, at \(Length.feetAndInches(opening.sillHeight + opening.height)); lower "
+                    + "its height before lowering the ceiling below it",
+                editor: .measurement(openingID: opening.id), subject: opening.id, isOpen: false, group: .atCeiling,
+                proposal: nil)
+        }
     }
 
     /// Every row, open first.
-    public var rows: [Row] { open + answered }
+    public var rows: [Row] { open + answered + atCeiling }
+
+    /// A problem's row: an opening above the ceiling offers its sill and height and the room's highest point; one
+    /// that cannot be fixed here (a value the file got wrong, overlapping openings) says to import again.
+    static func problemRow(_ issue: ValidationIssue, number: Int, in room: Room) -> Row {
+        let id = "problem-\(number)"
+        let title = "Problem \(number)"
+        if let opening = opening(named: issue, in: room), issue.path.hasSuffix("/height") {
+            let top = opening.sillHeight + opening.height
+            return Row(
+                id: id, title: title,
+                detail: "\(opening.id) rises to \(Length.feetAndInches(top)), above the "
+                    + "\(Length.feetAndInches(room.openingLimit)) \(room.ceilingPeakHeight == nil ? "ceiling" : "highest point"): "
+                    + "set the room's highest point, or correct the opening",
+                editor: .measurement(openingID: opening.id), subject: opening.id, isOpen: true, group: .problem,
+                proposal: nil, alternative: .ceilingPeak)
+        }
+        if issue.path == "/ceilingPeakHeight" {
+            return Row(
+                id: id, title: title, detail: issue.problem, editor: .ceilingPeak, subject: nil, isOpen: true,
+                group: .problem, proposal: nil)
+        }
+        if issue.path == "/ceilingHeight" || issue.path.hasPrefix("/walls") {
+            return Row(
+                id: id, title: title, detail: issue.problem, editor: .ceilingHeight, subject: nil, isOpen: true,
+                group: .problem, proposal: nil)
+        }
+        let opening = opening(named: issue, in: room)
+        return Row(
+            id: id, title: title,
+            detail: (opening.map { "\($0.id) " } ?? "") + issue.problem
+                + ". Correct it in MagicPlan and import the plan again",
+            editor: .reimport, subject: opening?.id, isOpen: true, group: .problem, proposal: nil)
+    }
 
     public func row(_ id: String) -> Row? {
         rows.first { $0.id == id }
@@ -160,7 +208,12 @@ public struct AnnotationChecklist: Sendable, Equatable {
         var rows = [
             Row(
                 id: "ceilingHeight", title: "Ceiling height", detail: Length.feetAndInches(room.ceilingHeight),
-                editor: .ceilingHeight, subject: nil, isOpen: false, group: .answered, proposal: nil)
+                editor: .ceilingHeight, subject: nil, isOpen: false, group: .answered, proposal: nil),
+            Row(
+                id: "ceilingPeak", title: "Highest point",
+                detail: room.ceilingPeakHeight.map { "\(Length.feetAndInches($0)), under a vault or slope" }
+                    ?? "None: a flat ceiling",
+                editor: .ceilingPeak, subject: nil, isOpen: false, group: .answered, proposal: nil),
         ]
         if room.roomType != .unspecified {
             rows.append(

@@ -27,7 +27,7 @@ struct AnnotationChecklistTests {
         #expect(checklist.open.map(\.id) == ["roomType", "mainEntry", "door-1", "door-2"])
         #expect(checklist.open[1].editor == .mainEntry(candidates: ["door-1", "door-2"]))
         #expect(checklist.open[2].editor == .door(openingID: "door-1"))
-        #expect(checklist.answered.map(\.id) == ["ceilingHeight"])
+        #expect(checklist.answered.map(\.id) == ["ceilingHeight", "ceilingPeak"])
         #expect(checklist.gapCount == 4)
     }
 
@@ -114,5 +114,41 @@ struct AnnotationChecklistTests {
         #expect(marks["window-1"] == .open)
         let answered = try room.answering(.door(openingID: "door-1", kind: .door, swing: hinged))
         #expect(AnnotationMarks(room: answered)["door-1"] == .annotated)
+    }
+
+    // MARK: The fix round (decisions 364 and 368)
+
+    @Test func aProblemAboveTheCeilingOffersTheHighestPoint() throws {
+        var room = try livingRect()
+        room.openings[1].height = 2.0
+        let (normalized, issues) = room.normalized()
+        let row = try #require(AnnotationChecklist(room: normalized, issues: issues).open.first)
+        #expect(row.editor == .measurement(openingID: "window-1") && row.alternative == .ceilingPeak)
+        #expect(row.detail.contains("set the room's highest point"))
+        let fixed = try normalized.applying(.ceilingPeak(2.8))
+        #expect(fixed.normalized().issues.isEmpty)
+        #expect(AnnotationChecklist(room: try fixed.validated()).row("ceilingPeak")?.detail.hasPrefix("9′ 2") == true)
+    }
+
+    @Test func aProblemNothingHereFixesSaysToImportAgain() throws {
+        let room = try livingRect()
+        let issue = ValidationIssue(path: "/import", problem: "A doorhinged has no width, so it was left out.")
+        let row = try #require(AnnotationChecklist(room: room, issues: [issue]).open.first)
+        #expect(row.editor == .reimport && row.detail.contains("import the plan again"))
+        let overlap = ValidationIssue(path: "/openings/1", problem: "overlaps opening 'window-2' on wall 'wall-1'")
+        #expect(AnnotationChecklist(room: room, issues: [overlap]).open.first?.editor == .reimport)
+    }
+
+    @Test func anOpeningAtTheCeilingGetsARow() throws {
+        let room = try livingRect().answering(.ceilingHeight(2.13))
+        let checklist = AnnotationChecklist(room: room)
+        #expect(Set(checklist.atCeiling.map(\.id)) == ["top-window-1", "top-window-2"])
+        #expect(checklist.atCeiling.allSatisfy { !$0.isOpen && $0.group == .atCeiling })
+        #expect(checklist.atCeiling.first?.editor == .measurement(openingID: "window-1"))
+        #expect(checklist.gapCount == room.annotationGaps.count)
+        // Lowering the window lets the ceiling come down.
+        let lower = try room.answering(.measurement(openingID: "window-1", sillHeight: nil, height: 1.2))
+            .answering(.measurement(openingID: "window-2", sillHeight: nil, height: 1.2))
+        #expect(try lower.answering(.ceilingHeight(2.05)).ceilingHeight == 2.05)  // door-1 tops out at 2.03
     }
 }

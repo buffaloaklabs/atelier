@@ -67,8 +67,9 @@ public enum RoomImport {
         public var rooms: [FoundRoom]
         /// The plan-wide log; empty for a capture, whose log is its room's.
         public var log: ExtractionLog
-        /// The files read, which the import record keeps a copy of.
-        public var files: [URL]
+        /// The files read, by name, with the bytes read from them, which the import record keeps a copy of: the real
+        /// file's bytes, never a link (decision 366).
+        public var files: [(name: String, data: Data)]
     }
 
     /// Reads `url`: a MagicPlan `plan.xml`, or a folder holding one, or a capture JSON, told apart by its keys
@@ -79,16 +80,18 @@ public enum RoomImport {
     /// `atelier capture extract` does, and named after its file without the extension; a RoomPlan export's capture
     /// date is the file's modification date.
     public static func read(_ url: URL, at date: Date = Date()) throws(RoomImportError) -> Result {
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+        guard FileManager.default.fileExists(atPath: url.path) else {
             throw .missing("Nothing exists at \(url.path).")
         }
-        if isDirectory.boolValue || url.pathExtension.lowercased() == "xml" {
+        if SourceFile.isFolder(url) || url.pathExtension.lowercased() == "xml" {
             return try magicPlan(url, at: date)
         }
         if url.lastPathComponent.lowercased().hasSuffix("-meshes.json") { throw .meshesFile }
-        guard let data = FileManager.default.contents(atPath: url.path) else {
-            throw .missing("\(url.lastPathComponent) could not be read.")
+        let data: Data
+        do {
+            data = try SourceFile.read(url).data
+        } catch {
+            throw .missing(error.description)
         }
         if data.first(where: { !($0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09) }) == UInt8(ascii: "<") {
             return try magicPlan(url, at: date)
@@ -101,7 +104,8 @@ public enum RoomImport {
         if keys.contains("roomAnchors") || keys.contains("planes") {
             do {
                 let bundle = try ContractCoding.decoder.decode(VisionCaptureBundle.self, from: data)
-                return try capture(VisionCaptureExtractor().extract(bundle, name: name), kind: .visionPro, url: url)
+                return try capture(
+                    VisionCaptureExtractor().extract(bundle, name: name), kind: .visionPro, url: url, data: data)
             } catch let error as CaptureError {
                 throw .extraction(error.description)
             } catch {
@@ -114,7 +118,8 @@ public enum RoomImport {
                 let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
                 let modified = attributes?[.modificationDate] as? Date ?? date
                 return try capture(
-                    RoomPlanExtractor(capturedAt: modified).extract(export, name: name), kind: .roomPlan, url: url)
+                    RoomPlanExtractor(capturedAt: modified).extract(export, name: name), kind: .roomPlan, url: url,
+                    data: data)
             } catch let error as CaptureError {
                 throw .extraction(error.description)
             } catch {
@@ -125,11 +130,11 @@ public enum RoomImport {
     }
 
     private static func magicPlan(_ url: URL, at date: Date) throws(RoomImportError) -> Result {
-        let plan: URL
+        let plan: (url: URL, data: Data)
         let result: MagicPlanImport
         do {
-            plan = try MagicPlanImporter.planURL(at: url)
-            result = try MagicPlanImporter(capturedAt: date).importPlan(at: plan)
+            plan = try MagicPlanImporter.planFile(at: url)
+            result = try MagicPlanImporter(capturedAt: date).importPlan(planXML: plan.data)
         } catch {
             throw .magicPlan(error)
         }
@@ -139,14 +144,14 @@ public enum RoomImport {
                 ceilingSource: found.ceilingSource, unconfirmed: found.unconfirmed, issues: found.issues,
                 room: found.extracted.room, log: found.extracted.log, status: .pending)
         }
-        return Result(kind: .magicPlan, rooms: rooms, log: result.log, files: [plan])
+        return Result(kind: .magicPlan, rooms: rooms, log: result.log, files: [("plan.xml", plan.data)])
     }
 
-    private static func capture(_ extracted: ExtractedRoom, kind: ImportSourceKind, url: URL) -> Result {
+    private static func capture(_ extracted: ExtractedRoom, kind: ImportSourceKind, url: URL, data: Data) -> Result {
         let room = FoundRoom(
             name: extracted.room.name, floor: nil, proposals: .none, ceilingSource: nil, unconfirmed: [], issues: [],
             room: extracted.room, log: extracted.log, status: .pending)
-        return Result(kind: kind, rooms: [room], log: ExtractionLog(), files: [url])
+        return Result(kind: kind, rooms: [room], log: ExtractionLog(), files: [(url.lastPathComponent, data)])
     }
 }
 

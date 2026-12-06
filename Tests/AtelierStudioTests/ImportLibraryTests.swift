@@ -33,7 +33,7 @@ struct ImportLibraryTests {
         #expect(result.rooms.allSatisfy { $0.floor == "Floor 1" && $0.ceilingSource == "from the room" })
         #expect(result.rooms[0].proposals.swings["door-1"] != nil)
         #expect(result.rooms[0].proposals.roomType == .livingRoom)
-        #expect(result.files.map(\.lastPathComponent) == ["plan.xml"])
+        #expect(result.files.map(\.name) == ["plan.xml"])
     }
 
     @Test func aPlanFileIsRead() throws {

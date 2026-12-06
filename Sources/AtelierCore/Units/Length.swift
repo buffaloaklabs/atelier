@@ -8,6 +8,8 @@ public enum Length {
     /// `meters` as feet and inches rounded to the nearest half inch, such as `1′ 4″`, `8′ 0″` or `0′ ½″`.
     public static func feetAndInches(_ meters: Double) -> String {
         guard meters.isFinite else { return "—" }
+        // Past a kilometer no one reads feet and inches, and the half inches would not fit an `Int`.
+        guard abs(meters) <= 1000 else { return String(format: "%.0f m", meters) }
         let halfInches = Int((abs(meters) / metersPerInch * 2).rounded())
         let feet = halfInches / 24
         let remainder = halfInches % 24

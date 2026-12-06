@@ -120,7 +120,7 @@ public struct ImportLibrary: Sendable {
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             for file in result.files {
-                try FileManager.default.copyItem(at: file, to: folder.appending(path: file.lastPathComponent))
+                try file.data.write(to: folder.appending(path: file.name), options: [.withoutOverwriting])
             }
         } catch {
             throw .unwritable(error.localizedDescription)
@@ -217,6 +217,31 @@ public struct ImportLibrary: Sendable {
         var record = found.record
         let index = found.index
         guard record.rooms[index].unconfirmed.contains(value) else { return }
+        record.rooms[index].unconfirmed.removeAll { $0 == value }
+        try write(record)
+    }
+
+    /// The newest record that added the house room `slug`, read once so later questions read that record alone (the
+    /// review's M4); `nil` when none did.
+    public func recordAdding(_ slug: String) -> String? {
+        adding(slug)?.record.id
+    }
+
+    /// The proposals and unconfirmed values of the house room `slug` in the record `id`; empty when it did not add it.
+    public func pending(forRoom slug: String, in id: String) -> (
+        proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]
+    ) {
+        guard let record = try? record(id), let found = record.rooms.first(where: { $0.status == .added(slug: slug) })
+        else { return (.none, []) }
+        return (found.proposals, found.unconfirmed)
+    }
+
+    /// Drops `value` from the record `id`, which added `slug`.
+    public func confirm(_ value: UnconfirmedValue, forRoom slug: String, in id: String) throws(ImportLibraryError) {
+        var record = try record(id)
+        guard let index = record.rooms.firstIndex(where: { $0.status == .added(slug: slug) }),
+            record.rooms[index].unconfirmed.contains(value)
+        else { return }
         record.rooms[index].unconfirmed.removeAll { $0 == value }
         try write(record)
     }

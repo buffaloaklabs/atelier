@@ -41,22 +41,26 @@ public struct MagicPlanImporter: Sendable {
 
     /// The `plan.xml` at `url`, or in the folder at `url`.
     static func planURL(at url: URL) throws(MagicPlanImportError) -> URL {
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
-            throw .missing("Nothing exists at \(url.path).")
-        }
-        guard isDirectory.boolValue else { return url }
+        guard FileManager.default.fileExists(atPath: url.path) else { throw .missing("Nothing exists at \(url.path).") }
+        guard SourceFile.isFolder(url) else { return url }
         let plan = url.appending(path: "plan.xml")
         guard FileManager.default.fileExists(atPath: plan.path) else { throw .missing("The folder holds no plan.xml.") }
         return plan
     }
 
-    static func planData(at url: URL) throws(MagicPlanImportError) -> Data {
+    /// The `plan.xml` at `url`, or in the folder at `url`, read through `SourceFile`: the real file, regular, at most
+    /// 32 MB.
+    static func planFile(at url: URL) throws(MagicPlanImportError) -> (url: URL, data: Data) {
         let plan = try planURL(at: url)
-        guard let data = FileManager.default.contents(atPath: plan.path) else {
-            throw .missing("\(plan.lastPathComponent) could not be read.")
+        do {
+            return try SourceFile.read(plan)
+        } catch {
+            throw .missing(error.description)
         }
-        return data
+    }
+
+    static func planData(at url: URL) throws(MagicPlanImportError) -> Data {
+        try planFile(at: url).data
     }
 
     public func importPlan(planXML: Data) throws(MagicPlanImportError) -> MagicPlanImport {
@@ -68,6 +72,7 @@ public struct MagicPlanImporter: Sendable {
         }
         var log = ExtractionLog()
         log.entries.append(.info("plan", "MagicPlan plan.xml, version \(file.mpVersion)."))
+        log.entries += file.problems.map { .warning("plan", $0) }
         var found: [MagicPlanImport.Found] = []
         for floor in file.floors {
             let name = floor.name ?? "Floor \(floor.position)"
@@ -89,6 +94,9 @@ public struct MagicPlanImporter: Sendable {
         var ceilingSource: String
         var openings: [DraftOpening]
         var log: ExtractionLog
+        /// What keeps the room from being added, found while reading it: a value that could not be read, an opening
+        /// left out (decision 365).
+        var problems: [String] = []
 
         func edge(_ index: Int) -> Segment {
             Segment(a: vertices[index], b: vertices[(index + 1) % vertices.count])
@@ -142,7 +150,11 @@ public struct MagicPlanImporter: Sendable {
     /// How far from an opening's center a neighbor's edge may run and still hold it: the plan's thicker wall width,
     /// or the floor's own interior width when thicker, plus `neighborMargin`.
     static func wallReach(file: MagicPlanPlanFile, floor: MagicPlanPlanFile.Floor) -> Double {
-        max(file.interiorWallWidth, file.exteriorWallWidth, floor.interiorWallWidth ?? 0) + neighborMargin
+        // A width past a meter is not a wall's; it would let an opening reach every parallel edge of the floor.
+        let widths = [file.interiorWallWidth, file.exteriorWallWidth, floor.interiorWallWidth ?? 0].map {
+            $0.isFinite && $0 <= 1 ? $0 : 0
+        }
+        return widths.max()! + neighborMargin
     }
 
     private func draft(of room: MagicPlanPlanFile.Room, named name: String, floor: MagicPlanPlanFile.Floor) -> Draft {
@@ -167,7 +179,7 @@ public struct MagicPlanImporter: Sendable {
         if Self.outdoorTypes.contains(room.type) { unconfirmed = false }
         var draft = Draft(
             name: name, proposedType: Self.proposedType(room.type), vertices: vertices, ceiling: ceiling,
-            ceilingUnconfirmed: unconfirmed, ceilingSource: source, openings: [], log: log)
+            ceilingUnconfirmed: unconfirmed, ceilingSource: source, openings: [], log: log, problems: room.problems)
         var skipped = 0
         var defaulted = 0
         for item in room.items {
@@ -176,25 +188,42 @@ public struct MagicPlanImporter: Sendable {
                 continue
             }
             guard item.wallIndex >= 0, item.wallIndex < vertices.count, vertices.count >= 3 else {
-                draft.log.entries.append(
-                    .warning(item.symbolID, "Names wall \(item.wallIndex), which the room does not have; left out."))
+                draft.problems.append(
+                    "A \(item.symbolID) names wall \(item.wallIndex), which the room does not have, so it was left out."
+                )
                 continue
             }
             let wall = draft.edge(item.wallIndex)
             guard wall.length > 1e-6 else {
-                draft.log.entries.append(.warning(item.symbolID, "Stands on a wall of no length; left out."))
+                draft.problems.append("A \(item.symbolID) stands on a wall of no length, so it was left out.")
                 continue
             }
             guard let span = span(center: item.u * wall.length, width: item.width, wall: wall.length, item, &draft.log)
-            else { continue }
+            else {
+                draft.problems.append(
+                    "A \(item.symbolID) on wall \(item.wallIndex + 1) runs past the end of its wall, so it was left out."
+                )
+                continue
+            }
+            guard item.width > 0 else {
+                draft.problems.append("A \(item.symbolID) has no width, so it was left out.")
+                continue
+            }
             var opening = DraftOpening(
                 kind: kind, wallIndex: item.wallIndex, offset: span.offset, width: span.width, sill: 0, height: 0,
                 toCeiling: false, sillUnconfirmed: false, heightUnconfirmed: false,
                 proposal: proposal(for: item), listed: true, symbol: item.symbolID)
             let values = item.symbolInstanceID.flatMap { floor.symbolValues[$0] } ?? [:]
-            let editedHeight = values["wallItemHeight"].flatMap { Double($0.trimmingCharacters(in: .whitespaces)) }
-            let editedSill = values["wallItemDistanceToFloor"].flatMap {
-                Double($0.trimmingCharacters(in: .whitespaces))
+            // An edited value that is present but not a finite number ("nan", "inf"), or a negative sill, is a problem.
+            let editedHeight = values["wallItemHeight"].flatMap(MagicPlanPlanFile.finite)
+            let editedSill = values["wallItemDistanceToFloor"].flatMap(MagicPlanPlanFile.finite)
+            if values["wallItemHeight"] != nil && editedHeight == nil
+                || values["wallItemDistanceToFloor"] != nil && editedSill == nil || (editedSill ?? 0) < 0
+            {
+                draft.problems.append(
+                    "A \(item.symbolID) on wall \(item.wallIndex + 1) has an edited height or sill that is not a "
+                        + "length, so it was left out.")
+                continue
             }
             let isWindow = kind == .window
             if item.element == .wideOpening || (editedHeight.map { $0 <= 0 } ?? false) {
@@ -220,6 +249,12 @@ public struct MagicPlanImporter: Sendable {
                     // what it means, so this is not a value to measure (decision 356).
                     opening.sill = MagicPlanDefaults.doorSill
                 }
+            }
+            guard opening.height > 0 else {
+                draft.problems.append(
+                    "A \(item.symbolID) on wall \(item.wallIndex + 1) runs to the ceiling from a sill at or above it, so "
+                        + "it was left out.")
+                continue
             }
             draft.openings.append(opening)
         }
@@ -408,7 +443,17 @@ public struct MagicPlanImporter: Sendable {
         }
         normalized.openings = renamed
         if draft.ceilingUnconfirmed { unconfirmed.insert(.ceiling, at: 0) }
-        let (final, issues) = normalized.normalized()
+        let (final, validation) = normalized.normalized()
+        // Problems found while reading come first; an opening validation could not place is one too.
+        var problems = draft.problems.map { ValidationIssue(path: "/import", problem: $0) }
+        if final.openings.count < openings.count {
+            problems.append(
+                ValidationIssue(
+                    path: "/import",
+                    problem: "\(openings.count - final.openings.count) opening(s) could not be placed on their walls, "
+                        + "so they were left out."))
+        }
+        let issues = problems + validation
         for issue in issues {
             log.entries.append(.warning("room", "Does not validate yet: \(issue.description)"))
         }

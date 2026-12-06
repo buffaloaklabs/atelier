@@ -19,6 +19,8 @@
         /// A house room whose gaps are being answered beside its plan.
         struct AnnotationState: Equatable {
             var slug: String
+            /// The import record that added the room, read once when the room is annotated (the review's M4).
+            var recordID: String?
             var room: Room
             /// `ImportLibrary.pending(forRoom:)`: MagicPlan's proposals and the values still to measure.
             var proposals: MagicPlanProposals
@@ -158,10 +160,11 @@
             leaveEditing()
             importReview = nil
             mode = .importing
-            let pending = importLibrary.pending(forRoom: slug)
+            let recordID = importLibrary.recordAdding(slug)
+            let pending = recordID.map { importLibrary.pending(forRoom: slug, in: $0) } ?? (.none, [])
             annotation = StudioModel.annotationState(
-                slug: slug, room: room, proposals: pending.proposals, unconfirmed: pending.unconfirmed,
-                selectedRow: nil, preview: nil)
+                slug: slug, recordID: recordID, room: room, proposals: pending.proposals,
+                unconfirmed: pending.unconfirmed, selectedRow: nil, preview: nil)
             if let row { selectRow(row) }
         }
 
@@ -169,8 +172,9 @@
         func selectRow(_ id: String?) {
             guard let state = annotation else { return }
             annotation = StudioModel.annotationState(
-                slug: state.slug, room: state.room, proposals: state.proposals, unconfirmed: state.unconfirmed,
-                selectedRow: id, preview: StudioModel.proposedPreview(state.room, checklist: state.checklist, row: id))
+                slug: state.slug, recordID: state.recordID, room: state.room, proposals: state.proposals,
+                unconfirmed: state.unconfirmed, selectedRow: id,
+                preview: StudioModel.proposedPreview(state.room, checklist: state.checklist, row: id))
         }
 
         /// The room with the proposal of the door row `id` applied, which the door editor opens on.
@@ -186,8 +190,8 @@
             guard let state = annotation else { return }
             let preview = answer.flatMap { try? state.room.answering($0) }
             annotation = StudioModel.annotationState(
-                slug: state.slug, room: state.room, proposals: state.proposals, unconfirmed: state.unconfirmed,
-                selectedRow: state.selectedRow, preview: preview)
+                slug: state.slug, recordID: state.recordID, room: state.room, proposals: state.proposals,
+                unconfirmed: state.unconfirmed, selectedRow: state.selectedRow, preview: preview)
         }
 
         /// Writes `answer` to the annotated room: `Room.answering`, then `ProjectStore.replaceRoom` off the main actor,
@@ -196,7 +200,9 @@
         /// ceiling, the notice names each layout of the room that now fails a hard rule it did not fail before. An
         /// answer leaves `lastDelta` alone, as a room-type change does.
         func answer(_ answer: RoomAnswer) async {
-            guard let state = annotation else { return }
+            guard let state = annotation, !isAnswering else { return }
+            isAnswering = true
+            defer { isAnswering = false }
             let answered: Room
             do {
                 answered = try state.room.answering(answer)
@@ -237,10 +243,16 @@
             }.value
             switch result {
             case .success(let (prepared, broken)):
-                for value in state.unconfirmed where ImportLibrary.answer(answer, settles: value) {
-                    try? importLibrary.confirm(value, forRoom: slug)
+                if let recordID = state.recordID {
+                    for value in state.unconfirmed where ImportLibrary.answer(answer, settles: value) {
+                        try? importLibrary.confirm(value, forRoom: slug, in: recordID)
+                    }
                 }
                 await roomChanged(to: prepared, slug: slug)
+                await afterAnswerWritten?()
+                // The person may have left the mode or opened another room meanwhile; then this room's checklist is
+                // not brought back over theirs.
+                guard mode == .importing, annotation?.slug == slug else { return }
                 refreshAnnotation(slug: slug, keeping: state.selectedRow)
                 notice =
                     broken.isEmpty
@@ -249,6 +261,7 @@
                         message: "The lower ceiling leaves \(broken.count) layout\(broken.count == 1 ? "" : "s") "
                             + "failing: \(broken.joined(separator: ", ")).")
             case .failure(.roomChanged):
+                guard mode == .importing, annotation?.slug == slug else { return }
                 refreshAnnotation(slug: slug, keeping: state.selectedRow)
                 notice = Notice(message: ProjectStoreError.roomChanged.description)
             case .failure(let error):
@@ -260,7 +273,9 @@
         /// it; else `ProjectStore.setRoomType(_:expecting:)` with a `RoomTypeChange` line naming the active variant
         /// (decision 290).
         func setRoomType(_ roomType: RoomType, ofRoom slug: String) async {
-            guard let state = annotation, state.slug == slug else { return }
+            guard let state = annotation, state.slug == slug, !isAnswering else { return }
+            isAnswering = true
+            defer { isAnswering = false }
             if let target = openTarget(ofRoom: slug) {
                 await commit(to: target) { session throws(EditSessionError) in
                     _ = try session.setRoomType(roomType)
@@ -303,6 +318,7 @@
                 if case .failure(let error) = result { notice = Notice(message: error.description) }
                 reloadRooms()
             }
+            guard mode == .importing, annotation?.slug == slug else { return }
             refreshAnnotation(slug: slug, keeping: state.selectedRow)
         }
 
@@ -352,15 +368,16 @@
         /// Reads the annotated room again from disk, keeping the row selected.
         func refreshAnnotation(slug: String, keeping row: String?) {
             guard let room = try? house.store(forRoom: slug).room() else { return }
-            let pending = importLibrary.pending(forRoom: slug)
+            let recordID = annotation?.slug == slug ? annotation?.recordID : importLibrary.recordAdding(slug)
+            let pending = recordID.map { importLibrary.pending(forRoom: slug, in: $0) } ?? (.none, [])
             let rowStillThere = row.flatMap { id in
                 AnnotationChecklist(
                     room: room, unconfirmed: pending.unconfirmed, proposals: pending.proposals
                 ).row(id) != nil ? id : nil
             }
             annotation = StudioModel.annotationState(
-                slug: slug, room: room, proposals: pending.proposals, unconfirmed: pending.unconfirmed,
-                selectedRow: rowStillThere, preview: nil)
+                slug: slug, recordID: recordID, room: room, proposals: pending.proposals,
+                unconfirmed: pending.unconfirmed, selectedRow: rowStillThere, preview: nil)
         }
 
         /// The variants of the room whose stored layouts fail a hard rule in `room`.
@@ -391,12 +408,12 @@
         }
 
         static func annotationState(
-            slug: String, room: Room, proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue],
-            selectedRow: String?, preview: Room?
+            slug: String, recordID: String?, room: Room, proposals: MagicPlanProposals,
+            unconfirmed: [UnconfirmedValue], selectedRow: String?, preview: Room?
         ) -> AnnotationState {
             let drawn = preview ?? room
             return AnnotationState(
-                slug: slug, room: room, proposals: proposals, unconfirmed: unconfirmed,
+                slug: slug, recordID: recordID, room: room, proposals: proposals, unconfirmed: unconfirmed,
                 checklist: AnnotationChecklist(room: room, unconfirmed: unconfirmed, proposals: proposals),
                 selectedRow: selectedRow, preview: preview,
                 scene: PlanSceneBuilder.build(room: drawn, layout: nil, report: nil, options: annotationPlanOptions),

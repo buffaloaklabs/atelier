@@ -875,6 +875,23 @@
             "type"
           ],
           "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "height" : {
+              "description" : "Meters, greater than zero.",
+              "exclusiveMinimum" : 0,
+              "type" : "number"
+            },
+            "type" : {
+              "const" : "ceilingPeak"
+            }
+          },
+          "required" : [
+            "type"
+          ],
+          "type" : "object"
         }
       ]
     },

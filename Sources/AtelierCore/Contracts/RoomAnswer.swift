@@ -23,6 +23,9 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     /// Corrects the room's ceiling height: sets `ceilingHeight` and every wall's `height`. Not a gap; any room's height
     /// may be corrected at any time (decision 361).
     case ceilingHeight(Double)
+    /// Sets the room's highest point under a vault (decision 364), or clears it with `nil`. At least the ceiling, and
+    /// at least the top of the highest opening.
+    case ceilingPeak(Double?)
 
     /// The door height `addWayIn` offers: 6′ 8″, a standard door, not a rule threshold (decision 351).
     public static let standardDoorHeight = 2.032
@@ -35,6 +38,7 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
 
     enum Tag: String, Codable, CaseIterable {
         case mainEntry, door, addWayIn, confirmWall, confirmOpening, confirmFixedFeature, measurement, ceilingHeight
+        case ceilingPeak
     }
 
     public init(from decoder: any Decoder) throws {
@@ -65,6 +69,7 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
                 openingID: try string(.openingID), sillHeight: try optionalNumber(.sillHeight),
                 height: try optionalNumber(.height))
         case .ceilingHeight: self = .ceilingHeight(try number(.height))
+        case .ceilingPeak: self = .ceilingPeak(try optionalNumber(.height))
         }
     }
 
@@ -105,6 +110,9 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
         case .ceilingHeight(let height):
             try container.encode(Tag.ceilingHeight, forKey: .type)
             try container.encode(height, forKey: .height)
+        case .ceilingPeak(let height):
+            try container.encode(Tag.ceilingPeak, forKey: .type)
+            try container.encodeIfPresent(height, forKey: .height)
         }
     }
 }
@@ -115,6 +123,8 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     /// A ceiling height that is not finite, below the top (`sillHeight + height`) of the highest opening (equal is
     /// allowed), or above `RoomAnswer.highestCeiling`.
     case ceilingOutOfRange(height: Double, lowestAllowed: Double, highestAllowed: Double)
+    /// A highest point that is not finite, below the ceiling or the highest opening's top, or above 10 m.
+    case peakOutOfRange(height: Double, lowestAllowed: Double, highestAllowed: Double)
     /// `door` names a window or passage, or gives a kind other than `door` or `closetDoor`; `addWayIn` gives a kind
     /// other than `door` or `passage`; `mainEntry` names a window or closet door.
     case wrongKind(id: String, kind: String)
@@ -130,7 +140,11 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
             "The room has no '\(id)'."
         case .ceilingOutOfRange(let height, let lowest, let highest):
             "A ceiling of \(Length.feetAndInches(height)) is out of range: it must be at least "
-                + "\(Length.feetAndInches(lowest)), the top of the highest opening, and at most "
+                + "\(Length.feetAndInches(lowest)), the top of the highest opening (lower that opening's height "
+                + "first, or set the room's highest point), and at most \(Length.feetAndInches(highest))."
+        case .peakOutOfRange(let height, let lowest, let highest):
+            "A highest point of \(Length.feetAndInches(height)) is out of range: it must be at least "
+                + "\(Length.feetAndInches(lowest)), the ceiling and the top of the highest opening, and at most "
                 + "\(Length.feetAndInches(highest))."
         case .wrongKind(let id, let kind):
             "'\(id)' is a \(kind), which this answer does not fit."
@@ -225,20 +239,35 @@ extension Room {
             room.openings[index].origin = .annotated
         case .ceilingHeight(let height):
             let lowest = lowestCeiling
-            guard height.isFinite, height > 0, height >= lowest - 1e-9, height <= RoomAnswer.highestCeiling else {
-                throw .ceilingOutOfRange(
-                    height: height, lowestAllowed: lowest, highestAllowed: RoomAnswer.highestCeiling)
+            let highest = min(ceilingPeakHeight ?? RoomAnswer.highestCeiling, RoomAnswer.highestCeiling)
+            guard height.isFinite, height > 0, height >= lowest - 1e-9, height <= highest + 1e-9 else {
+                throw .ceilingOutOfRange(height: height, lowestAllowed: lowest, highestAllowed: highest)
             }
             room.ceilingHeight = height
             for index in room.walls.indices {
                 room.walls[index].height = height
             }
+        case .ceilingPeak(let peak):
+            if let peak {
+                let lowest = max(ceilingHeight, highestOpeningTop)
+                guard peak.isFinite, peak >= lowest - 1e-9, peak <= RoomAnswer.highestCeiling else {
+                    throw .peakOutOfRange(
+                        height: peak, lowestAllowed: lowest, highestAllowed: RoomAnswer.highestCeiling)
+                }
+            }
+            room.ceilingPeakHeight = peak
         }
         return room
     }
 
-    /// The lowest ceiling an answer may give: the top of the highest opening, or zero in a room without one.
+    /// The lowest ceiling an answer may give: the top of the highest opening, or zero in a room without one; with a
+    /// highest point set, the openings answer to it instead, so only zero.
     public var lowestCeiling: Double {
+        ceilingPeakHeight != nil ? 0 : highestOpeningTop
+    }
+
+    /// The top of the highest opening, or zero in a room without one.
+    public var highestOpeningTop: Double {
         openings.map { $0.sillHeight + $0.height }.max() ?? 0
     }
 

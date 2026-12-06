@@ -343,6 +343,26 @@ struct MagicPlanImporterTests {
         #expect(room.provenance.notes == "Imported from MagicPlan plan.xml, Floor 1.")
     }
 
+    /// Instance ids are per floor: the same `W-1-1` on two floors carries each floor's own values (the review's M1).
+    @Test func instanceIDsAreLookedUpPerFloor() throws {
+        let points = [Vec2(x: 0, z: 0), Vec2(x: 4, z: 0), Vec2(x: 4, z: 3), Vec2(x: 0, z: 3)]
+        func floor(_ type: Int, height: Double) -> SyntheticMagicPlanExport.FloorSpec {
+            .init(
+                floorType: type,
+                rooms: [
+                    .init(
+                        type: "Bedroom", origin: Vec2(x: 0, z: 0), points: points, ceilingHeight: 2.6,
+                        items: [
+                            .init(
+                                element: .door, symbolID: "doorhinged", wallIndex: 0, u: 0.5, width: 0.8,
+                                height: height, instanceID: "W-1-1")
+                        ])
+                ])
+        }
+        let rooms = try run(SyntheticMagicPlanExport(floors: [floor(0, height: 2.0), floor(1, height: 2.2)])).rooms
+        #expect(rooms.map { $0.extracted.room.opening("door-1")?.height } == [2.0, 2.2])
+    }
+
     @Test func aFolderWithoutAPlanIsRefused() throws {
         let folder = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }

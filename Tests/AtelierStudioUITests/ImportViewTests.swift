@@ -84,7 +84,7 @@
             let model = try await importing(traps: false)
             let found = try #require(model.importReview?.found)
             let form = AddRoomForm(index: 0, found: found)
-            #expect(form.ceiling == "8′ 0″")
+            #expect(form.ceiling.text == "8′ 0″" && form.ceiling.value == 2.44)
             #expect(form.ceilingSource == "from the room")
             #expect(form.choices.first == .livingRoom)
             layOut(AddRoomSheet(model: model, form: form))
@@ -95,6 +95,70 @@
             model.selectRoom("living-rect")
             await model.waitForVariants()
             layOut(Inspector(model: model))
+        }
+
+        // MARK: Values shown rounded are never written back rounded (the review's C1, decision 367)
+
+        @Test func anUntouchedFieldKeepsItsExactValue() {
+            for meters in [2.44, 0.9906, 1.2, 2.5527] {
+                let entry = LengthEntry(meters)
+                #expect(!entry.isEdited && entry.value == meters, "\(meters)")
+            }
+            var edited = LengthEntry(2.44)
+            edited.text = "8′ 6″"
+            #expect(edited.isEdited && abs(edited.value! - 2.5908) < 1e-9)
+            edited.text = "tall"
+            #expect(edited.value == nil)
+            // The sill and height of a default window, saved untouched: exactly 1.0 and 1.2.
+            #expect(
+                LengthsEditor.values([LengthEntry(1.0), LengthEntry(1.2)], allowsZero: [true, false]) == [1.0, 1.2])
+            #expect(LengthsEditor.values([LengthEntry(0.9906)]) == [0.9906])
+        }
+
+        @Test func theUntouchedSheetKeepsTheCeilingUnconfirmed() async throws {
+            let model = try await importing()
+            let hall = try #require(model.importReview?.record.rooms.firstIndex { $0.name == "Made-up Hall" })
+            model.selectFoundRoom(hall)
+            let form = AddRoomForm(index: hall, found: try #require(model.importReview?.found))
+            let height = try #require(form.ceiling.value)
+            await model.addFoundRoom(hall, name: "Hall", ceilingHeight: height, roomType: .other)
+            #expect(try house.store(forRoom: "hall").room().ceilingHeight == 2.5)
+            #expect(model.annotation?.unconfirmed.contains(.ceiling) == true)
+        }
+
+        @Test func aRoomWithAnOpeningToTheCeilingIsAddedUntouched() async throws {
+            // The hall's wide opening runs to its 2.5 m ceiling: the untouched sheet is not refused.
+            let model = try await importing()
+            let hall = try #require(model.importReview?.record.rooms.firstIndex { $0.name == "Made-up Hall" })
+            model.selectFoundRoom(hall)
+            let found = try #require(model.importReview?.found)
+            #expect(found.room.openings.contains { abs($0.sillHeight + $0.height - found.room.ceilingHeight) < 1e-9 })
+            let height = try #require(AddRoomForm(index: hall, found: found).ceiling.value)
+            await model.addFoundRoom(hall, name: "Hall", ceilingHeight: height, roomType: .other)
+            #expect(model.notice == nil)
+            #expect(model.annotation?.checklist.atCeiling.isEmpty == false)
+        }
+
+        // MARK: Editors follow their row and room (the review's I4)
+
+        @Test func anEditorsIdentityFollowsItsRowAndRoom() throws {
+            var room = try fixtureCatalog.room("living-rect").validated()
+            room.openings[1].height = 2.0
+            room.openings[2].height = 2.0
+            let (normalized, issues) = room.normalized()
+            let checklist = AnnotationChecklist(room: normalized, issues: issues)
+            let first = try #require(checklist.row("problem-1"))
+            let before = AnswerEditor.identity(scope: "r/4", row: first, room: normalized)
+            // Fixing the first window moves the second up to problem-1: a new identity, so fresh fields.
+            let fixed = try normalized.applying(.measurement(openingID: first.subject!, sillHeight: nil, height: 1.0))
+            let (next, remaining) = fixed.normalized()
+            let moved = try #require(AnnotationChecklist(room: next, issues: remaining).row("problem-1"))
+            #expect(moved.subject != first.subject)
+            #expect(AnswerEditor.identity(scope: "r/4", row: moved, room: next) != before)
+            // Another found room under the same row id is another identity.
+            #expect(AnswerEditor.identity(scope: "r/5", row: first, room: normalized) != before)
+            // The same row of the same room keeps its identity.
+            #expect(AnswerEditor.identity(scope: "r/4", row: first, room: normalized) == before)
         }
     }
 #endif

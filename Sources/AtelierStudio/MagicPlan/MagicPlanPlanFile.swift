@@ -42,6 +42,9 @@ struct MagicPlanPlanFile: Sendable {
         var ceilingHeight: Double?
         /// The `<door>`, `<window>` and `<wideOpening>` direct children, in file order.
         var items: [WallItem]
+        /// What could not be read: a number missing, not a number or not finite, a wall index that is not one. An
+        /// item that cannot be read is left out and named here (decision 365).
+        var problems: [String] = []
     }
 
     struct WallItem: Sendable, Equatable {
@@ -66,6 +69,8 @@ struct MagicPlanPlanFile: Sendable {
     var interiorWallWidth: Double
     var exteriorWallWidth: Double
     var floors: [Floor]
+    /// Plan-wide values that could not be read.
+    var problems: [String]
 
     init(data: Data) throws(MagicPlanPlanFileError) {
         let reader = Reader()
@@ -84,6 +89,14 @@ struct MagicPlanPlanFile: Sendable {
         interiorWallWidth = reader.interiorWallWidth
         exteriorWallWidth = reader.exteriorWallWidth
         floors = reader.floors
+        problems = reader.problems
+    }
+}
+
+extension MagicPlanPlanFile {
+    /// `text` as a finite number; `nil` for anything else, including "nan" and "inf", which `Double` accepts.
+    static func finite(_ text: String) -> Double? {
+        Double(text.trimmingCharacters(in: .whitespaces)).flatMap { $0.isFinite ? $0 : nil }
     }
 }
 
@@ -124,6 +137,7 @@ private final class Reader: NSObject, XMLParserDelegate {
     var interiorWallWidth = 0.0
     var exteriorWallWidth = 0.0
     var floors: [MagicPlanPlanFile.Floor] = []
+    var problems: [String] = []
     var error: MagicPlanPlanFileError?
 
     private var path: [String] = []
@@ -146,59 +160,74 @@ private final class Reader: NSObject, XMLParserDelegate {
             }
             sawPlan = true
             mpVersion = attributes["mpVersion"] ?? ""
-            interiorWallWidth = attributes["interiorWallWidth"].flatMap(Double.init) ?? 0
-            exteriorWallWidth = attributes["exteriorWallWidth"].flatMap(Double.init) ?? 0
+            interiorWallWidth = attributes["interiorWallWidth"].flatMap(MagicPlanPlanFile.finite).flatMap(positive) ?? 0
+            exteriorWallWidth = attributes["exteriorWallWidth"].flatMap(MagicPlanPlanFile.finite).flatMap(positive) ?? 0
+            // A wall width past a meter is not a wall; it would let an opening reach every parallel edge.
+            if interiorWallWidth > 1 { interiorWallWidth = 0 }
+            if exteriorWallWidth > 1 { exteriorWallWidth = 0 }
+            for key in ["interiorWallWidth", "exteriorWallWidth"] where attributes[key] != nil {
+                let width = key == "interiorWallWidth" ? interiorWallWidth : exteriorWallWidth
+                if width == 0 { problems.append("\(key) is not a wall's width; shared openings reach 0.05 m") }
+            }
         }
         path.append(name)
-        do throws(MagicPlanPlanFileError) {
-            switch path {
-            case ["plan", "floor"]:
-                floors.append(
-                    MagicPlanPlanFile.Floor(
-                        uid: attributes["uid"] ?? "", floorType: attributes["floorType"].flatMap(Int.init) ?? 0,
-                        position: floors.count + 1, name: nil, ceilingHeight: nil, interiorWallWidth: nil, rooms: [],
-                        symbolValues: [:]))
-            case ["plan", "floor", "symbolInstance"]:
-                instanceID = attributes["id"]
-            case ["plan", "floor", "symbolInstance", "values", "value"],
-                ["plan", "floor", "floorRoom", "values", "value"]:
-                valueKey = attributes["key"]
-                text = ""
-            case ["plan", "floor", "floorRoom"]:
-                room = MagicPlanPlanFile.Room(
-                    uid: attributes["uid"] ?? "", type: attributes["type"] ?? "",
-                    origin: Vec2(
-                        x: try number(attributes, "x", in: "floorRoom"), z: try number(attributes, "y", in: "floorRoom")
-                    ),
-                    rotation: attributes["rotation"].flatMap(Double.init) ?? 0, points: [], ceilingHeight: nil,
-                    items: [])
-            case ["plan", "floor", "floorRoom", "label"]:
-                collectingLabel = true
-                text = ""
-            case ["plan", "floor", "floorRoom", "point"]:
-                room?.points.append(
-                    Vec2(
-                        x: try number(attributes, "interior_x", in: "point"),
-                        z: try number(attributes, "interior_y", in: "point")))
-            case ["plan", "floor", "floorRoom", "door"], ["plan", "floor", "floorRoom", "window"],
-                ["plan", "floor", "floorRoom", "wideOpening"]:
-                let element = MagicPlanPlanFile.WallItem.Element(rawValue: name)!
-                let wallIndex = try number(attributes, "point", in: name)
-                room?.items.append(
-                    MagicPlanPlanFile.WallItem(
-                        element: element,
-                        symbolID: attributes["symbolId"] ?? (element == .wideOpening ? "dooropening" : ""),
-                        symbolInstanceID: attributes["symbolInstance"], wallIndex: Int(wallIndex),
-                        u: try number(attributes, "u", in: name), width: try number(attributes, "width", in: name),
-                        orientation: attributes["orientation"].flatMap(Int.init) ?? 0,
-                        autoCreated: attributes["autoCreated"] == "1",
-                        timestamp: attributes["timestamp"].flatMap(Double.init)))
-            default:
+        switch path {
+        case ["plan", "floor"]:
+            floors.append(
+                MagicPlanPlanFile.Floor(
+                    uid: attributes["uid"] ?? "", floorType: attributes["floorType"].flatMap(Int.init) ?? 0,
+                    position: floors.count + 1, name: nil, ceilingHeight: nil, interiorWallWidth: nil, rooms: [],
+                    symbolValues: [:]))
+        case ["plan", "floor", "symbolInstance"]:
+            instanceID = attributes["id"]
+        case ["plan", "floor", "symbolInstance", "values", "value"],
+            ["plan", "floor", "floorRoom", "values", "value"]:
+            valueKey = attributes["key"]
+            text = ""
+        case ["plan", "floor", "floorRoom"]:
+            var problems: [String] = []
+            let x = number(attributes, "x", in: "floorRoom", problems: &problems) ?? 0
+            let y = number(attributes, "y", in: "floorRoom", problems: &problems) ?? 0
+            room = MagicPlanPlanFile.Room(
+                uid: attributes["uid"] ?? "", type: attributes["type"] ?? "", origin: Vec2(x: x, z: y),
+                rotation: attributes["rotation"].flatMap(MagicPlanPlanFile.finite) ?? 0, points: [],
+                ceilingHeight: nil, items: [], problems: problems)
+        case ["plan", "floor", "floorRoom", "label"]:
+            collectingLabel = true
+            text = ""
+        case ["plan", "floor", "floorRoom", "point"]:
+            var problems: [String] = []
+            let x = number(attributes, "interior_x", in: "point", problems: &problems)
+            let z = number(attributes, "interior_y", in: "point", problems: &problems)
+            if let x, let z {
+                room?.points.append(Vec2(x: x, z: z))
+            } else {
+                // A point that cannot be read leaves the outline unusable; the room says why.
+                let number = (room?.points.count ?? 0) + 1
+                room?.problems += problems.map { "point \(number): \($0)" }
+                room?.problems.append("The room's outline is missing a point, so it cannot be used.")
+            }
+        case ["plan", "floor", "floorRoom", "door"], ["plan", "floor", "floorRoom", "window"],
+            ["plan", "floor", "floorRoom", "wideOpening"]:
+            let element = MagicPlanPlanFile.WallItem.Element(rawValue: name)!
+            let symbol = attributes["symbolId"] ?? (element == .wideOpening ? "dooropening" : "")
+            var problems: [String] = []
+            let wallIndex = index(attributes, "point", in: name, problems: &problems)
+            let u = number(attributes, "u", in: name, problems: &problems)
+            let width = number(attributes, "width", in: name, problems: &problems)
+            guard let wallIndex, let u, let width else {
+                room?.problems += problems.map { "\(name) \(symbol): \($0); left out" }
                 break
             }
-        } catch {
-            self.error = error
-            parser.abortParsing()
+            room?.items.append(
+                MagicPlanPlanFile.WallItem(
+                    element: element, symbolID: symbol, symbolInstanceID: attributes["symbolInstance"],
+                    wallIndex: wallIndex, u: u, width: width,
+                    orientation: attributes["orientation"].flatMap(Int.init) ?? 0,
+                    autoCreated: attributes["autoCreated"] == "1",
+                    timestamp: attributes["timestamp"].flatMap(MagicPlanPlanFile.finite)))
+        default:
+            break
         }
     }
 
@@ -246,12 +275,32 @@ private final class Reader: NSObject, XMLParserDelegate {
         path.removeLast()
     }
 
-    private func number(_ attributes: [String: String], _ key: String, in element: String)
-        throws(MagicPlanPlanFileError) -> Double
+    /// A finite number, or `nil` with a problem: missing, not a number, or not finite ("nan", "inf").
+    private func number(_ attributes: [String: String], _ key: String, in element: String, problems: inout [String])
+        -> Double?
     {
-        guard let text = attributes[key] else { throw .malformed(element: element, reason: "no \(key)") }
-        guard let value = Double(text), value.isFinite else {
-            throw .malformed(element: element, reason: "\(key) is not a number")
+        guard let text = attributes[key] else {
+            problems.append("no \(key)")
+            return nil
+        }
+        guard let value = MagicPlanPlanFile.finite(text) else {
+            problems.append("\(key) \"\(text.prefix(40))\" is not a finite number")
+            return nil
+        }
+        return value
+    }
+
+    /// A non-negative whole number that fits an `Int`, or `nil` with a problem.
+    private func index(_ attributes: [String: String], _ key: String, in element: String, problems: inout [String])
+        -> Int?
+    {
+        guard let text = attributes[key] else {
+            problems.append("no \(key)")
+            return nil
+        }
+        guard let value = Int(text.trimmingCharacters(in: .whitespaces)), value >= 0 else {
+            problems.append("\(key) \"\(text.prefix(40))\" is not a wall index")
+            return nil
         }
         return value
     }

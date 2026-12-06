@@ -314,6 +314,11 @@
       "exclusiveMinimum" : 0,
       "type" : "number"
     },
+    "ceilingPeakHeight" : {
+      "description" : "The room's highest point under a vault, in meters; at least ceilingHeight. Absent for a flat ceiling.",
+      "exclusiveMinimum" : 0,
+      "type" : "number"
+    },
     "fixedFeatures" : {
       "items" : {
         "$ref" : "#/$defs/FixedFeature"

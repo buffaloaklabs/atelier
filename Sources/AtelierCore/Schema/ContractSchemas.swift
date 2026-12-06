@@ -220,13 +220,17 @@ extension Room: SchemaDescribed {
                 "roomType": .cases(of: RoomType.self),
                 "outline": .array(items: Vec2.reference, minItems: 3),
                 "ceilingHeight": .positiveMeters,
+                "ceilingPeakHeight": .number(
+                    minimum: nil, maximum: nil, exclusiveMinimum: 0,
+                    description: "The room's highest point under a vault, in meters; at least ceilingHeight. Absent "
+                        + "for a flat ceiling."),
                 "walls": .array(items: Wall.reference, minItems: 3),
                 "openings": .array(items: Opening.reference, minItems: nil),
                 "fixedFeatures": .array(items: FixedFeature.reference, minItems: nil),
                 "provenance": CaptureProvenance.reference,
                 "mainEntryID": .identifier,
             ],
-            optional: ["mainEntryID"],
+            optional: ["mainEntryID", "ceilingPeakHeight"],
             description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
     }
 }
@@ -668,6 +672,7 @@ extension RoomAnswer: SchemaDescribed {
                 ["openingID": .identifier, "sillHeight": .nonNegativeMeters, "height": .positiveMeters],
                 optional: ["sillHeight", "height"]),
             .tagged(Tag.ceilingHeight.rawValue, ["height": .positiveMeters]),
+            .tagged(Tag.ceilingPeak.rawValue, ["height": .positiveMeters], optional: ["height"]),
         ])
     }
 }

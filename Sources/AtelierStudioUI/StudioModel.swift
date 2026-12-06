@@ -313,6 +313,12 @@
         var annotation: AnnotationState?
         /// Whether an import is being read.
         var isReadingImport = false
+        /// Whether an answer is being written; the editors are off meanwhile, so a second answer is never built on the
+        /// room the first is replacing (the review's I5).
+        var isAnswering = false
+        /// Runs after an answer is written and before the checklist is read again: tests change the mode or the room
+        /// here, to show the stale result is dropped.
+        @ObservationIgnored var afterAnswerWritten: (@MainActor () async -> Void)?
         /// The room selected when the import mode was entered, which `endImport` returns to when no room was annotated.
         @ObservationIgnored var importEntryRoom: String?
 

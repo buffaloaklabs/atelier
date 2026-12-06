@@ -37,6 +37,8 @@ struct OwnersPlanTests {
         var failures: [String] = []
         var worst: [String: (offset: Double, width: Double, sill: Double, top: Double, vertex: Double)] = [:]
         var problems = 0
+        var needsPeak = 0
+        var otherProblems = 0
         var ceilingMismatches = 0
         for floor in file.floors {
             for (roomIndex, raw) in floor.rooms.enumerated() {
@@ -46,7 +48,21 @@ struct OwnersPlanTests {
                 let key = "floor \(floor.position), \(raw.type)"
                 if !found.issues.isEmpty {
                     problems += 1
-                    for issue in found.issues { print("  does not validate: \(place): \(issue.problem)") }
+                    // Openings above the ceiling ask for the room's highest point (decision 364); anything else is
+                    // listed as it is.
+                    let room = found.extracted.room
+                    let above = room.openings.filter { $0.sillHeight + $0.height > room.ceilingHeight + 1e-6 }
+                    let others = found.issues.filter { !$0.path.hasSuffix("/height") }
+                    if !above.isEmpty {
+                        needsPeak += 1
+                        let top = above.map { $0.sillHeight + $0.height }.max()!
+                        print(
+                            String(
+                                format: "  needs a highest point: %@: %d opening(s) above the %.2f m ceiling, the "
+                                    + "highest top %.2f m", place, above.count, room.ceilingHeight, top))
+                    }
+                    for issue in others { print("  other problem: \(place): \(issue.problem)") }
+                    if !others.isEmpty { otherProblems += 1 }
                 }
                 let room = found.extracted.room
                 let world = Vec2(x: room.provenance.worldFromRoom?[12] ?? 0, z: room.provenance.worldFromRoom?[14] ?? 0)
@@ -119,7 +135,9 @@ struct OwnersPlanTests {
         }
         print(
             "Owner's plan: \(compared) openings compared in \(foundIndex) rooms; \(failures.count) outside tolerance.")
-        print("Rooms that do not validate yet: \(problems). Ceiling heights off the chain: \(ceilingMismatches).")
+        print(
+            "Rooms that do not validate yet: \(problems), of which \(needsPeak) need a highest point and "
+                + "\(otherProblems) have another problem. Ceiling heights off the chain: \(ceilingMismatches).")
         for (key, entry) in worst.sorted(by: { $0.key < $1.key }) {
             print(
                 String(

@@ -61,12 +61,22 @@
         }
     }
 
+    extension AnnotationChecklist.Row {
+        /// The row with another editor: a problem's second way to answer it.
+        func editing(_ editor: AnnotationChecklist.Editor) -> Self {
+            var row = self
+            row.editor = editor
+            return row
+        }
+    }
+
     /// The Add sheet's fields: the name, the ceiling height in feet and inches, and the type.
     struct AddRoomForm: Identifiable, Equatable {
         var id: Int { index }
         var index: Int
         var name: String
-        var ceiling: String
+        /// The ceiling over the found room's exact height: untouched, it adds that height (decision 367).
+        var ceiling: LengthEntry
         var ceilingSource: String?
         var roomType: RoomType
         var proposedType: RoomType?
@@ -74,7 +84,7 @@
         init(index: Int, found: FoundRoom) {
             self.index = index
             name = found.name
-            ceiling = Length.feetAndInches(found.room.ceilingHeight)
+            ceiling = LengthEntry(found.room.ceilingHeight)
             ceilingSource = found.ceilingSource
             roomType = .unspecified
             proposedType = found.proposals.roomType
@@ -140,11 +150,25 @@
                     ForEach(review.checklist.open.filter { $0.group == .problem }) { row in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.detail).font(.callout)
+                            let scope = "\(review.record.id)/\(review.selectedRoom)"
                             AnswerEditor(
                                 room: found.room, row: row, proposals: .none, isFixing: true,
                                 save: { answer in await model.fixFoundRoom(review.selectedRoom, with: answer) },
-                                saveType: nil, preview: nil)
+                                saveType: nil, preview: nil
+                            )
+                            .id(AnswerEditor.identity(scope: scope, row: row, room: found.room))
+                            if let alternative = row.alternative {
+                                Text("Or set the room's highest point, for a vaulted or sloped ceiling:")
+                                    .font(.caption.weight(.semibold))
+                                AnswerEditor(
+                                    room: found.room, row: row.editing(alternative), proposals: .none, isFixing: true,
+                                    save: { answer in await model.fixFoundRoom(review.selectedRoom, with: answer) },
+                                    saveType: nil, preview: nil
+                                )
+                                .id(AnswerEditor.identity(scope: scope + "/alternative", row: row, room: found.room))
+                            }
                         }
+                        .disabled(model.isAnswering)
                         .padding(8)
                         .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                     }
@@ -243,7 +267,7 @@
         var body: some View {
             Form {
                 TextField("Name", text: $form.name)
-                TextField("Ceiling height", text: $form.ceiling)
+                TextField("Ceiling height", text: $form.ceiling.text)
                 if let source = form.ceilingSource {
                     Text("MagicPlan's height: \(source).")
                         .font(.caption)
@@ -262,7 +286,7 @@
                     Button("Cancel") { dismiss() }
                         .keyboardShortcut(.cancelAction)
                     Button("Add to House") {
-                        guard let height = AddRoomForm.ceiling(from: form.ceiling) else { return }
+                        guard let height = form.ceiling.value else { return }
                         let form = form
                         dismiss()
                         Task {
@@ -273,7 +297,7 @@
                     .keyboardShortcut(.defaultAction)
                     .disabled(
                         form.name.trimmingCharacters(in: .whitespaces).isEmpty
-                            || AddRoomForm.ceiling(from: form.ceiling) == nil)
+                            || form.ceiling.value == nil)
                 }
             }
             .padding(20)
@@ -298,6 +322,12 @@
                         + "the bottom of the opening, and a height from there to its top.")
             }
             section("ANSWERED", rows: state.checklist.answered, numbered: false, note: nil)
+            if !state.checklist.atCeiling.isEmpty {
+                section(
+                    "AT THE CEILING", rows: state.checklist.atCeiling, numbered: false,
+                    note: "These openings reach the ceiling. To lower the ceiling below one, lower its height first; "
+                        + "or set the room's highest point.")
+            }
         }
 
         @ViewBuilder
@@ -328,7 +358,8 @@
                         saveType: { roomType in await model.setRoomType(roomType, ofRoom: state.slug) },
                         preview: { answer in model.previewAnswer(answer) }
                     )
-                    .id(row.id)
+                    .id(AnswerEditor.identity(scope: state.slug, row: row, room: state.room))
+                    .disabled(model.isAnswering)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
                     .background(Color.accentColor.opacity(0.06))

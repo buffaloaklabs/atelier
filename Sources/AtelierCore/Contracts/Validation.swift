@@ -63,6 +63,14 @@ extension Room {
         issues.checkSchemaVersion(schemaVersion, current: Room.currentSchemaVersion)
         issues.checkID(id, at: "/id")
         issues.checkPositive(ceilingHeight, at: "/ceilingHeight")
+        if let ceilingPeakHeight, issues.checkPositive(ceilingPeakHeight, at: "/ceilingPeakHeight"),
+            ceilingPeakHeight < ceilingHeight
+        {
+            issues.add(
+                "/ceilingPeakHeight",
+                "is \(meters(ceilingPeakHeight)), below the ceiling height \(meters(ceilingHeight)); the highest point "
+                    + "is at least the ceiling")
+        }
         issues.checkTransform(provenance.worldFromRoom, at: "/provenance/worldFromRoom")
 
         let polygon = validatedOutline(into: &issues)
@@ -239,7 +247,14 @@ extension Room {
                         + "\(meters(opening.width)) is more than the wall's \(meters(wall.length))")
                 continue
             }
-            if opening.sillHeight + opening.height > wall.height + 1e-6 {
+            if let peak = ceilingPeakHeight, peak.isFinite {
+                if opening.sillHeight + opening.height > peak + 1e-6 {
+                    issues.add(
+                        "\(path)/height",
+                        "reaches \(meters(opening.sillHeight + opening.height)) above the floor, higher than the "
+                            + "room's highest point (\(meters(peak)))")
+                }
+            } else if opening.sillHeight + opening.height > wall.height + 1e-6 {
                 issues.add(
                     "\(path)/height",
                     "reaches \(meters(opening.sillHeight + opening.height)) above the floor, higher than wall "

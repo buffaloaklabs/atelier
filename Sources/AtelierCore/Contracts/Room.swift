@@ -2,7 +2,8 @@ import Foundation
 
 /// A room as captured or hand-authored: the geometric truth that nothing in a design may move.
 public struct Room: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    /// Version 2 adds `ceilingPeakHeight` (decision 364); a build that reads version 1 refuses a version-2 room.
+    public static let currentSchemaVersion = 2
 
     public var schemaVersion: Int
     public var id: String
@@ -10,7 +11,12 @@ public struct Room: Codable, Sendable, Equatable {
     public var roomType: RoomType
     /// A simple polygon, stored counterclockwise as seen from above once validated.
     public var outline: [Vec2]
+    /// The height at the walls: what every rule, the plan and the USDZ export read as the room's ceiling.
     public var ceilingHeight: Double
+    /// The room's highest point, under a vault or a sloped ceiling, when it rises above `ceilingHeight`; `nil` for a
+    /// flat ceiling. At least `ceilingHeight`. Validation lets an opening's top reach it; nothing else reads it
+    /// (decision 364).
+    public var ceilingPeakHeight: Double?
     /// One wall per outline edge, in outline order.
     public var walls: [Wall]
     public var openings: [Opening]
@@ -31,7 +37,8 @@ public struct Room: Codable, Sendable, Equatable {
         openings: [Opening],
         fixedFeatures: [FixedFeature],
         provenance: CaptureProvenance,
-        mainEntryID: String? = nil
+        mainEntryID: String? = nil,
+        ceilingPeakHeight: Double? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -44,6 +51,12 @@ public struct Room: Codable, Sendable, Equatable {
         self.fixedFeatures = fixedFeatures
         self.provenance = provenance
         self.mainEntryID = mainEntryID
+        self.ceilingPeakHeight = ceilingPeakHeight
+    }
+
+    /// The highest an opening's top may reach: the peak when there is one, else the ceiling.
+    public var openingLimit: Double {
+        ceilingPeakHeight ?? ceilingHeight
     }
 
     public var outlinePolygon: Polygon {

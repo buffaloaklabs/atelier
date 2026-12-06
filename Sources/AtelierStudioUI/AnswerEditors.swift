@@ -18,6 +18,17 @@
         /// Draws an answer on the plan before it is saved; `nil` where there is no plan to draw it on.
         let preview: (@MainActor (RoomAnswer?) -> Void)?
 
+        /// The editor's identity: the scope (an import record and its room, or a house room), the row, and the values
+        /// it starts from, so a row that now names another element, or whose values changed, gets a fresh editor
+        /// rather than the last one's text (the review's I4).
+        static func identity(scope: String, row: AnnotationChecklist.Row, room: Room) -> String {
+            var parts = [scope, row.id, row.subject ?? "", "\(room.ceilingHeight)", "\(room.ceilingPeakHeight ?? 0)"]
+            if let id = row.subject, let opening = room.opening(id) {
+                parts += ["\(opening.offset)", "\(opening.width)", "\(opening.sillHeight)", "\(opening.height)"]
+            }
+            return parts.joined(separator: "|")
+        }
+
         var body: some View {
             switch row.editor {
             case .roomType:
@@ -58,6 +69,12 @@
                         await save(.confirmOpening(openingID: id, offset: values[0], width: values[1]))
                     }
                 }
+            case .ceilingPeak:
+                PeakEditor(room: room, action: isFixing ? "Apply" : "Save", save: save)
+            case .reimport:
+                Text("Nothing here fixes this: correct it in MagicPlan and import the plan again.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             case .measurement(let id):
                 if let opening = room.opening(id) {
                     LengthsEditor(
@@ -72,14 +89,15 @@
         }
     }
 
-    /// Fields of lengths in feet and inches, each starting at its value.
+    /// Fields of lengths in feet and inches, each starting at its value. A field left as shown saves its exact value
+    /// (`LengthEntry`, decision 367), so confirming a value unchanged never rounds it.
     struct LengthsEditor: View {
         let fields: [(String, Double)]
         let note: String?
         let action: String
         var allowsZero: [Bool] = []
         let save: @MainActor ([Double]) async -> Void
-        @State private var texts: [String] = []
+        @State private var entries: [LengthEntry] = []
 
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
@@ -90,8 +108,8 @@
                         TextField(
                             fields[index].0,
                             text: Binding(
-                                get: { texts.indices.contains(index) ? texts[index] : "" },
-                                set: { if texts.indices.contains(index) { texts[index] = $0 } })
+                                get: { entries.indices.contains(index) ? entries[index].text : "" },
+                                set: { if entries.indices.contains(index) { entries[index].text = $0 } })
                         )
                         .labelsHidden()
                         .frame(width: 100)
@@ -109,20 +127,53 @@
                     .disabled(values == nil)
                 }
             }
-            .onAppear { texts = fields.map { Length.feetAndInches($0.1) } }
+            .onAppear { entries = fields.map { LengthEntry($0.1) } }
         }
 
-        /// Every field read as a length, or `nil` when one is not.
         private var values: [Double]? {
-            guard texts.count == fields.count else { return nil }
+            guard entries.count == fields.count else { return nil }
+            return LengthsEditor.values(entries, allowsZero: allowsZero)
+        }
+
+        /// Every entry's value, exact where untouched, or `nil` when one is not a length (zero only where allowed).
+        static func values(_ entries: [LengthEntry], allowsZero: [Bool] = []) -> [Double]? {
             var result: [Double] = []
-            for (index, text) in texts.enumerated() {
-                guard let value = Length.parse(text), value.isFinite else { return nil }
+            for (index, entry) in entries.enumerated() {
+                guard let value = entry.value else { return nil }
                 let zeroAllowed = allowsZero.indices.contains(index) && allowsZero[index]
                 guard zeroAllowed ? value >= 0 : value > 0 else { return nil }
                 result.append(value)
             }
             return result
+        }
+    }
+
+    /// The room's highest point under a vault (decision 364): a length from the floor, at least the ceiling and the
+    /// top of the highest opening; Remove makes the ceiling flat again.
+    struct PeakEditor: View {
+        let room: Room
+        let action: String
+        let save: @MainActor (RoomAnswer) async -> Void
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                LengthsEditor(
+                    fields: [
+                        ("Highest point", room.ceilingPeakHeight ?? max(room.ceilingHeight, room.highestOpeningTop))
+                    ],
+                    note: "From the floor to the top of the vault or slope; the ceiling height stays the height at the "
+                        + "walls, which the rules read.",
+                    action: action
+                ) { values in
+                    await save(.ceilingPeak(values[0]))
+                }
+                if room.ceilingPeakHeight != nil {
+                    HStack {
+                        Spacer()
+                        Button("Remove the Highest Point") { Task { await save(.ceilingPeak(nil)) } }
+                    }
+                }
+            }
         }
     }
 

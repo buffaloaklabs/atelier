@@ -346,5 +346,49 @@
             model.endImport()
             #expect(model.mode == .edit && model.selectedRoom == "living-rect")
         }
+
+        // MARK: Answers in flight (the review's I5)
+
+        @Test func aSecondAnswerWhileOneIsWrittenIsIgnored() async throws {
+            let model = try await added()
+            async let first: Void = model.answer(.door(openingID: "door-1", kind: .door, swing: hinged))
+            async let second: Void = model.answer(.ceilingHeight(2.6))
+            _ = await (first, second)
+            #expect(model.notice?.message != ProjectStoreError.roomChanged.description)
+            #expect(try house.store(forRoom: "made-up-living").history().count == 1)
+            #expect(!model.isAnswering)
+        }
+
+        @Test func aChecklistIsNotBroughtBackAfterLeaving() async throws {
+            let model = try await added()
+            model.afterAnswerWritten = { model.selectRoom("bedroom-rect") }
+            await model.answer(.door(openingID: "door-1", kind: .door, swing: hinged))
+            #expect(model.mode == .edit)
+            #expect(model.annotation == nil)
+            #expect(try house.store(forRoom: "made-up-living").room().opening("door-1")?.swing == hinged)
+        }
+
+        @Test func aChecklistOfAnotherRoomIsKept() async throws {
+            let model = try await added()
+            model.afterAnswerWritten = { model.annotateRoom("bedroom-rect") }
+            await model.answer(.door(openingID: "door-1", kind: .door, swing: hinged))
+            #expect(model.annotation?.slug == "bedroom-rect")
+        }
+
+        // MARK: The highest point (decision 364)
+
+        @Test func settingTheHighestPointLetsAProblemRoomBeAdded() async throws {
+            let model = await model()
+            await model.importFile(at: try plan(traps: true))
+            let laundry = try index(of: "Made-up Laundry", in: model)
+            model.selectFoundRoom(laundry)
+            #expect(model.importReview?.checklist.open.first?.alternative == .ceilingPeak)
+            await model.fixFoundRoom(laundry, with: .ceilingPeak(2.6))
+            #expect(model.importReview?.found.issues.isEmpty == true)
+            await model.addFoundRoom(laundry, name: "Laundry", ceilingHeight: 2.0, roomType: .other)
+            let room = try house.store(forRoom: "laundry").room()
+            #expect(room.ceilingHeight == 2.0 && room.ceilingPeakHeight == 2.6)
+            #expect(model.annotation?.checklist.row("ceilingPeak")?.detail.contains("vault") == true)
+        }
     }
 #endif
