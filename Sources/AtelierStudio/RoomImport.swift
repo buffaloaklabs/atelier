@@ -1,0 +1,178 @@
+import AtelierCore
+import Foundation
+
+/// Where an import's rooms came from.
+public enum ImportSourceKind: String, Codable, Sendable {
+    case magicPlan
+    case visionPro
+    case roomPlan
+}
+
+/// A room found in an import, kept in its record until a person adds it to the house or skips it (decision 360).
+public struct FoundRoom: Codable, Sendable, Equatable {
+    public enum Status: Codable, Sendable, Equatable {
+        case pending
+        /// Added to the house as the room `slug`.
+        case added(slug: String)
+        case skipped
+    }
+
+    public var name: String
+    /// The floor's name for a MagicPlan room; `nil` for a capture.
+    public var floor: String?
+    /// MagicPlan's proposals (decision 355); empty for a capture.
+    public var proposals: MagicPlanProposals
+    /// Where the ceiling height came from, in words for the Add sheet: "from the room", "the floor's", "a default";
+    /// `nil` for a capture, whose ceiling was measured.
+    public var ceilingSource: String?
+    /// Values MagicPlan never had (decision 356); dropped one by one as the owner confirms or corrects them.
+    public var unconfirmed: [UnconfirmedValue]
+    /// Why the room does not validate yet (decision 357), as `Room.normalized()` reports it; empty when it does.
+    public var issues: [ValidationIssue]
+    /// Validated when `issues` is empty, else normalized.
+    public var room: Room
+    public var log: ExtractionLog
+    public var status: Status
+
+    public init(
+        name: String, floor: String?, proposals: MagicPlanProposals, ceilingSource: String?,
+        unconfirmed: [UnconfirmedValue], issues: [ValidationIssue], room: Room, log: ExtractionLog, status: Status
+    ) {
+        self.name = name
+        self.floor = floor
+        self.proposals = proposals
+        self.ceilingSource = ceilingSource
+        self.unconfirmed = unconfirmed
+        self.issues = issues
+        self.room = room
+        self.log = log
+        self.status = status
+    }
+
+    /// Whether the room may be added: not added yet, and valid.
+    public var canAdd: Bool {
+        !isAdded && issues.isEmpty
+    }
+
+    public var isAdded: Bool {
+        if case .added = status { true } else { false }
+    }
+}
+
+/// Any supported file or folder to rooms found (decision 360).
+public enum RoomImport {
+    /// What a file held.
+    public struct Result: Sendable {
+        public var kind: ImportSourceKind
+        public var rooms: [FoundRoom]
+        /// The plan-wide log; empty for a capture, whose log is its room's.
+        public var log: ExtractionLog
+        /// The files read, which the import record keeps a copy of.
+        public var files: [URL]
+    }
+
+    /// Reads `url`: a MagicPlan `plan.xml`, or a folder holding one, or a capture JSON, told apart by its keys
+    /// (`roomAnchors` and `planes` for a Vision Pro bundle; `walls`, `doors` and `windows` for a RoomPlan export). A
+    /// Vision Pro meshes file, a whole bundle with its meshes that can be hundreds of megabytes, is refused ("choose
+    /// the capture file, not its meshes file") by its name ending `-meshes.json`, checked before reading, and otherwise
+    /// by a `meshes` key; anything else is `unrecognized`, with each decoder's error in full, or the keys it lacked. A capture is extracted as
+    /// `atelier capture extract` does, and named after its file without the extension; a RoomPlan export's capture
+    /// date is the file's modification date.
+    public static func read(_ url: URL, at date: Date = Date()) throws(RoomImportError) -> Result {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else {
+            throw .missing("Nothing exists at \(url.path).")
+        }
+        if isDirectory.boolValue || url.pathExtension.lowercased() == "xml" {
+            return try magicPlan(url, at: date)
+        }
+        if url.lastPathComponent.lowercased().hasSuffix("-meshes.json") { throw .meshesFile }
+        guard let data = FileManager.default.contents(atPath: url.path) else {
+            throw .missing("\(url.lastPathComponent) could not be read.")
+        }
+        if data.first(where: { !($0 == 0x20 || $0 == 0x0A || $0 == 0x0D || $0 == 0x09) }) == UInt8(ascii: "<") {
+            return try magicPlan(url, at: date)
+        }
+        let keys = Set((try? JSONSerialization.jsonObject(with: data) as? [String: Any])?.keys.map { $0 } ?? [])
+        if keys.contains("meshes") { throw .meshesFile }
+        let name = url.deletingPathExtension().lastPathComponent
+        var visionError = "it has no roomAnchors and planes keys"
+        var roomPlanError = "it has none of the keys walls, doors and windows"
+        if keys.contains("roomAnchors") || keys.contains("planes") {
+            do {
+                let bundle = try ContractCoding.decoder.decode(VisionCaptureBundle.self, from: data)
+                return try capture(VisionCaptureExtractor().extract(bundle, name: name), kind: .visionPro, url: url)
+            } catch let error as CaptureError {
+                throw .extraction(error.description)
+            } catch {
+                visionError = String(describing: error)
+            }
+        }
+        if !keys.isDisjoint(with: ["walls", "doors", "windows"]) {
+            do {
+                let export = try ContractCoding.decoder.decode(RoomPlanCapture.self, from: data)
+                let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
+                let modified = attributes?[.modificationDate] as? Date ?? date
+                return try capture(
+                    RoomPlanExtractor(capturedAt: modified).extract(export, name: name), kind: .roomPlan, url: url)
+            } catch let error as CaptureError {
+                throw .extraction(error.description)
+            } catch {
+                roomPlanError = String(describing: error)
+            }
+        }
+        throw .unrecognized(visionPro: visionError, roomPlan: roomPlanError)
+    }
+
+    private static func magicPlan(_ url: URL, at date: Date) throws(RoomImportError) -> Result {
+        let plan: URL
+        let result: MagicPlanImport
+        do {
+            plan = try MagicPlanImporter.planURL(at: url)
+            result = try MagicPlanImporter(capturedAt: date).importPlan(at: plan)
+        } catch {
+            throw .magicPlan(error)
+        }
+        let rooms = result.rooms.map { found in
+            FoundRoom(
+                name: found.extracted.room.name, floor: found.floor, proposals: found.proposals,
+                ceilingSource: found.ceilingSource, unconfirmed: found.unconfirmed, issues: found.issues,
+                room: found.extracted.room, log: found.extracted.log, status: .pending)
+        }
+        return Result(kind: .magicPlan, rooms: rooms, log: result.log, files: [plan])
+    }
+
+    private static func capture(_ extracted: ExtractedRoom, kind: ImportSourceKind, url: URL) -> Result {
+        let room = FoundRoom(
+            name: extracted.room.name, floor: nil, proposals: .none, ceilingSource: nil, unconfirmed: [], issues: [],
+            room: extracted.room, log: extracted.log, status: .pending)
+        return Result(kind: kind, rooms: [room], log: ExtractionLog(), files: [url])
+    }
+}
+
+public enum RoomImportError: Error, Sendable, Equatable, CustomStringConvertible {
+    case missing(String)
+    /// A Vision Pro meshes file, chosen in place of its capture file.
+    case meshesFile
+    /// Neither a MagicPlan plan nor a capture: both decoders' errors.
+    case unrecognized(visionPro: String, roomPlan: String)
+    case magicPlan(MagicPlanImportError)
+    /// The capture decoded but no room could be extracted from it.
+    case extraction(String)
+
+    public var description: String {
+        switch self {
+        case .missing(let reason):
+            reason
+        case .meshesFile:
+            "That is a Vision Pro meshes file: choose the capture file, not its meshes file."
+        case .unrecognized(let vision, let roomPlan):
+            "The file is not a MagicPlan plan.xml or a capture. As a Vision Pro capture: \(vision). As a RoomPlan "
+                + "export: \(roomPlan)."
+        case .magicPlan(let error):
+            error.description
+        case .extraction(let reason):
+            reason
+        }
+    }
+}

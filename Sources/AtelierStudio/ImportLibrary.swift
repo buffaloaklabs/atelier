@@ -1,0 +1,307 @@
+import AtelierCore
+import Foundation
+
+/// One import: the file read and the rooms found in it, `<house>/imports/<id>/import.json` (decision 360). The studio's
+/// own file, like the style photo library's index: `schemaVersion` 1, with no schema in `schemas/`.
+public struct ImportRecord: Codable, Sendable, Equatable {
+    public static let currentSchemaVersion = 1
+
+    public var schemaVersion: Int
+    /// `<yyyyMMdd-HHmmss>` in UTC, numbered `-2`, `-3`, … when taken; never the source's name.
+    public var id: String
+    public var kind: ImportSourceKind
+    /// The path the person chose, kept only in the house's own folder.
+    public var sourcePath: String
+    public var importedAt: Date
+    /// The plan-wide log; empty for a capture.
+    public var log: ExtractionLog
+    public var rooms: [FoundRoom]
+
+    public init(
+        schemaVersion: Int = ImportRecord.currentSchemaVersion, id: String, kind: ImportSourceKind,
+        sourcePath: String, importedAt: Date, log: ExtractionLog, rooms: [FoundRoom]
+    ) {
+        self.schemaVersion = schemaVersion
+        self.id = id
+        self.kind = kind
+        self.sourcePath = sourcePath
+        self.importedAt = importedAt
+        self.log = log
+        self.rooms = rooms
+    }
+
+    /// The source's name for a person: the file's, or for a MagicPlan plan the folder holding `plan.xml`.
+    public var sourceName: String {
+        let url = URL(fileURLWithPath: sourcePath)
+        return url.lastPathComponent == "plan.xml"
+            ? url.deletingLastPathComponent().lastPathComponent : url.lastPathComponent
+    }
+
+    /// "2 of 3 added".
+    public var progress: String {
+        "\(rooms.filter(\.isAdded).count) of \(rooms.count) added"
+    }
+}
+
+/// `<house>/imports/`: one folder per import, holding `import.json` and a copy of the file read (`plan.xml` for
+/// MagicPlan, the capture JSON for a capture), so a record still describes what was read when the source moves
+/// (decision 360). Records are written whole through an atomic replace; only the studio writes them.
+public struct ImportLibrary: Sendable {
+    static let recordFile = "import.json"
+
+    public let house: House
+    /// The `imports/` folder.
+    public let url: URL
+
+    public init(house: House) {
+        self.house = house
+        url = house.url.appending(path: "imports")
+    }
+
+    /// Every record, newest first, and a line for each that could not be read.
+    public func records() -> (records: [ImportRecord], problems: [String]) {
+        guard PieceCatalog.FileKind.of(url) == .directory,
+            let names = try? FileManager.default.contentsOfDirectory(atPath: url.path)
+        else { return ([], []) }
+        var records: [ImportRecord] = []
+        var problems: [String] = []
+        for name in names.sorted() where !name.hasPrefix(".") {
+            do throws(ImportLibraryError) {
+                records.append(try record(name))
+            } catch {
+                problems.append("\(name): \(error.description)")
+            }
+        }
+        records.sort { ($0.importedAt, $0.id) > ($1.importedAt, $1.id) }
+        return (records, problems)
+    }
+
+    /// The record `id`.
+    public func record(_ id: String) throws(ImportLibraryError) -> ImportRecord {
+        guard Self.isSafeID(id) else { throw .unknownRecord(id) }
+        let file = url.appending(path: id).appending(path: Self.recordFile)
+        guard PieceCatalog.FileKind.of(url.appending(path: id)) == .directory else { throw .unknownRecord(id) }
+        guard PieceCatalog.FileKind.of(file) == .regular else {
+            throw .unreadable("\(Self.recordFile) is missing or not a regular file")
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch {
+            throw .unreadable(error.localizedDescription)
+        }
+        if let version = try? JSONDecoder().decode(VersionProbe.self, from: data).schemaVersion {
+            if version > ImportRecord.currentSchemaVersion {
+                throw .unreadable(
+                    ProjectStoreError.newerSchemaVersion(
+                        file: Self.recordFile, found: version, supported: ImportRecord.currentSchemaVersion
+                    ).description)
+            }
+            if version < 1 { throw .unreadable("schemaVersion is \(version); it must be at least 1") }
+        }
+        do {
+            return try ContractCoding.decoder.decode(ImportRecord.self, from: data)
+        } catch {
+            throw .unreadable(String(describing: error))
+        }
+    }
+
+    /// Reads `source` (`RoomImport.read`) into a new record, copying the file read beside it.
+    @discardableResult
+    public func create(from source: URL, at date: Date = Date()) throws(ImportLibraryError) -> ImportRecord {
+        let result: RoomImport.Result
+        do {
+            result = try RoomImport.read(source, at: date)
+        } catch {
+            throw .read(error)
+        }
+        let id = newID(at: date)
+        let folder = url.appending(path: id)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for file in result.files {
+                try FileManager.default.copyItem(at: file, to: folder.appending(path: file.lastPathComponent))
+            }
+        } catch {
+            throw .unwritable(error.localizedDescription)
+        }
+        let record = ImportRecord(
+            id: id, kind: result.kind, sourcePath: source.path, importedAt: date, log: result.log, rooms: result.rooms)
+        try write(record)
+        return record
+    }
+
+    /// Adds the found room `index` of record `id` to the house as `name`, with `ceilingHeight` (through
+    /// `Room.answering(.ceilingHeight)`, so the bounds are the checklist's) and `roomType`, and marks it added. Refuses
+    /// a room already added and one that does not validate. The room's `name` becomes `name` and its `id` the slug the
+    /// house gives its package, so two rooms of one label carry different ids. A ceiling different from the one found
+    /// is no longer unconfirmed.
+    @discardableResult
+    public func add(
+        _ index: Int, of id: String, name: String, ceilingHeight: Double, roomType: RoomType
+    ) throws(ImportLibraryError) -> HouseRoom {
+        var record = try record(id)
+        guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
+        var found = record.rooms[index]
+        guard !found.isAdded else { throw .alreadyAdded(index) }
+        if let first = found.issues.first { throw .roomDoesNotValidate(first) }
+        var room: Room
+        do throws(RoomAnswerError) {
+            room = try found.room.answering(.ceilingHeight(ceilingHeight))
+        } catch {
+            throw .answer(error)
+        }
+        if abs(ceilingHeight - found.room.ceilingHeight) > 1e-9 { found.unconfirmed.removeAll { $0 == .ceiling } }
+        let slug: String
+        do throws(HouseError) {
+            slug = house.uniqueSlug(for: name, in: try house.manifest())
+        } catch {
+            throw .house(error)
+        }
+        room.name = name
+        room.id = slug
+        room.roomType = roomType
+        let added: HouseRoom
+        do throws(HouseError) {
+            added = try house.addRoom(room, name: name)
+        } catch {
+            throw .house(error)
+        }
+        found.status = .added(slug: added.slug)
+        record.rooms[index] = found
+        try write(record)
+        return added
+    }
+
+    /// Marks the found room `index` skipped; refused for a room already added.
+    public func skip(_ index: Int, of id: String) throws(ImportLibraryError) {
+        var record = try record(id)
+        guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
+        guard !record.rooms[index].isAdded else { throw .alreadyAdded(index) }
+        record.rooms[index].status = .skipped
+        try write(record)
+    }
+
+    /// Fixes a found room that does not validate (decision 357): `answer`, a `.ceilingHeight` or `.measurement`,
+    /// through `Room.applying`, then `normalized()`; the record keeps the new room and its issues, and drops any
+    /// unconfirmed value the answer set. Refused for a room already added.
+    @discardableResult
+    public func fix(_ index: Int, of id: String, with answer: RoomAnswer) throws(ImportLibraryError) -> FoundRoom {
+        var record = try record(id)
+        guard record.rooms.indices.contains(index) else { throw .unknownRoom(index) }
+        var found = record.rooms[index]
+        guard !found.isAdded else { throw .alreadyAdded(index) }
+        let applied: Room
+        do throws(RoomAnswerError) {
+            applied = try found.room.applying(answer)
+        } catch {
+            throw .answer(error)
+        }
+        (found.room, found.issues) = applied.normalized()
+        found.unconfirmed.removeAll { Self.answer(answer, settles: $0) }
+        record.rooms[index] = found
+        try write(record)
+        return found
+    }
+
+    /// The proposals and unconfirmed values of the house room `slug`, from the newest record that added it; empty when
+    /// none did.
+    public func pending(forRoom slug: String) -> (proposals: MagicPlanProposals, unconfirmed: [UnconfirmedValue]) {
+        guard let found = adding(slug) else { return (.none, []) }
+        return (found.record.rooms[found.index].proposals, found.record.rooms[found.index].unconfirmed)
+    }
+
+    /// Drops `value` from the record that added `slug`, after the answer that confirmed or corrected it was written.
+    public func confirm(_ value: UnconfirmedValue, forRoom slug: String) throws(ImportLibraryError) {
+        guard let found = adding(slug) else { return }
+        var record = found.record
+        let index = found.index
+        guard record.rooms[index].unconfirmed.contains(value) else { return }
+        record.rooms[index].unconfirmed.removeAll { $0 == value }
+        try write(record)
+    }
+
+    /// Whether `answer` confirms or corrects `value`.
+    public static func answer(_ answer: RoomAnswer, settles value: UnconfirmedValue) -> Bool {
+        switch (answer, value) {
+        case (.ceilingHeight, .ceiling): true
+        case (.measurement(let id, let sill, _), .sill(let other)): id == other && sill != nil
+        case (.measurement(let id, _, let height), .height(let other)): id == other && height != nil
+        default: false
+        }
+    }
+
+    // MARK: Files
+
+    /// The newest record that added `slug`, and the room's index in it.
+    private func adding(_ slug: String) -> (record: ImportRecord, index: Int)? {
+        for record in records().records {
+            if let index = record.rooms.firstIndex(where: { $0.status == .added(slug: slug) }) {
+                return (record, index)
+            }
+        }
+        return nil
+    }
+
+    private func newID(at date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "UTC")
+        formatter.dateFormat = "yyyyMMdd-HHmmss"
+        let base = formatter.string(from: date)
+        var id = base
+        var number = 1
+        while FileManager.default.fileExists(atPath: url.appending(path: id).path) {
+            number += 1
+            id = "\(base)-\(number)"
+        }
+        return id
+    }
+
+    private static func isSafeID(_ id: String) -> Bool {
+        !id.isEmpty && id.count <= 40 && id.allSatisfy { $0.isASCII && ($0.isNumber || $0 == "-") }
+    }
+
+    private func write(_ record: ImportRecord) throws(ImportLibraryError) {
+        let file = url.appending(path: record.id).appending(path: Self.recordFile)
+        do {
+            try FileManager.default.createDirectory(
+                at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let data = try ContractCoding.encoder.encode(record) + Data("\n".utf8)
+            try data.write(to: file, options: [.atomic])
+        } catch {
+            throw .unwritable(error.localizedDescription)
+        }
+    }
+
+    private struct VersionProbe: Decodable {
+        var schemaVersion: Int
+    }
+}
+
+public enum ImportLibraryError: Error, Sendable, Equatable, CustomStringConvertible {
+    case read(RoomImportError)
+    case unknownRecord(String)
+    case unknownRoom(Int)
+    case unreadable(String)
+    case unwritable(String)
+    case alreadyAdded(Int)
+    /// The found room does not validate yet; the first of its problems.
+    case roomDoesNotValidate(ValidationIssue)
+    case answer(RoomAnswerError)
+    case house(HouseError)
+
+    public var description: String {
+        switch self {
+        case .read(let error): error.description
+        case .unknownRecord(let id): "There is no import \(id)."
+        case .unknownRoom(let index): "The import has no room \(index + 1)."
+        case .unreadable(let reason): "The import record could not be read: \(reason)"
+        case .unwritable(let reason): "The import could not be saved: \(reason)"
+        case .alreadyAdded: "That room is already in the house."
+        case .roomDoesNotValidate(let issue): "Fix the room's problems first: \(issue.problem)"
+        case .answer(let error): error.description
+        case .house(let error): error.description
+        }
+    }
+}
