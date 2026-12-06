@@ -301,6 +301,7 @@
                     }
                 }
                 .font(.callout)
+                PieceInspectorRow(model: model, item: item)
                 HStack {
                     Spacer()
                     Button("Remove", role: .destructive) { Task { await model.removeSelected() } }
@@ -351,6 +352,57 @@
 
         private var lockBinding: Binding<Bool> {
             Binding(get: { item.locked }, set: { locked in Task { await model.setSelectedLocked(locked) } })
+        }
+    }
+
+    /// The selected item's piece: its name and maker, or "Generic"; "Unknown piece <id>" when the catalog lacks it;
+    /// "Size differs from the piece" with Update Size; Choose Piece… and Clear, or Unlock for a locked item.
+    struct PieceInspectorRow: View {
+        let model: StudioModel
+        let item: PlacedItem
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Piece").foregroundStyle(.secondary)
+                    Text(title).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                }
+                if model.selectedSizeDiffersFromPiece {
+                    HStack {
+                        Label("Size differs from the piece", systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("Update Size") { Task { await model.updatePieceSize() } }
+                            .controlSize(.small)
+                    }
+                    .font(.caption)
+                }
+                HStack {
+                    Spacer()
+                    if item.locked {
+                        Button("Unlock to Choose a Piece") { Task { await model.setSelectedLocked(false) } }
+                            .controlSize(.small)
+                    } else {
+                        Button("Choose Piece…") { model.openPiecePicker() }
+                            .controlSize(.small)
+                            .disabled(!model.canChoosePiece)
+                            .help("Check each piece of this kind in every layout of the room")
+                    }
+                    if item.pieceID != nil {
+                        Button("Clear") { Task { await model.clearPiece() } }
+                            .controlSize(.small)
+                            .disabled(item.locked)
+                    }
+                }
+            }
+            .font(.callout)
+        }
+
+        private var title: String {
+            guard let id = item.pieceID else { return "Generic" }
+            guard let piece = model.pieces.first(where: { $0.id == id }) else { return "Unknown piece \(id)" }
+            return [piece.name, piece.maker].compactMap { $0 }.joined(separator: " · ")
         }
     }
 

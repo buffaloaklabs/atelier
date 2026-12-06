@@ -242,11 +242,13 @@
             }
             preferredPieceUnit = state.form.unit
             pieceSheet = nil
+            closePiecePicker()
             reloadPieces(readingPlacements: false)
         }
 
         func setStatus(_ status: Piece.Status, of id: String) throws {
             try pieceCatalog.setStatus(status, of: id)
+            closePiecePicker()
             reloadPieces(readingPlacements: false)
         }
 

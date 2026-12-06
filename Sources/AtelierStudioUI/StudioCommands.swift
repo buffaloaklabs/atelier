@@ -122,6 +122,8 @@
                 Button("Style Gallery…") { model.openStyleGallery() }
             }
             .disabled(!model.canChangeStyle)
+            Button("Choose Piece…") { model.openPiecePicker() }
+                .disabled(!model.canChoosePiece)
             Divider()
             // Repair and Improve never run together (decision 271).
             Button("Repair…") { Task { await model.proposeRepair() } }

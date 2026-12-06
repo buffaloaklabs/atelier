@@ -316,6 +316,16 @@
         @ObservationIgnored var modelCheckCache: [String: ModelCheckEntry] = [:]
         @ObservationIgnored var placementsTask: Task<Void, Never>?
         @ObservationIgnored var modelChecksTask: Task<Void, Never>?
+        /// The piece picker; `nil` when it is down (`StudioModel+PiecePicker`).
+        var piecePicker: PiecePickerState?
+        /// The checks the picker runs: `PieceFit.check` with its standard options; tests pass a stand-in.
+        @ObservationIgnored var pieceFitChecker: PieceFitChecker = { piece, layout, variant, room, profile, preferred in
+            PieceFit.check(
+                piece, in: layout, variant: variant, room: room, profile: profile, preferring: preferred)
+        }
+        @ObservationIgnored var pickerTask: Task<Void, Never>?
+        @ObservationIgnored var pickerGeneration = 0
+        @ObservationIgnored var pieceFitCache: [String: CachedCell] = [:]
 
         init(house: House, playbook: Playbook?, pieceExtractor: (any PieceExtracting)? = nil) {
             self.house = house
@@ -364,6 +374,7 @@
                 return
             }
             variantsTask?.cancel()
+            closePiecePicker()
             cancelDrag()
             dismissRepair()
             cancelImprovement()
@@ -391,6 +402,7 @@
         func selectVariant(_ name: String) {
             // The style gallery speaks of the layout it opened over (decision 289).
             guard let openRoom, !showsStyleGallery else { return }
+            closePiecePicker()
             cancelDrag()
             dismissRepair()
             cancelImprovement()
@@ -1171,6 +1183,7 @@
 
         func enterCompareAll(prebuilt: (table: ComparisonTable, layouts: [String: Layout])?) async {
             guard let openRoom else { return }
+            closePiecePicker()
             cancelDrag()
             dismissRepair()
             cancelImprovement()

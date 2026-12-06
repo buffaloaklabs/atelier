@@ -39,6 +39,14 @@
                     .sheet(isPresented: $model.showsStyleGallery) {
                         StyleGallery(model: model)
                     }
+                    .background {
+                        // The piece picker's own host, since one view takes one sheet.
+                        Color.clear.sheet(isPresented: piecePickerPresented) {
+                            if let state = model.piecePicker {
+                                PiecePicker(model: model, state: state)
+                            }
+                        }
+                    }
             }
             .toolbar { StudioToolbar(model: model) }
             .navigationTitle(title)
@@ -47,6 +55,10 @@
                     RepairSheet(model: model, proposal: proposal)
                 }
             }
+        }
+
+        private var piecePickerPresented: Binding<Bool> {
+            Binding(get: { model.piecePicker != nil }, set: { if !$0 { model.closePiecePicker() } })
         }
 
         private var pieceSheetPresented: Binding<Bool> {

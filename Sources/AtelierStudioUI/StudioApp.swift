@@ -75,6 +75,24 @@
                         }
                     }
                 }
+                if let choice = options.setPiece {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        model.selectedItemID = choice.itemID
+                        await model.usePiece(choice.pieceID)
+                        await model.waitForPlacements()
+                    }
+                }
+                if let itemID = options.piecePicker {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        model.selectedItemID = itemID
+                        model.openPiecePicker()
+                        await model.waitForPiecePicker()
+                    }
+                }
                 if let roomType = options.roomType {
                     let previous = pendingEdit
                     pendingEdit = Task {

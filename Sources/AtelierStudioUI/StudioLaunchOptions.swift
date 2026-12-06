@@ -37,11 +37,20 @@
         /// `--drag <item>@<x>,<z>`: grab an item and hold it at a room point without letting go, so a screenshot shows
         /// the window mid-drag, with the live check's plan and banner.
         var drag: Move?
+        /// `--set-piece <item>=<piece-id>`: put a catalog piece on an item at launch, as Use in the picker would.
+        var setPiece: PieceChoice?
+        /// `--piece-picker <item>`: select the item and open the piece picker; `--screenshot` waits for its checks.
+        var piecePicker: String?
         /// `--edit-piece <piece-id>`: open the piece sheet for a piece of the catalog.
         var editPiece: String?
         /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if a
         /// model had proposed it, so a screenshot shows the marks without a model call.
         var pieceProposal: URL?
+
+        struct PieceChoice: Sendable, Equatable {
+            var itemID: String
+            var pieceID: String
+        }
 
         struct Move: Sendable, Equatable {
             var itemID: String
@@ -122,6 +131,14 @@
                     options.roomType = roomType
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
+                case "--piece-picker": options.piecePicker = try value(for: argument)
+                case "--set-piece":
+                    let text = try value(for: argument)
+                    let parts = text.split(separator: "=", maxSplits: 1).map(String.init)
+                    guard parts.count == 2, !parts[0].isEmpty, Piece.isValidID(parts[1]) else {
+                        throw .invalidValue(argument, text)
+                    }
+                    options.setPiece = PieceChoice(itemID: parts[0], pieceID: parts[1])
                 case "--piece-proposal": options.pieceProposal = try fileURL(for: argument)
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--move":
