@@ -26,4 +26,93 @@ struct ItemFactoryTests {
             #expect(!ItemFactory.addableKinds.contains(kind))
         }
     }
+
+    // MARK: Mounted items (decision 314), at the points the plan review checked against `living-rect/good` (I1)
+
+    private func livingRect() throws -> (PreparedRoom, Layout) {
+        (
+            try PreparedRoom(fixtureCatalog.room("living-rect")),
+            try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        )
+    }
+
+    private func mounted(_ kind: FurnitureKind, at point: Vec2, in layout: Layout, room: PreparedRoom) throws
+        -> PlacedItem
+    {
+        try ItemFactory.mountedItem(kind: kind, at: point, in: layout, room: room).get()
+    }
+
+    @Test func aLampStandsOnThePieceClicked() throws {
+        let (room, layout) = try livingRect()
+        let lamp = try mounted(.tableLamp, at: Vec2(x: 1.4, z: 3.2), in: layout, room: room)
+        #expect(lamp.id == "table-lamp-2" && lamp.mount == .surface)
+        #expect(abs(lamp.elevation - 0.43) < 1e-9)
+        #expect(Resting.supports(of: layout.items + [lamp], tolerance: 0.05)[lamp.id] == "coffee-table-1")
+    }
+
+    @Test func aLampWithNothingUnderItIsRefused() throws {
+        let (room, layout) = try livingRect()
+        let result = ItemFactory.mountedItem(kind: .tableLamp, at: Vec2(x: 2.0, z: 2.3), in: layout, room: room)
+        #expect(result == .failure(.noSupport(.tableLamp)))
+        #expect(
+            ItemFactory.MountedRefusal.noSupport(.tableLamp).description
+                == "Click on a table, shelf or other piece to stand the table lamp on.")
+    }
+
+    @Test func aLampOnASeatOrBedIsRefused() throws {
+        let (room, layout) = try livingRect()
+        #expect(
+            ItemFactory.mountedItem(kind: .tableLamp, at: Vec2(x: 1.8, z: 4.405), in: layout, room: room)
+                == .failure(.noSupport(.tableLamp)))
+        let bedroom = try PreparedRoom(fixtureCatalog.room("bedroom-rect"))
+        let bedLayout = try fixtureCatalog.layout(room: "bedroom-rect", variant: "good")
+        let bed = try #require(bedLayout.item("bed-1"))
+        #expect(
+            ItemFactory.mountedItem(kind: .tableLamp, at: bed.position, in: bedLayout, room: bedroom)
+                == .failure(.noSupport(.tableLamp)))
+    }
+
+    @Test func aTVOverAPieceStandsOnItAndElsewhereHangs() throws {
+        let (room, good) = try livingRect()
+        var layout = good
+        layout.items.removeAll { $0.id == "tv-1" }
+        let standing = try mounted(.tv, at: Vec2(x: 1.775, z: 0.225), in: layout, room: room)
+        #expect(standing.mount == .surface && abs(standing.elevation - 0.55) < 1e-9)
+        let hung = try mounted(.tv, at: Vec2(x: 4.2, z: 1.0), in: layout, room: room)
+        #expect(hung.mount == .wall)
+        #expect(abs(hung.position.x - (4.27 - 0.02 - 0.0325)) < 1e-9)
+        #expect(hung.yawDegrees == 270)
+        #expect(abs(hung.elevation - (1.3 - 0.3875)) < 1e-9)
+    }
+
+    @Test func aCeilingLightHangsAtTheIdealDrop() throws {
+        let (room, layout) = try livingRect()
+        let light = try mounted(.ceilingLight, at: Vec2(x: 2.6, z: 1.5), in: layout, room: room)
+        #expect(light.mount == .surface)
+        #expect(abs(light.elevation - 2.13) < 1e-9 && abs(light.size.height - 0.31) < 1e-9)
+    }
+
+    @Test func everyMountedItemLeavesTheLayoutValid() throws {
+        let (room, good) = try livingRect()
+        var withoutTV = good
+        withoutTV.items.removeAll { $0.id == "tv-1" }
+        let cases: [(FurnitureKind, Vec2, Layout)] = [
+            (.tableLamp, Vec2(x: 1.4, z: 3.2), good), (.wallArt, Vec2(x: 1.8, z: 4.8), good),
+            (.mirror, Vec2(x: 0.1, z: 4.3), good), (.ceilingLight, Vec2(x: 2.6, z: 1.5), good),
+            (.tv, Vec2(x: 1.775, z: 0.225), withoutTV), (.tv, Vec2(x: 4.2, z: 1.0), withoutTV),
+        ]
+        for (kind, point, layout) in cases {
+            let item = try mounted(kind, at: point, in: layout, room: room)
+            let result = EditApplier.apply([.place(item: item)], to: layout, in: room)
+            let placed = try #require(result.layout, "\(kind)")
+            #expect(result.refused.isEmpty, "\(kind)")
+            let report = RuleCatalog.standard.evaluate(prepared: room, layout: placed)
+            #expect(report.isValid, "\(kind) \(report.findings.filter { $0.severity == .hard && $0.status == .fail })")
+        }
+    }
+
+    @Test func theMountedKindsAreTheOnesNotAddedAtTheMiddle() {
+        #expect(Set(ItemFactory.mountedKinds) == [.tv, .tableLamp, .ceilingLight, .wallArt, .mirror])
+        #expect(Set(ItemFactory.mountedKinds).isDisjoint(with: ItemFactory.addableKinds))
+    }
 }

@@ -301,6 +301,10 @@
 
         // MARK: Pieces (`StudioModel+Pieces`)
 
+        /// The kind waiting for a click on the plan, after Add Item chose a mounted kind (decision 314); Escape, a
+        /// drag, Compare All, a sheet or another room or layout clears it.
+        var pendingMountedKind: FurnitureKind?
+
         /// The house's catalog, read when the house opens and after each change.
         var pieces: [Piece] = []
         /// Where each piece is placed, by piece ID: read off the main actor when the house opens; after a `setPiece`
@@ -376,6 +380,7 @@
             variantsTask?.cancel()
             closePiecePicker()
             cancelDrag()
+            cancelAdding()
             dismissRepair()
             cancelImprovement()
             dismissImprovement()
@@ -404,6 +409,7 @@
             guard let openRoom, !showsStyleGallery else { return }
             closePiecePicker()
             cancelDrag()
+            cancelAdding()
             dismissRepair()
             cancelImprovement()
             dismissImprovement()
@@ -1185,6 +1191,7 @@
             guard let openRoom else { return }
             closePiecePicker()
             cancelDrag()
+            cancelAdding()
             dismissRepair()
             cancelImprovement()
             dismissImprovement()

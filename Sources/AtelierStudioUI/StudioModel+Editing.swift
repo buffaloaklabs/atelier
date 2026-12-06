@@ -83,6 +83,10 @@
 
         /// Escape: abandons the drag and the rest of the gesture under way. Returns whether there was either.
         func escapePressed() -> Bool {
+            if pendingMountedKind != nil, !isDragging {
+                cancelAdding()
+                return true
+            }
             let canceledGesture = canvasGesture.cancel()
             guard isDragging || canceledGesture else { return false }
             cancelDrag()
@@ -94,6 +98,7 @@
         /// Starts dragging `itemID` from `roomPoint`. A locked item does not drag: the notice says how to unlock it.
         func beginDrag(itemID: String, at roomPoint: Vec2) {
             cancelDrag()
+            cancelAdding()
             // The layout drawn, which holds a released drag's move until its commit lands, so grabbing the item again
             // meanwhile starts where it is drawn (decision 259).
             guard let selectedRoom, let activeVariant, let session, let base = displayedLayout,
@@ -495,6 +500,40 @@
             let item = ItemFactory.item(
                 kind: kind, at: session.room.room.outlinePolygon.centroid, in: session.layout)
             if case .applied = await apply(.place(item: item)) { selectedItemID = item.id }
+        }
+
+        // MARK: Adding mounted items (decision 314)
+
+        /// Adds a floor kind at the middle of the room, as before; a mounted kind waits for a click on the plan.
+        func beginAdding(_ kind: FurnitureKind) async {
+            guard ItemFactory.mountedKinds.contains(kind) else {
+                pendingMountedKind = nil
+                await add(kind)
+                return
+            }
+            guard canChangeStyle, pieceSheet == nil, piecePicker == nil, !showsStyleGallery else { return }
+            pendingMountedKind = kind
+        }
+
+        /// Places the waiting kind where the click landed, through `.place`, and selects it; a refusal posts its
+        /// notice and keeps waiting.
+        func placePending(at roomPoint: Vec2) async {
+            guard let kind = pendingMountedKind else { return }
+            guard canChangeStyle, pieceSheet == nil, piecePicker == nil, !showsStyleGallery, let session else {
+                cancelAdding()
+                return
+            }
+            switch ItemFactory.mountedItem(kind: kind, at: roomPoint, in: session.layout, room: session.room) {
+            case .failure(let refusal):
+                notice = Notice(message: refusal.description)
+            case .success(let item):
+                pendingMountedKind = nil
+                if case .applied = await apply(.place(item: item)) { selectedItemID = item.id }
+            }
+        }
+
+        func cancelAdding() {
+            pendingMountedKind = nil
         }
     }
 #endif

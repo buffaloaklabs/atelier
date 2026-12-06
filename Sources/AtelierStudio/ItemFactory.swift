@@ -23,6 +23,69 @@ public enum ItemFactory {
             position: position, yawDegrees: 0, elevation: 0, mount: .floor, locked: false, placedBy: .user)
     }
 
+    /// The kinds added on a wall, a piece or the ceiling, by a click on the plan (decision 314).
+    public static let mountedKinds: [FurnitureKind] = [.tv, .tableLamp, .ceilingLight, .wallArt, .mirror]
+
+    /// Why a click placed no mounted item.
+    public enum MountedRefusal: Error, Sendable, Equatable, CustomStringConvertible {
+        /// Nothing meant as a surface lies under the click.
+        case noSupport(FurnitureKind)
+
+        public var description: String {
+            switch self {
+            case .noSupport(let kind):
+                "Click on a table, shelf or other piece to stand the \(ItemFactory.words(kind).lowercased()) on."
+            }
+        }
+    }
+
+    /// A new item of a mounted kind placed by a click at `point` (decision 314): art or a mirror on the nearest wall;
+    /// a lamp on the piece clicked, which must be one of `MountedPlacement.surfaceKinds`; a TV on such a piece, or on
+    /// the nearest wall when no piece is under the click; a ceiling light at the drop `pendantHeadClearance` scores
+    /// ideal. Sized at the middle of `kind.typicalSize` (the ceiling light's height cut to the room), with the ID,
+    /// name, `placedBy` and lock `item(kind:at:in:)` gives.
+    public static func mountedItem(
+        kind: FurnitureKind, at point: Vec2, in layout: Layout, room: PreparedRoom
+    ) -> Result<PlacedItem, MountedRefusal> {
+        var item = ItemFactory.item(kind: kind, at: point, in: layout)
+        let constants = room.constants
+        func hang() -> PlacedItem {
+            let wall = MountedPlacement.nearestWall(to: point, in: room.room)
+            let pose = MountedPlacement.onWall(wall, near: point, size: item.size, constants: constants, in: room.room)
+            var hung = item
+            hung.position = pose.position
+            hung.yawDegrees = pose.yawDegrees
+            hung.elevation = pose.elevation
+            hung.mount = .wall
+            return hung
+        }
+        switch kind {
+        case .wallArt, .mirror:
+            return .success(hang())
+        case .ceilingLight:
+            let drop = MountedPlacement.ceilingLight(
+                typicalHeight: kind.typicalSize.height, ceilingHeight: room.room.ceilingHeight, constants: constants)
+            item.size.height = drop.height
+            item.elevation = drop.elevation
+            item.mount = .surface
+            return .success(item)
+        case .tableLamp, .tv:
+            guard let support = MountedPlacement.support(at: point, among: layout.items) else {
+                return kind == .tv ? .success(hang()) : .failure(.noSupport(kind))
+            }
+            guard MountedPlacement.surfaceKinds.contains(support.kind) else { return .failure(.noSupport(kind)) }
+            item.elevation = support.elevation + support.size.height
+            item.yawDegrees = support.yawDegrees
+            item.mount = .surface
+            // The rules must read it as resting on the piece clicked, not another.
+            let read = Resting.supports(of: layout.items + [item], tolerance: constants.restingTolerance)[item.id]
+            guard read == support.id else { return .failure(.noSupport(kind)) }
+            return .success(item)
+        default:
+            return .success(item)
+        }
+    }
+
     /// `coffeeTable` → `coffee-table`.
     public static func kebab(_ kind: FurnitureKind) -> String {
         split(kind).joined(separator: "-")

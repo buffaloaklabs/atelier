@@ -41,6 +41,8 @@
         var setPiece: PieceChoice?
         /// `--piece-picker <item>`: select the item and open the piece picker; `--screenshot` waits for its checks.
         var piecePicker: String?
+        /// `--add <kind>@<x>,<z>`: add an item of the kind at that room point at launch, as Add Item and a click would.
+        var add: Add?
         /// `--edit-piece <piece-id>`: open the piece sheet for a piece of the catalog.
         var editPiece: String?
         /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if a
@@ -50,6 +52,18 @@
         struct PieceChoice: Sendable, Equatable {
             var itemID: String
             var pieceID: String
+        }
+
+        struct Add: Sendable, Equatable {
+            var kind: FurnitureKind
+            var position: Vec2
+
+            /// `tableLamp@1.4,3.2`.
+            init?(_ text: String) {
+                guard let move = Move(text), let kind = FurnitureKind(rawValue: move.itemID) else { return nil }
+                self.kind = kind
+                position = move.position
+            }
         }
 
         struct Move: Sendable, Equatable {
@@ -131,6 +145,10 @@
                     options.roomType = roomType
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
+                case "--add":
+                    let text = try value(for: argument)
+                    guard let add = Add(text) else { throw .invalidValue(argument, text) }
+                    options.add = add
                 case "--piece-picker": options.piecePicker = try value(for: argument)
                 case "--set-piece":
                     let text = try value(for: argument)

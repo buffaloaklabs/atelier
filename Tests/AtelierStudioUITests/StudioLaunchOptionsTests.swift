@@ -90,5 +90,14 @@
                 try StudioLaunchOptions.parse(["app", "--edit-piece"])
             }
         }
+
+        @Test func launchOptionsParseAdd() throws {
+            let options = try StudioLaunchOptions.parse(["app", "--add", "tableLamp@1.4,3.2"])
+            #expect(options.add?.kind == .tableLamp)
+            #expect(options.add?.position == Vec2(x: 1.4, z: 3.2))
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--add", "lamp@1,2")) {
+                try StudioLaunchOptions.parse(["app", "--add", "lamp@1,2"])
+            }
+        }
     }
 #endif

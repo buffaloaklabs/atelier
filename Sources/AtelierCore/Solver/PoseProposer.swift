@@ -242,15 +242,7 @@ struct Proposer {
     /// The placed piece a surface item set at `point` stands on: the highest floor or surface item (not a rug or
     /// ceiling light) whose footprint holds the point; the lower ID on a tie.
     func support(at point: Vec2) -> PlacedItem? {
-        placed.filter { support in
-            support.kind != .rug && support.kind != .ceilingLight
-                && (support.mount == .floor || support.mount == .surface)
-                && support.footprint.shape.contains(point)
-        }
-        .max { a, b in
-            let (ta, tb) = (a.elevation + a.size.height, b.elevation + b.size.height)
-            return ta < tb - 1e-9 || (abs(ta - tb) <= 1e-9 && a.id > b.id)
-        }
+        MountedPlacement.support(at: point, among: placed)
     }
 
     /// The elevation of the item's bottom at `point`: 0 on the floor; a wall-mounted item centered at
@@ -262,7 +254,7 @@ struct Proposer {
         case .floor:
             return 0
         case .wall:
-            return max(0, c.wallMountCenterHeight - size.height / 2)
+            return MountedPlacement.wallElevation(height: size.height, constants: c)
         case .surface:
             if item.kind == .ceilingLight { return max(0, room.room.ceilingHeight - size.height) }
             return support(at: point).map { $0.elevation + $0.size.height }

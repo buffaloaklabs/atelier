@@ -106,6 +106,9 @@ mac-app-shots:
     # A piece chosen for sofa-1, and the picker over sofa-1 with every cell checked (decision 313).
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa --screenshot "$PWD/build/screenshots/living-rect-piece-chosen.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --piece-picker sofa-1 --screenshot "$PWD/build/screenshots/living-rect-piece-picker.png"
+    # Items added by a click: a lamp on the coffee table and art on the wall over the sofa (decision 314).
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --add tableLamp@1.4,3.2 --screenshot "$PWD/build/screenshots/living-rect-add-lamp.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --add wallArt@1.8,4.8 --screenshot "$PWD/build/screenshots/living-rect-add-wall-art.png"
     # The style gallery reads made-up libraries under `build/`, never the owner's photos (decision 289).
     rm -rf build/style-shot-data build/style-shot-empty
     swift Tools/SampleStylePhotos/main.swift "$PWD/build/style-shot-data/style-photos" >&2

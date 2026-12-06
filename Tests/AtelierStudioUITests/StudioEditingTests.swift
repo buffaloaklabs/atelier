@@ -483,5 +483,53 @@
             #expect(model.dragPreview == nil)
             #expect(model.displayedLayout?.item("armchair-1")?.position == start)
         }
+
+        // MARK: Adding mounted items (decision 314)
+
+        @Test func addingALampWaitsForAClick() async throws {
+            let model = try await openLivingRect()
+            let original = try #require(model.session?.layout)
+            await model.beginAdding(.tableLamp)
+            #expect(model.pendingMountedKind == .tableLamp)
+            #expect(model.session?.layout == original)
+            await model.placePending(at: Vec2(x: 1.4, z: 3.2))
+            await model.waitForQueuedCommits()
+            #expect(model.selectedItemID == "table-lamp-2")
+            #expect(model.session?.undoName == "Add table-lamp-2")
+            #expect(model.pendingMountedKind == nil)
+            await model.undo()
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout == original)
+        }
+
+        @Test func aRefusedPlacementKeepsWaiting() async throws {
+            let model = try await openLivingRect()
+            await model.beginAdding(.tableLamp)
+            await model.placePending(at: Vec2(x: 2.0, z: 2.3))
+            #expect(model.notice?.message == "Click on a table, shelf or other piece to stand the table lamp on.")
+            #expect(model.pendingMountedKind == .tableLamp)
+            model.cancelAdding()
+            #expect(model.pendingMountedKind == nil)
+        }
+
+        @Test func enteringCompareAllCancelsAdding() async throws {
+            let model = try await openLivingRect()
+            await model.beginAdding(.wallArt)
+            await model.enterCompareAll()
+            #expect(model.pendingMountedKind == nil)
+            model.leaveCompareAll()
+            await model.beginAdding(.mirror)
+            #expect(model.escapePressed())
+            #expect(model.pendingMountedKind == nil)
+        }
+
+        @Test func addingAFloorKindIsImmediate() async throws {
+            let model = try await openLivingRect()
+            await model.beginAdding(.plant)
+            await model.waitForQueuedCommits()
+            #expect(model.pendingMountedKind == nil)
+            #expect(model.selectedItemID == "plant-2")
+            #expect(model.session?.layout.item("plant-2") != nil)
+        }
     }
 #endif

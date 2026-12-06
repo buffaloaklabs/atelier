@@ -414,12 +414,20 @@
             HStack {
                 Menu("Add Item", systemImage: "plus") {
                     ForEach(ItemFactory.addableKinds, id: \.self) { kind in
-                        Button(InspectorText.kind(kind)) { Task { await model.add(kind) } }
+                        Button(InspectorText.kind(kind)) { Task { await model.beginAdding(kind) } }
+                    }
+                    Divider()
+                    Section("On a Wall, a Piece or the Ceiling") {
+                        ForEach(ItemFactory.mountedKinds, id: \.self) { kind in
+                            Button(InspectorText.kind(kind) + "…") { Task { await model.beginAdding(kind) } }
+                        }
                     }
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .help("Add a floor item at the middle of the room")
+                .help(
+                    "Add a floor item at the middle of the room, or a wall, surface or ceiling item where you click next"
+                )
                 Spacer()
             }
             .padding(.horizontal, 12)

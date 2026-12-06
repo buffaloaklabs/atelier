@@ -93,6 +93,14 @@
                         await model.waitForPiecePicker()
                     }
                 }
+                if let add = options.add {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.beginAdding(add.kind)
+                        await model.placePending(at: add.position)
+                    }
+                }
                 if let roomType = options.roomType {
                     let previous = pendingEdit
                     pendingEdit = Task {

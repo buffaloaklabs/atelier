@@ -81,6 +81,21 @@
                             region: model.canvasRegion)
                         SelectionOutline(model: model, scene: scene)
                             .allowsHitTesting(false)
+                        if let kind = model.pendingMountedKind {
+                            VStack {
+                                Text("Click where the \(InspectorText.kind(kind).lowercased()) goes. Escape cancels.")
+                                    .font(.callout)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 5)
+                                    .background(.regularMaterial, in: Capsule())
+                                    .padding(.top, 8)
+                                Spacer()
+                            }
+                            .allowsHitTesting(false)
+                        }
+                    }
+                    .onContinuousHover { phase in
+                        if case .active = phase, model.pendingMountedKind != nil { NSCursor.crosshair.set() }
                     }
                     .contentShape(Rectangle())
                     .gesture(dragGesture(scene: scene, size: geometry.size))
@@ -88,7 +103,11 @@
                         SpatialTapGesture().onEnded { tap in
                             focused = true
                             if let point = roomPoint(tap.location, scene: scene, size: geometry.size) {
-                                model.select(at: point)
+                                if model.pendingMountedKind != nil {
+                                    Task { await model.placePending(at: point) }
+                                } else {
+                                    model.select(at: point)
+                                }
                             }
                         })
                 } else {
