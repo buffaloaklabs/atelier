@@ -104,11 +104,18 @@ public struct DesignRunRecord: Codable, Sendable, Equatable {
     public var startedAt: Date
     public var endedAt: Date?
     public var attempts: [Attempt]
+    /// A critique's candidates, by variant; `nil` for a design run.
+    public var candidates: [String]?
+    /// A critique's rounds, choice and calls (decision 375); `nil` for a design run.
+    public var critique: CritiqueSummary?
+    /// The variant a critique's choice was saved as.
+    public var savedVariant: String?
 
     public init(
         schemaVersion: Int = DesignRunRecord.currentSchemaVersion, id: String, kind: Kind, room: String,
         brief: DesignBrief, model: String, path: DesignPath?, profileIDs: [String?], startedAt: Date,
-        endedAt: Date? = nil, attempts: [Attempt] = []
+        endedAt: Date? = nil, attempts: [Attempt] = [], candidates: [String]? = nil,
+        critique: CritiqueSummary? = nil, savedVariant: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.id = id
@@ -121,6 +128,9 @@ public struct DesignRunRecord: Codable, Sendable, Equatable {
         self.startedAt = startedAt
         self.endedAt = endedAt
         self.attempts = attempts
+        self.candidates = candidates
+        self.critique = critique
+        self.savedVariant = savedVariant
     }
 }
 

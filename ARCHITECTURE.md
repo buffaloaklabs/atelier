@@ -683,6 +683,8 @@ From the window the owner writes a brief, checks the styles to try, picks a mode
 
 `StudioDesigner` makes one call: the model by name from `StudioCallBudget`, `IntentGenerator` or `DirectLayoutGenerator` with the rendered plan when the sheet says so, the call reserved in the ledger through the launch's budget and settled by `CallAccounting.settlement(of:)` (released before the model or at the usage limit, failed on `transport` or `timeout`, succeeded otherwise); on the intent path the solve runs through `SolveGate.shared`, one at a time across the process, with `SolverOptions()` at two thirds of the cores. Each call runs in a `ProcessGroups` scope of its own and ends with `terminateAll()`, so stopping it ends its CLI and no other. A stop just after the reservation releases it; later, the call stays counted as failed.
 
+Critique takes two to six valid layouts of the room (`CritiqueJob` refuses fewer, more, or an invalid one before any call, "Repair it first"), each judged under the profile its provenance names. `StudioCritic` runs `CritiqueLoop` with every call counted against the budget and posted for the card. The choice, with its `CritiqueNote`, is saved as a new layout named `<chosen>-critic-<yyyyMMdd>-<HHmm>`; a revised candidate not chosen stays in the record only.
+
 ## Key design decisions
 
 - **One coordinate frame.** Core, the model-facing types and RealityKit share one frame, so there is no conversion layer to get wrong.
