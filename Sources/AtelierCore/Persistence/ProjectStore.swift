@@ -296,6 +296,39 @@ public struct ProjectStore: Sendable {
         }
     }
 
+    /// Adds a variant named `name` holding `layout`, validated in the room, with its `name` set to `name` and its `id` to
+    /// `<roomID>-<file stem>` as `addVariant(named:copying:)` sets them. Under the manifest lock; refuses
+    /// `variantExists` when the name is taken, and `wrongRoom` and `invalid` as `save(layout:variant:)` does, writing
+    /// nothing then. Never overwrites a variant, so two writers choosing one name cannot lose a layout: one of them is
+    /// refused. The room is read inside the lock, so the layout is never validated against a room `replaceRoom` is
+    /// replacing (decision 352).
+    @discardableResult
+    public func addVariant(named name: String, layout: Layout) throws(ProjectStoreError) -> VariantInfo {
+        try withManifestLock { () throws(ProjectStoreError) -> VariantInfo in
+            let room = try room()
+            guard layout.roomID == room.id else { throw .wrongRoom(layoutRoom: layout.roomID, projectRoom: room.id) }
+            var manifest = try manifest()
+            guard !manifest.variants.contains(where: { $0.name == name }) else { throw .variantExists(name: name) }
+            let file = fileName(for: name, in: manifest)
+            var named = layout
+            named.id = "\(layout.roomID)-\(URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent)"
+            named.name = name
+            let info = VariantInfo(name: name, file: file, createdAt: ProjectStore.now())
+            let checked = try checkedFile(info)
+            let valid: Layout
+            do {
+                valid = try named.validated(in: room)
+            } catch {
+                throw .invalid(file: checked, reason: String(describing: error))
+            }
+            try write(valid, to: checked)
+            manifest.variants.append(info)
+            manifest.modifiedAt = ProjectStore.now()
+            try write(manifest, to: ProjectStore.manifestFile)
+            return info
+        }
+    }
+
     public func setActiveVariant(_ name: String) throws(ProjectStoreError) {
         try withManifestLock { () throws(ProjectStoreError) in
             var manifest = try manifest()
