@@ -568,11 +568,14 @@ private struct SceneBuilder {
                 }
             }
             // A rule failing the same way for several items (every item behind one blocked door) is tagged once,
-            // beside the first; the others are outlined in red without a tag (decision 331).
-            if failing && finding.severity == .hard, let tag = tag(for: finding),
-                tagged.insert("\(finding.ruleID.rawValue)|\(tag.subject)").inserted,
-                tagged.insert("\(finding.ruleID.rawValue)|text|\(tag.text)").inserted
-            {
+            // beside the first; the others are outlined in red without a tag. A tag left out uses up neither key, so
+            // a later finding of the rule on its item with another value is still tagged (decision 331).
+            if failing && finding.severity == .hard, let tag = tag(for: finding) {
+                let subjectKey = "\(finding.ruleID.rawValue)|\(tag.subject)"
+                let textKey = "\(finding.ruleID.rawValue)|text|\(tag.text)"
+                guard !tagged.contains(subjectKey), !tagged.contains(textKey) else { continue }
+                tagged.insert(subjectKey)
+                tagged.insert(textKey)
                 annotationLabels.append(([tag.text], tag.subject, tag.box, .violation))
             }
         }

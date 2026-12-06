@@ -208,6 +208,28 @@ struct PlanSceneBuilderTests {
         }
     }
 
+    /// The review's M3: a tag left out because its rule already drew the same text does not use up its item, so a
+    /// later finding of the rule on that item with another value is still tagged (decision 331).
+    @Test func aTagLeftOutDoesNotUseUpItsItem() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        func overlap(_ items: [String], _ depth: Double) -> RuleFinding {
+            RuleFinding(
+                ruleID: "noOverlap", status: .fail, severity: .hard, itemIDs: items,
+                measurements: [RuleMeasurement(key: "overlap", name: "overlap", value: depth, unit: .meters)],
+                message: "")
+        }
+        let findings = [
+            overlap(["armchair-1", "coffee-table-1"], 0.3048), overlap(["sofa-1", "coffee-table-1"], 0.3048),
+            overlap(["sofa-1", "side-table-1"], 0.0762),
+        ]
+        let report = RuleReport(findings: findings, isValid: false, hardFailureCount: 3, softScore: 1, summaries: [])
+        let scene = PlanSceneBuilder.build(room: room, layout: layout, report: report, options: PlanOptions())
+        let tags = scene.texts(style: .violation).filter { $0.lines.joined().hasPrefix("No overlapping items") }
+        #expect(tags.count == 2, "\(tags.map(\.lines))")
+        #expect(tags.contains { $0.lines.joined().contains("0′ 3″") }, "\(tags.map(\.lines))")
+    }
+
     /// The re-review's N3: a tag whose value is not a width says what it measures, after the value; a width's tag
     /// stays as it was.
     @Test(arguments: [
