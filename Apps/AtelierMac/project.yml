@@ -2,7 +2,8 @@
 # design tools (the `claude` and `codex` CLIs) can run as subprocesses. The shipped playbook is a folder resource,
 # `Playbook`, which `StudioPlaybook` reads before looking for the repo's. Generate and build with `just mac-app`, which
 # prints the app's path; `just mac-app-shots` opens the fixture house and writes screenshots. XcodeGen writes
-# Sources/Info.plist on generate, and git ignores it.
+# Sources/Info.plist on generate, and git ignores it. The app icon is the Icon Composer document
+# `Sources/DrawingRoom.icon`, compiled by `actool` into `Assets.car` (decision 370).
 name: AtelierMac
 options:
   bundleIdPrefix: com.buffaloak
@@ -49,3 +50,4 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.Studio
         PRODUCT_NAME: Drawing Room
+        ASSETCATALOG_COMPILER_APPICON_NAME: DrawingRoom

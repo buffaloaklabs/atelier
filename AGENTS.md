@@ -120,8 +120,9 @@ Playbook/                 The shipped design playbook: `general.md` and one file
 Tests/Support/Playbook/   Made-up playbook files for the loader, lint, selection and command tests
 schemas/                  Generated JSON Schemas, one per top-level contract; never edit by hand
 Apps/AtelierMac/          XcodeGen spec (`project.yml`) for Drawing Room, the studio app: `AtelierMacApp` runs
-                          `StudioApp` from `AtelierStudioUI`; its entitlements and `Info.plist`. The generated
-                          `.xcodeproj` and `build/` are gitignored
+                          `StudioApp` from `AtelierStudioUI`; its entitlements, `Info.plist` and app icon,
+                          `DrawingRoom.icon` (an Icon Composer document). The generated `.xcodeproj` and `build/`
+                          are gitignored
 Tools/AtelierSignedCLI/    XcodeGen spec for the CLI as a signed macOS app, which Private Cloud Compute needs
 Tools/SampleStylePhotos/   A script that draws a made-up style photo library under `build/` for `just mac-app-shots`
 Spikes/                   Earlier throwaway experiments (Private Cloud Compute probe, model bake-off); do not edit
