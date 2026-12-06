@@ -94,16 +94,17 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           `ImproveText`, `CompareAllView`, `StudioCommands` (the Edit menu's Undo, Redo and Delete, the
                           View menu's sidebar item, File > Import… and the Layout menu), `StudioPlaybook`, `StudioLaunchOptions` (the
                           command line) and `WindowSnapshot`
-Sources/AtelierStudioModels/  macOS only: `StudioPieceExtractor`, the piece extraction through `ModelRegistry`, counted
-                          in the ledger and capped per launch, handed to the app as a `PieceExtracting` (decision 310);
-                          phase 7 adds `DesignJob`
+Sources/AtelierStudioModels/  macOS only: `StudioCallBudget` (one count of the studio's calls per launch, every call in
+                          the ledger, and the tally; decision 371) and `StudioPieceExtractor`, the piece extraction
+                          through `ModelRegistry`, handed to the app as a `PieceExtracting` (decision 310)
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Tests/AtelierUSDTests/    Tests for the USDZ export, which read each file back with USDKit
 Tests/AtelierStudioTests/ Tests for `AtelierStudio`, and the test that keeps it to Foundation and AtelierCore
 Tests/AtelierStudioUITests/  Tests for `StudioModel` and the views; building them makes `swift test` compile every view
-Tests/AtelierStudioModelsTests/  Tests for `StudioPieceExtractor`, with `ScriptedLanguageModel` and a ledger in a temporary
-                          data directory
+Tests/AtelierStudioModelsTests/  Tests for `AtelierStudioModels`, with `ScriptedLanguageModel` and a ledger in a temporary
+                          data directory; `StudioServicesImportTests` fails when a test names `StudioCallBudget.shared`,
+                          `StudioDesigner()` or `StudioCritic()`, which read the owner's ledger
 Evals/cases/              Sixteen eval cases, `<room>--<slug>.case.json`: a fixture room, a brief, a minimum soft score,
                           the soft rules that must judge a layout, and any focal point the brief requires
 Evals/reference/          A hand-authored layout per eval case that passes it, `<case>.layout.json`; `EvalReferenceTests` checks all 16

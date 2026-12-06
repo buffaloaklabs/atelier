@@ -6,7 +6,7 @@ import SwiftUI
 /// ledger (decision 310).
 @main
 struct AtelierMacApp: App {
-    private let studio = StudioApp(services: StudioServices(pieceExtractor: StudioPieceExtractor()))
+    private let studio = StudioApp(services: StudioServices(pieceExtractor: StudioPieceExtractor(budget: .shared)))
 
     var body: some Scene { studio.body }
 }
