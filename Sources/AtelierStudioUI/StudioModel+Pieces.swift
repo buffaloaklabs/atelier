@@ -14,6 +14,8 @@
 
         /// The piece sheet: a new piece's form or an existing one's, with the extraction's state and the model's check.
         struct PieceSheetState: Equatable {
+            /// This sheet, as opened: an answer that lands for another sheet is dropped (the review's I3).
+            var id = UUID()
             /// `nil` for a new piece.
             var pieceID: String?
             var form: PieceForm
@@ -105,8 +107,8 @@
                     StudioModel.checkModels(pieces, catalog: catalog, cached: cached)
                 }.value
                 guard !Task.isCancelled else { return }
-                modelCheckCache = results
-                modelChecks = results.mapValues(\.check)
+                modelCheckCache = results.entries
+                modelChecks = results.checks
             }
         }
 
@@ -114,30 +116,40 @@
             await modelChecksTask?.value
         }
 
-        typealias ModelCheckEntry = (size: Int, date: Date, check: Result<PieceModelCheck, PieceModelError>)
+        /// A model's measurement, kept while its file's size and date stand. The measurement does not depend on the
+        /// piece, so each refresh compares it with the piece's size as it is then (decision 315; the review's I2).
+        typealias ModelCheckEntry = (
+            size: Int, date: Date, measurement: Result<PieceModelMeasurement, PieceModelError>
+        )
 
+        /// Each piece's model measured again unless its file is unchanged, and each compared with the piece's
+        /// current size.
         nonisolated static func checkModels(
             _ pieces: [Piece], catalog: PieceCatalog, cached: [String: ModelCheckEntry]
-        ) -> [String: ModelCheckEntry] {
-            var results: [String: ModelCheckEntry] = [:]
+        ) -> (entries: [String: ModelCheckEntry], checks: [String: Result<PieceModelCheck, PieceModelError>]) {
+            var entries: [String: ModelCheckEntry] = [:]
+            var checks: [String: Result<PieceModelCheck, PieceModelError>] = [:]
             for piece in pieces where piece.modelFile != nil {
                 guard case .success(let url) = catalog.modelURL(for: piece) else { continue }
                 let attributes = try? FileManager.default.attributesOfItem(atPath: url.path)
                 let size = (attributes?[.size] as? Int) ?? -1
                 let date = (attributes?[.modificationDate] as? Date) ?? .distantPast
-                if let entry = cached[piece.id], entry.size == size, entry.date == date {
-                    results[piece.id] = entry
-                    continue
+                let entry: ModelCheckEntry
+                if let kept = cached[piece.id], kept.size == size, kept.date == date {
+                    entry = kept
+                } else {
+                    let measurement: Result<PieceModelMeasurement, PieceModelError>
+                    do throws(PieceModelError) {
+                        measurement = .success(try PieceModelCheck.measurement(modelAt: url))
+                    } catch {
+                        measurement = .failure(error)
+                    }
+                    entry = (size, date, measurement)
                 }
-                let check: Result<PieceModelCheck, PieceModelError>
-                do throws(PieceModelError) {
-                    check = .success(try PieceModelCheck.check(modelAt: url, against: piece.size))
-                } catch {
-                    check = .failure(error)
-                }
-                results[piece.id] = (size, date, check)
+                entries[piece.id] = entry
+                checks[piece.id] = entry.measurement.map { PieceModelCheck($0, against: piece.size) }
             }
-            return results
+            return (entries, checks)
         }
 
         // MARK: The sheet
@@ -172,7 +184,10 @@
             pieceSheet = state
         }
 
+        /// Closes the sheet and stops a Read Description call still running for it.
         func dismissPieceSheet() {
+            extractionTask?.cancel()
+            extractionTask = nil
             pieceSheet = nil
         }
 
@@ -188,16 +203,23 @@
         /// marked, and what it dropped shows under the paste area.
         func proposeFromDescription(_ text: String, modelName: String) async {
             guard let extractor = pieceExtractor, var state = pieceSheet, !state.isExtracting else { return }
+            let sheet = state.id
             state.isExtracting = true
             state.extractionNotes = []
             pieceSheet = state
-            let result: Result<PieceFormProposal, PieceExtractionError>
-            do {
-                result = .success(try await extractor.propose(from: text, modelName: modelName))
-            } catch {
-                result = .failure(error)
+            // A task of its own, so Cancel can stop the call (`dismissPieceSheet`).
+            let task = Task { () -> Result<PieceFormProposal, PieceExtractionError> in
+                do throws(PieceExtractionError) {
+                    return .success(try await extractor.propose(from: text, modelName: modelName))
+                } catch {
+                    return .failure(error)
+                }
             }
-            guard var current = pieceSheet else { return }
+            extractionTask = task
+            let result = await task.value
+            // The answer belongs to the sheet that asked; a sheet closed or replaced since drops it.
+            guard var current = pieceSheet, current.id == sheet, !task.isCancelled else { return }
+            extractionTask = nil
             current.isExtracting = false
             switch result {
             case .success(let proposal):
@@ -231,7 +253,12 @@
                     piece.size = draft.size
                     piece.notes = draft.notes
                     piece.status = draft.status
-                    try pieceCatalog.update(piece, placements: piecePlacements[id] ?? [])
+                    // A kind change is checked against the house as it is now, read here rather than from
+                    // placements still being read off the main actor (the review's M6).
+                    let placements =
+                        piece.kind == stored.kind
+                        ? [] : (PiecePlacements.read(house: house).byPiece[id] ?? [])
+                    try pieceCatalog.update(piece, placements: placements)
                 } else {
                     try pieceCatalog.add(draft)
                 }

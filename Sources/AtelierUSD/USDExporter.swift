@@ -196,15 +196,18 @@ public enum USDExporter {
     private static func addModel(
         _ url: URL, of item: PlacedItem, at path: String, writer: StageWriter
     ) -> Result<String?, PieceModelError> {
-        let measured: (min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool)
-        let target: USDLayer.Path
-        let usedRoot: Bool
+        let measured:
+            (
+                min: SIMD3<Double>, max: SIMD3<Double>, bounds: ItemSize, zUp: Bool, root: USDLayer.Path,
+                usedFirstRoot: Bool
+            )
         do throws(PieceModelError) {
             measured = try PieceModelCheck.measure(modelAt: url)
-            (target, usedRoot) = try referencedPrim(in: url)
         } catch {
             return .failure(error)
         }
+        let target = measured.root
+        let usedRoot = measured.usedFirstRoot
         let bounds = measured.bounds
         guard bounds.width > 0, bounds.depth > 0, bounds.height > 0 else { return .failure(.noMeshes) }
         let metersPerUnit = (try? USDStage.open(url).metersPerUnit).flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? 1
@@ -227,27 +230,14 @@ public enum USDExporter {
         do {
             try asset.references.add(USDPrim.Reference(assetPath: url.path, primPath: target))
         } catch {
+            // Take the half-made `Model` out again, so the item is drawn as its box alone.
+            _ = writer.stage.removePrim(at: USDLayer.Path("\(path)/Model"))
             return .failure(.unreadable(String(describing: error)))
         }
         return .success(
             usedRoot
                 ? "\(item.id): its model has no default prim, so its first root prim, \(target.description), is used"
                 : nil)
-    }
-
-    /// The prim a model is referenced through: its `defaultPrim`, else its first root prim (`true`).
-    private static func referencedPrim(in url: URL) throws(PieceModelError) -> (USDLayer.Path, Bool) {
-        let stage: USDStage
-        do {
-            stage = try USDStage.open(url)
-        } catch {
-            throw .unreadable(String(describing: error))
-        }
-        if let prim = stage.defaultPrim { return (prim.path, false) }
-        guard let first = stage.allDescendants.first(where: { $0.parent?.path == .absoluteRoot }) else {
-            throw .noMeshes
-        }
-        return (first.path, true)
     }
 
     private static func box(width: Double, depth: Double, centerZ: Double) -> OrientedBox {

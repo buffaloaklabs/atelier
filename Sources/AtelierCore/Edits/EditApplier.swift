@@ -100,7 +100,8 @@ public struct RefusedEdit: Codable, Sendable, Equatable {
         case unknownItem
         /// The item is locked, or carries a locked item.
         case lockedItem
-        /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize`, `place`, `setProfile` and `setPiece` are applied.
+        /// Only `move`, `rotate`, `remove`, `lock`, `unlock`, `resize`, `place`, `setProfile` and `setPiece` are
+        /// applied.
         case unsupported
         /// The position, yaw or size is not a finite number.
         case notFinite

@@ -115,4 +115,20 @@ struct PieceFitTests {
         }
         #expect(PieceFitText.verdict(cell).hasPrefix("Not checked fully: "))
     }
+
+    /// A piece that cannot be put on the item for a reason other than a lock says so, not "is locked" (the
+    /// review's M4).
+    @Test func aPieceThatWouldNotValidateCannotBePlaced() throws {
+        var piece = try piece("harbor-sofa")
+        piece.size.width = 0
+        let cell = PieceFit.check(
+            piece, in: try fixtureCatalog.layout(room: "living-rect", variant: "good"), variant: "good",
+            room: try PreparedRoom(fixtureCatalog.room("living-rect")), profile: nil, preferring: nil)
+        guard case .cannotPlace(let reason) = cell.verdict else {
+            Issue.record("\(cell.verdict)")
+            return
+        }
+        #expect(reason.contains("size/width"))
+        #expect(PieceFitText.verdict(cell) == "Cannot be placed")
+    }
 }

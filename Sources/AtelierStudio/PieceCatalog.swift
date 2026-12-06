@@ -13,6 +13,8 @@ import Foundation
 public struct PieceCatalog: Sendable {
     /// The largest model file attached: 512 MiB.
     public static let maximumModelBytes: Int64 = 512 * 1024 * 1024
+    /// The largest `catalog.json` read: 4 MiB, thousands of pieces.
+    public static let maximumCatalogBytes: Int64 = 4 * 1024 * 1024
     static let catalogFile = "catalog.json"
     static let modelsFolder = "models"
     /// The longest piece ID, as `Piece.idPattern` allows.
@@ -49,10 +51,20 @@ public struct PieceCatalog: Sendable {
     /// `catalog.json`, read and validated; an empty list when it is missing.
     func list() throws(PieceCatalogError) -> PieceList {
         let file = PieceCatalog.catalogFile
+        switch FileKind.of(url) {
+        case .missing: return PieceList(pieces: [])
+        case .directory: break
+        case .regular, .other: throw .unreadable(reason: "pieces/ is not a real folder")
+        }
         switch FileKind.of(catalogURL) {
         case .missing: return PieceList(pieces: [])
         case .regular: break
         case .directory, .other: throw .unreadable(reason: "\(file) is not a regular file")
+        }
+        if let size = try? FileManager.default.attributesOfItem(atPath: catalogURL.path)[.size] as? Int64,
+            size > PieceCatalog.maximumCatalogBytes
+        {
+            throw .unreadable(reason: "\(file) is larger than 4 MiB")
         }
         let data: Data
         do {
@@ -126,8 +138,7 @@ public struct PieceCatalog: Sendable {
     /// Copies a dropped USDZ in as `models/<id>.usdz` and sets `modelFile`; replaces an earlier model.
     @discardableResult
     public func attachModel(from source: URL, to id: String) throws(PieceCatalogError) -> Piece {
-        var list = try list()
-        guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+        guard try piece(id) != nil else { throw .unknownPiece(id) }
         try PieceCatalog.checkModelSource(source)
         let resolved = source.resolvingSymlinksInPath()
         try prepareModelsFolder()
@@ -145,6 +156,9 @@ public struct PieceCatalog: Sendable {
             try? FileManager.default.removeItem(at: temporary)
             throw .unwritable(path: target.path, reason: reason)
         }
+        // Read again after the copy, which can take seconds, so a piece saved meanwhile is kept (the review's M2).
+        var list = try list()
+        guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
         list.pieces[index].modelFile = name
         try write(list)
         return list.pieces[index]
@@ -155,7 +169,8 @@ public struct PieceCatalog: Sendable {
         var list = try list()
         guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
         let target = modelsURL.appending(path: Piece.modelFileName(for: id))
-        if FileKind.of(modelsURL) == .directory, FileKind.of(target) != .missing {
+        // Only a file or a link is removed, never a folder put there.
+        if FileKind.of(modelsURL) == .directory, [.regular, .other].contains(FileKind.of(target)) {
             do {
                 try FileManager.default.removeItem(at: target)
             } catch {
@@ -191,6 +206,9 @@ public struct PieceCatalog: Sendable {
 
     /// Writes `list` whole, validated, through a temporary file and a rename, creating `pieces/` when needed.
     func write(_ list: PieceList) throws(PieceCatalogError) {
+        if ![.missing, .directory].contains(FileKind.of(url)) {
+            throw .unwritable(path: url.path, reason: "pieces/ is not a real folder")
+        }
         let valid: PieceList
         do {
             valid = try list.validated()

@@ -45,8 +45,8 @@
         var add: Add?
         /// `--edit-piece <piece-id>`: open the piece sheet for a piece of the catalog.
         var editPiece: String?
-        /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if a
-        /// model had proposed it, so a screenshot shows the marks without a model call.
+        /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if
+        /// a model had proposed it, so a screenshot shows the marks without a model call.
         var pieceProposal: URL?
 
         struct PieceChoice: Sendable, Equatable {

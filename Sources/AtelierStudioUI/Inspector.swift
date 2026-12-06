@@ -426,7 +426,8 @@
                 .menuStyle(.borderlessButton)
                 .fixedSize()
                 .help(
-                    "Add a floor item at the middle of the room, or a wall, surface or ceiling item where you click next"
+                    "Add a floor item at the middle of the room, or a wall, surface or ceiling item where you click "
+                        + "next"
                 )
                 Spacer()
             }

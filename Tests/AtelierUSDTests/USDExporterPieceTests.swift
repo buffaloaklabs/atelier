@@ -120,4 +120,44 @@ final class USDExporterPieceTests {
             Bundle.module.url(forResource: "living-rect-good", withExtension: "usda", subdirectory: "Resources"))
         #expect(try flattenedText(of: url) == String(contentsOf: saved, encoding: .utf8))
     }
+
+    /// A model referring outside its folder is drawn as the box, with the reason, and the package carries nothing of
+    /// it: only the root layer (decision 315).
+    @Test func aModelReferringOutsideIsDrawnAsABoxAndNothingOutsideIsPackaged() throws {
+        let (room, layout) = try goodWithHarbor()
+        let (model, root) = try TestModels.referringOutside()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (url, result) = try export(room, layout, models: ["harbor-sofa": model])
+        #expect(result.notes.count == 1)
+        #expect(result.notes.first?.contains("refers to files outside it") == true)
+        let stage = try USDStage.open(url)
+        #expect(stage.prim(at: USDLayer.Path("/Room/Items/sofa_1/Body")).isValid)
+        #expect(!stage.prim(at: USDLayer.Path("/Room/Items/sofa_1/Model")).isValid)
+        let entries = try packageEntries(url)
+        #expect(entries.count == 1, "\(entries)")
+        #expect(entries.allSatisfy { $0.hasSuffix(".usdc") || $0.hasSuffix(".usda") })
+    }
+
+    /// A model of the catalog's own kind travels as one nested package beside the root layer, and nothing else.
+    @Test func aCleanModelPackagesOnlyItself() throws {
+        let (room, layout) = try goodWithHarbor()
+        let (url, _) = try export(
+            room, layout, models: ["harbor-sofa": try TestModels.box(width: 2, depth: 0.9, height: 0.8)])
+        let entries = try packageEntries(url)
+        #expect(entries.count == 2, "\(entries)")
+        #expect(entries.contains { $0.hasSuffix("/model.usdz") })
+    }
+
+    /// The names inside a USDZ, which is a zip archive, through `unzip -Z1`.
+    private func packageEntries(_ url: URL) throws -> [String] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/unzip")
+        process.arguments = ["-Z1", url.path]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: data, as: UTF8.self).split(separator: "\n").map(String.init)
+    }
 }

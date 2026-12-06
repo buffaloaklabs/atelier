@@ -4,8 +4,9 @@
     import SwiftUI
 
     /// The piece picker (concept D's check of a piece against every layout): the catalog's pieces of the selected
-    /// item's kind as columns over the room's layouts as rows. Each cell is a small plan of the layout with the piece in
-    /// place, the item outlined, and its verdict, measured by `PieceFit` off the main actor; a spinner until it lands.
+    /// item's kind as columns over the room's layouts as rows. Each cell is a small plan of the layout with the piece
+    /// in place, the item outlined, and its verdict, measured by `PieceFit` off the main actor; a spinner until it
+    /// lands.
     /// Under each column, for the active layout: Use, and Use and Move Others when repair made room.
     struct PiecePicker: View {
         @Bindable var model: StudioModel
@@ -115,6 +116,7 @@
                     PieceCellPlan(cell: cell, scene: state.scenes[key])
                         .frame(width: PiecePicker.cellWidth, height: 130)
                     Text(PieceFitText.verdict(cell))
+                        .help(PiecePicker.reason(cell.verdict))
                         .font(.caption)
                         .foregroundStyle(PiecePicker.color(cell.verdict))
                         .lineLimit(2)
@@ -128,11 +130,17 @@
             .frame(width: PiecePicker.cellWidth, alignment: .leading)
         }
 
+        /// The longer reason behind a verdict, as help; empty for most.
+        static func reason(_ verdict: PieceFitCell.Verdict) -> String {
+            if case .cannotPlace(let reason) = verdict { return reason }
+            return ""
+        }
+
         static func color(_ verdict: PieceFitCell.Verdict) -> Color {
             switch verdict {
             case .fits, .fitsAfterMoving: .green
             case .doesNotFit: .red
-            case .notCheckedFully, .layoutAlreadyFails, .noItem, .itemLocked: .secondary
+            case .notCheckedFully, .layoutAlreadyFails, .noItem, .itemLocked, .cannotPlace: .secondary
             }
         }
     }

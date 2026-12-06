@@ -34,6 +34,9 @@ public struct PieceFitCell: Sendable, Equatable {
         case noItem(FurnitureKind)
         /// The item the piece would replace is locked, or carries a locked rider.
         case itemLocked(String)
+        /// The piece cannot be put on the item for another reason, said here: a size that is not finite, or a layout
+        /// that would not validate with it (the review's M4).
+        case cannotPlace(String)
     }
 
     public var variant: String
@@ -104,7 +107,12 @@ public enum PieceFit {
         let applied = EditApplier.apply(
             [.setPiece(itemID: itemID, piece: PieceAssignment(piece))], to: layout, in: room, profile: profile)
         guard let placed = applied.layout, applied.refused.isEmpty else {
-            return cell(.itemLocked(itemID), itemID: itemID, layout: layout)
+            let reason =
+                applied.refused.first.map(\.message)
+                ?? applied.issues.map { "\($0.path) \($0.problem)" }.joined(separator: "; ")
+            let verdict: PieceFitCell.Verdict =
+                applied.refused.first?.reason == .lockedItem ? .itemLocked(itemID) : .cannotPlace(reason)
+            return cell(verdict, itemID: itemID, layout: layout)
         }
         let placedReport = RuleCatalog.standard.evaluate(prepared: room, layout: placed, mode: .full, profile: profile)
         if placedReport.isValid {

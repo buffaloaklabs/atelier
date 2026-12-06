@@ -193,8 +193,16 @@
             else { return }
             let layout = cell.layout
             let itemID = state.itemID
+            let basis = state.layouts[activeVariant]
             closePiecePicker()
             await waitForQueuedCommits()
+            // The repair was made from the layout the picker opened over; one changed since would be overwritten.
+            guard session?.layout == basis else {
+                notice = Notice(
+                    message: "The layout changed since the piece was checked, so its moves were not applied; choose "
+                        + "the piece again.")
+                return
+            }
             guard session?.layout.item(itemID)?.pieceID != id || session?.layout != layout else { return }
             _ = await commit { session throws(EditSessionError) in
                 try session.replace(with: layout, named: "Choose Piece for \(itemID)", actor: .solver)

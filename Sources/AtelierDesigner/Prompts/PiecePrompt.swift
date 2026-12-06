@@ -21,7 +21,8 @@ public enum PiecePrompt {
             - Give kind as one of: \(kinds). Use other when none fits.
             - Give productURL only when the description holds a web address for the product.
             - Write the name, maker and notes as the description gives them; write any notes of your own in \
-            American English.
+            American English. Put no measurement or other number in notes: every number is read again from the \
+            description, and notes are not.
             """
     }
 

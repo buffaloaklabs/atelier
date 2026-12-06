@@ -5,6 +5,7 @@
     import AtelierEvals
     import AtelierStudio
     import Foundation
+    import Synchronization
     import Testing
 
     @testable import AtelierStudioModels
@@ -126,5 +127,34 @@
             #expect(count.value == 0)
             #expect(try await entries().isEmpty)
         }
+
+        /// Cancelling the task that asked stops the call: the model's reply is never waited out (the review's I3).
+        @Test func cancellingStopsTheCall() async throws {
+            let sawCancel = Locked(false)
+            let model = ScriptedLanguageModel { _ in
+                for _ in 0..<500 {
+                    if Task.isCancelled {
+                        sawCancel.set(true)
+                        return .failure(CancellationError())
+                    }
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+                return .text(Self.answer)
+            }
+            let extractor = extractor(model)
+            let call = Task { try await extractor.propose(from: Self.description, modelName: "scripted") }
+            for _ in 0..<200 where model.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+            call.cancel()
+            await #expect(throws: (any Error).self) { _ = try await call.value }
+            #expect(sawCancel.value)
+        }
+    }
+
+    /// A value behind a lock that a responder may set.
+    final class Locked<Value: Sendable>: Sendable {
+        private let mutex: Mutex<Value>
+        init(_ value: Value) { mutex = Mutex(value) }
+        var value: Value { mutex.withLock { $0 } }
+        func set(_ value: Value) { mutex.withLock { $0 = value } }
     }
 #endif

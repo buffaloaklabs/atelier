@@ -24,7 +24,8 @@ struct PieceExtractorTests {
     }
 
     private static let loveseat =
-        "Harbor Loveseat by Made-up Maker. Dimensions: 64\"W x 36\"D x 33\"H. https://example.com/pieces/harbor-loveseat"
+        "Harbor Loveseat by Made-up Maker. Dimensions: 64\"W x 36\"D x 33\"H. "
+        + "https://example.com/pieces/harbor-loveseat"
 
     private func extract(
         _ description: String, answer: String, tally: Tally = Tally()
@@ -168,5 +169,16 @@ struct PieceExtractorTests {
         let instructions = try #require(model.requests.first).instructions
         #expect(instructions.contains("American English"))
         #expect(instructions.contains("exactly as the description writes it"))
+    }
+
+    /// Notes holding a number are left out, since no number on screen comes from a model (the review's M7).
+    @Test func notesWithANumberAreDropped() async throws {
+        let (result, _) = await extract(
+            Self.loveseat, answer: #"{"name": "Harbor Loveseat", "notes": "Seat height 18 inches."}"#)
+        let proposal = try #require(result.proposal)
+        #expect(proposal.notes == nil && proposal.dropped.count == 1)
+        let (plain, _) = await extract(
+            Self.loveseat, answer: #"{"name": "Harbor Loveseat", "notes": "Performance fabric in oat."}"#)
+        #expect(try #require(plain.proposal).notes == "Performance fabric in oat.")
     }
 }

@@ -83,15 +83,23 @@
                             .allowsHitTesting(false)
                         if let kind = model.pendingMountedKind {
                             VStack {
-                                Text("Click where the \(InspectorText.kind(kind).lowercased()) goes. Escape cancels.")
+                                HStack(spacing: 8) {
+                                    Text(
+                                        "Click where the \(InspectorText.kind(kind).lowercased()) goes. Escape cancels."
+                                    )
                                     .font(.callout)
-                                    .padding(.horizontal, 10)
-                                    .padding(.vertical, 5)
-                                    .background(.regularMaterial, in: Capsule())
-                                    .padding(.top, 8)
+                                    // A button with Escape as its shortcut, so Escape cancels wherever the focus is,
+                                    // straight after the Add Item menu too (the review's M11).
+                                    Button("Cancel") { model.cancelAdding() }
+                                        .keyboardShortcut(.cancelAction)
+                                        .controlSize(.small)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(.regularMaterial, in: Capsule())
+                                .padding(.top, 8)
                                 Spacer()
                             }
-                            .allowsHitTesting(false)
                         }
                     }
                     .onContinuousHover { phase in

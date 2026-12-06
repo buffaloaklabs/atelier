@@ -3,8 +3,8 @@ import Foundation
 
 /// A house built from the repo's made-up fixtures, for tests and the app's UI checks: one room per fixture room, named
 /// and slugged after it, in `catalog.rooms()` order, holding every fixture layout of that room as a variant named after
-/// its fixture variant. `good` is active, and the empty `main` that `ProjectStore.create` writes is removed. The house's
-/// `pieces/catalog.json` holds the made-up fixture pieces, when the fixtures have them (decision 307).
+/// its fixture variant. `good` is active, and the empty `main` that `ProjectStore.create` writes is removed. The
+/// house's `pieces/catalog.json` holds the made-up fixture pieces, when the fixtures have them (decision 307).
 public enum FixtureHouse {
     /// Builds the house at `url`, replacing a fixture house already there. To never delete anything else, it refuses
     /// the owner's house directory, `House.standardURL()`, whatever it holds, and otherwise removes `url` only when it

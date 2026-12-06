@@ -17,12 +17,6 @@
                 if model.showsSidebar {
                     Sidebar(model: model)
                         .frame(minWidth: 170, idealWidth: 190, maxWidth: 240)
-                        // On the sidebar, since one view takes one sheet.
-                        .sheet(isPresented: pieceSheetPresented) {
-                            if let state = model.pieceSheet {
-                                PieceSheet(model: model, state: state)
-                            }
-                        }
                 }
                 center
                     .frame(minWidth: 480, maxWidth: .infinity)
@@ -31,6 +25,15 @@
                     .sheet(isPresented: improvePresented) {
                         if let proposal = model.improvementProposal {
                             ImproveSheet(model: model, proposal: proposal)
+                        }
+                    }
+                    .background {
+                        // The piece sheet's host: the center pane is always there, so the sheet shows with the
+                        // sidebar hidden too (the review's I4).
+                        Color.clear.sheet(isPresented: pieceSheetPresented) {
+                            if let state = model.pieceSheet {
+                                PieceSheet(model: model, state: state)
+                            }
                         }
                     }
                 inspector

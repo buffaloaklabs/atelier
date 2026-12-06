@@ -244,4 +244,37 @@ final class PieceCatalogTests {
         #expect(try catalog.piece(piece.id)?.modelFile == nil)
         #expect(!FileManager.default.fileExists(atPath: catalog.url.appending(path: "models/harbor-sofa.usdz").path))
     }
+
+    // MARK: The folder's hardening (the review's M3)
+
+    @Test func aPiecesFolderThatIsALinkIsRefused() throws {
+        let elsewhere = directory.appending(path: "elsewhere")
+        try FileManager.default.createDirectory(at: elsewhere, withIntermediateDirectories: true)
+        try Data(#"{"schemaVersion": 1, "pieces": []}"#.utf8).write(to: elsewhere.appending(path: "catalog.json"))
+        try FileManager.default.createSymbolicLink(
+            at: directory.appending(path: "pieces"), withDestinationURL: elsewhere)
+        #expect(throws: PieceCatalogError.unreadable(reason: "pieces/ is not a real folder")) {
+            try self.catalog().pieces()
+        }
+        #expect(throws: PieceCatalogError.self) { try self.catalog().add(self.draft("Harbor Sofa")) }
+    }
+
+    @Test func anOversizedCatalogIsUnreadable() throws {
+        try writeCatalogText(String(repeating: " ", count: Int(PieceCatalog.maximumCatalogBytes) + 1))
+        #expect(throws: PieceCatalogError.unreadable(reason: "catalog.json is larger than 4 MiB")) {
+            try self.catalog().pieces()
+        }
+    }
+
+    @Test func detachNeverRemovesAFolder() throws {
+        let catalog = catalog()
+        let piece = try catalog.attachModel(from: try model(), to: try catalog.add(draft("Harbor Sofa")).id)
+        let target = catalog.url.appending(path: "models/harbor-sofa.usdz")
+        try FileManager.default.removeItem(at: target)
+        try FileManager.default.createDirectory(
+            at: target.appending(path: "inside"), withIntermediateDirectories: true)
+        try catalog.detachModel(from: piece.id)
+        #expect(FileManager.default.fileExists(atPath: target.appending(path: "inside").path))
+        #expect(try catalog.piece(piece.id)?.modelFile == nil)
+    }
 }

@@ -5,8 +5,8 @@ import USDKit
 enum TestModels {
     /// A box `width` × `depth` × `height` meters, centered on x and z and standing on y = 0 (z = 0 when Z up), as a
     /// USDZ in a new temporary directory. Its points are written in the file's units (`metersPerUnit`), shrunk by
-    /// `scale` when given, which an `xformOp:scale` on the mesh's parent then makes up. `defaultPrim` names the root unless
-    /// `withDefaultPrim` is false.
+    /// `scale` when given, which an `xformOp:scale` on the mesh's parent then makes up. `defaultPrim` names the root
+    /// unless `withDefaultPrim` is false.
     static func box(
         width: Double, depth: Double, height: Double, metersPerUnit: Double = 1, upAxis: String = "Y",
         scale: Double? = nil, translate: SIMD3<Double>? = nil, withDefaultPrim: Bool = true
@@ -56,5 +56,57 @@ enum TestModels {
         let url = directory.appendingPathComponent("broken.usdz")
         try Data("not a model".utf8).write(to: url)
         return url
+    }
+
+    /// A plain-text model in `<root>/piece/models/model.usda`, whose layers refer outside its folder: a reference by
+    /// absolute path, a `../` sublayer, an asset attribute by absolute path, and a reference through a symbolic link
+    /// that leaves the folder. Every file referred to exists, so a packager could copy it.
+    static func referringOutside() throws -> (model: URL, root: URL) {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let outside = root.appendingPathComponent("outside")
+        let folder = root.appendingPathComponent("piece/models")
+        for directory in [outside, folder] {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+        let mesh = """
+            def Mesh "Body" {
+                point3f[] points = [(-0.5, 0, -0.5), (0.5, 0, -0.5), (0.5, 1, 0.5), (-0.5, 1, 0.5)]
+                int[] faceVertexCounts = [4]
+                int[] faceVertexIndices = [0, 1, 2, 3]
+            }
+            """
+        for file in [outside.appendingPathComponent("secret.usda"), root.appendingPathComponent("piece/up.usda")] {
+            try "#usda 1.0\n\(mesh)\n".write(to: file, atomically: true, encoding: .utf8)
+        }
+        try Data("not a picture".utf8).write(to: outside.appendingPathComponent("texture.png"))
+        try FileManager.default.createSymbolicLink(
+            at: folder.appendingPathComponent("linked.usda"),
+            withDestinationURL: outside.appendingPathComponent("secret.usda"))
+        let text = """
+            #usda 1.0
+            (
+                defaultPrim = "Model"
+                subLayers = [@../up.usda@]
+            )
+            def Xform "Model" (
+                prepend references = @\(outside.path)/secret.usda@
+            ) {
+                \(mesh)
+                asset texture = @\(outside.path)/texture.png@
+                def Xform "Linked" (
+                    prepend references = @linked.usda@
+                ) {
+                }
+            }
+            """
+        let model = folder.appendingPathComponent("model.usda")
+        try text.write(to: model, atomically: true, encoding: .utf8)
+        return (model, root)
+    }
+
+    /// The outside paths `referringOutside()` names, as its layers write them.
+    static func outsidePaths(_ root: URL) -> [String] {
+        let outside = root.appendingPathComponent("outside").path
+        return ["\(outside)/secret.usda", "../up.usda", "\(outside)/texture.png", "linked.usda"]
     }
 }

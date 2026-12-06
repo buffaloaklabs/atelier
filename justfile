@@ -102,6 +102,7 @@ mac-app-shots:
     # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call).
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --screenshot "$PWD/build/screenshots/living-rect-pieces.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --edit-piece grand-sofa --screenshot "$PWD/build/screenshots/living-rect-piece-sheet.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --edit-piece grand-sofa --hide-sidebar --screenshot "$PWD/build/screenshots/living-rect-piece-sheet-no-sidebar.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --piece-proposal "$PWD/Fixtures/pieces/sample-proposal.json" --screenshot "$PWD/build/screenshots/living-rect-piece-proposal.png"
     # A piece chosen for sofa-1, and the picker over sofa-1 with every cell checked (decision 313).
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa --screenshot "$PWD/build/screenshots/living-rect-piece-chosen.png"

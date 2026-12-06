@@ -127,9 +127,14 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         self.actor = actor
     }
 
-    /// The lowest version that holds `operation`: `pieceSchemaVersion` for a `setPiece`, else `editSchemaVersion`.
+    /// The lowest version that holds `operation`: `pieceSchemaVersion` for a `setPiece` and for a `place` whose item
+    /// names a piece (decision 316), else `editSchemaVersion`.
     public static func schemaVersion(for operation: EditOperation) -> Int {
-        if case .setPiece = operation { pieceSchemaVersion } else { editSchemaVersion }
+        switch operation {
+        case .setPiece: pieceSchemaVersion
+        case .place(let item) where item.pieceID != nil: pieceSchemaVersion
+        default: editSchemaVersion
+        }
     }
 
     private enum CodingKeys: String, CodingKey {

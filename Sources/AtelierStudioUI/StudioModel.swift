@@ -320,6 +320,8 @@
         @ObservationIgnored var modelCheckCache: [String: ModelCheckEntry] = [:]
         @ObservationIgnored var placementsTask: Task<Void, Never>?
         @ObservationIgnored var modelChecksTask: Task<Void, Never>?
+        /// The Read Description call running for the piece sheet, which closing the sheet cancels.
+        @ObservationIgnored var extractionTask: Task<Result<PieceFormProposal, PieceExtractionError>, Never>?
         /// The piece picker; `nil` when it is down (`StudioModel+PiecePicker`).
         var piecePicker: PiecePickerState?
         /// The checks the picker runs: `PieceFit.check` with its standard options; tests pass a stand-in.
@@ -828,6 +830,9 @@
         /// comes, on the sessions as they then are; and when an undo or redo queued before it is still to be planned,
         /// it also takes as its layout the one shown at its turn, which that one may have changed.
         private func requestStep(undo: Bool) -> Task<Void, Never> {
+            // The piece picker's cells describe the layouts it opened over, so no step is taken under it
+            // (decision 316).
+            guard piecePicker == nil else { return Task {} }
             let resolve: @MainActor () -> (CommitTarget, RoomStepPlan?)?
             if queuedCommitCount == 0 {
                 guard let target = activeTarget else { return Task {} }
@@ -872,7 +877,7 @@
             let shown = selectedRoom == target.room && activeVariant == target.variant
             let busy =
                 mode != .edit || showsStyleGallery || isDragging || isRepairing || repairProposal != nil
-                || isImproving || improvementProposal != nil
+                || isImproving || improvementProposal != nil || piecePicker != nil
             let reveals = shown && !busy
             if reveals { selectVariant(origin) }
             return RoomStepPlan(step: step, origin: origin, reveals: reveals)

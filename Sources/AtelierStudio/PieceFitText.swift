@@ -24,6 +24,8 @@ public enum PieceFitText {
             "No \(ItemFactory.words(kind).lowercased()) in this layout"
         case .itemLocked(let id):
             "\(id) is locked"
+        case .cannotPlace:
+            "Cannot be placed"
         }
     }
 

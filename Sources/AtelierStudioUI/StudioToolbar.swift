@@ -17,10 +17,10 @@
             ToolbarItemGroup(placement: .primaryAction) {
                 ControlGroup {
                     Button("Undo", systemImage: "arrow.uturn.backward") { model.requestUndo() }
-                        .disabled(model.session?.canUndo != true || comparing)
+                        .disabled(model.session?.canUndo != true || comparing || model.piecePicker != nil)
                         .help(model.session?.undoName.map { "Undo \($0)" } ?? "Undo")
                     Button("Redo", systemImage: "arrow.uturn.forward") { model.requestRedo() }
-                        .disabled(model.session?.canRedo != true || comparing)
+                        .disabled(model.session?.canRedo != true || comparing || model.piecePicker != nil)
                         .help(model.session?.redoName.map { "Redo \($0)" } ?? "Redo")
                 }
                 Toggle(isOn: compareAll) {

@@ -491,7 +491,8 @@ extension EditOperation: SchemaDescribed {
                         description: "The design profile the layout takes as its style; absent for none.")
                 ], optional: ["profileID"]),
             .tagged(
-                Tag.setPiece.rawValue, ["itemID": .identifier, "piece": PieceAssignment.reference], optional: ["piece"]),
+                Tag.setPiece.rawValue, ["itemID": .identifier, "piece": PieceAssignment.reference],
+                optional: ["piece"]),
         ])
     }
 }

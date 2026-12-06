@@ -64,9 +64,10 @@
                 .disabled(!isEditingText)
         }
 
-        /// Compare All edits nothing, so its table cannot go stale under it.
+        /// Compare All edits nothing, so its table cannot go stale under it; nor does the piece picker, whose cells
+        /// describe the layouts it opened over (decision 316).
         private var isComparing: Bool {
-            launch.model?.mode == .compareAll
+            launch.model?.mode == .compareAll || launch.model?.piecePicker != nil
         }
 
         private var isEditingText: Bool {
@@ -83,7 +84,7 @@
                 NSApp.sendAction(Selector(undo ? "undo:" : "redo:"), to: nil, from: nil)
                 return
             }
-            guard let model = launch.model, model.mode == .edit else { return }
+            guard let model = launch.model, model.mode == .edit, model.piecePicker == nil else { return }
             // Asked for now, not in a task, so a room-type step's layout is shown before the next press (decision 330).
             if undo { model.requestUndo() } else { model.requestRedo() }
         }

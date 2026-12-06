@@ -146,5 +146,16 @@ struct EditApplierPieceTests {
             timestamp: date, variant: "good", operation: .move(itemID: "sofa-1", position: Vec2(x: 1, z: 1)),
             actor: .user)
         #expect(move.schemaVersion == HistoryEntry.editSchemaVersion)
+        // A placed item naming a piece would lose it in an older reader, so it is refused there as newer.
+        var item = PlacedItem(
+            id: "sofa-2", kind: .sofa, name: "Sofa", size: harbor.size, position: Vec2(x: 1, z: 1), yawDegrees: 0,
+            placedBy: .user)
+        #expect(
+            HistoryEntry(timestamp: date, variant: "good", operation: .place(item: item), actor: .user).schemaVersion
+                == HistoryEntry.editSchemaVersion)
+        item.pieceID = "harbor-sofa"
+        #expect(
+            HistoryEntry(timestamp: date, variant: "good", operation: .place(item: item), actor: .user).schemaVersion
+                == HistoryEntry.pieceSchemaVersion)
     }
 }

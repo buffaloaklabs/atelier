@@ -74,4 +74,33 @@ struct PieceModelCheckTests {
             return true
         }
     }
+
+    /// A model referring to files outside its folder is refused, naming each path (decision 315).
+    @Test func aModelReferringOutsideIsRefused() throws {
+        let (model, root) = try TestModels.referringOutside()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let outside = TestModels.outsidePaths(root)
+        #expect(Set(PieceModelCheck.outsideReferences(of: model)) == Set(outside))
+        #expect {
+            try PieceModelCheck.check(modelAt: model, against: harbor)
+        } throws: { error in
+            guard case PieceModelError.referencesOutside(let paths) = error else { return false }
+            return Set(paths) == Set(outside)
+        }
+    }
+
+    @Test func aPackagedModelReferringOnlyInsideItselfIsUsed() throws {
+        let model = try TestModels.box(width: 2.134, depth: 0.94, height: 0.838)
+        #expect(PieceModelCheck.outsideReferences(of: model).isEmpty)
+    }
+
+    /// The check compares a measurement with whatever size it is given, so a kept measurement follows a size edit.
+    @Test func aMeasurementIsComparedWithTheSizeGiven() throws {
+        let measurement = try PieceModelCheck.measurement(
+            modelAt: try TestModels.box(width: 2.134, depth: 0.94, height: 0.838))
+        #expect(!PieceModelCheck(measurement, against: harbor).isFlagged)
+        var wider = harbor
+        wider.width = 2.434
+        #expect(PieceModelCheck(measurement, against: wider).differences.first?.hasPrefix("width") == true)
+    }
 }

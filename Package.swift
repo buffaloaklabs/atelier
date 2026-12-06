@@ -71,7 +71,8 @@ let package = Package(
             ]
         ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
-        .testTarget(name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"], resources: [.copy("Resources")]),
+        .testTarget(
+            name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"], resources: [.copy("Resources")]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
         // Also makes `swift test` compile every view, so `just check` catches a broken app without `xcodebuild`.
         .testTarget(name: "AtelierStudioUITests", dependencies: ["AtelierStudioUI", "AtelierStudio"]),

@@ -88,6 +88,11 @@ extension PieceProposalWire {
         var proposal = PieceProposal(
             name: PieceProposalWire.cleaned(name), maker: PieceProposalWire.cleaned(maker),
             notes: PieceProposalWire.cleaned(notes))
+        // No number reaches the form unread by Core, and notes are not read: notes holding one are left out.
+        if let written = proposal.notes, written.contains(where: \.isNumber) {
+            proposal.notes = nil
+            proposal.dropped.append("The notes it gave hold a number, which only you may enter, so they are left out.")
+        }
         if let kind = PieceProposalWire.cleaned(kind) {
             if let known = FurnitureKind(rawValue: kind) {
                 proposal.kind = known

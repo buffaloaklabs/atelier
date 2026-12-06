@@ -1,5 +1,6 @@
 #if os(macOS)
     import AtelierCore
+    import AtelierUSD
     import Foundation
     import Synchronization
     import Testing
@@ -22,6 +23,35 @@
             -> PieceFormProposal
         {
             count.withLock { $0 += 1 }
+            return proposal
+        }
+    }
+
+    /// A stand-in extraction that holds its answer until released or cancelled, and says whether it saw the cancel.
+    final class HeldExtractor: PieceExtracting {
+        let proposal: PieceFormProposal
+        private let state = Mutex((released: false, cancelled: false, started: false))
+        var sawCancel: Bool { state.withLock { $0.cancelled } }
+        var started: Bool { state.withLock { $0.started } }
+        var modelNames: [String] { ["held"] }
+
+        init(proposal: PieceFormProposal) {
+            self.proposal = proposal
+        }
+
+        func release() { state.withLock { $0.released = true } }
+
+        func propose(from description: String, modelName: String) async throws(PieceExtractionError)
+            -> PieceFormProposal
+        {
+            state.withLock { $0.started = true }
+            for _ in 0..<500 where !state.withLock({ $0.released }) {
+                if Task.isCancelled {
+                    state.withLock { $0.cancelled = true }
+                    throw .failed("cancelled")
+                }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
             return proposal
         }
     }
@@ -112,6 +142,66 @@
             model.updateForm { $0.set(.name, to: "Harbor Sofa, Linen") }
             try model.savePiece()
             #expect(model.pieces.first { $0.id == "harbor-sofa" }?.name == "Harbor Sofa, Linen")
+        }
+
+        /// A kept measurement is compared with the piece's size as it is now, so a flag follows a size edit (the
+        /// review's I2). The made-up file cannot be measured, so the test puts a measurement in the cache for it.
+        @Test func aModelsFlagFollowsAnEditOfThePiecesSize() async throws {
+            let model = StudioModel(house: house, playbook: nil)
+            let file = try temporaryDirectory().appending(path: "made-up.usdz")
+            try (Data([0x50, 0x4B, 0x03, 0x04]) + Data(repeating: 1, count: 60)).write(to: file)
+            await model.attachModel(from: file, to: "harbor-sofa")
+            let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            let stored = try #require(try? model.pieceCatalog.modelURL(for: piece).get())
+            let attributes = try FileManager.default.attributesOfItem(atPath: stored.path)
+            model.modelCheckCache["harbor-sofa"] = (
+                (attributes[.size] as? Int) ?? -1, (attributes[.modificationDate] as? Date) ?? .distantPast,
+                .success(PieceModelMeasurement(bounds: piece.size, convertedFromZUp: false))
+            )
+            model.refreshModelChecks()
+            await model.waitForModelChecks()
+            #expect((try? model.modelChecks["harbor-sofa"]?.get())?.isFlagged == false)
+
+            model.openPiece("harbor-sofa")
+            model.updateForm { $0.set(.width, to: "96 in") }
+            try model.savePiece()
+            await model.waitForModelChecks()
+            let check = try #require(try? model.modelChecks["harbor-sofa"]?.get())
+            #expect(check.differences.count == 1 && check.differences[0].hasPrefix("width"))
+        }
+
+        /// Cancel stops the call, and an answer for a sheet since closed never fills another (the review's I3).
+        @Test func cancelStopsTheCallAndAnOldAnswerIsDropped() async throws {
+            let extractor = HeldExtractor(proposal: loveseat)
+            let model = StudioModel(house: house, playbook: nil, pieceExtractor: extractor)
+            model.openNewPiece()
+            let call = Task { await model.proposeFromDescription("Harbor Loveseat, 64\"W", modelName: "held") }
+            for _ in 0..<200 where !extractor.started { try await Task.sleep(for: .milliseconds(10)) }
+            model.dismissPieceSheet()
+            model.openPiece("grand-sofa")
+            for _ in 0..<200 where !extractor.sawCancel { try await Task.sleep(for: .milliseconds(10)) }
+            extractor.release()
+            await call.value
+            #expect(extractor.sawCancel)
+            let sheet = try #require(model.pieceSheet)
+            #expect(sheet.form.name == "Grand Sofa" && sheet.form.proposed.isEmpty)
+            #expect(!sheet.isExtracting)
+        }
+
+        /// An answer that lands for a sheet replaced in the meantime, not cancelled, is dropped by the sheet's
+        /// identity.
+        @Test func anAnswerForAReplacedSheetIsDropped() async throws {
+            let extractor = HeldExtractor(proposal: loveseat)
+            let model = StudioModel(house: house, playbook: nil, pieceExtractor: extractor)
+            model.openNewPiece()
+            let call = Task { await model.proposeFromDescription("Harbor Loveseat, 64\"W", modelName: "held") }
+            for _ in 0..<200 where !extractor.started { try await Task.sleep(for: .milliseconds(10)) }
+            model.openPiece("grand-sofa")
+            extractor.release()
+            await call.value
+            #expect(!extractor.sawCancel)
+            let sheet = try #require(model.pieceSheet)
+            #expect(sheet.form.name == "Grand Sofa" && sheet.form.proposed.isEmpty)
         }
     }
 #endif

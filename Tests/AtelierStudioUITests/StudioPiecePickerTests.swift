@@ -239,5 +239,62 @@
                 try StudioLaunchOptions.parse(["app", "--set-piece", "sofa-1"])
             }
         }
+
+        // MARK: Undo while the picker is up (the review's I1; decision 316)
+
+        @Test func undoIsOffWhileThePickerIsUp() async throws {
+            let model = try await openGood()
+            _ = await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4)))
+            await model.waitForQueuedCommits()
+            let moved = try #require(model.session?.layout)
+            let gate = CheckerGate()
+            gate.open()
+            model.pieceFitChecker = gate.checker(holding: false)
+            model.selectedItemID = "sofa-1"
+            model.openPiecePicker()
+            await model.requestUndo().value
+            #expect(model.session?.layout == moved)
+            #expect(model.piecePicker != nil)
+            model.closePiecePicker()
+            await model.undo()
+            #expect(model.session?.layout != moved)
+        }
+
+        /// A room-type step made in another layout is not revealed under the picker, which stays up.
+        @Test func theRoomTypeRevealLeavesThePickerUp() async throws {
+            let model = try await openGood()
+            model.selectVariant("no-lamps")
+            await model.setRoomType(.bedroom)
+            await model.waitForQueuedCommits()
+            model.selectVariant("good")
+            model.selectedItemID = "sofa-1"
+            let gate = CheckerGate()
+            gate.open()
+            model.pieceFitChecker = gate.checker(holding: false)
+            model.openPiecePicker()
+            await model.requestUndo().value
+            #expect(model.activeVariant == "good")
+            #expect(model.piecePicker != nil)
+        }
+
+        @Test func aRepairMadeFromAnOlderLayoutIsNotApplied() async throws {
+            let model = try await openGood()
+            model.selectedItemID = "sofa-1"
+            model.openPiecePicker()
+            await model.waitForPiecePicker()
+            guard
+                case .fitsAfterMoving = model.piecePicker?.cells[.init(variant: "good", pieceID: "grand-sofa")]?.verdict
+            else {
+                Issue.record("grand-sofa does not fit after moving")
+                return
+            }
+            _ = await model.apply(.move(itemID: "plant-1", position: Vec2(x: 3.9, z: 4.4)))
+            await model.waitForQueuedCommits()
+            let changed = try #require(model.session?.layout)
+            await model.usePieceAndMoveOthers("grand-sofa")
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout == changed)
+            #expect(model.notice?.message.contains("changed since the piece was checked") == true)
+        }
     }
 #endif
