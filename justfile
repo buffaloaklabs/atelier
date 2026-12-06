@@ -30,7 +30,7 @@ test:
 solver-targets:
     swift build --configuration release -Xswiftc -enable-testing --build-tests
     ATELIER_SOLVER_TARGETS=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter solvesEveryFixtureIntent
-    ATELIER_FIELD_REFERENCE_ALL=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter 'SolverIntentTests|SolverProfileTests|LookaheadTests|FasterFieldTests|LayoutImproverReleaseTests' --skip solvesEveryFixtureIntent
+    ATELIER_FIELD_REFERENCE_ALL=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter 'SolverIntentTests|SolverProfileTests|SolverAxisTests|LookaheadTests|FasterFieldTests|LayoutImproverReleaseTests' --skip solvesEveryFixtureIntent
 
 # Everything that must pass before a commit.
 check: lint test schema-check fixtures
