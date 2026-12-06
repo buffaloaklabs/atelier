@@ -72,37 +72,66 @@
         }
     }
 
-    /// Puts `WindowCloseGuard` between the studio's window and SwiftUI's own delegate.
+    /// Puts `WindowCloseGuard` between the studio's window and SwiftUI's own delegate, when the view joins the window and
+    /// again on every update, in case SwiftUI sets its delegate again.
     struct WindowCloseGuardInstaller: NSViewRepresentable {
         func makeNSView(context: Context) -> NSView { GuardView() }
-        func updateNSView(_ nsView: NSView, context: Context) {}
+
+        func updateNSView(_ nsView: NSView, context: Context) {
+            if let window = nsView.window { WindowCloseGuard.install(on: window) }
+        }
 
         private final class GuardView: NSView {
             override func viewDidMoveToWindow() {
                 super.viewDidMoveToWindow()
-                guard let window, !(window.delegate is WindowCloseGuard) else { return }
-                window.delegate = WindowCloseGuard(forwardingTo: window.delegate)
+                if let window { WindowCloseGuard.install(on: window) }
             }
         }
     }
 
-    /// The window's delegate during the app's life: asks `StudioQuit.shouldClose` before the window closes, and passes
-    /// every other message to the delegate SwiftUI set, which it holds.
+    /// The window's delegate during the app's life: asks `shouldClose` (`StudioQuit.shouldClose` in the app) before the
+    /// window closes, and passes every other message to the delegate SwiftUI set. `NSWindow.delegate` is weak, so the
+    /// window holds its guard as an associated object (`install(on:shouldClose:)`); the guard holds SwiftUI's delegate
+    /// weakly, as the window did, since SwiftUI keeps it alive itself (decision 379).
     final class WindowCloseGuard: NSObject, NSWindowDelegate {
-        private let original: (any NSWindowDelegate)?
+        private weak var original: (any NSWindowDelegate)?
+        private let shouldClose: @MainActor (NSWindow) -> Bool
 
-        init(forwardingTo original: (any NSWindowDelegate)?) {
+        private init(
+            forwardingTo original: (any NSWindowDelegate)?, shouldClose: @escaping @MainActor (NSWindow) -> Bool
+        ) {
             self.original = original
+            self.shouldClose = shouldClose
+        }
+
+        /// The key of the window's associated guard.
+        nonisolated(unsafe) private static var associationKey: UInt8 = 0
+
+        /// Makes a guard the window's delegate, forwarding to the delegate it had, unless its delegate is a guard
+        /// already; the window keeps the guard for as long as the window lives. Returns the window's guard.
+        @MainActor @discardableResult
+        static func install(
+            on window: NSWindow,
+            shouldClose: @escaping @MainActor (NSWindow) -> Bool = WindowCloseGuard.studioShouldClose
+        ) -> WindowCloseGuard {
+            if let current = window.delegate as? WindowCloseGuard { return current }
+            let closeGuard = WindowCloseGuard(forwardingTo: window.delegate, shouldClose: shouldClose)
+            objc_setAssociatedObject(window, &associationKey, closeGuard, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            window.delegate = closeGuard
+            return closeGuard
+        }
+
+        /// The app's question: `StudioQuit.shouldClose` over the launch's model, quitting once a run has stopped.
+        @MainActor static func studioShouldClose(_ window: NSWindow) -> Bool {
+            StudioQuit.shouldClose(
+                model: StudioLaunch.shared.model, services: StudioLaunch.services, confirm: StudioQuit.askToStop
+            ) {
+                NSApp.terminate(nil)
+            }
         }
 
         func windowShouldClose(_ sender: NSWindow) -> Bool {
-            let allowed = MainActor.assumeIsolated {
-                StudioQuit.shouldClose(
-                    model: StudioLaunch.shared.model, services: StudioLaunch.services, confirm: StudioQuit.askToStop
-                ) {
-                    NSApp.terminate(nil)
-                }
-            }
+            let allowed = MainActor.assumeIsolated { shouldClose(sender) }
             guard allowed else { return false }
             return original?.windowShouldClose?(sender) ?? true
         }
