@@ -467,6 +467,32 @@
             #expect(String(decoding: output.stdout, as: UTF8.self) == "finished\n")
         }
 
+        /// `terminateEveryGroup` reaches the groups of every scope, not only the caller's (decision 376). It is
+        /// exercised through `terminateGroups(in:grace:)` with this test's two scopes, so other tests' CLIs in this
+        /// process are spared.
+        @Test func terminateEveryGroupReachesEveryScope() async throws {
+            var scopes: Set<ProcessGroups.Scope> = []
+            var calls: [Task<SubprocessOutput, any Error>] = []
+            for _ in 0..<2 {
+                try await ProcessGroups.withNewScope {
+                    scopes.insert(ProcessGroups.scope)
+                    calls.append(Task { try await shell("sleep 30") })
+                    for _ in 0..<6000 where ProcessGroups.alive.isEmpty {
+                        try await Task.sleep(for: .milliseconds(10))
+                    }
+                    try #require(ProcessGroups.alive.count == 1)
+                }
+            }
+            #expect(scopes.count == 2)
+            await ProcessGroups.withNewScope {
+                await ProcessGroups.terminateGroups(in: scopes, grace: .seconds(1))
+            }
+            for call in calls {
+                let ended = try await call.value
+                #expect(ended.status != 0, "a call in another scope was not ended")
+            }
+        }
+
         @Test func cancelingInsideTheGraceEndsAHelperThatHoldsThePipes() async throws {
             let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-grace-cancel-\(UUID())")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)

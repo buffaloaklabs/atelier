@@ -67,6 +67,8 @@ let package = Package(
             name: "AtelierStudioModels",
             dependencies: [
                 "AtelierStudio", "AtelierDesigner", "AtelierEvals",
+                // `StudioServices`, which `StudioAppSupport` fills for the app; the views still link no model.
+                "AtelierStudioUI",
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
             ]
         ),

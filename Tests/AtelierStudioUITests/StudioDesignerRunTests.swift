@@ -1,0 +1,265 @@
+#if os(macOS)
+    import AppKit
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+    import Synchronization
+    import Testing
+
+    @testable import AtelierStudioUI
+
+    /// Designer and critique runs in the window's model, over stand-in services: no model is called (decision 376).
+    @MainActor
+    struct StudioDesignerRunTests {
+        private let house: House
+        private let date = ISO8601DateFormatter().date(from: "2026-12-05T22:32:00Z")!
+
+        init() throws {
+            house = try smallFixtureHouse()
+        }
+
+        private func open(
+            designer: (any DesignCalling)? = nil, critic: (any CritiqueCalling)? = nil,
+            calls: (any CallLedgerReading)? = nil, variant: String = "good",
+            extractor: (any PieceExtracting)? = nil
+        ) async -> StudioModel {
+            let playbook = try? Playbook.load(from: repoRoot.appending(path: "Playbook"))
+            let model = StudioModel(
+                house: house, playbook: playbook, pieceExtractor: extractor, designer: designer, critic: critic,
+                calls: calls ?? StandInLedger(remaining: 100))
+            let date = date
+            model.designClock = { date }
+            model.designTimeZone = TimeZone(identifier: "America/Los_Angeles")!
+            model.selectRoom("living-rect")
+            model.selectVariant(variant)
+            await model.waitForVariants()
+            return model
+        }
+
+        /// Opens the sheet, checks exactly `styles`, and starts.
+        private func start(_ model: StudioModel, styles: [String?], brief: String = "Movies at night.") async {
+            model.openDesigner()
+            await model.refreshTally()
+            model.designerSheet?.brief = brief
+            for index in model.designerSheet?.styles.indices ?? 0..<0 {
+                let profileID = model.designerSheet?.styles[index].profileID
+                model.designerSheet?.styles[index].isChecked = styles.contains(profileID)
+            }
+            await model.startDesign()
+        }
+
+        @Test func aRunAddsItsLayoutsToTheStrip() async throws {
+            let designer = StandIn(["japandi": .layout("style-japandi"), "none": .layout("good")])
+            let model = await open(designer: designer)
+            await start(model, styles: ["japandi", nil])
+            await model.waitForRun()
+            let names = model.variants.map(\.id)
+            #expect(names.contains("japandi-20261205-1432"))
+            #expect(names.contains("none-20261205-1432"))
+            let entry = try #require(model.variants.first { $0.id == "japandi-20261205-1432" })
+            let store = try house.store(forRoom: "living-rect")
+            let layout = try store.layout(variant: "japandi-20261205-1432")
+            let profile = model.profile(for: layout)
+            let report = RuleCatalog.standard.evaluate(
+                prepared: try PreparedRoom(try store.room()), layout: layout, profile: profile)
+            #expect(entry.softScore == report.softScore)
+            #expect(model.designRun?.isFinished == true)
+            #expect(model.runCards.isEmpty)
+        }
+
+        @Test func cardsFollowTheRun() async throws {
+            let designer = StandIn(["japandi": .gated])
+            let model = await open(designer: designer)
+            await start(model, styles: ["japandi"])
+            try await designer.waitForCalls(1)
+            await settle {
+                model.designRun?.cards.first.map { if case .calling = $0.stage { true } else { false } } == true
+            }
+            designer.openGate()
+            await model.waitForRun()
+            #expect(
+                model.designRun?.cards.first?.stage
+                    == .saved(
+                        isValid: true, score: model.variants.first { $0.id == "japandi-20261205-1432" }?.softScore ?? -1
+                    ))
+        }
+
+        @Test func aRunInAnotherRoomKeepsGoing() async throws {
+            let designer = StandIn(["none": .gated])
+            let model = await open(designer: designer)
+            await start(model, styles: [nil])
+            try await designer.waitForCalls(1)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            #expect(model.runCards.isEmpty)
+            designer.openGate()
+            await model.waitForRun()
+            #expect(
+                try house.store(forRoom: "living-rect").manifest().variants.contains { $0.name == "none-20261205-1432" }
+            )
+            #expect(!model.variants.contains { $0.id == "none-20261205-1432" })
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            #expect(model.variants.contains { $0.id == "none-20261205-1432" })
+        }
+
+        @Test func stopRunCancelsTheCalls() async throws {
+            let designer = StandIn(["japandi": .gated, "none": .gated])
+            let model = await open(designer: designer)
+            let before = model.variants.map(\.id)
+            await start(model, styles: ["japandi", nil])
+            try await designer.waitForCalls(2)
+            model.stopRun()
+            await model.waitForRun()
+            #expect(model.designRun?.cards.map(\.stage) == [.canceled, .canceled])
+            #expect(model.variants.map(\.id) == before)
+        }
+
+        @Test func oneRunAtATime() async throws {
+            let designer = StandIn(["none": .gated])
+            let model = await open(designer: designer, critic: StandInCriticUI())
+            #expect(model.canDesign && model.canCritique)
+            await start(model, styles: [nil])
+            #expect(!model.canDesign)
+            #expect(!model.canCritique)
+            designer.openGate()
+            await model.waitForRun()
+            #expect(model.canDesign)
+        }
+
+        @Test func theDesignerDefaultsFollowTheLayout() async throws {
+            let designer = StandIn(["japandi": .layout("style-japandi")])
+            let store = try house.store(forRoom: "living-rect")
+            try store.save(
+                layout: try fixtureCatalog.layout(room: "living-rect", variant: "style-japandi"),
+                variant: "style-japandi")
+            let model = await open(designer: designer, variant: "style-japandi")
+            model.openDesigner()
+            #expect(model.designerSheet?.checkedProfileIDs == ["japandi"])
+            #expect(model.designerSheet?.keepsLockedPieces == false)
+            model.dismissDesigner()
+            await model.apply(.lock(itemID: "sofa-1"))
+            model.openDesigner()
+            #expect(model.designerSheet?.keepsLockedPieces == true)
+            await model.refreshTally()
+            model.designerSheet?.brief = "Movies."
+            await model.startDesign()
+            await model.waitForRun()
+            #expect(designer.briefs.first?.keptItems.map(\.id) == ["sofa-1"])
+            #expect(designer.briefs.first?.keptItems.first?.locked == true)
+        }
+
+        @Test func startIsOffPastTheLaunchsCount() async throws {
+            let model = await open(designer: StandIn([:]), calls: StandInLedger(remaining: 1))
+            model.openDesigner()
+            await model.refreshTally()
+            model.designerSheet?.brief = "Movies."
+            for index in model.designerSheet!.styles.indices {
+                model.designerSheet?.styles[index].isChecked = index < 2
+            }
+            #expect(model.designerSheet?.checkedProfileIDs.count == 2)
+            #expect(model.designerSheet?.missing(tally: model.callTally)?.contains("1 more model call") == true)
+            model.designerSheet?.styles[0].isChecked = false
+            #expect(model.designerSheet?.missing(tally: model.callTally) == nil)
+        }
+
+        @Test func critiqueDefaultsToThePinnedLayouts() async throws {
+            let model = await open(critic: StandInCriticUI())
+            await model.enterCompareAll()
+            model.pinnedVariants = ["good", "no-lamps", "chair-in-door-swing"]
+            model.openCritique()
+            #expect(model.critiqueSheet?.checked == ["good", "no-lamps"])
+            #expect(model.critiqueSheet?.candidates.first { $0.variant == "chair-in-door-swing" }?.isValid == false)
+        }
+
+        @Test func aCritiqueSavesTheChoice() async throws {
+            let model = await open(critic: StandInCriticUI(choosing: "no-lamps"))
+            model.referenceVariant = "no-lamps"
+            model.openCritique()
+            #expect(model.critiqueSheet?.checked == ["good", "no-lamps"])
+            await model.refreshTally()
+            model.critiqueSheet?.brief = "Movies."
+            await model.startCritique()
+            await model.waitForRun()
+            #expect(model.variants.contains { $0.id == "no-lamps-critic-20261205-1432" })
+            #expect(model.designRun?.cards.first?.stage == .chose("no-lamps-critic-20261205-1432"))
+            model.showCritiqueResult()
+            #expect(model.showsCritiqueResult)
+        }
+
+        @Test func quittingStopsTheRunFirst() async throws {
+            let designer = StandIn(["none": .gated])
+            let extractor = GatedExtractor()
+            let model = await open(designer: designer, extractor: extractor)
+            await start(model, styles: [nil])
+            try await designer.waitForCalls(1)
+            model.extractionTask = Task {
+                do throws(PieceExtractionError) {
+                    return .success(try await extractor.propose(from: "Made up.", modelName: "made-up"))
+                } catch {
+                    return .failure(error)
+                }
+            }
+            let ended = Mutex(0)
+            let services = StudioServices(endChildProcesses: { ended.withLock { $0 += 1 } })
+            var asked: String?
+            let replied = Mutex<Bool?>(nil)
+            let answer = StudioQuit.shouldTerminate(
+                model: model, services: services,
+                confirm: {
+                    asked = $0
+                    return true
+                },
+                reply: { quit in replied.withLock { $0 = quit } })
+            #expect(answer == .terminateLater)
+            #expect(asked?.contains("designer or critique run") == true)
+            for _ in 0..<1000 where replied.withLock({ $0 }) == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(replied.withLock { $0 } == true)
+            #expect(ended.withLock { $0 } == 1)
+            #expect(designer.sawCancel == 1)
+            #expect(extractor.sawCancel)
+            #expect(model.designRun?.isFinished == true)
+        }
+
+        @Test func cancelingTheQuitLeavesEverythingRunning() async throws {
+            let designer = StandIn(["none": .gated])
+            let model = await open(designer: designer)
+            await start(model, styles: [nil])
+            try await designer.waitForCalls(1)
+            let answer = StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(), confirm: { _ in false }, reply: { _ in })
+            #expect(answer == .terminateCancel)
+            #expect(model.designRun?.isFinished == false)
+            #expect(designer.sawCancel == 0)
+            designer.openGate()
+            await model.waitForRun()
+        }
+
+        @Test func closingTheWindowAsksTheSame() async throws {
+            let designer = StandIn(["none": .gated])
+            let model = await open(designer: designer)
+            let closesAtOnce = StudioQuit.shouldClose(
+                model: model, services: StudioServices(), confirm: { _ in false }, quit: {})
+            #expect(closesAtOnce)
+            await start(model, styles: [nil])
+            try await designer.waitForCalls(1)
+            var asked: String?
+            let closes = StudioQuit.shouldClose(
+                model: model, services: StudioServices(),
+                confirm: {
+                    asked = $0
+                    return false
+                }, quit: {})
+            #expect(!closes)
+            #expect(asked?.contains("designer or critique run") == true)
+            #expect(model.designRun?.isFinished == false)
+            designer.openGate()
+            await model.waitForRun()
+        }
+
+        /// Waits until `condition` holds, a turn of the main actor at a time, for at most two seconds.
+        private func settle(_ condition: () -> Bool) async {
+            for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+    }
+#endif

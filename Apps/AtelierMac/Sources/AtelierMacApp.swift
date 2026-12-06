@@ -2,11 +2,12 @@ import AtelierStudioModels
 import AtelierStudioUI
 import SwiftUI
 
-/// Drawing Room: the studio, given the piece extraction that `AtelierStudioModels` connects to the models and the
-/// ledger (decision 310).
+/// Drawing Room: the studio, given the services `AtelierStudioModels` connects to the models and the ledger (decisions
+/// 310 and 376), with the application delegate that asks before quitting during a run.
 @main
 struct AtelierMacApp: App {
-    private let studio = StudioApp(services: StudioServices(pieceExtractor: StudioPieceExtractor(budget: .shared)))
+    @NSApplicationDelegateAdaptor(StudioAppDelegate.self) private var delegate
+    private let studio = StudioApp(services: StudioAppSupport.services())
 
     var body: some Scene { studio.body }
 }

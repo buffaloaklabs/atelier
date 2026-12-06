@@ -52,6 +52,8 @@
                     }
             }
             .toolbar { StudioToolbar(model: model) }
+            // Closing the window during a run asks first (decision 376).
+            .background { WindowCloseGuardInstaller() }
             .navigationTitle(title)
             .sheet(isPresented: repairPresented) {
                 if let proposal = model.repairProposal {

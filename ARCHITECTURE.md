@@ -685,6 +685,8 @@ From the window the owner writes a brief, checks the styles to try, picks a mode
 
 Critique takes two to six valid layouts of the room (`CritiqueJob` refuses fewer, more, or an invalid one before any call, "Repair it first"), each judged under the profile its provenance names. `StudioCritic` runs `CritiqueLoop` with every call counted against the budget and posted for the card. The choice, with its `CritiqueNote`, is saved as a new layout named `<chosen>-critic-<yyyyMMdd>-<HHmm>`; a revised candidate not chosen stays in the record only.
 
+Quitting, or closing the window, with a run or a piece extraction under way asks first ("A designer or critique run is in progress. Stop it and quit?"). Stop and Quit stops both, waits for their calls to end their CLIs (at most 12 s), calls `StudioServices.endChildProcesses` (`ProcessGroups.terminateEveryGroup(grace: .seconds(2))`, which ends every tracked group of every scope and waits until none is left) and quits; Cancel leaves everything running. `StudioAppDelegate`, set by the app's `@main` type, does this for quitting, and `WindowCloseGuard`, set between the window and SwiftUI's own delegate, for closing; `applicationWillTerminate` only kills what is left.
+
 ## Key design decisions
 
 - **One coordinate frame.** Core, the model-facing types and RealityKit share one frame, so there is no conversion layer to get wrong.

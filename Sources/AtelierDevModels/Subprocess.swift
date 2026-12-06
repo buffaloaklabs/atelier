@@ -493,6 +493,46 @@
             }
         }
 
+        /// Ends every tracked group of every scope and returns once none is left: up to `grace` for the calls still
+        /// launching in any scope to track their groups, then SIGTERM to every group (`alive(in: nil)`), up to `grace`
+        /// for them to exit, SIGKILL to what remains, and up to a second more to confirm. Runs on a dispatch queue and
+        /// finishes even when the calling task is canceled. For a process about to exit with calls in several scopes,
+        /// such as the studio quitting during a run (decision 376).
+        public static func terminateEveryGroup(grace: Duration = .seconds(5)) async {
+            await terminateGroups(in: nil, grace: grace)
+        }
+
+        /// `terminateEveryGroup(grace:)` limited to the groups of `scopes`, or every scope's when nil; tests pass their
+        /// own scopes, so they never end another test's CLI.
+        static func terminateGroups(in scopes: Set<Scope>?, grace: Duration) async {
+            func tracked() -> [pid_t] {
+                guard let scopes else { return alive(in: nil) }
+                return scopes.flatMap { alive(in: $0) }
+            }
+            func launching() -> Bool {
+                state.withLock { state in
+                    state.launching.keys.contains { scopes == nil || scopes!.contains($0) }
+                }
+            }
+            guard launching() || !tracked().isEmpty else { return }
+            let seconds = Double(grace.components.seconds) + Double(grace.components.attoseconds) / 1e18
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                DispatchQueue.global().async {
+                    let deadline = Date().addingTimeInterval(seconds)
+                    while launching() && Date() < deadline {
+                        usleep(20_000)
+                    }
+                    let groups = tracked()
+                    for pgid in groups where exists(pgid) { signalGroup(of: pgid, SIGTERM) }
+                    waitUntilGone(groups, seconds: seconds)
+                    for pgid in groups where exists(pgid) { signalGroup(of: pgid, SIGKILL) }
+                    waitUntilGone(groups, seconds: 1)
+                    _ = tracked()
+                    continuation.resume()
+                }
+            }
+        }
+
         /// Waits up to `seconds` until none of `groups` is left (`isLeft`): each holds no running process and its
         /// leader has been reaped.
         static func waitUntilGone(_ groups: [pid_t], seconds: Double) {

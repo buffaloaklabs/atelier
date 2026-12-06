@@ -1,0 +1,537 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+
+    /// A designer or critique run as the window shows it: a card per call in the layout strip while its room is selected
+    /// (decision 376).
+    struct DesignRunState: Equatable {
+        enum Kind: Equatable {
+            case design
+            case critique
+        }
+
+        struct Card: Identifiable, Equatable {
+            /// The attempt's index in the request; 0 for a critique's one card.
+            var id: Int
+            var title: String
+            var stage: Stage
+            /// The layout it was saved as.
+            var variant: String?
+        }
+
+        enum Stage: Equatable {
+            case queued
+            case calling(since: Date)
+            case solving
+            case repairing
+            case saved(isValid: Bool, score: Double)
+            case failed(String)
+            case refused(String)
+            case canceled
+            case critic(call: Int, ofAtMost: Int)
+            case chose(String)
+            case choseNothing(String)
+
+            /// Whether the card's call has ended.
+            var isEnded: Bool {
+                switch self {
+                case .queued, .calling, .solving, .repairing, .critic: false
+                case .saved, .failed, .refused, .canceled, .chose, .choseNothing: true
+                }
+            }
+        }
+
+        var kind: Kind
+        var roomSlug: String
+        /// The model's registry name.
+        var modelName: String
+        var cards: [Card]
+        var isFinished = false
+        var recordID: String?
+        /// A critique's summary, once it ends.
+        var critique: CritiqueSummary?
+    }
+
+    /// The Designer sheet's choices (decision 376).
+    struct DesignerSheetState: Equatable {
+        struct Style: Identifiable, Equatable {
+            /// The profile's ID; `nil` is no style.
+            var profileID: String?
+            var title: String
+            var isChecked: Bool
+            var id: String { profileID ?? "none" }
+        }
+
+        var brief: String
+        var styles: [Style]
+        var modelName: String
+        var path: DesignPath = .intent
+        /// Whether the active layout's locked pieces go into every brief.
+        var keepsLockedPieces: Bool
+        /// The active layout's locked items, and its name.
+        var lockedItems: [PlacedItem]
+        var layoutName: String
+        var attachPlanImage = true
+
+        /// The checked styles, in the sheet's order; `nil` is no style.
+        var checkedProfileIDs: [String?] {
+            styles.filter(\.isChecked).map(\.profileID)
+        }
+
+        /// "<n> model calls: one per style".
+        var callCountLine: String {
+            let count = checkedProfileIDs.count
+            return "\(count) model call\(count == 1 ? "" : "s"): one per style"
+        }
+
+        /// What keeps Start off, in words; `nil` when the run may start.
+        func missing(tally: Result<CallTally, CallTallyError>?) -> String? {
+            if brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write a brief first." }
+            if checkedProfileIDs.isEmpty { return "Check at least one style." }
+            if modelName.isEmpty { return "Choose a model." }
+            switch tally {
+            case nil:
+                return "Reading the ledger…"
+            case .failure(let error):
+                return "The ledger cannot be read: \(error.description)"
+            case .success(let tally) where tally.remaining < checkedProfileIDs.count:
+                return "This launch may make \(tally.remaining) more model call\(tally.remaining == 1 ? "" : "s"), "
+                    + "and this run needs \(checkedProfileIDs.count)."
+            case .success:
+                return nil
+            }
+        }
+    }
+
+    /// The Critique sheet's choices (decision 376).
+    struct CritiqueSheetState: Equatable {
+        struct Candidate: Identifiable, Equatable {
+            var variant: String
+            var profileID: String?
+            var score: Double
+            var isValid: Bool
+            var isChecked: Bool
+            var id: String { variant }
+        }
+
+        var candidates: [Candidate]
+        var brief: String
+        var modelName: String
+        var rounds = 3
+        var attachPlanImages = true
+
+        var checked: [String] {
+            candidates.filter(\.isChecked).map(\.variant)
+        }
+
+        /// The most calls the critique makes: a review of each per round, and the choice.
+        var mostCalls: Int {
+            CritiqueCall.mostCalls(candidates: checked.count, rounds: rounds)
+        }
+
+        /// What keeps Start off, in words; `nil` when the critique may start.
+        func missing(tally: Result<CallTally, CallTallyError>?) -> String? {
+            if !CritiqueJob.candidateRange.contains(checked.count) { return "Check two to six layouts." }
+            if brief.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return "Write a brief first." }
+            if modelName.isEmpty { return "Choose a model." }
+            switch tally {
+            case nil:
+                return "Reading the ledger…"
+            case .failure(let error):
+                return "The ledger cannot be read: \(error.description)"
+            case .success(let tally) where tally.remaining < mostCalls:
+                return "This launch may make \(tally.remaining) more model call\(tally.remaining == 1 ? "" : "s"), "
+                    + "and this critique may need \(mostCalls)."
+            case .success:
+                return nil
+            }
+        }
+    }
+
+    extension StudioModel {
+        /// Whether a designer run may start: a layout of a room is open in `.edit`, the services have a designer, no
+        /// run is under way, and the terms of `canChangeStyle` hold with no other sheet up (decision 376).
+        var canDesign: Bool {
+            designer != nil && designBlock == nil
+        }
+
+        /// Whether a critique may start: as `canDesign`, with a critic, in `.edit` or `.compareAll`, with two layouts.
+        var canCritique: Bool {
+            critic != nil && critiqueBlock == nil
+        }
+
+        /// Why Designer… is off, for its help; `nil` when it is on.
+        var designBlock: String? {
+            if designer == nil { return "No models are connected." }
+            if let run = designRun, !run.isFinished { return "A run is under way; stop it or wait for it to end." }
+            if session == nil { return "Open a layout first." }
+            if mode != .edit { return "Leave \(mode == .compareAll ? "Compare All" : "the import") first." }
+            return sheetBlock
+        }
+
+        /// Why Critique… is off, for its help; `nil` when it is on.
+        var critiqueBlock: String? {
+            if critic == nil { return "No models are connected." }
+            if let run = designRun, !run.isFinished { return "A run is under way; stop it or wait for it to end." }
+            if openRoom == nil { return "Open a room first." }
+            if mode == .importing { return "Leave the import first." }
+            if variants.count < 2 { return "A critique needs two layouts of the room." }
+            if mode == .edit, let block = sheetBlock { return block }
+            return nil
+        }
+
+        /// What else holds the window: a drag, a sheet, an answer being written.
+        private var sheetBlock: String? {
+            if isDragging { return "Finish the drag first." }
+            if repairProposal != nil || improvementProposal != nil || isRepairing || isImproving {
+                return "Close the Repair or Improve sheet first."
+            }
+            if pieceSheet != nil || piecePicker != nil || showsStyleGallery { return "Close the open sheet first." }
+            if isAnswering { return "Wait for the answer to be written." }
+            return nil
+        }
+
+        /// The design profiles offered as styles, by title, then No style. The owner's personal profile rides in every
+        /// prompt (decision 235) and the generators look a style up among the playbook's design profiles, so it is not
+        /// offered (decision 376).
+        var designStyles: [DesignProfile] {
+            (playbook?.profiles ?? []).sorted { ($0.title, $0.id) < ($1.title, $1.id) }
+        }
+
+        /// A style's title: the profile's, "No style" for none, or the ID when the playbook does not hold it.
+        func styleTitle(_ profileID: String?) -> String {
+            guard let profileID else { return "No style" }
+            return designStyles.first { $0.id == profileID }?.title ?? profileID
+        }
+
+        /// Opens the Designer sheet with its defaults: the active layout's style checked, else No style; the first
+        /// model; the intent path; the active layout's locked pieces kept when it has any; the plan shown to the model.
+        /// Reads the tally again.
+        func openDesigner() {
+            guard canDesign, let session, let activeVariant else { return }
+            let active = session.layout.provenance.profileID
+            let offered = designStyles
+            let checkedID = offered.contains { $0.id == active } ? active : nil
+            var styles = offered.map {
+                DesignerSheetState.Style(profileID: $0.id, title: $0.title, isChecked: $0.id == checkedID)
+            }
+            styles.append(.init(profileID: nil, title: "No style", isChecked: checkedID == nil))
+            let locked = session.layout.items.filter(\.locked).map { item in
+                var kept = item
+                kept.placedBy = .user
+                return kept
+            }
+            designerSheet = DesignerSheetState(
+                brief: "", styles: styles, modelName: modelChoices.first?.name ?? "",
+                keepsLockedPieces: !locked.isEmpty,
+                lockedItems: locked, layoutName: activeVariant)
+            Task { await refreshTally() }
+        }
+
+        /// The models the sheets offer.
+        var modelChoices: [ModelChoice] {
+            calls?.modelChoices ?? []
+        }
+
+        /// Reads the ledger's tally again.
+        func refreshTally() async {
+            guard let calls else {
+                callTally = nil
+                return
+            }
+            do throws(CallTallyError) {
+                callTally = .success(try await calls.tally())
+            } catch {
+                callTally = .failure(error)
+            }
+        }
+
+        func dismissDesigner() {
+            designerSheet = nil
+        }
+
+        /// Starts the run the Designer sheet describes, closing the sheet. The run carries on when another room is
+        /// selected; its layouts are added to the strip as they land, when their room is shown.
+        func startDesign() async {
+            guard let sheet = designerSheet, sheet.missing(tally: callTally) == nil, canDesign, let designer,
+                let openRoom
+            else { return }
+            designerSheet = nil
+            let request = DesignRequest(
+                roomSlug: openRoom.slug, briefText: sheet.brief, profileIDs: sheet.checkedProfileIDs,
+                modelName: sheet.modelName, path: sheet.path,
+                keptItems: sheet.keepsLockedPieces ? sheet.lockedItems : [], attachPlanImage: sheet.attachPlanImage)
+            designRun = DesignRunState(
+                kind: .design, roomSlug: openRoom.slug, modelName: sheet.modelName,
+                cards: request.profileIDs.enumerated().map { index, profileID in
+                    .init(id: index, title: styleTitle(profileID), stage: .queued)
+                })
+            let profiles = Dictionary(
+                StudioModel.profiles(in: playbook).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let store = openRoom.store
+            let room = openRoom.room
+            let library = DesignRunLibrary(house: house)
+            let playbook = playbook
+            let now = designClock
+            let timeZone = designTimeZone
+            let (events, sink) = AsyncStream.makeStream(of: DesignJobEvent.self)
+            let job = Task.detached(priority: .userInitiated) {
+                let record = await DesignJob.run(
+                    request, room: room, store: store, library: library, designer: designer, playbook: playbook,
+                    profiles: profiles, now: now, timeZone: timeZone, progress: { sink.yield($0) })
+                sink.finish()
+                return record
+            }
+            runJob = job
+            runTask = Task { [weak self] in
+                // Not canceled by a stop: it drains every event, so the layouts saved after the stop are shown too.
+                for await event in events {
+                    await self?.apply(event)
+                }
+                _ = await job.value
+                self?.finishRun()
+            }
+        }
+
+        private func apply(_ event: DesignJobEvent) async {
+            func set(_ index: Int, _ stage: DesignRunState.Stage, variant: String? = nil) {
+                guard var run = designRun, run.cards.indices.contains(index) else { return }
+                run.cards[index].stage = stage
+                if let variant { run.cards[index].variant = variant }
+                designRun = run
+            }
+            switch event {
+            case .queued(let index, _): set(index, .queued)
+            case .calling(let index, let since): set(index, .calling(since: since))
+            case .solving(let index): set(index, .solving)
+            case .repairing(let index): set(index, .repairing)
+            case .saved(let index, let variant, let isValid, let score):
+                set(index, .saved(isValid: isValid, score: score), variant: variant)
+                if let slug = designRun?.roomSlug { await addSavedVariant(variant, room: slug) }
+            case .failed(let index, let failure):
+                set(index, .failed("\(failure.kind.rawValue) — \(failure.message)"))
+            case .refused(let index, let words): set(index, .refused(words))
+            case .canceled(let index): set(index, .canceled)
+            case .recordNotSaved(let words):
+                notice = Notice(message: "The run's record could not be written: \(words)")
+            case .finished(let recordID):
+                designRun?.recordID = recordID
+            }
+        }
+
+        private func finishRun() {
+            designRun?.isFinished = true
+            runTask = nil
+            runJob = nil
+            Task { await refreshTally() }
+        }
+
+        /// Stops the run: the calls in flight end their CLIs, and no other call starts. Results already returned are
+        /// still saved (decision 373).
+        func stopRun() {
+            runJob?.cancel()
+        }
+
+        /// Takes a failed, refused or stopped card off the strip; a finished run's last card takes the run with it.
+        func dismissRunCard(_ id: Int) {
+            guard var run = designRun else { return }
+            run.cards.removeAll { $0.id == id && $0.stage.isEnded }
+            designRun = run.cards.isEmpty && run.isFinished ? nil : run
+        }
+
+        /// Clears a finished run's cards.
+        func dismissRun() {
+            guard designRun?.isFinished == true else { return }
+            designRun = nil
+            showsCritiqueResult = false
+        }
+
+        /// Returns once the run under way, if any, has ended and its events are applied; for tests and screenshots.
+        func waitForRun() async {
+            await runTask?.value
+        }
+
+        /// Returns once every card of the run has ended or is waiting on its model, and every saved layout is listed,
+        /// unchanged for a second; at most twenty seconds. For `--design` screenshots, whose script can hold a call
+        /// until it is stopped.
+        func waitForRunToSettle() async {
+            func settled() -> Bool {
+                guard let run = designRun else { return true }
+                if run.isFinished { return true }
+                let listed = Set(variants.map(\.id))
+                return run.cards.allSatisfy { card in
+                    switch card.stage {
+                    case .calling: true
+                    case .saved: card.variant.map(listed.contains) ?? false
+                    default: card.stage.isEnded
+                    }
+                }
+            }
+            for _ in 0..<200 {
+                if settled() {
+                    try? await Task.sleep(for: .seconds(1))
+                    if settled() { return }
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+        }
+
+        /// The cards the strip shows: the run's, when its room is selected, less those whose layout the strip lists.
+        var runCards: [DesignRunState.Card] {
+            guard let run = designRun, run.roomSlug == selectedRoom else { return [] }
+            let listed = Set(variants.map(\.id))
+            return run.cards.filter { card in
+                guard let variant = card.variant else { return true }
+                return run.kind == .critique || !listed.contains(variant)
+            }
+        }
+
+        // MARK: Critique
+
+        /// Opens the Critique sheet: the room's layouts, each checked when it is pinned in Compare All, else the active
+        /// and the reference when both are valid; invalid ones cannot be checked. The brief is the room's latest run's.
+        func openCritique() {
+            guard canCritique, let openRoom else { return }
+            let defaults: Set<String> =
+                mode == .compareAll
+                ? Set(pinnedVariants)
+                : Set([activeVariant, referenceVariant].compactMap { $0 })
+            let candidates = variants.map { entry in
+                CritiqueSheetState.Candidate(
+                    variant: entry.id, profileID: entry.profileID, score: entry.softScore, isValid: entry.isValid,
+                    isChecked: entry.isValid && defaults.contains(entry.id))
+            }
+            var sheet = CritiqueSheetState(
+                candidates: candidates,
+                brief: DesignRunLibrary(house: house).latestBrief(forRoom: openRoom.slug)?.text ?? "",
+                modelName: modelChoices.first?.name ?? "")
+            if mode == .edit, sheet.checked.count < 2 {
+                // Both must be valid; otherwise the owner checks them.
+                for index in sheet.candidates.indices { sheet.candidates[index].isChecked = false }
+            }
+            critiqueSheet = sheet
+            Task { await refreshTally() }
+        }
+
+        func dismissCritique() {
+            critiqueSheet = nil
+        }
+
+        /// Starts the critique the sheet describes, closing it.
+        func startCritique() async {
+            guard let sheet = critiqueSheet, sheet.missing(tally: callTally) == nil, canCritique, let critic,
+                let openRoom
+            else { return }
+            critiqueSheet = nil
+            let store = openRoom.store
+            let room = openRoom.room
+            let playbook = playbook
+            let candidates: [CritiqueCandidateInput]
+            do {
+                candidates = try sheet.checked.map { variant in
+                    let layout = try store.layout(variant: variant)
+                    return CritiqueCandidateInput(
+                        variant: variant, layout: layout, profile: StudioModel.profile(for: layout, in: playbook))
+                }
+            } catch {
+                notice = Notice(message: "A layout could not be read: \(String(describing: error))")
+                return
+            }
+            let call = CritiqueCall(
+                room: room,
+                brief: DesignBrief(
+                    text: sheet.brief, roomType: room.room.roomType, requiredZones: [], requiredKinds: [],
+                    keptItems: []),
+                candidates: candidates, modelName: sheet.modelName, rounds: sheet.rounds,
+                attachPlanImages: sheet.attachPlanImages, playbook: playbook)
+            designRun = DesignRunState(
+                kind: .critique, roomSlug: openRoom.slug, modelName: sheet.modelName,
+                cards: [.init(id: 0, title: "Critic", stage: .critic(call: 0, ofAtMost: sheet.mostCalls))])
+            let library = DesignRunLibrary(house: house)
+            let now = designClock
+            let timeZone = designTimeZone
+            let slug = openRoom.slug
+            let (events, sink) = AsyncStream.makeStream(of: CritiqueJobEvent.self)
+            let job = Task.detached(priority: .userInitiated) {
+                let record = await CritiqueJob.run(
+                    call, roomSlug: slug, store: store, library: library, critic: critic, now: now,
+                    timeZone: timeZone, progress: { sink.yield($0) })
+                sink.finish()
+                return record
+            }
+            runJob = job
+            runTask = Task { [weak self] in
+                for await event in events {
+                    await self?.apply(event)
+                }
+                let record = await job.value
+                self?.designRun?.critique = record.critique
+                self?.finishRun()
+            }
+        }
+
+        private func apply(_ event: CritiqueJobEvent) async {
+            func set(_ stage: DesignRunState.Stage, variant: String? = nil) {
+                guard var run = designRun, !run.cards.isEmpty else { return }
+                run.cards[0].stage = stage
+                if let variant { run.cards[0].variant = variant }
+                designRun = run
+            }
+            switch event {
+            case .progress(.call(let number, let atMost)): set(.critic(call: number, ofAtMost: atMost))
+            case .saved(let variant, _, _):
+                set(.chose(variant), variant: variant)
+                if let slug = designRun?.roomSlug { await addSavedVariant(variant, room: slug) }
+            case .choseNothing(let why): set(.choseNothing(why))
+            case .canceled: set(.canceled)
+            case .recordNotSaved(let words):
+                notice = Notice(message: "The critique's record could not be written: \(words)")
+            case .finished(let recordID): designRun?.recordID = recordID
+            }
+        }
+
+        /// Opens the critique's result sheet.
+        func showCritiqueResult() {
+            guard designRun?.kind == .critique, designRun?.critique != nil else { return }
+            showsCritiqueResult = true
+        }
+
+        // MARK: Quitting
+
+        /// The question to ask before quitting or closing the window, or `nil` when nothing the app started is under
+        /// way (decision 376).
+        var quitQuestion: String? {
+            if let run = designRun, !run.isFinished {
+                return "A designer or critique run is in progress. Stop it and quit?"
+            }
+            if extractionTask != nil { return "A piece description is being read. Stop it and quit?" }
+            return nil
+        }
+
+        /// Stops the run and the extraction under way, waits for them (at most `bound`, about the longest a canceled
+        /// call takes to end its CLIs), then ends every CLI left (`endChildProcesses`).
+        func stopEverything(bound: Duration = .seconds(12), endChildProcesses: @Sendable () async -> Void) async {
+            stopRun()
+            let run = runTask
+            let extraction = extractionTask
+            extraction?.cancel()
+            let waiting = Task {
+                await run?.value
+                _ = await extraction?.value
+            }
+            let deadline = Task {
+                try? await Task.sleep(for: bound)
+            }
+            // Whichever comes first: the tasks end, or the bound passes.
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { await waiting.value }
+                group.addTask { await deadline.value }
+                await group.next()
+                group.cancelAll()
+                deadline.cancel()
+            }
+            await endChildProcesses()
+        }
+    }
+#endif

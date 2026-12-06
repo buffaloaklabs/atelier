@@ -5,13 +5,32 @@
     import Foundation
     import SwiftUI
 
-    /// What the app gives the studio that its views cannot make themselves: the piece extraction, which needs a
-    /// model, from `AtelierStudioModels` (decision 310). Absent in tests and when no models are linked.
+    /// What the app gives the studio that its views cannot make themselves, each needing a model, from
+    /// `AtelierStudioModels`: the piece extraction (decision 310), the designer and the critic, the ledger's tally
+    /// (decision 371), and the end of every CLI they started (decision 376). Absent in tests and when no models are
+    /// linked.
     public struct StudioServices: Sendable {
         public var pieceExtractor: (any PieceExtracting)?
+        public var designer: (any DesignCalling)?
+        public var critic: (any CritiqueCalling)?
+        public var calls: (any CallLedgerReading)?
+        /// Ends every CLI the services started and waits until none is left.
+        public var endChildProcesses: @Sendable () async -> Void
+        /// Kills every CLI the services started, without waiting: the last resort as the app exits.
+        public var killChildProcesses: @Sendable () -> Void
 
-        public init(pieceExtractor: (any PieceExtracting)? = nil) {
+        public init(
+            pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
+            critic: (any CritiqueCalling)? = nil, calls: (any CallLedgerReading)? = nil,
+            endChildProcesses: @escaping @Sendable () async -> Void = {},
+            killChildProcesses: @escaping @Sendable () -> Void = {}
+        ) {
             self.pieceExtractor = pieceExtractor
+            self.designer = designer
+            self.critic = critic
+            self.calls = calls
+            self.endChildProcesses = endChildProcesses
+            self.killChildProcesses = killChildProcesses
         }
     }
 

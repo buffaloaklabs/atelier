@@ -356,11 +356,39 @@
         @ObservationIgnored var pickerGeneration = 0
         @ObservationIgnored var pieceFitCache: [String: CachedCell] = [:]
 
-        init(house: House, playbook: Playbook?, pieceExtractor: (any PieceExtracting)? = nil) {
+        // MARK: Designer runs (`StudioModel+Designer`)
+
+        /// The services' designer, critic and ledger tally, or `nil` (tests, and no models linked; decision 376).
+        @ObservationIgnored let designer: (any DesignCalling)?
+        @ObservationIgnored let critic: (any CritiqueCalling)?
+        @ObservationIgnored let calls: (any CallLedgerReading)?
+        /// The designer or critique run, under way or finished, whose cards the strip shows.
+        var designRun: DesignRunState?
+        var designerSheet: DesignerSheetState?
+        var critiqueSheet: CritiqueSheetState?
+        var showsCritiqueResult = false
+        var showsModelCalls = false
+        /// The ledger's tally as last read, or why it could not be read; `nil` before the first read.
+        var callTally: Result<CallTally, CallTallyError>?
+        /// The run's job, which `stopRun` cancels, and the task applying its events, which a stop leaves to drain.
+        @ObservationIgnored var runJob: Task<DesignRunRecord, Never>?
+        @ObservationIgnored var runTask: Task<Void, Never>?
+        /// The clock and time zone a run names its layouts by; `--now` and tests set the clock.
+        @ObservationIgnored var designClock: @Sendable () -> Date = { Date() }
+        @ObservationIgnored var designTimeZone: TimeZone = .current
+
+        init(
+            house: House, playbook: Playbook?, pieceExtractor: (any PieceExtracting)? = nil,
+            designer: (any DesignCalling)? = nil, critic: (any CritiqueCalling)? = nil,
+            calls: (any CallLedgerReading)? = nil
+        ) {
             self.house = house
             houseName = (try? house.manifest().name) ?? "Drawing Room"
             self.playbook = playbook
             self.pieceExtractor = pieceExtractor
+            self.designer = designer
+            self.critic = critic
+            self.calls = calls
             reloadRooms()
             reloadPieces()
             reloadImports()
@@ -643,6 +671,26 @@
             variants.removeAll { $0.id == name }
             thumbnails[name] = nil
             if referenceVariant == name { referenceVariant = nil }
+        }
+
+        /// Adds a variant a designer or critique run saved in the room `slug` to the strip, evaluated off the main actor
+        /// against the room the window holds, when that room is shown and the strip does not list it yet; after the
+        /// room's evaluation under way, which may list it already (decision 376).
+        func addSavedVariant(_ name: String, room slug: String) async {
+            guard selectedRoom == slug else { return }
+            await variantsTask?.value
+            guard let openRoom, openRoom.slug == slug, selectedRoom == slug,
+                !variants.contains(where: { $0.id == name })
+            else { return }
+            let store = openRoom.store
+            let room = openRoom.room
+            let playbook = playbook
+            let (entry, thumbnail) = await Task.detached(priority: .userInitiated) {
+                StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook)
+            }.value
+            guard selectedRoom == slug, !variants.contains(where: { $0.id == name }) else { return }
+            variants.append(entry)
+            thumbnails[name] = thumbnail
         }
 
         /// The active variant's key, `slug/variant`.

@@ -79,7 +79,10 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           `AtelierStudio`. `StudioModel` (the window's state, one `EditSession` per variant;
                           `StudioModel+Editing`, the drag, keys and inspector edits; `StudioModel+Style`, the layout's
                           style, its fit and the style gallery; `StudioModel+Room`, the room's type;
-                          `StudioModel+Pieces`, the catalog, the piece sheet and the model checks), `PiecesSection` (the
+                          `StudioModel+Pieces`, the catalog, the piece sheet and the model checks;
+                          `StudioModel+Designer`, designer and critique runs, their sheets' state and the quit
+                          question), `StudioAppDelegate` (quitting or closing the window during a run, the one public
+                          type besides `StudioApp` and `StudioServices`), `PiecesSection` (the
                           sidebar's PIECES) and `PieceSheet` (the piece form, the paste area and the model drop),
                           `StudioModel+PiecePicker` and `PiecePicker` (a piece checked in every layout of the room),
                           `StudioModel+Import` (the import mode: importing, adding, answering), `ImportsSection` (the
@@ -98,7 +101,8 @@ Sources/AtelierStudioModels/  macOS only: `StudioCallBudget` (one count of the s
                           the ledger, and the tally; decision 371) and `StudioPieceExtractor`, the piece extraction
                           through `ModelRegistry`, handed to the app as a `PieceExtracting` (decision 310);
                           `StudioDesigner` (one designer call over the generators and the solver; decision 374) and
-                          `StudioCritic` (the critique loop; decision 375)
+                          `StudioCritic` (the critique loop; decision 375), and `StudioAppSupport` (the app's
+                          `StudioServices` in one call, and the end of every CLI on quit; decision 376)
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Tests/AtelierUSDTests/    Tests for the USDZ export, which read each file back with USDKit
@@ -141,7 +145,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 
 ## Architecture summary
 
-`AtelierCore` holds everything that measures: geometry, contracts, units, JSON Schema, the design rules, the solver and repair, design profiles, their fit and deferral, the design playbook, edits, the plan renderer and project persistence. `AtelierDesigner` builds prompts and turns a model's answer into a layout (the direct path) or into a design intent the solver places (the intent path), `AtelierDevModels` runs the `claude` and `codex` CLIs as models, and `AtelierEvals` runs eval cases against models, counts calls and stores runs; `ARCHITECTURE.md` ("Models and evals") describes them, including the failure kinds, the ledger and a run's directory. `AtelierUSD` writes a room and layout as a USDZ file (`ARCHITECTURE.md`, "USDZ export"), and is the only target that imports USDKit. `AtelierCLIKit` wraps them in ArgumentParser commands, and `atelier` runs them. `AtelierStudio` is the Mac design studio's logic that needs no SwiftUI: the house library, the edit session with its undo, live checking during a drag, the canvas's gesture and geometry, and Compare All's table. `AtelierStudioUI` holds the studio's SwiftUI views and `StudioModel`, the window's state, which commits edits off the main actor in the order asked, and exports only `StudioApp`, the one thing the app uses (decision 300); `swift test` compiles it, so `just check` catches a broken view without `xcodebuild`. `AtelierStudioModels` (macOS only) connects the studio to the models and the ledger: `StudioPieceExtractor`, which the app hands to `StudioApp(services:)`, so the views link no model. `Apps/AtelierMac` is Drawing Room, the app that runs it, built by `just mac-app` (`ARCHITECTURE.md`, "Design studio").
+`AtelierCore` holds everything that measures: geometry, contracts, units, JSON Schema, the design rules, the solver and repair, design profiles, their fit and deferral, the design playbook, edits, the plan renderer and project persistence. `AtelierDesigner` builds prompts and turns a model's answer into a layout (the direct path) or into a design intent the solver places (the intent path), `AtelierDevModels` runs the `claude` and `codex` CLIs as models, and `AtelierEvals` runs eval cases against models, counts calls and stores runs; `ARCHITECTURE.md` ("Models and evals") describes them, including the failure kinds, the ledger and a run's directory. `AtelierUSD` writes a room and layout as a USDZ file (`ARCHITECTURE.md`, "USDZ export"), and is the only target that imports USDKit. `AtelierCLIKit` wraps them in ArgumentParser commands, and `atelier` runs them. `AtelierStudio` is the Mac design studio's logic that needs no SwiftUI: the house library, the edit session with its undo, live checking during a drag, the canvas's gesture and geometry, and Compare All's table. `AtelierStudioUI` holds the studio's SwiftUI views and `StudioModel`, the window's state, which commits edits off the main actor in the order asked, and exports only `StudioApp`, the one thing the app uses (decision 300); `swift test` compiles it, so `just check` catches a broken view without `xcodebuild`. `AtelierStudioModels` (macOS only) connects the studio to the models and the ledger: `StudioCallBudget` (one count of calls per launch), `StudioPieceExtractor`, `StudioDesigner` and `StudioCritic`, which the app hands to `StudioApp(services:)` through `StudioAppSupport.services()`, so the views link no model. `Apps/AtelierMac` is Drawing Room, the app that runs it, built by `just mac-app` (`ARCHITECTURE.md`, "Design studio").
 
 ## Contracts
 
