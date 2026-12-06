@@ -78,7 +78,11 @@ let package = Package(
         .testTarget(name: "AtelierStudioUITests", dependencies: ["AtelierStudioUI", "AtelierStudio"]),
         .testTarget(
             name: "AtelierStudioModelsTests",
-            dependencies: ["AtelierStudioModels", "AtelierDesignerTestSupport", "AtelierEvals"]
+            dependencies: [
+                "AtelierStudioModels", "AtelierDesignerTestSupport", "AtelierEvals",
+                // The stand-in `claude` behind `ClaudeCodeLanguageModel`; macOS only.
+                .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
+            ]
         ),
         .testTarget(
             name: "AtelierCLIKitTests",

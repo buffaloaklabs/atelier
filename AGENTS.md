@@ -96,7 +96,8 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           command line) and `WindowSnapshot`
 Sources/AtelierStudioModels/  macOS only: `StudioCallBudget` (one count of the studio's calls per launch, every call in
                           the ledger, and the tally; decision 371) and `StudioPieceExtractor`, the piece extraction
-                          through `ModelRegistry`, handed to the app as a `PieceExtracting` (decision 310)
+                          through `ModelRegistry`, handed to the app as a `PieceExtracting` (decision 310);
+                          `StudioDesigner` (one designer call over the generators and the solver; decision 374)
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Tests/AtelierUSDTests/    Tests for the USDZ export, which read each file back with USDKit

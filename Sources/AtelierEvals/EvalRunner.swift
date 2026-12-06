@@ -599,13 +599,20 @@ private enum Generator: Sendable {
     }
 }
 
-/// Lets one solve run at a time, in the order they asked: the model calls of a run overlap, its solves do not.
-actor SolveGate {
+/// Lets one solve run at a time, in the order they asked: the model calls of a run overlap, its solves do not. `eval run`
+/// keeps one per run; the studio shares `shared` across the process (decision 374).
+public actor SolveGate {
+    /// The studio's gate, one per process.
+    public static let shared = SolveGate()
+
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
-    /// Returns once no other solve holds the gate; the caller must `release()` it.
-    func acquire() async {
+    public init() {}
+
+    /// Returns once no other solve holds the gate; the caller must `release()` it. The wait cannot be canceled: a
+    /// canceled solve queued here waits for the one ahead of it, which is itself canceled and returns between stages.
+    public func acquire() async {
         guard busy else {
             busy = true
             return
@@ -614,11 +621,20 @@ actor SolveGate {
     }
 
     /// Hands the gate to the next waiting solve, or frees it.
-    func release() {
+    public func release() {
         if waiting.isEmpty {
             busy = false
         } else {
             waiting.removeFirst().resume()
         }
+    }
+
+    /// Runs `work` holding the gate: acquires it, runs `work` outside the actor, since an actor is reentrant across a
+    /// suspension and a solve awaited inside it would let the next one in, and releases it.
+    public nonisolated func run<T: Sendable>(_ work: @Sendable () async -> T) async -> T {
+        await acquire()
+        let result = await work()
+        await release()
+        return result
     }
 }
