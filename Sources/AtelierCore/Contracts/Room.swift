@@ -2,8 +2,14 @@ import Foundation
 
 /// A room as captured or hand-authored: the geometric truth that nothing in a design may move.
 public struct Room: Codable, Sendable, Equatable {
-    /// Version 2 adds `ceilingPeakHeight` (decision 364); a build that reads version 1 refuses a version-2 room.
+    /// Version 2 adds `ceilingPeakHeight` (decision 364); a build that reads version 1 refuses a version-2 room. A
+    /// room is written at the lowest version that holds it (`schemaVersion(for:)`), so a flat room stays version 1.
     public static let currentSchemaVersion = 2
+
+    /// The lowest version that holds a room with this peak: 2 when it has one, else 1.
+    public static func schemaVersion(forPeak peak: Double?) -> Int {
+        peak == nil ? 1 : 2
+    }
 
     public var schemaVersion: Int
     public var id: String
@@ -27,7 +33,7 @@ public struct Room: Codable, Sendable, Equatable {
     public var mainEntryID: String?
 
     public init(
-        schemaVersion: Int = Room.currentSchemaVersion,
+        schemaVersion: Int? = nil,
         id: String,
         name: String,
         roomType: RoomType,
@@ -40,7 +46,7 @@ public struct Room: Codable, Sendable, Equatable {
         mainEntryID: String? = nil,
         ceilingPeakHeight: Double? = nil
     ) {
-        self.schemaVersion = schemaVersion
+        self.schemaVersion = schemaVersion ?? Room.schemaVersion(forPeak: ceilingPeakHeight)
         self.id = id
         self.name = name
         self.roomType = roomType

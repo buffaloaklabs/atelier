@@ -95,7 +95,9 @@
 
         /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist.
         func addFoundRoom(_ index: Int, name: String, ceilingHeight: Double, roomType: RoomType) async {
-            guard let review = importReview else { return }
+            guard let review = importReview, !isAnswering else { return }
+            isAnswering = true
+            defer { isAnswering = false }
             let library = importLibrary
             let id = review.record.id
             let result = await Task.detached(priority: .userInitiated) {
@@ -129,7 +131,9 @@
 
         /// Fixes a pending found room that does not validate (decision 357) with `answer`; Add to House follows.
         func fixFoundRoom(_ index: Int, with answer: RoomAnswer) async {
-            guard let review = importReview else { return }
+            guard let review = importReview, !isAnswering else { return }
+            isAnswering = true
+            defer { isAnswering = false }
             let library = importLibrary
             let id = review.record.id
             let result = await Task.detached(priority: .userInitiated) {

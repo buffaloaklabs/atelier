@@ -81,8 +81,10 @@ public struct AnnotationChecklist: Sendable, Equatable {
         open += Self.measureRows(room: room, unconfirmed: unconfirmed)
         answered = Self.answeredRows(room: room)
         let listed = Set(open.compactMap(\.subject))
+        // Under a highest point a window answers to the peak, so only doors and passages bound the ceiling.
         atCeiling = room.openings.filter {
             !listed.contains($0.id) && $0.sillHeight + $0.height >= room.ceilingHeight - 1e-6
+                && (room.ceilingPeakHeight == nil || $0.kind != .window)
         }.map { opening in
             Row(
                 id: "top-\(opening.id)", title: opening.id,
@@ -103,11 +105,21 @@ public struct AnnotationChecklist: Sendable, Equatable {
         let title = "Problem \(number)"
         if let opening = opening(named: issue, in: room), issue.path.hasSuffix("/height") {
             let top = opening.sillHeight + opening.height
+            // A window may rise into a vault; a door or passage stops at the walls (decision 369).
+            guard opening.kind == .window else {
+                return Row(
+                    id: id, title: title,
+                    detail: "\(opening.id) rises to \(Length.feetAndInches(top)), above the "
+                        + "\(Length.feetAndInches(room.ceilingHeight)) ceiling: correct the opening, or the ceiling",
+                    editor: .measurement(openingID: opening.id), subject: opening.id, isOpen: true, group: .problem,
+                    proposal: nil, alternative: .ceilingHeight)
+            }
+            let limit = room.ceilingPeakHeight == nil ? "ceiling" : "highest point"
             return Row(
                 id: id, title: title,
                 detail: "\(opening.id) rises to \(Length.feetAndInches(top)), above the "
-                    + "\(Length.feetAndInches(room.openingLimit)) \(room.ceilingPeakHeight == nil ? "ceiling" : "highest point"): "
-                    + "set the room's highest point, or correct the opening",
+                    + "\(Length.feetAndInches(room.openingLimit)) \(limit): set the room's highest point, or correct "
+                    + "the opening",
                 editor: .measurement(openingID: opening.id), subject: opening.id, isOpen: true, group: .problem,
                 proposal: nil, alternative: .ceilingPeak)
         }

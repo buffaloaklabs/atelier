@@ -187,4 +187,30 @@ struct HostileInputTests {
         #expect(kind == .typeRegular)
         #expect(try Data(contentsOf: copy) == Data(contentsOf: real.appending(path: "plan.xml")))
     }
+
+    @Test func anUnreadableCeilingIsAProblemTheCeilingEditorFixes() throws {
+        for value in ["nan", "inf", "-2.4", "tall"] {
+            let found = try #require(
+                try run(
+                    plan {
+                        $0.replacingOccurrences(
+                            of: "ceilingHeight\">2.5</value></values>\n<door",
+                            with: "ceilingHeight\">\(value)</value></values>\n<door")
+                    }
+                ).rooms.first)
+            #expect(found.issues.contains { $0.path == "/ceilingHeight" }, "\(value)")
+        }
+        let floorBad = try #require(
+            try run(
+                plan {
+                    $0.replacingOccurrences(
+                        of: "<value key=\"ceilingHeight\">2.5</value></values></symbolInstance>",
+                        with: "<value key=\"ceilingHeight\">nan</value></values></symbolInstance>"
+                    )
+                    .replacingOccurrences(
+                        of: "<values><value key=\"ceilingHeight\">2.5</value></values>\n<door", with: "<door")
+                }
+            ).rooms.first)
+        #expect(floorBad.issues.contains { $0.path == "/ceilingHeight" && $0.problem.contains("floor's") })
+    }
 }

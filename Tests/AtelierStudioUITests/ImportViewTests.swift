@@ -78,9 +78,11 @@
         }
 
         @Test func theAddSheetsCeilingFieldReadsFeetAndInches() async throws {
-            #expect(abs(try #require(AddRoomForm.ceiling(from: "8' 6\"")) - 2.5908) < 1e-9)
-            #expect(AddRoomForm.ceiling(from: "8′ 6″").map { abs($0 - 2.5908) < 1e-9 } == true)
-            #expect(AddRoomForm.ceiling(from: "tall") == nil)
+            var entry = LengthEntry(2.44)
+            entry.text = "8' 6\""
+            #expect(abs(try #require(entry.value) - 2.5908) < 1e-9)
+            entry.text = "tall"
+            #expect(entry.value == nil)
             let model = try await importing(traps: false)
             let found = try #require(model.importReview?.found)
             let form = AddRoomForm(index: 0, found: found)

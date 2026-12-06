@@ -247,4 +247,19 @@ struct ImportLibraryTests {
         #expect(listing.problems.count == 1)
         #expect(listing.problems[0].contains("newer than version 1"))
     }
+
+    @Test func aFixKeepsTheProblemsFoundWhileReading() throws {
+        let (directory, house, plan) = try setUp(traps: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let library = ImportLibrary(house: house)
+        var record = try library.create(from: plan, at: date)
+        let laundry = try #require(record.rooms.firstIndex { $0.name == "Made-up Laundry" })
+        record.rooms[laundry].issues.insert(
+            ValidationIssue(path: "/import", problem: "A doorhinged has no width, so it was left out."), at: 0)
+        let file = library.url.appending(path: "\(record.id)/import.json")
+        try (ContractCoding.encoder.encode(record) + Data("\n".utf8)).write(to: file)
+        let fixed = try library.fix(laundry, of: record.id, with: .ceilingPeak(2.6))
+        #expect(fixed.issues.map(\.path) == ["/import"])
+        #expect(!fixed.canAdd)
+    }
 }

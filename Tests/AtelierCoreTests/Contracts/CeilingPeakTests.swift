@@ -64,8 +64,8 @@ struct CeilingPeakTests {
 
     @Test func withAPeakTheCeilingMayBeLowered() throws {
         let room = try vaulted(peak: 3.35).validated()
-        let lowered = try room.answering(.ceilingHeight(2.1))
-        #expect(lowered.ceilingHeight == 2.1 && lowered.walls.allSatisfy { $0.height == 2.1 })
+        let lowered = try room.answering(.ceilingHeight(2.05))
+        #expect(lowered.ceilingHeight == 2.05 && lowered.walls.allSatisfy { $0.height == 2.05 })
         #expect(throws: RoomAnswerError.self) { try room.answering(.ceilingHeight(3.4)) }
     }
 
@@ -82,5 +82,47 @@ struct CeilingPeakTests {
         #expect(throws: ValidationError.self) { try newer.validated() }
         let flat = try ContractCoding.encoder.encode(try vaulted(peak: nil).answering(.ceilingHeight(3.0)))
         #expect(!String(decoding: flat, as: UTF8.self).contains("ceilingPeakHeight"))
+    }
+
+    // MARK: The lowest version that holds a room (decision 364, as amended by 369)
+
+    @Test func aVersionOneRoomGivenAPeakIsWrittenAsVersionTwo() throws {
+        let room = try FixtureCatalog().room("living-rect")
+        #expect(room.schemaVersion == 1)
+        let peaked = try room.validated().answering(.ceilingPeak(3.0))
+        #expect(peaked.schemaVersion == 2)
+        let data = try ContractCoding.encoder.encode(peaked)
+        #expect(try JSONSerialization.jsonObject(with: data) as? [String: Any] != nil)
+        #expect((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["schemaVersion"] as? Int == 2)
+        // A reader of version 1 refuses it as newer, not as malformed.
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(
+            at: directory.appendingPathComponent("Room.atelier"), name: "Room", room: try room.validated())
+        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "room.json", found: 2, supported: 1)) {
+            _ = try store.decode(Room.self, from: data, file: "room.json", supported: 1)
+        }
+        // Clearing the peak writes it at version 1 again.
+        #expect(try peaked.answering(.ceilingPeak(nil)).schemaVersion == 1)
+    }
+
+    @Test func aFlatRoomIsStillWrittenAsVersionOne() throws {
+        let flat = try vaulted(peak: nil).answering(.ceilingHeight(3.0))
+        #expect(flat.schemaVersion == 1)
+        #expect(try vaulted(peak: nil).applying(.ceilingHeight(3.0)).validated().schemaVersion == 1)
+        var readAsTwo = flat
+        readAsTwo.schemaVersion = 2
+        #expect(try readAsTwo.validated().schemaVersion == 1)
+        let data = try ContractCoding.encoder.encode(flat)
+        #expect((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["schemaVersion"] as? Int == 1)
+    }
+
+    @Test func aDoorStillBoundsTheCeilingUnderAPeak() throws {
+        let room = try vaulted(peak: 3.35).validated()
+        #expect(room.lowestCeiling == 2.0)  // door-1's top; the window answers to the peak
+        #expect(throws: RoomAnswerError.self) { try room.answering(.ceilingHeight(1.5)) }
+        var tallDoor = vaulted(peak: 3.35)
+        tallDoor.openings[0].height = 2.5  // above the 2.24 m walls, below the peak
+        #expect(throws: ValidationError.self) { try tallDoor.validated() }
     }
 }

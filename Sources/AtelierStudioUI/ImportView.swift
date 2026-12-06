@@ -90,12 +90,6 @@
             proposedType = found.proposals.roomType
         }
 
-        /// The ceiling typed, in meters: feet and inches or meters, as `Length.parse` reads them; `nil` when it is not a
-        /// length.
-        static func ceiling(from text: String) -> Double? {
-            Length.parse(text).flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
-        }
-
         /// The types offered: MagicPlan's proposal first when there is one, then the rest.
         var choices: [RoomType] {
             guard let proposedType else { return RoomTypeText.choices }
@@ -135,7 +129,7 @@
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Button("Add to House…") { adding = AddRoomForm(index: review.selectedRoom, found: found) }
-                        .disabled(!found.canAdd)
+                        .disabled(!found.canAdd || model.isAnswering)
                     Button("Skip") { model.skipFoundRoom(review.selectedRoom) }
                         .disabled(found.isAdded || found.status == .skipped)
                     Spacer()
@@ -158,8 +152,12 @@
                             )
                             .id(AnswerEditor.identity(scope: scope, row: row, room: found.room))
                             if let alternative = row.alternative {
-                                Text("Or set the room's highest point, for a vaulted or sloped ceiling:")
-                                    .font(.caption.weight(.semibold))
+                                Text(
+                                    alternative == .ceilingPeak
+                                        ? "Or set the room's highest point, for a vaulted or sloped ceiling:"
+                                        : "Or raise the ceiling:"
+                                )
+                                .font(.caption.weight(.semibold))
                                 AnswerEditor(
                                     room: found.room, row: row.editing(alternative), proposals: .none, isFixing: true,
                                     save: { answer in await model.fixFoundRoom(review.selectedRoom, with: answer) },

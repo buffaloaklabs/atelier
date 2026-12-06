@@ -25,6 +25,8 @@ struct MagicPlanPlanFile: Sendable {
         /// Each floor-level `<symbolInstance>`'s own `<values>`, keyed by its `id` (such as `W-1-0`), which is what a
         /// wall item's `symbolInstance` attribute names; never by its `uid`.
         var symbolValues: [String: [String: String]]
+        /// The floor's ceiling height, present but not a length (decision 369).
+        var ceilingProblem: String?
     }
 
     struct Room: Sendable, Equatable {
@@ -45,6 +47,8 @@ struct MagicPlanPlanFile: Sendable {
         /// What could not be read: a number missing, not a number or not finite, a wall index that is not one. An
         /// item that cannot be read is left out and named here (decision 365).
         var problems: [String] = []
+        /// The room's ceiling height, present but not a length (decision 369).
+        var ceilingProblem: String?
     }
 
     struct WallItem: Sendable, Equatable {
@@ -247,7 +251,12 @@ private final class Reader: NSObject, XMLParserDelegate {
                     let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
                     switch key {
                     case "floorName" where !value.isEmpty: floors[floors.count - 1].name = value
-                    case "ceilingHeight": floors[floors.count - 1].ceilingHeight = Double(value).flatMap(positive)
+                    case "ceilingHeight":
+                        floors[floors.count - 1].ceilingHeight = Double(value).flatMap(positive)
+                        if floors[floors.count - 1].ceilingHeight == nil {
+                            floors[floors.count - 1].ceilingProblem =
+                                "The floor's ceiling height \"\(value.prefix(40))\" is not a length."
+                        }
                     case "interiorWallWidth":
                         floors[floors.count - 1].interiorWallWidth = Double(value).flatMap(positive)
                     default: break
@@ -257,7 +266,11 @@ private final class Reader: NSObject, XMLParserDelegate {
             valueKey = nil
         case ["plan", "floor", "floorRoom", "values", "value"]:
             if valueKey == "ceilingHeight" {
-                room?.ceilingHeight = Double(text.trimmingCharacters(in: .whitespacesAndNewlines)).flatMap(positive)
+                let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                room?.ceilingHeight = Double(value).flatMap(positive)
+                if room?.ceilingHeight == nil {
+                    room?.ceilingProblem = "The room's ceiling height \"\(value.prefix(40))\" is not a length."
+                }
             }
             valueKey = nil
         case ["plan", "floor", "symbolInstance"]:

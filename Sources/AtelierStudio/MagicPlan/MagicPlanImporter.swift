@@ -97,6 +97,7 @@ public struct MagicPlanImporter: Sendable {
         /// What keeps the room from being added, found while reading it: a value that could not be read, an opening
         /// left out (decision 365).
         var problems: [String] = []
+        var ceilingProblem: String?
 
         func edge(_ index: Int) -> Segment {
             Segment(a: vertices[index], b: vertices[(index + 1) % vertices.count])
@@ -177,9 +178,12 @@ public struct MagicPlanImporter: Sendable {
                 .info("ceiling", "No ceiling height for the room or its floor: MagicPlan's default.", value: ceiling))
         }
         if Self.outdoorTypes.contains(room.type) { unconfirmed = false }
+        // An unreadable ceiling on the chain is listed, never a silent fallback; the ceiling editor fixes it.
+        let ceilingProblem = room.ceilingProblem ?? (room.ceilingHeight == nil ? floor.ceilingProblem : nil)
         var draft = Draft(
             name: name, proposedType: Self.proposedType(room.type), vertices: vertices, ceiling: ceiling,
-            ceilingUnconfirmed: unconfirmed, ceilingSource: source, openings: [], log: log, problems: room.problems)
+            ceilingUnconfirmed: unconfirmed, ceilingSource: source, openings: [], log: log, problems: room.problems,
+            ceilingProblem: ceilingProblem)
         var skipped = 0
         var defaulted = 0
         for item in room.items {
@@ -198,15 +202,15 @@ public struct MagicPlanImporter: Sendable {
                 draft.problems.append("A \(item.symbolID) stands on a wall of no length, so it was left out.")
                 continue
             }
+            guard item.width > 0 else {
+                draft.problems.append("A \(item.symbolID) has no width, or a negative one, so it was left out.")
+                continue
+            }
             guard let span = span(center: item.u * wall.length, width: item.width, wall: wall.length, item, &draft.log)
             else {
                 draft.problems.append(
                     "A \(item.symbolID) on wall \(item.wallIndex + 1) runs past the end of its wall, so it was left out."
                 )
-                continue
-            }
-            guard item.width > 0 else {
-                draft.problems.append("A \(item.symbolID) has no width, so it was left out.")
                 continue
             }
             var opening = DraftOpening(
@@ -452,6 +456,12 @@ public struct MagicPlanImporter: Sendable {
                     path: "/import",
                     problem: "\(openings.count - final.openings.count) opening(s) could not be placed on their walls, "
                         + "so they were left out."))
+        }
+        if let ceilingProblem = draft.ceilingProblem {
+            problems.append(
+                ValidationIssue(
+                    path: "/ceilingHeight",
+                    problem: ceilingProblem + " Imported at \(Length.feetAndInches(draft.ceiling)); give the ceiling."))
         }
         let issues = problems + validation
         for issue in issues {

@@ -91,6 +91,10 @@ extension Room {
 
         guard let polygon else { return (self, issues.items) }
         var room = self
+        // Written at the lowest version that holds it (decision 364), once a too-new version has been reported.
+        if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
+            room.schemaVersion = Room.schemaVersion(forPeak: ceilingPeakHeight)
+        }
         room.outline = polygon.vertices
         room.walls = rebuiltWalls
         room.openings = movedOpenings
@@ -248,11 +252,15 @@ extension Room {
                 continue
             }
             if let peak = ceilingPeakHeight, peak.isFinite {
-                if opening.sillHeight + opening.height > peak + 1e-6 {
+                // Under a vault a window may rise to the peak; a door or passage still stops at the wall's height.
+                let limit = opening.kind == .window ? peak : wall.height
+                if opening.sillHeight + opening.height > limit + 1e-6 {
                     issues.add(
                         "\(path)/height",
-                        "reaches \(meters(opening.sillHeight + opening.height)) above the floor, higher than the "
-                            + "room's highest point (\(meters(peak)))")
+                        "reaches \(meters(opening.sillHeight + opening.height)) above the floor, higher than "
+                            + (opening.kind == .window
+                                ? "the room's highest point (\(meters(peak)))"
+                                : "wall '\(wall.id)' (\(meters(wall.height))); a door or passage stops at the walls"))
                 }
             } else if opening.sillHeight + opening.height > wall.height + 1e-6 {
                 issues.add(

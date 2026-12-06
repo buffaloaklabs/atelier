@@ -106,7 +106,7 @@ struct ContractCodingTests {
     }
 
     @Test func topLevelFilesCarrySchemaVersion() throws {
-        #expect(try jsonObject(Samples.room)["schemaVersion"] as? Int == Room.currentSchemaVersion)
+        #expect(try jsonObject(Samples.room)["schemaVersion"] as? Int == 1)
         #expect(try jsonObject(Samples.layout)["schemaVersion"] as? Int == 1)
         #expect(try jsonObject(Samples.intent)["schemaVersion"] as? Int == 1)
         #expect(try jsonObject(Samples.manifest)["schemaVersion"] as? Int == 1)

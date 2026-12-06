@@ -182,9 +182,11 @@ public struct ImportLibrary: Sendable {
         try write(record)
     }
 
-    /// Fixes a found room that does not validate (decision 357): `answer`, a `.ceilingHeight` or `.measurement`,
-    /// through `Room.applying`, then `normalized()`; the record keeps the new room and its issues, and drops any
-    /// unconfirmed value the answer set. Refused for a room already added.
+    /// Fixes a found room that does not validate (decision 357): `answer`, a `.ceilingHeight`, `.ceilingPeak` or
+    /// `.measurement`, through `Room.applying`, then `normalized()`; the record keeps the new room and its issues, and
+    /// drops any unconfirmed value the answer set. Problems found while reading (`/import`) stay, since no answer here
+    /// fixes them; an unreadable ceiling (`/ceilingHeight` from the import) stays until a ceiling is given. Refused for
+    /// a room already added.
     @discardableResult
     public func fix(_ index: Int, of id: String, with answer: RoomAnswer) throws(ImportLibraryError) -> FoundRoom {
         var record = try record(id)
@@ -197,7 +199,11 @@ public struct ImportLibrary: Sendable {
         } catch {
             throw .answer(error)
         }
-        (found.room, found.issues) = applied.normalized()
+        let isCeiling = if case .ceilingHeight = answer { true } else { false }
+        let kept = found.issues.filter { $0.path == "/import" || ($0.path == "/ceilingHeight" && !isCeiling) }
+        let (room, issues) = applied.normalized()
+        found.room = room
+        found.issues = kept + issues.filter { !kept.contains($0) }
         found.unconfirmed.removeAll { Self.answer(answer, settles: $0) }
         record.rooms[index] = found
         try write(record)

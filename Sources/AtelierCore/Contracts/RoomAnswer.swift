@@ -256,14 +256,21 @@ extension Room {
                 }
             }
             room.ceilingPeakHeight = peak
+            room.schemaVersion = Room.schemaVersion(forPeak: peak)
         }
         return room
     }
 
-    /// The lowest ceiling an answer may give: the top of the highest opening, or zero in a room without one; with a
-    /// highest point set, the openings answer to it instead, so only zero.
+    /// The lowest ceiling an answer may give: the top of the highest opening, or zero in a room without one. With a
+    /// highest point set, windows answer to the peak, but doors and passages still bound the ceiling: the vault lets
+    /// windows rise, not doors (decision 369).
     public var lowestCeiling: Double {
-        ceilingPeakHeight != nil ? 0 : highestOpeningTop
+        ceilingPeakHeight != nil ? highestWayTop : highestOpeningTop
+    }
+
+    /// The top of the highest door, closet door or passage, or zero in a room without one.
+    public var highestWayTop: Double {
+        openings.filter { $0.kind != .window }.map { $0.sillHeight + $0.height }.max() ?? 0
     }
 
     /// The top of the highest opening, or zero in a room without one.
