@@ -30,8 +30,8 @@ struct SolverProfilePinTests {
             ["japandi", "mid-century-modern", "eclectic-bohemian"].map { (name, $0) }
         }
 
-    /// The digests (`SolverProfileTests.digest`) of the encoded outputs of `pinnedCases`, measured at the branch's
-    /// base, `b1e742f`: in a release build with `SolverFixtures.options`, in a debug build with
+    /// The digests (`SolverProfileTests.digest`) of the encoded outputs of `pinnedCases`, measured at `b1e742f`
+    /// and unchanged on `main` at `a8c9609`: in a release build with `SolverFixtures.options`, in a debug build with
     /// `SolverFixtures.small`, seed 1.
     static let pinned: [String: [String: UInt64]] =
         SolverFixtures.isOptimized

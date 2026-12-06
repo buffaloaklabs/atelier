@@ -41,9 +41,8 @@ enum GroupTendencies {
 
     /// The group `symmetry` and `focalAxisOffset` read: the conversation or media zone with a focal point whose
     /// position and axis are known (`FocalAxis.of`), holding the most floor items other than its focal item, the first
-    /// in zone order on a tie. `axis` is its `FocalAxis`, `zoneID` the zone's ID, `focalID` its focal item's ID when
-    /// the focal point is an item, and `members` the zone's floor items but the focal item, in order of their IDs;
-    /// `nil` with no such zone. The search under a profile that seeks an axis reads the same group (`HillClimb`).
+    /// in zone order on a tie. `axis` is its `FocalAxis`, and `members` the zone's floor items but the focal item, in
+    /// order of their IDs; `nil` with no such zone.
     static func mainGroup(_ input: TendencyInput) -> MainGroup? {
         let room = input.room.room
         var best: MainGroup?
@@ -55,7 +54,7 @@ enum GroupTendencies {
             // `floorItems` is in order of IDs already; sorting again keeps that order whatever builds the input.
             let members = input.floorItems.filter { $0.zoneID == zone.id && $0.id != focalID }.sorted { $0.id < $1.id }
             if members.count > (best?.members.count ?? -1) {
-                best = MainGroup(axis: axis, zoneID: zone.id, focalID: focalID, members: members)
+                best = MainGroup(axis: axis, members: members)
             }
         }
         return best
@@ -64,8 +63,6 @@ enum GroupTendencies {
     /// What `mainGroup` returns.
     struct MainGroup {
         var axis: FocalAxis
-        var zoneID: String
-        var focalID: String?
         var members: [PlacedItem]
     }
 
