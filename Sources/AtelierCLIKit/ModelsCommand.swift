@@ -36,7 +36,7 @@ public struct ModelsCommand: AsyncParsableCommand {
                 do {
                     let descriptor = try environment.resolveModel(name)
                     console.output(
-                        "\(name)  \(ModelsCommand.words(descriptor.billing))  concurrency \(descriptor.concurrency)")
+                        "\(name)  \(descriptor.billing.words)  concurrency \(descriptor.concurrency)")
                 } catch {
                     console.output("\(name)  unavailable: \(error)")
                 }
@@ -118,15 +118,6 @@ public struct ModelsCommand: AsyncParsableCommand {
 
     static func seconds(_ duration: Duration) -> Double {
         Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
-    }
-
-    static func words(_ billing: Billing) -> String {
-        switch billing {
-        case .subscription: "subscription"
-        case .api: "API"
-        case .privateCloudCompute: "Private Cloud Compute"
-        case .none: "free"
-        }
     }
 }
 

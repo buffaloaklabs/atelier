@@ -44,10 +44,11 @@ struct CritiqueLoopTests {
         let fixture = try CritiqueFixture.livingRect(candidates: 1)
         let sofa = fixture.keptItemID
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.revise(
-                CritiqueAnswers.move(sofa, 2.0, 2.0), CritiqueAnswers.rotate(sofa, 90), CritiqueAnswers.remove(sofa)),
-            CritiqueAnswers.keep,
-            CritiqueAnswers.choose(fixture.ids[0]),
+            ScriptedCritiqueAnswers.revise(
+                ScriptedCritiqueAnswers.move(sofa, 2.0, 2.0), ScriptedCritiqueAnswers.rotate(sofa, 90),
+                ScriptedCritiqueAnswers.remove(sofa)),
+            ScriptedCritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.choose(fixture.ids[0]),
         ])
         let outcome = await CritiqueLoop.scripted(model).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -73,9 +74,9 @@ struct CritiqueLoopTests {
 
         var revision: String {
             switch self {
-            case .repairedAndKept: CritiqueAnswers.move("plant-1", 3.4, 0.4)
-            case .underTheFloor: CritiqueAnswers.move("coffee-table-1", 1.8, 1.5)
-            case .repairRejects: CritiqueAnswers.move("armchair-1", 2.6, 4.4)
+            case .repairedAndKept: ScriptedCritiqueAnswers.move("plant-1", 3.4, 0.4)
+            case .underTheFloor: ScriptedCritiqueAnswers.move("coffee-table-1", 1.8, 1.5)
+            case .repairRejects: ScriptedCritiqueAnswers.move("armchair-1", 2.6, 4.4)
             }
         }
     }
@@ -85,7 +86,8 @@ struct CritiqueLoopTests {
         let fixture = try CritiqueFixture.livingRect(candidates: 1)
         let original = fixture.candidates[0].layout
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.revise(revision.revision), CritiqueAnswers.keep, CritiqueAnswers.choose(fixture.ids[0]),
+            ScriptedCritiqueAnswers.revise(revision.revision), ScriptedCritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.choose(fixture.ids[0]),
         ])
         let outcome = await CritiqueLoop.scripted(model).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -137,9 +139,9 @@ struct CritiqueLoopTests {
     @Test func aLaterRoundsRecordCarriesTheStartingScore() async throws {
         let fixture = try CritiqueFixture.livingRect(candidates: 1)
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.revise(AppliedRevision.repairedAndKept.revision),
-            CritiqueAnswers.revise(AppliedRevision.underTheFloor.revision),
-            CritiqueAnswers.keep, CritiqueAnswers.choose(fixture.ids[0]),
+            ScriptedCritiqueAnswers.revise(AppliedRevision.repairedAndKept.revision),
+            ScriptedCritiqueAnswers.revise(AppliedRevision.underTheFloor.revision),
+            ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose(fixture.ids[0]),
         ])
         let outcome = await CritiqueLoop.scripted(model).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -155,7 +157,7 @@ struct CritiqueLoopTests {
     @Test func aRoundWithNoRevisionEndsTheLoop() async throws {
         let fixture = try CritiqueFixture.livingRect(candidates: 2)
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.keep, CritiqueAnswers.keep, CritiqueAnswers.choose(fixture.ids[1]),
+            ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose(fixture.ids[1]),
         ])
         let outcome = await CritiqueLoop.scripted(model).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -168,12 +170,12 @@ struct CritiqueLoopTests {
     @Test func onlyCandidatesWithProposedRevisionsAreReviewedAgain() async throws {
         let fixture = try CritiqueFixture.livingRect(candidates: 3)
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.revise(CritiqueAnswers.move(fixture.keptItemID, 1, 1)),
-            CritiqueAnswers.keep,
-            CritiqueAnswers.revise(CritiqueAnswers.move("plant-1", 3.95, 4.45)),
-            CritiqueAnswers.keep,
-            CritiqueAnswers.keep,
-            CritiqueAnswers.choose(fixture.ids[2]),
+            ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move(fixture.keptItemID, 1, 1)),
+            ScriptedCritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move("plant-1", 3.95, 4.45)),
+            ScriptedCritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.choose(fixture.ids[2]),
         ])
         let outcome = await CritiqueLoop.scripted(model).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -187,10 +189,10 @@ struct CritiqueLoopTests {
     @Test func refusalsAreFedBackToTheNextReview() async throws {
         let fixture = try CritiqueFixture.livingRect(candidates: 1)
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.revise(
-                CritiqueAnswers.move(fixture.keptItemID, 1, 1), CritiqueAnswers.rotate("plant-1", 33)),
-            CritiqueAnswers.keep,
-            CritiqueAnswers.choose(fixture.ids[0]),
+            ScriptedCritiqueAnswers.revise(
+                ScriptedCritiqueAnswers.move(fixture.keptItemID, 1, 1), ScriptedCritiqueAnswers.rotate("plant-1", 33)),
+            ScriptedCritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.choose(fixture.ids[0]),
         ])
         _ = await CritiqueLoop.scripted(model).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -206,8 +208,8 @@ struct CritiqueLoopTests {
     @Test func theChoiceIsRecordedOnTheLayout() async throws {
         let fixture = try CritiqueFixture.livingRect(candidates: 2)
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.keep, CritiqueAnswers.keep,
-            CritiqueAnswers.choose(fixture.ids[1], rationale: "The reading corner is lit."),
+            ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.choose(fixture.ids[1], rationale: "The reading corner is lit."),
         ])
         let outcome = await CritiqueLoop.scripted(model).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -223,7 +225,7 @@ struct CritiqueLoopTests {
     @Test func anUnknownChoiceChoosesNothing() async throws {
         let fixture = try CritiqueFixture.livingRect(candidates: 2)
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.keep, CritiqueAnswers.keep, CritiqueAnswers.choose("candidate-z"),
+            ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("candidate-z"),
         ])
         let outcome = await CritiqueLoop.scripted(model).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -239,7 +241,7 @@ struct CritiqueLoopTests {
     @Test func eachReviewSeesOneCandidateAndTheTable() async throws {
         let fixture = try CritiqueFixture.livingRect(candidates: 2)
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.keep, CritiqueAnswers.keep, CritiqueAnswers.choose(fixture.ids[0]),
+            ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose(fixture.ids[0]),
         ])
         let images = FakePlanImages()
         let outcome = await CritiqueLoop.scripted(model, planImages: images).run(
@@ -277,7 +279,7 @@ struct CritiqueLoopTests {
 
         // A model that cannot see gets no image.
         let blind = ScriptedLanguageModel(
-            responses: [CritiqueAnswers.keep, CritiqueAnswers.choose(fixture.ids[0])],
+            responses: [ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose(fixture.ids[0])],
             capabilities: LanguageModelCapabilities([.guidedGeneration]))
         _ = await CritiqueLoop.scripted(blind, planImages: FakePlanImages()).run(
             room: fixture.room, brief: fixture.brief, candidates: [fixture.candidates[0]], playbook: nil)
@@ -292,7 +294,8 @@ struct CritiqueLoopTests {
             return { succeeded in ledger.withLock { $0.settled.append(succeeded) } }
         }
         let model = ScriptedLanguageModel([
-            .failure(Boom()), .text(CritiqueAnswers.keep), .text(CritiqueAnswers.choose(fixture.ids[1])),
+            .failure(Boom()), .text(ScriptedCritiqueAnswers.keep),
+            .text(ScriptedCritiqueAnswers.choose(fixture.ids[1])),
         ])
         let outcome = await CritiqueLoop.scripted(model, accounting: accounting).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -318,7 +321,8 @@ struct CritiqueLoopTests {
             return { _ in }
         }
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.revise(CritiqueAnswers.move(fixture.keptItemID, 1, 1)), CritiqueAnswers.keep,
+            ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move(fixture.keptItemID, 1, 1)),
+            ScriptedCritiqueAnswers.keep,
         ])
         let outcome = await CritiqueLoop.scripted(model, accounting: accounting).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -334,7 +338,7 @@ struct CritiqueLoopTests {
         let model = ScriptedLanguageModel { _ in
             // The first call cancels the loop's task, as Ctrl-C would during it.
             task.withLock { $0?.cancel() }
-            return .text(CritiqueAnswers.revise(CritiqueAnswers.move(fixture.keptItemID, 1, 1)))
+            return .text(ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move(fixture.keptItemID, 1, 1)))
         }
         let loop = CritiqueLoop.scripted(model)
         let running = Task {
@@ -351,8 +355,8 @@ struct CritiqueLoopTests {
         let fixture = try CritiqueFixture.livingRect(candidates: 5)
         let model = ScriptedLanguageModel { request in
             request.prompt.contains("## How to choose")
-                ? .text(CritiqueAnswers.choose("candidate-c"))
-                : .text(CritiqueAnswers.revise(CritiqueAnswers.move("sofa-1", 1, 1)))
+                ? .text(ScriptedCritiqueAnswers.choose("candidate-c"))
+                : .text(ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move("sofa-1", 1, 1)))
         }
         let outcome = await CritiqueLoop.scripted(model).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: nil)
@@ -390,7 +394,7 @@ struct CritiqueLoopTests {
         let japandi = try #require(playbook.profile(id: "japandi"))
         fixture.candidates[1].profile = japandi
         let model = ScriptedLanguageModel(responses: [
-            CritiqueAnswers.keep, CritiqueAnswers.keep, CritiqueAnswers.choose(fixture.ids[1]),
+            ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose(fixture.ids[1]),
         ])
         let outcome = await CritiqueLoop.scripted(model).run(
             room: fixture.room, brief: fixture.brief, candidates: fixture.candidates, playbook: playbook)

@@ -10,6 +10,16 @@ public enum Billing: String, Codable, Sendable, CaseIterable {
     case privateCloudCompute
     /// Nothing, such as a scripted test model.
     case none
+
+    /// `subscription`, `API`, `Private Cloud Compute` or `free`, as `atelier models list` prints them.
+    public var words: String {
+        switch self {
+        case .subscription: "subscription"
+        case .api: "API"
+        case .privateCloudCompute: "Private Cloud Compute"
+        case .none: "free"
+        }
+    }
 }
 
 /// A model by name, with how it is billed, how many calls may run at once, and how to make it.

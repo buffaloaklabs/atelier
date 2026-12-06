@@ -73,16 +73,18 @@ extension CallAccounting {
             record.failure = failure
             record.rawJSON = raw ?? DirectLayoutGenerator.lastResponse(in: session) ?? ""
         }
-        let counted: Bool
-        if record.failure?.beforeModelCall == true || record.failure?.kind == .limit {
-            // Nothing reached the model, or the vendor refused it any work: released, not counted.
-            await settle(nil)
-            counted = false
-        } else {
-            let kind = record.failure?.kind
-            await settle(kind != .transport && kind != .timeout)
-            counted = true
-        }
-        return CountedCall(answer: answer, record: record, refusal: nil, counted: counted)
+        let settlement = Self.settlement(of: record)
+        await settle(settlement)
+        return CountedCall(answer: answer, record: record, refusal: nil, counted: settlement != nil)
+    }
+
+    /// How a call that ended with `record` is settled, the one rule every loop of calls shares: `nil` (released) when
+    /// its failure came before the model or was the vendor's usage limit, since nothing reached the model or the
+    /// vendor refused it any work; `false` on `transport` or `timeout`; `true` otherwise, an `answer` failure included,
+    /// since the model did its work (decisions-log entries 69, 70, 72 and 153).
+    public static func settlement(of record: GenerationRecord) -> Bool? {
+        guard let failure = record.failure else { return true }
+        if failure.beforeModelCall || failure.kind == .limit { return nil }
+        return failure.kind != .transport && failure.kind != .timeout
     }
 }

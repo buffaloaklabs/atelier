@@ -54,33 +54,6 @@ extension CritiqueLoop {
     }
 }
 
-/// Answers for the critique loop's tests.
-enum CritiqueAnswers {
-    /// A review that keeps the candidate as it is.
-    static let keep = #"{"keep": true, "rationale": "It works as it is.", "revisions": []}"#
-
-    /// A review proposing `revisions`, each a JSON object.
-    static func revise(_ revisions: String..., rationale: String = "Revise it.") -> String {
-        #"{"keep": false, "rationale": "\#(rationale)", "revisions": [\#(revisions.joined(separator: ", "))]}"#
-    }
-
-    static func move(_ itemID: String, _ x: Double, _ z: Double) -> String {
-        #"{"operation": "move", "itemID": "\#(itemID)", "x": \#(x), "z": \#(z)}"#
-    }
-
-    static func rotate(_ itemID: String, _ yaw: Double) -> String {
-        #"{"operation": "rotate", "itemID": "\#(itemID)", "yawDegrees": \#(yaw)}"#
-    }
-
-    static func remove(_ itemID: String) -> String {
-        #"{"operation": "remove", "itemID": "\#(itemID)"}"#
-    }
-
-    static func choose(_ id: String, rationale: String = "Balanced.") -> String {
-        #"{"candidateID": "\#(id)", "rationale": "\#(rationale)"}"#
-    }
-}
-
 /// A value behind a lock that an escaping closure may capture.
 final class Locked<Value: Sendable>: Sendable {
     private let mutex: Mutex<Value>
