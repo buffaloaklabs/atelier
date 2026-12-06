@@ -67,6 +67,26 @@
             .background {
                 Color.clear.sheet(isPresented: $model.showsModelCalls) { ModelCallsSheet(model: model) }
             }
+            .background {
+                Color.clear.sheet(isPresented: critiquePresented) { CritiqueSheet(model: model) }
+            }
+            .background {
+                Color.clear.sheet(isPresented: critiqueResultPresented) {
+                    if let run = model.designRun, let summary = run.critique {
+                        CritiqueResultSheet(model: model, summary: summary, savedVariant: run.cards.first?.variant)
+                    }
+                }
+            }
+        }
+
+        private var critiquePresented: Binding<Bool> {
+            Binding(get: { model.critiqueSheet != nil }, set: { if !$0 { model.dismissCritique() } })
+        }
+
+        private var critiqueResultPresented: Binding<Bool> {
+            Binding(
+                get: { model.showsCritiqueResult && model.designRun?.critique != nil },
+                set: { if !$0 { model.showsCritiqueResult = false } })
         }
 
         private var designerPresented: Binding<Bool> {

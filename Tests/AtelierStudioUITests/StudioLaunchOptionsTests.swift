@@ -195,5 +195,24 @@
                 try StudioLaunchOptions.parse(script + ["--design", "--designer-sheet"])
             }
         }
+        @Test func parsesACritique() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json", "--critique",
+                "good,no-lamps,style-japandi", "--critique-result",
+            ])
+            #expect(options.critique == ["good", "no-lamps", "style-japandi"])
+            #expect(options.critiqueResult)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--critique", "without --design-script")) {
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--critique", "good,no-lamps"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--critique", "good")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json", "--critique", "good",
+                ])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--critique-result", "without --critique")) {
+                try StudioLaunchOptions.parse(["app", "--critique-result"])
+            }
+        }
     }
 #endif

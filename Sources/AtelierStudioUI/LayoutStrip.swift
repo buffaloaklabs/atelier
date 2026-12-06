@@ -58,6 +58,8 @@
                             .contextMenu {
                                 Button("Use as Reference") { model.referenceVariant = variant.id }
                                     .disabled(variant.id == model.referenceVariant)
+                                Button("Critique Layouts…") { model.openCritique() }
+                                    .disabled(!model.canCritique)
                                 Divider()
                                 Button("Delete Layout…", role: .destructive) { pendingDeletion = variant.id }
                             }

@@ -167,7 +167,7 @@
         }
     }
 
-    /// The Designer menu: Designer… (⌥⌘D), Stop Run (⌘.) and Model Calls… (decision 376).
+    /// The Designer menu: Designer… (⌥⌘D), Critique Layouts… (⌥⌘C), Stop Run (⌘.) and Model Calls… (decision 376).
     struct DesignerMenu: View {
         @Bindable var model: StudioModel
 
@@ -175,6 +175,9 @@
             Button("Designer…") { model.openDesigner() }
                 .keyboardShortcut("d", modifiers: [.option, .command])
                 .disabled(!model.canDesign)
+            Button("Critique Layouts…") { model.openCritique() }
+                .keyboardShortcut("c", modifiers: [.option, .command])
+                .disabled(!model.canCritique)
             Divider()
             Button("Stop Run") { model.stopRun() }
                 .keyboardShortcut(".", modifiers: .command)
