@@ -376,6 +376,15 @@
         /// The clock and time zone a run names its layouts by; `--now` and tests set the clock.
         @ObservationIgnored var designClock: @Sendable () -> Date = { Date() }
         @ObservationIgnored var designTimeZone: TimeZone = .current
+        /// Where a confirmed quit stands, so the question is asked once (decision 381).
+        @ObservationIgnored var quitStop = QuitStop.none
+
+        /// A quit or close the person confirmed: `.stopping` while `stopEverything` runs, `.stopped` once it has.
+        enum QuitStop: Sendable {
+            case none
+            case stopping
+            case stopped
+        }
 
         init(
             house: House, playbook: Playbook?, pieceExtractor: (any PieceExtracting)? = nil,

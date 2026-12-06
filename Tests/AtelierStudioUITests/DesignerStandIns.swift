@@ -10,6 +10,8 @@
         enum Answer: Sendable {
             case layout(String)
             case gated
+            /// Held until the gate opens, a stop or not: a call that outlives a quit's bound.
+            case stubborn
         }
 
         private struct State {
@@ -58,6 +60,8 @@
                     }
                     try? await Task.sleep(for: .milliseconds(5))
                 }
+            case .stubborn:
+                while !state.withLock({ $0.open }) { try? await Task.sleep(for: .milliseconds(5)) }
             }
             var layout = try! fixtureCatalog.layout(room: "living-rect", variant: variant)
             layout.provenance = LayoutProvenance(

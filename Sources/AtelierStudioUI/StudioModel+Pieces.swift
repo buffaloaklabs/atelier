@@ -217,8 +217,12 @@
             }
             extractionTask = task
             let result = await task.value
-            // The answer belongs to the sheet that asked; a sheet closed or replaced since drops it.
-            guard var current = pieceSheet, current.id == sheet, !task.isCancelled else { return }
+            // The answer belongs to the sheet that asked; a sheet closed or replaced since drops it. A canceled call
+            // (a quit's stop) no longer counts as one being read.
+            guard var current = pieceSheet, current.id == sheet, !task.isCancelled else {
+                if extractionTask == task { extractionTask = nil }
+                return
+            }
             extractionTask = nil
             current.isExtracting = false
             switch result {

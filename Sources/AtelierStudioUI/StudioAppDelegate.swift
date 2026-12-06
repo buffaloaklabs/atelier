@@ -31,31 +31,50 @@
     /// The quit path, apart from AppKit's calls so tests can drive it.
     @MainActor
     enum StudioQuit {
-        /// What `applicationShouldTerminate` replies: now with nothing under way; cancel when the person keeps it
-        /// running; else later, once `StudioModel.stopEverything` has finished, through `reply`.
+        /// What `applicationShouldTerminate` replies: now with nothing under way, or once a confirmed stop has ended
+        /// (even when a call outlived `bound`, so the question is not asked twice); cancel when the person keeps it
+        /// running, or while a confirmed stop is still under way, which quits when it ends; else later, once
+        /// `StudioModel.stopEverything` has finished, through `reply` (decision 381).
         static func shouldTerminate(
-            model: StudioModel?, services: StudioServices, confirm: (String) -> Bool,
+            model: StudioModel?, services: StudioServices, bound: Duration = .seconds(12), confirm: (String) -> Bool,
             reply: @escaping @MainActor (Bool) -> Void
         ) -> NSApplication.TerminateReply {
-            guard let model, let question = model.quitQuestion else { return .terminateNow }
+            guard let model else { return .terminateNow }
+            switch model.quitStop {
+            case .stopped: return .terminateNow
+            case .stopping: return .terminateCancel
+            case .none: break
+            }
+            guard let question = model.quitQuestion else { return .terminateNow }
             guard confirm(question) else { return .terminateCancel }
+            model.quitStop = .stopping
             Task {
-                await model.stopEverything(endChildProcesses: services.endChildProcesses)
+                await model.stopEverything(bound: bound, endChildProcesses: services.endChildProcesses)
+                model.quitStop = .stopped
                 reply(true)
             }
             return .terminateLater
         }
 
-        /// What the window's close does: closes at once with nothing under way; else asks, and with Stop and Quit
-        /// stops everything and then quits the app, of which the window is the one scene; Cancel leaves it open.
+        /// What the window's close does: closes at once with nothing under way, or once a confirmed stop has ended;
+        /// stays open without asking while a confirmed stop is under way; else asks, and with Stop and Quit stops
+        /// everything and then quits the app, of which the window is the one scene; Cancel leaves it open.
         static func shouldClose(
-            model: StudioModel?, services: StudioServices, confirm: (String) -> Bool,
+            model: StudioModel?, services: StudioServices, bound: Duration = .seconds(12), confirm: (String) -> Bool,
             quit: @escaping @MainActor () -> Void
         ) -> Bool {
-            guard let model, let question = model.quitQuestion else { return true }
+            guard let model else { return true }
+            switch model.quitStop {
+            case .stopped: return true
+            case .stopping: return false
+            case .none: break
+            }
+            guard let question = model.quitQuestion else { return true }
             guard confirm(question) else { return false }
+            model.quitStop = .stopping
             Task {
-                await model.stopEverything(endChildProcesses: services.endChildProcesses)
+                await model.stopEverything(bound: bound, endChildProcesses: services.endChildProcesses)
+                model.quitStop = .stopped
                 quit()
             }
             return false

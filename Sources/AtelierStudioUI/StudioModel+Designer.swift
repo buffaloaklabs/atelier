@@ -523,21 +523,21 @@
             let run = runTask
             let extraction = extractionTask
             extraction?.cancel()
-            let waiting = Task {
+            // Whichever comes first: the tasks end, or the bound passes. Not a task group, which would wait for the
+            // tasks however long they take (decision 381).
+            let (ended, signal) = AsyncStream.makeStream(of: Void.self)
+            Task {
                 await run?.value
                 _ = await extraction?.value
+                signal.yield()
             }
             let deadline = Task {
                 try? await Task.sleep(for: bound)
+                signal.yield()
             }
-            // Whichever comes first: the tasks end, or the bound passes.
-            await withTaskGroup(of: Void.self) { group in
-                group.addTask { await waiting.value }
-                group.addTask { await deadline.value }
-                await group.next()
-                group.cancelAll()
-                deadline.cancel()
-            }
+            for await _ in ended { break }
+            deadline.cancel()
+            signal.finish()
             await endChildProcesses()
         }
     }

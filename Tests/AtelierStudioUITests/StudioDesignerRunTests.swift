@@ -273,6 +273,54 @@
             await model.waitForRun()
         }
 
+        @Test func aConfirmedStopIsAskedOnce() async throws {
+            let designer = StandIn(["none": .stubborn])
+            let model = await open(designer: designer)
+            await start(model, styles: [nil])
+            try await designer.waitForCalls(1)
+            let asked = Mutex(0)
+            let confirm: (String) -> Bool = { _ in
+                asked.withLock { $0 += 1 }
+                return true
+            }
+            let quit = Mutex(false)
+            let closes = StudioQuit.shouldClose(
+                model: model, services: StudioServices(), bound: .milliseconds(50), confirm: confirm,
+                quit: { quit.withLock { $0 = true } })
+            #expect(!closes)
+            // A second close while the stop is under way neither asks nor closes.
+            let closesAgain = StudioQuit.shouldClose(
+                model: model, services: StudioServices(), confirm: confirm, quit: {})
+            #expect(!closesAgain)
+            let quitDuringTheStop = StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(), confirm: confirm, reply: { _ in })
+            #expect(quitDuringTheStop == .terminateCancel)
+            for _ in 0..<1000 where !quit.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(quit.withLock { $0 })
+            // The call outlived the bound, so the run is still under way, and the quit that follows does not ask again.
+            #expect(model.quitQuestion != nil)
+            let quitAfterTheStop = StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(), confirm: confirm, reply: { _ in })
+            #expect(quitAfterTheStop == .terminateNow)
+            #expect(asked.withLock { $0 } == 1)
+            designer.openGate()
+            await model.waitForRun()
+        }
+
+        @Test func aStoppedExtractionIsNoLongerBeingRead() async throws {
+            let extractor = GatedExtractor()
+            let model = await open(extractor: extractor)
+            model.openNewPiece()
+            let reading = Task { await model.proposeFromDescription("A made-up sofa.", modelName: "made-up") }
+            for _ in 0..<1000 where model.extractionTask == nil { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(model.quitQuestion?.contains("piece description") == true)
+            await model.stopEverything(bound: .seconds(5), endChildProcesses: {})
+            await reading.value
+            #expect(extractor.sawCancel)
+            #expect(model.extractionTask == nil)
+            #expect(model.quitQuestion == nil)
+        }
+
         /// Waits until `condition` holds, a turn of the main actor at a time, for at most two seconds.
         private func settle(_ condition: () -> Bool) async {
             for _ in 0..<400 where !condition() { try? await Task.sleep(for: .milliseconds(5)) }
