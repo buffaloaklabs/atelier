@@ -17,6 +17,12 @@
                 if model.showsSidebar {
                     Sidebar(model: model)
                         .frame(minWidth: 170, idealWidth: 190, maxWidth: 240)
+                        // On the sidebar, since one view takes one sheet.
+                        .sheet(isPresented: pieceSheetPresented) {
+                            if let state = model.pieceSheet {
+                                PieceSheet(model: model, state: state)
+                            }
+                        }
                 }
                 center
                     .frame(minWidth: 480, maxWidth: .infinity)
@@ -41,6 +47,10 @@
                     RepairSheet(model: model, proposal: proposal)
                 }
             }
+        }
+
+        private var pieceSheetPresented: Binding<Bool> {
+            Binding(get: { model.pieceSheet != nil }, set: { if !$0 { model.dismissPieceSheet() } })
         }
 
         private var repairPresented: Binding<Bool> {

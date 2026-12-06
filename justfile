@@ -99,6 +99,10 @@ mac-app-shots:
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --compare-all --rule primaryWalkway --screenshot "$PWD/build/screenshots/living-rect-compare.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-l-shaped --layout style-classical-symmetry --reference style-none --screenshot "$PWD/build/screenshots/living-l-shaped-style.png"
     "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --room-type unspecified --screenshot "$PWD/build/screenshots/living-rect-room-type.png"
+    # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call).
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --screenshot "$PWD/build/screenshots/living-rect-pieces.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --edit-piece grand-sofa --screenshot "$PWD/build/screenshots/living-rect-piece-sheet.png"
+    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --piece-proposal "$PWD/Fixtures/pieces/sample-proposal.json" --screenshot "$PWD/build/screenshots/living-rect-piece-proposal.png"
     # The style gallery reads made-up libraries under `build/`, never the owner's photos (decision 289).
     rm -rf build/style-shot-data build/style-shot-empty
     swift Tools/SampleStylePhotos/main.swift "$PWD/build/style-shot-data/style-photos" >&2

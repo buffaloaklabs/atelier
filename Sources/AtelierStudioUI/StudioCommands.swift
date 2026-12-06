@@ -21,6 +21,11 @@
                     .disabled(!isEditingText && (launch.model?.session?.canRedo != true || isComparing))
             }
             // The layout edited and the one drawn beside it, chosen here rather than in the toolbar (decision 270).
+            CommandGroup(after: .newItem) {
+                Button("New Piece…") { launch.model?.openNewPiece() }
+                    .keyboardShortcut("n", modifiers: [.command, .shift])
+                    .disabled(launch.model == nil || launch.model?.pieceSheet != nil)
+            }
             CommandMenu("Layout") {
                 if let model = launch.model {
                     LayoutMenu(model: model)

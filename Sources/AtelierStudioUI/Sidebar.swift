@@ -2,8 +2,8 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The house's rooms, each with how many things it still needs from a person. Pieces and imports join it in later
-    /// phases.
+    /// The house's rooms, each with how many things it still needs from a person, and its pieces (`PiecesSection`).
+    /// Imports join it in a later phase.
     struct Sidebar: View {
         @Bindable var model: StudioModel
 
@@ -25,6 +25,7 @@
                                 if room.id != model.selectedRoom { model.selectRoom(room.id) }
                             }
                     }
+                    PiecesSection(model: model)
                 }
                 .padding(.horizontal, 8)
             }

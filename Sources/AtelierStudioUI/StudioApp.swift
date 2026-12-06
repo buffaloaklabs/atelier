@@ -122,7 +122,17 @@
                 house = try House.openOrCreate(at: House.standardURL(), name: "My House")
             }
             let loaded = StudioPlaybook.load()
-            let model = StudioModel(house: house, playbook: try? loaded?.get())
+            let model = StudioModel(
+                house: house, playbook: try? loaded?.get(), pieceExtractor: StudioLaunch.services.pieceExtractor)
+            if let id = options.editPiece { model.openPiece(id) }
+            if let proposal = options.pieceProposal {
+                do {
+                    let decoded = try JSONDecoder().decode(PieceFormProposal.self, from: Data(contentsOf: proposal))
+                    model.openNewPiece(proposing: decoded)
+                } catch {
+                    model.notice = .init(message: "The piece proposal could not be read: \(error.localizedDescription)")
+                }
+            }
             if let room = options.room ?? model.rooms.first?.id { model.selectRoom(room) }
             if let layout = options.layout { model.selectVariant(layout) }
             if let reference = options.reference { model.referenceVariant = reference }
@@ -146,6 +156,8 @@
         func takeScreenshotIfAsked() async {
             guard let url = options.screenshot else { return }
             await model?.waitForVariants()
+            await model?.waitForPlacements()
+            await model?.waitForModelChecks()
             await pendingEdit?.value
             // One more turn of the run loop, so the window draws what the evaluations changed.
             await withCheckedContinuation { continuation in

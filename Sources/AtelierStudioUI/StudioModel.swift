@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierUSD
     import Foundation
     import Observation
 
@@ -147,10 +148,10 @@
             return sessions[StudioModel.key(selectedRoom, activeVariant)]
         }
 
-        private let house: House
+        let house: House
         let playbook: Playbook?
         /// Every session opened in this window, by `slug/variant`.
-        private var sessions: [String: EditSession] = [:]
+        var sessions: [String: EditSession] = [:]
         /// Bumped when a variant's session is replaced by reading it again, or deleted. A commit reads it when it
         /// starts to run, after the commits queued before it, and drops its result when it changed meanwhile: so a
         /// commit already running on the old session is dropped rather than written over the new one, while one still
@@ -158,7 +159,7 @@
         private var sessionGenerations: [String: Int] = [:]
         /// The variant last active in each room opened, by slug.
         private var lastVariant: [String: String] = [:]
-        private var openRoom: OpenRoom? {
+        var openRoom: OpenRoom? {
             // A room opened again may have changed on disk, so its regions are measured again.
             didSet {
                 roomRegions.removeAll()
@@ -292,17 +293,37 @@
             var scene: PlanScene
         }
 
-        private struct OpenRoom {
+        struct OpenRoom {
             var slug: String
             var store: ProjectStore
             var room: PreparedRoom
         }
 
-        init(house: House, playbook: Playbook?) {
+        // MARK: Pieces (`StudioModel+Pieces`)
+
+        /// The house's catalog, read when the house opens and after each change.
+        var pieces: [Piece] = []
+        /// Where each piece is placed, by piece ID: read off the main actor when the house opens; after a `setPiece`
+        /// only the room edited is read again.
+        var piecePlacements: [String: [PiecePlacement]] = [:]
+        var piecesFilter: PiecesFilter = .all
+        /// The piece sheet; `nil` when it is down.
+        var pieceSheet: PieceSheetState?
+        /// Each piece's model check, run off the main actor when the house opens and after each attach.
+        var modelChecks: [String: Result<PieceModelCheck, PieceModelError>] = [:]
+        /// The piece extraction the app gave, or `nil` (tests, and no models linked).
+        @ObservationIgnored let pieceExtractor: (any PieceExtracting)?
+        @ObservationIgnored var modelCheckCache: [String: ModelCheckEntry] = [:]
+        @ObservationIgnored var placementsTask: Task<Void, Never>?
+        @ObservationIgnored var modelChecksTask: Task<Void, Never>?
+
+        init(house: House, playbook: Playbook?, pieceExtractor: (any PieceExtracting)? = nil) {
             self.house = house
             houseName = (try? house.manifest().name) ?? "Drawing Room"
             self.playbook = playbook
+            self.pieceExtractor = pieceExtractor
             reloadRooms()
+            reloadPieces()
         }
 
         // MARK: Rooms and variants

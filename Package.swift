@@ -59,7 +59,8 @@ let package = Package(
         // Foundation and AtelierCore only: what the studio does that can be tested without SwiftUI.
         .target(name: "AtelierStudio", dependencies: ["AtelierCore"]),
         // macOS only: the studio's SwiftUI views and model, over AtelierStudio; its sources sit inside `#if os(macOS)`.
-        .target(name: "AtelierStudioUI", dependencies: ["AtelierStudio"]),
+        // `AtelierUSD` for `PieceModelCheck`, a piece's model measured against its size.
+        .target(name: "AtelierStudioUI", dependencies: ["AtelierStudio", "AtelierUSD"]),
         // macOS only, its sources inside `#if os(macOS)`: what connects the studio to the models and the ledger. The
         // views see only `AtelierStudio`'s protocols, so `AtelierStudioUI` links no model (decision 310).
         .target(

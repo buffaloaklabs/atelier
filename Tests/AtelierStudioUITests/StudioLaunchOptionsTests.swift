@@ -79,5 +79,16 @@
                 try StudioLaunchOptions.parse(["app", "--house", "/tmp/a", "--fixture-house", "/tmp/b"])
             }
         }
+
+        @Test func launchOptionsParseThePieceFlags() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--edit-piece", "harbor-sofa", "--piece-proposal", "/tmp/proposal.json",
+            ])
+            #expect(options.editPiece == "harbor-sofa")
+            #expect(options.pieceProposal == URL(fileURLWithPath: "/tmp/proposal.json"))
+            #expect(throws: StudioLaunchOptions.ParseError.missingValue("--edit-piece")) {
+                try StudioLaunchOptions.parse(["app", "--edit-piece"])
+            }
+        }
     }
 #endif

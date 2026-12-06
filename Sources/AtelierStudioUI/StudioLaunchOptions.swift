@@ -37,6 +37,11 @@
         /// `--drag <item>@<x>,<z>`: grab an item and hold it at a room point without letting go, so a screenshot shows
         /// the window mid-drag, with the live check's plan and banner.
         var drag: Move?
+        /// `--edit-piece <piece-id>`: open the piece sheet for a piece of the catalog.
+        var editPiece: String?
+        /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if a
+        /// model had proposed it, so a screenshot shows the marks without a model call.
+        var pieceProposal: URL?
 
         struct Move: Sendable, Equatable {
             var itemID: String
@@ -116,6 +121,8 @@
                     guard let roomType = RoomType(rawValue: text) else { throw .invalidValue(argument, text) }
                     options.roomType = roomType
                 case "--rule": options.rule = try value(for: argument)
+                case "--edit-piece": options.editPiece = try value(for: argument)
+                case "--piece-proposal": options.pieceProposal = try fileURL(for: argument)
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--move":
                     let text = try value(for: argument)
