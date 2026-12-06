@@ -1,0 +1,100 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierDesigner
+    import AtelierDesignerTestSupport
+    import AtelierEvals
+    import AtelierStudio
+    import Foundation
+    import Synchronization
+    import Testing
+
+    @testable import AtelierStudioModels
+
+    /// `StudioCritic` over a scripted critic: the critique loop, every call counted against a budget over a temporary
+    /// ledger, never the owner's (decision 375).
+    final class StudioCriticTests {
+        private struct Boom: Error {}
+
+        private let directory: URL
+        private var ledgerURL: URL { directory.appending(path: "evals/ledger.json") }
+        private let catalog = FixtureCatalog(root: repoRoot.appending(path: "Fixtures"))
+
+        init() throws {
+            directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        private func critic(_ model: ScriptedLanguageModel, cap: Int = 100) -> StudioCritic {
+            let budget = StudioCallBudget(
+                ledgerURL: ledgerURL, launchCap: cap,
+                descriptor: { name in
+                    guard name == "scripted" else { throw Boom() }
+                    return ModelDescriptor(name: name, billing: .subscription, concurrency: 3, make: { model })
+                },
+                modelNames: ["scripted"])
+            return StudioCritic(budget: budget, planImages: nil)
+        }
+
+        private func call(_ variants: [String]) throws -> CritiqueCall {
+            let room = try PreparedRoom(try catalog.room("living-rect").validated())
+            return CritiqueCall(
+                room: room,
+                brief: DesignBrief(
+                    text: "Movies every night.", roomType: .livingRoom, requiredZones: [], requiredKinds: [],
+                    keptItems: []),
+                candidates: try variants.map {
+                    CritiqueCandidateInput(
+                        variant: $0,
+                        layout: try catalog.layout(room: "living-rect", variant: $0).validated(in: room.room),
+                        profile: nil)
+                },
+                modelName: "scripted", rounds: 3, attachPlanImages: false, playbook: nil)
+        }
+
+        private func entries() async throws -> [BudgetLedger.Entry] {
+            try await BudgetLedger(url: ledgerURL, cap: nil).entries
+        }
+
+        @Test func aCritiqueChoosesAndCountsEveryCall() async throws {
+            let model = ScriptedLanguageModel(responses: [
+                ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("no-lamps"),
+            ])
+            let numbers = Mutex<[CritiqueProgress]>([])
+            let summary = await critic(model).critique(try call(["good", "no-lamps"])) { progress in
+                numbers.withLock { $0.append(progress) }
+            }
+            #expect(summary.chosen == "no-lamps")
+            #expect(summary.chosenLayout?.provenance.critique != nil)
+            #expect(summary.calls == 3)
+            #expect(summary.rounds.first?.reviews.map(\.candidate) == ["good", "no-lamps"])
+            #expect(try await entries().count == 3)
+            #expect(numbers.withLock { $0 } == (1...3).map { .call(number: $0, ofAtMost: 7) })
+        }
+
+        @Test func aRevisionTheValidatorRefusesIsReported() async throws {
+            let model = ScriptedLanguageModel(responses: [
+                ScriptedCritiqueAnswers.revise(ScriptedCritiqueAnswers.move("no-such-item", 1, 1)),
+                ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("good"),
+            ])
+            let summary = await critic(model).critique(try call(["good", "no-lamps"])) { _ in }
+            let review = try #require(summary.rounds.first?.reviews.first)
+            #expect(review.proposed == 1)
+            #expect(review.applied == 0)
+            #expect(review.refused.count == 1)
+        }
+
+        @Test func theBudgetStopsTheLoop() async throws {
+            let model = ScriptedLanguageModel(responses: [
+                ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.keep, ScriptedCritiqueAnswers.choose("good"),
+            ])
+            let summary = await critic(model, cap: 1).critique(try call(["good", "no-lamps"])) { _ in }
+            #expect(summary.refusal?.contains("ATELIER_EVAL_CALL_CAP") == true)
+            #expect(summary.chosen == nil)
+            #expect(try await entries().count == 1)
+        }
+    }
+#endif
