@@ -16,10 +16,10 @@
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 ControlGroup {
-                    Button("Undo", systemImage: "arrow.uturn.backward") { Task { await model.undo() } }
+                    Button("Undo", systemImage: "arrow.uturn.backward") { model.requestUndo() }
                         .disabled(model.session?.canUndo != true || comparing)
                         .help(model.session?.undoName.map { "Undo \($0)" } ?? "Undo")
-                    Button("Redo", systemImage: "arrow.uturn.forward") { Task { await model.redo() } }
+                    Button("Redo", systemImage: "arrow.uturn.forward") { model.requestRedo() }
                         .disabled(model.session?.canRedo != true || comparing)
                         .help(model.session?.redoName.map { "Redo \($0)" } ?? "Redo")
                 }

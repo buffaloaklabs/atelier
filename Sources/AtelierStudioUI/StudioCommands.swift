@@ -79,7 +79,8 @@
                 return
             }
             guard let model = launch.model, model.mode == .edit else { return }
-            Task { undo ? await model.undo() : await model.redo() }
+            // Asked for now, not in a task, so a room-type step's layout is shown before the next press (decision 330).
+            if undo { model.requestUndo() } else { model.requestRedo() }
         }
     }
 

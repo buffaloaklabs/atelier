@@ -87,6 +87,10 @@ public struct EditSession: Sendable {
     /// redo.
     public var undoName: String? { undoSteps.last?.name }
     public var redoName: String? { redoSteps.last?.name }
+    /// The room-type step Undo would take back next; `nil` when the next undo is a layout step or there is none.
+    public var nextUndoRoomTypeStep: RoomTypeStep? { undoSteps.last?.roomTypeStep }
+    /// The room-type step Redo would write again next; `nil` when the next redo is a layout step or there is none.
+    public var nextRedoRoomTypeStep: RoomTypeStep? { redoSteps.last?.roomTypeStep }
 
     /// Reads the variant from `store` (validated) and evaluates it.
     public static func open(
@@ -473,6 +477,13 @@ public enum RoomTypeEvent: Sendable, Equatable {
     case undone(RoomTypeStep)
     /// The step was dropped as stale, writing nothing: the room holds `now`.
     case dropped(RoomTypeStep, now: RoomType)
+
+    /// The step the event is about.
+    public var step: RoomTypeStep {
+        switch self {
+        case .changed(let step), .undone(let step), .dropped(let step, _): step
+        }
+    }
 }
 
 /// What one edit made of the session.

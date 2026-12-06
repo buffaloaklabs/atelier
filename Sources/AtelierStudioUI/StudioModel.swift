@@ -168,6 +168,10 @@
         private var variantsTask: Task<Void, Never>?
         /// The last commit queued; the next waits for it.
         private var commits: Task<Void, Never>?
+        /// The commits queued and not yet landed.
+        @ObservationIgnored private var queuedCommitCount = 0
+        /// The undos and redos queued whose room-type plan waits for their turn (decision 330).
+        @ObservationIgnored private var unplannedSteps = 0
         /// The drag in progress.
         @ObservationIgnored var drag: DragState?
         /// The layout `dragScene` was built from.
@@ -756,30 +760,94 @@
         }
 
         /// Undoes the active variant's last step; nothing when there is none. A room-type step the room has moved past
-        /// is dropped, and the notice says so (decision 287).
+        /// is dropped, and the notice says so (decision 287). Returns once the undo has landed.
         func undo() async {
-            let variant = activeVariant
-            _ = await commit { session throws(EditSessionError) in
-                try session.undo()
-                return nil
-            }
-            showDroppedStep(of: variant)
+            await requestUndo().value
         }
 
-        /// Redoes the active variant's last undone step; nothing when there is none.
+        /// Redoes the active variant's last undone step; nothing when there is none. Returns once the redo has landed.
         func redo() async {
-            let variant = activeVariant
-            _ = await commit { session throws(EditSessionError) in
-                try session.redo()
-                return nil
-            }
-            showDroppedStep(of: variant)
+            await requestRedo().value
         }
 
-        /// Shows the notice of an undo or redo that dropped a stale room-type step, while its variant is shown.
-        private func showDroppedStep(of variant: String?) {
-            guard variant == activeVariant, let message = session?.droppedStepNotice else { return }
-            notice = Notice(message: message)
+        /// Asks for an undo as ⌘Z does, and returns the task that lands it. A room-type step made in another open
+        /// layout shows that layout before the undo is queued, so the next press acts on the layout now on screen
+        /// (decision 330; `planRoomStep(undo:at:)`).
+        @discardableResult
+        func requestUndo() -> Task<Void, Never> {
+            requestStep(undo: true)
+        }
+
+        /// Asks for a redo as ⌘⇧Z does, and returns the task that lands it; as `requestUndo()`.
+        @discardableResult
+        func requestRedo() -> Task<Void, Never> {
+            requestStep(undo: false)
+        }
+
+        /// Queues an undo or a redo. With nothing queued, the sessions show what it will undo, so it is planned now:
+        /// the layout that made a room-type step is shown at once. With commits queued, it is planned when its turn
+        /// comes, on the sessions as they then are; and when an undo or redo queued before it is still to be planned,
+        /// it also takes as its layout the one shown at its turn, which that one may have changed.
+        private func requestStep(undo: Bool) -> Task<Void, Never> {
+            let resolve: @MainActor () -> (CommitTarget, RoomStepPlan?)?
+            if queuedCommitCount == 0 {
+                guard let target = activeTarget else { return Task {} }
+                let plan = planRoomStep(undo: undo, at: target)
+                resolve = { (target, plan) }
+            } else {
+                unplannedSteps += 1
+                let pressed = unplannedSteps > 1 ? nil : activeTarget
+                resolve = { [weak self] in
+                    guard let self else { return nil }
+                    self.unplannedSteps -= 1
+                    guard let target = pressed ?? self.activeTarget else { return nil }
+                    return (target, self.planRoomStep(undo: undo, at: target))
+                }
+            }
+            let task = enqueueCommit(resolving: resolve, showsDroppedStep: true) { session throws(EditSessionError) in
+                if undo { try session.undo() } else { try session.redo() }
+                return nil
+            }
+            return Task { _ = await task.value }
+        }
+
+        /// What an undo or redo of a room-type step made in another layout does to the view (decision 330).
+        struct RoomStepPlan {
+            var step: RoomTypeStep
+            /// The open layout whose session made the step.
+            var origin: String
+            /// Whether that layout was shown; otherwise a notice names it.
+            var reveals: Bool
+        }
+
+        /// Plans an undo or redo of `target`: when the step it will take is a room-type step made in another open
+        /// layout of the room, shows that layout, unless the view is busy (a drag, a repair or an improvement under
+        /// way or proposed, Compare All or the style gallery), where it stays and a notice names the layout instead.
+        /// `nil` for a layout step, a step made in `target`, or one whose layout is not open.
+        private func planRoomStep(undo: Bool, at target: CommitTarget) -> RoomStepPlan? {
+            guard let session = sessions[StudioModel.key(target.room, target.variant)],
+                let step = undo ? session.nextUndoRoomTypeStep : session.nextRedoRoomTypeStep,
+                let origin = step.variant, origin != target.variant,
+                sessions[StudioModel.key(target.room, origin)] != nil
+            else { return nil }
+            let shown = selectedRoom == target.room && activeVariant == target.variant
+            let busy =
+                mode != .edit || showsStyleGallery || isDragging || isRepairing || repairProposal != nil
+                || isImproving || improvementProposal != nil
+            let reveals = shown && !busy
+            if reveals { selectVariant(origin) }
+            return RoomStepPlan(step: step, origin: origin, reveals: reveals)
+        }
+
+        /// The notice of an undo or redo of a room-type step made in the layout `origin`, which was not shown.
+        static func roomStepNotice(_ event: RoomTypeEvent, origin: String) -> String? {
+            switch event {
+            case .undone(let step):
+                "Undid the room type change made in “\(origin)”: the room is \(RoomTypeText.name(step.before)) again."
+            case .changed(let step):
+                "Redid the room type change made in “\(origin)”: the room is \(RoomTypeText.name(step.after)) again."
+            case .dropped: nil
+            }
         }
 
         // MARK: Repair
@@ -941,13 +1009,27 @@
         func commit(to target: CommitTarget? = nil, _ work: @escaping Work) async -> EditOutcome? {
             // The variant active when the edit was asked for, whatever is selected by the time it runs.
             guard let target = target ?? activeTarget else { return nil }
-            let selectedRoom = target.room
-            let activeVariant = target.variant
-            let key = StudioModel.key(selectedRoom, activeVariant)
+            return await enqueueCommit(resolving: { (target, nil) }, work).value
+        }
+
+        /// Queues `work` behind every commit queued before it and returns its task. `resolve`, called when its turn
+        /// comes, names the room and variant to commit to and any plan for a room-type step (decision 330); `nil`
+        /// commits nothing. `showsDroppedStep` shows a dropped room-type step's notice, for an undo or a redo.
+        private func enqueueCommit(
+            resolving resolve: @escaping @MainActor () -> (CommitTarget, RoomStepPlan?)?,
+            showsDroppedStep: Bool = false, _ work: @escaping Work
+        ) -> Task<EditOutcome?, Never> {
             let previous = commits
+            queuedCommitCount += 1
             let task = Task<EditOutcome?, Never> { [weak self] in
                 await previous?.value
-                guard let self, let session = self.sessions[key] else { return nil }
+                defer { self?.queuedCommitCount -= 1 }
+                guard let self, let resolved = resolve() else { return nil }
+                let (target, plan) = resolved
+                let selectedRoom = target.room
+                let activeVariant = target.variant
+                let key = StudioModel.key(selectedRoom, activeVariant)
+                guard let session = self.sessions[key] else { return nil }
                 let generation = self.sessionGenerations[key, default: 0]
                 let (updated, result, event) = await Task.detached(priority: .userInitiated) {
                     var copy = session
@@ -969,12 +1051,31 @@
                 // A drag begun while this edit was queued moves on the layout that includes it (decision 262).
                 self.rebaseDrag(for: key, session: updated)
                 // The badge belongs to the variant committed, whatever is shown; the notice and the delta speak of
-                // what is on screen, so they are set only while that variant is still the one shown.
+                // what is on screen, so they are set only while that variant, or the layout an undo or redo of a
+                // room-type step showed in its place (decision 330), is still the one shown.
                 self.updateEntry(from: updated, room: selectedRoom)
-                if self.selectedRoom == selectedRoom && self.activeVariant == activeVariant {
+                let committerShown = self.selectedRoom == selectedRoom && self.activeVariant == activeVariant
+                let originShown =
+                    plan?.reveals == true && self.selectedRoom == selectedRoom && self.activeVariant == plan?.origin
+                if committerShown || originShown {
                     self.finish(result, before: session, after: updated)
-                    // An undo or redo of a room-type step made in another layout shows that layout (decision 330).
-                    if let event { self.revealOrigin(of: event, slug: selectedRoom, committedBy: activeVariant) }
+                    if showsDroppedStep, let message = updated.droppedStepNotice {
+                        self.notice = Notice(message: message)
+                    }
+                }
+                if let plan, let event, event.step.id == plan.step.id {
+                    // An undo that showed the layout that made the step hands it its redo, so Redo there writes it
+                    // again (decision 330).
+                    if plan.reveals, case .undone = event,
+                        self.sessions[key]?.handOverRedo(of: plan.step) == true
+                    {
+                        self.sessions[StudioModel.key(selectedRoom, plan.origin)]?.takeRedo(plan.step)
+                    }
+                    if !plan.reveals, committerShown,
+                        let message = StudioModel.roomStepNotice(event, origin: plan.origin)
+                    {
+                        self.notice = Notice(message: message)
+                    }
                 }
                 // An improvement proposed for, or searching from, the layout this commit changed no longer applies to it.
                 if let basis = self.improvementBasis, basis.key == key, basis.layout != updated.layout {
@@ -991,7 +1092,7 @@
                 return try? result.get()
             }
             commits = Task { _ = await task.value }
-            return await task.value
+            return task
         }
 
         /// Gives every other open session of the room `slug` the room-type event of the session `key` (the type it left
@@ -1006,27 +1107,6 @@
                 sessions[other] = session
             }
             reloadRooms()
-        }
-
-        /// Shows the layout whose session made the room-type step of `event`, an undo or a redo committed by the
-        /// variant `committer` while it is shown, as a document editor reveals what it undoes (decision 330). An undo
-        /// hands its redo to that layout's session, so Redo, there, writes the step again. Nothing when the step was
-        /// made here, was dropped, names no variant or one not open, or in Compare All or under the style gallery.
-        private func revealOrigin(of event: RoomTypeEvent, slug: String, committedBy committer: String) {
-            let step: RoomTypeStep
-            switch event {
-            case .changed(let changed): step = changed
-            case .undone(let undone): step = undone
-            case .dropped: return
-            }
-            let committerKey = StudioModel.key(slug, committer)
-            guard let origin = step.variant, origin != committer, mode == .edit, !showsStyleGallery else { return }
-            let originKey = StudioModel.key(slug, origin)
-            guard sessions[originKey] != nil else { return }
-            if case .undone = event, sessions[committerKey]?.handOverRedo(of: step) == true {
-                sessions[originKey]?.takeRedo(step)
-            }
-            selectVariant(origin)
         }
 
         private func finish(

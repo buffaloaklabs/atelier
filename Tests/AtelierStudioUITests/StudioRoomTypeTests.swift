@@ -142,23 +142,96 @@
             #expect(model.activeRoomType == .bedroom)
         }
 
-        /// An undo that lands after the person has moved to a third layout leaves the view where it is and keeps its
-        /// Redo with the layout that undid it; that Redo, later, shows the layout that made the change (decision 330).
-        @Test func aRedoOfATypeChangeMadeInAnotherLayoutShowsThatLayout() async throws {
+        /// Two quick presses of ⌘Z over two type changes made in `good`: the first shows `good` before the second is
+        /// asked for, so the second undoes there, and both redos stay reachable in `good`, newest first. Queued behind
+        /// another commit, the presses are planned at their turn, with the same outcome (decision 330).
+        @Test(arguments: [false, true])
+        func twoQuickUndosOfTwoTypeChangesBothRedoInTheirLayout(queuedBehindACommit: Bool) async throws {
+            let model = try await openGood()
+            await model.setRoomType(.bedroom)
+            await model.setRoomType(.homeOffice)
+            model.selectVariant("no-lamps")
+            // A redo with nothing to redo still queues a commit, so the presses after it wait their turn.
+            let ahead = queuedBehindACommit ? model.requestRedo() : nil
+            let first = model.requestUndo()
+            let second = model.requestUndo()
+            await ahead?.value
+            await first.value
+            await second.value
+            #expect(model.activeVariant == "good")
+            #expect(model.activeRoomType == .livingRoom)
+            #expect(try house.store(forRoom: "living-rect").room().roomType == .livingRoom)
+            #expect(model.openedSession("no-lamps")?.canRedo == false)
+            #expect(model.notice == nil)
+            await model.redo()
+            #expect(model.activeRoomType == .bedroom)
+            await model.redo()
+            #expect(model.activeVariant == "good")
+            #expect(model.activeRoomType == .homeOffice)
+            #expect(model.notice == nil)
+        }
+
+        /// The review's I1: two quick presses in `no-lamps`, whose undo holds a move of its own under a type change
+        /// made in `good`, never undo the move off screen: the second press acts on `good`, now shown (decision 330).
+        @Test func aSecondQuickUndoNeverUndoesTheLayoutLeftBehind() async throws {
+            let model = try await openGood()
+            model.selectVariant("no-lamps")
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            let moved = try #require(model.session?.layout)
+            model.selectVariant("good")
+            await model.setRoomType(.bedroom)
+            model.selectVariant("no-lamps")
+            let first = model.requestUndo()
+            let second = model.requestUndo()
+            await first.value
+            await second.value
+            #expect(model.activeVariant == "good")
+            #expect(model.activeRoomType == .livingRoom)
+            #expect(model.openedSession("no-lamps")?.layout == moved)
+            #expect(model.openedSession("no-lamps")?.undoName != nil)
+            #expect(model.openedSession("no-lamps")?.canRedo == false)
+        }
+
+        /// The review's I2: during a drag the view stays where it is, the undo lands, and a notice names the layout that
+        /// made the change; its redo stays here, and Redo, once the drag is over, shows that layout (decision 330).
+        @Test func anUndoDuringADragKeepsTheViewAndNamesTheLayout() async throws {
             let model = try await openGood()
             await model.setRoomType(.bedroom)
             model.selectVariant("no-lamps")
-            let undo = Task { await model.undo() }
-            await Task.yield()
-            model.selectVariant("walkway-20-inches")
-            await undo.value
-            #expect(model.activeVariant == "walkway-20-inches")
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            model.beginDrag(itemID: "armchair-1", at: start)
+            model.drag(to: start + Vec2(x: 0.05, z: 0))
+            await model.undo()
+            #expect(model.activeVariant == "no-lamps")
+            #expect(model.isDragging)
             #expect(model.activeRoomType == .livingRoom)
-            #expect(model.openedSession("no-lamps")?.canRedo == true)
+            #expect(model.notice?.message.contains("“good”") == true)
+            #expect(model.notice?.message.contains("Living room") == true)
+            #expect(model.session?.redoName == "Change Room Type")
             #expect(model.openedSession("good")?.canRedo == false)
-            model.selectVariant("no-lamps")
+            model.cancelDrag()
             await model.redo()
             #expect(model.activeVariant == "good")
+            #expect(model.activeRoomType == .bedroom)
+        }
+
+        /// The review's M2: when the layout that made the change has been deleted, the undo stays where it is, with its
+        /// redo (decision 330).
+        @Test func anUndoOfAChangeFromADeletedLayoutStaysWhereItIs() async throws {
+            let model = try await openGood()
+            // `good` is the project's active layout, which the store keeps, so the change is made in another.
+            model.selectVariant("walkway-20-inches")
+            await model.setRoomType(.bedroom)
+            model.selectVariant("no-lamps")
+            await model.deleteVariant("walkway-20-inches")
+            #expect(model.notice == nil)
+            #expect(model.openedSession("walkway-20-inches") == nil)
+            await model.undo()
+            #expect(model.activeVariant == "no-lamps")
+            #expect(model.activeRoomType == .livingRoom)
+            #expect(model.session?.redoName == "Change Room Type")
+            await model.redo()
+            #expect(model.activeVariant == "no-lamps")
             #expect(model.activeRoomType == .bedroom)
         }
 
