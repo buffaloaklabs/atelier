@@ -26,6 +26,8 @@ struct FixturesCommandTests {
         }
         expected += 1
         #expect(lines.contains("ok  pieces  catalog  5 pieces"))
+        expected += 1
+        #expect(lines.contains("ok  script  studio/design-script  4 attempts"))
         #expect(lines.filter { $0.hasPrefix("ok  ") }.count == expected)
         #expect(lines.last == "\(expected) fixtures, all valid.")
     }

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "models": [
+    {"name": "claude-code:claude-opus-5-5", "billing": "subscription", "concurrency": 3},
+    {"name": "codex:gpt-6-astra", "billing": "subscription", "concurrency": 3}
+  ],
+  "tally": {"subscription": 37, "privateCloudCompute": 2, "api": 0, "sinceLaunch": 4, "launchCap": 100},
+  "attempts": {
+    "japandi": {"layout": "living-rect/style-japandi"},
+    "none": {"layout": "living-rect/chair-in-door-swing"},
+    "mid-century-modern": {"hold": true},
+    "classical-symmetry": {"failure": {"kind": "answer", "message": "The answer named a kind the room does not allow."}}
+  },
+  "critique": {
+    "chooses": "style-japandi",
+    "rationale": "Made-up rationale: the reading chair faces the window.",
+    "review": "Made-up review: it works as it is."
+  }
+}

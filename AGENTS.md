@@ -117,6 +117,8 @@ Fixtures/expected/        Golden rule reports, `<room>/<variant>.report.json`, a
 Fixtures/ground-truth/    Made-up tape-measure ground truth, `<name>.truth.json`
 Fixtures/pieces/          Made-up pieces: `catalog.json` (`PieceList`, five pieces sized against `living-rect/good`) and
                           `sample-proposal.json` (a `PieceFormProposal` for the piece sheet's screenshot)
+Fixtures/studio/          `design-script.json`: a made-up designer, critic and ledger tally that `--design-script`
+                          replays for the designer screenshots (`ScriptedDesignService`, decision 377)
 Fixtures/intents/         A hand-written design intent per eval case, `<case>.intent.json`; `atelier fixtures` validates each
 Playbook/                 The shipped design playbook: `general.md` and one file per room type, entries citing their
                           sources, numbers only as `{threshold:<ruleID>/<key>}`; `profiles/`, four profiles, none

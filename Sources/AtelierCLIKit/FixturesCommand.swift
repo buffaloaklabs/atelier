@@ -1,6 +1,7 @@
 import ArgumentParser
 import AtelierCore
 import AtelierEvals
+import AtelierStudio
 import Foundation
 import Synchronization
 
@@ -129,6 +130,17 @@ public struct FixturesCommand: ParsableCommand {
                 print("ok  pieces  catalog  \(list.pieces.count) pieces", to: &output)
             } catch {
                 fail("pieces", "catalog", error.description)
+            }
+        }
+        // The made-up design script the studio's screenshots replay, when the fixtures hold one (decision 377).
+        let script = catalog.root.appendingPathComponent("studio").appendingPathComponent("design-script.json")
+        if FileManager.default.fileExists(atPath: script.path) {
+            total += 1
+            do {
+                let service = try ScriptedDesignService(scriptAt: script, fixtures: catalog)
+                print("ok  script  studio/design-script  \(service.script.attempts.count) attempts", to: &output)
+            } catch {
+                fail("script", "studio/design-script", String(describing: error))
             }
         }
         let evalsDirectory =
