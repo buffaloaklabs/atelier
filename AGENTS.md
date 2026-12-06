@@ -20,7 +20,8 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Rules/                  The design rules: engine, `RuleConstants`, `RuleContext`, access points; `Hard/`, `Soft/`
   Placement/              `RoomDirections` (the yaws an item may take, "against a wall"), `WallSlots`, `RoomCorner`,
                           `MountedPlacement` (the support under a point, a wall item's pose, a hand-added ceiling light),
-                          `Resting`, and `RelationGeometry` (what each relation of a design intent means on the plan)
+                          `Resting`, `RelationGeometry` (what each relation of a design intent means on the plan), and
+                          `FocalAxis` (a zone's focal axis, which `symmetry`, `focalAxisOffset` and the axis search read)
   Solver/                 The solver's contracts (`SolverInput`, `SolverOptions`, `SolverOutput`), `SeededGenerator`,
                           `SizeChooser`, `PoseProposer`, `QuickChecks`, and the search: `LayoutSolver`, `BeamSearch`,
                           `HillClimb`, `Diversity`

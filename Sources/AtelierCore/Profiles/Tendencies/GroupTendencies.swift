@@ -40,24 +40,33 @@ enum GroupTendencies {
     }
 
     /// The group `symmetry` and `focalAxisOffset` read: the conversation or media zone with a focal point whose
-    /// position and axis are known, holding the most floor items other than its focal item, the first in zone order on
-    /// a tie. `origin` is the focal point's position, `axis` its unit direction, and `members` the zone's floor items
-    /// but the focal item, in order of their IDs; `nil` with no such zone.
-    static func mainGroup(_ input: TendencyInput) -> (origin: Vec2, axis: Vec2, members: [PlacedItem])? {
+    /// position and axis are known (`FocalAxis.of`), holding the most floor items other than its focal item, the first
+    /// in zone order on a tie. `axis` is its `FocalAxis`, `zoneID` the zone's ID, `focalID` its focal item's ID when
+    /// the focal point is an item, and `members` the zone's floor items but the focal item, in order of their IDs;
+    /// `nil` with no such zone. The search under a profile that seeks an axis reads the same group (`HillClimb`).
+    static func mainGroup(_ input: TendencyInput) -> MainGroup? {
         let room = input.room.room
-        var best: (origin: Vec2, axis: Vec2, members: [PlacedItem])?
+        var best: MainGroup?
         for zone in input.layout.zones where zone.purpose == .conversation || zone.purpose == .media {
-            guard let focal = zone.focalPoint,
-                let origin = focalPosition(of: focal, layout: input.layout, room: room),
-                let axis = axis(of: focal, layout: input.layout, room: room), axis.length > 1e-9
+            guard let focal = zone.focalPoint, let axis = FocalAxis.of(focal, layout: input.layout, room: room)
             else { continue }
             let focalID: String? =
                 if case .item(let id) = focal { id } else { nil }
             // `floorItems` is in order of IDs already; sorting again keeps that order whatever builds the input.
             let members = input.floorItems.filter { $0.zoneID == zone.id && $0.id != focalID }.sorted { $0.id < $1.id }
-            if members.count > (best?.members.count ?? -1) { best = (origin, axis.normalized, members) }
+            if members.count > (best?.members.count ?? -1) {
+                best = MainGroup(axis: axis, zoneID: zone.id, focalID: focalID, members: members)
+            }
         }
         return best
+    }
+
+    /// What `mainGroup` returns.
+    struct MainGroup {
+        var axis: FocalAxis
+        var zoneID: String
+        var focalID: String?
+        var members: [PlacedItem]
     }
 
     /// Each floor item of the main group but its focal item, in order of their IDs, with its mismatch as `symmetry`
@@ -67,8 +76,7 @@ enum GroupTendencies {
 
         let reach = input.constants.symmetryReach
         return group.members.map { item -> (id: String, mismatch: Double) in
-            let offset = item.position - group.origin
-            let mirror = group.origin + group.axis * (2 * offset.dot(group.axis)) - offset
+            let mirror = group.axis.mirror(item.position)
             let nearest =
                 group.members.map { other in
                     mirror.distance(to: other.position) + abs(item.size.width - other.size.width)
@@ -80,28 +88,9 @@ enum GroupTendencies {
 
     static func focalAxisOffset(_ input: TendencyInput) -> Double? {
         guard let group = mainGroup(input) else { return nil }
-        let pieces = group.members.filter { $0.kind.isLoungeSeat || $0.kind == .coffeeTable || $0.kind == .ottoman }
+        let pieces = group.members.filter(FocalAxis.isGroupPiece)
         guard pieces.contains(where: \.kind.isLoungeSeat) else { return nil }
-        let normal = Vec2(x: -group.axis.z, z: group.axis.x)
-        var weighted = 0.0
-        var area = 0.0
-        for piece in pieces {
-            let pieceArea = piece.size.width * piece.size.depth
-            weighted += pieceArea * (piece.position - group.origin).dot(normal)
-            area += pieceArea
-        }
-        return area > 1e-12 ? abs(weighted / area) : nil
-    }
-
-    /// The direction of a focal point's axis: an item's facing, a feature's front normal, or the inward normal of the
-    /// wall an opening or a wall point is on.
-    static func axis(of focal: FocalPoint, layout: Layout, room: Room) -> Vec2? {
-        switch focal {
-        case .item(let id): layout.item(id)?.footprint.forward
-        case .feature(let id): room.fixedFeature(id)?.footprint.forward
-        case .opening(let id): room.opening(id).flatMap { room.wall($0.wallID) }?.inwardNormal
-        case .wallPoint(let wallID, _): room.wall(wallID)?.inwardNormal
-        }
+        return group.axis.signedOffset(of: pieces).map(abs)
     }
 
     static func seatingGroups(_ input: TendencyInput) -> Int {

@@ -92,6 +92,7 @@ struct SolverAxisTests {
         var input = try SolverFixtures.input(
             name, options: SolverFixtures.isOptimized ? SolverFixtures.options : SolverFixtures.small)
         input.profile = try #require(playbook.profile(id: id))
+        #expect(input.profile?.seeksAxis == false)
         let data = try ContractCoding.encoder.encode(await LayoutSolver.solve(input))
         #expect(
             SolverProfileTests.digest(data) == Self.pinned[name]?[id],
