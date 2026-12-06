@@ -94,21 +94,22 @@ Stages talk through `Codable`, `Sendable`, `Equatable` contracts in `Sources/Ate
 
 ### Capture and the owner
 
-Capture supplies a room's geometry; the owner supplies what capture cannot tell, and nothing is inferred in its place. This is the contract between the two capture sources and the person:
+Capture supplies a room's geometry; the owner supplies what capture cannot tell, and nothing is inferred in its place. This is the contract between the capture sources, MagicPlan's plan file and the person (a MagicPlan room's provenance source is `magicPlan`, decision 350):
 
-| Room field | iPhone (RoomPlan) | Vision Pro (ARKit) | A person |
-|---|---|---|---|
-| Outline, walls, ceiling height | Detected | Detected | Confirms inferred walls |
-| Door and window position and size | Detected | Detected, less reliable | Checks against the tape |
-| Door or closet door | Not supplied | Not supplied | Chooses |
-| Door style, hinge, direction | Not supplied | Not supplied | Chooses |
-| Passage | Detected as an opening | Flagged as a gap in a wall | Confirms |
-| Fixed features | Not supplied | Not supplied | Adds |
-| Room type | Not supplied | Not supplied | Chooses |
-| Main entry | Not supplied | Not supplied | Chooses |
+| Room field | iPhone (RoomPlan) | Vision Pro (ARKit) | MagicPlan (`plan.xml`) | A person |
+|---|---|---|---|---|
+| Outline, walls, ceiling height | Detected | Detected | Detected (`plan.xml`'s outline; the room's or floor's ceiling, else a default) | Confirms inferred walls |
+| Door and window position and size | Detected | Detected, less reliable | Detected (wall and center in `plan.xml`) | Checks against the tape |
+| Door or closet door | Not supplied | Not supplied | Not supplied | Chooses |
+| Door style, hinge, direction | Not supplied | Not supplied | Proposed (`plan.xml`'s door symbol and orientation); a person confirms | Chooses |
+| Passage | Detected as an opening | Flagged as a gap in a wall | Detected (`dooropening`, `wideOpening`) | Confirms |
+| Fixed features | Not supplied | Not supplied | Not supplied | Adds |
+| Room type | Not supplied | Not supplied | Proposed (MagicPlan's room type); a person confirms | Chooses |
+| Main entry | Not supplied | Not supplied | Not supplied | Chooses |
 
 - Capture reports every door as `door`, writes no `swing`, no fixed features and `roomType` `unspecified`, and sets each element's `origin`. A wall fitted to observed planes or surfaces (including a plane the room anchor does not list) is `detected`, and one that closes the outline with nothing observed along it is `inferred`. An opening placed from an observed door, window or opening, including merged fragments, is `detected`; a door read from a surface standing out from a wall is `inferred`. A passage added with `--passage` is `annotated`.
 - `Room.annotationGaps` lists what a person still has to supply: the room type if `unspecified`; no door or passage; more than one door or passage and no `mainEntryID`; each wall, opening or fixed feature whose origin is `inferred` (a person confirms or corrects it, which makes it `annotated`); and each door or closet door without a `swing`, which is also where a person says whether it is a closet door. The order is stable: the room's type, a missing way in, an unchosen main entry, then each inferred wall, then each opening in file order (inferred, then without a swing), then each inferred fixed feature. A captured room is ready to design in when the list is empty. The list is not validation: a room with gaps validates and evaluates, and the rules treat a door without a swing as above. `atelier capture extract` prints it after its warnings.
+- A gap is answered by a `RoomAnswer` (decision 351), applied by `Room.answering(_:)`, which changes only what it names and validates the result: `door` sets a door's kind (door or closet door) and swing; `confirmWall`, `confirmOpening` (with an optional corrected offset and width) and `confirmFixedFeature` confirm an inferred element; `addWayIn` adds a door or passage from the floor on a chosen wall where the room has none; `measurement` sets an opening's measured sill and height; each makes its element `annotated`. `mainEntry` sets `mainEntryID`, and `ceilingHeight` sets the room's height and every wall's, bounded below by the highest opening's top and above by 10 m. The room's type has its own path, `setRoomType`. No answer moves a vertex or a wall's ends: walls and fixed features are confirmed, never corrected. `Room.normalized()` is validation without the throw, for a room found in an import that does not validate yet.
 - **A `Room` carries no furniture, and never will.** Capturing a room's furniture is not needed now. A later use case adds new furniture to a room that already has some, and chooses pieces that match it; the furniture already there will be a separate data model, matching the one used for furniture suggestions, and not part of `Room`. It may have an iPhone-only capture path, different from room capture. It is not designed yet.
 
 ## Floor occupancy
@@ -572,6 +573,8 @@ The result's provenance is `edited`, keeping the input's `model`, `profileID` (o
 ## Projects
 
 A project is a directory package `<Name>.atelier/`: `project.json`, `room.json`, `designs/<variant>.json`, `history.jsonl` and `captures/`. Separate files keep a sync conflict local to the part that changed. `ProjectStore` writes every file but the history through a flushed temporary file and a rename; appends each history line with one appending write under an `flock`, after cutting away any fragment an interrupted append left (and refusing to append when it cannot read where the last line ends), and truncates back on a failed or unflushed write (when the truncate after a failed flush fails too, it throws `appendUnconfirmed`, which says the entry may be recorded); and holds an `flock` on `<package>/.lock` for every read-modify-write of the manifest. Variant files must be `designs/<stem>.json` inside the package; `history.jsonl` and `.lock` are never followed through a symbolic link, and `history.jsonl` must be a regular file. `removeVariant(named:)` refuses the active variant (`activeVariant`), the only one (`lastVariant`) and one whose file another variant also names (`sharedVariantFile`); under the manifest lock it writes the manifest without the variant and then deletes its file, so a crash between the two, or a file that cannot be deleted, leaves an unlisted file, never a listed one that is missing, and history lines naming it stay. Sync services can still make conflict copies; nothing resolves them yet.
+
+`replaceRoom(with:expecting:recording:)` writes an answered room (decision 352): under the manifest lock it compares the file's room with the one the answer was made against (`roomChanged` otherwise), validates the new room, refuses another `id` and refuses a room under which any variant's layout would no longer validate (`layoutInvalidated`, naming it), then writes the room and appends a `roomAnswer` history line (version 4), writing the earlier room back when the append fails (`unconfirmedSave` when that fails too). `save(layout:variant:)` reads the room inside the same lock.
 
 ## Design studio
 

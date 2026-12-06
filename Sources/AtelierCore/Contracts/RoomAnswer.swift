@@ -1,0 +1,249 @@
+import Foundation
+
+/// A person's answer to one of `Room.annotationGaps`, or a change to an earlier answer (decision 351). Encoded
+/// `{"type": "<case>", …fields}`.
+///
+/// The room's type is not among them: it keeps its own path (`setRoomType`, decisions 287 and 290). No answer moves a
+/// wall: the only geometric answers add a door or passage where the room has none and correct an inferred opening's
+/// offset and width, or an opening's sill and height.
+public enum RoomAnswer: Codable, Sendable, Equatable {
+    /// `openingID` must name a door or passage.
+    case mainEntry(openingID: String)
+    /// `kind` is `door` or `closetDoor`. A hinged swing needs `hinge` and `direction`.
+    case door(openingID: String, kind: Opening.Kind, swing: DoorSwing)
+    /// A door or passage where the room has none: named `<kind>-<n>`, the next free number of its kind, from the floor.
+    case addWayIn(kind: Opening.Kind, wallID: String, offset: Double, width: Double, height: Double)
+    case confirmWall(wallID: String)
+    /// Confirms an inferred opening, optionally at a corrected offset and width.
+    case confirmOpening(openingID: String, offset: Double?, width: Double?)
+    case confirmFixedFeature(featureID: String)
+    /// Confirms or corrects an opening's sill and height, as measured (decision 356), or fixes an opening that rises
+    /// above the ceiling (decision 357); `nil` keeps a value. Makes the opening `annotated`.
+    case measurement(openingID: String, sillHeight: Double?, height: Double?)
+    /// Corrects the room's ceiling height: sets `ceilingHeight` and every wall's `height`. Not a gap; any room's height
+    /// may be corrected at any time (decision 361).
+    case ceilingHeight(Double)
+
+    /// The door height `addWayIn` offers: 6′ 8″, a standard door, not a rule threshold (decision 351).
+    public static let standardDoorHeight = 2.032
+    /// The highest ceiling an answer may give, in meters: a bound against a mistyped unit, not a rule threshold.
+    public static let highestCeiling = 10.0
+
+    private enum CodingKeys: String, CodingKey {
+        case type, openingID, kind, swing, wallID, offset, width, height, featureID, sillHeight
+    }
+
+    enum Tag: String, Codable, CaseIterable {
+        case mainEntry, door, addWayIn, confirmWall, confirmOpening, confirmFixedFeature, measurement, ceilingHeight
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        func string(_ key: CodingKeys) throws -> String { try container.decode(String.self, forKey: key) }
+        func number(_ key: CodingKeys) throws -> Double { try container.decode(Double.self, forKey: key) }
+        func optionalNumber(_ key: CodingKeys) throws -> Double? {
+            try container.decodeIfPresent(Double.self, forKey: key)
+        }
+        switch try container.decode(Tag.self, forKey: .type) {
+        case .mainEntry: self = .mainEntry(openingID: try string(.openingID))
+        case .door:
+            self = .door(
+                openingID: try string(.openingID), kind: try container.decode(Opening.Kind.self, forKey: .kind),
+                swing: try container.decode(DoorSwing.self, forKey: .swing))
+        case .addWayIn:
+            self = .addWayIn(
+                kind: try container.decode(Opening.Kind.self, forKey: .kind), wallID: try string(.wallID),
+                offset: try number(.offset), width: try number(.width), height: try number(.height))
+        case .confirmWall: self = .confirmWall(wallID: try string(.wallID))
+        case .confirmOpening:
+            self = .confirmOpening(
+                openingID: try string(.openingID), offset: try optionalNumber(.offset),
+                width: try optionalNumber(.width))
+        case .confirmFixedFeature: self = .confirmFixedFeature(featureID: try string(.featureID))
+        case .measurement:
+            self = .measurement(
+                openingID: try string(.openingID), sillHeight: try optionalNumber(.sillHeight),
+                height: try optionalNumber(.height))
+        case .ceilingHeight: self = .ceilingHeight(try number(.height))
+        }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .mainEntry(let openingID):
+            try container.encode(Tag.mainEntry, forKey: .type)
+            try container.encode(openingID, forKey: .openingID)
+        case .door(let openingID, let kind, let swing):
+            try container.encode(Tag.door, forKey: .type)
+            try container.encode(openingID, forKey: .openingID)
+            try container.encode(kind, forKey: .kind)
+            try container.encode(swing, forKey: .swing)
+        case .addWayIn(let kind, let wallID, let offset, let width, let height):
+            try container.encode(Tag.addWayIn, forKey: .type)
+            try container.encode(kind, forKey: .kind)
+            try container.encode(wallID, forKey: .wallID)
+            try container.encode(offset, forKey: .offset)
+            try container.encode(width, forKey: .width)
+            try container.encode(height, forKey: .height)
+        case .confirmWall(let wallID):
+            try container.encode(Tag.confirmWall, forKey: .type)
+            try container.encode(wallID, forKey: .wallID)
+        case .confirmOpening(let openingID, let offset, let width):
+            try container.encode(Tag.confirmOpening, forKey: .type)
+            try container.encode(openingID, forKey: .openingID)
+            try container.encodeIfPresent(offset, forKey: .offset)
+            try container.encodeIfPresent(width, forKey: .width)
+        case .confirmFixedFeature(let featureID):
+            try container.encode(Tag.confirmFixedFeature, forKey: .type)
+            try container.encode(featureID, forKey: .featureID)
+        case .measurement(let openingID, let sillHeight, let height):
+            try container.encode(Tag.measurement, forKey: .type)
+            try container.encode(openingID, forKey: .openingID)
+            try container.encodeIfPresent(sillHeight, forKey: .sillHeight)
+            try container.encodeIfPresent(height, forKey: .height)
+        case .ceilingHeight(let height):
+            try container.encode(Tag.ceilingHeight, forKey: .type)
+            try container.encode(height, forKey: .height)
+        }
+    }
+}
+
+/// Why an answer cannot be applied to a room.
+public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible {
+    case unknownElement(String)
+    /// A ceiling height that is not finite, below the top (`sillHeight + height`) of the highest opening (equal is
+    /// allowed), or above `RoomAnswer.highestCeiling`.
+    case ceilingOutOfRange(height: Double, lowestAllowed: Double, highestAllowed: Double)
+    /// `door` names a window or passage, or gives a kind other than `door` or `closetDoor`; `addWayIn` gives a kind
+    /// other than `door` or `passage`; `mainEntry` names a window or closet door.
+    case wrongKind(id: String, kind: String)
+    case hingedNeedsHingeAndDirection(openingID: String)
+    /// A measured length that is not finite or not positive (a sill may be zero).
+    case badLength(String)
+    /// The answered room does not validate (an added or corrected opening runs past its wall or overlaps another).
+    case invalid([ValidationIssue])
+
+    public var description: String {
+        switch self {
+        case .unknownElement(let id):
+            "The room has no '\(id)'."
+        case .ceilingOutOfRange(let height, let lowest, let highest):
+            "A ceiling of \(Length.feetAndInches(height)) is out of range: it must be at least "
+                + "\(Length.feetAndInches(lowest)), the top of the highest opening, and at most "
+                + "\(Length.feetAndInches(highest))."
+        case .wrongKind(let id, let kind):
+            "'\(id)' is a \(kind), which this answer does not fit."
+        case .hingedNeedsHingeAndDirection(let openingID):
+            "\(openingID) is hinged: say which end its hinge is at and whether it opens into or out of the room."
+        case .badLength(let what):
+            "The \(what) must be a length greater than zero."
+        case .invalid(let issues):
+            "The answer leaves the room invalid: "
+                + issues.map(\.description).joined(separator: "; ")
+        }
+    }
+}
+
+extension Room {
+    /// This room with `answer` applied and validated. Changes only what the answer names: `door` sets the opening's
+    /// `kind` and `swing`; `confirm…` sets `origin` and, for an opening, a given offset and width; `measurement` sets a
+    /// given sill and height; `addWayIn` appends an opening from the floor (`sillHeight` 0); each of those makes the
+    /// element `annotated`. `mainEntry` sets the room's field; `ceilingHeight` sets the room's height and its walls'
+    /// heights and nothing else. No vertex, wall end or other element changes.
+    public func answering(_ answer: RoomAnswer) throws(RoomAnswerError) -> Room {
+        let applied = try applying(answer)
+        do {
+            return try applied.validated()
+        } catch {
+            throw .invalid(error.issues)
+        }
+    }
+
+    /// `answer` applied without validating, for a found room being fixed (decision 357); the answer's own checks
+    /// (kinds, bounds) still apply.
+    public func applying(_ answer: RoomAnswer) throws(RoomAnswerError) -> Room {
+        var room = self
+        switch answer {
+        case .mainEntry(let openingID):
+            guard let opening = opening(openingID) else { throw .unknownElement(openingID) }
+            guard opening.kind == .door || opening.kind == .passage else {
+                throw .wrongKind(id: openingID, kind: opening.kind.rawValue)
+            }
+            room.mainEntryID = openingID
+        case .door(let openingID, let kind, let swing):
+            let index = try openingIndex(openingID)
+            guard openings[index].isDoor else { throw .wrongKind(id: openingID, kind: openings[index].kind.rawValue) }
+            guard kind == .door || kind == .closetDoor else { throw .wrongKind(id: openingID, kind: kind.rawValue) }
+            if swing.style == .hinged, swing.hinge == nil || swing.direction == nil {
+                throw .hingedNeedsHingeAndDirection(openingID: openingID)
+            }
+            room.openings[index].kind = kind
+            room.openings[index].swing = swing
+            room.openings[index].origin = .annotated
+        case .addWayIn(let kind, let wallID, let offset, let width, let height):
+            guard kind == .door || kind == .passage else { throw .wrongKind(id: "wayIn", kind: kind.rawValue) }
+            guard wall(wallID) != nil else { throw .unknownElement(wallID) }
+            guard width.isFinite, width > 0 else { throw .badLength("width") }
+            guard height.isFinite, height > 0 else { throw .badLength("height") }
+            guard offset.isFinite, offset >= 0 else { throw .badLength("offset") }
+            let ids = Set(openings.map(\.id))
+            let number = (1...).first { !ids.contains("\(kind.rawValue)-\($0)") }!
+            room.openings.append(
+                Opening(
+                    id: "\(kind.rawValue)-\(number)", kind: kind, wallID: wallID, offset: offset, width: width,
+                    sillHeight: 0, height: height, origin: .annotated))
+        case .confirmWall(let wallID):
+            guard let index = walls.firstIndex(where: { $0.id == wallID }) else { throw .unknownElement(wallID) }
+            room.walls[index].origin = .annotated
+        case .confirmOpening(let openingID, let offset, let width):
+            let index = try openingIndex(openingID)
+            if let offset {
+                guard offset.isFinite, offset >= 0 else { throw .badLength("offset") }
+                room.openings[index].offset = offset
+            }
+            if let width {
+                guard width.isFinite, width > 0 else { throw .badLength("width") }
+                room.openings[index].width = width
+            }
+            room.openings[index].origin = .annotated
+        case .confirmFixedFeature(let featureID):
+            guard let index = fixedFeatures.firstIndex(where: { $0.id == featureID }) else {
+                throw .unknownElement(featureID)
+            }
+            room.fixedFeatures[index].origin = .annotated
+        case .measurement(let openingID, let sillHeight, let height):
+            let index = try openingIndex(openingID)
+            if let sillHeight {
+                guard sillHeight.isFinite, sillHeight >= 0 else { throw .badLength("sill") }
+                room.openings[index].sillHeight = sillHeight
+            }
+            if let height {
+                guard height.isFinite, height > 0 else { throw .badLength("height") }
+                room.openings[index].height = height
+            }
+            room.openings[index].origin = .annotated
+        case .ceilingHeight(let height):
+            let lowest = lowestCeiling
+            guard height.isFinite, height > 0, height >= lowest - 1e-9, height <= RoomAnswer.highestCeiling else {
+                throw .ceilingOutOfRange(
+                    height: height, lowestAllowed: lowest, highestAllowed: RoomAnswer.highestCeiling)
+            }
+            room.ceilingHeight = height
+            for index in room.walls.indices {
+                room.walls[index].height = height
+            }
+        }
+        return room
+    }
+
+    /// The lowest ceiling an answer may give: the top of the highest opening, or zero in a room without one.
+    public var lowestCeiling: Double {
+        openings.map { $0.sillHeight + $0.height }.max() ?? 0
+    }
+
+    private func openingIndex(_ id: String) throws(RoomAnswerError) -> Int {
+        guard let index = openings.firstIndex(where: { $0.id == id }) else { throw .unknownElement(id) }
+        return index
+    }
+}

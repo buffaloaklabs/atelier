@@ -26,7 +26,7 @@ public enum ContractSchemas {
             StyleDirection.self, Layout.self,
             LengthRange.self, ZoneIntent.self, ItemIntent.self, Relationship.self, DesignIntent.self,
             AlternativeScope.self, EditOperation.self, VariantInfo.self, ProjectManifest.self, HouseManifest.self,
-            HistoryEntry.self, RoomTypeChange.self,
+            HistoryEntry.self, RoomTypeChange.self, RoomAnswer.self,
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
         ]
@@ -629,6 +629,45 @@ extension HistoryEntry: SchemaDescribed {
                 ],
                 description: "One line of history.jsonl in a <Name>.atelier project package: a change of the room's "
                     + "type, made while editing the variant named."),
+            .record(
+                [
+                    "schemaVersion": .schemaVersion,
+                    "timestamp": .date,
+                    "variant": .text,
+                    "roomAnswer": RoomAnswer.reference,
+                    "actor": .cases(of: Actor.self),
+                ],
+                description: "One line of history.jsonl in a <Name>.atelier project package: a person's answer to one "
+                    + "of the room's annotation gaps, or a corrected ceiling, made while the variant named was active."),
+        ])
+    }
+}
+
+extension RoomAnswer: SchemaDescribed {
+    public static let schemaName = "RoomAnswer"
+    public static var jsonSchema: JSONSchema {
+        let doorKinds = JSONSchema.string(enum: ["door", "closetDoor"], pattern: nil, description: nil)
+        let wayInKinds = JSONSchema.string(enum: ["door", "passage"], pattern: nil, description: nil)
+        return .oneOf([
+            .tagged(Tag.mainEntry.rawValue, ["openingID": .identifier]),
+            .tagged(Tag.door.rawValue, ["openingID": .identifier, "kind": doorKinds, "swing": DoorSwing.reference]),
+            .tagged(
+                Tag.addWayIn.rawValue,
+                [
+                    "kind": wayInKinds, "wallID": .identifier, "offset": .nonNegativeMeters, "width": .positiveMeters,
+                    "height": .positiveMeters,
+                ]),
+            .tagged(Tag.confirmWall.rawValue, ["wallID": .identifier]),
+            .tagged(
+                Tag.confirmOpening.rawValue,
+                ["openingID": .identifier, "offset": .nonNegativeMeters, "width": .positiveMeters],
+                optional: ["offset", "width"]),
+            .tagged(Tag.confirmFixedFeature.rawValue, ["featureID": .identifier]),
+            .tagged(
+                Tag.measurement.rawValue,
+                ["openingID": .identifier, "sillHeight": .nonNegativeMeters, "height": .positiveMeters],
+                optional: ["sillHeight", "height"]),
+            .tagged(Tag.ceilingHeight.rawValue, ["height": .positiveMeters]),
         ])
     }
 }

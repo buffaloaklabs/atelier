@@ -15,7 +15,8 @@
           "enum" : [
             "handAuthored",
             "visionPro",
-            "roomPlan"
+            "roomPlan",
+            "magicPlan"
           ],
           "type" : "string"
         },

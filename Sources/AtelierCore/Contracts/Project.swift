@@ -48,22 +48,26 @@ public struct VariantInfo: Codable, Sendable, Equatable {
     }
 }
 
-/// One recorded change, as a line of a project's `history.jsonl`: an edit of a variant's layout, or a change of the
-/// room's type made while editing a variant (decision 290).
+/// One recorded change, as a line of a project's `history.jsonl`: an edit of a variant's layout, a change of the
+/// room's type made while editing a variant (decision 290), or a person's answer to one of the room's annotation gaps
+/// (decision 352).
 ///
-/// A line holds `operation` for a layout edit and `roomType` for a change of the room's type, never both. A line is
-/// written at the lowest version that holds it: a layout edit's line keeps `schemaVersion` 1, as before room-type lines
-/// existed, so an older build still reads it; a room-type line is version 2 and a `setPiece` line version 3
-/// (decision 306), so an older build refuses either as written by a newer version rather than as malformed.
+/// A line holds exactly one of `operation` for a layout edit, `roomType` for a change of the room's type and
+/// `roomAnswer` for an answer. A line is written at the lowest version that holds it: a layout edit's line keeps
+/// `schemaVersion` 1, as before room-type lines existed, so an older build still reads it; a room-type line is version
+/// 2, a `setPiece` line version 3 (decision 306) and an answer's line version 4, so an older build refuses any of them
+/// as written by a newer version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
     /// The version a layout edit's line is written at, other than a `setPiece`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
     public static let pieceSchemaVersion = 3
     /// The version a room-type line is written at.
     public static let roomTypeSchemaVersion = 2
+    /// The version an answer's line is written at.
+    public static let roomAnswerSchemaVersion = 4
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -77,6 +81,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         case edit(EditOperation)
         /// The room's type changed, as a person did, undid or redid it while editing the variant.
         case roomType(RoomTypeChange)
+        /// A person answered one of the room's annotation gaps, or corrected its ceiling, while the variant was active.
+        case roomAnswer(RoomAnswer)
     }
 
     /// Carried on every line, since each line of `history.jsonl` stands alone.
@@ -92,9 +98,14 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         if case .edit(let operation) = change { operation } else { nil }
     }
 
-    /// The room-type change; `nil` on a layout edit's line.
+    /// The room-type change; `nil` on any other line.
     public var roomTypeChange: RoomTypeChange? {
         if case .roomType(let change) = change { change } else { nil }
+    }
+
+    /// The answer; `nil` on any other line.
+    public var roomAnswer: RoomAnswer? {
+        if case .roomAnswer(let answer) = change { answer } else { nil }
     }
 
     /// A layout edit's line, at `schemaVersion` when given, else the lowest version that holds `operation`.
@@ -127,6 +138,21 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         self.actor = actor
     }
 
+    /// An answer's line.
+    public init(
+        schemaVersion: Int = HistoryEntry.roomAnswerSchemaVersion,
+        timestamp: Date,
+        variant: String,
+        roomAnswer: RoomAnswer,
+        actor: Actor
+    ) {
+        self.schemaVersion = schemaVersion
+        self.timestamp = timestamp
+        self.variant = variant
+        self.change = .roomAnswer(roomAnswer)
+        self.actor = actor
+    }
+
     /// The lowest version that holds `operation`: `pieceSchemaVersion` for a `setPiece` and for a `place` whose item
     /// names a piece (decision 316), else `editSchemaVersion`.
     public static func schemaVersion(for operation: EditOperation) -> Int {
@@ -138,7 +164,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, timestamp, variant, operation, roomType, actor
+        case schemaVersion, timestamp, variant, operation, roomType, roomAnswer, actor
     }
 
     public init(from decoder: any Decoder) throws {
@@ -149,14 +175,16 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         actor = try container.decode(Actor.self, forKey: .actor)
         let operation = try container.decodeIfPresent(EditOperation.self, forKey: .operation)
         let roomType = try container.decodeIfPresent(RoomTypeChange.self, forKey: .roomType)
-        switch (operation, roomType) {
-        case (let operation?, nil): change = .edit(operation)
-        case (nil, let roomType?): change = .roomType(roomType)
+        let answer = try container.decodeIfPresent(RoomAnswer.self, forKey: .roomAnswer)
+        switch (operation, roomType, answer) {
+        case (let operation?, nil, nil): change = .edit(operation)
+        case (nil, let roomType?, nil): change = .roomType(roomType)
+        case (nil, nil, let answer?): change = .roomAnswer(answer)
         default:
             throw DecodingError.dataCorrupted(
                 DecodingError.Context(
                     codingPath: decoder.codingPath,
-                    debugDescription: "A history line holds exactly one of `operation` and `roomType`."))
+                    debugDescription: "A history line holds exactly one of `operation`, `roomType` and `roomAnswer`."))
         }
     }
 
@@ -169,6 +197,7 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         switch change {
         case .edit(let operation): try container.encode(operation, forKey: .operation)
         case .roomType(let roomType): try container.encode(roomType, forKey: .roomType)
+        case .roomAnswer(let answer): try container.encode(answer, forKey: .roomAnswer)
         }
     }
 }

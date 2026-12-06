@@ -48,6 +48,17 @@ extension Room {
     /// Everything else wrong is reported: an outline with fewer than three vertices or crossing edges, walls off the
     /// outline, openings that do not fit their wall or overlap, unknown IDs, and non-finite or non-positive numbers.
     public func validated() throws(ValidationError) -> Room {
+        let (room, issues) = normalized()
+        guard issues.isEmpty else { throw ValidationError(issues: issues) }
+        return room
+    }
+
+    /// This room normalized as `validated()` normalizes it, with every issue `validated()` would throw; `validated()`
+    /// is this, throwing when the issues are not empty. For a room found in an import that does not validate yet
+    /// (decision 357). When the outline itself is unusable the room comes back as it was; an opening that cannot be
+    /// placed on its wall (an unknown wall, a bad number, a span past the wall's end) is left out of the room returned,
+    /// and its issue says why.
+    public func normalized() -> (room: Room, issues: [ValidationIssue]) {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: Room.currentSchemaVersion)
         issues.checkID(id, at: "/id")
@@ -70,13 +81,13 @@ extension Room {
             issues.add("/mainEntryID", "names unknown door or passage '\(mainEntryID)'")
         }
 
-        guard issues.isEmpty, let polygon else { throw ValidationError(issues: issues.items) }
+        guard let polygon else { return (self, issues.items) }
         var room = self
         room.outline = polygon.vertices
         room.walls = rebuiltWalls
         room.openings = movedOpenings
         room.fixedFeatures = features
-        return room
+        return (room, issues.items)
     }
 
     private func validatedOutline(into issues: inout IssueList) -> Polygon? {

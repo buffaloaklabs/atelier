@@ -115,13 +115,16 @@ public struct CaptureProvenance: Codable, Sendable, Equatable {
         case handAuthored
         case visionPro
         case roomPlan
+        /// Imported from MagicPlan's `plan.xml`: outlines, openings and ceilings as MagicPlan holds them (decision 350).
+        case magicPlan
     }
 
     public var source: Source
     public var capturedAt: Date
     public var notes: String?
     /// For a captured room, the sixteen values of the 4 × 4 matrix, column-major, that maps room coordinates to the
-    /// capture's world frame. `nil` for a hand-authored room.
+    /// capture's world frame; for a MagicPlan room, the translation to its floor's frame in `plan.xml`. `nil` for a
+    /// hand-authored room.
     public var worldFromRoom: [Double]?
 
     public init(source: Source, capturedAt: Date, notes: String? = nil, worldFromRoom: [Double]? = nil) {

@@ -151,7 +151,7 @@ public struct ProjectStore: Sendable {
         do {
             return try room.validated()
         } catch {
-            throw .invalid(file: ProjectStore.roomFile, reason: error.description)
+            throw .invalid(file: ProjectStore.roomFile, reason: String(describing: error))
         }
     }
 
@@ -172,9 +172,11 @@ public struct ProjectStore: Sendable {
     /// Refuses a layout for another room, and one that fails validation, so nothing is stored that
     /// `layout(variant:)` would refuse.
     public func save(layout: Layout, variant: String) throws(ProjectStoreError) {
-        let room = try room()
-        guard layout.roomID == room.id else { throw .wrongRoom(layoutRoom: layout.roomID, projectRoom: room.id) }
+        // The room is read inside the lock, so a save racing `replaceRoom` never validates against the room being
+        // replaced (decision 352).
         try withManifestLock { () throws(ProjectStoreError) in
+            let room = try room()
+            guard layout.roomID == room.id else { throw .wrongRoom(layoutRoom: layout.roomID, projectRoom: room.id) }
             var manifest = try manifest()
             let info: VariantInfo
             if let existing = manifest.variants.first(where: { $0.name == variant }) {
@@ -211,6 +213,58 @@ public struct ProjectStore: Sendable {
             room.roomType = roomType
             try write(room, to: ProjectStore.roomFile)
             var manifest = try manifest()
+            manifest.modifiedAt = ProjectStore.now()
+            try write(manifest, to: ProjectStore.manifestFile)
+        }
+    }
+
+    /// Replaces `room.json` with `room`, validated, when the file holds `expected` (both compared validated), then
+    /// appends `entry` and brings the manifest's `modifiedAt` up to now, all under the manifest lock (decision 352).
+    ///
+    /// Refuses, writing nothing: `roomChanged` when the file holds another room; `invalid` when `room` does not
+    /// validate; `roomIDChanged` when its `id` differs from the file's; `layoutInvalidated` naming the first variant, in
+    /// manifest order, whose layout would not validate in it (a variant whose file is already unreadable is skipped,
+    /// since this change did not break it; validation never reads the ceiling, so a lower ceiling is not this). When
+    /// the append fails, `expected` is written back and the append's error thrown, or `unconfirmedSave` when that
+    /// write fails too, as decision 290 does for a room-type line.
+    public func replaceRoom(with room: Room, expecting expected: Room, recording entry: HistoryEntry)
+        throws(ProjectStoreError)
+    {
+        try withManifestLock { () throws(ProjectStoreError) in
+            let current = try self.room()
+            let expectedRoom = try? expected.validated()
+            guard let expectedRoom, current == expectedRoom else { throw .roomChanged }
+            let next: Room
+            do {
+                next = try room.validated()
+            } catch {
+                throw .invalid(file: ProjectStore.roomFile, reason: String(describing: error))
+            }
+            guard next.id == current.id else { throw .roomIDChanged(expected: current.id, found: next.id) }
+            var manifest = try manifest()
+            for info in manifest.variants {
+                guard let file = try? checkedFile(info),
+                    let layout = try? read(Layout.self, from: file, supported: Layout.currentSchemaVersion),
+                    (try? layout.validated(in: current)) != nil
+                else { continue }
+                do {
+                    _ = try layout.validated(in: next)
+                } catch {
+                    throw .layoutInvalidated(variant: info.name, reason: String(describing: error))
+                }
+            }
+            try write(next, to: ProjectStore.roomFile)
+            do throws(ProjectStoreError) {
+                try append(entry)
+            } catch {
+                let failure = error
+                do throws(ProjectStoreError) {
+                    try write(current, to: ProjectStore.roomFile)
+                } catch _ {
+                    throw .unconfirmedSave(failure)
+                }
+                throw failure
+            }
             manifest.modifiedAt = ProjectStore.now()
             try write(manifest, to: ProjectStore.manifestFile)
         }
@@ -647,6 +701,15 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     case unsafePath(path: String)
     /// `room.json` holds another room type than the one a change expected: someone else changed it.
     case roomTypeChanged(expected: String, found: String)
+    /// `room.json` no longer holds the room an answer was made against: someone else changed it (decision 352).
+    case roomChanged
+    /// A replacement room carries another `id` than the project's room.
+    case roomIDChanged(expected: String, found: String)
+    /// Under a replacement room, the layout of `variant` would no longer validate; nothing was written.
+    case layoutInvalidated(variant: String, reason: String)
+    /// The room was written but its history line was not, and the earlier room could not be put back; the error is the
+    /// one that stopped the history. Read the room again.
+    indirect case unconfirmedSave(ProjectStoreError)
 
     public var description: String {
         switch self {
@@ -685,6 +748,15 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
         case .roomTypeChanged(let expected, let found):
             "The room's type changed on disk since it was read (\(expected) then, \(found) now); open the room again "
                 + "to see the change."
+        case .roomChanged:
+            "The room changed since; read it again and answer once more."
+        case .roomIDChanged(let expected, let found):
+            "The replacement room's id is '\(found)', but this project's room is '\(expected)'."
+        case .layoutInvalidated(let variant, let reason):
+            "The change would leave the layout of variant '\(variant)' invalid, so nothing was written: \(reason)"
+        case .unconfirmedSave(let error):
+            "The room was written, but its history could not be recorded (\(error.description)) and the earlier room "
+                + "could not be put back; read the room again."
         }
     }
 }

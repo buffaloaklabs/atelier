@@ -50,6 +50,73 @@
         }
       ]
     },
+    "DoorSwing" : {
+      "oneOf" : [
+        {
+          "additionalProperties" : false,
+          "description" : "A hinged door: hinge and direction are required.",
+          "properties" : {
+            "direction" : {
+              "enum" : [
+                "inward",
+                "outward"
+              ],
+              "type" : "string"
+            },
+            "hinge" : {
+              "description" : "Which end of the opening the hinge is on.",
+              "enum" : [
+                "nearStart",
+                "nearEnd"
+              ],
+              "type" : "string"
+            },
+            "style" : {
+              "const" : "hinged"
+            }
+          },
+          "required" : [
+            "direction",
+            "hinge",
+            "style"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "description" : "A sliding, pocket or bifold door: hinge and direction may be absent, and are ignored when present (a bifold door folds out of the room when direction is outward).",
+          "properties" : {
+            "direction" : {
+              "enum" : [
+                "inward",
+                "outward"
+              ],
+              "type" : "string"
+            },
+            "hinge" : {
+              "description" : "Which end of the opening the hinge is on.",
+              "enum" : [
+                "nearStart",
+                "nearEnd"
+              ],
+              "type" : "string"
+            },
+            "style" : {
+              "enum" : [
+                "sliding",
+                "pocket",
+                "bifold"
+              ],
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "style"
+          ],
+          "type" : "object"
+        }
+      ]
+    },
     "EditOperation" : {
       "oneOf" : [
         {
@@ -612,6 +679,205 @@
       ],
       "type" : "object"
     },
+    "RoomAnswer" : {
+      "oneOf" : [
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "openingID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "mainEntry"
+            }
+          },
+          "required" : [
+            "openingID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "kind" : {
+              "enum" : [
+                "door",
+                "closetDoor"
+              ],
+              "type" : "string"
+            },
+            "openingID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "swing" : {
+              "$ref" : "#/$defs/DoorSwing"
+            },
+            "type" : {
+              "const" : "door"
+            }
+          },
+          "required" : [
+            "kind",
+            "openingID",
+            "swing",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "height" : {
+              "description" : "Meters, greater than zero.",
+              "exclusiveMinimum" : 0,
+              "type" : "number"
+            },
+            "kind" : {
+              "enum" : [
+                "door",
+                "passage"
+              ],
+              "type" : "string"
+            },
+            "offset" : {
+              "description" : "Meters, zero or more.",
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "type" : {
+              "const" : "addWayIn"
+            },
+            "wallID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "width" : {
+              "description" : "Meters, greater than zero.",
+              "exclusiveMinimum" : 0,
+              "type" : "number"
+            }
+          },
+          "required" : [
+            "height",
+            "kind",
+            "offset",
+            "type",
+            "wallID",
+            "width"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "type" : {
+              "const" : "confirmWall"
+            },
+            "wallID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "type",
+            "wallID"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "offset" : {
+              "description" : "Meters, zero or more.",
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "openingID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "confirmOpening"
+            },
+            "width" : {
+              "description" : "Meters, greater than zero.",
+              "exclusiveMinimum" : 0,
+              "type" : "number"
+            }
+          },
+          "required" : [
+            "openingID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "featureID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "confirmFixedFeature"
+            }
+          },
+          "required" : [
+            "featureID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "height" : {
+              "description" : "Meters, greater than zero.",
+              "exclusiveMinimum" : 0,
+              "type" : "number"
+            },
+            "openingID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "sillHeight" : {
+              "description" : "Meters, zero or more.",
+              "minimum" : 0,
+              "type" : "number"
+            },
+            "type" : {
+              "const" : "measurement"
+            }
+          },
+          "required" : [
+            "openingID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "height" : {
+              "description" : "Meters, greater than zero.",
+              "exclusiveMinimum" : 0,
+              "type" : "number"
+            },
+            "type" : {
+              "const" : "ceilingHeight"
+            }
+          },
+          "required" : [
+            "height",
+            "type"
+          ],
+          "type" : "object"
+        }
+      ]
+    },
     "RoomTypeChange" : {
       "additionalProperties" : false,
       "description" : "The room's type before and after a change.",
@@ -733,6 +999,42 @@
       "required" : [
         "actor",
         "roomType",
+        "schemaVersion",
+        "timestamp",
+        "variant"
+      ],
+      "type" : "object"
+    },
+    {
+      "additionalProperties" : false,
+      "description" : "One line of history.jsonl in a <Name>.atelier project package: a person's answer to one of the room's annotation gaps, or a corrected ceiling, made while the variant named was active.",
+      "properties" : {
+        "actor" : {
+          "enum" : [
+            "user",
+            "designer",
+            "solver"
+          ],
+          "type" : "string"
+        },
+        "roomAnswer" : {
+          "$ref" : "#/$defs/RoomAnswer"
+        },
+        "schemaVersion" : {
+          "type" : "integer"
+        },
+        "timestamp" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        },
+        "variant" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "actor",
+        "roomAnswer",
         "schemaVersion",
         "timestamp",
         "variant"
