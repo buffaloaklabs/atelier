@@ -69,7 +69,7 @@
                             ForEach(model.runCards) { card in
                                 RunCard(
                                     model: model, card: card, run: run, width: cardWidth,
-                                    isFirst: card.id == run.cards.first?.id)
+                                    showsStop: card.id == model.stopCardID)
                             }
                         }
                     }

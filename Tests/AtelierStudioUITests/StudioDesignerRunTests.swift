@@ -115,6 +115,22 @@
             #expect(model.variants.map(\.id) == before)
         }
 
+        @Test func stopStaysOnTheFirstCardShown() async throws {
+            let designer = StandIn(["japandi": .layout("style-japandi"), "none": .gated])
+            let model = await open(designer: designer)
+            await start(model, styles: ["japandi", nil])
+            #expect(model.stopCardID == 0)
+            for _ in 0..<1000 where !model.variants.contains(where: { $0.id == "japandi-20261205-1432" }) {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            // The first style's card gave way to its layout; the next card shown carries Stop.
+            #expect(model.runCards.map(\.id) == [1])
+            #expect(model.stopCardID == 1)
+            designer.openGate()
+            await model.waitForRun()
+            #expect(model.stopCardID == nil)
+        }
+
         @Test func oneRunAtATime() async throws {
             let designer = StandIn(["none": .gated])
             let model = await open(designer: designer, critic: StandInCriticUI())

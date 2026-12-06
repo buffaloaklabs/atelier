@@ -58,7 +58,7 @@
                 cards: stages.enumerated().map { .init(id: $0.offset, title: "Style \($0.offset)", stage: $0.element) })
             model.designRun = run
             for card in run.cards {
-                layOut(RunCard(model: model, card: card, run: run, width: 124, isFirst: card.id == 0))
+                layOut(RunCard(model: model, card: card, run: run, width: 124, showsStop: card.id == 0))
             }
             layOut(LayoutStrip(model: model))
             #expect(

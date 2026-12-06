@@ -11,7 +11,8 @@
         let card: DesignRunState.Card
         let run: DesignRunState
         let width: CGFloat
-        let isFirst: Bool
+        /// Whether the card carries the run's Stop button: the first card shown while the run is under way.
+        let showsStop: Bool
 
         var body: some View {
             VStack(alignment: .leading, spacing: 3) {
@@ -55,7 +56,7 @@
 
         @ViewBuilder
         private var trailingButton: some View {
-            if isFirst, !run.isFinished {
+            if showsStop {
                 Button("Stop") { model.stopRun() }
                     .controlSize(.small)
                     .help("Stop the run: the calls under way end, and no other starts")

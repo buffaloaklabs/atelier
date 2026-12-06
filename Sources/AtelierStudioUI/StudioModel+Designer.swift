@@ -387,6 +387,13 @@
             }
         }
 
+        /// The card that carries Stop: the first card the strip shows while the run is under way, so Stop stays in the
+        /// strip after the first style's layout is listed and its card gives way.
+        var stopCardID: Int? {
+            guard let run = designRun, !run.isFinished else { return nil }
+            return runCards.first?.id
+        }
+
         // MARK: Critique
 
         /// Opens the Critique sheet: the room's layouts, each checked when it is pinned in Compare All, else the active
