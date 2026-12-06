@@ -60,6 +60,17 @@
                     RepairSheet(model: model, proposal: proposal)
                 }
             }
+            // The designer's sheets, each on a view of its own, since one view takes one sheet (decision 376).
+            .background {
+                Color.clear.sheet(isPresented: designerPresented) { DesignerSheet(model: model) }
+            }
+            .background {
+                Color.clear.sheet(isPresented: $model.showsModelCalls) { ModelCallsSheet(model: model) }
+            }
+        }
+
+        private var designerPresented: Binding<Bool> {
+            Binding(get: { model.designerSheet != nil }, set: { if !$0 { model.dismissDesigner() } })
         }
 
         private var piecePickerPresented: Binding<Bool> {

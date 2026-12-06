@@ -1,0 +1,136 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import SwiftUI
+
+    /// The Designer sheet: a brief, the styles to try, a model with its billing, the method, the locked pieces to keep,
+    /// and the model calls the run will make against what is left of the launch's (decision 376).
+    struct DesignerSheet: View {
+        @Bindable var model: StudioModel
+        @AppStorage("pieceExtractionModel") private var rememberedModel = ""
+
+        var body: some View {
+            if let sheet = model.designerSheet {
+                content(sheet)
+            }
+        }
+
+        private func content(_ sheet: DesignerSheetState) -> some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Designer").font(.headline)
+                VStack(alignment: .leading, spacing: 4) {
+                    label("Brief")
+                    TextEditor(text: binding(\.brief))
+                        .font(.body)
+                        .frame(height: 72)
+                        .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.quaternary))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    label("Styles")
+                    ForEach(sheet.styles.indices, id: \.self) { index in
+                        Toggle(sheet.styles[index].title, isOn: styleBinding(index))
+                    }
+                }
+                Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
+                    GridRow {
+                        Text("Model").foregroundStyle(.secondary)
+                        Picker("Model", selection: binding(\.modelName)) {
+                            ForEach(model.modelChoices) { choice in
+                                Text(modelLabel(choice)).tag(choice.name)
+                            }
+                        }
+                        .labelsHidden()
+                    }
+                    GridRow {
+                        Text("Method").foregroundStyle(.secondary)
+                        Picker("Method", selection: binding(\.path)) {
+                            Text("Solver places a design intent").tag(DesignPath.intent)
+                            Text("Model places every item").tag(DesignPath.direct)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                    }
+                }
+                if !sheet.lockedItems.isEmpty {
+                    Toggle(
+                        DesignerText.keepLine(count: sheet.lockedItems.count, layout: sheet.layoutName),
+                        isOn: binding(\.keepsLockedPieces))
+                }
+                Toggle("Show the model the plan", isOn: binding(\.attachPlanImage))
+                Text(sheet.callCountLine).font(.callout)
+                Divider()
+                ModelCallsView(tally: model.callTally, models: model.modelChoices)
+                HStack {
+                    Spacer()
+                    Button("Cancel", role: .cancel) { model.dismissDesigner() }
+                        .keyboardShortcut(.cancelAction)
+                    let missing = sheet.missing(tally: model.callTally)
+                    Button("Start") {
+                        rememberedModel = sheet.modelName
+                        Task { await model.startDesign() }
+                    }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(missing != nil)
+                    .help(missing ?? "Start one model call per style")
+                }
+            }
+            .padding(20)
+            .frame(width: 500)
+            .onAppear {
+                if model.modelChoices.contains(where: { $0.name == rememberedModel }) {
+                    model.designerSheet?.modelName = rememberedModel
+                }
+            }
+        }
+
+        private func label(_ text: String) -> some View {
+            Text(text.uppercased())
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+
+        private func binding<Value>(_ path: WritableKeyPath<DesignerSheetState, Value>) -> Binding<Value> {
+            Binding(
+                get: { model.designerSheet![keyPath: path] },
+                set: { model.designerSheet?[keyPath: path] = $0 })
+        }
+
+        private func styleBinding(_ index: Int) -> Binding<Bool> {
+            Binding(
+                get: { model.designerSheet?.styles[index].isChecked ?? false },
+                set: { model.designerSheet?.styles[index].isChecked = $0 })
+        }
+    }
+
+    /// The Designer's and the run cards' words.
+    enum DesignerText {
+        /// "Keep the 1 locked piece of good".
+        static func keepLine(count: Int, layout: String) -> String {
+            "Keep the \(count) locked piece\(count == 1 ? "" : "s") of \(layout)"
+        }
+
+        /// A card's stage in words: "Asking <model> · 0:42", "Placing with the solver", "Saved · INVALID", ….
+        static func stage(_ stage: DesignRunState.Stage, model: String, now: Date) -> String {
+            switch stage {
+            case .queued: "Waiting"
+            case .calling(let since): "Asking \(model) · \(elapsed(now.timeIntervalSince(since)))"
+            case .solving: "Placing with the solver"
+            case .repairing: "Repairing"
+            case .saved(let isValid, _): isValid ? "Saved" : "Saved · INVALID"
+            case .failed(let words): "Failed: \(words)"
+            case .refused(let words): "Not made: \(words)"
+            case .canceled: "Stopped"
+            case .critic(let call, let atMost):
+                call == 0 ? "Critic · starting" : "Critic · call \(call) of at most \(atMost)"
+            case .chose(let variant): "Chose \(variant)"
+            case .choseNothing(let why): "Chose nothing: \(why)"
+            }
+        }
+
+        /// "0:42", "12:05".
+        static func elapsed(_ seconds: TimeInterval) -> String {
+            let whole = max(0, Int(seconds))
+            return "\(whole / 60):" + String(format: "%02d", whole % 60)
+        }
+    }
+#endif

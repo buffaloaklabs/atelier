@@ -68,6 +68,8 @@
         private(set) var failure: String?
         /// The edit `--move` asked for, until it has committed.
         private var pendingEdit: Task<Void, Never>?
+        /// The bound on a `--screenshot` launch (decision 378).
+        private var watchdog: ScreenshotWatchdog?
 
         init(arguments: [String]) {
             do {
@@ -76,6 +78,11 @@
                 options = StudioLaunchOptions()
                 failure = error.description
                 return
+            }
+            if let url = options.screenshot {
+                watchdog = ScreenshotWatchdog(
+                    deadline: ScreenshotWatchdog.standardDeadline, expire: ScreenshotWatchdog.expire(writingTo: url))
+                watchdog?.reached("opening the house, before the window opened")
             }
             do {
                 let model = try StudioLaunch.open(options)
@@ -166,6 +173,41 @@
                         StudioLaunch.answerRow(options, model: model)
                     }
                 }
+                if options.designerSheet || options.design {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.waitForVariants()
+                        model.openDesigner()
+                        await model.refreshTally()
+                        StudioLaunch.fillDesigner(options, model: model)
+                        if options.design {
+                            await model.startDesign()
+                            await model.waitForRunToSettle()
+                        }
+                    }
+                }
+                if let variants = options.critique {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.waitForVariants()
+                        model.openCritique()
+                        await model.refreshTally()
+                        if model.critiqueSheet != nil {
+                            for index in model.critiqueSheet!.candidates.indices {
+                                let variant = model.critiqueSheet!.candidates[index].variant
+                                model.critiqueSheet!.candidates[index].isChecked = variants.contains(variant)
+                            }
+                            if model.critiqueSheet!.brief.isEmpty {
+                                model.critiqueSheet!.brief = "A reading corner by the window, and movies at night."
+                            }
+                        }
+                        await model.startCritique()
+                        await model.waitForRun()
+                        if options.critiqueResult { model.showCritiqueResult() }
+                    }
+                }
                 if options.compareAll {
                     let rule = options.rule.map(RuleID.init(rawValue:))
                     let previous = pendingEdit
@@ -178,6 +220,19 @@
             } catch {
                 failure = "The house could not be opened: \(error)"
             }
+        }
+
+        /// `--design-brief`, `--design-styles` and `--design-method` set in the Designer sheet.
+        @MainActor private static func fillDesigner(_ options: StudioLaunchOptions, model: StudioModel) {
+            guard model.designerSheet != nil else { return }
+            if let brief = options.designBrief { model.designerSheet!.brief = brief }
+            if let styles = options.designStyles {
+                for index in model.designerSheet!.styles.indices {
+                    let profileID = model.designerSheet!.styles[index].profileID
+                    model.designerSheet!.styles[index].isChecked = styles.contains(profileID)
+                }
+            }
+            if let method = options.designMethod { model.designerSheet!.path = method }
         }
 
         /// `--answer-row` and `--preview-swing`: the row selected, and a swing drawn in place of the editor's.
@@ -200,8 +255,20 @@
                 house = try House.openOrCreate(at: House.standardURL(), name: "My House")
             }
             let loaded = StudioPlaybook.load()
+            var services = StudioLaunch.services
+            if let script = options.designScript {
+                // A made-up designer, critic and tally: no model call and no ledger entry (decision 377).
+                let scripted = try ScriptedDesignService(scriptAt: script, fixtures: try FixtureCatalog())
+                services.designer = scripted
+                services.critic = scripted
+                services.calls = scripted
+                services.pieceExtractor = nil
+                StudioLaunch.services = services
+            }
             let model = StudioModel(
-                house: house, playbook: try? loaded?.get(), pieceExtractor: StudioLaunch.services.pieceExtractor)
+                house: house, playbook: try? loaded?.get(), pieceExtractor: services.pieceExtractor,
+                designer: services.designer, critic: services.critic, calls: services.calls)
+            if let now = options.now { model.designClock = { now } }
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {
                 do {
@@ -233,10 +300,13 @@
         /// and quits, with status 1 when it cannot.
         func takeScreenshotIfAsked() async {
             guard let url = options.screenshot else { return }
+            watchdog?.reached("waiting for the layouts' evaluations")
             await model?.waitForVariants()
             await model?.waitForPlacements()
             await model?.waitForModelChecks()
+            watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
+            watchdog?.reached("drawing the window")
             // One more turn of the run loop, so the window draws what the evaluations changed.
             await withCheckedContinuation { continuation in
                 RunLoop.main.perform { continuation.resume() }
@@ -250,12 +320,14 @@
             }
             do {
                 try WindowSnapshot.write(window, to: url)
+                watchdog?.disarm()
             } catch {
                 FileHandle.standardError.write(Data("The screenshot could not be written: \(error)\n".utf8))
                 exit(1)
             }
-            // A sheet still up holds `terminate` back for good, and the screenshot is all this run was for.
-            if window.attachedSheet != nil { exit(0) }
+            // A sheet still up holds `terminate` back for good, and a run still under way would ask before quitting;
+            // the screenshot is all this run was for.
+            if window.attachedSheet != nil || model?.quitQuestion != nil { exit(0) }
             NSApp.terminate(nil)
         }
     }

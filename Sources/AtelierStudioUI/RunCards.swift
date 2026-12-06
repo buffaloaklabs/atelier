@@ -1,0 +1,103 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import SwiftUI
+
+    /// A designer or critique run's card in the layout strip: the style's title and its call's stage, a spinner while it
+    /// works, Stop on the first card while the run is under way, and a close button once a call failed or was not made
+    /// (decision 376).
+    struct RunCard: View {
+        let model: StudioModel
+        let card: DesignRunState.Card
+        let run: DesignRunState
+        let width: CGFloat
+        let isFirst: Bool
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 3) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 4)
+                        .fill(Color(nsColor: .textBackgroundColor))
+                    if !card.stage.isEnded {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Image(systemName: symbol)
+                            .font(.title2)
+                            .foregroundStyle(tint)
+                    }
+                }
+                .frame(width: width, height: 74)
+                .overlay(alignment: .topTrailing) { trailingButton.padding(3) }
+                Text(card.title)
+                    .font(.caption.weight(.semibold))
+                    .lineLimit(1)
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text(DesignerText.stage(card.stage, model: run.modelName, now: context.date))
+                        .font(.caption2)
+                        .foregroundStyle(isInvalid ? Color.red : Color.secondary)
+                        .lineLimit(2)
+                        .truncationMode(.tail)
+                }
+            }
+            .frame(width: width)
+            .padding(LayoutStrip.cardPadding)
+            .overlay(
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
+                    .foregroundStyle(.secondary.opacity(0.5))
+            )
+            .contentShape(Rectangle())
+            .onTapGesture {
+                if run.kind == .critique, run.isFinished { model.showCritiqueResult() }
+            }
+            .help(DesignerText.stage(card.stage, model: run.modelName, now: .now))
+        }
+
+        @ViewBuilder
+        private var trailingButton: some View {
+            if isFirst, !run.isFinished {
+                Button("Stop") { model.stopRun() }
+                    .controlSize(.small)
+                    .help("Stop the run: the calls under way end, and no other starts")
+            } else if card.stage.isEnded, !isSaved {
+                Button {
+                    model.dismissRunCard(card.id)
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .help("Take the card off the strip")
+            }
+        }
+
+        private var isSaved: Bool {
+            if case .saved = card.stage { return true }
+            if case .chose = card.stage { return run.kind == .design }
+            return false
+        }
+
+        private var isInvalid: Bool {
+            if case .saved(false, _) = card.stage { return true }
+            return false
+        }
+
+        private var symbol: String {
+            switch card.stage {
+            case .saved(let isValid, _): isValid ? "checkmark.circle" : "exclamationmark.triangle"
+            case .chose: "checkmark.circle"
+            case .canceled: "stop.circle"
+            default: "xmark.circle"
+            }
+        }
+
+        private var tint: Color {
+            switch card.stage {
+            case .saved(true, _), .chose: .green
+            case .saved(false, _): .red
+            case .canceled: .secondary
+            default: .orange
+            }
+        }
+    }
+#endif

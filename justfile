@@ -117,6 +117,15 @@ mac-app-shots:
     ATELIER_DATA_DIR="$PWD/build/style-shot-data" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery.png"
     ATELIER_DATA_DIR="$PWD/build/style-shot-data" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --room-type other --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery-other.png"
     ATELIER_DATA_DIR="$PWD/build/style-shot-empty" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery-empty.png"
+    # Designer runs and critiques replay a made-up script: no model call, no ledger entry (decision 377). The data
+    # directory is under `build/`, so no personal profile of the owner's reaches the style list, and the time zone is
+    # fixed, so the names read `…-1432`.
+    script="$PWD/Fixtures/studio/design-script.json"
+    rm -rf build/designer-shot-data && mkdir -p build/designer-shot-data
+    shot_env=(env ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles)
+    "${shot_env[@]}" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --design-script "$script" --designer-sheet --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,mid-century-modern,none --screenshot "$PWD/build/screenshots/living-rect-designer.png"
+    "${shot_env[@]}" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --design --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,mid-century-modern,classical-symmetry,none --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-designing.png"
+    "${shot_env[@]}" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --design --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,none --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-designed.png"
     # Import: a made-up MagicPlan plan.xml of two fixture rooms with the real file's traps, and a made-up Vision Pro
     # capture, never the owner's (decision 363). Found room 4 is the laundry whose window rises above its ceiling.
     rm -rf build/import-shot

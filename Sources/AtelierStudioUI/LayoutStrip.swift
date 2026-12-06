@@ -3,7 +3,8 @@
     import AtelierStudio
     import SwiftUI
 
-    /// Every layout of the room as a thumbnail with its score, validity and profile; clicking one edits it.
+    /// Every layout of the room as a thumbnail with its score, validity and profile; clicking one edits it. A designer or
+    /// critique run's cards follow while its room is selected (decision 376).
     struct LayoutStrip: View {
         @Bindable var model: StudioModel
         @State private var pendingDeletion: String?
@@ -59,6 +60,14 @@
                                     .disabled(variant.id == model.referenceVariant)
                                 Divider()
                                 Button("Delete Layout…", role: .destructive) { pendingDeletion = variant.id }
+                            }
+                        }
+                        // The run's calls, until each one's layout is listed above (decision 376).
+                        if let run = model.designRun {
+                            ForEach(model.runCards) { card in
+                                RunCard(
+                                    model: model, card: card, run: run, width: cardWidth,
+                                    isFirst: card.id == run.cards.first?.id)
                             }
                         }
                     }

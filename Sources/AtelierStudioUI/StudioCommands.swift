@@ -37,6 +37,12 @@
                     LayoutMenu(model: model)
                 }
             }
+            // Designer runs and critiques (decision 376).
+            CommandMenu("Designer") {
+                if let model = launch.model {
+                    DesignerMenu(model: model)
+                }
+            }
             // The View menu's standard place for it; the window's split is plain panes, not a split view controller, so
             // the system's own Toggle Sidebar would find nothing to toggle (decision 269).
             CommandGroup(replacing: .sidebar) {
@@ -158,6 +164,24 @@
                 set: { name in
                     if let name, name != model.activeVariant { model.selectVariant(name) }
                 })
+        }
+    }
+
+    /// The Designer menu: Designer… (⌥⌘D), Stop Run (⌘.) and Model Calls… (decision 376).
+    struct DesignerMenu: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            Button("Designer…") { model.openDesigner() }
+                .keyboardShortcut("d", modifiers: [.option, .command])
+                .disabled(!model.canDesign)
+            Divider()
+            Button("Stop Run") { model.stopRun() }
+                .keyboardShortcut(".", modifiers: .command)
+                .disabled(model.designRun.map { $0.isFinished } ?? true)
+            Divider()
+            Button("Model Calls…") { model.showsModelCalls = true }
+                .disabled(model.calls == nil)
         }
     }
 #endif

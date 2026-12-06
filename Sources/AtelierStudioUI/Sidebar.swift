@@ -22,7 +22,8 @@
                         RoomRow(
                             room: room,
                             isSelected: model.mode == .importing
-                                ? room.id == model.annotation?.slug : room.id == model.selectedRoom
+                                ? room.id == model.annotation?.slug : room.id == model.selectedRoom,
+                            isRunning: model.designRun.map { $0.roomSlug == room.id && !$0.isFinished } ?? false
                         )
                         .contentShape(Rectangle())
                         .onTapGesture {
@@ -47,6 +48,8 @@
     private struct RoomRow: View {
         let room: StudioModel.RoomEntry
         let isSelected: Bool
+        /// A designer or critique run of the room is under way (decision 376).
+        let isRunning: Bool
 
         var body: some View {
             HStack {
@@ -64,6 +67,11 @@
                 }
                 .foregroundStyle(isSelected ? Color.white : Color.primary)
                 Spacer()
+                if isRunning {
+                    ProgressView()
+                        .controlSize(.mini)
+                        .help("A designer or critique run of this room is under way")
+                }
                 if let problem = room.problem {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.yellow)

@@ -63,6 +63,25 @@
         /// `--preview-swing <hinged|sliding|pocket|bifold>[,<left|right>,<in|out>]`: with `--answer-row` on a door,
         /// draw that swing on the plan in place of the editor's starting one.
         var previewSwing: DoorSwing?
+        /// `--design-script <file.json>`: replace the designer, the critic and the ledger's tally with
+        /// `ScriptedDesignService` over this made-up script, and the piece extraction with none, so no model is called.
+        var designScript: URL?
+        /// `--designer-sheet`: open the Designer sheet at launch, with the `--design-…` values.
+        var designerSheet = false
+        /// `--design`: start a designer run at launch with the `--design-…` values.
+        var design = false
+        /// `--design-brief <text>`
+        var designBrief: String?
+        /// `--design-styles <id,id,none>`: the styles checked, `none` for no style.
+        var designStyles: [String?]?
+        /// `--design-method <intent|direct>`
+        var designMethod: DesignPath?
+        /// `--now <ISO 8601>`: the clock a run names its layouts by.
+        var now: Date?
+        /// `--critique <variant,variant,…>`: start a critique of these layouts at launch.
+        var critique: [String]?
+        /// `--critique-result`: open the critique's result sheet when it ends.
+        var critiqueResult = false
 
         struct FoundChoice: Sendable, Equatable {
             var index: Int
@@ -161,6 +180,37 @@
             if previewSwing != nil && answerRow == nil { throw .conflicting("--preview-swing", "without --answer-row") }
         }
 
+        /// The designer's options (decision 376): `--design`, `--designer-sheet` and `--critique` need
+        /// `--design-script`, so a screenshot never calls a model, exclude each other and every other mode or sheet,
+        /// and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
+        /// `--designer-sheet`; `--critique` takes two or more layouts; `--critique-result` needs `--critique`; `--now`
+        /// needs `--design-script`.
+        func checkDesignerOptions() throws(ParseError) {
+            let modes = [(design, "--design"), (designerSheet, "--designer-sheet"), (critique != nil, "--critique")]
+                .filter(\.0).map(\.1)
+            if modes.count > 1 { throw .conflicting(modes[0], modes[1]) }
+            if let mode = modes.first {
+                if designScript == nil { throw .conflicting(mode, "without --design-script") }
+                let others: [(Bool, String)] = [
+                    (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
+                    (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
+                    (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
+                    (setPiece != nil, "--set-piece"), (add != nil, "--add"), (importPath != nil, "--import"),
+                    (annotate != nil, "--annotate"),
+                ]
+                if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
+                if house == nil && fixtureHouse == nil { throw .missingValue("--house") }
+            }
+            if !design && !designerSheet {
+                if designBrief != nil { throw .conflicting("--design-brief", "without --design or --designer-sheet") }
+                if designStyles != nil { throw .conflicting("--design-styles", "without --design or --designer-sheet") }
+                if designMethod != nil { throw .conflicting("--design-method", "without --design or --designer-sheet") }
+            }
+            if let critique, critique.count < 2 { throw .invalidValue("--critique", critique.joined(separator: ",")) }
+            if critiqueResult && critique == nil { throw .conflicting("--critique-result", "without --critique") }
+            if now != nil && designScript == nil { throw .conflicting("--now", "without --design-script") }
+        }
+
         enum ParseError: Error, Sendable, Equatable, CustomStringConvertible {
             case unknownOption(String)
             case missingValue(String)
@@ -237,6 +287,29 @@
                     let text = try value(for: argument)
                     guard let swing = StudioLaunchOptions.swing(text) else { throw .invalidValue(argument, text) }
                     options.previewSwing = swing
+                case "--design-script": options.designScript = try fileURL(for: argument)
+                case "--designer-sheet": options.designerSheet = true
+                case "--design": options.design = true
+                case "--design-brief": options.designBrief = try value(for: argument)
+                case "--design-styles":
+                    let text = try value(for: argument)
+                    let styles = text.split(separator: ",").map { $0 == "none" ? nil : String($0) }
+                    guard !styles.isEmpty else { throw .invalidValue(argument, text) }
+                    options.designStyles = styles
+                case "--design-method":
+                    let text = try value(for: argument)
+                    guard let method = DesignPath(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.designMethod = method
+                case "--now":
+                    let text = try value(for: argument)
+                    guard let date = ISO8601DateFormatter().date(from: text) else {
+                        throw .invalidValue(argument, text)
+                    }
+                    options.now = date
+                case "--critique":
+                    let text = try value(for: argument)
+                    options.critique = text.split(separator: ",").map(String.init)
+                case "--critique-result": options.critiqueResult = true
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--move":
                     let text = try value(for: argument)
@@ -256,6 +329,7 @@
                 throw .conflicting("--house", "--fixture-house")
             }
             try options.checkImportOptions()
+            try options.checkDesignerOptions()
             return options
         }
     }

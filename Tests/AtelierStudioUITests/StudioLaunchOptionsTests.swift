@@ -144,5 +144,56 @@
                 try StudioLaunchOptions.parse(["app", "--import", "/tmp/p"])
             }
         }
+
+        @Test func parsesTheDesignerOptions() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json", "--design", "--design-brief",
+                "Movies.", "--design-styles", "japandi,none", "--design-method", "direct", "--now",
+                "2026-12-05T22:32:00Z",
+            ])
+            #expect(options.design)
+            #expect(options.designScript == URL(fileURLWithPath: "/tmp/s.json"))
+            #expect(options.designBrief == "Movies.")
+            #expect(options.designStyles == ["japandi", nil])
+            #expect(options.designMethod == .direct)
+            #expect(options.now == ISO8601DateFormatter().date(from: "2026-12-05T22:32:00Z"))
+            let sheet = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json", "--designer-sheet",
+            ])
+            #expect(sheet.designerSheet)
+        }
+
+        @Test func theDesignerOptionsNeedTheScript() throws {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--design", "without --design-script")) {
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--design"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--designer-sheet", "without --design-script")) {
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--designer-sheet"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--now", "without --design-script")) {
+                try StudioLaunchOptions.parse(["app", "--now", "2026-12-05T22:32:00Z"])
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting(
+                    "--design-brief", "without --design or --designer-sheet")
+            ) {
+                try StudioLaunchOptions.parse(["app", "--design-brief", "Movies."])
+            }
+        }
+
+        @Test func theDesignerOptionsConflictWithOtherModes() throws {
+            let script = ["app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json"]
+            for (flag, extra) in [
+                ("--compare-all", [String]()), ("--improve", []), ("--style-gallery", []), ("--import", ["/tmp/p"]),
+                ("--edit-piece", ["grand-sofa"]),
+            ] {
+                #expect(throws: StudioLaunchOptions.ParseError.conflicting("--design", flag)) {
+                    try StudioLaunchOptions.parse(script + ["--design", flag] + extra)
+                }
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--design", "--designer-sheet")) {
+                try StudioLaunchOptions.parse(script + ["--design", "--designer-sheet"])
+            }
+        }
     }
 #endif

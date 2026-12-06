@@ -1,0 +1,91 @@
+#if os(macOS)
+    import AppKit
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+    import SwiftUI
+    import Testing
+
+    @testable import AtelierStudioUI
+
+    /// The Designer sheet, the run cards and the Model Calls view, laid out over a model in each state, so `swift test`
+    /// builds and draws them (decision 376).
+    @MainActor
+    struct DesignerViewTests {
+        private let house: House
+
+        init() throws {
+            house = try smallFixtureHouse()
+        }
+
+        private func layOut<V: View>(_ view: V) {
+            let host = NSHostingView(rootView: view.frame(width: 900, height: 600))
+            host.frame = NSRect(x: 0, y: 0, width: 900, height: 600)
+            host.layoutSubtreeIfNeeded()
+            _ = host.fittingSize
+        }
+
+        private func model(calls: (any CallLedgerReading)? = StandInLedger(remaining: 96)) async -> StudioModel {
+            let model = StudioModel(
+                house: house, playbook: try? Playbook.load(from: repoRoot.appending(path: "Playbook")),
+                designer: StandIn([:]), critic: StandInCriticUI(), calls: calls)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            return model
+        }
+
+        @Test func theSheetLaysOutWithThreeStyles() async throws {
+            let model = await model()
+            model.openDesigner()
+            await model.refreshTally()
+            for index in model.designerSheet!.styles.indices {
+                model.designerSheet?.styles[index].isChecked = index < 3
+            }
+            #expect(model.designerSheet?.callCountLine == "3 model calls: one per style")
+            layOut(DesignerSheet(model: model))
+            layOut(StudioWindow(model: model))
+        }
+
+        @Test func everyCardStageLaysOut() async throws {
+            let model = await model()
+            let stages: [DesignRunState.Stage] = [
+                .queued, .calling(since: Date()), .solving, .repairing, .saved(isValid: true, score: 0.8),
+                .saved(isValid: false, score: 0.4), .failed("answer — Made up."), .refused("Made up."), .canceled,
+                .critic(call: 3, ofAtMost: 7), .chose("good"), .choseNothing("Made up."),
+            ]
+            let run = DesignRunState(
+                kind: .design, roomSlug: "living-rect", modelName: "made-up:model",
+                cards: stages.enumerated().map { .init(id: $0.offset, title: "Style \($0.offset)", stage: $0.element) })
+            model.designRun = run
+            for card in run.cards {
+                layOut(RunCard(model: model, card: card, run: run, width: 124, isFirst: card.id == 0))
+            }
+            layOut(LayoutStrip(model: model))
+            #expect(
+                DesignerText.stage(
+                    .calling(since: Date(timeIntervalSince1970: 0)), model: "m", now: Date(timeIntervalSince1970: 42))
+                    == "Asking m · 0:42")
+            #expect(
+                DesignerText.stage(.saved(isValid: false, score: 0.4), model: "m", now: Date()) == "Saved · INVALID")
+        }
+
+        @Test func theModelCallsViewInEachState() async throws {
+            let tally = CallTally(subscription: 37, privateCloudCompute: 2, api: 0, sinceLaunch: 4, launchCap: 100)
+            #expect(
+                ModelCallsView.lines(tally: .success(tally)) == [
+                    "This session: 4 of 100 calls",
+                    "The ledger holds 37 subscription, 2 Private Cloud Compute and 0 API calls",
+                ])
+            #expect(ModelCallsView.lines(tally: .failure(CallTallyError("Made-up error."))) == ["Made-up error."])
+            #expect(
+                ModelCallsView.line(
+                    ModelChoice(name: "claude-code:claude-opus-5-5", billing: "subscription", concurrency: 3))
+                    == "claude-code:claude-opus-5-5  subscription  concurrency 3")
+            let model = await model()
+            await model.refreshTally()
+            layOut(ModelCallsView(tally: model.callTally, models: model.modelChoices))
+            layOut(ModelCallsSheet(model: model))
+            layOut(ModelCallsView(tally: nil, models: []))
+        }
+    }
+#endif
