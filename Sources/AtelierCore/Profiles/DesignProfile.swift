@@ -85,15 +85,6 @@ public struct DesignProfile: Codable, Sendable, Equatable {
         tendencies.first { $0.measure == measure }
     }
 
-    /// Whether the profile asks for a main group centered on its focal axis: it targets `focalAxisOffset` with a
-    /// maximum or `symmetry` with a minimum (decision 340). Derived from the targets, never stored, so a profile file
-    /// cannot claim it without asking for it; a `symmetry` maximum alone (Bohemian's) does not seek an axis. Under
-    /// such a profile the search proposes poses on and about the axis and climbs toward it (`ARCHITECTURE.md`, "The
-    /// search under a profile").
-    public var seeksAxis: Bool {
-        target(.focalAxisOffset)?.maximum != nil || target(.symmetry)?.minimum != nil
-    }
-
     /// The pattern an `id` matches: 1 to 80 lowercase letters, digits and hyphens. The schema reads it too.
     public static let idPattern = "^[a-z0-9-]{1,\(maximumIDLength)}$"
 

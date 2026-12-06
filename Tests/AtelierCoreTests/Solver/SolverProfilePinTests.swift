@@ -3,9 +3,9 @@ import Testing
 
 @testable import AtelierCore
 
-/// The search under a profile that seeks a focal axis (`DesignProfile.seeksAxis`): the proposer's axis poses, the
-/// climb's axis moves and acceptance, and the solves under the shipped profiles that seek none, which must not change.
-struct SolverAxisTests {
+/// The solves under three of the shipped profiles, pinned to their outputs at `b1e742f`, beside the no-profile pins of
+/// `SolverProfileTests.noProfileSolveIsByteIdentical`: a change to the search under a profile shows here (decision 348).
+struct SolverProfilePinTests {
     /// The eight fixture intents whose layouts hold a main group, a conversation or media zone with a focal point.
     static let mainGroupCases = [
         "living-dining-open--dinner-party-hosts", "living-dining-open--everyday-open-plan",
@@ -19,10 +19,9 @@ struct SolverAxisTests {
         "living-dining-open--everyday-open-plan",
     ]
 
-    /// With a shipped profile that seeks no axis, the solve is what it was before the axis search (decision 340). In a
-    /// debug build only `keeping-the-sofa` of the three small intents holds a main group, so the debug pins exercise the
-    /// gating on one intent; the release pins cover every case with a main group under `japandi`, and the three style
-    /// rooms with one under the other two.
+    /// The pinned solves: in a release build every case with a main group under `japandi`, and the three style rooms
+    /// with one under `mid-century-modern` and `eclectic-bohemian`; in a debug build the three small intents under all
+    /// three, of which only `keeping-the-sofa` holds a main group.
     static let pinnedCases: [(String, String)] =
         SolverFixtures.isOptimized
         ? mainGroupCases.map { ($0, "japandi") }
@@ -86,13 +85,14 @@ struct SolverAxisTests {
             ],
         ]
 
-    @Test(arguments: SolverAxisTests.pinnedCases)
-    func profilesWithoutAnAxisSolveAsBefore(case name: String, profile id: String) async throws {
+    /// Under `japandi`, `mid-century-modern` and `eclectic-bohemian`, each pinned case solves to the output it had at
+    /// `b1e742f`. A digest that changes needs a reason, as `noProfileSolveIsByteIdentical`'s do.
+    @Test(arguments: SolverProfilePinTests.pinnedCases)
+    func shippedProfilesSolveAsBefore(case name: String, profile id: String) async throws {
         let playbook = try Playbook.load(from: PlaybookTestSupport.repositoryPlaybook)
         var input = try SolverFixtures.input(
             name, options: SolverFixtures.isOptimized ? SolverFixtures.options : SolverFixtures.small)
         input.profile = try #require(playbook.profile(id: id))
-        #expect(input.profile?.seeksAxis == false)
         let data = try ContractCoding.encoder.encode(await LayoutSolver.solve(input))
         #expect(
             SolverProfileTests.digest(data) == Self.pinned[name]?[id],

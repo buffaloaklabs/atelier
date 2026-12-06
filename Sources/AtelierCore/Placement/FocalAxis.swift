@@ -1,7 +1,6 @@
 import Foundation
 
-/// A zone's focal axis: the line `symmetry` and `focalAxisOffset` read (`ARCHITECTURE.md`, "Profile fit"), and the
-/// search under a profile that seeks it (`DesignProfile.seeksAxis`) places the main group about.
+/// A zone's focal axis: the line `symmetry` and `focalAxisOffset` read (`ARCHITECTURE.md`, "Profile fit").
 ///
 /// The axis passes through the focal point's position, read as `focalPosition(of:layout:room:)` reads it, along the
 /// focal item's facing, a feature's front normal, or the inward normal of an opening's or a wall point's wall.
@@ -20,11 +19,6 @@ public struct FocalAxis: Sendable, Equatable {
 
     /// The axis's unit perpendicular, `(−z, x)` of `direction`.
     public var normal: Vec2 { Vec2(x: -direction.z, z: direction.x) }
-
-    /// The farthest a balancing pose or move takes a piece from where it was proposed or stands, sideways: 1.0 m.
-    /// Source: interpretation (decision 341): about the depth of a sofa and its legroom, so a pose stays near the
-    /// relation that offered it.
-    public static let balanceReach = 1.0
 
     /// The axis of `focal` in `layout` and `room`; `nil` when the focal point names nothing placed or known, or its
     /// direction has zero length.
@@ -57,18 +51,6 @@ public struct FocalAxis: Sendable, Equatable {
         return origin + direction * (2 * offset.dot(direction)) - offset
     }
 
-    /// The yaw whose facing is `yawDegrees`'s facing mirrored across the axis, in [0, 360): a chair facing the axis
-    /// from one side faces it from the other.
-    public func mirror(yawDegrees: Double) -> Double {
-        let radians = yawDegrees * .pi / 180
-        let forward = Vec2(x: sin(radians), z: cos(radians))
-        let mirrored = direction * (2 * forward.dot(direction)) - forward
-        let yaw = atan2(mirrored.x, mirrored.z) * 180 / .pi
-        // A facing on or across the axis comes back within rounding of a whole degree; it is returned clean.
-        let clean = (yaw * 1e6).rounded() / 1e6
-        return Angle.normalized(clean)
-    }
-
     /// The pieces `focalAxisOffset` reads: lounge seats, coffee tables and ottomans.
     public static func isGroupPiece(_ item: PlacedItem) -> Bool {
         item.kind.isLoungeSeat || item.kind == .coffeeTable || item.kind == .ottoman
@@ -85,13 +67,5 @@ public struct FocalAxis: Sendable, Equatable {
             area += pieceArea
         }
         return area > 1e-12 ? weighted / area : nil
-    }
-
-    /// The lateral position at which a piece of footprint `area` zeros the area-weighted lateral offset of `pieces`
-    /// with it: −Σ Aᵢ lᵢ / `area`; `nil` when `area` is not above zero.
-    public func balancingLateral(of pieces: [PlacedItem], addingArea area: Double) -> Double? {
-        guard area > 1e-12 else { return nil }
-        let weighted = pieces.reduce(0.0) { $0 + $1.size.width * $1.size.depth * lateral(of: $1.position) }
-        return -weighted / area
     }
 }
