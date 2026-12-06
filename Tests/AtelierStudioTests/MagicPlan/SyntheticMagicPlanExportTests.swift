@@ -1,0 +1,59 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// `SyntheticMagicPlanExport`: made-up `plan.xml` files with the real file's structure and traps.
+struct SyntheticMagicPlanExportTests {
+    private func fixture(_ name: String) throws -> Room {
+        try fixtureCatalog.room(name).validated()
+    }
+
+    @Test func aRowReadsBack() throws {
+        let living = try fixture("living-rect")
+        let bedroom = try fixture("bedroom-rect")
+        let file = try MagicPlanPlanFile(
+            data: Data(SyntheticMagicPlanExport.row(of: [living, bedroom]).planXML().utf8))
+        #expect(file.floors.count == 1)
+        let rooms = file.floors[0].rooms
+        #expect(rooms.map(\.type) == ["Living Room", "Bedroom"])
+        for (room, fixture) in zip(rooms, [living, bedroom]) {
+            let vertices = room.points.map { room.origin + $0 - Vec2(x: room.origin.x, z: 0) }
+            // Clockwise on the page: a positive shoelace sum over (x, z).
+            #expect(Polygon(vertices: vertices).signedArea > 0)
+            #expect(Set(vertices.map { "\($0.x),\($0.z)" }) == Set(fixture.outline.map { "\($0.x),\($0.z)" }))
+            #expect(room.items.map(\.width).sorted() == fixture.openings.map(\.width).sorted())
+            #expect(room.ceilingHeight == fixture.ceilingHeight)
+        }
+        #expect(rooms[1].origin.x > 4.27)
+    }
+
+    @Test func theTrapsAreWritten() throws {
+        let export = SyntheticMagicPlanExport.withTraps([try fixture("living-rect"), try fixture("bedroom-rect")])
+        let xml = export.planXML()
+        let file = try MagicPlanPlanFile(data: Data(xml.utf8))
+        #expect(
+            xml.components(separatedBy: "<aggregationLastValidRoom").count - 1 == file.floors.flatMap(\.rooms).count)
+        #expect(file.floors.flatMap(\.rooms).contains { $0.rotation == 2.8492 })
+        let items = file.floors.flatMap(\.rooms).flatMap(\.items)
+        #expect(Set(["outlet", "switch", "painting"]).isSubset(of: Set(items.map(\.symbolID))))
+        #expect(xml.contains("symbolId=\"doorglass\"") && xml.contains("refType=\"0\""))
+        #expect(items.contains { $0.autoCreated })
+        #expect(xml.contains(".auto\""))
+        #expect(items.contains { $0.element == .wideOpening })
+        #expect(file.floors[0].symbolValues.values.contains { $0["wallItemHeight"] == "0.0000" })
+        #expect(file.floors.map(\.floorType) == [0, -52, 1])
+        // Instance ids never equal a uid, except the decoy's.
+        let uids = xml.matches(of: /uid="([^"]+)"/).map { String($0.output.1) }
+        let ids = xml.matches(of: /symbolInstance id="([^"]+)"/).map { String($0.output.1) }
+        #expect(Set(uids).intersection(ids) == ["W-3-0"])
+        #expect(!xml.contains("Made-up Device") || xml.contains("deviceName=\"Made-up Device\""))
+    }
+
+    @Test func theOutputIsTheSameEachTime() throws {
+        let rooms = [try fixture("living-rect"), try fixture("living-l-shaped")]
+        #expect(
+            SyntheticMagicPlanExport.withTraps(rooms).planXML() == SyntheticMagicPlanExport.withTraps(rooms).planXML())
+    }
+}

@@ -7,7 +7,9 @@ public struct CaptureCommand: ParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "capture",
         abstract: "Extract rooms from device captures and compare them with tape-measure ground truth.",
-        subcommands: [Extract.self, Truth.self, Compare.self, Synthesize.self]
+        subcommands: [
+            Extract.self, Truth.self, Compare.self, Synthesize.self, Magicplan.self, SynthesizeMagicplan.self,
+        ]
     )
 
     public init() {}
