@@ -98,10 +98,10 @@
     /// `LiveSpatialPreview` fills it with `SpatialPreviewEndpoint`s (decisions 393, 396 and 401). A picked Vision Pro is
     /// tried alone, at `USDVisionPreview.connectionTimeout`, and remembered once it connects; a failure to remember it is
     /// logged and the send still succeeds. Otherwise the one Mac Virtual Display reports is tried first, at
-    /// `connectionTimeout`, since it is known to be there, then the remembered one, at `rememberedTimeout`; when both
-    /// fail the first failure is said, and with neither, `noHeadset`.
+    /// `connectionTimeout`, since it is known to be there, then the remembered one, at `rememberedTimeout`, unless it is
+    /// the same headset; when both fail the first failure is said, and with neither, `noHeadset`.
     @MainActor
-    struct SendRouting<Endpoint: Sendable> {
+    struct SendRouting<Endpoint: Sendable & Equatable> {
         /// The Vision Pro remembered, if any.
         var remembered: @MainActor () -> Endpoint?
         /// Remembers a picked Vision Pro once it connected.
@@ -128,7 +128,8 @@
             }
             // Mac Virtual Display's headset is known to be there, so it goes first and its failure is the one said.
             var failure: SendError?
-            if let endpoint = await mirrored() {
+            let mirroredEndpoint = await mirrored()
+            if let endpoint = mirroredEndpoint {
                 if Task.isCancelled { throw .canceled }
                 do throws(SendError) {
                     return try await start(payload, endpoint, USDVisionPreview.connectionTimeout)
@@ -138,7 +139,8 @@
                 }
             }
             if Task.isCancelled { throw .canceled }
-            if let endpoint = remembered() {
+            // The remembered headset is skipped when it is the one just tried, the usual case for a single headset.
+            if let endpoint = remembered(), endpoint != mirroredEndpoint {
                 do throws(SendError) {
                     return try await start(payload, endpoint, USDVisionPreview.rememberedTimeout)
                 } catch {

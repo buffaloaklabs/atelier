@@ -143,6 +143,14 @@
             #expect(headsets.tries.map(\.endpoint) == ["mirrored", "old"])
         }
 
+        @Test func theSameVisionProIsNotTriedTwice() async throws {
+            let headsets = MadeUpHeadsets(remembered: "only", mirrored: "only", refusing: ["only"])
+            await #expect(throws: SendError.failed("only refused")) {
+                try await headsets.routing.send(try payload(), picked: nil)
+            }
+            #expect(headsets.tries == [Try("only", USDVisionPreview.connectionTimeout)])
+        }
+
         @Test func withNoOtherHeadsetTheRememberedOnesFailureIsSaid() async throws {
             let headsets = MadeUpHeadsets(remembered: "old", refusing: ["old"])
             await #expect(throws: SendError.failed("old refused")) {
