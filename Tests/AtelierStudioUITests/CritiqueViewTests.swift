@@ -38,6 +38,11 @@
                             candidate: "no-lamps", keep: false, rationale: "Move the lamp 30 cm left.", proposed: 2,
                             applied: 1, refused: ["Made-up refusal."], plainScoreBefore: 0.701, plainScoreAfter: 0.733,
                             revisionKept: true),
+                        .init(
+                            candidate: "style-japandi", keep: false, rationale: "", proposed: 0, applied: 0,
+                            refused: [],
+                            plainScoreBefore: 0.701, plainScoreAfter: nil, revisionKept: false,
+                            failure: DesignFailure(kind: .answer, message: "The answer listed 42 items.")),
                     ])
             ], chosen: "good", chosenLayout: nil, rationale: "It reads best at 9 feet.", calls: 3)
 
@@ -61,6 +66,8 @@
             let lines = CritiqueText.coreLines(Self.summary, saved: "good-critic-20261205-1432")
             #expect(lines.contains("good · Keep · score 0.81"))
             #expect(lines.contains("no-lamps · Revise · 1 of 2 applied · score 0.70 → 0.73, kept"))
+            // A failed review's line is Core's kind alone; its message, which can quote the critic, is set apart.
+            #expect(lines.contains("Failed: answer"))
             // Every number shown outside "The critic's words" is a count or a score from the summary's Core fields,
             // or the saved name's date: none of the rationales' "2", "30" or "9".
             let allowed: Set<String> = ["1", "2", "0.81", "0.70", "0.73", "20261205", "1432"]
@@ -72,6 +79,7 @@
             #expect(Set(numbers).isSubset(of: allowed), "\(numbers)")
             #expect(!lines.joined().contains("30"))
             #expect(!lines.joined().contains("9 feet"))
+            #expect(!lines.joined().contains("42"))
         }
     }
 #endif

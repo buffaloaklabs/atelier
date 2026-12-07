@@ -193,9 +193,13 @@
                         .foregroundStyle(.secondary)
                 }
                 if let failure = review.failure {
-                    Text("Failed: \(failure.kind.rawValue) — \(failure.message)")
+                    Text(CritiqueText.failureLine(failure))
                         .font(.caption)
                         .foregroundStyle(.red)
+                    // The failure's message can quote the critic's answer, so it is set apart too (decision 386).
+                    if !failure.message.isEmpty {
+                        CriticsWords(label: CritiqueText.callsMessageLabel, text: failure.message)
+                    }
                 }
                 if !review.rationale.isEmpty {
                     CriticsWords(text: review.rationale)
@@ -209,11 +213,12 @@
 
     /// A rationale under "The critic's words", in a secondary style.
     struct CriticsWords: View {
+        var label = CritiqueText.criticsWordsLabel
         let text: String
 
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
-                Text(CritiqueText.criticsWordsLabel)
+                Text(label)
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Text(text)
@@ -227,6 +232,13 @@
     /// The critique result's words, every number Core's (decision 375).
     enum CritiqueText {
         static let criticsWordsLabel = "The critic's words"
+        /// The label of a failed review's message, which can quote the critic's answer.
+        static let callsMessageLabel = "The call's message"
+
+        /// "Failed: answer": the failure's kind alone, Core's; its message is shown apart (decision 386).
+        static func failureLine(_ failure: DesignFailure) -> String {
+            "Failed: \(failure.kind.rawValue)"
+        }
         static let footnote = "The critic's words are its own; any figure in them was not measured."
 
         /// "Chose style-japandi, saved as style-japandi-critic-20261205-1432", or "Chose nothing: <why>".
@@ -257,6 +269,7 @@
                     ["ROUND \(round.number)"]
                         + round.reviews.flatMap { review in
                             [reviewLine(review)] + review.refused.map { "Refused: \($0)" }
+                                + (review.failure.map { [failureLine($0)] } ?? [])
                         }
                 }
         }
