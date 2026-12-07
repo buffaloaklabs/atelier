@@ -81,7 +81,10 @@ mac-app:
     set -o errexit -o nounset -o pipefail
     xcodegen generate --spec Apps/AtelierMac/project.yml >&2
     xcodebuild -project Apps/AtelierMac/AtelierMac.xcodeproj -scheme AtelierMac -configuration Release -destination 'platform=macOS' -derivedDataPath Apps/AtelierMac/build -allowProvisioningUpdates -quiet build >&2
-    echo "$PWD/Apps/AtelierMac/build/Build/Products/Release/Drawing Room.app"
+    app="$PWD/Apps/AtelierMac/build/Build/Products/Release/Drawing Room.app"
+    # xcodebuild replaces the binary inside the bundle but leaves the bundle folder's date, so Finder shows a fresh build as old.
+    touch "$app"
+    echo "$app"
 
 # Build the Mac app, open the made-up fixture house in it, and write screenshots to `build/screenshots/`.
 mac-app-shots:
