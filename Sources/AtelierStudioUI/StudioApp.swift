@@ -121,6 +121,7 @@
             do {
                 let model = try StudioLaunch.open(options)
                 self.model = model
+                if let itemID = options.selectItem { model.selectedItemID = itemID }
                 if let move = options.move {
                     model.selectedItemID = move.itemID
                     pendingEdit = Task { await model.apply(.move(itemID: move.itemID, position: move.position)) }
@@ -393,6 +394,8 @@
     /// The window's root: the studio, or why the house could not be opened.
     struct StudioRoot: View {
         let launch: StudioLaunch
+        @Environment(\.colorSchemeContrast) private var contrast
+        @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
 
         var body: some View {
             Group {
@@ -405,6 +408,11 @@
                 }
             }
             .frame(minWidth: 900, minHeight: 600)
+            .environment(
+                \.studioAppearance,
+                StudioAppearance.resolve(
+                    contrast: contrast, reduceTransparency: reduceTransparency, options: launch.options)
+            )
             .task { await launch.takeScreenshotIfAsked() }
         }
     }
