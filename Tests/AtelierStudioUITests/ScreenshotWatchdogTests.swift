@@ -52,7 +52,8 @@
             #expect(defaults.persistentDomain(forName: suite)?[StudioApp.unknownArgumentsKey] == nil)
         }
 
-        /// Making the app registers them, before any scene exists.
+        /// Making the app registers them, before any scene exists. Registered defaults are visible through every
+        /// `UserDefaults` in the process, so the test records the call itself rather than reading a value back.
         @MainActor @Test func theAppRegistersItsDefaults() throws {
             let services = StudioLaunch.services
             defer {
@@ -60,9 +61,13 @@
                 StudioLaunch.watchdog = nil
                 StudioLaunch.services = services
             }
-            _ = StudioApp(services: StudioServices(), arguments: ["app", "--fixture-house", "/made-up/house"])
-            #expect(UserDefaults.standard.bool(forKey: StudioApp.ignoreStateKey))
-            #expect(UserDefaults.standard.object(forKey: StudioApp.unknownArgumentsKey) as? Bool == false)
+            let suite = "ScreenshotWatchdogTests-\(UUID().uuidString)"
+            let defaults = try #require(RecordingDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            _ = StudioApp(
+                services: StudioServices(), arguments: ["app", "--fixture-house", "/made-up/house"], defaults: defaults)
+            #expect(defaults.registered[StudioApp.ignoreStateKey] as? Bool == true)
+            #expect(defaults.registered[StudioApp.unknownArgumentsKey] as? Bool == false)
         }
 
         @Test func aDisarmedWatchdogNeverFires() async throws {
@@ -71,6 +76,16 @@
             watchdog.disarm()
             try await Task.sleep(for: .milliseconds(400))
             #expect(!fired.withLock { $0 })
+        }
+    }
+
+    /// A `UserDefaults` that records what is registered in it.
+    final class RecordingDefaults: UserDefaults, @unchecked Sendable {
+        private(set) var registered: [String: Any] = [:]
+
+        override func register(defaults registrationDictionary: [String: Any]) {
+            registered.merge(registrationDictionary) { _, new in new }
+            super.register(defaults: registrationDictionary)
         }
     }
 #endif

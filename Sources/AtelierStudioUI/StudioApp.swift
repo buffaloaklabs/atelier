@@ -43,13 +43,14 @@
         }
 
         /// The studio for the process's `arguments`. A `--screenshot` launch is bounded from here, before any scene
-        /// exists, so a launch that stalls before SwiftUI builds the window is bounded too (decision 380).
-        init(services: StudioServices, arguments: [String]) {
+        /// exists, so a launch that stalls before SwiftUI builds the window is bounded too (decision 380). The launch's
+        /// defaults are registered in `defaults`, the standard ones but in tests (decisions 387 and 388).
+        init(services: StudioServices, arguments: [String], defaults: UserDefaults = .standard) {
             if StudioLaunch.watchdog == nil {
                 StudioLaunch.watchdog = ScreenshotWatchdog.start(forArguments: arguments)
             }
             StudioLaunch.services = services
-            StudioApp.registerLaunchDefaults()
+            StudioApp.registerLaunchDefaults(in: defaults)
         }
 
         /// The name of AppKit's default that makes a launch neither read the saved window state nor write over it: the
