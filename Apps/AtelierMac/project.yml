@@ -42,6 +42,8 @@ targets:
         CFBundleShortVersionString: "0.1"
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSApplicationCategoryType: public.app-category.productivity
+        # Send to Vision Pro reaches the headset over the local network (decision 391).
+        NSLocalNetworkUsageDescription: Drawing Room sends rooms to your Apple Vision Pro on this network.
     entitlements:
       path: Sources/AtelierMac.entitlements
       properties:
