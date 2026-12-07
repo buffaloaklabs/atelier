@@ -80,7 +80,7 @@
             FileManager.default.fileExists(atPath: url.path)
         }
 
-        /// Forgets the remembered Vision Pro, if any (Layout > Forget Vision Pro, decision 403).
+        /// Forgets the remembered Vision Pro, if any (Layout > Forget Vision Pro, decision 401).
         func forget() throws {
             guard remembersOne else { return }
             try FileManager.default.removeItem(at: url)
@@ -95,7 +95,7 @@
     }
 
     /// The order a send tries Vision Pros in, over endpoints of any type, so tests drive it with made-up ones;
-    /// `LiveSpatialPreview` fills it with `SpatialPreviewEndpoint`s (decisions 393, 396 and 403). A picked Vision Pro is
+    /// `LiveSpatialPreview` fills it with `SpatialPreviewEndpoint`s (decisions 393, 396 and 401). A picked Vision Pro is
     /// tried alone, at `USDVisionPreview.connectionTimeout`, and remembered once it connects; a failure to remember it is
     /// logged and the send still succeeds. Otherwise the one Mac Virtual Display reports is tried first, at
     /// `connectionTimeout`, since it is known to be there, then the remembered one, at `rememberedTimeout`; when both

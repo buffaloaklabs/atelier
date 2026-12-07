@@ -147,7 +147,7 @@
             Divider()
             Button("Send to Vision Pro") { Task { await model.sendToVisionPro() } }
                 .disabled(!model.canSend)
-            // The next send then tries Mac Virtual Display's headset alone, then offers the picker (decision 403).
+            // The next send then tries Mac Virtual Display's headset alone, then offers the picker (decision 401).
             Button("Forget Vision Pro") { model.forgetVisionPro() }
                 .disabled(!model.remembersVisionPro || model.sendState?.isBusy == true)
             Divider()

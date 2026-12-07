@@ -287,7 +287,7 @@
         }
 
         /// Where the Send sheet's toggles are kept: the app's defaults, but in memory under `--screenshot`, so a shot
-        /// neither reads nor changes the owner's Ceiling and See-through walls (decision 402).
+        /// neither reads nor changes the owner's Ceiling and See-through walls (decision 400).
         static func sendOptionMemory(for options: StudioLaunchOptions, defaults: UserDefaults = .standard)
             -> SendOptionMemory
         {

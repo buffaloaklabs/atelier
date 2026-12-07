@@ -55,7 +55,7 @@
         struct Notice: Equatable, Sendable {
             var message: String
             var offersReload: Bool
-            /// A file the notice offers to show in Finder: an export's (decision 404).
+            /// A file the notice offers to show in Finder: an export's (decision 402).
             var revealedFile: URL?
 
             init(message: String, offersReload: Bool = false, revealedFile: URL? = nil) {
@@ -411,7 +411,7 @@
         /// The last file written for a send, which Choose Vision Pro… sends again.
         @ObservationIgnored var lastSendPayload: SendPayload?
         /// The Vision Pro the app remembers, which Layout > Forget Vision Pro forgets; `nil` in tests unless set and
-        /// under `--spatial-preview` (decision 403).
+        /// under `--spatial-preview` (decision 401).
         @ObservationIgnored var rememberedVisionPro: RememberedVisionPro? {
             didSet { refreshRememberedVisionPro() }
         }

@@ -163,7 +163,7 @@
         }
 
         /// Layout > Forget Vision Pro: deletes the remembered Vision Pro, so the next send tries Mac Virtual Display's
-        /// alone and then offers the picker (decision 403). Says why in `notice` when the file cannot be deleted.
+        /// alone and then offers the picker (decision 401). Says why in `notice` when the file cannot be deleted.
         func forgetVisionPro() {
             guard let rememberedVisionPro, sendState?.isBusy != true else { return }
             do {
@@ -188,7 +188,7 @@
         }
 
         /// File > Export USDZ…: the same export as a send, at `url`. Says "Exported <name>." in `notice`, with its notes
-        /// and Show in Finder, or why it failed (decision 404); returns whether it wrote the file.
+        /// and Show in Finder, or why it failed (decision 402); returns whether it wrote the file.
         @discardableResult
         func exportUSDZ(to url: URL) async -> Bool {
             guard let session, let selectedRoom else { return false }
@@ -258,7 +258,7 @@
 
         /// Writes the layout as it stands to `<house>/exports/<room>/<variant>.usdz` and sends it to the mirrored or
         /// remembered headset. Quick Look opens only from the sheet's button; a panel already open on the file is closed
-        /// before it is replaced, since it would go on showing the old contents (decision 404).
+        /// before it is replaced, since it would go on showing the old contents (decision 402).
         private func exportAndSend() async {
             guard let state = sendState, let session, selectedRoom == state.roomSlug,
                 session.variant == state.variant
