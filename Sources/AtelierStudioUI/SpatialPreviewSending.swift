@@ -235,13 +235,18 @@
         }
 
         /// The headset on Mac Virtual Display, if one is there. A new observer learns the display's state from
-        /// `spatialpreviewd` shortly after it is made, so it is given a second to say.
+        /// `spatialpreviewd` shortly after it is made, so it is given a second to say; then the endpoint itself is
+        /// waited for at most the mirrored route's bound, `USDVisionPreview.connectionTimeout`, since nothing says
+        /// the observer cannot wait (decision 401).
         private func mirroredEndpoint() async -> SpatialPreviewEndpoint? {
             for _ in 0..<10 where !observer.isEndpointAvailable {
                 try? await Task.sleep(for: .milliseconds(100))
             }
             guard observer.isEndpointAvailable else { return nil }
-            return try? await observer.endpoint
+            let observer = self.observer
+            return try? await USDVisionPreview.bounded(
+                USDVisionPreview.connectionTimeout, onTimeout: CancellationError()
+            ) { @MainActor in try await observer.endpoint }
         }
 
         /// Starts a preview at `endpoint`, each route bounded at `timeout` (decision 396).

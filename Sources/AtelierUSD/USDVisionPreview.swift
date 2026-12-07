@@ -314,17 +314,17 @@
             var description: String { "it did not close within \(USDVisionPreview.closeBound)" }
         }
 
-        /// Runs `work`, throwing `onTimeout` when it has not finished within `limit` and `CancellationError` when the
-        /// task is canceled first. `work` is canceled either way but not waited for: a call that ignores cancellation
-        /// cannot hold the caller, which closes the session to end it.
-        static func bounded(
-            _ limit: Duration, onTimeout: any Error, _ work: @escaping @Sendable () async throws -> Void
-        ) async throws {
-            let (outcome, finish) = AsyncThrowingStream.makeStream(of: Void.self)
+        /// Runs `work` and returns its result, throwing `onTimeout` when it has not finished within `limit` and
+        /// `CancellationError` when the task is canceled first. `work` is canceled either way but not waited for: a call
+        /// that ignores cancellation cannot hold the caller, which closes the session to end it. The studio bounds its
+        /// wait for Mac Virtual Display's endpoint with it too.
+        public static func bounded<Value: Sendable>(
+            _ limit: Duration, onTimeout: any Error, _ work: @escaping @Sendable () async throws -> Value
+        ) async throws -> Value {
+            let (outcome, finish) = AsyncThrowingStream.makeStream(of: Value.self)
             let worker = Task {
                 do {
-                    try await work()
-                    finish.yield()
+                    finish.yield(try await work())
                     finish.finish()
                 } catch {
                     finish.finish(throwing: error)
@@ -338,7 +338,7 @@
                 worker.cancel()
                 timer.cancel()
             }
-            for try await _ in outcome { return }
+            for try await value in outcome { return value }
             throw CancellationError()
         }
 

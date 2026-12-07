@@ -162,6 +162,23 @@
             #expect(preview.state == nil)
         }
 
+        @Test func aBoundedWaitReturnsItsValueOrGivesUp() async throws {
+            #expect(try await USDVisionPreview.bounded(.seconds(30), onTimeout: ScriptedRefusal()) { 7 } == 7)
+            let clock = ContinuousClock()
+            let began = clock.now
+            await #expect(throws: USDVisionPreviewError.timedOut(.usdStage)) {
+                try await USDVisionPreview.bounded(
+                    .milliseconds(300), onTimeout: USDVisionPreviewError.timedOut(.usdStage)
+                ) { () async -> Int in
+                    // Deaf to cancellation, as an endpoint that never comes would be.
+                    let until = ContinuousClock.now + .seconds(40)
+                    while ContinuousClock.now < until { try? await Task.sleep(for: .milliseconds(50)) }
+                    return 0
+                }
+            }
+            #expect(clock.now - began < .seconds(15))
+        }
+
         @Test func aNewStartClosesTheSessionHeld() async throws {
             let preview = try preview()
             let first = ScriptedSession(.connects)
