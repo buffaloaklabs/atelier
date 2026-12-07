@@ -16,16 +16,9 @@
     @MainActor
     final class StudioVisionTests {
         private let house: House
-        private let defaults: UserDefaults
-        private let suiteName = "StudioVisionTests-\(UUID().uuidString)"
 
         init() throws {
             house = try smallFixtureHouse()
-            defaults = UserDefaults(suiteName: suiteName)!
-        }
-
-        deinit {
-            UserDefaults().removePersistentDomain(forName: suiteName)
         }
 
         private func open(
@@ -34,7 +27,6 @@
             let model = StudioModel(house: house, playbook: nil)
             let sender = StandInSpatialPreview(mode)
             model.makeSpatialSender = { sender }
-            model.sendDefaults = defaults
             model.selectRoom("living-rect")
             model.selectVariant(variant)
             await model.waitForVariants()
@@ -266,6 +258,17 @@
             #expect(model.canRemoveSelection && model.canChooseLayout && model.canOpenNewPiece && !model.editsAreOff)
         }
 
+        @Test func aModelReachesNoHeadsetAndKeepsNoSettingUntilTheAppSaysSo() async throws {
+            let model = StudioModel(house: house, playbook: nil)
+            #expect(!model.sendOptions.isPersistent)
+            model.selectRoom("living-rect")
+            model.selectVariant("good")
+            await model.waitForVariants()
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .failed(StandInSpatialPreview.failureWords))
+            #expect(!model.usesSystemPicker)
+        }
+
         @Test func quittingWithNoSessionQuitsAtOnce() async throws {
             let (model, _) = await open()
             let answer = StudioQuit.shouldTerminate(
@@ -280,7 +283,6 @@
                 made.withLock { $0 += 1 }
                 return StandInSpatialPreview(.connected)
             }
-            model.sendDefaults = defaults
             model.selectRoom("living-rect")
             model.selectVariant("good")
             await model.waitForVariants()

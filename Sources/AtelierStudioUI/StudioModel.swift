@@ -393,11 +393,15 @@
         var quickLookURL: URL?
         /// Whether a send opens Quick Look on the file; off in tests and under `--screenshot` (decision 394).
         @ObservationIgnored var opensQuickLook = false
-        /// Where the Send sheet's toggles are remembered: the app's defaults, a suite of its own in tests.
-        @ObservationIgnored var sendDefaults = UserDefaults.standard
-        /// Makes the sender on the first send: `LiveSpatialPreview`, or a stand-in in tests and with
-        /// `--spatial-preview` (decision 393).
-        @ObservationIgnored var makeSpatialSender: @MainActor () -> any SpatialPreviewSending = { LiveSpatialPreview() }
+        /// Where the Send sheet's toggles are remembered: memory alone unless the app's launch hands it the app's
+        /// defaults (decision 399).
+        @ObservationIgnored var sendOptions = SendOptionMemory()
+        /// Makes the sender on the first send: a stand-in that refuses every send, unless the app's launch sets
+        /// `LiveSpatialPreview` or `--spatial-preview`'s stand-in, so no test reaches a headset by forgetting to set one
+        /// (decisions 393 and 399).
+        @ObservationIgnored var makeSpatialSender: @MainActor () -> any SpatialPreviewSending = {
+            StandInSpatialPreview(.failing)
+        }
         /// The sender, once the first send has made it.
         @ObservationIgnored var spatialSenderIfMade: (any SpatialPreviewSending)?
         /// The last file written for a send, which Choose Vision Pro… sends again.

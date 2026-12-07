@@ -4,6 +4,38 @@
     import AtelierUSD
     import Foundation
 
+    /// Where the Send sheet's Ceiling and See-through walls are remembered (ruling 14): the app's defaults in the app's
+    /// own launch, else memory alone, which the window forgets, so a test reads and writes none of the owner's settings
+    /// (decision 399).
+    @MainActor
+    final class SendOptionMemory {
+        private let defaults: UserDefaults?
+        private var values: [String: Bool] = [:]
+
+        /// Memory alone.
+        init() {
+            defaults = nil
+        }
+
+        /// `defaults`, which keeps the toggles from one launch to the next.
+        init(defaults: UserDefaults) {
+            self.defaults = defaults
+        }
+
+        /// Whether the toggles outlive the window.
+        var isPersistent: Bool { defaults != nil }
+
+        /// The value set under `key`, or `nil` when none is.
+        func bool(forKey key: String) -> Bool? {
+            guard let defaults else { return values[key] }
+            return defaults.object(forKey: key) as? Bool
+        }
+
+        func set(_ value: Bool, forKey key: String) {
+            if let defaults { defaults.set(value, forKey: key) } else { values[key] = value }
+        }
+    }
+
     /// Send to Vision Pro and File > Export USDZ… (decisions 392 to 394): the active layout as it stands exported with a
     /// ceiling and its pieces' models under the house's `exports/`, opened in Quick Look, and sent to a headset.
     extension StudioModel {
@@ -108,11 +140,11 @@
             if case .confirmingInvalid = state.phase { return }
             if let includeCeiling {
                 state.includeCeiling = includeCeiling
-                sendDefaults.set(includeCeiling, forKey: StudioModel.sendCeilingKey)
+                sendOptions.set(includeCeiling, forKey: StudioModel.sendCeilingKey)
             }
             if let seeThroughWalls {
                 state.seeThroughWalls = seeThroughWalls
-                sendDefaults.set(seeThroughWalls, forKey: StudioModel.sendSeeThroughKey)
+                sendOptions.set(seeThroughWalls, forKey: StudioModel.sendSeeThroughKey)
             }
             guard state != sendState else { return }
             state.phase = .exporting
@@ -205,11 +237,11 @@
         }
 
         private var rememberedCeiling: Bool {
-            sendDefaults.object(forKey: StudioModel.sendCeilingKey) as? Bool ?? true
+            sendOptions.bool(forKey: StudioModel.sendCeilingKey) ?? true
         }
 
         private var rememberedSeeThrough: Bool {
-            sendDefaults.bool(forKey: StudioModel.sendSeeThroughKey)
+            sendOptions.bool(forKey: StudioModel.sendSeeThroughKey) ?? false
         }
 
         /// Writes the layout as it stands to `<house>/exports/<room>/<variant>.usdz`, opens it in Quick Look, and sends

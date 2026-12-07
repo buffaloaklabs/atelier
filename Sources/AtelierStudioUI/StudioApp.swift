@@ -313,7 +313,12 @@
             if let now = options.now { model.designClock = { now } }
             // A made-up headset, so the launch reaches no device (decision 393); Quick Look's panel, a window of its
             // own, would stand in front of a screenshot (decision 394).
-            if let mode = options.spatialPreview { model.makeSpatialSender = { StandInSpatialPreview(mode) } }
+            if let mode = options.spatialPreview {
+                model.makeSpatialSender = { StandInSpatialPreview(mode) }
+            } else {
+                model.makeSpatialSender = { LiveSpatialPreview() }
+            }
+            model.sendOptions = SendOptionMemory(defaults: .standard)
             model.opensQuickLook = options.screenshot == nil
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {
