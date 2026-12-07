@@ -100,6 +100,17 @@ public struct PlanScene: Sendable, Equatable {
         /// Coordinate ticks in meters along the top and left of the room, and the origin marker: light, so they
         /// never compete with the wall dimensions.
         case ruler
+        /// A ceiling light's symbol in the blueprint look; the classic look draws it as a `raisedItem`.
+        case ceilingFixture
+        /// The ground behind a label on a dimension line, which interrupts the line (the blueprint look).
+        case dimensionBreak
+        /// A hard failure's filled tag: its box, text and leader (the blueprint look).
+        case violationTag
+        /// A soft failure's outlined tag: its box, text and leader (the blueprint look).
+        case softViolationTag
+        /// The selected item, which the studio's painter draws in place of the item's own style; the builder never
+        /// emits it.
+        case selection
     }
 
     public enum TextAnchor: String, Sendable {
@@ -141,6 +152,8 @@ public struct PlanScene: Sendable, Equatable {
     public var elements: [Element]
     /// The colors an SVG of this scene uses; the PNG is always light.
     public var theme: PlanOptions.Theme
+    /// How the scene is drawn: the classic look models see, or the studio's blueprint (decision 405).
+    public var look: PlanOptions.Look
     /// The subjects whose labels could not be placed clear of every other label, wall and dimension line. Each is
     /// still drawn, at the best spot found; callers and tests can see which.
     public var unplacedLabels: [String]
@@ -153,11 +166,13 @@ public struct PlanScene: Sendable, Equatable {
         elements: [Element],
         theme: PlanOptions.Theme = .automatic,
         unplacedLabels: [String] = [],
-        frame: PlanFrame? = nil
+        frame: PlanFrame? = nil,
+        look: PlanOptions.Look = .classic
     ) {
         self.bounds = bounds
         self.elements = elements
         self.theme = theme
+        self.look = look
         self.unplacedLabels = unplacedLabels
         self.frame = frame
     }

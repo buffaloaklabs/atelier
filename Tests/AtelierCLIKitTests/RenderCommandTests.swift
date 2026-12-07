@@ -1,4 +1,5 @@
 import ArgumentParser
+import AtelierCore
 import Foundation
 import Testing
 
@@ -39,6 +40,40 @@ struct RenderCommandTests {
         }
         let svg = try String(contentsOf: directory.appendingPathComponent("plan.svg"), encoding: .utf8)
         #expect(svg.contains("class=\"violation\""))
+    }
+
+    @Test func renderTakesALook() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("plan.svg")
+        _ = try render(["living-rect", "good", "--look", "blueprint", "--output", url.path])
+        #expect(try String(contentsOf: url, encoding: .utf8).contains("#e8eef6"))
+        let png = directory.appendingPathComponent("plan.png")
+        _ = try render(["living-rect", "good", "--look", "blueprint", "--theme", "dark", "--output", png.path])
+        #expect(FileManager.default.fileExists(atPath: png.path))
+    }
+
+    @Test func renderDefaultsToClassic() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appendingPathComponent("plan.svg")
+        _ = try render(["living-rect", "good", "--report", "--output", url.path])
+        let room = try FixtureCatalog(root: fixturesRoot).room("living-rect")
+        let layout = try FixtureCatalog(root: fixturesRoot).layout(room: "living-rect", variant: "good")
+        let expected = SVGPlanWriter.svg(
+            PlanSceneBuilder.build(
+                room: room, layout: layout, report: RuleCatalog.standard.evaluate(room: room, layout: layout),
+                options: PlanOptions()))
+        #expect(try String(contentsOf: url, encoding: .utf8) == expected)
+    }
+
+    @Test func aDarkPNGNeedsThePNGOutput() throws {
+        var command = try RenderCommand.parse(["living-rect", "--theme", "dark", "--output", "unused.svg"])
+        command.fixturesRoot = fixturesRoot
+        var output = ""
+        var errors = ""
+        #expect(throws: ExitCode(2)) { try command.run(output: &output, errors: &errors) }
+        #expect(errors.contains("--theme"))
     }
 
     @Test func rendersARoomFileByPath() throws {

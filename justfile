@@ -67,6 +67,21 @@ render-all:
         done
     done
 
+# Render every golden case in the blueprint look, with its rule report, as PNGs in light and dark under
+# `build/plans/blueprint/` (decision 405).
+render-blueprint:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    swift build --product atelier
+    atelier="$(swift build --show-bin-path)/atelier"
+    for golden in Fixtures/expected/*/*.blueprint.svg; do
+        room="$(basename "$(dirname "$golden")")"
+        variant="$(basename "$golden" .blueprint.svg)"
+        for theme in light dark; do
+            "$atelier" render "$room" "$variant" --report --look blueprint --theme "$theme" --output "build/plans/blueprint/$room/$variant-$theme.png"
+        done
+    done
+
 # Generate and build the signed CLI, which Private Cloud Compute needs, and print the path of its executable.
 signed-cli:
     #!/usr/bin/env bash

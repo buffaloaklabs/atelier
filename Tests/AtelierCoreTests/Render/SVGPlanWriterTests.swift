@@ -20,15 +20,18 @@ struct SVGPlanWriterTests {
         ("living-l-shaped", "tv-over-fireplace"),
     ]
 
-    private func fixtureScene(_ room: String, _ variant: String) throws -> PlanScene {
+    private func fixtureScene(
+        _ room: String, _ variant: String, look: PlanOptions.Look = .classic
+    ) throws -> PlanScene {
         let validRoom = try fixtureCatalog.room(room)
         let layout = try fixtureCatalog.layout(room: room, variant: variant)
         let report = try fixtureReport(room, variant)
-        return PlanSceneBuilder.build(room: validRoom, layout: layout, report: report, options: PlanOptions())
+        return PlanSceneBuilder.build(
+            room: validRoom, layout: layout, report: report, options: PlanOptions(look: look))
     }
 
-    private func fixtureSVG(_ room: String, _ variant: String) throws -> String {
-        SVGPlanWriter.svg(try fixtureScene(room, variant))
+    private func fixtureSVG(_ room: String, _ variant: String, look: PlanOptions.Look = .classic) throws -> String {
+        SVGPlanWriter.svg(try fixtureScene(room, variant, look: look))
     }
 
     @Test func svgIsDeterministic() throws {
@@ -162,5 +165,22 @@ struct SVGPlanWriterTests {
         }
         let expected = try String(contentsOf: url, encoding: .utf8)
         #expect(svg == expected, "Plan for \(room)/\(variant) changed; see AGENTS.md to update goldens.")
+    }
+
+    /// The studio's blueprint look of the same cases, beside each classic golden (decision 405).
+    @Test(arguments: goldenCases)
+    func goldenBlueprintSVGsMatch(_ room: String, _ variant: String) throws {
+        let svg = try fixtureSVG(room, variant, look: .blueprint)
+        let url = fixturesRoot.appendingPathComponent("expected").appendingPathComponent(room)
+            .appendingPathComponent("\(variant).blueprint.svg")
+        if ProcessInfo.processInfo.environment["ATELIER_UPDATE_GOLDENS"] == "1" {
+            try Data(svg.utf8).write(to: url, options: .atomic)
+            return
+        }
+        let expected = try String(contentsOf: url, encoding: .utf8)
+        #expect(
+            svg == expected,
+            "Blueprint plan for \(room)/\(variant) changed; rewrite with ATELIER_UPDATE_GOLDENS=1 and look at the PNGs."
+        )
     }
 }

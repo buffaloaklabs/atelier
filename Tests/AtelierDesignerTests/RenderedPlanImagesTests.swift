@@ -25,6 +25,11 @@ struct RenderedPlanImagesTests {
         let furnished = try #require(RenderedPlanImages().png(room: room, layout: layout))
         #expect(empty != furnished)
     }
+
+    /// The picture a model sees stays in the classic look (decision 405).
+    @Test func modelImagesUseTheClassicLook() {
+        #expect(RenderedPlanImages().options.look == .classic)
+    }
 }
 
 /// The PNG a model sees, pinned by digest for every fixture room, eval reference layout and golden case, so a change

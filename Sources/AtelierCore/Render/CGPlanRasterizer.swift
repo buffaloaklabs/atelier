@@ -10,8 +10,9 @@
     /// text and ImageIO encodes the PNG: CoreGraphics alone can do neither.
     public enum CGPlanRasterizer {
         /// The scene as PNG data at `scale` pixels per scene unit, or `nil` when `scale` is not a positive finite
-        /// number or drawing fails.
-        public static func png(_ scene: PlanScene, scale: Double = 1) -> Data? {
+        /// number or drawing fails. A classic scene is always drawn in `PlanTheme.light`; `dark` is read only for a
+        /// blueprint scene, for a person's review of it (decision 405). Every model path leaves it false.
+        public static func png(_ scene: PlanScene, scale: Double = 1, dark: Bool = false) -> Data? {
             guard scale.isFinite, scale > 0 else { return nil }
             let width = Int((scene.bounds.width * scale).rounded(.up))
             let height = Int((scene.bounds.height * scale).rounded(.up))
@@ -21,7 +22,7 @@
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { return nil }
 
-            let theme = PlanTheme.light
+            let theme = scene.look == .classic ? PlanTheme.light : PlanTheme.theme(for: scene.look, dark: dark)
             context.setFillColor(cgColor(theme.background))
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             // Scene y points down the page; CoreGraphics' points up.
@@ -82,7 +83,7 @@
                 drawText(
                     lines, at: position, anchor: anchor, fontSize: fontSize, bold: bold,
                     color: style.text ?? style.stroke ?? PlanTheme.Color(0x000000), halo: theme.background,
-                    in: context)
+                    haloWidth: theme.textHalo, in: context)
             }
         }
 
@@ -105,6 +106,7 @@
             bold: Bool,
             color: PlanTheme.Color,
             halo: PlanTheme.Color,
+            haloWidth: Double,
             in context: CGContext
         ) {
             let font = CTFontCreateWithName((bold ? "Helvetica-Bold" : "Helvetica") as CFString, CGFloat(fontSize), nil)
@@ -114,7 +116,7 @@
                 let baseline = PlanScene.baseline(line: index, of: lines.count, centerY: position.y, fontSize: fontSize)
                 // A positive stroke width strokes without filling; it is a percentage of the font size.
                 let haloLine = ctLine(
-                    line, font: font, color: halo, strokeWidth: PlanTheme.haloWidth / fontSize * 100)
+                    line, font: font, color: halo, strokeWidth: haloWidth / fontSize * 100)
                 let fillLine = ctLine(line, font: font, color: color, strokeWidth: 0)
                 let width = CTLineGetTypographicBounds(fillLine, nil, nil, nil)
                 let x: Double

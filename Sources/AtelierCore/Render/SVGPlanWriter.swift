@@ -32,14 +32,14 @@ public enum SVGPlanWriter {
         lines += structureRules()
         switch scene.theme {
         case .automatic:
-            lines += colorRules(PlanTheme.light, classes, textClasses)
+            lines += colorRules(PlanTheme.theme(for: scene.look, dark: false), classes, textClasses)
             lines.append("@media (prefers-color-scheme: dark) {")
-            lines += colorRules(PlanTheme.dark, classes, textClasses)
+            lines += colorRules(PlanTheme.theme(for: scene.look, dark: true), classes, textClasses)
             lines.append("}")
         case .light:
-            lines += colorRules(PlanTheme.light, classes, textClasses)
+            lines += colorRules(PlanTheme.theme(for: scene.look, dark: false), classes, textClasses)
         case .dark:
-            lines += colorRules(PlanTheme.dark, classes, textClasses)
+            lines += colorRules(PlanTheme.theme(for: scene.look, dark: true), classes, textClasses)
         }
         lines.append("</style>")
         lines.append("<rect class=\"background\" x=\"0\" y=\"0\" width=\"\(width)\" height=\"\(height)\"/>")
@@ -86,7 +86,7 @@ public enum SVGPlanWriter {
             if textClasses.contains(styleClass), let text = style.text ?? style.stroke {
                 rules.append(
                     "\(root) text.\(name){fill:\(text.css);stroke:\(background);"
-                        + "stroke-width:\(number(PlanTheme.haloWidth))px;stroke-dasharray:none;paint-order:stroke}")
+                        + "stroke-width:\(number(theme.textHalo))px;stroke-dasharray:none;paint-order:stroke}")
             }
         }
         return rules

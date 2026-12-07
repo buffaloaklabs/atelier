@@ -10,6 +10,13 @@ public struct PlanOptions: Sendable, Equatable {
         case dark
     }
 
+    /// How a plan is drawn: `.classic`, the look models, eval reports and the CLI's default see, or `.blueprint`, the
+    /// studio's (decision 405).
+    public enum Look: String, Sendable, CaseIterable {
+        case classic
+        case blueprint
+    }
+
     /// Which of a report's clearance zones and walkways to draw.
     public enum ClearanceDisplay: String, Sendable, CaseIterable {
         case none
@@ -37,6 +44,8 @@ public struct PlanOptions: Sendable, Equatable {
     public var showTitle: Bool
     /// The legend naming each kind of overlay drawn. The studio leaves it out (decision 260).
     public var showLegend: Bool
+    /// The classic look or the blueprint one (decision 405).
+    public var look: Look
 
     public init(
         showClearances: ClearanceDisplay = .failing,
@@ -47,7 +56,8 @@ public struct PlanOptions: Sendable, Equatable {
         margin: Double = 1.5,
         theme: Theme = .automatic,
         showTitle: Bool = true,
-        showLegend: Bool = true
+        showLegend: Bool = true,
+        look: Look = .classic
     ) {
         self.showClearances = showClearances
         self.showDimensions = showDimensions
@@ -58,6 +68,7 @@ public struct PlanOptions: Sendable, Equatable {
         self.theme = theme
         self.showTitle = showTitle
         self.showLegend = showLegend
+        self.look = look
     }
 }
 
@@ -197,7 +208,7 @@ private struct SceneBuilder {
         }
         return PlanScene(
             bounds: bounds, elements: layers.all, theme: options.theme, unplacedLabels: orderedUnique(unplacedLabels),
-            frame: frame)
+            frame: frame, look: options.look)
     }
 
     // MARK: Title, scale bar, axis marker
