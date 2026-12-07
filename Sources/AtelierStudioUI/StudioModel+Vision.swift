@@ -221,6 +221,11 @@
             sendTask?.cancel()
             sendTask = nil
             guard let sender = spatialSenderIfMade, sender.hasSession else { return }
+            await Self.close(sender, bound: bound)
+        }
+
+        /// Closes `sender`'s session, waiting at most `bound`; a close that hangs is left to finish on its own.
+        private static func close(_ sender: any SpatialPreviewSending, bound: Duration) async {
             let (ended, signal) = AsyncStream.makeStream(of: Void.self)
             Task {
                 await sender.closeSession()
@@ -323,7 +328,15 @@
             }
             sendTask = task
             let phase = await task.value
-            guard generation == sendGeneration, sendState != nil else { return }
+            guard generation == sendGeneration, sendState != nil else {
+                // A cancel that lands after the send has connected but before this resumes drops a session that is open
+                // in the headset under a sheet that says the send was canceled, so it is closed. A newer send under way
+                // owns the sender's session, so it is left alone.
+                if case .sent = phase, sendState == nil || sendState?.phase == .canceled, sender.hasSession {
+                    await Self.close(sender, bound: .seconds(3))
+                }
+                return
+            }
             sendTask = nil
             sendState?.phase = phase
             refreshRememberedVisionPro()

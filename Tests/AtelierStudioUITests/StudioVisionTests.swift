@@ -250,6 +250,20 @@
             #expect(model.sendState?.phase == .canceled)
         }
 
+        @Test func aSendThatConnectsAfterItsCancelIsClosed() async throws {
+            let (model, _) = await open()
+            let sender = LateSender()
+            model.makeSpatialSender = { sender }
+            let sending = Task { await model.sendToVisionPro() }
+            while !sender.isSending { try await Task.sleep(for: .milliseconds(10)) }
+            model.cancelSend()
+            sender.connect()
+            await sending.value
+            #expect(sender.closedSessions == 1)
+            #expect(!sender.hasSession)
+            #expect(model.sendState?.phase == .canceled)
+        }
+
         @Test func theSendSheetHoldsTheLayoutsEditsAndChoices() async throws {
             let (model, _) = await open(headset: .none)
             await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.325, z: 3.325)))
@@ -354,6 +368,36 @@
 
     /// A sender that presents the system's picker and reaches nothing.
     @MainActor
+    /// A sender whose send ignores its cancel and connects when told, as one that connects in the main actor turn
+    /// between the send's task ending and the window resuming would.
+    private final class LateSender: SpatialPreviewSending {
+        private(set) var isSending = false
+        private(set) var hasSession = false
+        private(set) var closedSessions = 0
+        private var connected: CheckedContinuation<Void, Never>?
+        var usesSystemPicker: Bool { false }
+
+        func send(_ payload: SendPayload, to picked: PickedDevice?) async throws(SendError) -> SendResult {
+            await withCheckedContinuation {
+                connected = $0
+                isSending = true
+            }
+            hasSession = true
+            return SendResult(route: .usdStage, device: "Made-up Vision Pro")
+        }
+
+        func connect() {
+            connected?.resume()
+            connected = nil
+        }
+
+        func closeSession() async {
+            guard hasSession else { return }
+            hasSession = false
+            closedSessions += 1
+        }
+    }
+
     private final class PickingSender: SpatialPreviewSending {
         var hasSession: Bool { false }
         var usesSystemPicker: Bool { true }
