@@ -154,8 +154,13 @@
 
         // MARK: The sheet
 
+        /// Whether New Piece… may open its sheet: no piece sheet is up, nor the Send sheet (decision 398).
+        var canOpenNewPiece: Bool {
+            pieceSheet == nil && sendState == nil
+        }
+
         func openNewPiece() {
-            guard pieceSheet == nil else { return }
+            guard canOpenNewPiece else { return }
             pieceSheet = PieceSheetState(pieceID: nil, form: PieceForm(unit: preferredPieceUnit))
         }
 

@@ -950,7 +950,8 @@
         private func requestStep(undo: Bool) -> Task<Void, Never> {
             // The piece picker's cells describe the layouts it opened over, so no step is taken under it
             // (decision 316).
-            guard piecePicker == nil else { return Task {} }
+            // Nor under the Send sheet, which names the layout it sent (decision 398).
+            guard piecePicker == nil, sendState == nil else { return Task {} }
             let resolve: @MainActor () -> (CommitTarget, RoomStepPlan?)?
             if queuedCommitCount == 0 {
                 guard let target = activeTarget else { return Task {} }
@@ -1305,9 +1306,9 @@
         }
 
         /// Whether the Edit menu's Undo and Redo and the layout's edits are off: in Compare All, the import mode, or
-        /// while the piece picker is up.
+        /// while the piece picker or the Send sheet is up (decision 398).
         var editsAreOff: Bool {
-            mode != .edit || piecePicker != nil
+            mode != .edit || piecePicker != nil || sendState != nil
         }
 
         private func roomTypeChanged(

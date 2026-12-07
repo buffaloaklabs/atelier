@@ -450,7 +450,7 @@
         /// focus, no drag is under way, no repair or improvement sheet is up, and the window is not in Compare All.
         var canRemoveSelection: Bool {
             guard let id = selectedItemID, mode == .edit, !isEditingText, !isDragging, repairProposal == nil,
-                improvementProposal == nil
+                improvementProposal == nil, sendState == nil
             else { return false }
             return session?.layout.item(id) != nil
         }

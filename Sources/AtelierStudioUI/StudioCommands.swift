@@ -24,7 +24,7 @@
             CommandGroup(after: .newItem) {
                 Button("New Piece…") { launch.model?.openNewPiece() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
-                    .disabled(launch.model == nil || launch.model?.pieceSheet != nil)
+                    .disabled(launch.model?.canOpenNewPiece != true)
                 // A MagicPlan plan.xml, its folder, or a capture file (decision 363).
                 Button("Import…") {
                     if let model = launch.model { ImportPanel.run(model) }
@@ -83,7 +83,8 @@
         }
 
         /// Compare All edits nothing, so its table cannot go stale under it; nor does the piece picker, whose cells
-        /// describe the layouts it opened over (decision 316).
+        /// describe the layouts it opened over (decision 316), nor the Send sheet, which names the layout it sent
+        /// (decision 398).
         private var isComparing: Bool {
             launch.model?.editsAreOff ?? false
         }
@@ -102,7 +103,7 @@
                 NSApp.sendAction(Selector(undo ? "undo:" : "redo:"), to: nil, from: nil)
                 return
             }
-            guard let model = launch.model, model.mode == .edit, model.piecePicker == nil else { return }
+            guard let model = launch.model, !model.editsAreOff else { return }
             // Asked for now, not in a task, so a room-type step's layout is shown before the next press (decision 330).
             if undo { model.requestUndo() } else { model.requestRedo() }
         }
@@ -121,7 +122,7 @@
                     Text(variant.id).tag(Optional(variant.id))
                 }
             }
-            .disabled(!choosing)
+            .disabled(!model.canChooseLayout)
             Picker("Reference", selection: $model.referenceVariant) {
                 Text("None").tag(String?.none)
                 Divider()
@@ -129,7 +130,7 @@
                     Text(variant.id).tag(Optional(variant.id))
                 }
             }
-            .disabled(!choosing)
+            .disabled(!model.canChooseLayout)
             // The active layout's style, as the inspector's gallery sets it (decisions 285 and 289).
             Menu("Style") {
                 Picker("Style", selection: StyleChoices.selection(model)) {
@@ -155,16 +156,10 @@
             Divider()
             Button("Next Layout") { model.selectAdjacentVariant(1) }
                 .keyboardShortcut("]", modifiers: .command)
-                .disabled(!choosing || model.variants.count < 2)
+                .disabled(!model.canChooseLayout || model.variants.count < 2)
             Button("Previous Layout") { model.selectAdjacentVariant(-1) }
                 .keyboardShortcut("[", modifiers: .command)
-                .disabled(!choosing || model.variants.count < 2)
-        }
-
-        /// Whether the layouts may be chosen: they are listed, no drag is under way, the style gallery is not up, and
-        /// the window is not in Compare All, whose table and pinned plans choose what they show.
-        private var choosing: Bool {
-            !model.variants.isEmpty && !model.isDragging && model.mode == .edit && !model.showsStyleGallery
+                .disabled(!model.canChooseLayout || model.variants.count < 2)
         }
 
         private var edited: Binding<String?> {

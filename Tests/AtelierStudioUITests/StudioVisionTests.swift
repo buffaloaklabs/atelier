@@ -247,6 +247,25 @@
             #expect(model.sendState?.phase == .canceled)
         }
 
+        @Test func theSendSheetHoldsTheLayoutsEditsAndChoices() async throws {
+            let (model, _) = await open(headset: .none)
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.325, z: 3.325)))
+            model.selectedItemID = "armchair-1"
+            #expect(model.canRemoveSelection && model.canChooseLayout && model.canOpenNewPiece && !model.editsAreOff)
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .noHeadset)
+            #expect(!model.canRemoveSelection)
+            #expect(!model.canChooseLayout)
+            #expect(!model.canOpenNewPiece)
+            #expect(model.editsAreOff)
+            await model.requestUndo().value
+            #expect(model.session?.layout.item("armchair-1")?.position == Vec2(x: 3.325, z: 3.325))
+            model.openNewPiece()
+            #expect(model.pieceSheet == nil)
+            model.dismissSend()
+            #expect(model.canRemoveSelection && model.canChooseLayout && model.canOpenNewPiece && !model.editsAreOff)
+        }
+
         @Test func quittingWithNoSessionQuitsAtOnce() async throws {
             let (model, _) = await open()
             let answer = StudioQuit.shouldTerminate(
