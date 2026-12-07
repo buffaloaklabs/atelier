@@ -170,9 +170,9 @@
                 try await USDVisionPreview.bounded(
                     .milliseconds(300), onTimeout: USDVisionPreviewError.timedOut(.usdStage)
                 ) { () async -> Int in
-                    // Deaf to cancellation, as an endpoint that never comes would be.
-                    let until = ContinuousClock.now + .seconds(40)
-                    while ContinuousClock.now < until { try? await Task.sleep(for: .milliseconds(50)) }
+                    // Deaf to cancellation, as an endpoint that never comes would be: a detached task does not
+                    // inherit the cancel, so this waits without spinning.
+                    await Task.detached { try? await Task.sleep(for: .seconds(40)) }.value
                     return 0
                 }
             }
@@ -292,9 +292,9 @@
                 $0.state = .invalidated
             }
             if closeHangs {
-                // Far longer than `closeBound`, and deaf to cancellation, as a close that hangs would be.
-                let until = ContinuousClock.now + .seconds(40)
-                while ContinuousClock.now < until { try? await Task.sleep(for: .milliseconds(50)) }
+                // Far longer than `closeBound`, and deaf to cancellation, as a close that hangs would be: a
+                // detached task does not inherit the cancel, so this waits without spinning.
+                await Task.detached { try? await Task.sleep(for: .seconds(40)) }.value
             }
         }
 
