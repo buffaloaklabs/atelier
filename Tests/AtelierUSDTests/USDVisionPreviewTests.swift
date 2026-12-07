@@ -1,17 +1,143 @@
 #if os(macOS) && canImport(SpatialPreview)
     import AtelierCore
     import Foundation
+    import SpatialPreview
+    import Synchronization
     import Testing
     import USDKit
 
     @testable import AtelierUSD
 
-    /// `USDVisionPreview` without a device: only what is decided before anything reaches the network (decision 392).
+    /// `USDVisionPreview` without a device: what is decided before anything reaches the network (decision 392), and the
+    /// routes, their time bound and their closing over scripted sessions (decision 396).
     struct USDVisionPreviewTests {
-        private func preview(room: Room, layout: Layout) -> USDVisionPreview {
+        private func preview(room: Room, layout: Layout, timeout: Duration = .seconds(20)) -> USDVisionPreview {
             USDVisionPreview(
                 room: room, layout: layout, options: USDExportOptions(includeCeiling: true),
-                fileAt: URL(fileURLWithPath: "/nonexistent/living-rect.usdz"), name: "living-rect")
+                fileAt: URL(fileURLWithPath: "/nonexistent/living-rect.usdz"), name: "living-rect", timeout: timeout)
+        }
+
+        private func preview(timeout: Duration = .seconds(20)) throws -> USDVisionPreview {
+            preview(
+                room: try catalog.room("living-rect"), layout: try catalog.layout(room: "living-rect", variant: "good"),
+                timeout: timeout)
+        }
+
+        /// Starts `preview` over `sessions`, one per route in order, and returns the route or the error.
+        private func start(_ preview: USDVisionPreview, _ sessions: [ScriptedSession]) async -> Result<
+            USDVisionPreviewRoute, any Error
+        > {
+            let routes: [USDVisionPreviewRoute] = [.usdStage, .document]
+            do {
+                return .success(
+                    try await preview.start(routes: Array(routes.prefix(sessions.count))) { route in
+                        sessions[routes.firstIndex(of: route)!]
+                    })
+            } catch {
+                return .failure(error)
+            }
+        }
+
+        @Test func theStageRouteConnectsFirstAndIsHeld() async throws {
+            let preview = try preview()
+            let stage = ScriptedSession(.connects)
+            let document = ScriptedSession(.connects)
+            let result = await start(preview, [stage, document])
+            #expect(try result.get() == .usdStage)
+            #expect(stage.started && !stage.closed)
+            #expect(!document.started)
+            #expect(preview.state == .connected)
+            await preview.close()
+            #expect(stage.closed)
+            #expect(preview.state == nil)
+        }
+
+        @Test(arguments: [
+            ScriptedSession.Script.throwsOnStart, .reportsError, .invalidated, .neverConnects, .hangsInStart,
+        ])
+        func aFailedRouteIsClosedAndTheFileIsTried(_ script: ScriptedSession.Script) async throws {
+            let preview = try preview(timeout: .milliseconds(400))
+            let stage = ScriptedSession(script)
+            let document = ScriptedSession(.connects)
+            let clock = ContinuousClock()
+            let began = clock.now
+            let result = await start(preview, [stage, document])
+            #expect(try result.get() == .document)
+            #expect(stage.closed)
+            #expect(document.started && !document.closed)
+            // A start that never returns is bounded like a session that never connects.
+            #expect(clock.now - began < .seconds(3))
+        }
+
+        @Test func theLastRoutesErrorIsThrown() async throws {
+            let preview = try preview(timeout: .milliseconds(300))
+            let stage = ScriptedSession(.throwsOnStart)
+            let document = ScriptedSession(.hangsInStart)
+            let result = await start(preview, [stage, document])
+            #expect(throws: USDVisionPreviewError.timedOut(.document)) { try result.get() }
+            #expect(stage.closed && document.closed)
+            #expect(preview.state == nil)
+        }
+
+        @Test func eachFailureSaysWhy() async throws {
+            let cases: [(ScriptedSession.Script, USDVisionPreviewError)] = [
+                (.throwsOnStart, .refused(.usdStage, "ScriptedRefusal()")),
+                (.reportsError, .sessionError("assetUnshareable")),
+                (.invalidated, .invalidated(.usdStage)),
+                (.neverConnects, .timedOut(.usdStage)),
+            ]
+            for (script, expected) in cases {
+                let session = ScriptedSession(script)
+                let result = await start(try preview(timeout: .milliseconds(300)), [session])
+                #expect(throws: expected) { try result.get() }
+                #expect(session.closed)
+            }
+        }
+
+        @Test func aCanceledSendClosesItsSessionAndTriesNoOtherRoute() async throws {
+            let preview = try preview()
+            let stage = ScriptedSession(.hangsInStart)
+            let document = ScriptedSession(.connects)
+            let task = Task { await start(preview, [stage, document]) }
+            try await stage.waitUntilStarted()
+            task.cancel()
+            let result = await task.value
+            #expect(throws: CancellationError.self) { try result.get() }
+            #expect(stage.closed)
+            #expect(!document.started)
+        }
+
+        @Test func closingWhileARouteConnectsEndsIt() async throws {
+            let preview = try preview()
+            let stage = ScriptedSession(.hangsInStart)
+            let document = ScriptedSession(.connects)
+            let task = Task { await start(preview, [stage, document]) }
+            try await stage.waitUntilStarted()
+            await preview.close()
+            let result = await task.value
+            #expect(throws: CancellationError.self) { try result.get() }
+            #expect(stage.closed)
+            #expect(!document.started)
+            #expect(preview.state == nil)
+        }
+
+        @Test func aNewStartClosesTheSessionHeld() async throws {
+            let preview = try preview()
+            let first = ScriptedSession(.connects)
+            _ = await start(preview, [first])
+            let second = ScriptedSession(.connects)
+            #expect(try await start(preview, [second]).get() == .usdStage)
+            #expect(first.closed && !second.closed)
+        }
+
+        @Test func aCloseThatHangsIsBounded() async throws {
+            let preview = try preview(timeout: .milliseconds(200))
+            let stage = ScriptedSession(.neverConnects, closeHangs: true)
+            let clock = ContinuousClock()
+            let began = clock.now
+            let result = await start(preview, [stage])
+            #expect(throws: USDVisionPreviewError.timedOut(.usdStage)) { try result.get() }
+            #expect(clock.now - began < USDVisionPreview.closeBound + .seconds(2))
         }
 
         @Test func aRoomThatCannotBeStagedThrowsBeforeAnyConnection() throws {
@@ -42,6 +168,79 @@
             #expect(stage.prim(at: USDLayer.Path("/Room/Ceiling")).isValid)
             #expect(stage.prim(at: USDLayer.Path("/Room/Items/sofa_1")).isValid)
             #expect(preview(room: room, layout: layout).state == nil)
+        }
+    }
+
+    private struct ScriptedRefusal: Error {}
+
+    /// A session that does what its script says, and records whether it was started and closed.
+    final class ScriptedSession: PreviewSessionDriving {
+        enum Script: Sendable, CustomTestStringConvertible {
+            /// `start` returns and the session connects.
+            case connects
+            /// `start` throws.
+            case throwsOnStart
+            /// `start` returns and the session reports an error.
+            case reportsError
+            /// `start` returns and the session is invalidated.
+            case invalidated
+            /// `start` returns and the session waits for ever.
+            case neverConnects
+            /// `start` returns only once the session is closed, whatever cancellation says.
+            case hangsInStart
+
+            var testDescription: String { String(describing: self) }
+        }
+
+        private struct Record {
+            var state = SpatialPreviewSessionState.waiting
+            var reportedError: String?
+            var started = false
+            var closed = false
+        }
+
+        private let script: Script
+        private let closeHangs: Bool
+        private let record = Mutex(Record())
+
+        init(_ script: Script, closeHangs: Bool = false) {
+            self.script = script
+            self.closeHangs = closeHangs
+        }
+
+        var state: SpatialPreviewSessionState { record.withLock { $0.state } }
+        var reportedError: String? { record.withLock { $0.reportedError } }
+        var started: Bool { record.withLock { $0.started } }
+        var closed: Bool { record.withLock { $0.closed } }
+
+        func start() async throws {
+            record.withLock { $0.started = true }
+            switch script {
+            case .connects: record.withLock { $0.state = .connected }
+            case .throwsOnStart: throw ScriptedRefusal()
+            case .reportsError: record.withLock { $0.reportedError = "assetUnshareable" }
+            case .invalidated: record.withLock { $0.state = .invalidated }
+            case .neverConnects: break
+            case .hangsInStart:
+                while !closed { try? await Task.sleep(for: .milliseconds(10)) }
+                throw ScriptedRefusal()
+            }
+        }
+
+        func close() async throws {
+            record.withLock {
+                $0.closed = true
+                $0.state = .invalidated
+            }
+            if closeHangs {
+                // Longer than `closeBound`, and deaf to cancellation, as a close that hangs would be.
+                let until = ContinuousClock.now + .seconds(6)
+                while ContinuousClock.now < until { try? await Task.sleep(for: .milliseconds(50)) }
+            }
+        }
+
+        func waitUntilStarted() async throws {
+            while !started { try await Task.sleep(for: .milliseconds(10)) }
         }
     }
 #endif

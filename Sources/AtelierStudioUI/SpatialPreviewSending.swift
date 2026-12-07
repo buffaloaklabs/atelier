@@ -112,7 +112,8 @@
             if let endpoint = remembered.endpoint() {
                 do throws(SendError) {
                     return SendResult(
-                        route: try await start(payload, at: endpoint), device: LiveSpatialPreview.deviceWords)
+                        route: try await start(payload, at: endpoint, timeout: USDVisionPreview.rememberedTimeout),
+                        device: LiveSpatialPreview.deviceWords)
                 } catch {
                     failure = error
                 }
@@ -139,12 +140,14 @@
             return try? await observer.endpoint
         }
 
-        private func start(_ payload: SendPayload, at endpoint: SpatialPreviewEndpoint) async throws(SendError)
-            -> USDVisionPreviewRoute
-        {
+        /// Starts a preview at `endpoint`, each route bounded at `timeout` (decision 396).
+        private func start(
+            _ payload: SendPayload, at endpoint: SpatialPreviewEndpoint,
+            timeout: Duration = USDVisionPreview.connectionTimeout
+        ) async throws(SendError) -> USDVisionPreviewRoute {
             let preview = USDVisionPreview(
                 room: payload.room, layout: payload.layout, options: payload.options, fileAt: payload.file,
-                name: payload.name)
+                name: payload.name, timeout: timeout)
             do {
                 let route = try await preview.start(endpoint: endpoint)
                 self.preview = preview
