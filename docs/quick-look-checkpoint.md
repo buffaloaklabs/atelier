@@ -37,6 +37,23 @@ Use either one.
 - **AirDrop.** In Finder, Control-click `living-rect.usdz` on the Desktop, choose Share, then AirDrop, and pick the Vision Pro. On the headset, accept the file. It should open in Quick Look.
 - **iCloud Drive.** Drag `living-rect.usdz` into iCloud Drive in Finder. On the headset, open the Files app, find it in iCloud Drive (give it a minute to sync) and tap it. It should open in Quick Look.
 
+## 2a. Or send it from Drawing Room
+
+Drawing Room can send a layout to the headset itself. This replaces steps 1 and 2.
+
+> **Not yet tried on a device.** The send has been checked against the headset's software, but nobody has yet worn the headset during one. Whether the room shows at true scale, and whether it stays after Drawing Room closes the session, is what your first run finds out.
+
+1. In Drawing Room, select the room in the sidebar and the layout in the strip.
+2. Click **Send to Vision Pro** in the toolbar (or choose Layout > Send to Vision Pro). If the layout fails a hard rule, Drawing Room asks first; choose Send Anyway to see it all the same.
+3. The sheet writes the file and shows where it is. For this checkpoint, turn off **Ceiling**, so you can see into the room from above; the file is written and sent again.
+4. Put on the headset.
+   - If you have chosen the headset before, or Mac Virtual Display is running, the sheet says **Sent to your Vision Pro**. Look for the room in the headset.
+   - If the sheet says no Vision Pro was found, click **Choose Vision Pro…** and pick it from the list. Drawing Room remembers it for the next send.
+   - If nothing arrives, click **Show in Finder** and AirDrop the file as in step 2.
+5. Carry on from step 3, "Open it", and measure as in step 4.
+
+The sheet's line under "Sent to …" names how the room went: as a **live stage** (the room streamed to the headset) or as a **file**. Note which one it says.
+
 ## 3. Open it
 
 Quick Look should show the room as a 3D model at its real size.
