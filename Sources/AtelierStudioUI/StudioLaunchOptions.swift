@@ -184,8 +184,10 @@
         /// `--design-script`, so a screenshot never calls a model, exclude each other and every other mode or sheet,
         /// and need a house; `--design-brief`, `--design-styles` and `--design-method` need `--design` or
         /// `--designer-sheet`; `--critique` takes two or more layouts; `--critique-result` needs `--critique`; `--now`
-        /// needs `--design-script`.
+        /// needs `--design-script`; and `--design-script` needs `--fixture-house`, never `--house`, so its made-up layouts
+        /// and records never reach a real house (decision 385).
         func checkDesignerOptions() throws(ParseError) {
+            if designScript != nil && (house != nil || fixtureHouse == nil) { throw .designScriptNeedsFixtureHouse }
             let modes = [(design, "--design"), (designerSheet, "--designer-sheet"), (critique != nil, "--critique")]
                 .filter(\.0).map(\.1)
             if modes.count > 1 { throw .conflicting(modes[0], modes[1]) }
@@ -216,6 +218,7 @@
             case missingValue(String)
             case invalidValue(String, String)
             case conflicting(String, String)
+            case designScriptNeedsFixtureHouse
 
             var description: String {
                 switch self {
@@ -223,6 +226,9 @@
                 case .missingValue(let option): "'\(option)' needs a value."
                 case .invalidValue(let option, let value): "'\(value)' is not a value '\(option)' takes."
                 case .conflicting(let first, let second): "'\(first)' and '\(second)' cannot be used together."
+                case .designScriptNeedsFixtureHouse:
+                    "'--design-script' saves made-up layouts in the house it opens, so it needs '--fixture-house' and "
+                        + "cannot be used with '--house' or the owner's house."
                 }
             }
         }

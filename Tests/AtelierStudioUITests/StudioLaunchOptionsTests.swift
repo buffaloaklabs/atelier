@@ -181,6 +181,20 @@
             }
         }
 
+        @Test func aDesignScriptNeedsAFixtureHouse() throws {
+            for arguments in [
+                ["app", "--house", "/made-up/house", "--design-script", "/tmp/s.json", "--design"],
+                ["app", "--design-script", "/tmp/s.json"],
+            ] {
+                #expect(throws: StudioLaunchOptions.ParseError.designScriptNeedsFixtureHouse) {
+                    try StudioLaunchOptions.parse(arguments)
+                }
+            }
+            #expect(
+                StudioLaunchOptions.ParseError.designScriptNeedsFixtureHouse.description.contains("--fixture-house"))
+            _ = try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json"])
+        }
+
         @Test func theDesignerOptionsConflictWithOtherModes() throws {
             let script = ["app", "--fixture-house", "/tmp/h", "--design-script", "/tmp/s.json"]
             for (flag, extra) in [
