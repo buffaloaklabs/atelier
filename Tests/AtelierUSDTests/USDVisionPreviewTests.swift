@@ -141,6 +141,27 @@
             #expect(preview.state == nil)
         }
 
+        @Test func closingWhileASessionIsMadeEndsItBeforeItStarts() async throws {
+            let preview = try preview()
+            let stage = ScriptedSession(.connects)
+            let document = ScriptedSession(.connects)
+            let result: Result<USDVisionPreviewRoute, any Error>
+            do {
+                result = .success(
+                    try await preview.start(routes: [.usdStage, .document]) { route in
+                        // A stage slow to build: the close arrives before the session is handed back.
+                        await preview.close()
+                        return route == .usdStage ? stage : document
+                    })
+            } catch {
+                result = .failure(error)
+            }
+            #expect(throws: CancellationError.self) { try result.get() }
+            #expect(stage.closed && !stage.started)
+            #expect(!document.started)
+            #expect(preview.state == nil)
+        }
+
         @Test func aNewStartClosesTheSessionHeld() async throws {
             let preview = try preview()
             let first = ScriptedSession(.connects)

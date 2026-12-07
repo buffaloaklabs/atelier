@@ -216,9 +216,10 @@
             }
         }
 
-        /// `start(endpoint:routes:)` over the sessions `open` makes, one per route; tests pass scripted ones.
+        /// `start(endpoint:routes:)` over the sessions `open` makes, one per route; tests pass scripted ones, and a slow
+        /// `open` in place of a stage that takes long to build.
         func start(
-            routes: [USDVisionPreviewRoute], open: (USDVisionPreviewRoute) throws -> any PreviewSessionDriving
+            routes: [USDVisionPreviewRoute], open: (USDVisionPreviewRoute) async throws -> any PreviewSessionDriving
         ) async throws -> USDVisionPreviewRoute {
             if let held = sessions.withLock({ current -> (any PreviewSessionDriving)? in
                 defer { current.held = nil }
@@ -230,8 +231,18 @@
             for route in routes {
                 try checkGoing()
                 do {
-                    let opened = try open(route)
-                    sessions.withLock { $0.opening = opened }
+                    let opened = try await open(route)
+                    // Registered under the lock that `close` takes, so a close while the session was being made,
+                    // during a stage's build, ends it here rather than after it has connected (the fixes review's N2).
+                    let registered = sessions.withLock { current -> Bool in
+                        guard !current.ended else { return false }
+                        current.opening = opened
+                        return true
+                    }
+                    guard registered else {
+                        await USDVisionPreview.close(opened)
+                        throw CancellationError()
+                    }
                     do {
                         let limit = routeTimeouts[route] ?? timeout
                         try await USDVisionPreview.bounded(limit, onTimeout: USDVisionPreviewError.timedOut(route)) {
