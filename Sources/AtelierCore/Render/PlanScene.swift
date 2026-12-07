@@ -133,16 +133,31 @@ public struct PlanScene: Sendable, Equatable {
         case text(lines: [String], position: Point, anchor: TextAnchor, fontSize: Double, bold: Bool)
     }
 
+    /// The surface a text sits on, whose color its halo takes in the blueprint look (decision 407); a text with none
+    /// is haloed in the background, as in the classic look.
+    public enum HaloSurface: String, Sendable, Hashable, CaseIterable {
+        case ground
+        case floor
+        case rug
+        case feature
+        case item
+        /// No halo: a tag's text, on its own box.
+        case none
+    }
+
     public struct Element: Sendable, Equatable {
         public var shape: Shape
         public var style: StyleClass
         /// The ID of the wall, opening, feature or item the element depicts, if any.
         public var subject: String?
+        /// For text in the blueprint look, the surface under it, whose color its halo takes; `nil` otherwise.
+        public var halo: HaloSurface?
 
-        public init(_ shape: Shape, style: StyleClass, subject: String? = nil) {
+        public init(_ shape: Shape, style: StyleClass, subject: String? = nil, halo: HaloSurface? = nil) {
             self.shape = shape
             self.style = style
             self.subject = subject
+            self.halo = halo
         }
     }
 
@@ -199,7 +214,8 @@ public struct PlanScene: Sendable, Equatable {
                 box = Rect(
                     minX: center.x - radius, minY: center.y - radius, maxX: center.x + radius, maxY: center.y + radius)
             case .text(let lines, let position, let anchor, let fontSize, _):
-                box = PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize)
+                box = PlanScene.textBox(
+                    lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: look == .blueprint)
             }
             if let box { union = union.map { $0.union(box) } ?? box }
         }
@@ -224,7 +240,18 @@ public struct PlanScene: Sendable, Equatable {
     /// An estimate of the box a text block covers, generous enough for common sans-serif fonts. Placement uses it so
     /// that the scene is the same whatever font a back end draws with.
     public static func textBox(lines: [String], at position: Point, anchor: TextAnchor, fontSize: Double) -> Rect {
-        let width = lines.map { estimatedWidth($0, fontSize: fontSize) }.max() ?? 0
+        textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: false)
+    }
+
+    /// Width estimate of the blueprint look's monospaced text: every character 0.62 em (SF Mono and Menlo advance
+    /// 0.60 to 0.602).
+    public static let monospacedAdvance = 0.62
+
+    /// `textBox`, measuring each character at `monospacedAdvance` when `monospaced`, as the blueprint look draws it.
+    public static func textBox(
+        lines: [String], at position: Point, anchor: TextAnchor, fontSize: Double, monospaced: Bool
+    ) -> Rect {
+        let width = lines.map { estimatedWidth($0, fontSize: fontSize, monospaced: monospaced) }.max() ?? 0
         let height = Double(lines.count) * lineHeight * fontSize
         let minX: Double
         switch anchor {
@@ -233,6 +260,11 @@ public struct PlanScene: Sendable, Equatable {
         case .end: minX = position.x - width
         }
         return Rect(minX: minX, minY: position.y - height / 2, maxX: minX + width, maxY: position.y + height / 2)
+    }
+
+    /// The estimated width of a line, monospaced or in the classic look's proportional estimate.
+    static func estimatedWidth(_ text: String, fontSize: Double, monospaced: Bool) -> Double {
+        monospaced ? Double(text.count) * monospacedAdvance * fontSize : estimatedWidth(text, fontSize: fontSize)
     }
 
     /// Per-character advance widths, in ems, close to Helvetica's and rounded up.
@@ -250,5 +282,13 @@ public struct PlanScene: Sendable, Equatable {
             }
         }
         return ems * fontSize
+    }
+}
+
+extension PlanScene.Shape {
+    /// The lines of a text, or `nil` for a shape that is not text; the one test for "is this text".
+    public var textLines: [String]? {
+        if case .text(let lines, _, _, _, _) = self { return lines }
+        return nil
     }
 }

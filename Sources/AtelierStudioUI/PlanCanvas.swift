@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AppKit
     import CoreText
     import SwiftUI
 
@@ -55,7 +56,7 @@
         }
 
         var body: some View {
-            let theme = colorScheme == .dark ? PlanTheme.dark : PlanTheme.light
+            let theme = PlanTheme.theme(for: scene.look, dark: colorScheme == .dark)
             let painter = PlanPainter(scene: scene, detail: detail, theme: theme, drag: drag, fitted: region)
             Canvas { context, size in
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(PlanPainter.color(theme.background)))
@@ -196,11 +197,13 @@
                 context.stroke(path, with: .color(PlanPainter.color(color)), style: stroke)
             case .text(let lines, let position, let anchor, let fontSize, let bold):
                 let color = style.text ?? style.stroke ?? theme.background
-                let halo = theme.background
+                let halo = theme.halo(on: element.halo)
+                let monospaced = scene.look == .blueprint
+                let haloWidth = theme.textHalo
                 context.withCGContext { cg in
                     PlanPainter.drawText(
                         lines, at: position, anchor: anchor, fontSize: fontSize, bold: bold, color: color, halo: halo,
-                        in: cg)
+                        haloWidth: haloWidth, monospaced: monospaced, in: cg)
                 }
             }
         }
@@ -233,19 +236,26 @@
             return path
         }
 
-        /// Text drawn as `CGPlanRasterizer` draws it: Helvetica, each line at `PlanScene.baseline`, over a halo of the
-        /// background color `PlanTheme.haloWidth` wide.
+        /// Text drawn as `CGPlanRasterizer` draws it: Helvetica, or in the blueprint look the system's monospaced font
+        /// at medium or bold weight (decision 407), each line at `PlanScene.baseline`, over a halo `haloWidth` wide in
+        /// the color of the surface beneath, or none.
         static func drawText(
             _ lines: [String], at position: PlanScene.Point, anchor: PlanScene.TextAnchor, fontSize: Double, bold: Bool,
-            color: PlanTheme.Color, halo: PlanTheme.Color, in context: CGContext
+            color: PlanTheme.Color, halo: PlanTheme.Color?, haloWidth: Double = PlanTheme.haloWidth,
+            monospaced: Bool = false, in context: CGContext
         ) {
-            let font = CTFontCreateWithName((bold ? "Helvetica-Bold" : "Helvetica") as CFString, fontSize, nil)
+            let font: CTFont =
+                monospaced
+                ? NSFont.monospacedSystemFont(ofSize: fontSize, weight: bold ? .bold : .medium) as CTFont
+                : CTFontCreateWithName((bold ? "Helvetica-Bold" : "Helvetica") as CFString, fontSize, nil)
             // The canvas has y down, so flip glyphs back upright.
             context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
             for (index, line) in lines.enumerated() {
                 let baseline = PlanScene.baseline(line: index, of: lines.count, centerY: position.y, fontSize: fontSize)
                 // A positive stroke width strokes without filling; it is a percentage of the font size.
-                let haloLine = ctLine(line, font: font, color: halo, strokeWidth: PlanTheme.haloWidth / fontSize * 100)
+                let haloLine = halo.map {
+                    ctLine(line, font: font, color: $0, strokeWidth: haloWidth / fontSize * 100)
+                }
                 let fillLine = ctLine(line, font: font, color: color, strokeWidth: 0)
                 let width = CTLineGetTypographicBounds(fillLine, nil, nil, nil)
                 let x: Double
@@ -254,7 +264,7 @@
                 case .middle: x = position.x - width / 2
                 case .end: x = position.x - width
                 }
-                for drawn in [haloLine, fillLine] {
+                for drawn in [haloLine, fillLine].compactMap({ $0 }) {
                     context.textPosition = CGPoint(x: x, y: baseline)
                     CTLineDraw(drawn, context)
                 }

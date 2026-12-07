@@ -7,6 +7,8 @@ import Foundation
 /// with dark under `prefers-color-scheme`.
 public enum SVGPlanWriter {
     public static let fontFamily = "-apple-system, 'Helvetica Neue', Helvetica, Arial, sans-serif"
+    /// The blueprint look's font: monospaced, at weight 500 (decision 407).
+    public static let monospacedFontFamily = "ui-monospace, 'SF Mono', Menlo, monospace"
 
     /// The class on the `<svg>` element. Every style rule is scoped under it, so an SVG inlined into an HTML page (the
     /// eval report) styles only itself.
@@ -16,9 +18,12 @@ public enum SVGPlanWriter {
         let width = number(scene.bounds.width)
         let height = number(scene.bounds.height)
         var lines: [String] = []
+        let font =
+            scene.look == .blueprint
+            ? "font-family=\"\(monospacedFontFamily)\" font-weight=\"500\"" : "font-family=\"\(fontFamily)\""
         lines.append(
             "<svg xmlns=\"http://www.w3.org/2000/svg\" class=\"\(rootClass)\" width=\"\(width)\" "
-                + "height=\"\(height)\" viewBox=\"0 0 \(width) \(height)\" font-family=\"\(fontFamily)\">")
+                + "height=\"\(height)\" viewBox=\"0 0 \(width) \(height)\" \(font)>")
         // Rules only for the classes this plan draws, and text rules only for the classes it writes text in.
         let classes = PlanScene.StyleClass.allCases.filter { styleClass in
             scene.elements.contains { $0.style == styleClass }
@@ -28,18 +33,21 @@ public enum SVGPlanWriter {
                 if case .text = element.shape { return element.style }
                 return nil
             })
+        let halos = PlanScene.HaloSurface.allCases.filter { surface in
+            scene.elements.contains { $0.halo == surface }
+        }
         lines.append("<style>")
         lines += structureRules()
         switch scene.theme {
         case .automatic:
-            lines += colorRules(PlanTheme.theme(for: scene.look, dark: false), classes, textClasses)
+            lines += colorRules(PlanTheme.theme(for: scene.look, dark: false), classes, textClasses, halos)
             lines.append("@media (prefers-color-scheme: dark) {")
-            lines += colorRules(PlanTheme.theme(for: scene.look, dark: true), classes, textClasses)
+            lines += colorRules(PlanTheme.theme(for: scene.look, dark: true), classes, textClasses, halos)
             lines.append("}")
         case .light:
-            lines += colorRules(PlanTheme.theme(for: scene.look, dark: false), classes, textClasses)
+            lines += colorRules(PlanTheme.theme(for: scene.look, dark: false), classes, textClasses, halos)
         case .dark:
-            lines += colorRules(PlanTheme.theme(for: scene.look, dark: true), classes, textClasses)
+            lines += colorRules(PlanTheme.theme(for: scene.look, dark: true), classes, textClasses, halos)
         }
         lines.append("</style>")
         lines.append("<rect class=\"background\" x=\"0\" y=\"0\" width=\"\(width)\" height=\"\(height)\"/>")
@@ -66,7 +74,8 @@ public enum SVGPlanWriter {
     static func colorRules(
         _ theme: PlanTheme,
         _ classes: [PlanScene.StyleClass],
-        _ textClasses: Set<PlanScene.StyleClass>
+        _ textClasses: Set<PlanScene.StyleClass>,
+        _ halos: [PlanScene.HaloSurface] = []
     ) -> [String] {
         let root = ".\(rootClass)"
         let background = theme.background.css
@@ -89,11 +98,19 @@ public enum SVGPlanWriter {
                         + "stroke-width:\(number(theme.textHalo))px;stroke-dasharray:none;paint-order:stroke}")
             }
         }
+        // A blueprint text's halo takes the surface beneath it. After every class rule, so equal specificity resolves
+        // to the halo.
+        for surface in halos {
+            let halo = theme.halo(on: surface).map(\.css) ?? "none"
+            rules.append("\(root) text.on-\(surface.rawValue){stroke:\(halo)}")
+        }
         return rules
     }
 
     static func markup(_ element: PlanScene.Element) -> String {
-        var attributes = "class=\"\(element.style.rawValue)\""
+        var attributes = "class=\"\(element.style.rawValue)"
+        if let halo = element.halo { attributes += " on-\(halo.rawValue)" }
+        attributes += "\""
         if let subject = element.subject {
             attributes += " data-id=\"\(escaped(subject))\""
         }

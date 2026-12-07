@@ -26,9 +26,11 @@ struct LabelPlacer {
         var anchor: PlanScene.TextAnchor
         var fontSize: Double
         var cost: Double
+        /// Measured as the blueprint look's monospaced text.
+        var monospaced = false
 
         var box: PlanScene.Rect {
-            PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize)
+            PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced)
         }
     }
 

@@ -34,6 +34,16 @@ struct SVGPlanWriterTests {
         SVGPlanWriter.svg(try fixtureScene(room, variant, look: look))
     }
 
+    @Test func blueprintHaloRulesFollowTheClassRules() throws {
+        let svg = try fixtureSVG("living-rect", "good", look: .blueprint)
+        let label = try #require(svg.range(of: ".atelier-plan text.label{"))
+        let halo = try #require(svg.range(of: ".atelier-plan text.on-floor{stroke:"))
+        #expect(label.upperBound < halo.lowerBound)
+        #expect(svg.contains("class=\"label on-floor\""))
+        #expect(svg.contains("font-weight=\"500\""))
+        #expect(svg.contains(SVGPlanWriter.monospacedFontFamily))
+    }
+
     @Test func svgIsDeterministic() throws {
         let first = try fixtureSVG("living-l-shaped", "good")
         let second = try fixtureSVG("living-l-shaped", "good")

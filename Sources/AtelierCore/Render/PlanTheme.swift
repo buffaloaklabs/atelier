@@ -88,6 +88,19 @@ public struct PlanTheme: Sendable {
         styles[styleClass] ?? Style()
     }
 
+    /// The color of a text's halo on `surface`: the surface's own fill, the background with none given, and no halo
+    /// for `.none` (decision 407).
+    public func halo(on surface: PlanScene.HaloSurface?) -> Color? {
+        switch surface {
+        case nil, .ground?: background
+        case .floor?: style(.floor).fill ?? background
+        case .rug?: style(.rug).fill ?? background
+        case .feature?: style(.feature).fill ?? background
+        case .item?: style(.item).fill ?? background
+        case .none?: nil
+        }
+    }
+
     /// Width of the background-colored halo drawn behind text so it reads over lines.
     public static let haloWidth = 3.0
 

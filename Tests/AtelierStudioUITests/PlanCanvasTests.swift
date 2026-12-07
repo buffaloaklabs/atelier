@@ -84,6 +84,23 @@
             try writePNG(broken, name: "plan-canvas-broken.png")
         }
 
+        @Test func theBlueprintCanvasDrawsMonospacedText() throws {
+            let room = try fixtureCatalog.room("living-rect")
+            let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+            let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+            let scene = PlanSceneBuilder.build(
+                room: room, layout: layout, report: report, options: PlanOptions(look: .blueprint))
+            let image = try render(PlanCanvas(scene: scene), width: 800, height: 600)
+            let background = PlanTheme.blueprintLight.background
+            #expect(try drawnShare(image, background: background) >= 0.02)
+            try writePNG(image, name: "plan-canvas-blueprint.png")
+            // The same scene drawn with the classic look's text: the labels' pixels differ.
+            var classic = scene
+            classic.look = .classic
+            let classicImage = try render(PlanCanvas(scene: classic), width: 800, height: 600)
+            #expect(try pixels(image).bytes != pixels(classicImage).bytes)
+        }
+
         @Test func drawsTheDarkTheme() throws {
             let view = PlanCanvas(scene: try goodScene()).environment(\.colorScheme, .dark)
             let image = try render(view, width: 800, height: 600)
