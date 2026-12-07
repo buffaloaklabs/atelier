@@ -2,6 +2,7 @@
     import AtelierCore
     import AtelierUSD
     import Foundation
+    import Synchronization
     import Testing
 
     @testable import AtelierStudioUI
@@ -189,11 +190,55 @@
             #expect(!sender.hasSession)
         }
 
+        @Test func aConnectedPreviewIsHeldUntilClosed() async throws {
+            let holder = PreviewHolder<MadeUpPreview> { $0.close() }
+            let preview = MadeUpPreview()
+            #expect(try await holder.connect(preview) { "usdStage" } == "usdStage")
+            #expect(holder.hasSession && !preview.closed)
+            await holder.closeAll()
+            #expect(!holder.hasSession && preview.closed)
+        }
+
+        @Test func aCancelThatLandsAsARouteConnectsClosesIt() async throws {
+            let holder = PreviewHolder<MadeUpPreview> { $0.close() }
+            let preview = MadeUpPreview()
+            let task = Task {
+                try await holder.connect(preview) {
+                    // The cancel arrives after the route connected, before the send resumes on the main actor.
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    return "usdStage"
+                }
+            }
+            await #expect(throws: SendError.canceled) { try await task.value }
+            #expect(preview.closed)
+            #expect(!holder.hasSession)
+        }
+
+        @Test func aCloseWhileARouteConnectsClosesIt() async throws {
+            let holder = PreviewHolder<MadeUpPreview> { $0.close() }
+            let preview = MadeUpPreview()
+            await #expect(throws: SendError.canceled) {
+                try await holder.connect(preview) {
+                    await holder.closeAll()
+                    return "usdStage"
+                }
+            }
+            #expect(preview.closed)
+            #expect(!holder.hasSession)
+        }
+
         @Test func withNoVisionProAtAllNoneIsSaid() async throws {
             let headsets = MadeUpHeadsets()
             await #expect(throws: SendError.noHeadset) { try await headsets.routing.send(try payload(), picked: nil) }
             #expect(headsets.tries.isEmpty)
         }
+    }
+
+    /// A preview that records whether it was closed.
+    final class MadeUpPreview: Sendable {
+        private let isClosed = Mutex(false)
+        var closed: Bool { isClosed.withLock { $0 } }
+        func close() { isClosed.withLock { $0 = true } }
     }
 
     /// An endpoint for `RememberedVisionPro`'s file, which `SpatialPreviewEndpoint` cannot be made for.

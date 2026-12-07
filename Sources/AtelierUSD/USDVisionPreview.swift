@@ -237,10 +237,11 @@
                         try await USDVisionPreview.bounded(limit, onTimeout: USDVisionPreviewError.timedOut(route)) {
                             try await USDVisionPreview.connect(opened, route: route)
                         }
-                        // A close while it connected ended the preview: the session is closed, not held.
+                        // A close or a cancel while it connected ended the send: the session is closed, not held.
+                        let canceled = Task.isCancelled
                         let kept = sessions.withLock { current -> Bool in
                             current.opening = nil
-                            guard !current.ended else { return false }
+                            guard !current.ended, !canceled else { return false }
                             current.held = opened
                             return true
                         }

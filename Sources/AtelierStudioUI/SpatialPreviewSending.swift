@@ -150,6 +150,47 @@
         }
     }
 
+    /// The preview a send is connecting and the one it connected, so a close, or a cancel that lands as a route
+    /// connects, ends whichever is open; generic so tests hold made-up previews (decision 397 and the fixes review's
+    /// N1).
+    @MainActor
+    final class PreviewHolder<Preview: AnyObject & Sendable> {
+        private let closing: @MainActor (Preview) async -> Void
+        private var held: Preview?
+        private var pending: Preview?
+
+        /// Holds previews that `closing` ends.
+        init(closing: @escaping @MainActor (Preview) async -> Void) {
+            self.closing = closing
+        }
+
+        /// Whether a preview is connecting or connected.
+        var hasSession: Bool { held != nil || pending != nil }
+
+        /// Connects `preview` by `connect`, holding it from the start so `closeAll` reaches it. Once it has connected
+        /// it is held, unless `closeAll` or a cancel came first: then it is closed and `SendError.canceled` thrown.
+        /// `connect`'s own errors pass through.
+        func connect<Route>(_ preview: Preview, by connect: @MainActor () async throws -> Route) async throws -> Route {
+            pending = preview
+            defer { if pending === preview { pending = nil } }
+            let route = try await connect()
+            guard pending === preview, !Task.isCancelled else {
+                await closing(preview)
+                throw SendError.canceled
+            }
+            held = preview
+            return route
+        }
+
+        /// Closes the preview held and the one connecting.
+        func closeAll() async {
+            let open = [pending, held].compactMap { $0 }
+            pending = nil
+            held = nil
+            for preview in open { await closing(preview) }
+        }
+    }
+
     /// `SpatialPreview` for real: the remembered Vision Pro, then `ConnectedSpatialEndpointObserver`, or the one the
     /// owner picks; one `USDVisionPreview` at a time. Made on the first send, so no observer exists in a launch that
     /// never sends (decision 393).
@@ -161,15 +202,14 @@
 
         private let remembered: RememberedVisionPro
         private let observer = ConnectedSpatialEndpointObserver()
-        private var preview: USDVisionPreview?
-        /// The preview a send is connecting, held from the moment it is made, so a close during the send ends it too.
-        private var pending: USDVisionPreview?
+        private let previews: PreviewHolder<USDVisionPreview>
 
         init(remembered: RememberedVisionPro = RememberedVisionPro(url: RememberedVisionPro.standardURL())) {
             self.remembered = remembered
+            previews = PreviewHolder { @MainActor (preview: USDVisionPreview) async in await preview.close() }
         }
 
-        var hasSession: Bool { preview != nil || pending != nil }
+        var hasSession: Bool { previews.hasSession }
         var usesSystemPicker: Bool { true }
 
         func send(_ payload: SendPayload, to picked: PickedDevice?) async throws(SendError) -> SendResult {
@@ -191,10 +231,7 @@
 
         /// Closes the session held and ends the one a send is connecting, whose send then reports `canceled`.
         func closeSession() async {
-            let held = [pending, preview].compactMap { $0 }
-            pending = nil
-            preview = nil
-            for preview in held { await preview.close() }
+            await previews.closeAll()
         }
 
         /// The headset on Mac Virtual Display, if one is there. A new observer learns the display's state from
@@ -214,17 +251,8 @@
             let preview = USDVisionPreview(
                 room: payload.room, layout: payload.layout, options: payload.options, fileAt: payload.file,
                 name: payload.name, timeout: timeout)
-            pending = preview
-            defer { if pending === preview { pending = nil } }
             do {
-                let route = try await preview.start(endpoint: endpoint)
-                // `closeSession` during the send ended the preview; a route that connected anyway was closed by it.
-                guard pending === preview else {
-                    await preview.close()
-                    throw SendError.canceled
-                }
-                self.preview = preview
-                return route
+                return try await previews.connect(preview) { try await preview.start(endpoint: endpoint) }
             } catch let error as SendError {
                 throw error
             } catch let error as USDVisionPreviewError {
