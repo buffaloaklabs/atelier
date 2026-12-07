@@ -22,6 +22,8 @@
                 case noHeadset
                 /// A headset was tried and refused the room: why.
                 case failed(String)
+                /// The person canceled the send.
+                case canceled
             }
 
             var phase: Phase
@@ -111,6 +113,16 @@
             await exportAndSend()
         }
 
+        /// Cancel, while a send is under way: ends it, closing the session it was connecting, and says so; the file and
+        /// Choose Vision Pro… stay offered (decision 397).
+        func cancelSend() {
+            guard sendState?.phase == .sending else { return }
+            sendTask?.cancel()
+            sendTask = nil
+            sendGeneration += 1
+            sendState?.phase = .canceled
+        }
+
         /// Closes the sheet; the session, if one is open, stays until the next send, the window's close or the quit.
         func dismissSend() {
             guard sendState?.isBusy != true else { return }
@@ -150,6 +162,8 @@
 
         /// Closes the send session, if one is open, waiting at most `bound` (decision 394).
         func closeSendSession(bound: Duration = .seconds(3)) async {
+            sendTask?.cancel()
+            sendTask = nil
             guard let sender = spatialSenderIfMade, sender.hasSession else { return }
             let (ended, signal) = AsyncStream.makeStream(of: Void.self)
             Task {
@@ -242,16 +256,22 @@
             sendGeneration += 1
             let generation = sendGeneration
             sendState?.phase = .sending
-            let phase: SendState.Phase
-            do throws(SendError) {
-                phase = .sent(try await spatialSender().send(payload, to: picked))
-            } catch {
-                switch error {
-                case .noHeadset: phase = .noHeadset
-                case .failed(let words): phase = .failed(words)
+            let sender = spatialSender()
+            let task = Task { () -> SendState.Phase in
+                do throws(SendError) {
+                    return .sent(try await sender.send(payload, to: picked))
+                } catch {
+                    switch error {
+                    case .noHeadset: return .noHeadset
+                    case .failed(let words): return .failed(words)
+                    case .canceled: return .canceled
+                    }
                 }
             }
+            sendTask = task
+            let phase = await task.value
             guard generation == sendGeneration, sendState != nil else { return }
+            sendTask = nil
             sendState?.phase = phase
         }
 

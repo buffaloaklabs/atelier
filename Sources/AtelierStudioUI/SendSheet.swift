@@ -32,9 +32,15 @@
                     if !state.notes.isEmpty { notes }
                     HStack {
                         Spacer()
-                        Button("Done") { model.dismissSend() }
-                            .keyboardShortcut(.defaultAction)
-                            .disabled(state.isBusy)
+                        if state.phase == .sending {
+                            // The send can always be ended (decision 397).
+                            Button("Cancel", role: .cancel) { model.cancelSend() }
+                                .keyboardShortcut(.cancelAction)
+                        } else {
+                            Button("Done") { model.dismissSend() }
+                                .keyboardShortcut(.defaultAction)
+                                .disabled(state.isBusy)
+                        }
                     }
                 }
             }
@@ -92,6 +98,10 @@
                 Label(SendSheetText.noHeadset, systemImage: "exclamationmark.circle")
                     .font(.headline)
                     .fixedSize(horizontal: false, vertical: true)
+                elsewhere
+            case .canceled:
+                Label(SendSheetText.canceled, systemImage: "xmark.circle")
+                    .font(.headline)
                 elsewhere
             case .failed(let words):
                 Label("The room could not be sent.", systemImage: "exclamationmark.triangle.fill")
@@ -182,6 +192,9 @@
     enum SendSheetText {
         /// No remembered Vision Pro answered and none runs Mac Virtual Display.
         static let noHeadset = "No Vision Pro is connected through Mac Virtual Display, and none has been chosen."
+
+        /// After Cancel.
+        static let canceled = "The send was canceled."
 
         /// Under "Sent to …": the route in words and what Drawing Room does with the session. Provisional until the
         /// owner's device check says whether the room stays in the headset after the session closes (decision 395).

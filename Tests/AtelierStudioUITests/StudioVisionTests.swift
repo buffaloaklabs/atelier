@@ -223,6 +223,30 @@
             #expect(!asked.withLock { $0 })
         }
 
+        @Test func cancelEndsASendThatHangs() async throws {
+            let (model, _) = await open(headset: .hanging)
+            let sending = Task { await model.sendToVisionPro() }
+            while model.sendState?.phase != .sending { try await Task.sleep(for: .milliseconds(10)) }
+            model.cancelSend()
+            #expect(model.sendState?.phase == .canceled)
+            await sending.value
+            let state = try #require(model.sendState)
+            #expect(state.phase == .canceled)
+            #expect(state.file == exported)
+            #expect(!state.isBusy)
+            model.dismissSend()
+            #expect(model.sendState == nil)
+        }
+
+        @Test func closingTheWindowEndsASendUnderWay() async throws {
+            let (model, _) = await open(headset: .hanging)
+            let sending = Task { await model.sendToVisionPro() }
+            while model.sendState?.phase != .sending { try await Task.sleep(for: .milliseconds(10)) }
+            await model.closeSendSession()
+            await sending.value
+            #expect(model.sendState?.phase == .canceled)
+        }
+
         @Test func quittingWithNoSessionQuitsAtOnce() async throws {
             let (model, _) = await open()
             let answer = StudioQuit.shouldTerminate(
@@ -254,7 +278,7 @@
             let phases: [StudioModel.SendState.Phase] = [
                 .confirmingInvalid("fails 1 hard rule (Door swing clear)"), .exporting, .exportFailed("No room."),
                 .sending, .sent(SendResult(route: .document, device: "Made-up Vision Pro")), .noHeadset,
-                .failed(StandInSpatialPreview.failureWords),
+                .failed(StandInSpatialPreview.failureWords), .canceled,
             ]
             for phase in phases {
                 var state = base

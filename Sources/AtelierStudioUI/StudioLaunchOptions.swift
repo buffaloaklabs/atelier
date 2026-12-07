@@ -84,7 +84,7 @@
         var critiqueResult = false
         /// `--send-to-vision-pro`: open the Send sheet over the layout at launch (decision 393).
         var sendToVisionPro = false
-        /// `--spatial-preview <none|connected|failing>`: a made-up headset in place of `SpatialPreview`, which
+        /// `--spatial-preview <none|connected|failing|hanging>`: a made-up headset in place of `SpatialPreview`, which
         /// `--send-to-vision-pro` needs, so no launch from the command line reaches a real one.
         var spatialPreview: StandInSpatialPreview.Mode?
 

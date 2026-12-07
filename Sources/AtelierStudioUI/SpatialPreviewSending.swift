@@ -34,6 +34,8 @@
         case noHeadset
         /// A headset was tried and every route failed: why, in words.
         case failed(String)
+        /// The person canceled the send, or the window closed under it; no other headset is tried (decision 397).
+        case canceled
     }
 
     /// The seam between the window and `SpatialPreview` (decision 393), so tests and screenshots never reach a device.
@@ -102,6 +104,8 @@
         func send(_ payload: SendPayload, picked: Endpoint?) async throws(SendError) -> USDVisionPreviewRoute {
             if let picked {
                 let route = try await start(payload, picked, USDVisionPreview.connectionTimeout)
+                // A connection that lands after a cancel is not the owner's choice.
+                if Task.isCancelled { throw .canceled }
                 do {
                     try remember(picked)
                 } catch {
@@ -115,10 +119,13 @@
                 do throws(SendError) {
                     return try await start(payload, endpoint, USDVisionPreview.rememberedTimeout)
                 } catch {
+                    if error == .canceled { throw .canceled }
                     failure = error
                 }
             }
+            if Task.isCancelled { throw .canceled }
             if let endpoint = await mirrored() {
+                if Task.isCancelled { throw .canceled }
                 return try await start(payload, endpoint, USDVisionPreview.connectionTimeout)
             }
             throw failure ?? .noHeadset
@@ -137,12 +144,14 @@
         private let remembered: RememberedVisionPro
         private let observer = ConnectedSpatialEndpointObserver()
         private var preview: USDVisionPreview?
+        /// The preview a send is connecting, held from the moment it is made, so a close during the send ends it too.
+        private var pending: USDVisionPreview?
 
         init(remembered: RememberedVisionPro = RememberedVisionPro(url: RememberedVisionPro.standardURL())) {
             self.remembered = remembered
         }
 
-        var hasSession: Bool { preview != nil }
+        var hasSession: Bool { preview != nil || pending != nil }
         var usesSystemPicker: Bool { true }
 
         func send(_ payload: SendPayload, to picked: PickedDevice?) async throws(SendError) -> SendResult {
@@ -162,10 +171,12 @@
                 })
         }
 
+        /// Closes the session held and ends the one a send is connecting, whose send then reports `canceled`.
         func closeSession() async {
-            guard let preview else { return }
-            self.preview = nil
-            await preview.close()
+            let held = [pending, preview].compactMap { $0 }
+            pending = nil
+            preview = nil
+            for preview in held { await preview.close() }
         }
 
         /// The headset on Mac Virtual Display, if one is there. A new observer learns the display's state from
@@ -185,14 +196,23 @@
             let preview = USDVisionPreview(
                 room: payload.room, layout: payload.layout, options: payload.options, fileAt: payload.file,
                 name: payload.name, timeout: timeout)
+            pending = preview
+            defer { if pending === preview { pending = nil } }
             do {
                 let route = try await preview.start(endpoint: endpoint)
+                // `closeSession` during the send ended the preview; a route that connected anyway was closed by it.
+                guard pending === preview else {
+                    await preview.close()
+                    throw SendError.canceled
+                }
                 self.preview = preview
                 return route
+            } catch let error as SendError {
+                throw error
             } catch let error as USDVisionPreviewError {
                 throw .failed(error.description)
             } catch is CancellationError {
-                throw .failed("The send was stopped.")
+                throw .canceled
             } catch {
                 throw .failed(String(describing: error))
             }
@@ -200,13 +220,15 @@
     }
 
     /// A made-up headset for tests and `--spatial-preview` (decision 393): `none` finds no headset but takes a picked
-    /// one, `connected` is "Made-up Vision Pro", and `failing` refuses every send.
+    /// one, `connected` is "Made-up Vision Pro", `failing` refuses every send, and `hanging` never answers until the
+    /// send is canceled (decision 397).
     @MainActor
     final class StandInSpatialPreview: SpatialPreviewSending {
         enum Mode: String, Sendable, CaseIterable {
             case none
             case connected
             case failing
+            case hanging
         }
 
         static let deviceWords = "Made-up Vision Pro"
@@ -227,6 +249,9 @@
         func send(_ payload: SendPayload, to picked: PickedDevice?) async throws(SendError) -> SendResult {
             await closeSession()
             switch (mode, picked) {
+            case (.hanging, _):
+                while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+                throw .canceled
             case (.failing, _): throw .failed(StandInSpatialPreview.failureWords)
             case (.none, nil): throw .noHeadset
             case (.none, let picked?):

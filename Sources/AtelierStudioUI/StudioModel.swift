@@ -402,6 +402,8 @@
         @ObservationIgnored var spatialSenderIfMade: (any SpatialPreviewSending)?
         /// The last file written for a send, which Choose Vision Pro… sends again.
         @ObservationIgnored var lastSendPayload: SendPayload?
+        /// The send under way, which Cancel and the window's close cancel (decision 397).
+        @ObservationIgnored var sendTask: Task<SendState.Phase, Never>?
         /// Bumped by each export and send, so a result that lands after a newer one started is dropped.
         @ObservationIgnored var sendGeneration = 0
 

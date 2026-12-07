@@ -135,6 +135,35 @@
             }
         }
 
+        @Test func aCanceledSendTriesNoOtherVisionPro() async throws {
+            let headsets = MadeUpHeadsets(remembered: "old", mirrored: "mirrored", canceling: ["old"])
+            await #expect(throws: SendError.canceled) { try await headsets.routing.send(try payload(), picked: nil) }
+            #expect(headsets.tries.map(\.endpoint) == ["old"])
+            #expect(headsets.mirroredAsked == 0)
+        }
+
+        @Test func aPickedVisionProThatConnectsAfterACancelIsNotRemembered() async throws {
+            let headsets = MadeUpHeadsets()
+            let routing = headsets.routing
+            let payload = try payload()
+            let task = Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return try await routing.send(payload, picked: "picked")
+            }
+            await #expect(throws: SendError.canceled) { try await task.value }
+            #expect(headsets.written.isEmpty)
+        }
+
+        @Test func aHangingStandInEndsOnCancel() async throws {
+            let sender = StandInSpatialPreview(.hanging)
+            let payload = try payload()
+            let task = Task { try await sender.send(payload, to: nil) }
+            try await Task.sleep(for: .milliseconds(50))
+            task.cancel()
+            await #expect(throws: SendError.canceled) { try await task.value }
+            #expect(!sender.hasSession)
+        }
+
         @Test func withNoVisionProAtAllNoneIsSaid() async throws {
             let headsets = MadeUpHeadsets()
             await #expect(throws: SendError.noHeadset) { try await headsets.routing.send(try payload(), picked: nil) }
@@ -164,14 +193,20 @@
         var rememberedEndpoint: String?
         var mirroredEndpoint: String?
         var refusing: Set<String>
+        var canceling: Set<String>
         var rememberFails = false
         private(set) var tries: [Try] = []
+        private(set) var mirroredAsked = 0
         private(set) var written: [String] = []
 
-        init(remembered: String? = nil, mirrored: String? = nil, refusing: Set<String> = []) {
+        init(
+            remembered: String? = nil, mirrored: String? = nil, refusing: Set<String> = [],
+            canceling: Set<String> = []
+        ) {
             rememberedEndpoint = remembered
             mirroredEndpoint = mirrored
             self.refusing = refusing
+            self.canceling = canceling
         }
 
         private struct CannotWrite: Error {}
@@ -183,10 +218,14 @@
                     if self.rememberFails { throw CannotWrite() }
                     self.written.append(endpoint)
                 },
-                mirrored: { self.mirroredEndpoint },
+                mirrored: {
+                    self.mirroredAsked += 1
+                    return self.mirroredEndpoint
+                },
                 start: { (_, endpoint, timeout) async throws(SendError) -> USDVisionPreviewRoute in
                     self.tries.append(Try(endpoint, timeout))
                     if self.refusing.contains(endpoint) { throw .failed("\(endpoint) refused") }
+                    if self.canceling.contains(endpoint) { throw .canceled }
                     return .usdStage
                 })
         }
