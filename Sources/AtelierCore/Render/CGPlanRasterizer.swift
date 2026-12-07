@@ -86,6 +86,16 @@
                     lines, at: position, anchor: anchor, fontSize: fontSize, bold: bold,
                     color: style.text ?? style.stroke ?? PlanTheme.Color(0x000000), halo: theme.halo(on: element.halo),
                     haloWidth: theme.textHalo, monospaced: monospaced, in: context)
+            case .verticalText(let lines, let position, let anchor, let fontSize, let bold):
+                // Turned a quarter turn counterclockwise on the page about its position (decision 408).
+                context.saveGState()
+                context.translateBy(x: position.x, y: position.y)
+                context.rotate(by: -.pi / 2)
+                drawText(
+                    lines, at: PlanScene.Point(x: 0, y: 0), anchor: anchor, fontSize: fontSize, bold: bold,
+                    color: style.text ?? style.stroke ?? PlanTheme.Color(0x000000), halo: theme.halo(on: element.halo),
+                    haloWidth: theme.textHalo, monospaced: monospaced, in: context)
+                context.restoreGState()
             }
         }
 

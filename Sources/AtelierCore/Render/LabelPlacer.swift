@@ -28,9 +28,22 @@ struct LabelPlacer {
         var cost: Double
         /// Measured as the blueprint look's monospaced text.
         var monospaced = false
+        /// Turned a quarter turn counterclockwise, along a vertical wall (decision 408).
+        var vertical = false
 
         var box: PlanScene.Rect {
-            PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced)
+            vertical
+                ? PlanScene.verticalTextBox(
+                    lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced)
+                : PlanScene.textBox(
+                    lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced)
+        }
+
+        /// The text element this candidate draws.
+        func shape(bold: Bool) -> PlanScene.Shape {
+            vertical
+                ? .verticalText(lines: lines, position: position, anchor: anchor, fontSize: fontSize, bold: bold)
+                : .text(lines: lines, position: position, anchor: anchor, fontSize: fontSize, bold: bold)
         }
     }
 

@@ -30,8 +30,7 @@ public enum SVGPlanWriter {
         }
         let textClasses = Set(
             scene.elements.compactMap { element -> PlanScene.StyleClass? in
-                if case .text = element.shape { return element.style }
-                return nil
+                element.shape.textLines == nil ? nil : element.style
             })
         let halos = PlanScene.HaloSurface.allCases.filter { surface in
             scene.elements.contains { $0.halo == surface }
@@ -132,6 +131,18 @@ public enum SVGPlanWriter {
             return "<path \(attributes) d=\"M \(number(start.x)) \(number(start.y)) "
                 + "A \(r) \(r) 0 \(largeArc) \(sweepFlag) \(number(end.x)) \(number(end.y))\"/>"
         case .text(let lines, let position, let anchor, let fontSize, let bold):
+            return textMarkup(attributes, lines, position, anchor, fontSize, bold, turned: false)
+        case .verticalText(let lines, let position, let anchor, let fontSize, let bold):
+            return textMarkup(attributes, lines, position, anchor, fontSize, bold, turned: true)
+        }
+    }
+
+    /// A `<text>`, turned a quarter turn counterclockwise about its position when `turned` (decision 408).
+    static func textMarkup(
+        _ attributes: String, _ lines: [String], _ position: PlanScene.Point, _ anchor: PlanScene.TextAnchor,
+        _ fontSize: Double, _ bold: Bool, turned: Bool
+    ) -> String {
+        do {
             var text = "<text \(attributes) x=\"\(number(position.x))\""
             // One line needs no `<tspan>`: its baseline goes on the `<text>` itself.
             if lines.count == 1 {
@@ -141,6 +152,7 @@ public enum SVGPlanWriter {
             text += " font-size=\"\(number(fontSize))\""
             if anchor != .start { text += " text-anchor=\"\(anchor.rawValue)\"" }
             if bold { text += " font-weight=\"bold\"" }
+            if turned { text += " transform=\"rotate(-90 \(number(position.x)) \(number(position.y)))\"" }
             text += ">"
             if lines.count == 1 {
                 return text + escaped(lines[0]) + "</text>"

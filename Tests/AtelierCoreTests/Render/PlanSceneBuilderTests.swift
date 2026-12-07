@@ -770,17 +770,28 @@ extension PlanScene {
 
     func labels(for subject: String) -> [Label] {
         elements.compactMap { element in
-            guard element.style == .label, element.subject == subject else { return nil }
-            guard case .text(let lines, let position, let anchor, let fontSize, _) = element.shape else { return nil }
-            return Label(
-                lines: lines, box: PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize))
+            // A blueprint wall's ID is drawn in the dimension style, and may be turned (decision 408).
+            guard element.style == .label || element.style == .dimension, element.subject == subject else { return nil }
+            let monospaced = look == .blueprint
+            switch element.shape {
+            case .text(let lines, let position, let anchor, let fontSize, _):
+                return Label(
+                    lines: lines,
+                    box: PlanScene.textBox(
+                        lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced))
+            case .verticalText(let lines, let position, let anchor, let fontSize, _):
+                return Label(
+                    lines: lines,
+                    box: PlanScene.verticalTextBox(
+                        lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced))
+            default: return nil
+            }
         }
     }
 
     var allText: [String] {
         elements.compactMap { element in
-            guard case .text(let lines, _, _, _, _) = element.shape else { return nil }
-            return lines.joined(separator: " ")
+            element.shape.textLines?.joined(separator: " ")
         }
     }
 

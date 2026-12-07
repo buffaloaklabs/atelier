@@ -101,6 +101,57 @@
             #expect(try pixels(image).bytes != pixels(classicImage).bytes)
         }
 
+        /// A scene of one turned label, so its ink can be measured.
+        private func turnedLabelScene() -> PlanScene {
+            PlanScene(
+                bounds: PlanScene.Size(width: 200, height: 200),
+                elements: [
+                    PlanScene.Element(
+                        .verticalText(
+                            lines: ["wall-1 · 14′ 0″"], position: PlanScene.Point(x: 100, y: 160), anchor: .start,
+                            fontSize: 12, bold: false), style: .label, subject: "wall-1", halo: .ground)
+                ], look: .blueprint)
+        }
+
+        @Test func verticalTextIsDrawnTurned() throws {
+            let image = try render(PlanCanvas(scene: turnedLabelScene()), width: 200, height: 200)
+            let (bytes, width, height) = try pixels(image)
+            let background = PlanTheme.blueprintLight.background
+            var minX = width
+            var maxX = 0
+            var minY = height
+            var maxY = 0
+            for y in 0..<height {
+                for x in 0..<width {
+                    let offset = (y * width + x) * 4
+                    let distance =
+                        abs(Int(bytes[offset]) - background.red) + abs(Int(bytes[offset + 1]) - background.green)
+                        + abs(Int(bytes[offset + 2]) - background.blue)
+                    guard distance > 60 else { continue }
+                    minX = min(minX, x)
+                    maxX = max(maxX, x)
+                    minY = min(minY, y)
+                    maxY = max(maxY, y)
+                }
+            }
+            #expect(maxX > minX && maxY > minY)
+            #expect(maxY - minY > 2 * (maxX - minX))
+        }
+
+        @Test func contentBoundsHoldVerticalText() throws {
+            let scene = turnedLabelScene()
+            let label = try #require(scene.elements.first)
+            guard case .verticalText(let lines, let position, let anchor, let fontSize, _) = label.shape else {
+                Issue.record("not turned text")
+                return
+            }
+            let box = PlanScene.verticalTextBox(
+                lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: true)
+            let bounds = try #require(scene.contentBounds())
+            #expect(bounds.minX <= box.minX && bounds.maxX >= box.maxX)
+            #expect(bounds.minY <= box.minY && bounds.maxY >= box.maxY)
+        }
+
         @Test func drawsTheDarkTheme() throws {
             let view = PlanCanvas(scene: try goodScene()).environment(\.colorScheme, .dark)
             let image = try render(view, width: 800, height: 600)

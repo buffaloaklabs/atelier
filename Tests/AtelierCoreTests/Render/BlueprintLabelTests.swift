@@ -104,12 +104,7 @@ struct BlueprintLabelTests {
     /// The labels the blueprint look does not yet place cleanly at Core's default options, by fixture: a ratchet
     /// that must match exactly, so a change that places one removes its entry (decision 407). Later label work
     /// (decisions 408 to 410) is meant to empty it.
-    static let knownUnplaced: [String: [String]] = [
-        "bedroom-bay": ["closet-1"],
-        "bedroom-bay/armchair-blocks-bay-window": ["closet-1"],
-        "bedroom-bay/dresser-before-closet": ["closet-1"],
-        "bedroom-bay/good": ["closet-1"],
-    ]
+    static let knownUnplaced: [String: [String]] = [:]
 
     @Test func everyBlueprintFixtureLabelIsPlacedCleanly() {
         #expect(
@@ -118,5 +113,190 @@ struct BlueprintLabelTests {
         for (name, scene) in Self.everyBlueprintScene {
             #expect(scene.unplacedLabels == Self.knownUnplaced[name] ?? [], "\(name): \(scene.unplacedLabels)")
         }
+    }
+
+    // MARK: Walls and openings (decision 408)
+
+    /// The center of a text element's box.
+    static func center(_ element: PlanScene.Element, in scene: PlanScene) -> PlanScene.Point? {
+        switch element.shape {
+        case .text(let lines, let position, let anchor, let fontSize, _):
+            let box = PlanScene.textBox(
+                lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: scene.look == .blueprint)
+            return PlanScene.Point(x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2)
+        case .verticalText(let lines, let position, let anchor, let fontSize, _):
+            let box = PlanScene.verticalTextBox(
+                lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: scene.look == .blueprint)
+            return PlanScene.Point(x: (box.minX + box.maxX) / 2, y: (box.minY + box.maxY) / 2)
+        default: return nil
+        }
+    }
+
+    /// The wall's dimension line: the longest `.dimension` polyline with its subject.
+    static func dimensionLine(_ scene: PlanScene, _ wall: String) -> (PlanScene.Point, PlanScene.Point)? {
+        scene.elements.compactMap { element -> (PlanScene.Point, PlanScene.Point)? in
+            guard element.style == .dimension, element.subject == wall, case .polyline(let points) = element.shape,
+                points.count == 2
+            else { return nil }
+            return (points[0], points[1])
+        }.max { hypot($0.1.x - $0.0.x, $0.1.y - $0.0.y) < hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
+    }
+
+    static func distance(_ point: PlanScene.Point, toLine line: (PlanScene.Point, PlanScene.Point)) -> Double {
+        let (a, b) = line
+        let dx = b.x - a.x
+        let dy = b.y - a.y
+        return abs(dy * (point.x - a.x) - dx * (point.y - a.y)) / hypot(dx, dy)
+    }
+
+    @Test func aWallLabelRidesItsDimensionLine() throws {
+        let scene = try Self.scene("living-rect", "good")
+        let line = try #require(Self.dimensionLine(scene, "wall-4"))
+        let texts = Self.texts(scene, "wall-4")
+        #expect(texts.count == 2)
+        let id = try #require(texts.first { $0.shape.textLines == ["wall-4"] })
+        let length = try #require(texts.first { $0.shape.textLines != ["wall-4"] })
+        #expect(id.style == .dimension)
+        #expect(length.style == .label)
+        if case .text(_, _, _, _, let bold) = length.shape { #expect(bold) } else { Issue.record("not text") }
+        for text in [id, length] {
+            let center = try #require(Self.center(text, in: scene))
+            #expect(Self.distance(center, toLine: line) < 0.5)
+        }
+        let breaks = scene.elements.filter { $0.style == .dimensionBreak && $0.subject == "wall-4" }
+        #expect(breaks.count == 1)
+        if case .polygon(let points) = breaks.first?.shape {
+            let minX = points.map(\.x).min()!
+            let maxX = points.map(\.x).max()!
+            for text in [id, length] {
+                let center = try #require(Self.center(text, in: scene))
+                #expect(center.x > minX && center.x < maxX)
+            }
+        }
+    }
+
+    @Test func aVerticalWallsLabelIsTurned() throws {
+        let scene = try Self.scene("living-rect", "good")
+        let texts = Self.texts(scene, "wall-1")
+        #expect(texts.count == 2)
+        for text in texts {
+            guard case .verticalText = text.shape else {
+                Issue.record("wall-1's label is not turned: \(text.shape)")
+                continue
+            }
+        }
+    }
+
+    @Test func anAngledWallFallsBackOutside() throws {
+        let room = try fixtureCatalog.room("bedroom-bay")
+        let scene = try Self.scene("bedroom-bay", nil)
+        let angled = room.walls.filter { SceneBuilder.orientation(of: $0.segment.direction) == .angled }
+        #expect(!angled.isEmpty)
+        for wall in angled {
+            let texts = Self.texts(scene, wall.id)
+            #expect(texts.count == 1, "\(wall.id)")
+            #expect(texts.first?.shape.textLines == [wall.id, Length.feetAndInches(wall.length)])
+            if case .text = texts.first?.shape {} else { Issue.record("\(wall.id) is not horizontal text") }
+            #expect(!scene.elements.contains { $0.style == .dimensionBreak && $0.subject == wall.id })
+        }
+    }
+
+    @Test func aShortWallFallsBackOutside() throws {
+        // A 0.5 m jog: its dimension line, 50 scene units, is shorter than the pair plus 12.
+        let outline = [
+            Vec2(x: 0, z: 0), Vec2(x: 4, z: 0), Vec2(x: 4, z: 3), Vec2(x: 2, z: 3), Vec2(x: 2, z: 3.5),
+            Vec2(x: 0, z: 3.5),
+        ]
+        let room = try makeRoom(outline: outline).validated()
+        let short = try #require(room.walls.first { abs($0.length - 0.5) < 1e-9 })
+        let scene = PlanSceneBuilder.build(room: room, layout: nil, report: nil, options: Self.blueprint)
+        let texts = Self.texts(scene, short.id)
+        #expect(texts.count == 1)
+        #expect(texts.first?.shape.textLines == [short.id, Length.feetAndInches(short.length)])
+        #expect(!scene.elements.contains { $0.style == .dimensionBreak && $0.subject == short.id })
+    }
+
+    @Test func theDimensionLineIsFortyFiveCentimetersOut() throws {
+        let scene = try Self.scene("living-rect", nil)
+        let line = try #require(Self.dimensionLine(scene, "wall-4"))
+        // wall-4 runs along z = 0 at the top of the room; its line is 0.45 m above.
+        let wallZ = scene.frame!.scenePoint(Vec2(x: 0, z: 0)).y
+        #expect(abs((wallZ - line.0.y) - 0.45 * scene.frame!.pixelsPerMeter) < 1e-6)
+        let classic = PlanSceneBuilder.build(
+            room: try fixtureCatalog.room("living-rect"), layout: nil, report: nil, options: PlanOptions())
+        let classicLine = try #require(Self.dimensionLine(classic, "wall-4"))
+        #expect(abs((wallZ - classicLine.0.y) - 0.15 * classic.frame!.pixelsPerMeter) < 1e-6)
+    }
+
+    @Test func anOpeningLabelCarriesItsWidth() throws {
+        var opening = Opening(
+            id: "door-1", kind: .door, wallID: "wall-1", offset: 0, width: 0.9144, sillHeight: 0, height: 2)
+        #expect(SceneBuilder.openingText(opening) == "door-1 · 3′ 0″")
+        opening.id = "entry"
+        #expect(SceneBuilder.openingText(opening) == "DOOR entry · 3′ 0″")
+    }
+
+    @Test func theKindWordIsDroppedWhenTheIDSaysIt() throws {
+        let scene = try Self.scene("living-rect", nil)
+        let window = try #require(Self.texts(scene, "window-1").first?.shape.textLines?.first)
+        #expect(window.hasPrefix("window-1 · "))
+        let closet = Opening(
+            id: "closet-1", kind: .closetDoor, wallID: "wall-1", offset: 0, width: 0.6096, sillHeight: 0, height: 2)
+        #expect(SceneBuilder.openingText(closet) == "closet-1 · 2′ 0″")
+        let passage = Opening(
+            id: "arch", kind: .passage, wallID: "wall-1", offset: 0, width: 0.6096, sillHeight: 0, height: 2)
+        #expect(SceneBuilder.openingText(passage) == "PASSAGE arch · 2′ 0″")
+    }
+
+    @Test func anOpeningLabelSitsBetweenTheWallAndTheDimensionLine() throws {
+        let scene = try Self.scene("living-rect", nil)
+        let room = try fixtureCatalog.room("living-rect")
+        let door = try #require(room.openings.first { $0.id == "door-1" })
+        let wall = try #require(room.walls.first { $0.id == door.wallID })
+        let line = try #require(Self.dimensionLine(scene, wall.id))
+        let text = try #require(Self.texts(scene, "door-1").first)
+        let center = try #require(Self.center(text, in: scene))
+        let wallLine = (scene.frame!.scenePoint(wall.start), scene.frame!.scenePoint(wall.end))
+        let fromWall = Self.distance(center, toLine: wallLine)
+        let fromLine = Self.distance(center, toLine: line)
+        let ppm = scene.frame!.pixelsPerMeter
+        #expect(abs(fromWall - 0.2 * ppm) < 1e-6)
+        #expect(abs(fromLine - 0.25 * ppm) < 1e-6)
+        #expect(text.style == .dimension)
+    }
+
+    @Test func classicWallLabelsAreUnchanged() throws {
+        let scene = PlanSceneBuilder.build(
+            room: try fixtureCatalog.room("living-rect"), layout: nil, report: nil, options: PlanOptions())
+        let texts = Self.texts(scene, "wall-4")
+        #expect(texts.count == 1)
+        #expect(texts.first?.shape.textLines == ["wall-4", "14′ 0″"])
+        #expect(texts.first?.style == .label)
+        #expect(!scene.elements.contains { $0.style == .dimensionBreak })
+        #expect(Self.texts(scene, "door-1").first?.shape.textLines == ["DOOR door-1"])
+    }
+
+    @Test func theBreakIsDrawnAfterTheLinesAndBeforeTheText() throws {
+        let scene = try Self.scene("living-rect", "good")
+        let elements = scene.elements
+        let lastLine = try #require(elements.lastIndex { $0.style == .dimension && $0.shape.textLines == nil })
+        let firstBreak = try #require(elements.firstIndex { $0.style == .dimensionBreak })
+        let lastBreak = try #require(elements.lastIndex { $0.style == .dimensionBreak })
+        let firstPair = try #require(elements.firstIndex { $0.subject == "wall-4" && $0.shape.textLines != nil })
+        #expect(lastLine < firstBreak)
+        #expect(lastBreak < firstPair)
+    }
+
+    @Test func theLabelHelpersReadTurnedText() throws {
+        let scene = try Self.scene("living-rect", "good")
+        #expect(scene.labels(for: "wall-1").count == 2)
+    }
+
+    @Test func turnedTextBoxesAreTallerThanWide() {
+        let box = PlanScene.verticalTextBox(
+            lines: ["wall-1"], at: PlanScene.Point(x: 50, y: 50), anchor: .start, fontSize: 10.5, monospaced: true)
+        #expect(box.maxY - box.minY > box.maxX - box.minX)
+        // Anchored at its start, a turned text runs up the page from its position.
+        #expect(abs(box.maxY - 50) < 1e-9)
     }
 }

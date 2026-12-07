@@ -44,6 +44,20 @@ struct SVGPlanWriterTests {
         #expect(svg.contains(SVGPlanWriter.monospacedFontFamily))
     }
 
+    @Test func verticalTextIsWrittenRotated() {
+        let scene = PlanScene(
+            bounds: PlanScene.Size(width: 100, height: 100),
+            elements: [
+                PlanScene.Element(
+                    .verticalText(
+                        lines: ["wall-1"], position: PlanScene.Point(x: 30, y: 60), anchor: .start, fontSize: 10.5,
+                        bold: false), style: .dimension, subject: "wall-1", halo: .ground)
+            ], look: .blueprint)
+        let svg = SVGPlanWriter.svg(scene)
+        #expect(svg.contains("transform=\"rotate(-90 30 60)\""))
+        #expect(svg.contains(">wall-1</text>"))
+    }
+
     @Test func svgIsDeterministic() throws {
         let first = try fixtureSVG("living-l-shaped", "good")
         let second = try fixtureSVG("living-l-shaped", "good")

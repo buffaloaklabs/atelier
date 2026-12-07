@@ -113,7 +113,7 @@
         /// Whether an element is drawn at this detail.
         func includes(_ element: PlanScene.Element) -> Bool {
             if fitted != nil, PlanPainter.cornerStyles.contains(element.style) { return false }
-            if case .text = element.shape { return detail.contains(.text) }
+            if element.shape.textLines != nil { return detail.contains(.text) }
             if detail.contains(.annotations) { return true }
             if PlanPainter.annotationStyles.contains(element.style) { return false }
             // Leaders are drawn in the label style; nothing else is.
@@ -204,6 +204,19 @@
                     PlanPainter.drawText(
                         lines, at: position, anchor: anchor, fontSize: fontSize, bold: bold, color: color, halo: halo,
                         haloWidth: haloWidth, monospaced: monospaced, in: cg)
+                }
+            case .verticalText(let lines, let position, let anchor, let fontSize, let bold):
+                let color = style.text ?? style.stroke ?? theme.background
+                let halo = theme.halo(on: element.halo)
+                let monospaced = scene.look == .blueprint
+                let haloWidth = theme.textHalo
+                context.withCGContext { cg in
+                    // Turned a quarter turn counterclockwise on the page about its position (decision 408).
+                    cg.translateBy(x: position.x, y: position.y)
+                    cg.rotate(by: -.pi / 2)
+                    PlanPainter.drawText(
+                        lines, at: PlanScene.Point(x: 0, y: 0), anchor: anchor, fontSize: fontSize, bold: bold,
+                        color: color, halo: halo, haloWidth: haloWidth, monospaced: monospaced, in: cg)
                 }
             }
         }
@@ -304,7 +317,7 @@
             case .circle(let center, let radius), .arc(let center, let radius, _, _):
                 return PlanScene.Rect(
                     minX: center.x - radius, minY: center.y - radius, maxX: center.x + radius, maxY: center.y + radius)
-            case .text: return nil
+            case .text, .verticalText: return nil
             }
             guard let first = points.first else { return nil }
             return points.reduce(PlanScene.Rect(minX: first.x, minY: first.y, maxX: first.x, maxY: first.y)) {

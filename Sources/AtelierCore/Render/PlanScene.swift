@@ -131,6 +131,10 @@ public struct PlanScene: Sendable, Equatable {
         case circle(center: Point, radius: Double)
         /// Lines of text, stacked top to bottom. `position` is the anchor's x and the vertical center of the block.
         case text(lines: [String], position: Point, anchor: TextAnchor, fontSize: Double, bold: Bool)
+        /// Text turned a quarter turn counterclockwise on the page, read bottom to top: a label along a vertical
+        /// dimension line. `position` and `anchor` are along the turned baseline, as `text`'s are along its own; the
+        /// blueprint look only (decision 408).
+        case verticalText(lines: [String], position: Point, anchor: TextAnchor, fontSize: Double, bold: Bool)
     }
 
     /// The surface a text sits on, whose color its halo takes in the blueprint look (decision 407); a text with none
@@ -216,6 +220,9 @@ public struct PlanScene: Sendable, Equatable {
             case .text(let lines, let position, let anchor, let fontSize, _):
                 box = PlanScene.textBox(
                     lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: look == .blueprint)
+            case .verticalText(let lines, let position, let anchor, let fontSize, _):
+                box = PlanScene.verticalTextBox(
+                    lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: look == .blueprint)
             }
             if let box { union = union.map { $0.union(box) } ?? box }
         }
@@ -262,6 +269,18 @@ public struct PlanScene: Sendable, Equatable {
         return Rect(minX: minX, minY: position.y - height / 2, maxX: minX + width, maxY: position.y + height / 2)
     }
 
+    /// The box of turned text: `textBox` turned a quarter turn counterclockwise about `position`, so its width is the
+    /// text's height and its height the text's width.
+    public static func verticalTextBox(
+        lines: [String], at position: Point, anchor: TextAnchor, fontSize: Double, monospaced: Bool
+    ) -> Rect {
+        let flat = textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced)
+        // Turning (dx, dy) about the position to (dy, -dx).
+        return Rect(
+            minX: position.x + (flat.minY - position.y), minY: position.y - (flat.maxX - position.x),
+            maxX: position.x + (flat.maxY - position.y), maxY: position.y - (flat.minX - position.x))
+    }
+
     /// The estimated width of a line, monospaced or in the classic look's proportional estimate.
     static func estimatedWidth(_ text: String, fontSize: Double, monospaced: Bool) -> Double {
         monospaced ? Double(text.count) * monospacedAdvance * fontSize : estimatedWidth(text, fontSize: fontSize)
@@ -288,7 +307,9 @@ public struct PlanScene: Sendable, Equatable {
 extension PlanScene.Shape {
     /// The lines of a text, or `nil` for a shape that is not text; the one test for "is this text".
     public var textLines: [String]? {
-        if case .text(let lines, _, _, _, _) = self { return lines }
-        return nil
+        switch self {
+        case .text(let lines, _, _, _, _), .verticalText(let lines, _, _, _, _): return lines
+        default: return nil
+        }
     }
 }

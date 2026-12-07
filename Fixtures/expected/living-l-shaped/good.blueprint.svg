@@ -21,6 +21,7 @@
 .atelier-plan polygon.label,.atelier-plan circle.label{fill:#5f7fa2}
 .atelier-plan text.label{fill:#1b3554;stroke:#e8eef6;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan .dimension{stroke:#5f7fa2;stroke-width:1px}
+.atelier-plan text.dimension{fill:#3f5c7d;stroke:#e8eef6;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan .axis{stroke:#3f5c7d;stroke-width:1.5px}
 .atelier-plan polygon.axis,.atelier-plan circle.axis{fill:#3f5c7d}
 .atelier-plan text.axis{fill:#3f5c7d;stroke:#e8eef6;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
@@ -29,6 +30,8 @@
 .atelier-plan text.scaleBar{fill:#3f5c7d;stroke:#e8eef6;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan .ruler{stroke:#5f7fa2;stroke-width:0.8px}
 .atelier-plan text.ruler{fill:#3f5c7d;stroke:#e8eef6;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .dimensionBreak{stroke:none;stroke-width:1px}
+.atelier-plan polygon.dimensionBreak,.atelier-plan circle.dimensionBreak{fill:#e8eef6}
 .atelier-plan text.on-ground{stroke:#e8eef6}
 .atelier-plan text.on-floor{stroke:#f2f6fb}
 .atelier-plan text.on-feature{stroke:#d3dce8}
@@ -52,6 +55,7 @@
 .atelier-plan polygon.label,.atelier-plan circle.label{fill:#6f93b8}
 .atelier-plan text.label{fill:#f1f6fc;stroke:#0f2740;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan .dimension{stroke:#6f93b8;stroke-width:1px}
+.atelier-plan text.dimension{fill:#a9c4e0;stroke:#0f2740;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan .axis{stroke:#a9c4e0;stroke-width:1.5px}
 .atelier-plan polygon.axis,.atelier-plan circle.axis{fill:#a9c4e0}
 .atelier-plan text.axis{fill:#a9c4e0;stroke:#0f2740;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
@@ -60,6 +64,8 @@
 .atelier-plan text.scaleBar{fill:#a9c4e0;stroke:#0f2740;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan .ruler{stroke:#6f93b8;stroke-width:0.8px}
 .atelier-plan text.ruler{fill:#a9c4e0;stroke:#0f2740;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .dimensionBreak{stroke:none;stroke-width:1px}
+.atelier-plan polygon.dimensionBreak,.atelier-plan circle.dimensionBreak{fill:#0f2740}
 .atelier-plan text.on-ground{stroke:#0f2740}
 .atelier-plan text.on-floor{stroke:#133050}
 .atelier-plan text.on-feature{stroke:#1e3a5c}
@@ -102,24 +108,30 @@
 <polyline class="opening" data-id="door-1" points="460,150 460,241"/>
 <polyline class="opening" data-id="passage-1" points="753,570 747,570"/>
 <polyline class="opening" data-id="passage-1" points="753,450 747,450"/>
-<polyline class="dimension" data-id="wall-1" points="135,150 135,650"/>
-<polyline class="dimension" data-id="wall-1" points="141,150 129,150"/>
-<polyline class="dimension" data-id="wall-1" points="141,650 129,650"/>
-<polyline class="dimension" data-id="wall-2" points="150,665 750,665"/>
-<polyline class="dimension" data-id="wall-2" points="150,659 150,671"/>
-<polyline class="dimension" data-id="wall-2" points="750,659 750,671"/>
-<polyline class="dimension" data-id="wall-3" points="765,650 765,350"/>
-<polyline class="dimension" data-id="wall-3" points="759,650 771,650"/>
-<polyline class="dimension" data-id="wall-3" points="759,350 771,350"/>
-<polyline class="dimension" data-id="wall-4" points="750,335 500,335"/>
-<polyline class="dimension" data-id="wall-4" points="750,341 750,329"/>
-<polyline class="dimension" data-id="wall-4" points="500,341 500,329"/>
-<polyline class="dimension" data-id="wall-5" points="515,350 515,150"/>
-<polyline class="dimension" data-id="wall-5" points="509,350 521,350"/>
-<polyline class="dimension" data-id="wall-5" points="509,150 521,150"/>
-<polyline class="dimension" data-id="wall-6" points="500,135 150,135"/>
-<polyline class="dimension" data-id="wall-6" points="500,141 500,129"/>
-<polyline class="dimension" data-id="wall-6" points="150,141 150,129"/>
+<polyline class="dimension" data-id="wall-1" points="105,150 105,650"/>
+<polyline class="dimension" data-id="wall-1" points="111,150 99,150"/>
+<polyline class="dimension" data-id="wall-1" points="111,650 99,650"/>
+<polyline class="dimension" data-id="wall-2" points="150,695 750,695"/>
+<polyline class="dimension" data-id="wall-2" points="150,689 150,701"/>
+<polyline class="dimension" data-id="wall-2" points="750,689 750,701"/>
+<polyline class="dimension" data-id="wall-3" points="795,650 795,350"/>
+<polyline class="dimension" data-id="wall-3" points="789,650 801,650"/>
+<polyline class="dimension" data-id="wall-3" points="789,350 801,350"/>
+<polyline class="dimension" data-id="wall-4" points="750,305 500,305"/>
+<polyline class="dimension" data-id="wall-4" points="750,311 750,299"/>
+<polyline class="dimension" data-id="wall-4" points="500,311 500,299"/>
+<polyline class="dimension" data-id="wall-5" points="545,350 545,150"/>
+<polyline class="dimension" data-id="wall-5" points="539,350 551,350"/>
+<polyline class="dimension" data-id="wall-5" points="539,150 551,150"/>
+<polyline class="dimension" data-id="wall-6" points="500,105 150,105"/>
+<polyline class="dimension" data-id="wall-6" points="500,111 500,99"/>
+<polyline class="dimension" data-id="wall-6" points="150,111 150,99"/>
+<polygon class="dimensionBreak" data-id="wall-1" points="113,348.94 113,451.06 97,451.06 97,348.94"/>
+<polygon class="dimensionBreak" data-id="wall-2" points="398.94,687 501.06,687 501.06,703 398.94,703"/>
+<polygon class="dimensionBreak" data-id="wall-3" points="787,551.06 787,448.94 803,448.94 803,551.06"/>
+<polygon class="dimensionBreak" data-id="wall-4" points="676.06,313 573.94,313 573.94,297 676.06,297"/>
+<polygon class="dimensionBreak" data-id="wall-5" points="537,301.06 537,198.94 553,198.94 553,301.06"/>
+<polygon class="dimensionBreak" data-id="wall-6" points="376.06,113 273.94,113 273.94,97 376.06,97"/>
 <polygon class="scaleBar" points="25,760 55.48,760 55.48,766 25,766"/>
 <polyline class="scaleBar" points="55.48,760 85.96,760 85.96,766 55.48,766 55.48,760"/>
 <polygon class="scaleBar" points="85.96,760 116.44,760 116.44,766 85.96,766"/>
@@ -170,14 +182,20 @@
 <text class="ruler on-ground" x="14" y="652.8" font-size="8" text-anchor="end">5</text>
 <text class="ruler on-ground" x="758" y="68.8" font-size="8">x (m)</text>
 <text class="ruler on-ground" x="18" y="662.8" font-size="8" text-anchor="middle">z (m)</text>
-<text class="label on-ground" data-id="door-1" x="414.5" y="117.38" font-size="10.5" text-anchor="middle">DOOR door-1</text>
-<text class="label on-ground" data-id="passage-1" x="780" y="513.67" font-size="10.5">PASSAGE passage-1</text>
-<text class="label on-ground" data-id="wall-1" x="120" font-size="10.5" text-anchor="end"><tspan x="120" y="397.38">wall-1</tspan><tspan x="120" y="409.98">16′ 5″</tspan></text>
-<text class="label on-ground" data-id="wall-2" x="450" font-size="10.5" text-anchor="middle"><tspan x="450" y="689.97">wall-2</tspan><tspan x="450" y="702.58">19′ 8″</tspan></text>
-<text class="label on-ground" data-id="wall-3" x="780" font-size="10.5"><tspan x="780" y="467.38">wall-3</tspan><tspan x="780" y="479.98">9′ 10″</tspan></text>
-<text class="label on-ground" data-id="wall-4" x="625" font-size="10.5" text-anchor="middle"><tspan x="625" y="304.77">wall-4</tspan><tspan x="625" y="317.37">8′ 2½″</tspan></text>
-<text class="label on-ground" data-id="wall-5" x="530" font-size="10.5"><tspan x="530" y="247.38">wall-5</tspan><tspan x="530" y="259.98">6′ 6½″</tspan></text>
-<text class="label on-ground" data-id="wall-6" x="325" font-size="10.5" text-anchor="middle"><tspan x="325" y="104.78">wall-6</tspan><tspan x="325" y="117.38">11′ 6″</tspan></text>
+<text class="dimension on-ground" data-id="door-1" x="414.5" y="133.68" font-size="10.5" text-anchor="middle">door-1 · 3′ 0″</text>
+<text class="dimension on-ground" data-id="passage-1" x="770" y="513.67" font-size="10.5" text-anchor="middle" transform="rotate(-90 770 510)">passage-1 · 3′ 11″</text>
+<text class="dimension on-ground" data-id="wall-1" x="105" y="446.74" font-size="10.5" transform="rotate(-90 105 443.06)">wall-1</text>
+<text class="label on-ground" data-id="wall-1" x="105" y="399.68" font-size="10.5" font-weight="bold" transform="rotate(-90 105 396)">16′ 5″</text>
+<text class="dimension on-ground" data-id="wall-2" x="406.94" y="698.68" font-size="10.5">wall-2</text>
+<text class="label on-ground" data-id="wall-2" x="454" y="698.68" font-size="10.5" font-weight="bold">19′ 8″</text>
+<text class="dimension on-ground" data-id="wall-3" x="795" y="546.73" font-size="10.5" transform="rotate(-90 795 543.06)">wall-3</text>
+<text class="label on-ground" data-id="wall-3" x="795" y="499.67" font-size="10.5" font-weight="bold" transform="rotate(-90 795 496)">9′ 10″</text>
+<text class="dimension on-ground" data-id="wall-4" x="581.94" y="308.68" font-size="10.5">wall-4</text>
+<text class="label on-ground" data-id="wall-4" x="629" y="308.68" font-size="10.5" font-weight="bold">8′ 2½″</text>
+<text class="dimension on-ground" data-id="wall-5" x="545" y="296.74" font-size="10.5" transform="rotate(-90 545 293.06)">wall-5</text>
+<text class="label on-ground" data-id="wall-5" x="545" y="249.68" font-size="10.5" font-weight="bold" transform="rotate(-90 545 246)">6′ 6½″</text>
+<text class="dimension on-ground" data-id="wall-6" x="281.94" y="108.68" font-size="10.5">wall-6</text>
+<text class="label on-ground" data-id="wall-6" x="329" y="108.68" font-size="10.5" font-weight="bold">11′ 6″</text>
 <text class="label on-item" data-id="sofa-1" x="450" y="401.18" font-size="10.5" text-anchor="middle">sofa-1</text>
 <text class="label on-item" data-id="armchair-1" x="330" y="583.67" font-size="10.5" text-anchor="middle">armchair-1</text>
 <text class="label on-item" data-id="armchair-2" x="570" y="583.67" font-size="10.5" text-anchor="middle">armchair-2</text>

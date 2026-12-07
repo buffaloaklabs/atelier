@@ -90,7 +90,7 @@ public enum PlanSceneBuilder {
 }
 
 /// The builder's working state. Geometry is converted to scene units first and placed there.
-private struct SceneBuilder {
+struct SceneBuilder {
     let room: Room
     let layout: Layout?
     let report: RuleReport?
@@ -114,6 +114,8 @@ private struct SceneBuilder {
     /// Text a report puts beside a shape: a hard failure's tag, or a width at a walkway's narrowest point. Placed after
     /// every item and feature label.
     var annotationLabels: [(lines: [String], subject: String, box: OrientedBox, style: PlanScene.StyleClass)] = []
+    /// Each wall's dimension line in scene units, by wall ID.
+    var dimensionLineByWall: [String: Segment] = [:]
 
     /// The label sizes to try, largest first, before placing a label where it overlaps: 10, 9 and 8 in the classic
     /// look, 10.5, 9.5 and 8.5 in the blueprint one's monospaced text (decision 407).
@@ -204,8 +206,16 @@ private struct SceneBuilder {
         if options.showLegend { addLegend() }
         addFeatures()
         addItems()
-        addOpeningLabels()
-        addWallLabels()
+        if isBlueprint {
+            // The dimension lines first, so the opening labels between them and the walls keep off them.
+            addDimensionLines()
+            addBlueprintOpeningLabels()
+            addBlueprintWallLabels()
+        } else {
+            addOpeningLabels()
+            addDimensionLines()
+            addWallLabels()
+        }
         // Items before features: a feature is large and can take its label wherever an item's leader leaves room,
         // while a wall-mounted item over it (a TV over a fireplace) has only one way out.
         addItemLabels()
@@ -821,11 +831,15 @@ private struct SceneBuilder {
         }
     }
 
-    mutating func addWallLabels() {
+    /// How far outside its wall a dimension line runs: 0.15 m in the classic look, 0.45 m in the blueprint one, whose
+    /// wall labels ride the line (decision 408).
+    var dimensionOffset: Double { isBlueprint ? 0.45 : 0.15 }
+
+    mutating func addDimensionLines() {
         if options.showDimensions {
             for wall in room.walls {
                 let outward = -wall.inwardNormal
-                let offset = outward * 0.15
+                let offset = outward * dimensionOffset
                 let tick = outward * 0.06
                 let a = wall.start + offset
                 let b = wall.end + offset
@@ -840,8 +854,12 @@ private struct SceneBuilder {
                 }
                 placer.barriers.append(Segment(a: px(a), b: px(b)))
                 placer.dimensionLines.append(Segment(a: px(a), b: px(b)))
+                dimensionLineByWall[wall.id] = Segment(a: px(a), b: px(b))
             }
         }
+    }
+
+    mutating func addWallLabels() {
         guard options.showWallIDs else { return }
         for wall in room.walls {
             var lines = [wall.id]
@@ -862,31 +880,35 @@ private struct SceneBuilder {
         middle: Vec2,
         along: Vec2,
         outward: Vec2,
-        slides: [Double]
+        slides: [Double],
+        offsets: [Double] = SceneBuilder.outsideOffsets,
+        style: PlanScene.StyleClass = .label
     ) {
         var fallback: LabelPlacer.Candidate?
         for size in labelSizes {
             let options = outsideCandidates(
-                lines, size: size, middle: middle, along: along, outward: outward, slides: slides)
+                lines, size: size, middle: middle, along: along, outward: outward, slides: slides, offsets: offsets)
             fallback = fallback ?? options.first
             if let chosen = placer.choose(options, owner: nil) {
-                addLabel(chosen, subject: subject)
+                addLabel(chosen, subject: subject, style: style)
                 return
             }
         }
         guard let fallback else { return }
         unplacedLabels.append(subject)
-        addLabel(fallback, subject: subject)
+        addLabel(fallback, subject: subject, style: style)
     }
 
-    mutating func addLabel(_ chosen: LabelPlacer.Candidate, subject: String) {
+    mutating func addLabel(
+        _ chosen: LabelPlacer.Candidate, subject: String, style: PlanScene.StyleClass = .label, bold: Bool = false,
+        halo: PlanScene.HaloSurface? = nil
+    ) {
         placer.claim(chosen.box)
-        layers.text.append(
-            PlanScene.Element(
-                .text(
-                    lines: chosen.lines, position: chosen.position, anchor: chosen.anchor, fontSize: chosen.fontSize,
-                    bold: false), style: .label, subject: subject))
+        layers.text.append(PlanScene.Element(chosen.shape(bold: bold), style: style, subject: subject, halo: halo))
     }
+
+    /// How far beyond a wall `placeOutside` tries a label, nearest first.
+    static let outsideOffsets = [0.3, 0.5, 0.75, 1.0, 1.25]
 
     /// Spots beyond a wall, nearest first; `choose` takes the first free one with the least covered, so covering
     /// nothing beats being close.
@@ -896,11 +918,13 @@ private struct SceneBuilder {
         middle: Vec2,
         along: Vec2,
         outward: Vec2,
-        slides: [Double]
+        slides: [Double],
+        offsets: [Double] = SceneBuilder.outsideOffsets
     ) -> [LabelPlacer.Candidate] {
         let height = Double(lines.count) * PlanScene.lineHeight * size
         var candidates: [(cost: Double, position: PlanScene.Point, anchor: PlanScene.TextAnchor)] = []
-        for offset in [0.3, 0.5, 0.75, 1.0, 1.25] {
+        let nearest = offsets.first ?? 0.3
+        for offset in offsets {
             for slide in slides {
                 let base = px(middle + along * slide + outward * offset)
                 let anchor: PlanScene.TextAnchor
@@ -911,7 +935,7 @@ private struct SceneBuilder {
                     anchor = .middle
                     position.y += (outward.z > 0 ? 1 : -1) * height / 2
                 }
-                candidates.append((abs(slide) + (offset - 0.3) * 1.5, position, anchor))
+                candidates.append((abs(slide) + (offset - nearest) * 1.5, position, anchor))
             }
         }
         candidates.sort { $0.cost < $1.cost }
@@ -1215,10 +1239,17 @@ private struct SceneBuilder {
         }
         let floor = Polygon(vertices: room.outline.map(px))
         for index in layers.text.indices where layers.text[index].halo == nil {
-            guard case .text(let lines, let position, let anchor, let fontSize, _) = layers.text[index].shape else {
-                continue
+            let center: PlanScene.Point
+            switch layers.text[index].shape {
+            case .text(let lines, let position, let anchor, let fontSize, _):
+                center = textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize).center
+            case .verticalText(let lines, let position, let anchor, let fontSize, _):
+                center =
+                    PlanScene.verticalTextBox(
+                        lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: true
+                    ).center
+            default: continue
             }
-            let center = textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize).center
             let point = Vec2(x: center.x, z: center.y)
             let surface: PlanScene.HaloSurface
             if items.contains(where: { $0.contains(point) }) {
