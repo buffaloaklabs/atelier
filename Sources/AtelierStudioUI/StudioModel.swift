@@ -402,6 +402,9 @@
         @ObservationIgnored var makeSpatialSender: @MainActor () -> any SpatialPreviewSending = {
             StandInSpatialPreview(.failing)
         }
+        /// Whether Choose Vision Pro… presents the system's picker: set when the sender is made, and observed, so the
+        /// Send sheet hosts the picker as soon as the live sender exists, whatever else changes after.
+        var usesSystemPicker = false
         /// The sender, once the first send has made it.
         @ObservationIgnored var spatialSenderIfMade: (any SpatialPreviewSending)?
         /// The last file written for a send, which Choose Vision Pro… sends again.

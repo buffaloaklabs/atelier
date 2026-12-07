@@ -282,6 +282,20 @@
             #expect(!FileManager.default.fileExists(atPath: remembered.url.path))
         }
 
+        @Test func makingASenderThatPicksTellsTheSheet() async throws {
+            let model = StudioModel(house: house, playbook: nil)
+            model.makeSpatialSender = { PickingSender() }
+            let changed = Mutex(false)
+            withObservationTracking {
+                _ = model.usesSystemPicker
+            } onChange: {
+                changed.withLock { $0 = true }
+            }
+            _ = model.spatialSender()
+            #expect(changed.withLock { $0 })
+            #expect(model.usesSystemPicker)
+        }
+
         @Test func quittingWithNoSessionQuitsAtOnce() async throws {
             let (model, _) = await open()
             let answer = StudioQuit.shouldTerminate(
@@ -325,5 +339,16 @@
             }
             #expect(SendSheetText.sentDetail(SendResult(route: .usdStage, device: "x")).contains("live stage"))
         }
+    }
+
+    /// A sender that presents the system's picker and reaches nothing.
+    @MainActor
+    private final class PickingSender: SpatialPreviewSending {
+        var hasSession: Bool { false }
+        var usesSystemPicker: Bool { true }
+        func send(_ payload: SendPayload, to picked: PickedDevice?) async throws(SendError) -> SendResult {
+            throw .noHeadset
+        }
+        func closeSession() async {}
     }
 #endif

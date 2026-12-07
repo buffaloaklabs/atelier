@@ -236,11 +236,6 @@
             signal.finish()
         }
 
-        /// Whether Choose Vision Pro… presents the system's picker: only with the live sender, once made.
-        var usesSystemPicker: Bool {
-            spatialSenderIfMade?.usesSystemPicker == true
-        }
-
         /// Whether a send session is open, which the window's close and the quit close first.
         var hasSendSession: Bool {
             spatialSenderIfMade?.hasSession == true
@@ -251,6 +246,7 @@
             if let spatialSenderIfMade { return spatialSenderIfMade }
             let made = makeSpatialSender()
             spatialSenderIfMade = made
+            usesSystemPicker = made.usesSystemPicker
             return made
         }
 
