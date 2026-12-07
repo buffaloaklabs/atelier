@@ -39,6 +39,29 @@
             #expect(StudioLaunch.watchdog != nil)
         }
 
+        /// Every launch ignores saved window state, as `-ApplePersistenceIgnoreState YES` would, without writing the
+        /// app's preferences (decision 387).
+        @MainActor @Test func everyLaunchIgnoresSavedWindowState() throws {
+            let suite = "ScreenshotWatchdogTests-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            StudioApp.ignoreSavedWindowState(in: defaults)
+            #expect(defaults.bool(forKey: StudioApp.ignoreStateKey))
+            #expect(defaults.persistentDomain(forName: suite)?[StudioApp.ignoreStateKey] == nil)
+        }
+
+        /// Making the app registers it, before any scene exists.
+        @MainActor @Test func theAppIgnoresSavedWindowState() throws {
+            let services = StudioLaunch.services
+            defer {
+                StudioLaunch.watchdog?.disarm()
+                StudioLaunch.watchdog = nil
+                StudioLaunch.services = services
+            }
+            _ = StudioApp(services: StudioServices(), arguments: ["app", "--fixture-house", "/made-up/house"])
+            #expect(UserDefaults.standard.bool(forKey: StudioApp.ignoreStateKey))
+        }
+
         @Test func aDisarmedWatchdogNeverFires() async throws {
             let fired = Mutex(false)
             let watchdog = ScreenshotWatchdog(deadline: .milliseconds(100)) { _ in fired.withLock { $0 = true } }

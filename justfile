@@ -88,56 +88,59 @@ mac-app-shots:
     #!/usr/bin/env bash
     set -o errexit -o nounset -o pipefail
     app="$(just mac-app)"
+    # No launch reads or leaves saved window state, so one run killed with no window cannot leave every later launch
+    # with none (decision 387).
+    studio=("$app/Contents/MacOS/Drawing Room" -ApplePersistenceIgnoreState YES)
     mkdir -p build/screenshots
     export ATELIER_FIXTURES_DIR="$PWD/Fixtures"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --screenshot "$PWD/build/screenshots/living-rect.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --hide-sidebar --screenshot "$PWD/build/screenshots/living-rect-no-sidebar.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --move armchair-1@3.35,0.75 --screenshot "$PWD/build/screenshots/living-rect-edited.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout chair-in-door-swing --screenshot "$PWD/build/screenshots/living-rect-invalid.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --drag armchair-1@3.35,0.75 --screenshot "$PWD/build/screenshots/living-rect-dragging.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout no-lamps --improve --screenshot "$PWD/build/screenshots/living-rect-improve.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --compare-all --rule primaryWalkway --screenshot "$PWD/build/screenshots/living-rect-compare.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-l-shaped --layout style-classical-symmetry --reference style-none --screenshot "$PWD/build/screenshots/living-l-shaped-style.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --room-type unspecified --screenshot "$PWD/build/screenshots/living-rect-room-type.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --screenshot "$PWD/build/screenshots/living-rect.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --hide-sidebar --screenshot "$PWD/build/screenshots/living-rect-no-sidebar.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --move armchair-1@3.35,0.75 --screenshot "$PWD/build/screenshots/living-rect-edited.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout chair-in-door-swing --screenshot "$PWD/build/screenshots/living-rect-invalid.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --drag armchair-1@3.35,0.75 --screenshot "$PWD/build/screenshots/living-rect-dragging.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout no-lamps --improve --screenshot "$PWD/build/screenshots/living-rect-improve.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --compare-all --rule primaryWalkway --screenshot "$PWD/build/screenshots/living-rect-compare.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-l-shaped --layout style-classical-symmetry --reference style-none --screenshot "$PWD/build/screenshots/living-l-shaped-style.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --room-type unspecified --screenshot "$PWD/build/screenshots/living-rect-room-type.png"
     # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call).
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --screenshot "$PWD/build/screenshots/living-rect-pieces.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --edit-piece grand-sofa --screenshot "$PWD/build/screenshots/living-rect-piece-sheet.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --edit-piece grand-sofa --hide-sidebar --screenshot "$PWD/build/screenshots/living-rect-piece-sheet-no-sidebar.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --piece-proposal "$PWD/Fixtures/pieces/sample-proposal.json" --screenshot "$PWD/build/screenshots/living-rect-piece-proposal.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --screenshot "$PWD/build/screenshots/living-rect-pieces.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --edit-piece grand-sofa --screenshot "$PWD/build/screenshots/living-rect-piece-sheet.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --edit-piece grand-sofa --hide-sidebar --screenshot "$PWD/build/screenshots/living-rect-piece-sheet-no-sidebar.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --piece-proposal "$PWD/Fixtures/pieces/sample-proposal.json" --screenshot "$PWD/build/screenshots/living-rect-piece-proposal.png"
     # A piece chosen for sofa-1, and the picker over sofa-1 with every cell checked (decision 313).
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa --screenshot "$PWD/build/screenshots/living-rect-piece-chosen.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --piece-picker sofa-1 --screenshot "$PWD/build/screenshots/living-rect-piece-picker.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa --screenshot "$PWD/build/screenshots/living-rect-piece-chosen.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --piece-picker sofa-1 --screenshot "$PWD/build/screenshots/living-rect-piece-picker.png"
     # Items added by a click: a lamp on the coffee table and art on the wall over the sofa (decision 314).
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --add tableLamp@1.4,3.2 --screenshot "$PWD/build/screenshots/living-rect-add-lamp.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --add wallArt@1.8,4.8 --screenshot "$PWD/build/screenshots/living-rect-add-wall-art.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --add tableLamp@1.4,3.2 --screenshot "$PWD/build/screenshots/living-rect-add-lamp.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --add wallArt@1.8,4.8 --screenshot "$PWD/build/screenshots/living-rect-add-wall-art.png"
     # The style gallery reads made-up libraries under `build/`, never the owner's photos (decision 289).
     rm -rf build/style-shot-data build/style-shot-empty
     swift Tools/SampleStylePhotos/main.swift "$PWD/build/style-shot-data/style-photos" >&2
     mkdir -p build/style-shot-empty
-    ATELIER_DATA_DIR="$PWD/build/style-shot-data" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery.png"
-    ATELIER_DATA_DIR="$PWD/build/style-shot-data" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --room-type other --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery-other.png"
-    ATELIER_DATA_DIR="$PWD/build/style-shot-empty" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery-empty.png"
+    ATELIER_DATA_DIR="$PWD/build/style-shot-data" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery.png"
+    ATELIER_DATA_DIR="$PWD/build/style-shot-data" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --room-type other --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery-other.png"
+    ATELIER_DATA_DIR="$PWD/build/style-shot-empty" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --style-gallery --screenshot "$PWD/build/screenshots/living-rect-style-gallery-empty.png"
     # Designer runs and critiques replay a made-up script: no model call, no ledger entry (decision 377). The data
     # directory is under `build/`, so no personal profile of the owner's reaches the style list, and the time zone is
     # fixed, so the names read `…-1432`.
     script="$PWD/Fixtures/studio/design-script.json"
     rm -rf build/designer-shot-data && mkdir -p build/designer-shot-data
     shot_env=(env ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles)
-    "${shot_env[@]}" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --design-script "$script" --designer-sheet --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,mid-century-modern,none --screenshot "$PWD/build/screenshots/living-rect-designer.png"
-    "${shot_env[@]}" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --design --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,mid-century-modern,classical-symmetry,none --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-designing.png"
-    "${shot_env[@]}" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --design --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,none --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-designed.png"
-    "${shot_env[@]}" "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-critique.png"
+    "${shot_env[@]}" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout style-japandi --design-script "$script" --designer-sheet --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,mid-century-modern,none --screenshot "$PWD/build/screenshots/living-rect-designer.png"
+    "${shot_env[@]}" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --design --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,mid-century-modern,classical-symmetry,none --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-designing.png"
+    "${shot_env[@]}" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --design --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,none --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-designed.png"
+    "${shot_env[@]}" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-critique.png"
     # Import: a made-up MagicPlan plan.xml of two fixture rooms with the real file's traps, and a made-up Vision Pro
     # capture, never the owner's (decision 363). Found room 4 is the laundry whose window rises above its ceiling.
     rm -rf build/import-shot
     swift run atelier capture synthesize-magicplan --room living-rect --room bedroom-rect --traps --output "$PWD/build/import-shot/magicplan" >&2
     swift run atelier capture synthesize --room living-l-shaped --source vision --noise standard --seed 1 --output "$PWD/build/import-shot/vision-capture.json" >&2
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --screenshot "$PWD/build/screenshots/import-found.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 0=Made-up-Living --screenshot "$PWD/build/screenshots/import-checklist.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 0=Made-up-Living --answer-row door-1 --screenshot "$PWD/build/screenshots/import-door.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 2=Made-up-Hall --answer-row measure-ceiling --screenshot "$PWD/build/screenshots/import-measure.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --select-found 4 --screenshot "$PWD/build/screenshots/import-problem.png"
-    "$app/Contents/MacOS/Drawing Room" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/vision-capture.json" --add-found 0=Made-up-Corner-Room --screenshot "$PWD/build/screenshots/import-capture.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --screenshot "$PWD/build/screenshots/import-found.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 0=Made-up-Living --screenshot "$PWD/build/screenshots/import-checklist.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 0=Made-up-Living --answer-row door-1 --screenshot "$PWD/build/screenshots/import-door.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 2=Made-up-Hall --answer-row measure-ceiling --screenshot "$PWD/build/screenshots/import-measure.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/magicplan" --select-found 4 --screenshot "$PWD/build/screenshots/import-problem.png"
+    "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --import "$PWD/build/import-shot/vision-capture.json" --add-found 0=Made-up-Corner-Room --screenshot "$PWD/build/screenshots/import-capture.png"
 
 # Run `atelier eval` with the given arguments through the signed CLI, so `pcc` works. Each argument reaches it as given,
 # spaces and all. `ATELIER_PLAYBOOK_DIR` defaults to the repo's `Playbook/`, so the playbook is found wherever the
