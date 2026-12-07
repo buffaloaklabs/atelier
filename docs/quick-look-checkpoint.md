@@ -44,13 +44,13 @@ Drawing Room can send a layout to the headset itself. This replaces steps 1 and 
 > **Not yet tried on a device.** The send has been checked against the headset's software, but nobody has yet worn the headset during one. Whether the room shows at true scale, and whether it stays after Drawing Room closes the session, is what your first run finds out.
 
 1. In Drawing Room, select the room in the sidebar and the layout in the strip.
-2. Click **Send to Vision Pro** in the toolbar (or choose Layout > Send to Vision Pro). If the layout fails a hard rule, Drawing Room asks first; choose Send Anyway to see it all the same.
-3. The sheet writes the file and shows where it is. For this checkpoint, turn off **Ceiling**, so you can see into the room from above; the file is written and sent again.
+2. Click **Send to Vision Pro** in the toolbar (or choose Layout > Send to Vision Pro). If the layout fails a hard rule, Drawing Room asks first; choose Send Anyway to see it all the same. The sheet writes the file and sends it straight away.
+3. For this checkpoint, turn off **Ceiling** before you put the headset on, so you can see into the room from above. Drawing Room writes the file again and sends it again. Wait until the sheet says **Sent to your Vision Pro** after the change; the first send, with the ceiling, may already have arrived.
 4. Put on the headset.
    - If you have chosen the headset before, or Mac Virtual Display is running, the sheet says **Sent to your Vision Pro**. Look for the room in the headset.
-   - If the sheet says no Vision Pro was found, click **Choose Vision Pro…** and pick it from the list. Drawing Room remembers it for the next send.
+   - If the sheet says no Vision Pro was found, click **Choose Vision Pro…** and pick it from the list. Drawing Room remembers it for the next send. Layout > Forget Vision Pro clears it.
    - If nothing arrives, click **Show in Finder** and AirDrop the file as in step 2.
-5. Carry on from step 3, "Open it", and measure as in step 4.
+5. If the sheet says it went as a **live stage**, the room appears in the headset without opening anything; measure it as in step 4 below. If it went as a **file**, or you sent it by AirDrop, carry on from step 3, "Open it", and measure as in step 4.
 
 The sheet's line under "Sent to …" names how the room went: as a **live stage** (the room streamed to the headset) or as a **file**. Note which one it says.
 
