@@ -40,9 +40,9 @@
 
     /// The seam between the window and `SpatialPreview` (decision 393), so tests and screenshots never reach a device.
     @MainActor protocol SpatialPreviewSending: AnyObject {
-        /// Sends the room to `picked` when given, remembering it once it connects; else to the Vision Pro last
-        /// remembered, then to one on Mac Virtual Display. Closes the last session first, so one session is open at a
-        /// time.
+        /// Sends the room to `picked` when given, remembering it once it connects; else to the Vision Pro on Mac Virtual
+        /// Display, then to the one last remembered (decision 401). Closes the last session first, so one session is
+        /// open at a time.
         func send(_ payload: SendPayload, to picked: PickedDevice?) async throws(SendError) -> SendResult
         /// Whether a session is open.
         var hasSession: Bool { get }
@@ -193,8 +193,8 @@
         }
     }
 
-    /// `SpatialPreview` for real: the remembered Vision Pro, then `ConnectedSpatialEndpointObserver`, or the one the
-    /// owner picks; one `USDVisionPreview` at a time. Made on the first send, so no observer exists in a launch that
+    /// `SpatialPreview` for real: the Vision Pro `ConnectedSpatialEndpointObserver` reports, then the remembered one
+    /// (decision 401), or the one the owner picks; one `USDVisionPreview` at a time. Made on the first send, so no observer exists in a launch that
     /// never sends (decision 393).
     @MainActor
     final class LiveSpatialPreview: SpatialPreviewSending {

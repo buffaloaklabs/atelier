@@ -36,8 +36,9 @@
         }
     }
 
-    /// Send to Vision Pro and File > Export USDZ… (decisions 392 to 394): the active layout as it stands exported with a
-    /// ceiling and its pieces' models under the house's `exports/`, opened in Quick Look, and sent to a headset.
+    /// Send to Vision Pro and File > Export USDZ… (decisions 392 to 394, 397 and 402): the active layout as it stands
+    /// exported with a ceiling and its pieces' models under the house's `exports/` and sent to a headset; Quick Look
+    /// opens only from the Send sheet's button.
     extension StudioModel {
         /// The Send sheet's state; `nil` when it is down.
         struct SendState: Equatable {
