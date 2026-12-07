@@ -84,8 +84,9 @@ struct BlueprintLabelTests {
 
     @Test func anItemOnARugHasAnItemHalo() throws {
         let scene = try Self.scene("living-rect", "good")
-        let table = Self.texts(scene, "coffee-table-1")
-        #expect(table.first?.halo == .item)
+        // armchair-1 stands partly on rug-1, its label over both.
+        let chair = Self.texts(scene, "armchair-1")
+        #expect(chair.first?.halo == .item)
     }
 
     @Test func aClassicSceneHasNoHalo() {
@@ -298,5 +299,76 @@ struct BlueprintLabelTests {
         #expect(box.maxY - box.minY > box.maxX - box.minX)
         // Anchored at its start, a turned text runs up the page from its position.
         #expect(abs(box.maxY - 50) < 1e-9)
+    }
+
+    // MARK: Items (decision 409)
+
+    /// Whether the scene draws a leader for `subject`: a `.label` polyline with its subject.
+    static func hasLeader(_ scene: PlanScene, _ subject: String) -> Bool {
+        scene.elements.contains { element in
+            guard element.style == .label, element.subject == subject, case .polyline = element.shape else {
+                return false
+            }
+            return true
+        }
+    }
+
+    @Test func aSmallItemsLabelSitsBesideItWithoutALeader() throws {
+        let scene = try Self.scene("living-rect", "good")
+        for item in ["plant-1", "coffee-table-1"] {
+            #expect(Self.texts(scene, item).count == 1, "\(item)")
+            #expect(!Self.hasLeader(scene, item), "\(item)")
+        }
+    }
+
+    @Test func aCrowdedSmallItemStillGetsALeader() throws {
+        // living-rect/good's side table stands between the sofa, the armchair, the plant and the wall, with a lamp
+        // on it: no spot beside it is clear.
+        let scene = try Self.scene("living-rect", "good")
+        #expect(Self.hasLeader(scene, "side-table-1"))
+        #expect(Self.hasLeader(scene, "table-lamp-1"))
+    }
+
+    @Test func theInsideRuleIsTwoFeet() throws {
+        let room = try makeRoom(outline: rectangle(width: 4, depth: 4).vertices).validated()
+        let chair = makeItem(id: "chair-1", width: 1.2, depth: 0.55, position: Vec2(x: 2, z: 2))
+        let layout = try makeLayout(items: [chair], roomID: room.id).validated(in: room)
+        let classic = PlanSceneBuilder.build(room: room, layout: layout, report: nil, options: PlanOptions())
+        let blueprint = PlanSceneBuilder.build(room: room, layout: layout, report: nil, options: Self.blueprint)
+        let box = chair.footprint.corners.map { classic.frame!.scenePoint($0) }
+        let inside = { (scene: PlanScene) -> Bool in
+            guard let label = Self.texts(scene, "chair-1").first, let center = Self.center(label, in: scene) else {
+                return false
+            }
+            return center.x > box.map(\.x).min()! && center.x < box.map(\.x).max()!
+                && center.y > box.map(\.y).min()! && center.y < box.map(\.y).max()!
+        }
+        #expect(inside(classic))
+        #expect(!inside(blueprint))
+        #expect(!Self.hasLeader(blueprint, "chair-1"))
+    }
+
+    @Test func theBlueprintFrontMarkerIsTheTriangle() throws {
+        let scene = try Self.scene("living-rect", "good")
+        let fronts = scene.elements.filter { $0.style == .itemFront }
+        #expect(!fronts.isEmpty)
+        for front in fronts {
+            if case .polygon = front.shape {} else { Issue.record("a front marker that is not the triangle: \(front)") }
+        }
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        #expect(fronts.count == layout.items.filter(\.kind.hasFront).count)
+    }
+
+    @Test func theCeilingLightIsAFixtureSymbol() throws {
+        let blueprint = try Self.scene("living-rect", "good")
+        let symbol = blueprint.elements.filter { $0.subject == "ceiling-light-1" && $0.shape.textLines == nil }
+            .filter { $0.style != .label }
+        #expect(symbol.count == 3)
+        #expect(symbol.allSatisfy { $0.style == .ceilingFixture })
+        let classic = try Self.scene("living-rect", "good", options: PlanOptions())
+        let classicSymbol = classic.elements.filter {
+            $0.subject == "ceiling-light-1" && $0.shape.textLines == nil && $0.style != .label
+        }
+        #expect(classicSymbol.allSatisfy { $0.style == .raisedItem })
     }
 }

@@ -30,6 +30,7 @@
 .atelier-plan text.scaleBar{fill:#3f5c7d;stroke:#e8eef6;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan .ruler{stroke:#5f7fa2;stroke-width:0.8px}
 .atelier-plan text.ruler{fill:#3f5c7d;stroke:#e8eef6;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .ceilingFixture{stroke:#3f5c7d;stroke-width:1.25px}
 .atelier-plan .dimensionBreak{stroke:none;stroke-width:1px}
 .atelier-plan polygon.dimensionBreak,.atelier-plan circle.dimensionBreak{fill:#e8eef6}
 .atelier-plan text.on-ground{stroke:#e8eef6}
@@ -63,6 +64,7 @@
 .atelier-plan text.scaleBar{fill:#a9c4e0;stroke:#0f2740;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan .ruler{stroke:#6f93b8;stroke-width:0.8px}
 .atelier-plan text.ruler{fill:#a9c4e0;stroke:#0f2740;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .ceilingFixture{stroke:#a9c4e0;stroke-width:1.25px}
 .atelier-plan .dimensionBreak{stroke:none;stroke-width:1px}
 .atelier-plan polygon.dimensionBreak,.atelier-plan circle.dimensionBreak{fill:#0f2740}
 .atelier-plan text.on-ground{stroke:#0f2740}
@@ -80,23 +82,16 @@
 <polygon class="item" data-id="bookshelf-2" points="185,460 185,360 150,360 150,460"/>
 <polygon class="item" data-id="plant-1" points="160,200 200,200 200,160 160,160"/>
 <polygon class="feature" data-id="fireplace-1" points="525,600 375,600 375,650 525,650"/>
-<polyline class="itemFront" data-id="fireplace-1" points="525,600 375,600"/>
 <polygon class="itemFront" data-id="fireplace-1" points="450,600 438.8,614 461.2,614"/>
 <polygon class="raisedItem" data-id="table-lamp-1" points="215,620 245,620 245,590 215,590"/>
-<circle class="raisedItem" data-id="ceiling-light-1" cx="450" cy="490" r="25"/>
-<polyline class="raisedItem" data-id="ceiling-light-1" points="432.32,472.32 467.68,507.68"/>
-<polyline class="raisedItem" data-id="ceiling-light-1" points="432.32,507.68 467.68,472.32"/>
-<polyline class="itemFront" data-id="sofa-1" points="340,445 560,445"/>
+<circle class="ceilingFixture" data-id="ceiling-light-1" cx="450" cy="490" r="25"/>
+<polyline class="ceilingFixture" data-id="ceiling-light-1" points="432.32,472.32 467.68,507.68"/>
+<polyline class="ceilingFixture" data-id="ceiling-light-1" points="432.32,507.68 467.68,472.32"/>
 <polygon class="itemFront" data-id="sofa-1" points="450,445 461.2,431 438.8,431"/>
-<polyline class="itemFront" data-id="armchair-1" points="372.5,537.5 287.5,537.5"/>
 <polygon class="itemFront" data-id="armchair-1" points="330,537.5 318.8,551.5 341.2,551.5"/>
-<polyline class="itemFront" data-id="armchair-2" points="612.5,537.5 527.5,537.5"/>
 <polygon class="itemFront" data-id="armchair-2" points="570,537.5 558.8,551.5 581.2,551.5"/>
-<polyline class="itemFront" data-id="side-table-1" points="255,580 205,580"/>
 <polygon class="itemFront" data-id="side-table-1" points="230,580 218.8,594 241.2,594"/>
-<polyline class="itemFront" data-id="bookshelf-1" points="185,320 185,220"/>
 <polygon class="itemFront" data-id="bookshelf-1" points="185,270 172.75,260.2 172.75,279.8"/>
-<polyline class="itemFront" data-id="bookshelf-2" points="185,460 185,360"/>
 <polygon class="itemFront" data-id="bookshelf-2" points="185,410 172.75,400.2 172.75,419.8"/>
 <polyline class="wall" points="369,150 150,150 150,650 750,650 750,570"/>
 <polyline class="wall" points="750,450 750,350 500,350 500,150 460,150"/>
@@ -107,7 +102,6 @@
 <polyline class="opening" data-id="passage-1" points="753,570 747,570"/>
 <polyline class="opening" data-id="passage-1" points="753,450 747,450"/>
 <polygon class="raisedItem" data-id="tv-1" points="505,641 395,641 395,647 505,647"/>
-<polyline class="itemFront" data-id="tv-1" points="505,641 395,641"/>
 <polygon class="itemFront" data-id="tv-1" points="450,641 448.32,643.1 451.68,643.1"/>
 <polyline class="dimension" data-id="wall-1" points="105,150 105,650"/>
 <polyline class="dimension" data-id="wall-1" points="111,150 99,150"/>
@@ -148,21 +142,11 @@
 <circle class="ruler" cx="150" cy="150" r="4"/>
 <polyline class="ruler" points="143,150 157,150"/>
 <polyline class="ruler" points="150,143 150,157"/>
-<polyline class="label" data-id="side-table-1" points="230,605 230,572"/>
-<circle class="label" data-id="side-table-1" cx="230" cy="605" r="1.8"/>
-<polyline class="label" data-id="table-lamp-1" points="230,614 263.09,628.59"/>
-<circle class="label" data-id="table-lamp-1" cx="230" cy="614" r="1.8"/>
-<polyline class="label" data-id="bookshelf-1" points="167.5,270 192.15,324.16"/>
-<circle class="label" data-id="bookshelf-1" cx="167.5" cy="270" r="1.8"/>
-<polyline class="label" data-id="bookshelf-2" points="167.5,410 192.15,464.16"/>
-<circle class="label" data-id="bookshelf-2" cx="167.5" cy="410" r="1.8"/>
-<polyline class="label" data-id="plant-1" points="180,180 197.41,213.9"/>
-<circle class="label" data-id="plant-1" cx="180" cy="180" r="1.8"/>
-<polyline class="label" data-id="ceiling-light-1" points="450,490 450,523"/>
-<circle class="label" data-id="ceiling-light-1" cx="450" cy="490" r="1.8"/>
+<polyline class="label" data-id="table-lamp-1" points="230,605 263.09,628.59"/>
+<circle class="label" data-id="table-lamp-1" cx="230" cy="605" r="1.8"/>
 <polyline class="label" data-id="tv-1" points="450,644 489.78,597.5"/>
 <circle class="label" data-id="tv-1" cx="450" cy="644" r="1.8"/>
-<polyline class="label" data-id="fireplace-1" points="450,625 450,580"/>
+<polyline class="label" data-id="fireplace-1" points="450,625 483.11,529.83"/>
 <circle class="label" data-id="fireplace-1" cx="450" cy="625" r="1.8"/>
 <text class="label on-ground" x="25" y="29.55" font-size="13" font-weight="bold">Living room, L-shaped — TV over the fireplace</text>
 <text class="label on-ground" x="25" y="45.85" font-size="11">VALID · soft score 0.97</text>
@@ -204,12 +188,12 @@
 <text class="label on-item" data-id="sofa-1" x="450" y="401.18" font-size="10.5" text-anchor="middle">sofa-1</text>
 <text class="label on-item" data-id="armchair-1" x="330" y="583.67" font-size="10.5" text-anchor="middle">armchair-1</text>
 <text class="label on-item" data-id="armchair-2" x="570" y="583.67" font-size="10.5" text-anchor="middle">armchair-2</text>
-<text class="label on-floor" data-id="side-table-1" x="230" y="569.38" font-size="10.5" text-anchor="middle">side-table-1</text>
+<text class="label on-floor" data-id="bookshelf-1" x="189" y="273.68" font-size="10.5">bookshelf-1</text>
+<text class="label on-floor" data-id="bookshelf-2" x="189" y="413.68" font-size="10.5">bookshelf-2</text>
+<text class="label on-floor" data-id="side-table-1" x="230" y="573.38" font-size="10.5" text-anchor="middle">side-table-1</text>
+<text class="label on-floor" data-id="ceiling-light-1" x="479" y="493.68" font-size="10.5">ceiling-light-1</text>
+<text class="label on-floor" data-id="plant-1" x="180" y="213.98" font-size="10.5" text-anchor="middle">plant-1</text>
 <text class="label on-floor" data-id="table-lamp-1" x="302.15" y="638.56" font-size="10.5" text-anchor="middle">table-lamp-1</text>
-<text class="label on-floor" data-id="bookshelf-1" x="227.96" y="334.13" font-size="10.5" text-anchor="middle">bookshelf-1</text>
-<text class="label on-floor" data-id="bookshelf-2" x="227.96" y="474.13" font-size="10.5" text-anchor="middle">bookshelf-2</text>
-<text class="label on-floor" data-id="plant-1" x="220.2" y="223.87" font-size="10.5" text-anchor="middle">plant-1</text>
-<text class="label on-floor" data-id="ceiling-light-1" x="450" y="532.98" font-size="10.5" text-anchor="middle">ceiling-light-1</text>
 <text class="label on-floor" data-id="tv-1" x="502.8" y="594.87" font-size="10.5" text-anchor="middle">tv-1</text>
-<text class="label on-floor" data-id="fireplace-1" x="450" y="577.38" font-size="10.5" text-anchor="middle">FIREPLACE fireplace-1</text>
+<text class="label on-floor" data-id="fireplace-1" x="551.47" y="527.21" font-size="10.5" text-anchor="middle">FIREPLACE fireplace-1</text>
 </svg>

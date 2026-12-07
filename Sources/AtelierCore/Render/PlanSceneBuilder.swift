@@ -131,6 +131,11 @@ struct SceneBuilder {
         PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: isBlueprint)
     }
     static let minimumInsideLabelSide = 0.5
+    /// The blueprint look labels an item inside itself from 2 ft on its short side (decision 409).
+    static let blueprintMinimumInsideLabelSide = 0.6096
+    var minimumInsideLabelSide: Double {
+        isBlueprint ? SceneBuilder.blueprintMinimumInsideLabelSide : SceneBuilder.minimumInsideLabelSide
+    }
 
     struct Layers {
         var floor: [PlanScene.Element] = []
@@ -777,18 +782,20 @@ struct SceneBuilder {
         let center = scenePoint(item.position)
         let radius = min(item.size.width, item.size.depth) / 2 * scale
         let arm = radius * 0.7071
+        // The blueprint look draws it as a fixture symbol of its own (decision 409).
+        let style: PlanScene.StyleClass = isBlueprint ? .ceilingFixture : .raisedItem
         return [
-            PlanScene.Element(.circle(center: center, radius: radius), style: .raisedItem, subject: item.id),
+            PlanScene.Element(.circle(center: center, radius: radius), style: style, subject: item.id),
             PlanScene.Element(
                 .polyline([
                     PlanScene.Point(x: center.x - arm, y: center.y - arm),
                     PlanScene.Point(x: center.x + arm, y: center.y + arm),
-                ]), style: .raisedItem, subject: item.id),
+                ]), style: style, subject: item.id),
             PlanScene.Element(
                 .polyline([
                     PlanScene.Point(x: center.x - arm, y: center.y + arm),
                     PlanScene.Point(x: center.x + arm, y: center.y - arm),
-                ]), style: .raisedItem, subject: item.id),
+                ]), style: style, subject: item.id),
         ]
     }
 
@@ -805,17 +812,20 @@ struct SceneBuilder {
             center: back + box.forward * (face + depth / 2), width: box.width, depth: depth, yawDegrees: box.yawDegrees)
     }
 
-    /// A thick line along the front edge and a small triangle pointing out of it.
+    /// A thick line along the front edge and a small triangle pointing out of it; in the blueprint look the triangle
+    /// alone (decision 409).
     func frontMarker(of box: OrientedBox, subject: String) -> [PlanScene.Element] {
         let front = box.frontEdge
         let height = min(0.14, box.depth * 0.35, box.width * 0.35)
         let apex = front.midpoint
         let base = apex - box.forward * height
         let triangle = [apex, base + box.right * (height * 0.8), base - box.right * (height * 0.8)]
+        let marker = PlanScene.Element(.polygon(triangle.map(scenePoint)), style: .itemFront, subject: subject)
+        guard !isBlueprint else { return [marker] }
         return [
             PlanScene.Element(
                 .polyline([scenePoint(front.a), scenePoint(front.b)]), style: .itemFront, subject: subject),
-            PlanScene.Element(.polygon(triangle.map(scenePoint)), style: .itemFront, subject: subject),
+            marker,
         ]
     }
 
@@ -994,12 +1004,17 @@ struct SceneBuilder {
         for item in ordered {
             let short = min(item.size.width, item.size.depth)
             // A ceiling light's symbol would be hidden by its own label, so it always gets a leader.
-            if short >= SceneBuilder.minimumInsideLabelSide, item.kind != .ceilingLight,
+            if short >= minimumInsideLabelSide, item.kind != .ceilingLight,
                 placeInside(SceneBuilder.lineVariants(item.id), subject: item.id, box: drawnBox(of: item))
             {
                 continue
             }
             pending.append(item)
+        }
+        // In the blueprint look a small item is labeled just outside itself when a spot is clear, and takes a
+        // leader only when none is (decision 409).
+        if isBlueprint {
+            pending = pending.filter { !placeBeside($0) }
         }
         for item in layout.items where pending.contains(where: { $0.id == item.id }) {
             placeLeader([item.id], subject: item.id, box: drawnBox(of: item), isCircle: item.kind == .ceilingLight)

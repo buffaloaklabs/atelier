@@ -179,4 +179,47 @@ extension SceneBuilder {
                 monospaced: true, vertical: vertical)
         )
     }
+
+    // MARK: Items beside themselves (decision 409)
+
+    /// Scene units between an item's drawn box and a label placed beside it.
+    static let besideGap = 4.0
+
+    /// Labels a small item just outside its drawn box, with no leader: below, above, right and left of it (a ceiling
+    /// light: right, left, below, above), at each size, the first spot clear of every label, line and other item.
+    /// Returns whether it did.
+    mutating func placeBeside(_ item: PlacedItem) -> Bool {
+        let corners = drawnBox(of: item).corners.map(px)
+        let minX = corners.map(\.x).min() ?? 0
+        let maxX = corners.map(\.x).max() ?? 0
+        let minZ = corners.map(\.z).min() ?? 0
+        let maxZ = corners.map(\.z).max() ?? 0
+        let gap = SceneBuilder.besideGap
+        let lines = [item.id]
+        for size in labelSizes {
+            let height = PlanScene.lineHeight * size
+            let below = LabelPlacer.Candidate(
+                lines: lines, position: PlanScene.Point(x: (minX + maxX) / 2, y: maxZ + gap + height / 2),
+                anchor: .middle, fontSize: size, cost: 0, monospaced: true)
+            let above = LabelPlacer.Candidate(
+                lines: lines, position: PlanScene.Point(x: (minX + maxX) / 2, y: minZ - gap - height / 2),
+                anchor: .middle, fontSize: size, cost: 0, monospaced: true)
+            let right = LabelPlacer.Candidate(
+                lines: lines, position: PlanScene.Point(x: maxX + gap, y: (minZ + maxZ) / 2), anchor: .start,
+                fontSize: size, cost: 0, monospaced: true)
+            let left = LabelPlacer.Candidate(
+                lines: lines, position: PlanScene.Point(x: minX - gap, y: (minZ + maxZ) / 2), anchor: .end,
+                fontSize: size, cost: 0, monospaced: true)
+            let order = item.kind == .ceilingLight ? [right, left, below, above] : [below, above, right, left]
+            if let chosen = order.first(where: { candidate in
+                placer.isFree(candidate.box)
+                    && placer.penalty(for: candidate.box, ignoring: item.id, hardOnly: true) == 0
+                    && !placer.obstacles.contains { $0.owner == item.id && $0.shape.overlaps(candidate.box.shape) }
+            }) {
+                addLabel(chosen, subject: item.id)
+                return true
+            }
+        }
+        return false
+    }
 }
