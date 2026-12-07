@@ -16,10 +16,10 @@
             HSplitView {
                 if model.showsSidebar {
                     Sidebar(model: model)
-                        .frame(minWidth: 170, idealWidth: 190, maxWidth: 240)
+                        .frame(minWidth: 170, idealWidth: 190, maxWidth: 240, maxHeight: .infinity)
                 }
                 center
-                    .frame(minWidth: 480, maxWidth: .infinity)
+                    .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
                     .layoutPriority(1)
                     // On the center pane, since one view takes one sheet: the repair sheet is on the split.
                     .sheet(isPresented: improvePresented) {
@@ -37,7 +37,7 @@
                         }
                     }
                 inspector
-                    .frame(minWidth: 280, idealWidth: 310, maxWidth: 340)
+                    .frame(minWidth: 280, idealWidth: 310, maxWidth: 340, maxHeight: .infinity)
                     // On the inspector, since one view takes one sheet (decision 289).
                     .sheet(isPresented: $model.showsStyleGallery) {
                         StyleGallery(model: model)
@@ -51,6 +51,9 @@
                         }
                     }
             }
+            // The split and each pane fill the window: an `HSplitView` takes its panes' ideal height, which with no
+            // room selected is a short band of empty states in the middle of the window (decision 390).
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .toolbar { StudioToolbar(model: model) }
             // Closing the window during a run asks first (decision 376).
             .background { WindowCloseGuardInstaller() }
