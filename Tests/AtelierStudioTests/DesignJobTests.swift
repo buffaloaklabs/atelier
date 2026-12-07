@@ -67,6 +67,20 @@ final class DesignJobTests: @unchecked Sendable {
         #expect(try library.record(record.id) == record)
     }
 
+    @Test func aCallIsTimedByTheWallClockNotTheNamingClock() async throws {
+        let designer = StandInDesigner(["none": .layout("good")])
+        let events = Events()
+        let before = Date()
+        _ = await run([nil], designer: designer, events: events)
+        let since = events.all.compactMap { event -> Date? in
+            if case .calling(_, let since) = event { return since }
+            return nil
+        }
+        #expect(since.count == 1)
+        #expect(since.allSatisfy { $0 >= before && $0 <= Date() })
+        #expect(try names().contains("none-20261205-1432"))
+    }
+
     @Test func anInvalidResultIsRepaired() async throws {
         let designer = StandInDesigner(["none": .layout("chair-in-door-swing")])
         let record = await run([nil], designer: designer)

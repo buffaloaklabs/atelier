@@ -132,7 +132,9 @@ public enum DesignJob {
                             room: room.room, brief: styled, modelName: request.modelName, path: request.path,
                             attachPlanImage: request.attachPlanImage, playbook: playbook)
                         group.addTask {
-                            progress(.calling(attempt: index, since: now()))
+                            // The card's elapsed time is the wall clock's; `now` names the layouts, and `--now`
+                            // fixes it for screenshots.
+                            progress(.calling(attempt: index, since: Date()))
                             let result = await designer.design(call) { stage in
                                 if stage == .solving { progress(.solving(attempt: index)) }
                             }
