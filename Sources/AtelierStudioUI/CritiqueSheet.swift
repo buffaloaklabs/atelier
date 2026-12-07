@@ -116,7 +116,8 @@
         }
     }
 
-    /// `CritiqueLoop.roundLimit`, which the views cannot import.
+    /// `CritiqueLoop.roundLimit`, which the views cannot import, since they link no model (decision 310);
+    /// `CritiqueRoundLimitTests` in `AtelierStudioModelsTests`, which links both, holds the two equal.
     enum CritiqueLoopLimit {
         static let rounds = 3
     }
