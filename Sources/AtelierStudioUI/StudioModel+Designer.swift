@@ -205,7 +205,7 @@
         }
 
         /// What else holds the window: a drag, a sheet, an answer being written.
-        private func sheetBlock(besides own: DesignerSheetKind?) -> String? {
+        func sheetBlock(besides own: DesignerSheetKind?) -> String? {
             if isDragging { return "Finish the drag first." }
             if repairProposal != nil || improvementProposal != nil || isRepairing || isImproving {
                 return "Close the Repair or Improve sheet first."
@@ -221,7 +221,7 @@
         private func designerSheetBlock(besides own: DesignerSheetKind?) -> String? {
             let isUp =
                 (designerSheet != nil && own != .designer) || (critiqueSheet != nil && own != .critique)
-                || showsModelCalls || showsCritiqueResult
+                || showsModelCalls || showsCritiqueResult || sendState != nil
             return isUp ? "Close the open sheet first." : nil
         }
 
@@ -594,6 +594,7 @@
             deadline.cancel()
             signal.finish()
             await endChildProcesses()
+            await closeSendSession()
         }
     }
 #endif

@@ -4,7 +4,8 @@
     import SwiftUI
 
     /// Quitting, or closing the window, while something the app started is under way (decision 376): a CLI leads its
-    /// own process group, so the app's exit does not end it. The question is asked first; Stop and Quit stops the run
+    /// own process group, so the app's exit does not end it. A send's session is closed on the way out without a
+    /// question (decision 394). The question is asked first; Stop and Quit stops the run
     /// and the extraction, waits for their calls to end their CLIs, ends any CLI left, and then quits. Cancel leaves
     /// everything running and the window open. Public so the app's `@main` type can set it with
     /// `@NSApplicationDelegateAdaptor`, which SwiftUI reads only there.
@@ -45,7 +46,17 @@
             case .stopping: return .terminateCancel
             case .none: break
             }
-            guard let question = model.quitQuestion else { return .terminateNow }
+            guard let question = model.quitQuestion else {
+                // A send's session alone asks nothing: it is closed, at most 3 s, before the reply (decision 394).
+                guard model.hasSendSession else { return .terminateNow }
+                model.quitStop = .stopping
+                Task {
+                    await model.closeSendSession()
+                    model.quitStop = .stopped
+                    reply(true)
+                }
+                return .terminateLater
+            }
             guard confirm(question) else { return .terminateCancel }
             model.quitStop = .stopping
             Task {
@@ -69,7 +80,11 @@
             case .stopping: return false
             case .none: break
             }
-            guard let question = model.quitQuestion else { return true }
+            guard let question = model.quitQuestion else {
+                // The window closes at once; its send's session is closed behind it (decision 394).
+                if model.hasSendSession { Task { await model.closeSendSession() } }
+                return true
+            }
             guard confirm(question) else { return false }
             model.quitStop = .stopping
             Task {

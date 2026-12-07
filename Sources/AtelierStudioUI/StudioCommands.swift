@@ -31,6 +31,12 @@
                 }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(launch.model?.canImport != true)
+                // The layout as it stands, written as USDZ wherever the save panel says (decision 392).
+                Button("Export USDZ…") {
+                    if let model = launch.model { ExportPanel.run(model) }
+                }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(launch.model?.canSend != true)
             }
             CommandMenu("Layout") {
                 if let model = launch.model {
@@ -137,6 +143,9 @@
             .disabled(!model.canChangeStyle)
             Button("Choose Piece…") { model.openPiecePicker() }
                 .disabled(!model.canChoosePiece)
+            Divider()
+            Button("Send to Vision Pro") { Task { await model.sendToVisionPro() } }
+                .disabled(!model.canSend)
             Divider()
             // Repair and Improve never run together (decision 271).
             Button("Repair…") { Task { await model.proposeRepair() } }

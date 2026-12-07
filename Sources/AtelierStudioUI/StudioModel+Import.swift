@@ -38,6 +38,7 @@
         var canImport: Bool {
             !isDragging && repairProposal == nil && improvementProposal == nil && mode != .compareAll
                 && !isReadingImport && piecePicker == nil && pieceSheet == nil && !showsStyleGallery
+                && sendState == nil
         }
 
         var importLibrary: ImportLibrary { ImportLibrary(house: house) }

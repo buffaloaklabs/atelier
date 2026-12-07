@@ -383,6 +383,28 @@
         /// Where a confirmed quit stands, so the question is asked once (decision 381).
         @ObservationIgnored var quitStop = QuitStop.none
 
+        // MARK: Sending to Vision Pro (`StudioModel+Vision`)
+
+        /// The Send sheet; `nil` when it is down.
+        var sendState: SendState?
+        /// Whether the system's device picker is up, from the Send sheet's Choose Vision Pro….
+        var showsDevicePicker = false
+        /// The file Quick Look shows on the Mac; `nil` when its panel is down.
+        var quickLookURL: URL?
+        /// Whether a send opens Quick Look on the file; off in tests and under `--screenshot` (decision 394).
+        @ObservationIgnored var opensQuickLook = false
+        /// Where the Send sheet's toggles are remembered: the app's defaults, a suite of its own in tests.
+        @ObservationIgnored var sendDefaults = UserDefaults.standard
+        /// Makes the sender on the first send: `LiveSpatialPreview`, or a stand-in in tests and with
+        /// `--spatial-preview` (decision 393).
+        @ObservationIgnored var makeSpatialSender: @MainActor () -> any SpatialPreviewSending = { LiveSpatialPreview() }
+        /// The sender, once the first send has made it.
+        @ObservationIgnored var spatialSenderIfMade: (any SpatialPreviewSending)?
+        /// The last file written for a send, which Choose Vision Pro… sends again.
+        @ObservationIgnored var lastSendPayload: SendPayload?
+        /// Bumped by each export and send, so a result that lands after a newer one started is dropped.
+        @ObservationIgnored var sendGeneration = 0
+
         /// A quit or close the person confirmed: `.stopping` while `stopEverything` runs, `.stopped` once it has.
         enum QuitStop: Sendable {
             case none
@@ -999,7 +1021,7 @@
         /// never run together (decision 271).
         var canRepair: Bool {
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
-                && !isDragging && mode == .edit && !showsStyleGallery
+                && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.

@@ -134,6 +134,13 @@ mac-app-shots:
     "${shot_env[@]}" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --design --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,mid-century-modern,classical-symmetry,none --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-designing.png"
     "${shot_env[@]}" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --design --design-brief "A reading corner by the window, and movies at night." --design-styles japandi,none --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-designed.png"
     "${shot_env[@]}" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z --screenshot "$PWD/build/screenshots/living-rect-critique.png"
+    # Send to Vision Pro over a made-up headset (`--spatial-preview`), so no launch reaches a real one, with the data
+    # directory under `build/` (decision 393).
+    rm -rf build/send-shot-data && mkdir -p build/send-shot-data
+    send_env=(env ATELIER_DATA_DIR="$PWD/build/send-shot-data")
+    "${send_env[@]}" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --send-to-vision-pro --spatial-preview none --screenshot "$PWD/build/screenshots/living-rect-send.png"
+    "${send_env[@]}" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --send-to-vision-pro --spatial-preview connected --screenshot "$PWD/build/screenshots/living-rect-sent.png"
+    "${send_env[@]}" "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout chair-in-door-swing --send-to-vision-pro --spatial-preview none --screenshot "$PWD/build/screenshots/living-rect-send-invalid.png"
     # A house with no rooms, nothing selected: no house named, so the app makes one in a fresh data directory under
     # `build/`, never the owner's (decision 390).
     rm -rf build/empty-house-shot && mkdir -p build/empty-house-shot

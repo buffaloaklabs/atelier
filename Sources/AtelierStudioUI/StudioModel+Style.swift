@@ -36,6 +36,7 @@
         /// and no repair or Improve sheet is up, as for the other edits.
         var canChangeStyle: Bool {
             session != nil && mode == .edit && !isDragging && repairProposal == nil && improvementProposal == nil
+                && sendState == nil
         }
 
         /// Gives the active layout the style `profileID` (`nil` for none) as one undoable step, "Change Style", which

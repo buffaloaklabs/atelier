@@ -1,0 +1,278 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import AtelierUSD
+    import Foundation
+
+    /// Send to Vision Pro and File > Export USDZ… (decisions 392 to 394): the active layout as it stands exported with a
+    /// ceiling and its pieces' models under the house's `exports/`, opened in Quick Look, and sent to a headset.
+    extension StudioModel {
+        /// The Send sheet's state; `nil` when it is down.
+        struct SendState: Equatable {
+            enum Phase: Equatable {
+                /// The layout fails a hard rule: "fails 1 hard rule (Door swing clear)". Nothing is written until the
+                /// person says Send Anyway (ruling 15).
+                case confirmingInvalid(String)
+                case exporting
+                /// The file could not be written: why.
+                case exportFailed(String)
+                case sending
+                case sent(SendResult)
+                /// No Vision Pro was remembered and none is on Mac Virtual Display.
+                case noHeadset
+                /// A headset was tried and refused the room: why.
+                case failed(String)
+            }
+
+            var phase: Phase
+            /// The room's slug and the layout's name, which the sheet names.
+            var roomSlug: String
+            var variant: String
+            /// The file written, once it is.
+            var file: URL?
+            /// The export's notes and the plan's: pieces drawn as boxes, and why.
+            var notes: [String] = []
+            var includeCeiling: Bool
+            var seeThroughWalls: Bool
+            /// The invalid banner's words, carried by the sheet once an invalid layout is sent anyway.
+            var invalidBanner: String?
+
+            /// Whether an export or a send is under way, which holds the toggles and the sheet's buttons.
+            var isBusy: Bool {
+                switch phase {
+                case .exporting, .sending: true
+                default: false
+                }
+            }
+        }
+
+        /// The keys the Send sheet's toggles are remembered under (ruling 14).
+        static let sendCeilingKey = "SendIncludesCeiling"
+        static let sendSeeThroughKey = "SendSeeThroughWalls"
+
+        /// A layout is open, the terms of `canChangeStyle` hold, and no other sheet is up.
+        var canSend: Bool {
+            canChangeStyle && sendState == nil && sheetBlock(besides: nil) == nil
+        }
+
+        /// Opens the Send sheet over the active layout: asks first when it is invalid (ruling 15), else exports and
+        /// sends.
+        func sendToVisionPro() async {
+            guard canSend, let session, let selectedRoom else { return }
+            let summary = VisionExport.invalidSummary(session.report)
+            sendState = SendState(
+                phase: summary.map(SendState.Phase.confirmingInvalid) ?? .exporting, roomSlug: selectedRoom,
+                variant: session.variant, includeCeiling: rememberedCeiling, seeThroughWalls: rememberedSeeThrough,
+                invalidBanner: InspectorText.invalidBanner(session.report))
+            guard summary == nil else { return }
+            await exportAndSend()
+        }
+
+        /// After the invalid question: exports and sends all the same.
+        func sendAnyway() async {
+            guard case .confirmingInvalid? = sendState?.phase else { return }
+            sendState?.phase = .exporting
+            await exportAndSend()
+        }
+
+        /// Sends the file again to the device the person picked, remembering it once it connects.
+        func send(to picked: PickedDevice) async {
+            guard let state = sendState, !state.isBusy, let payload = lastSendPayload,
+                payload.file == state.file
+            else { return }
+            await deliver(payload, to: picked)
+        }
+
+        /// Choose Vision Pro…: the system's device picker, or a stand-in's made-up device.
+        func chooseVisionPro() async {
+            guard let state = sendState, !state.isBusy else { return }
+            if spatialSender().usesSystemPicker {
+                showsDevicePicker = true
+            } else {
+                await send(to: PickedDevice(description: StandInSpatialPreview.deviceWords, endpoint: nil))
+            }
+        }
+
+        /// Ceiling and See-through walls: remembered, and the file is written and sent again.
+        func setSendOptions(includeCeiling: Bool? = nil, seeThroughWalls: Bool? = nil) async {
+            guard var state = sendState, !state.isBusy else { return }
+            if case .confirmingInvalid = state.phase { return }
+            if let includeCeiling {
+                state.includeCeiling = includeCeiling
+                sendDefaults.set(includeCeiling, forKey: StudioModel.sendCeilingKey)
+            }
+            if let seeThroughWalls {
+                state.seeThroughWalls = seeThroughWalls
+                sendDefaults.set(seeThroughWalls, forKey: StudioModel.sendSeeThroughKey)
+            }
+            guard state != sendState else { return }
+            state.phase = .exporting
+            sendState = state
+            await exportAndSend()
+        }
+
+        /// Closes the sheet; the session, if one is open, stays until the next send, the window's close or the quit.
+        func dismissSend() {
+            guard sendState?.isBusy != true else { return }
+            sendState = nil
+            showsDevicePicker = false
+        }
+
+        /// File > Export USDZ…: the same export as a send, at `url`. Says why in `notice` when it fails; returns
+        /// whether it wrote the file.
+        @discardableResult
+        func exportUSDZ(to url: URL) async -> Bool {
+            guard let session, let selectedRoom else { return false }
+            let plan = VisionExport.plan(
+                house: house, roomSlug: selectedRoom, variant: session.variant, layout: session.layout,
+                report: session.report, catalog: PieceCatalog(house: house), includeCeiling: rememberedCeiling,
+                seeThroughWalls: rememberedSeeThrough)
+            let options = USDExportOptions(
+                includeCeiling: plan.includeCeiling, wallOpacity: plan.wallOpacity, pieceModels: plan.pieceModels)
+            let room = session.room.room
+            let layout = session.layout
+            let result = await Task.detached {
+                StudioModel.write(room: room, layout: layout, to: url, options: options)
+            }
+            .value
+            switch result {
+            case .success(let notes):
+                let all = plan.notes + notes
+                if !all.isEmpty {
+                    notice = Notice(message: "Exported \(url.lastPathComponent). " + all.joined(separator: " "))
+                }
+                return true
+            case .failure(let failure):
+                notice = Notice(message: "The USDZ file could not be written: \(failure.words)")
+                return false
+            }
+        }
+
+        /// Closes the send session, if one is open, waiting at most `bound` (decision 394).
+        func closeSendSession(bound: Duration = .seconds(3)) async {
+            guard let sender = spatialSenderIfMade, sender.hasSession else { return }
+            let (ended, signal) = AsyncStream.makeStream(of: Void.self)
+            Task {
+                await sender.closeSession()
+                signal.yield()
+            }
+            let deadline = Task {
+                try? await Task.sleep(for: bound)
+                signal.yield()
+            }
+            for await _ in ended { break }
+            deadline.cancel()
+            signal.finish()
+        }
+
+        /// Whether Choose Vision Pro… presents the system's picker: only with the live sender, once made.
+        var usesSystemPicker: Bool {
+            spatialSenderIfMade?.usesSystemPicker == true
+        }
+
+        /// Whether a send session is open, which the window's close and the quit close first.
+        var hasSendSession: Bool {
+            spatialSenderIfMade?.hasSession == true
+        }
+
+        /// The sender, made on the first send (`makeSpatialSender`), so a launch that never sends makes none.
+        func spatialSender() -> any SpatialPreviewSending {
+            if let spatialSenderIfMade { return spatialSenderIfMade }
+            let made = makeSpatialSender()
+            spatialSenderIfMade = made
+            return made
+        }
+
+        private var rememberedCeiling: Bool {
+            sendDefaults.object(forKey: StudioModel.sendCeilingKey) as? Bool ?? true
+        }
+
+        private var rememberedSeeThrough: Bool {
+            sendDefaults.bool(forKey: StudioModel.sendSeeThroughKey)
+        }
+
+        /// Writes the layout as it stands to `<house>/exports/<room>/<variant>.usdz`, opens it in Quick Look, and sends
+        /// it to the remembered or mirrored headset.
+        private func exportAndSend() async {
+            guard let state = sendState, let session, selectedRoom == state.roomSlug,
+                session.variant == state.variant
+            else {
+                sendState?.phase = .exportFailed("The layout is no longer open.")
+                return
+            }
+            let plan = VisionExport.plan(
+                house: house, roomSlug: state.roomSlug, variant: state.variant, layout: session.layout,
+                report: session.report, catalog: PieceCatalog(house: house), includeCeiling: state.includeCeiling,
+                seeThroughWalls: state.seeThroughWalls)
+            let options = USDExportOptions(
+                includeCeiling: plan.includeCeiling, wallOpacity: plan.wallOpacity, pieceModels: plan.pieceModels)
+            let room = session.room.room
+            let layout = session.layout
+            let file = plan.file
+            sendGeneration += 1
+            let generation = sendGeneration
+            let result = await Task.detached {
+                do {
+                    try FileManager.default.createDirectory(
+                        at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                } catch {
+                    return Result<[String], WriteFailure>.failure(WriteFailure(words: error.localizedDescription))
+                }
+                return StudioModel.write(room: room, layout: layout, to: file, options: options)
+            }.value
+            guard generation == sendGeneration, sendState != nil else { return }
+            switch result {
+            case .failure(let failure):
+                sendState?.file = nil
+                sendState?.notes = plan.notes
+                sendState?.phase = .exportFailed(failure.words)
+                return
+            case .success(let notes):
+                sendState?.file = file
+                sendState?.notes = plan.notes + notes
+            }
+            if opensQuickLook { quickLookURL = file }
+            let payload = SendPayload(
+                room: room, layout: layout, options: options, file: file, name: "\(state.roomSlug) – \(state.variant)")
+            lastSendPayload = payload
+            await deliver(payload, to: nil)
+        }
+
+        private func deliver(_ payload: SendPayload, to picked: PickedDevice?) async {
+            sendGeneration += 1
+            let generation = sendGeneration
+            sendState?.phase = .sending
+            let phase: SendState.Phase
+            do throws(SendError) {
+                phase = .sent(try await spatialSender().send(payload, to: picked))
+            } catch {
+                switch error {
+                case .noHeadset: phase = .noHeadset
+                case .failed(let words): phase = .failed(words)
+                }
+            }
+            guard generation == sendGeneration, sendState != nil else { return }
+            sendState?.phase = phase
+        }
+
+        /// Why a write failed, in words.
+        struct WriteFailure: Error, Sendable {
+            var words: String
+        }
+
+        /// `USDExporter.export`, its notes or why it failed in words.
+        nonisolated static func write(room: Room, layout: Layout, to url: URL, options: USDExportOptions)
+            -> Result<[String], WriteFailure>
+        {
+            do {
+                return .success(try USDExporter.export(room: room, layout: layout, to: url, options: options).notes)
+            } catch let error as USDExportError {
+                return .failure(WriteFailure(words: error.description))
+            } catch let error as ValidationError {
+                return .failure(WriteFailure(words: error.description))
+            } catch {
+                return .failure(WriteFailure(words: error.localizedDescription))
+            }
+        }
+    }
+#endif

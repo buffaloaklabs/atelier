@@ -1,0 +1,271 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import AtelierUSD
+    import AppKit
+    import Foundation
+    import SwiftUI
+    import Synchronization
+    import Testing
+    import USDKit
+
+    @testable import AtelierStudioUI
+
+    /// Send to Vision Pro and Export USDZ… over a fixture house in a temporary folder, with a stand-in headset, so the
+    /// files stay in the test's folder and nothing reaches a device (decisions 392 to 394).
+    @MainActor
+    final class StudioVisionTests {
+        private let house: House
+        private let defaults: UserDefaults
+        private let suiteName = "StudioVisionTests-\(UUID().uuidString)"
+
+        init() throws {
+            house = try smallFixtureHouse()
+            defaults = UserDefaults(suiteName: suiteName)!
+        }
+
+        deinit {
+            UserDefaults().removePersistentDomain(forName: suiteName)
+        }
+
+        private func open(
+            _ variant: String = "good", headset mode: StandInSpatialPreview.Mode = .connected
+        ) async -> (StudioModel, StandInSpatialPreview) {
+            let model = StudioModel(house: house, playbook: nil)
+            let sender = StandInSpatialPreview(mode)
+            model.makeSpatialSender = { sender }
+            model.sendDefaults = defaults
+            model.selectRoom("living-rect")
+            model.selectVariant(variant)
+            await model.waitForVariants()
+            return (model, sender)
+        }
+
+        private var exported: URL {
+            house.url.appending(path: "exports/living-rect/good.usdz")
+        }
+
+        /// Whether the file at `url` holds a prim at `path`. The stage is held while the prim is asked, since a prim
+        /// does not keep its stage alive.
+        private func hasPrim(_ path: String, in url: URL) throws -> Bool {
+            let stage = try USDStage.open(url)
+            return withExtendedLifetime(stage) { stage.prim(at: USDLayer.Path(path)).isValid }
+        }
+
+        @Test func sendingExportsWithACeilingAndSends() async throws {
+            let (model, sender) = await open()
+            await model.sendToVisionPro()
+            let state = try #require(model.sendState)
+            #expect(state.phase == .sent(SendResult(route: .usdStage, device: "Made-up Vision Pro")))
+            #expect(state.file == exported)
+            #expect(FileManager.default.fileExists(atPath: exported.path))
+            #expect(try hasPrim("/Room/Ceiling", in: exported))
+            #expect(sender.sent.count == 1)
+            #expect(sender.sent.first?.options.includeCeiling == true)
+            #expect(sender.sent.first?.file == exported)
+            #expect(model.hasSendSession)
+            // Tests never open Quick Look's panel.
+            #expect(model.quickLookURL == nil)
+        }
+
+        @Test func withoutAHeadsetTheFileIsKept() async throws {
+            let (model, _) = await open(headset: .none)
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .noHeadset)
+            #expect(model.sendState?.file == exported)
+            #expect(FileManager.default.fileExists(atPath: exported.path))
+            #expect(!model.hasSendSession)
+        }
+
+        @Test func choosingAVisionProAfterNoHeadsetSendsToIt() async throws {
+            let (model, sender) = await open(headset: .none)
+            await model.sendToVisionPro()
+            await model.chooseVisionPro()
+            #expect(model.sendState?.phase == .sent(SendResult(route: .usdStage, device: "Made-up Vision Pro")))
+            #expect(sender.sent.count == 1)
+            #expect(!model.showsDevicePicker)
+        }
+
+        @Test func aFailedSendKeepsTheFile() async throws {
+            let (model, _) = await open(headset: .failing)
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .failed(StandInSpatialPreview.failureWords))
+            #expect(FileManager.default.fileExists(atPath: exported.path))
+        }
+
+        @Test func anInvalidLayoutAsksFirst() async throws {
+            let (model, sender) = await open("chair-in-door-swing")
+            await model.sendToVisionPro()
+            let name = RuleCatalog.displayName(of: DoorSwingClearRule().id)
+            #expect(model.sendState?.phase == .confirmingInvalid("fails 1 hard rule (\(name))"))
+            let file = house.url.appending(path: "exports/living-rect/chair-in-door-swing.usdz")
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+            #expect(sender.sent.isEmpty)
+            await model.sendAnyway()
+            #expect(FileManager.default.fileExists(atPath: file.path))
+            #expect(model.sendState?.invalidBanner?.contains(name) == true)
+            #expect(sender.sent.count == 1)
+        }
+
+        @Test func cancelingTheQuestionWritesNothing() async throws {
+            let (model, sender) = await open("chair-in-door-swing")
+            await model.sendToVisionPro()
+            model.dismissSend()
+            #expect(model.sendState == nil)
+            #expect(sender.sent.isEmpty)
+            #expect(!FileManager.default.fileExists(atPath: house.url.appending(path: "exports").path))
+        }
+
+        @Test func sendingSendsTheLayoutAsItStands() async throws {
+            let (model, sender) = await open()
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.325, z: 3.325)))
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .sent(SendResult(route: .usdStage, device: "Made-up Vision Pro")))
+            let sent = try #require(sender.sent.first)
+            #expect(sent.layout.item("armchair-1")?.position == Vec2(x: 3.325, z: 3.325))
+            let stage = try USDStage.open(exported)
+            // USD's row-vector matrices keep the translation in the last row.
+            let local = try #require(stage.prim(at: USDLayer.Path("/Room/Items/armchair_1")).transform())
+            #expect(abs(local[3][0] - 3.325) < 1e-9)
+            #expect(abs(local[3][2] - 3.325) < 1e-9)
+            withExtendedLifetime(stage) {}
+        }
+
+        @Test func togglingTheCeilingExportsAgain() async throws {
+            let (model, sender) = await open()
+            await model.sendToVisionPro()
+            await model.setSendOptions(includeCeiling: false)
+            #expect(model.sendState?.includeCeiling == false)
+            #expect(!(try hasPrim("/Room/Ceiling", in: exported)))
+            #expect(sender.sent.count == 2)
+            #expect(sender.sent.last?.options.includeCeiling == false)
+            #expect(sender.closedSessions == 1)
+            // Remembered for the next send.
+            model.dismissSend()
+            await model.sendToVisionPro()
+            #expect(model.sendState?.includeCeiling == false)
+        }
+
+        @Test func seeThroughWallsDrawTheWallsAtTheCheckpointsOpacity() async throws {
+            let (model, sender) = await open()
+            await model.sendToVisionPro()
+            await model.setSendOptions(seeThroughWalls: true)
+            #expect(sender.sent.last?.options.wallOpacity == 0.4)
+        }
+
+        @Test func dismissingTheSheetKeepsTheSession() async throws {
+            let (model, sender) = await open()
+            await model.sendToVisionPro()
+            model.dismissSend()
+            #expect(model.sendState == nil)
+            #expect(model.hasSendSession)
+            #expect(sender.closedSessions == 0)
+        }
+
+        @Test func anotherSheetHoldsTheSend() async throws {
+            let (model, sender) = await open()
+            await model.sendToVisionPro()
+            #expect(!model.canSend)
+            #expect(!model.canDesign || model.designBlock != nil)
+            model.dismissSend()
+            #expect(model.canSend)
+            #expect(sender.sent.count == 1)
+        }
+
+        @Test func exportUSDZWritesWhereAsked() async throws {
+            let (model, sender) = await open()
+            let url = try temporaryDirectory().appending(path: "living-rect-good.usdz")
+            #expect(await model.exportUSDZ(to: url))
+            #expect(try hasPrim("/Room/Ceiling", in: url))
+            #expect(sender.sent.isEmpty)
+            #expect(!model.hasSendSession)
+        }
+
+        @Test func aFailedExportSaysWhy() async throws {
+            let (model, _) = await open()
+            let url = try temporaryDirectory().appending(path: "missing/living-rect-good.usdz")
+            #expect(!(await model.exportUSDZ(to: url)))
+            #expect(model.notice?.message.contains("could not be written") == true)
+        }
+
+        @Test func closingTheWindowClosesTheSession() async throws {
+            let (model, sender) = await open()
+            await model.sendToVisionPro()
+            let closes = StudioQuit.shouldClose(
+                model: model, services: StudioServices(), confirm: { _ in false }, quit: {})
+            #expect(closes)
+            for _ in 0..<500 where sender.hasSession { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(sender.closedSessions == 1)
+            #expect(!model.hasSendSession)
+        }
+
+        @Test func quittingClosesTheSessionBeforeReplying() async throws {
+            let (model, sender) = await open()
+            await model.sendToVisionPro()
+            let asked = Mutex(false)
+            let replied = Mutex<Bool?>(nil)
+            let answer = StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(),
+                confirm: { _ in
+                    asked.withLock { $0 = true }
+                    return false
+                },
+                reply: { quit in
+                    // The session is closed before the reply.
+                    #expect(!sender.hasSession)
+                    replied.withLock { $0 = quit }
+                })
+            #expect(answer == .terminateLater)
+            for _ in 0..<500 where replied.withLock({ $0 }) == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(replied.withLock { $0 } == true)
+            #expect(sender.closedSessions == 1)
+            // An open session alone is not worth a question: the headset's daemon ends it when the app exits.
+            #expect(!asked.withLock { $0 })
+        }
+
+        @Test func quittingWithNoSessionQuitsAtOnce() async throws {
+            let (model, _) = await open()
+            let answer = StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(), confirm: { _ in false }, reply: { _ in })
+            #expect(answer == .terminateNow)
+        }
+
+        @Test func noSenderIsMadeUntilTheFirstSend() async throws {
+            let model = StudioModel(house: house, playbook: nil)
+            let made = Mutex(0)
+            model.makeSpatialSender = {
+                made.withLock { $0 += 1 }
+                return StandInSpatialPreview(.connected)
+            }
+            model.sendDefaults = defaults
+            model.selectRoom("living-rect")
+            model.selectVariant("good")
+            await model.waitForVariants()
+            #expect(!model.hasSendSession)
+            #expect(made.withLock { $0 } == 0)
+            await model.sendToVisionPro()
+            #expect(made.withLock { $0 } == 1)
+        }
+
+        @Test func everyPhaseOfTheSheetLaysOut() async throws {
+            let (model, _) = await open()
+            await model.sendToVisionPro()
+            let base = try #require(model.sendState)
+            let phases: [StudioModel.SendState.Phase] = [
+                .confirmingInvalid("fails 1 hard rule (Door swing clear)"), .exporting, .exportFailed("No room."),
+                .sending, .sent(SendResult(route: .document, device: "Made-up Vision Pro")), .noHeadset,
+                .failed(StandInSpatialPreview.failureWords),
+            ]
+            for phase in phases {
+                var state = base
+                state.phase = phase
+                state.notes = ["Harbor Sofa is drawn as a box: The piece has no model."]
+                let host = NSHostingView(rootView: SendSheet(model: model, state: state))
+                host.frame = NSRect(x: 0, y: 0, width: 520, height: 400)
+                host.layoutSubtreeIfNeeded()
+                #expect(host.fittingSize.height > 0)
+            }
+            #expect(SendSheetText.sentDetail(SendResult(route: .usdStage, device: "x")).contains("live stage"))
+        }
+    }
+#endif

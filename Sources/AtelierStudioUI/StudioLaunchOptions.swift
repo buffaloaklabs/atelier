@@ -82,6 +82,11 @@
         var critique: [String]?
         /// `--critique-result`: open the critique's result sheet when it ends.
         var critiqueResult = false
+        /// `--send-to-vision-pro`: open the Send sheet over the layout at launch (decision 393).
+        var sendToVisionPro = false
+        /// `--spatial-preview <none|connected|failing>`: a made-up headset in place of `SpatialPreview`, which
+        /// `--send-to-vision-pro` needs, so no launch from the command line reaches a real one.
+        var spatialPreview: StandInSpatialPreview.Mode?
 
         struct FoundChoice: Sendable, Equatable {
             var index: Int
@@ -213,6 +218,26 @@
             if now != nil && designScript == nil { throw .conflicting("--now", "without --design-script") }
         }
 
+        /// The send's options (decision 393): `--send-to-vision-pro` and `--spatial-preview` need each other, so a
+        /// launch from the command line only ever sends to a made-up headset; the send excludes every other mode or
+        /// sheet, and needs a house.
+        func checkSendOptions() throws(ParseError) {
+            if spatialPreview != nil && !sendToVisionPro {
+                throw .conflicting("--spatial-preview", "without --send-to-vision-pro")
+            }
+            guard sendToVisionPro else { return }
+            if spatialPreview == nil { throw .conflicting("--send-to-vision-pro", "without --spatial-preview") }
+            let others: [(Bool, String)] = [
+                (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
+                (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (pieceProposal != nil, "--piece-proposal"),
+                (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
+                (annotate != nil, "--annotate"),
+                (designerSheet, "--designer-sheet"), (design, "--design"), (critique != nil, "--critique"),
+            ]
+            if let other = others.first(where: \.0) { throw .conflicting("--send-to-vision-pro", other.1) }
+            if house == nil && fixtureHouse == nil { throw .missingValue("--house") }
+        }
+
         enum ParseError: Error, Sendable, Equatable, CustomStringConvertible {
             case unknownOption(String)
             case missingValue(String)
@@ -316,6 +341,13 @@
                     let text = try value(for: argument)
                     options.critique = text.split(separator: ",").map(String.init)
                 case "--critique-result": options.critiqueResult = true
+                case "--send-to-vision-pro": options.sendToVisionPro = true
+                case "--spatial-preview":
+                    let text = try value(for: argument)
+                    guard let mode = StandInSpatialPreview.Mode(rawValue: text) else {
+                        throw .invalidValue(argument, text)
+                    }
+                    options.spatialPreview = mode
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--move":
                     let text = try value(for: argument)
@@ -336,6 +368,7 @@
             }
             try options.checkImportOptions()
             try options.checkDesignerOptions()
+            try options.checkSendOptions()
             return options
         }
     }

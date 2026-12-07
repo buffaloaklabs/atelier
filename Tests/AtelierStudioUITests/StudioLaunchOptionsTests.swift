@@ -228,5 +228,36 @@
                 try StudioLaunchOptions.parse(["app", "--critique-result"])
             }
         }
+
+        @Test func launchOptionsParseTheSendFlags() throws {
+            let house = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            for mode in StandInSpatialPreview.Mode.allCases {
+                let options = try StudioLaunchOptions.parse(
+                    house + ["--send-to-vision-pro", "--spatial-preview", mode.rawValue])
+                #expect(options.sendToVisionPro)
+                #expect(options.spatialPreview == mode)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--spatial-preview", "nearby")) {
+                try StudioLaunchOptions.parse(house + ["--send-to-vision-pro", "--spatial-preview", "nearby"])
+            }
+            // Each needs the other, so no launch from the command line reaches a real headset (decision 393).
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--spatial-preview", "without --send-to-vision-pro")
+            ) {
+                try StudioLaunchOptions.parse(house + ["--spatial-preview", "none"])
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--send-to-vision-pro", "without --spatial-preview")
+            ) {
+                try StudioLaunchOptions.parse(house + ["--send-to-vision-pro"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--send-to-vision-pro", "--compare-all")) {
+                try StudioLaunchOptions.parse(
+                    house + ["--send-to-vision-pro", "--spatial-preview", "none", "--compare-all"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.missingValue("--house")) {
+                try StudioLaunchOptions.parse(["app", "--send-to-vision-pro", "--spatial-preview", "none"])
+            }
+        }
     }
 #endif

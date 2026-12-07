@@ -1,5 +1,6 @@
 #if os(macOS)
     import AtelierStudio
+    import QuickLook
     import SwiftUI
 
     /// The studio's window, concept A's plan table (decision 249): the house's rooms on the left, the edited plan with a
@@ -73,6 +74,15 @@
             .background {
                 Color.clear.sheet(isPresented: critiquePresented) { CritiqueSheet(model: model) }
             }
+            // Send to Vision Pro (decisions 392 to 395), and Quick Look on the file it wrote.
+            .background {
+                Color.clear.sheet(isPresented: sendPresented) {
+                    if let state = model.sendState {
+                        SendSheet(model: model, state: state)
+                    }
+                }
+            }
+            .quickLookPreview($model.quickLookURL)
             .background {
                 Color.clear.sheet(isPresented: critiqueResultPresented) {
                     if let run = model.designRun, let summary = run.critique {
@@ -80,6 +90,10 @@
                     }
                 }
             }
+        }
+
+        private var sendPresented: Binding<Bool> {
+            Binding(get: { model.sendState != nil }, set: { if !$0 { model.dismissSend() } })
         }
 
         private var critiquePresented: Binding<Bool> {
