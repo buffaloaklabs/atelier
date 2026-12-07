@@ -89,8 +89,9 @@ mac-app-shots:
     set -o errexit -o nounset -o pipefail
     app="$(just mac-app)"
     # No launch reads or leaves saved window state, so one run killed with no window cannot leave every later launch
-    # with none (decision 387).
-    studio=("$app/Contents/MacOS/Drawing Room" -ApplePersistenceIgnoreState YES)
+    # with none (decision 387), and no argument is a file to open, which would keep the window from opening (decision
+    # 388).
+    studio=("$app/Contents/MacOS/Drawing Room" -ApplePersistenceIgnoreState YES -NSTreatUnknownArgumentsAsOpen NO)
     mkdir -p build/screenshots
     export ATELIER_FIXTURES_DIR="$PWD/Fixtures"
     "${studio[@]}" --fixture-house "$PWD/build/studio-house" --room living-rect --layout good --reference no-lamps --screenshot "$PWD/build/screenshots/living-rect.png"

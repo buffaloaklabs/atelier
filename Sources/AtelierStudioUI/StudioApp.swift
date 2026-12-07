@@ -49,20 +49,32 @@
                 StudioLaunch.watchdog = ScreenshotWatchdog.start(forArguments: arguments)
             }
             StudioLaunch.services = services
-            StudioApp.ignoreSavedWindowState()
+            StudioApp.registerLaunchDefaults()
         }
 
         /// The name of AppKit's default that makes a launch neither read the saved window state nor write over it: the
         /// state stays where it is, and the launch's own goes to a temporary folder.
         static let ignoreStateKey = "ApplePersistenceIgnoreState"
 
-        /// Makes every launch ignore saved window state, as `-ApplePersistenceIgnoreState YES` would, by registering
-        /// the default before AppKit reads it, which it does as the app finishes launching (decision 387). A state
-        /// saved with no window open left every later launch with no window, the studio's only one, and nothing the
-        /// window could restore is worth that: its frame is kept apart, under "NSWindow Frame studio". Registered, not
-        /// set, so nothing is written to the app's preferences and the command line can still say otherwise.
-        static func ignoreSavedWindowState(in defaults: UserDefaults = .standard) {
-            defaults.register(defaults: [ignoreStateKey: true])
+        /// The name of AppKit's default that decides whether a command-line argument it does not pair with an option is
+        /// a file for the app to open.
+        static let unknownArgumentsKey = "NSTreatUnknownArgumentsAsOpen"
+
+        /// Registers, before AppKit reads them as the app finishes launching, the two defaults that keep a launch from
+        /// showing no window, the studio's only one. Registered, not set, so nothing is written to the app's
+        /// preferences and the command line can still say otherwise.
+        ///
+        /// - `ApplePersistenceIgnoreState`, true: every launch ignores saved window state, as
+        ///   `-ApplePersistenceIgnoreState YES` would (decision 387). A state saved with no window open left every
+        ///   later launch with none, and nothing the window could restore is worth that: its frame is kept apart, under
+        ///   "NSWindow Frame studio".
+        /// - `NSTreatUnknownArgumentsAsOpen`, false: no argument is a file to open (decision 388). AppKit reads the
+        ///   command line as `-key value` pairs, so after a flag that takes no value, such as `--hide-sidebar`,
+        ///   `--screenshot` became the flag's value and the screenshot's path a file to open; a launch asked to open a
+        ///   file does not open SwiftUI's window. The studio opens no documents, and `StudioLaunchOptions` reads its
+        ///   arguments itself.
+        static func registerLaunchDefaults(in defaults: UserDefaults = .standard) {
+            defaults.register(defaults: [ignoreStateKey: true, unknownArgumentsKey: false])
         }
 
         public init() {
