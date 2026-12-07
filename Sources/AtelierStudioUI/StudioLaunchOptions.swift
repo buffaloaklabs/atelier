@@ -158,7 +158,8 @@
         /// The import mode's options (decision 363): `--import` and `--annotate` exclude each other and every other
         /// mode or sheet; `--room` and `--layout` say which room is selected underneath an import, and conflict with
         /// `--annotate`; `--select-found` and `--add-found` need `--import`; `--answer-row` needs `--annotate` or
-        /// `--add-found`; `--preview-swing` needs `--answer-row`; each needs a house.
+        /// `--add-found`; `--preview-swing` needs `--answer-row`. With neither `--house` nor `--fixture-house` they open
+        /// the owner's house, as a plain launch does (`houseSource(environment:)`, decision 403).
         func checkImportOptions() throws(ParseError) {
             let mode = importPath != nil ? "--import" : annotate != nil ? "--annotate" : nil
             if importPath != nil && annotate != nil { throw .conflicting("--import", "--annotate") }
@@ -170,7 +171,6 @@
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (roomType != nil, "--room-type"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
-                if house == nil && fixtureHouse == nil { throw .missingValue("--house") }
             }
             if annotate != nil {
                 if room != nil { throw .conflicting("--annotate", "--room") }
@@ -206,7 +206,7 @@
                     (annotate != nil, "--annotate"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
-                if house == nil && fixtureHouse == nil { throw .missingValue("--house") }
+                if house == nil && fixtureHouse == nil { throw .missingHouse(mode) }
             }
             if !design && !designerSheet {
                 if designBrief != nil { throw .conflicting("--design-brief", "without --design or --designer-sheet") }
@@ -235,12 +235,28 @@
                 (designerSheet, "--designer-sheet"), (design, "--design"), (critique != nil, "--critique"),
             ]
             if let other = others.first(where: \.0) { throw .conflicting("--send-to-vision-pro", other.1) }
-            if house == nil && fixtureHouse == nil { throw .missingValue("--house") }
+            if house == nil && fixtureHouse == nil { throw .missingHouse("--send-to-vision-pro") }
+        }
+
+        /// The house a launch opens: `--fixture-house`'s, built; else `--house`'s; else the owner's,
+        /// `House.standardURL(environment:)`, made on the first launch (decision 403).
+        enum HouseSource: Sendable, Equatable {
+            case fixture(URL)
+            case existing(URL)
+            case standard(URL)
+        }
+
+        func houseSource(environment: [String: String] = ProcessInfo.processInfo.environment) -> HouseSource {
+            if let fixtureHouse { return .fixture(fixtureHouse) }
+            if let house { return .existing(house) }
+            return .standard(House.standardURL(environment: environment))
         }
 
         enum ParseError: Error, Sendable, Equatable, CustomStringConvertible {
             case unknownOption(String)
             case missingValue(String)
+            /// An option that needs a house named, which `--house` or `--fixture-house` gives (decision 403).
+            case missingHouse(String)
             case invalidValue(String, String)
             case conflicting(String, String)
             case designScriptNeedsFixtureHouse
@@ -249,6 +265,7 @@
                 switch self {
                 case .unknownOption(let option): "Unknown option '\(option)'."
                 case .missingValue(let option): "'\(option)' needs a value."
+                case .missingHouse(let option): "'\(option)' needs '--house' or '--fixture-house'."
                 case .invalidValue(let option, let value): "'\(value)' is not a value '\(option)' takes."
                 case .conflicting(let first, let second): "'\(first)' and '\(second)' cannot be used together."
                 case .designScriptNeedsFixtureHouse:

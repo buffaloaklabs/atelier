@@ -151,9 +151,30 @@
             refuses(["--annotate", "living-rect", "--preview-swing", "pocket"])
             refuses(["--import", "/tmp/p", "--select-found", "1", "--add-found", "0=Name"])
             refuses(["--import", "/tmp/p", "--add-found", "zero=Name"])
-            #expect(throws: StudioLaunchOptions.ParseError.self) {
-                try StudioLaunchOptions.parse(["app", "--import", "/tmp/p"])
-            }
+        }
+
+        /// `--import` and `--annotate` with no house named open the owner's house, as a plain launch does (decision
+        /// 403); the data directory here is made up, so nothing is read or made.
+        @Test func importAndAnnotateWithNoHouseOpenTheStandardHouse() throws {
+            let environment = ["ATELIER_DATA_DIR": "/made-up/data"]
+            let standard = StudioLaunchOptions.HouseSource.standard(URL(fileURLWithPath: "/made-up/data/house"))
+            let importing = try StudioLaunchOptions.parse(["app", "--import", "/tmp/p"])
+            #expect(importing.houseSource(environment: environment) == standard)
+            let annotating = try StudioLaunchOptions.parse([
+                "app", "--annotate", "living-rect", "--answer-row", "door-1",
+            ])
+            #expect(annotating.houseSource(environment: environment) == standard)
+            #expect(try StudioLaunchOptions.parse(["app"]).houseSource(environment: environment) == standard)
+            let named = try StudioLaunchOptions.parse(["app", "--house", "/tmp/h", "--import", "/tmp/p"])
+            #expect(named.houseSource(environment: environment) == .existing(URL(fileURLWithPath: "/tmp/h")))
+            let fixture = try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--annotate", "a"])
+            #expect(fixture.houseSource(environment: environment) == .fixture(URL(fileURLWithPath: "/tmp/h")))
+        }
+
+        @Test func aMissingHouseNamesBothOptions() {
+            #expect(
+                StudioLaunchOptions.ParseError.missingHouse("--send-to-vision-pro").description
+                    == "'--send-to-vision-pro' needs '--house' or '--fixture-house'.")
         }
 
         @Test func parsesTheDesignerOptions() throws {
@@ -266,7 +287,7 @@
                 try StudioLaunchOptions.parse(
                     house + ["--send-to-vision-pro", "--spatial-preview", "none", "--compare-all"])
             }
-            #expect(throws: StudioLaunchOptions.ParseError.missingValue("--house")) {
+            #expect(throws: StudioLaunchOptions.ParseError.missingHouse("--send-to-vision-pro")) {
                 try StudioLaunchOptions.parse(["app", "--send-to-vision-pro", "--spatial-preview", "none"])
             }
         }

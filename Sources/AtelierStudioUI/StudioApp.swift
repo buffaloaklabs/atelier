@@ -296,13 +296,12 @@
 
         private static func open(_ options: StudioLaunchOptions) throws -> StudioModel {
             let house: House
-            if let url = options.fixtureHouse {
-                house = try FixtureHouse.build(at: url, catalog: try FixtureCatalog())
-            } else if let url = options.house {
-                house = try House.open(at: url)
-            } else {
+            switch options.houseSource() {
+            case .fixture(let url): house = try FixtureHouse.build(at: url, catalog: try FixtureCatalog())
+            case .existing(let url): house = try House.open(at: url)
+            case .standard(let url):
                 // The first launch makes the owner's house; "My House" is a placeholder the owner can rename later.
-                house = try House.openOrCreate(at: House.standardURL(), name: "My House")
+                house = try House.openOrCreate(at: url, name: "My House")
             }
             let loaded = StudioPlaybook.load()
             var services = StudioLaunch.services
