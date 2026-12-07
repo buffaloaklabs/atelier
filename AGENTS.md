@@ -75,6 +75,12 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           questions and the plan's marks), `DoorText` (a hinge in words, from inside the room),
                           `LengthEntry` (a typed length kept exact until edited) and `SourceFile` (a file read for
                           import: regular, links resolved, capped)
+  Designer/               Designer and critique runs: `DesignCalling` and `CritiqueCalling` (the seams to one designer
+                          or critic call, which `AtelierStudioModels` fills), `DesignJob` and `CritiqueJob` (a run's
+                          calls, rescoring, repair and saving, each result a new layout), `DesignVariantName` (a
+                          result's name), `DesignRunLibrary` (each run's record in `<house>/designer/`), `CallTally`
+                          (the ledger's tally, `ModelChoice` and `CallLedgerReading`) and `ScriptedDesignService` (a
+                          made-up designer, critic and tally replayed for screenshots)
 Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the studio's SwiftUI views over
                           `AtelierStudio`. `StudioModel` (the window's state, one `EditSession` per variant;
                           `StudioModel+Editing`, the drag, keys and inspector edits; `StudioModel+Style`, the layout's
@@ -95,10 +101,13 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           gallery's sheet) and `StylePhotoImages` (its thumbnails, decoded off the main actor and
                           cached), `RepairSheet`, `ImproveSheet` and
                           `ImproveText`, `CompareAllView`, `DesignerSheet` (the brief, styles, model and method),
-                          `RunCards` (a run's cards in the strip), `CritiqueSheet` (the critique's setup and its result, the critic's words set apart), `ModelCallsView` (the session's calls, the ledger's
-                          counts and the models), `StudioCommands` (the Edit menu's Undo, Redo and Delete, the
-                          View menu's sidebar item, File > Import…, the Layout menu and the Designer menu), `StudioPlaybook`, `ScreenshotWatchdog` (a `--screenshot` launch ended after 180 s, decision 378), `StudioLaunchOptions` (the
-                          command line) and `WindowSnapshot`
+                          `RunCards` (a run's cards in the strip), `CritiqueSheet` (the critique's setup and its
+                          result, the critic's words set apart), `ModelCallsView` (the session's calls, the ledger's
+                          counts and the models), `StudioCommands` (the Edit menu's Undo, Redo and Delete, the View
+                          menu's sidebar item, File > Import…, the Layout menu and the Designer menu),
+                          `StudioPlaybook`, `ScreenshotWatchdog` (a `--screenshot` launch ended after 180 s, started
+                          before any scene; decisions 378 and 380), `StudioLaunchOptions` (the command line) and
+                          `WindowSnapshot`
 Sources/AtelierStudioModels/  macOS only: `StudioCallBudget` (one count of the studio's calls per launch, every call in
                           the ledger, and the tally; decision 371) and `StudioPieceExtractor`, the piece extraction
                           through `ModelRegistry`, handed to the app as a `PieceExtracting` (decision 310);
@@ -147,7 +156,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 
 ## Architecture summary
 
-`AtelierCore` holds everything that measures: geometry, contracts, units, JSON Schema, the design rules, the solver and repair, design profiles, their fit and deferral, the design playbook, edits, the plan renderer and project persistence. `AtelierDesigner` builds prompts and turns a model's answer into a layout (the direct path) or into a design intent the solver places (the intent path), `AtelierDevModels` runs the `claude` and `codex` CLIs as models, and `AtelierEvals` runs eval cases against models, counts calls and stores runs; `ARCHITECTURE.md` ("Models and evals") describes them, including the failure kinds, the ledger and a run's directory. `AtelierUSD` writes a room and layout as a USDZ file (`ARCHITECTURE.md`, "USDZ export"), and is the only target that imports USDKit. `AtelierCLIKit` wraps them in ArgumentParser commands, and `atelier` runs them. `AtelierStudio` is the Mac design studio's logic that needs no SwiftUI: the house library, the edit session with its undo, live checking during a drag, the canvas's gesture and geometry, and Compare All's table. `AtelierStudioUI` holds the studio's SwiftUI views and `StudioModel`, the window's state, which commits edits off the main actor in the order asked, and exports only `StudioApp`, the one thing the app uses (decision 300); `swift test` compiles it, so `just check` catches a broken view without `xcodebuild`. `AtelierStudioModels` (macOS only) connects the studio to the models and the ledger: `StudioCallBudget` (one count of calls per launch), `StudioPieceExtractor`, `StudioDesigner` and `StudioCritic`, which the app hands to `StudioApp(services:)` through `StudioAppSupport.services()`, so the views link no model. `Apps/AtelierMac` is Drawing Room, the app that runs it, built by `just mac-app` (`ARCHITECTURE.md`, "Design studio").
+`AtelierCore` holds everything that measures: geometry, contracts, units, JSON Schema, the design rules, the solver and repair, design profiles, their fit and deferral, the design playbook, edits, the plan renderer and project persistence. `AtelierDesigner` builds prompts and turns a model's answer into a layout (the direct path) or into a design intent the solver places (the intent path), `AtelierDevModels` runs the `claude` and `codex` CLIs as models, and `AtelierEvals` runs eval cases against models, counts calls and stores runs; `ARCHITECTURE.md` ("Models and evals") describes them, including the failure kinds, the ledger and a run's directory. `AtelierUSD` writes a room and layout as a USDZ file (`ARCHITECTURE.md`, "USDZ export"), and is the only target that imports USDKit. `AtelierCLIKit` wraps them in ArgumentParser commands, and `atelier` runs them. `AtelierStudio` is the Mac design studio's logic that needs no SwiftUI: the house library, the edit session with its undo, live checking during a drag, the canvas's gesture and geometry, Compare All's table, and designer and critique runs (`Designer/`). `AtelierStudioUI` holds the studio's SwiftUI views and `StudioModel`, the window's state, which commits edits off the main actor in the order asked, and exports `StudioApp`, the app's scene, with `StudioServices`, the models' services the app hands it, which `AtelierStudioModels` fills, and `StudioAppDelegate`, which the app's `@main` type sets (decisions 300 and 376); `swift test` compiles it, so `just check` catches a broken view without `xcodebuild`. `AtelierStudioModels` (macOS only) connects the studio to the models and the ledger: `StudioCallBudget` (one count of calls per launch), `StudioPieceExtractor`, `StudioDesigner` and `StudioCritic`, which the app hands to `StudioApp(services:)` through `StudioAppSupport.services()`, so the views link no model. `Apps/AtelierMac` is Drawing Room, the app that runs it, built by `just mac-app` (`ARCHITECTURE.md`, "Design studio").
 
 ## Contracts
 
