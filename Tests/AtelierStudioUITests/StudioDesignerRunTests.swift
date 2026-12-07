@@ -150,10 +150,25 @@
             model.selectRoom("living-rect")
             await model.waitForVariants()
             #expect(model.runStripAnchor == .variant("japandi-20261205-1432"))
-            designer.openGate()
+            // Stopped, the second style's card is left in the strip, so the finished run keeps the anchor.
+            model.stopRun()
             await model.waitForRun()
+            #expect(model.designRun?.isFinished == true)
+            #expect(model.runCards.map(\.id) == [1])
             #expect(model.runStripAnchor == .variant("japandi-20261205-1432"))
-            model.dismissRun()
+            model.dismissRunCard(1)
+            #expect(model.runStripAnchor == nil)
+        }
+
+        /// A run whose every style saved leaves no card to dismiss; once it finishes it no longer holds the strip.
+        @Test func aFinishedRunWithEveryLayoutSavedLetsTheStripGo() async throws {
+            let designer = StandIn(["japandi": .layout("style-japandi"), "none": .layout("good")])
+            let model = await open(designer: designer)
+            await start(model, styles: ["japandi", nil])
+            await model.waitForRun()
+            #expect(model.designRun?.isFinished == true)
+            #expect(model.runCards.isEmpty)
+            #expect(model.designRun != nil)
             #expect(model.runStripAnchor == nil)
         }
 

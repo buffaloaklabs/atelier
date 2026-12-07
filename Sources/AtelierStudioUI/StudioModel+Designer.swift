@@ -428,11 +428,13 @@
         }
 
         /// Where the strip scrolls to show the run: the first of the run's layouts the strip lists, in the strip's
-        /// order, else the first of its cards; `nil` with no run of the selected room's. The run's layouts and cards
-        /// follow every other layout, so in a room with more layouts than the strip shows they would be out of sight
-        /// (decision 389).
+        /// order, else the first of its cards; `nil` with no run of the selected room's, and once the run has finished
+        /// with no card left in the strip, every layout it made saved and listed, so a finished run does not pull the
+        /// strip away from the active layout for the rest of the session. The run's layouts and cards follow every
+        /// other layout, so in a room with more layouts than the strip shows they would be out of sight (decision 389).
         var runStripAnchor: StripItem? {
             guard let run = designRun, run.roomSlug == selectedRoom else { return nil }
+            if run.isFinished, runCards.isEmpty { return nil }
             let runVariants = Set(run.cards.compactMap(\.variant))
             if let first = variants.first(where: { runVariants.contains($0.id) }) { return .variant(first.id) }
             return runCards.first.map { .runCard($0.id) }
