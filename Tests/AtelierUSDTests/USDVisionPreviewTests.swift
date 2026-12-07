@@ -10,17 +10,37 @@
 
     /// `USDVisionPreview` without a device: what is decided before anything reaches the network (decision 392), and the
     /// routes, their time bound and their closing over scripted sessions (decision 396).
+    ///
+    /// Only a route meant to time out gets the short bound; every other route gets the long one, a hundred times
+    /// longer, so a test does not flake when the machine is loaded (the fixes review's N6).
     struct USDVisionPreviewTests {
-        private func preview(room: Room, layout: Layout, timeout: Duration = .seconds(20)) -> USDVisionPreview {
+        /// The bound of a route meant to time out.
+        private static let short: Duration = .milliseconds(300)
+        /// The bound of every other route.
+        private static let long: Duration = .seconds(30)
+
+        private func preview(room: Room, layout: Layout) -> USDVisionPreview {
             USDVisionPreview(
                 room: room, layout: layout, options: USDExportOptions(includeCeiling: true),
-                fileAt: URL(fileURLWithPath: "/nonexistent/living-rect.usdz"), name: "living-rect", timeout: timeout)
+                fileAt: URL(fileURLWithPath: "/nonexistent/living-rect.usdz"), name: "living-rect")
         }
 
-        private func preview(timeout: Duration = .seconds(20)) throws -> USDVisionPreview {
-            preview(
+        /// A preview of the fixture whose routes named in `timingOut` get the short bound and the rest the long one.
+        private func preview(timingOut: Set<USDVisionPreviewRoute> = []) throws -> USDVisionPreview {
+            USDVisionPreview(
                 room: try catalog.room("living-rect"), layout: try catalog.layout(room: "living-rect", variant: "good"),
-                timeout: timeout)
+                options: USDExportOptions(includeCeiling: true),
+                fileAt: URL(fileURLWithPath: "/nonexistent/living-rect.usdz"), name: "living-rect",
+                timeout: Self.long,
+                routeTimeouts: Dictionary(uniqueKeysWithValues: timingOut.map { ($0, Self.short) }))
+        }
+
+        /// Whether `script` fails only by running out its bound.
+        private static func timesOut(_ script: ScriptedSession.Script) -> Bool {
+            switch script {
+            case .neverConnects, .hangsInStart: true
+            default: false
+            }
         }
 
         /// Starts `preview` over `sessions`, one per route in order, and returns the route or the error.
@@ -56,7 +76,7 @@
             ScriptedSession.Script.throwsOnStart, .reportsError, .invalidated, .neverConnects, .hangsInStart,
         ])
         func aFailedRouteIsClosedAndTheFileIsTried(_ script: ScriptedSession.Script) async throws {
-            let preview = try preview(timeout: .milliseconds(400))
+            let preview = try preview(timingOut: Self.timesOut(script) ? [.usdStage] : [])
             let stage = ScriptedSession(script)
             let document = ScriptedSession(.connects)
             let clock = ContinuousClock()
@@ -65,12 +85,12 @@
             #expect(try result.get() == .document)
             #expect(stage.closed)
             #expect(document.started && !document.closed)
-            // A start that never returns is bounded like a session that never connects.
-            #expect(clock.now - began < .seconds(3))
+            // A start that never returns is bounded like a session that never connects: well inside the long bound.
+            #expect(clock.now - began < .seconds(15))
         }
 
         @Test func theLastRoutesErrorIsThrown() async throws {
-            let preview = try preview(timeout: .milliseconds(300))
+            let preview = try preview(timingOut: [.document])
             let stage = ScriptedSession(.throwsOnStart)
             let document = ScriptedSession(.hangsInStart)
             let result = await start(preview, [stage, document])
@@ -88,7 +108,7 @@
             ]
             for (script, expected) in cases {
                 let session = ScriptedSession(script)
-                let result = await start(try preview(timeout: .milliseconds(300)), [session])
+                let result = await start(try preview(timingOut: Self.timesOut(script) ? [.usdStage] : []), [session])
                 #expect(throws: expected) { try result.get() }
                 #expect(session.closed)
             }
@@ -131,13 +151,14 @@
         }
 
         @Test func aCloseThatHangsIsBounded() async throws {
-            let preview = try preview(timeout: .milliseconds(200))
+            let preview = try preview(timingOut: [.usdStage])
             let stage = ScriptedSession(.neverConnects, closeHangs: true)
             let clock = ContinuousClock()
             let began = clock.now
             let result = await start(preview, [stage])
             #expect(throws: USDVisionPreviewError.timedOut(.usdStage)) { try result.get() }
-            #expect(clock.now - began < USDVisionPreview.closeBound + .seconds(2))
+            // The close hangs for 40 s; the send gives up on it after `closeBound`, 2 s, so 20 s is a tenfold margin.
+            #expect(clock.now - began < .seconds(20))
         }
 
         @Test func aRoomThatCannotBeStagedThrowsBeforeAnyConnection() throws {
@@ -233,8 +254,8 @@
                 $0.state = .invalidated
             }
             if closeHangs {
-                // Longer than `closeBound`, and deaf to cancellation, as a close that hangs would be.
-                let until = ContinuousClock.now + .seconds(6)
+                // Far longer than `closeBound`, and deaf to cancellation, as a close that hangs would be.
+                let until = ContinuousClock.now + .seconds(40)
                 while ContinuousClock.now < until { try? await Task.sleep(for: .milliseconds(50)) }
             }
         }

@@ -160,6 +160,8 @@
         private let file: URL
         private let name: String
         private let timeout: Duration
+        /// A bound for a route in place of `timeout`; tests give a failing route a short one and the rest a long one.
+        private let routeTimeouts: [USDVisionPreviewRoute: Duration]
         private let sessions = Mutex(Sessions())
 
         private static let log = Logger(subsystem: "com.buffaloak.Atelier", category: "vision")
@@ -183,6 +185,21 @@
             self.file = url
             self.name = name
             self.timeout = timeout
+            self.routeTimeouts = [:]
+        }
+
+        /// As the public initializer, with `routeTimeouts` in place of `timeout` for the routes it names.
+        init(
+            room: Room, layout: Layout, options: USDExportOptions, fileAt url: URL, name: String, timeout: Duration,
+            routeTimeouts: [USDVisionPreviewRoute: Duration]
+        ) {
+            self.room = room
+            self.layout = layout
+            self.options = options
+            self.file = url
+            self.name = name
+            self.timeout = timeout
+            self.routeTimeouts = routeTimeouts
         }
 
         /// Tries each route in `routes` order against `endpoint`; returns the one that connected, or throws the last
@@ -216,7 +233,8 @@
                     let opened = try open(route)
                     sessions.withLock { $0.opening = opened }
                     do {
-                        try await USDVisionPreview.bounded(timeout, onTimeout: USDVisionPreviewError.timedOut(route)) {
+                        let limit = routeTimeouts[route] ?? timeout
+                        try await USDVisionPreview.bounded(limit, onTimeout: USDVisionPreviewError.timedOut(route)) {
                             try await USDVisionPreview.connect(opened, route: route)
                         }
                         // A close while it connected ended the preview: the session is closed, not held.
