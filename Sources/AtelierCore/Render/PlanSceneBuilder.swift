@@ -46,6 +46,9 @@ public struct PlanOptions: Sendable, Equatable {
     public var showLegend: Bool
     /// The classic look or the blueprint one (decision 405).
     public var look: Look
+    /// The failure tags and a walkway's width at its narrowest point, in either look; `false` leaves them out and keeps
+    /// the failing areas and outlines (decision 410).
+    public var showTags: Bool
 
     public init(
         showClearances: ClearanceDisplay = .failing,
@@ -57,7 +60,8 @@ public struct PlanOptions: Sendable, Equatable {
         theme: Theme = .automatic,
         showTitle: Bool = true,
         showLegend: Bool = true,
-        look: Look = .classic
+        look: Look = .classic,
+        showTags: Bool = true
     ) {
         self.showClearances = showClearances
         self.showDimensions = showDimensions
@@ -69,6 +73,7 @@ public struct PlanOptions: Sendable, Equatable {
         self.showTitle = showTitle
         self.showLegend = showLegend
         self.look = look
+        self.showTags = showTags
     }
 }
 
@@ -114,6 +119,8 @@ struct SceneBuilder {
     /// Text a report puts beside a shape: a hard failure's tag, or a width at a walkway's narrowest point. Placed after
     /// every item and feature label.
     var annotationLabels: [(lines: [String], subject: String, box: OrientedBox, style: PlanScene.StyleClass)] = []
+    /// The blueprint look's tags, hard ones first (decision 410).
+    var tags: [BlueprintTag] = []
     /// Each wall's dimension line in scene units, by wall ID.
     var dimensionLineByWall: [String: Segment] = [:]
 
@@ -229,6 +236,10 @@ struct SceneBuilder {
             placeLeader(
                 annotation.lines, subject: annotation.subject, box: annotation.box, style: annotation.style,
                 sizes: [9, 8], bold: true)
+        }
+        // Hard tags before soft ones, each kind in the order found (decision 410).
+        for tag in tags.filter(\.hard) + tags.filter({ !$0.hard }) {
+            placeTag(tag)
         }
         if isBlueprint { setHalos() }
         return PlanScene(
@@ -579,13 +590,22 @@ struct SceneBuilder {
                 case .segment(let segment):
                     shape = .polyline([scenePoint(segment.a), scenePoint(segment.b)])
                 }
-                if let label = overlay.label, style == failureStyle {
+                if let label = overlay.label, style == failureStyle, options.showTags {
                     // A soft rule marking the same spot as a hard one (a walkway's narrowest point) adds nothing.
                     let box = SceneBuilder.box(around: overlay.geometry)
                     let repeated = annotationLabels.contains {
                         $0.lines == [label] && $0.box.center.distance(to: box.center) < 0.1
                     }
-                    if !repeated {
+                    let repeatedTag = tags.contains {
+                        $0.text == label && $0.box.center.distance(to: box.center) < 0.1
+                    }
+                    if isBlueprint, !repeatedTag {
+                        // A walkway's width is a tag of its finding's kind, outside the soft tags' cap.
+                        tags.append(
+                            BlueprintTag(
+                                text: label, subject: "\(finding.ruleID.rawValue) width", box: box,
+                                hard: finding.severity == .hard))
+                    } else if !isBlueprint, !repeated {
                         annotationLabels.append(([label], "\(finding.ruleID.rawValue) width", box, failureStyle))
                     }
                 }
@@ -606,19 +626,33 @@ struct SceneBuilder {
             // A rule failing the same way for several items (every item behind one blocked door) is tagged once,
             // beside the first; the others are outlined in red without a tag. A tag left out uses up neither key, so
             // a later finding of the rule on its item with another value is still tagged (decision 331).
-            if failing && finding.severity == .hard, let tag = tag(for: finding) {
+            if failing && finding.severity == .hard && options.showTags, let tag = tag(for: finding) {
                 let subjectKey = "\(finding.ruleID.rawValue)|\(tag.subject)"
                 let textKey = "\(finding.ruleID.rawValue)|text|\(tag.text)"
                 guard !tagged.contains(subjectKey), !tagged.contains(textKey) else { continue }
                 tagged.insert(subjectKey)
                 tagged.insert(textKey)
-                annotationLabels.append(([tag.text], tag.subject, tag.box, .violation))
+                if isBlueprint {
+                    tags.append(BlueprintTag(text: tag.text, subject: tag.subject, box: tag.box, hard: true))
+                } else {
+                    annotationLabels.append(([tag.text], tag.subject, tag.box, .violation))
+                }
             }
         }
+        if isBlueprint && options.showTags { addSoftTags(report) }
         for id in violatedItems {
             guard let item = layout?.item(id) else { continue }
+            var outline = item.footprint
+            if isBlueprint {
+                // Grown outward by half the stroke, so the stroke lies on the floor, not on the item's fill
+                // (decisions 406 and 410).
+                let grow = 2 * SceneBuilder.outlineGrowth / scale
+                outline = OrientedBox(
+                    center: outline.center, width: outline.width + grow, depth: outline.depth + grow,
+                    yawDegrees: outline.yawDegrees)
+            }
             layers.violations.append(
-                PlanScene.Element(.polygon(item.footprint.corners.map(scenePoint)), style: .violation, subject: id))
+                PlanScene.Element(.polygon(outline.corners.map(scenePoint)), style: .violation, subject: id))
         }
     }
 
@@ -634,7 +668,8 @@ struct SceneBuilder {
             } ?? finding.measurements.first
         var text = RuleCatalog.displayName(of: finding.ruleID)
         if let measurement {
-            text += ": " + SceneBuilder.shortValue(measurement)
+            // The blueprint look separates the rule and its value with a middle dot (decision 410).
+            text += (isBlueprint ? " · " : ": ") + SceneBuilder.shortValue(measurement)
             if let noun = PlanSceneBuilder.valueNoun(of: measurement, in: finding) { text += " " + noun }
         }
         if let item = finding.itemIDs.lazy.compactMap({ self.layout?.item($0) }).first {
@@ -1172,12 +1207,14 @@ struct SceneBuilder {
         box: OrientedBox,
         size: Double,
         from anchor: Vec2,
-        avoiding sharedDirection: Vec2?
+        avoiding sharedDirection: Vec2?,
+        padding: PlanScene.Point = PlanScene.Point(x: 0, y: 0)
     ) -> (usable: [LabelPlacer.Candidate], unfiltered: [LabelPlacer.Candidate]) {
         let center = anchor
         let middle = px(box.center)
         let own = ConvexShape(vertices: box.corners.map(px))
         let estimate = textBox(lines: lines, at: point(center), anchor: .middle, fontSize: size)
+            .padded(by: padding)
         let halfWidth = (estimate.maxX - estimate.minX) / 2
         let halfHeight = (estimate.maxY - estimate.minY) / 2
         let room = Polygon(vertices: self.room.outline.map(px))
@@ -1198,7 +1235,7 @@ struct SceneBuilder {
                 let position = middle + direction * (reach * scale + gap * scale + extent)
                 var candidate = LabelPlacer.Candidate(
                     lines: lines, position: point(position), anchor: .middle, fontSize: size,
-                    cost: gap * 100 + Double(step % 2) * 3, monospaced: isBlueprint)
+                    cost: gap * 100 + Double(step % 2) * 3, monospaced: isBlueprint, padding: padding)
                 if let sharedDirection, direction.dot(sharedDirection) > 0 { candidate.cost += 50 }
                 unfiltered.append(candidate)
                 let labelBox = candidate.box

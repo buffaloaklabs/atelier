@@ -30,8 +30,13 @@ struct LabelPlacer {
         var monospaced = false
         /// Turned a quarter turn counterclockwise, along a vertical wall (decision 408).
         var vertical = false
+        /// Room around the text, each way across and up and down: a tag's box (decision 410).
+        var padding = PlanScene.Point(x: 0, y: 0)
 
-        var box: PlanScene.Rect {
+        var box: PlanScene.Rect { textBox.padded(by: padding) }
+
+        /// The text's own box, without the padding.
+        var textBox: PlanScene.Rect {
             vertical
                 ? PlanScene.verticalTextBox(
                     lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced)
@@ -126,6 +131,12 @@ struct LabelPlacer {
 }
 
 extension PlanScene.Rect {
+    /// The rectangle grown by `padding.x` each way across and `padding.y` up and down.
+    func padded(by padding: PlanScene.Point) -> PlanScene.Rect {
+        PlanScene.Rect(
+            minX: minX - padding.x, minY: minY - padding.y, maxX: maxX + padding.x, maxY: maxY + padding.y)
+    }
+
     var shape: ConvexShape {
         ConvexShape(vertices: corners.map { Vec2(x: $0.x, z: $0.y) })
     }

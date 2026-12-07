@@ -222,4 +222,90 @@ extension SceneBuilder {
         }
         return false
     }
+
+    // MARK: Failure tags (decision 410)
+
+    /// How far a tag's box reaches past its text: 6 scene units across, 3 up and down.
+    static let tagPadding = PlanScene.Point(x: 6, y: 3)
+    /// How far a failing item's outline is grown outward: half its 2.5-unit stroke.
+    static let outlineGrowth = 1.25
+    /// The most soft rules tagged on one plan.
+    static let softTagLimit = 3
+
+    /// Queues one tag per failing soft rule, not deferred, beside the rule's first failing finding that yields a tag,
+    /// for at most three rules in catalog order.
+    mutating func addSoftTags(_ report: RuleReport) {
+        var count = 0
+        for summary in report.summaries where summary.severity != .hard {
+            guard count < SceneBuilder.softTagLimit else { return }
+            let failing = report.findings.filter { $0.ruleID == summary.ruleID && $0.status == .fail }
+            var found: (text: String, subject: String, box: OrientedBox)?
+            for finding in failing where found == nil { found = tag(for: finding) }
+            guard let tag = found else { continue }
+            tags.append(BlueprintTag(text: tag.text, subject: tag.subject, box: tag.box, hard: false))
+            count += 1
+        }
+    }
+
+    /// Places a tag: its text bold over a box, joined by a leader from the box's nearest edge to its subject's box,
+    /// every element carrying the subject. The leader goes with the leaders, and the box just before its text, so
+    /// no later halo paints over it.
+    mutating func placeTag(_ tag: BlueprintTag) {
+        let style: PlanScene.StyleClass = tag.hard ? .violationTag : .softViolationTag
+        let center = px(tag.box.center)
+        var fallback: LabelPlacer.Candidate?
+        var chosen: LabelPlacer.Candidate?
+        for size in labelSizes {
+            let (candidates, unfiltered) = leaderCandidates(
+                [tag.text], subject: tag.subject, box: tag.box, size: size, from: center, avoiding: nil,
+                padding: SceneBuilder.tagPadding)
+            fallback = fallback ?? candidates.min { $0.cost < $1.cost } ?? unfiltered.first
+            if let free = placer.choose(candidates, owner: tag.subject) {
+                chosen = free
+                break
+            }
+        }
+        // A soft tag with no clean spot is left out rather than drawn over other labels: the inspector carries the
+        // finding, and the plan keeps its dashed outline. A hard tag is always drawn.
+        if chosen == nil && !tag.hard { return }
+        if chosen == nil { unplacedLabels.append(tag.subject) }
+        guard let label = chosen ?? fallback else { return }
+        let box = label.box
+        placer.claim(box)
+        let end = SceneBuilder.nearestPoint(on: box, to: center)
+        // The leader starts where the line from the subject's center leaves the subject's box.
+        let own = ConvexShape(vertices: tag.box.corners.map(px))
+        var start = center
+        if own.contains(center) {
+            var inside = center
+            var outside = end
+            for _ in 0..<20 {
+                let middle = (inside + outside) * 0.5
+                if own.contains(middle) { inside = middle } else { outside = middle }
+            }
+            start = outside
+        }
+        placer.leaders.append(Segment(a: center, b: end))
+        if start.distance(to: end) > 0.5 {
+            layers.leaders.append(
+                PlanScene.Element(.polyline([point(start), point(end)]), style: style, subject: tag.subject))
+        }
+        layers.text.append(
+            PlanScene.Element(
+                .polygon(box.corners), style: style, subject: tag.subject,
+                halo: PlanScene.HaloSurface.none))
+        layers.text.append(
+            PlanScene.Element(
+                .text(
+                    lines: label.lines, position: label.position, anchor: .middle, fontSize: label.fontSize, bold: true),
+                style: style, subject: tag.subject, halo: PlanScene.HaloSurface.none))
+    }
+}
+
+/// A failure tag the blueprint look draws: its text, the subject it goes beside, and whether it is a hard failure's.
+struct BlueprintTag {
+    var text: String
+    var subject: String
+    var box: OrientedBox
+    var hard: Bool
 }

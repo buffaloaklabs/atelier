@@ -41,10 +41,17 @@
 .atelier-plan .ceilingFixture{stroke:#3f5c7d;stroke-width:1.25px}
 .atelier-plan .dimensionBreak{stroke:none;stroke-width:1px}
 .atelier-plan polygon.dimensionBreak,.atelier-plan circle.dimensionBreak{fill:#e8eef6}
+.atelier-plan .violationTag{stroke:#c4281b;stroke-width:1.5px}
+.atelier-plan polygon.violationTag,.atelier-plan circle.violationTag{fill:#c4281b}
+.atelier-plan text.violationTag{fill:#ffffff;stroke:#e8eef6;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .softViolationTag{stroke:#8f5600;stroke-width:1.5px;stroke-dasharray:4 2.5}
+.atelier-plan polygon.softViolationTag,.atelier-plan circle.softViolationTag{fill:#f2f6fb}
+.atelier-plan text.softViolationTag{fill:#8f5600;stroke:#e8eef6;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan text.on-ground{stroke:#e8eef6}
 .atelier-plan text.on-floor{stroke:#f2f6fb}
 .atelier-plan text.on-rug{stroke:#dce7f5}
 .atelier-plan text.on-item{stroke:#ffffff}
+.atelier-plan text.on-none{stroke:none}
 @media (prefers-color-scheme: dark) {
 .atelier-plan .background{fill:#0f2740}
 .atelier-plan .floor{stroke:none;stroke-width:1px}
@@ -84,10 +91,17 @@
 .atelier-plan .ceilingFixture{stroke:#a9c4e0;stroke-width:1.25px}
 .atelier-plan .dimensionBreak{stroke:none;stroke-width:1px}
 .atelier-plan polygon.dimensionBreak,.atelier-plan circle.dimensionBreak{fill:#0f2740}
+.atelier-plan .violationTag{stroke:#ff7a6e;stroke-width:1.5px}
+.atelier-plan polygon.violationTag,.atelier-plan circle.violationTag{fill:#ff7a6e}
+.atelier-plan text.violationTag{fill:#2a0a06;stroke:#0f2740;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
+.atelier-plan .softViolationTag{stroke:#ffc24d;stroke-width:1.5px;stroke-dasharray:4 2.5}
+.atelier-plan polygon.softViolationTag,.atelier-plan circle.softViolationTag{fill:#133050}
+.atelier-plan text.softViolationTag{fill:#ffc24d;stroke:#0f2740;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan text.on-ground{stroke:#0f2740}
 .atelier-plan text.on-floor{stroke:#133050}
 .atelier-plan text.on-rug{stroke:#1b4470}
 .atelier-plan text.on-item{stroke:#2b5c8f}
+.atelier-plan text.on-none{stroke:none}
 }
 </style>
 <rect class="background" x="0" y="0" width="1050" height="750"/>
@@ -148,7 +162,7 @@
 <polyline class="window" data-id="window-2" points="903,450 903,330"/>
 <polyline class="window" data-id="window-2" points="900,450 900,330"/>
 <polyline class="window" data-id="window-2" points="897,450 897,330"/>
-<polygon class="violation" data-id="sideboard-1" points="605,302.5 475,302.5 475,347.5 605,347.5"/>
+<polygon class="violation" data-id="sideboard-1" points="606.25,301.25 473.75,301.25 473.75,348.75 606.25,348.75"/>
 <polyline class="dimension" data-id="wall-1" points="105,150 105,600"/>
 <polyline class="dimension" data-id="wall-1" points="111,150 99,150"/>
 <polyline class="dimension" data-id="wall-1" points="111,600 99,600"/>
@@ -188,8 +202,9 @@
 <circle class="label" data-id="ceiling-light-2" cx="350" cy="355" r="1.8"/>
 <polyline class="label" data-id="column-1" points="570,330 574.39,283.08"/>
 <circle class="label" data-id="column-1" cx="570" cy="330" r="1.8"/>
-<polyline class="label" data-id="sideboard-1" points="540,325 543.28,229.47"/>
-<circle class="label" data-id="sideboard-1" cx="540" cy="325" r="1.8"/>
+<polyline class="violationTag" data-id="sideboard-1" points="540,302.5 540,218.65"/>
+<polyline class="softViolationTag" data-id="sideboard-1" points="537.31,302.5 527.66,221.56"/>
+<polyline class="softViolationTag" data-id="dining-table-1" points="350,405 350,481.04"/>
 <text class="label on-ground" x="25" y="29.55" font-size="13" font-weight="bold">Open living and dining — Sideboard on the column</text>
 <text class="violation on-ground" x="25" y="45.85" font-size="11">INVALID, fails Fixed features clear · soft score 0.85</text>
 <text class="scaleBar on-ground" x="25" y="705.15" font-size="9" text-anchor="middle">0</text>
@@ -243,5 +258,10 @@
 <text class="label on-rug" data-id="ceiling-light-1" x="760.27" y="388.52" font-size="10.5" text-anchor="middle">ceiling-light-1</text>
 <text class="label on-floor" data-id="ceiling-light-2" x="504.03" y="422.47" font-size="10.5" text-anchor="middle">ceiling-light-2</text>
 <text class="label on-floor" data-id="column-1" x="623.22" y="280.46" font-size="10.5" text-anchor="middle">COLUMN column-1</text>
-<text class="violation on-floor" data-id="sideboard-1" x="640.93" y="227.22" font-size="9" text-anchor="middle" font-weight="bold">Fixed features clear: 1′ 3″ overlap</text>
+<polygon class="violationTag on-none" data-id="sideboard-1" points="532.47,200.05 778.83,200.05 778.83,218.65 532.47,218.65"/>
+<text class="violationTag on-none" data-id="sideboard-1" x="655.65" y="213.03" font-size="10.5" text-anchor="middle" font-weight="bold">Fixed features clear · 1′ 3″ overlap</text>
+<polygon class="softViolationTag on-none" data-id="sideboard-1" points="326.87,202.96 527.66,202.96 527.66,221.56 326.87,221.56"/>
+<text class="softViolationTag on-none" data-id="sideboard-1" x="427.26" y="215.94" font-size="10.5" text-anchor="middle" font-weight="bold">Anchored to the wall · 8′ 3½″</text>
+<polygon class="softViolationTag on-none" data-id="dining-table-1" points="318.68,481.04 493.43,481.04 493.43,499.64 318.68,499.64"/>
+<text class="softViolationTag on-none" data-id="dining-table-1" x="406.06" y="494.02" font-size="10.5" text-anchor="middle" font-weight="bold">Dining clearance · 0′ 10″</text>
 </svg>

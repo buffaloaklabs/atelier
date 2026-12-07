@@ -709,9 +709,14 @@ struct PlanSceneBuilderTests {
                 }.filter { $0.length >= minimumLength }
             }
         }
-        for (name, hasLayout, scene) in Self.everyFixtureScene where hasLayout {
+        // Both looks; in the blueprint look a tag's leader is drawn in its tag's style (decision 410).
+        let blueprint = BlueprintLabelTests.everyBlueprintScene.map { ($0.name, true, $0.scene) }
+        for (name, hasLayout, scene) in Self.everyFixtureScene + blueprint where hasLayout {
             let dimensions = segments(scene, .dimension, minimumLength: 20)
-            for leader in segments(scene, .label, minimumLength: 1) {
+            let leaders = [PlanScene.StyleClass.label, .violationTag, .softViolationTag].flatMap {
+                segments(scene, $0, minimumLength: 1)
+            }
+            for leader in leaders {
                 for dimension in dimensions {
                     let parallel = abs(leader.direction.cross(dimension.direction)) < 0.35
                     #expect(

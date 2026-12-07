@@ -371,4 +371,182 @@ struct BlueprintLabelTests {
         }
         #expect(classicSymbol.allSatisfy { $0.style == .raisedItem })
     }
+
+    // MARK: Failure tags (decision 410)
+
+    /// The tag texts of one style, in drawing order.
+    static func tagTexts(_ scene: PlanScene, _ style: PlanScene.StyleClass) -> [PlanScene.Element] {
+        scene.elements.filter { $0.style == style && $0.shape.textLines != nil }
+    }
+
+    /// `living-rect/good` with the first finding of each of `rules` failed, and `strip` stripped of everything a tag
+    /// goes beside.
+    static func goodScene(failing rules: [RuleID], strip: RuleID? = nil) throws -> (PlanScene, RuleReport) {
+        let room = try fixtureCatalog.room("living-rect")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        var report = try fixtureReport("living-rect", "good")
+        for rule in rules {
+            guard let index = report.findings.firstIndex(where: { $0.ruleID == rule && !$0.itemIDs.isEmpty }) else {
+                continue
+            }
+            report.findings[index].status = .fail
+            if rule == strip {
+                report.findings[index].itemIDs = []
+                report.findings[index].openingIDs = []
+                report.findings[index].overlays = []
+            }
+        }
+        return (PlanSceneBuilder.build(room: room, layout: layout, report: report, options: blueprint), report)
+    }
+
+    /// The soft rules of `living-rect/good`'s report, in catalog order, whose findings name an item.
+    static func softRulesWithItems() throws -> [RuleID] {
+        let report = try fixtureReport("living-rect", "good")
+        return report.summaries.filter { $0.severity != .hard }.map(\.ruleID).filter { rule in
+            report.findings.contains { $0.ruleID == rule && !$0.itemIDs.isEmpty }
+        }
+    }
+
+    @Test func aHardTagIsFilled() throws {
+        let scene = try Self.scene("living-rect", "chair-in-door-swing")
+        let tags = Self.tagTexts(scene, .violationTag)
+        let name = RuleCatalog.displayName(of: "doorSwingClear")
+        #expect(tags.contains { $0.shape.textLines?.first?.hasPrefix("\(name) · ") == true })
+        #expect(scene.elements.contains { $0.style == .violationTag && $0.shape.textLines == nil })
+        #expect(tags.allSatisfy { $0.halo == PlanScene.HaloSurface.none })
+    }
+
+    @Test func aSoftTagIsOutlined() throws {
+        let scene = try Self.scene("living-rect", "chair-in-door-swing")
+        let tags = Self.tagTexts(scene, .softViolationTag).compactMap { $0.shape.textLines?.first }
+        let names = [RuleID("conversationDistance"), RuleID("rugSizing")].map { RuleCatalog.displayName(of: $0) }
+        #expect(tags.contains { tag in names.contains { tag.hasPrefix("\($0) · ") } })
+        #expect(scene.elements.contains { $0.style == .softViolationTag && $0.shape.textLines == nil })
+    }
+
+    @Test func atMostThreeSoftRulesAreTaggedInCatalogOrder() throws {
+        let rules = Array(try Self.softRulesWithItems().prefix(4))
+        #expect(rules.count == 4)
+        let (scene, _) = try Self.goodScene(failing: rules)
+        let tags = Self.tagTexts(scene, .softViolationTag).compactMap { $0.shape.textLines?.first }
+        #expect(tags.count == 3)
+        for (tag, rule) in zip(tags, rules.prefix(3)) {
+            #expect(tag.hasPrefix(RuleCatalog.displayName(of: rule)), "\(tag)")
+        }
+    }
+
+    @Test func aRuleWithoutATagDoesNotUseUpTheCap() throws {
+        let rules = Array(try Self.softRulesWithItems().prefix(4))
+        let (scene, _) = try Self.goodScene(failing: rules, strip: rules[0])
+        let tags = Self.tagTexts(scene, .softViolationTag).compactMap { $0.shape.textLines?.first }
+        #expect(tags.count == 3)
+        for (tag, rule) in zip(tags, rules.dropFirst()) {
+            #expect(tag.hasPrefix(RuleCatalog.displayName(of: rule)), "\(tag)")
+        }
+    }
+
+    @Test func aSoftRuleIsTaggedOnce() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        var report = try fixtureReport("living-rect", "good")
+        let rule = try #require(
+            report.summaries.first { summary in
+                summary.severity != .hard
+                    && report.findings.filter { $0.ruleID == summary.ruleID && !$0.itemIDs.isEmpty }.count >= 2
+            }?.ruleID)
+        let indices = Array(report.findings.indices.filter { report.findings[$0].ruleID == rule }.prefix(2))
+        for index in indices { report.findings[index].status = .fail }
+        let firstIndex = try #require(indices.first)
+        let first = try #require(report.findings[firstIndex].itemIDs.first)
+        let scene = PlanSceneBuilder.build(room: room, layout: layout, report: report, options: Self.blueprint)
+        let tags = Self.tagTexts(scene, .softViolationTag)
+        #expect(tags.count == 1)
+        #expect(tags.first?.subject == first)
+    }
+
+    @Test func aDeferredFindingIsNotTagged() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing")
+        var report = try fixtureReport("living-rect", "chair-in-door-swing")
+        for index in report.findings.indices where report.findings[index].severity != .hard {
+            if report.findings[index].status == .fail { report.findings[index].status = .deferred }
+        }
+        let scene = PlanSceneBuilder.build(room: room, layout: layout, report: report, options: Self.blueprint)
+        #expect(Self.tagTexts(scene, .softViolationTag).isEmpty)
+        #expect(!Self.tagTexts(scene, .violationTag).isEmpty)
+    }
+
+    @Test func hardTagsArePlacedBeforeSoftOnes() throws {
+        for (name, scene) in Self.everyBlueprintScene {
+            let lastHard = scene.elements.lastIndex { $0.style == .violationTag && $0.shape.textLines != nil }
+            let firstSoft = scene.elements.firstIndex { $0.style == .softViolationTag && $0.shape.textLines != nil }
+            if let lastHard, let firstSoft { #expect(lastHard < firstSoft, "\(name)") }
+        }
+    }
+
+    @Test func aTagsBoxComesJustBeforeItsText() throws {
+        for (name, scene) in Self.everyBlueprintScene {
+            for (index, element) in scene.elements.enumerated()
+            where [.violationTag, .softViolationTag].contains(element.style) && element.shape.textLines != nil {
+                let before = scene.elements[index - 1]
+                #expect(before.style == element.style && before.subject == element.subject, "\(name)")
+                if case .polygon = before.shape {} else { Issue.record("\(name): no box before \(element)") }
+            }
+        }
+    }
+
+    @Test func aTagMovesWithItsItem() throws {
+        let scene = try Self.scene("living-rect", "chair-in-door-swing")
+        let tag = scene.elements.filter { [.violationTag, .softViolationTag].contains($0.style) }
+        #expect(!tag.isEmpty)
+        #expect(tag.allSatisfy { $0.subject != nil })
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing")
+        let hard = tag.filter { $0.style == .violationTag }
+        #expect(hard.allSatisfy { element in layout.items.contains { $0.id == element.subject } })
+        // A tag's box, its text and its leader.
+        #expect(hard.count >= 3)
+    }
+
+    @Test func aFailingItemsOutlineIsDrawnOutward() throws {
+        let scene = try Self.scene("living-rect", "chair-in-door-swing")
+        let layout = try fixtureCatalog.layout(room: "living-rect", variant: "chair-in-door-swing")
+        let chair = try #require(layout.item("armchair-1"))
+        let outline = try #require(
+            scene.elements.first { $0.style == .violation && $0.subject == "armchair-1" })
+        guard case .polygon(let points) = outline.shape else {
+            Issue.record("not a polygon")
+            return
+        }
+        let footprint = chair.footprint.corners.map { scene.frame!.scenePoint($0) }
+        let width = { (points: [PlanScene.Point]) in points.map(\.x).max()! - points.map(\.x).min()! }
+        let height = { (points: [PlanScene.Point]) in points.map(\.y).max()! - points.map(\.y).min()! }
+        #expect(abs(width(points) - width(footprint) - 2.5) < 1e-6)
+        #expect(abs(height(points) - height(footprint) - 2.5) < 1e-6)
+    }
+
+    @Test func noTagsWhenShowTagsIsOff() throws {
+        for variant in ["chair-in-door-swing", "walkway-20-inches"] {
+            var options = Self.blueprint
+            options.showTags = false
+            let scene = try Self.scene("living-rect", variant, options: options)
+            #expect(!scene.elements.contains { [.violationTag, .softViolationTag].contains($0.style) }, "\(variant)")
+            #expect(scene.elements.contains { $0.style == .violation || $0.style == .softViolation }, "\(variant)")
+            let classic = try Self.scene("living-rect", variant, options: PlanOptions(showTags: false))
+            #expect(
+                !classic.elements.contains { element in
+                    // The status line under the title is red too, and has no subject.
+                    [.violation, .softViolation].contains(element.style) && element.shape.textLines != nil
+                        && element.subject != nil
+                }, "\(variant)")
+        }
+    }
+
+    @Test func classicSoftFailuresStayUntagged() throws {
+        let scene = try Self.scene("living-rect", "chair-in-door-swing", options: PlanOptions())
+        let soft = scene.elements.filter { $0.style == .softViolation && $0.shape.textLines != nil }
+        #expect(soft.isEmpty)
+        #expect(!scene.elements.contains { [.violationTag, .softViolationTag].contains($0.style) })
+        let hard = scene.elements.filter { $0.style == .violation && $0.shape.textLines != nil }
+        #expect(hard.contains { $0.shape.textLines?.first?.contains(": ") == true })
+    }
 }
