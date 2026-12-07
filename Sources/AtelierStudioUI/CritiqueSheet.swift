@@ -32,7 +32,7 @@
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     heading("Brief")
-                    TextEditor(text: binding(\.brief))
+                    TextEditor(text: binding(\.brief, in: sheet))
                         .font(.body)
                         .frame(height: 60)
                         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.quaternary))
@@ -40,17 +40,18 @@
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
                     GridRow {
                         Text("Model").foregroundStyle(.secondary)
-                        Picker("Model", selection: binding(\.modelName)) {
+                        Picker("Model", selection: binding(\.modelName, in: sheet)) {
                             ForEach(model.modelChoices) { Text(modelLabel($0)).tag($0.name) }
                         }
                         .labelsHidden()
                     }
                     GridRow {
                         Text("Rounds").foregroundStyle(.secondary)
-                        Stepper("\(sheet.rounds)", value: binding(\.rounds), in: 1...CritiqueLoopLimit.rounds)
+                        Stepper(
+                            "\(sheet.rounds)", value: binding(\.rounds, in: sheet), in: 1...CritiqueLoopLimit.rounds)
                     }
                 }
-                Toggle("Show the critic each plan", isOn: binding(\.attachPlanImages))
+                Toggle("Show the critic each plan", isOn: binding(\.attachPlanImages, in: sheet))
                 Text("At most \(sheet.mostCalls) model calls").font(.callout)
                 Divider()
                 ModelCallsView(tally: model.callTally, models: model.modelChoices)
@@ -98,9 +99,13 @@
                 .foregroundStyle(.secondary)
         }
 
-        private func binding<Value>(_ path: WritableKeyPath<CritiqueSheetState, Value>) -> Binding<Value> {
+        /// A field of the sheet's state; once the state is gone (Start or Cancel, while the sheet is still being torn
+        /// down) it reads the value `sheet` held when the view was drawn, rather than trapping.
+        func binding<Value>(_ path: WritableKeyPath<CritiqueSheetState, Value>, in sheet: CritiqueSheetState)
+            -> Binding<Value>
+        {
             Binding(
-                get: { model.critiqueSheet![keyPath: path] },
+                get: { model.critiqueSheet?[keyPath: path] ?? sheet[keyPath: path] },
                 set: { model.critiqueSheet?[keyPath: path] = $0 })
         }
 

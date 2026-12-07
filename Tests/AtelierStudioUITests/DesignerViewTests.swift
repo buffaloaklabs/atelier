@@ -46,6 +46,24 @@
             layOut(StudioWindow(model: model))
         }
 
+        @Test func theSheetsFieldsOutliveTheirState() async throws {
+            let model = await model()
+            model.openDesigner()
+            model.designerSheet?.brief = "Movies at night."
+            let designer = try #require(model.designerSheet)
+            let brief = DesignerSheet(model: model).binding(\.brief, in: designer)
+            model.dismissDesigner()
+            #expect(brief.wrappedValue == "Movies at night.")
+            brief.wrappedValue = "Ignored."
+            #expect(model.designerSheet == nil)
+            model.referenceVariant = "no-lamps"
+            model.openCritique()
+            let critique = try #require(model.critiqueSheet)
+            let rounds = CritiqueSheet(model: model).binding(\.rounds, in: critique)
+            model.dismissCritique()
+            #expect(rounds.wrappedValue == critique.rounds)
+        }
+
         @Test func everyCardStageLaysOut() async throws {
             let model = await model()
             let stages: [DesignRunState.Stage] = [

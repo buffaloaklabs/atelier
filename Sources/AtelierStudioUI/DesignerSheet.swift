@@ -20,7 +20,7 @@
                 Text("Designer").font(.headline)
                 VStack(alignment: .leading, spacing: 4) {
                     label("Brief")
-                    TextEditor(text: binding(\.brief))
+                    TextEditor(text: binding(\.brief, in: sheet))
                         .font(.body)
                         .frame(height: 72)
                         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.quaternary))
@@ -34,7 +34,7 @@
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
                     GridRow {
                         Text("Model").foregroundStyle(.secondary)
-                        Picker("Model", selection: binding(\.modelName)) {
+                        Picker("Model", selection: binding(\.modelName, in: sheet)) {
                             ForEach(model.modelChoices) { choice in
                                 Text(modelLabel(choice)).tag(choice.name)
                             }
@@ -43,7 +43,7 @@
                     }
                     GridRow {
                         Text("Method").foregroundStyle(.secondary)
-                        Picker("Method", selection: binding(\.path)) {
+                        Picker("Method", selection: binding(\.path, in: sheet)) {
                             Text("Solver places a design intent").tag(DesignPath.intent)
                             Text("Model places every item").tag(DesignPath.direct)
                         }
@@ -54,9 +54,9 @@
                 if !sheet.lockedItems.isEmpty {
                     Toggle(
                         DesignerText.keepLine(count: sheet.lockedItems.count, layout: sheet.layoutName),
-                        isOn: binding(\.keepsLockedPieces))
+                        isOn: binding(\.keepsLockedPieces, in: sheet))
                 }
-                Toggle("Show the model the plan", isOn: binding(\.attachPlanImage))
+                Toggle("Show the model the plan", isOn: binding(\.attachPlanImage, in: sheet))
                 Text(sheet.callCountLine).font(.callout)
                 Divider()
                 ModelCallsView(tally: model.callTally, models: model.modelChoices)
@@ -89,9 +89,13 @@
                 .foregroundStyle(.secondary)
         }
 
-        private func binding<Value>(_ path: WritableKeyPath<DesignerSheetState, Value>) -> Binding<Value> {
+        /// A field of the sheet's state; once the state is gone (Start or Cancel, while the sheet is still being torn
+        /// down) it reads the value `sheet` held when the view was drawn, rather than trapping.
+        func binding<Value>(_ path: WritableKeyPath<DesignerSheetState, Value>, in sheet: DesignerSheetState)
+            -> Binding<Value>
+        {
             Binding(
-                get: { model.designerSheet![keyPath: path] },
+                get: { model.designerSheet?[keyPath: path] ?? sheet[keyPath: path] },
                 set: { model.designerSheet?[keyPath: path] = $0 })
         }
 
