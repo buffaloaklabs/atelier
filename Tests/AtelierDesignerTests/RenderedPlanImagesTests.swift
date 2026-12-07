@@ -26,3 +26,30 @@ struct RenderedPlanImagesTests {
         #expect(empty != furnished)
     }
 }
+
+/// The PNG a model sees, pinned by digest for every fixture room, eval reference layout and golden case, so a change
+/// to the renderer for people (the studio's blueprint look) cannot move it (decision 405).
+struct ModelImageDigestTests {
+    @Test(arguments: ModelImageCases.all)
+    func modelPNGsAreUnchanged(_ imageCase: ModelImageCase) throws {
+        let (room, layout) = try imageCase.load()
+        let data = try #require(RenderedPlanImages().png(room: room, layout: layout))
+        let digest = ModelImageCases.digest(data)
+        let key = "png/\(imageCase.room)/\(imageCase.variant)"
+        if ModelImageCases.updating {
+            try ModelImageCases.record(digest, for: key)
+            return
+        }
+        #expect(try ModelImageCases.recorded()[key] == digest, "\(key): \(ModelImageCases.mismatchMessage)")
+    }
+
+    @Test func everyCaseHasADigest() throws {
+        guard !ModelImageCases.updating else { return }
+        let expected = Set(
+            ModelImageCases.all.map { "png/\($0.room)/\($0.variant)" }
+                + ModelImageCases.withLayouts.map { "svg/\($0.room)/\($0.variant)" })
+        #expect(ModelImageCases.all.count == 36)
+        #expect(ModelImageCases.withLayouts.count == 28)
+        #expect(Set(try ModelImageCases.recorded().keys) == expected)
+    }
+}
