@@ -74,5 +74,121 @@
             try Data(#"{"not": "an endpoint"}"#.utf8).write(to: remembered.url)
             #expect(remembered.endpoint() == nil)
         }
+
+        @Test func aRememberedVisionProIsWrittenInAFolderOfItsOwnAndReplaced() throws {
+            let directory = try temporaryDirectory()
+            let remembered = RememberedVisionPro(url: directory.appending(path: "data/vision-pro/endpoint.json"))
+            try remembered.remember(MadeUpEndpoint(id: "first"))
+            #expect(remembered.endpoint(as: MadeUpEndpoint.self) == MadeUpEndpoint(id: "first"))
+            try remembered.remember(MadeUpEndpoint(id: "second"))
+            #expect(remembered.endpoint(as: MadeUpEndpoint.self) == MadeUpEndpoint(id: "second"))
+            let left = try FileManager.default.contentsOfDirectory(
+                atPath: remembered.url.deletingLastPathComponent().path)
+            #expect(left == ["endpoint.json"])
+        }
+
+        @Test func aPickedVisionProIsTriedAloneAndRememberedOnceItConnects() async throws {
+            let headsets = MadeUpHeadsets(remembered: "old", mirrored: "mirrored")
+            let route = try await headsets.routing.send(try payload(), picked: "picked")
+            #expect(route == .usdStage)
+            #expect(headsets.tries == [Try("picked", USDVisionPreview.connectionTimeout)])
+            #expect(headsets.written == ["picked"])
+        }
+
+        @Test func aPickedVisionProThatFailsIsNotRemembered() async throws {
+            let headsets = MadeUpHeadsets(remembered: "old", refusing: ["picked"])
+            await #expect(throws: SendError.failed("picked refused")) {
+                try await headsets.routing.send(try payload(), picked: "picked")
+            }
+            #expect(headsets.tries.map(\.endpoint) == ["picked"])
+            #expect(headsets.written.isEmpty)
+        }
+
+        @Test func aVisionProThatCannotBeRememberedIsStillSentTo() async throws {
+            let headsets = MadeUpHeadsets()
+            headsets.rememberFails = true
+            #expect(try await headsets.routing.send(try payload(), picked: "picked") == .usdStage)
+            #expect(headsets.written.isEmpty)
+        }
+
+        @Test func theRememberedVisionProIsTriedWithItsShorterBound() async throws {
+            let headsets = MadeUpHeadsets(remembered: "old", mirrored: "mirrored")
+            #expect(try await headsets.routing.send(try payload(), picked: nil) == .usdStage)
+            #expect(headsets.tries == [Try("old", USDVisionPreview.rememberedTimeout)])
+            #expect(headsets.written.isEmpty)
+        }
+
+        @Test func aFailedRememberedVisionProFallsToMacVirtualDisplay() async throws {
+            let headsets = MadeUpHeadsets(remembered: "old", mirrored: "mirrored", refusing: ["old"])
+            #expect(try await headsets.routing.send(try payload(), picked: nil) == .usdStage)
+            #expect(
+                headsets.tries == [
+                    Try("old", USDVisionPreview.rememberedTimeout), Try("mirrored", USDVisionPreview.connectionTimeout),
+                ])
+            #expect(headsets.written.isEmpty)
+        }
+
+        @Test func withNoOtherHeadsetTheRememberedOnesFailureIsSaid() async throws {
+            let headsets = MadeUpHeadsets(remembered: "old", refusing: ["old"])
+            await #expect(throws: SendError.failed("old refused")) {
+                try await headsets.routing.send(try payload(), picked: nil)
+            }
+        }
+
+        @Test func withNoVisionProAtAllNoneIsSaid() async throws {
+            let headsets = MadeUpHeadsets()
+            await #expect(throws: SendError.noHeadset) { try await headsets.routing.send(try payload(), picked: nil) }
+            #expect(headsets.tries.isEmpty)
+        }
+    }
+
+    /// An endpoint for `RememberedVisionPro`'s file, which `SpatialPreviewEndpoint` cannot be made for.
+    private struct MadeUpEndpoint: Codable, Equatable {
+        var id: String
+    }
+
+    /// One `start` a routing asked for: the endpoint and the bound.
+    struct Try: Equatable {
+        var endpoint: String
+        var timeout: Duration
+
+        init(_ endpoint: String, _ timeout: Duration) {
+            self.endpoint = endpoint
+            self.timeout = timeout
+        }
+    }
+
+    /// Made-up Vision Pros named by strings: one remembered, one on Mac Virtual Display, and those that refuse.
+    @MainActor
+    final class MadeUpHeadsets {
+        var rememberedEndpoint: String?
+        var mirroredEndpoint: String?
+        var refusing: Set<String>
+        var rememberFails = false
+        private(set) var tries: [Try] = []
+        private(set) var written: [String] = []
+
+        init(remembered: String? = nil, mirrored: String? = nil, refusing: Set<String> = []) {
+            rememberedEndpoint = remembered
+            mirroredEndpoint = mirrored
+            self.refusing = refusing
+        }
+
+        private struct CannotWrite: Error {}
+
+        var routing: SendRouting<String> {
+            SendRouting(
+                remembered: { self.rememberedEndpoint },
+                remember: { endpoint in
+                    if self.rememberFails { throw CannotWrite() }
+                    self.written.append(endpoint)
+                },
+                mirrored: { self.mirroredEndpoint },
+                start: { (_, endpoint, timeout) async throws(SendError) -> USDVisionPreviewRoute in
+                    self.tries.append(Try(endpoint, timeout))
+                    if self.refusing.contains(endpoint) { throw .failed("\(endpoint) refused") }
+                    return .usdStage
+                })
+        }
     }
 #endif

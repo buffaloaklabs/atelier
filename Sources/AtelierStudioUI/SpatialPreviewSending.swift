@@ -63,15 +63,65 @@
 
         /// The endpoint saved, or `nil` when there is none or it cannot be read.
         func endpoint() -> SpatialPreviewEndpoint? {
-            guard let data = try? Data(contentsOf: url) else { return nil }
-            return try? JSONDecoder().decode(SpatialPreviewEndpoint.self, from: data)
+            endpoint(as: SpatialPreviewEndpoint.self)
         }
 
-        /// Saves `endpoint` in place of the last.
-        func remember(_ endpoint: SpatialPreviewEndpoint) throws {
+        /// The endpoint saved as `type`; tests read a made-up `Codable` in its place, since `SpatialPreviewEndpoint`
+        /// has no public initializer.
+        func endpoint<Endpoint: Decodable>(as type: Endpoint.Type) -> Endpoint? {
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return try? JSONDecoder().decode(type, from: data)
+        }
+
+        /// Saves `endpoint` in place of the last, its folder made first, through a temporary file renamed into place.
+        func remember<Endpoint: Encodable>(_ endpoint: Endpoint) throws {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try JSONEncoder().encode(endpoint).write(to: url, options: [.atomic])
+        }
+    }
+
+    /// The order a send tries Vision Pros in, over endpoints of any type, so tests drive it with made-up ones;
+    /// `LiveSpatialPreview` fills it with `SpatialPreviewEndpoint`s (decisions 393 and 396). A picked Vision Pro is
+    /// tried alone, at `USDVisionPreview.connectionTimeout`, and remembered once it connects; a failure to remember it is
+    /// logged and the send still succeeds. Otherwise the remembered one is tried, at `rememberedTimeout`, then the one
+    /// Mac Virtual Display reports; with neither, `noHeadset`.
+    @MainActor
+    struct SendRouting<Endpoint: Sendable> {
+        /// The Vision Pro remembered, if any.
+        var remembered: @MainActor () -> Endpoint?
+        /// Remembers a picked Vision Pro once it connected.
+        var remember: @MainActor (Endpoint) throws -> Void
+        /// The Vision Pro Mac Virtual Display reports, if one does within a second.
+        var mirrored: @MainActor () async -> Endpoint?
+        /// Starts a preview of the payload at the endpoint, each route bounded at the duration.
+        var start: @MainActor (SendPayload, Endpoint, Duration) async throws(SendError) -> USDVisionPreviewRoute
+
+        private static var log: Logger { Logger(subsystem: "com.buffaloak.Atelier", category: "vision") }
+
+        func send(_ payload: SendPayload, picked: Endpoint?) async throws(SendError) -> USDVisionPreviewRoute {
+            if let picked {
+                let route = try await start(payload, picked, USDVisionPreview.connectionTimeout)
+                do {
+                    try remember(picked)
+                } catch {
+                    SendRouting.log.error(
+                        "The Vision Pro could not be remembered: \(String(describing: error), privacy: .public)")
+                }
+                return route
+            }
+            var failure: SendError?
+            if let endpoint = remembered() {
+                do throws(SendError) {
+                    return try await start(payload, endpoint, USDVisionPreview.rememberedTimeout)
+                } catch {
+                    failure = error
+                }
+            }
+            if let endpoint = await mirrored() {
+                return try await start(payload, endpoint, USDVisionPreview.connectionTimeout)
+            }
+            throw failure ?? .noHeadset
         }
     }
 
@@ -87,7 +137,6 @@
         private let remembered: RememberedVisionPro
         private let observer = ConnectedSpatialEndpointObserver()
         private var preview: USDVisionPreview?
-        private static let log = Logger(subsystem: "com.buffaloak.Atelier", category: "vision")
 
         init(remembered: RememberedVisionPro = RememberedVisionPro(url: RememberedVisionPro.standardURL())) {
             self.remembered = remembered
@@ -98,30 +147,19 @@
 
         func send(_ payload: SendPayload, to picked: PickedDevice?) async throws(SendError) -> SendResult {
             await closeSession()
-            if let endpoint = picked?.endpoint {
-                let route = try await start(payload, at: endpoint)
-                do {
-                    try remembered.remember(endpoint)
-                } catch {
-                    LiveSpatialPreview.log.error(
-                        "The Vision Pro could not be remembered: \(String(describing: error), privacy: .public)")
-                }
-                return SendResult(route: route, device: LiveSpatialPreview.deviceWords)
-            }
-            var failure: SendError?
-            if let endpoint = remembered.endpoint() {
-                do throws(SendError) {
-                    return SendResult(
-                        route: try await start(payload, at: endpoint, timeout: USDVisionPreview.rememberedTimeout),
-                        device: LiveSpatialPreview.deviceWords)
-                } catch {
-                    failure = error
-                }
-            }
-            if let endpoint = await mirroredEndpoint() {
-                return SendResult(route: try await start(payload, at: endpoint), device: LiveSpatialPreview.deviceWords)
-            }
-            throw failure ?? .noHeadset
+            let route = try await routing.send(payload, picked: picked?.endpoint)
+            return SendResult(route: route, device: LiveSpatialPreview.deviceWords)
+        }
+
+        /// The send's order over the remembered Vision Pro's file, the observer and `USDVisionPreview`.
+        private var routing: SendRouting<SpatialPreviewEndpoint> {
+            SendRouting(
+                remembered: { [remembered] in remembered.endpoint() },
+                remember: { [remembered] endpoint in try remembered.remember(endpoint) },
+                mirrored: { await self.mirroredEndpoint() },
+                start: { (payload, endpoint, timeout) async throws(SendError) -> USDVisionPreviewRoute in
+                    try await self.start(payload, at: endpoint, timeout: timeout)
+                })
         }
 
         func closeSession() async {
@@ -141,10 +179,9 @@
         }
 
         /// Starts a preview at `endpoint`, each route bounded at `timeout` (decision 396).
-        private func start(
-            _ payload: SendPayload, at endpoint: SpatialPreviewEndpoint,
-            timeout: Duration = USDVisionPreview.connectionTimeout
-        ) async throws(SendError) -> USDVisionPreviewRoute {
+        private func start(_ payload: SendPayload, at endpoint: SpatialPreviewEndpoint, timeout: Duration)
+            async throws(SendError) -> USDVisionPreviewRoute
+        {
             let preview = USDVisionPreview(
                 room: payload.room, layout: payload.layout, options: payload.options, fileAt: payload.file,
                 name: payload.name, timeout: timeout)
