@@ -396,6 +396,16 @@
         let launch: StudioLaunch
         @Environment(\.colorSchemeContrast) private var contrast
         @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+        @Environment(\.colorScheme) private var colorScheme
+
+        private var appearance: StudioAppearance {
+            StudioAppearance.resolve(
+                contrast: contrast, reduceTransparency: reduceTransparency, options: launch.options)
+        }
+
+        private var colors: StudioColors {
+            StudioColors.resolve(colorScheme: colorScheme, appearance: appearance)
+        }
 
         var body: some View {
             Group {
@@ -408,11 +418,10 @@
                 }
             }
             .frame(minWidth: 900, minHeight: 600)
-            .environment(
-                \.studioAppearance,
-                StudioAppearance.resolve(
-                    contrast: contrast, reduceTransparency: reduceTransparency, options: launch.options)
-            )
+            .environment(\.studioAppearance, appearance)
+            .environment(\.studioColors, colors)
+            // The tint is the selection color, never the accent: SwiftUI draws white on it (decision 406).
+            .tint(colors.tint)
             .task { await launch.takeScreenshotIfAsked() }
         }
     }

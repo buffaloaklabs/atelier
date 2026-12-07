@@ -89,7 +89,8 @@ extension PlanTheme {
                 .label: Style(stroke: p.dimensionLine, lineWidth: 1, fill: p.dimensionLine, text: p.label),
                 .dimension: Style(stroke: p.dimensionLine, lineWidth: 1, text: p.dimensionText),
                 .clearance: Style(
-                    stroke: p.clearance.withAlpha(0.8), lineWidth: 1, dash: [3, 3],
+                    // Opaque: at the board's 0.8 the light stroke is 2.89:1 on the floor (decision 406).
+                    stroke: p.clearance, lineWidth: 1, dash: [3, 3],
                     fill: p.clearance.withAlpha(p.clearanceFillAlpha)),
                 .walkway: Style(stroke: p.walkway, lineWidth: 3, dash: [7, 5]),
                 .violation: Style(stroke: p.hard, lineWidth: 2.5, fill: p.hardFill, text: p.hard),

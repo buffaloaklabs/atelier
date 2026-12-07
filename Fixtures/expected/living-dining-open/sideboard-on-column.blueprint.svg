@@ -24,7 +24,7 @@
 .atelier-plan polygon.label,.atelier-plan circle.label{fill:#5f7fa2}
 .atelier-plan text.label{fill:#1b3554;stroke:#e8eef6;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan .dimension{stroke:#5f7fa2;stroke-width:1px}
-.atelier-plan .clearance{stroke:rgba(31,138,112,0.80);stroke-width:1px;stroke-dasharray:3 3}
+.atelier-plan .clearance{stroke:#1f8a70;stroke-width:1px;stroke-dasharray:3 3}
 .atelier-plan polygon.clearance,.atelier-plan circle.clearance{fill:rgba(31,138,112,0.10)}
 .atelier-plan .violation{stroke:#c4281b;stroke-width:2.5px}
 .atelier-plan polygon.violation,.atelier-plan circle.violation{fill:rgba(196,40,27,0.14)}
@@ -59,7 +59,7 @@
 .atelier-plan polygon.label,.atelier-plan circle.label{fill:#6f93b8}
 .atelier-plan text.label{fill:#f1f6fc;stroke:#0f2740;stroke-width:3.5px;stroke-dasharray:none;paint-order:stroke}
 .atelier-plan .dimension{stroke:#6f93b8;stroke-width:1px}
-.atelier-plan .clearance{stroke:rgba(95,211,176,0.80);stroke-width:1px;stroke-dasharray:3 3}
+.atelier-plan .clearance{stroke:#5fd3b0;stroke-width:1px;stroke-dasharray:3 3}
 .atelier-plan polygon.clearance,.atelier-plan circle.clearance{fill:rgba(95,211,176,0.12)}
 .atelier-plan .violation{stroke:#ff7a6e;stroke-width:2.5px}
 .atelier-plan polygon.violation,.atelier-plan circle.violation{fill:rgba(255,122,110,0.22)}
