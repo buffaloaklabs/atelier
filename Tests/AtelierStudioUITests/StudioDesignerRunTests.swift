@@ -213,6 +213,22 @@
             #expect(model.critiqueSheet?.candidates.first { $0.variant == "chair-in-door-swing" }?.isValid == false)
         }
 
+        @Test func theCritiqueSheetShowsThePlainScore() async throws {
+            let store = try house.store(forRoom: "living-rect")
+            var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+            layout.provenance.profileID = "eclectic-bohemian"
+            try store.save(layout: layout, variant: "good-bohemian")
+            let model = await open(critic: StandInCriticUI(), variant: "good-bohemian")
+            model.openCritique()
+            let candidate = try #require(model.critiqueSheet?.candidates.first { $0.variant == "good-bohemian" })
+            let report = RuleCatalog.standard.evaluate(
+                prepared: try PreparedRoom(try store.room()), layout: layout, profile: model.profile(for: layout))
+            let plain = try #require(report.softScoreWithoutDeferrals)
+            // Under eclectic-bohemian a finding of `good` defers, so the two scores differ, and the sheet shows the plain one.
+            #expect(plain != report.softScore)
+            #expect(candidate.score == plain)
+        }
+
         @Test func aCritiqueSavesTheChoice() async throws {
             let model = await open(critic: StandInCriticUI(choosing: "no-lamps"))
             model.referenceVariant = "no-lamps"

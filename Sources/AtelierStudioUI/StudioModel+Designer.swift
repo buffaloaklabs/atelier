@@ -109,6 +109,7 @@
         struct Candidate: Identifiable, Equatable {
             var variant: String
             var profileID: String?
+            /// The plain score, as the result sheet shows it (decision 384).
             var score: Double
             var isValid: Bool
             var isChecked: Bool
@@ -439,7 +440,7 @@
                 : Set([activeVariant, referenceVariant].compactMap { $0 })
             let candidates = variants.map { entry in
                 CritiqueSheetState.Candidate(
-                    variant: entry.id, profileID: entry.profileID, score: entry.softScore, isValid: entry.isValid,
+                    variant: entry.id, profileID: entry.profileID, score: entry.plainScore, isValid: entry.isValid,
                     isChecked: entry.isValid && defaults.contains(entry.id))
             }
             var sheet = CritiqueSheetState(

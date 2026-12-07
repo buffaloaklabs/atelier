@@ -31,7 +31,11 @@
         struct VariantEntry: Identifiable, Equatable, Sendable {
             /// The variant's name.
             var id: String
+            /// The soft score under the layout's profile, with its deferrals.
             var softScore: Double
+            /// The soft score without a profile's deferrals, which sets layouts of different styles on one scale; the
+            /// soft score itself when no profile applies.
+            var plainScore: Double
             var isValid: Bool
             /// The profile the layout's provenance names, if any.
             var profileID: String?
@@ -792,12 +796,13 @@
                 let report = RuleCatalog.standard.evaluate(
                     prepared: room, layout: layout, mode: .scores, profile: profile)
                 let entry = VariantEntry(
-                    id: name, softScore: report.softScore, isValid: report.isValid,
+                    id: name, softScore: report.softScore,
+                    plainScore: report.softScoreWithoutDeferrals ?? report.softScore, isValid: report.isValid,
                     profileID: layout.provenance.profileID, problem: nil)
                 return (entry, thumbnail(room: room.room, layout: layout, report: report))
             } catch {
                 let entry = VariantEntry(
-                    id: name, softScore: 0, isValid: false, profileID: nil, problem: error.description)
+                    id: name, softScore: 0, plainScore: 0, isValid: false, profileID: nil, problem: error.description)
                 return (entry, nil)
             }
         }
@@ -850,6 +855,7 @@
                 return
             }
             variants[index].softScore = session.report.softScore
+            variants[index].plainScore = session.report.softScoreWithoutDeferrals ?? session.report.softScore
             variants[index].isValid = session.report.isValid
             variants[index].profileID = session.layout.provenance.profileID
             variants[index].problem = nil
