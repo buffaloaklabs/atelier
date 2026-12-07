@@ -6,6 +6,17 @@
     @testable import AtelierStudioUI
 
     struct StudioLaunchOptionsTests {
+        @MainActor
+        @Test func aScreenshotKeepsTheSendTogglesInMemory() throws {
+            let suite = "StudioLaunchOptionsTests-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            defer { defaults.removePersistentDomain(forName: suite) }
+            let shot = try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--screenshot", "/tmp/s.png"])
+            #expect(!StudioLaunch.sendOptionMemory(for: shot, defaults: defaults).isPersistent)
+            let launch = try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h"])
+            #expect(StudioLaunch.sendOptionMemory(for: launch, defaults: defaults).isPersistent)
+        }
+
         @Test func parsesTheFixtureHouseAndSkipsCocoasOwnArguments() throws {
             let options = try StudioLaunchOptions.parse([
                 "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--screenshot", "/tmp/s.png",

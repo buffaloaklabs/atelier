@@ -286,6 +286,14 @@
             }
         }
 
+        /// Where the Send sheet's toggles are kept: the app's defaults, but in memory under `--screenshot`, so a shot
+        /// neither reads nor changes the owner's Ceiling and See-through walls (decision 402).
+        static func sendOptionMemory(for options: StudioLaunchOptions, defaults: UserDefaults = .standard)
+            -> SendOptionMemory
+        {
+            options.screenshot == nil ? SendOptionMemory(defaults: defaults) : SendOptionMemory()
+        }
+
         private static func open(_ options: StudioLaunchOptions) throws -> StudioModel {
             let house: House
             if let url = options.fixtureHouse {
@@ -318,7 +326,7 @@
             } else {
                 model.makeSpatialSender = { LiveSpatialPreview() }
             }
-            model.sendOptions = SendOptionMemory(defaults: .standard)
+            model.sendOptions = StudioLaunch.sendOptionMemory(for: options)
             model.opensQuickLook = options.screenshot == nil
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {
