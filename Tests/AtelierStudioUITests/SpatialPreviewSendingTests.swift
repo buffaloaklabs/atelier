@@ -111,21 +111,35 @@
             #expect(headsets.written.isEmpty)
         }
 
-        @Test func theRememberedVisionProIsTriedWithItsShorterBound() async throws {
+        @Test func macVirtualDisplaysVisionProIsTriedFirst() async throws {
             let headsets = MadeUpHeadsets(remembered: "old", mirrored: "mirrored")
+            #expect(try await headsets.routing.send(try payload(), picked: nil) == .usdStage)
+            #expect(headsets.tries == [Try("mirrored", USDVisionPreview.connectionTimeout)])
+            #expect(headsets.written.isEmpty)
+        }
+
+        @Test func theRememberedVisionProIsTriedWithItsShorterBoundWhenNoneIsMirrored() async throws {
+            let headsets = MadeUpHeadsets(remembered: "old")
             #expect(try await headsets.routing.send(try payload(), picked: nil) == .usdStage)
             #expect(headsets.tries == [Try("old", USDVisionPreview.rememberedTimeout)])
             #expect(headsets.written.isEmpty)
         }
 
-        @Test func aFailedRememberedVisionProFallsToMacVirtualDisplay() async throws {
-            let headsets = MadeUpHeadsets(remembered: "old", mirrored: "mirrored", refusing: ["old"])
+        @Test func aFailedMirroredVisionProFallsToTheRememberedOne() async throws {
+            let headsets = MadeUpHeadsets(remembered: "old", mirrored: "mirrored", refusing: ["mirrored"])
             #expect(try await headsets.routing.send(try payload(), picked: nil) == .usdStage)
             #expect(
                 headsets.tries == [
-                    Try("old", USDVisionPreview.rememberedTimeout), Try("mirrored", USDVisionPreview.connectionTimeout),
+                    Try("mirrored", USDVisionPreview.connectionTimeout), Try("old", USDVisionPreview.rememberedTimeout),
                 ])
-            #expect(headsets.written.isEmpty)
+        }
+
+        @Test func whenBothFailTheMirroredOnesFailureIsSaid() async throws {
+            let headsets = MadeUpHeadsets(remembered: "old", mirrored: "mirrored", refusing: ["old", "mirrored"])
+            await #expect(throws: SendError.failed("mirrored refused")) {
+                try await headsets.routing.send(try payload(), picked: nil)
+            }
+            #expect(headsets.tries.map(\.endpoint) == ["mirrored", "old"])
         }
 
         @Test func withNoOtherHeadsetTheRememberedOnesFailureIsSaid() async throws {
@@ -135,11 +149,22 @@
             }
         }
 
+        @Test func aRememberedVisionProIsForgotten() throws {
+            let directory = try temporaryDirectory()
+            let remembered = RememberedVisionPro(url: directory.appending(path: "vision-pro/endpoint.json"))
+            #expect(!remembered.remembersOne)
+            try remembered.forget()
+            try remembered.remember(MadeUpEndpoint(id: "first"))
+            #expect(remembered.remembersOne)
+            try remembered.forget()
+            #expect(!remembered.remembersOne)
+            #expect(remembered.endpoint(as: MadeUpEndpoint.self) == nil)
+        }
+
         @Test func aCanceledSendTriesNoOtherVisionPro() async throws {
-            let headsets = MadeUpHeadsets(remembered: "old", mirrored: "mirrored", canceling: ["old"])
+            let headsets = MadeUpHeadsets(remembered: "old", mirrored: "mirrored", canceling: ["mirrored"])
             await #expect(throws: SendError.canceled) { try await headsets.routing.send(try payload(), picked: nil) }
-            #expect(headsets.tries.map(\.endpoint) == ["old"])
-            #expect(headsets.mirroredAsked == 0)
+            #expect(headsets.tries.map(\.endpoint) == ["mirrored"])
         }
 
         @Test func aPickedVisionProThatConnectsAfterACancelIsNotRemembered() async throws {

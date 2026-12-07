@@ -147,6 +147,9 @@
             Divider()
             Button("Send to Vision Pro") { Task { await model.sendToVisionPro() } }
                 .disabled(!model.canSend)
+            // The next send then tries Mac Virtual Display's headset alone, then offers the picker (decision 403).
+            Button("Forget Vision Pro") { model.forgetVisionPro() }
+                .disabled(!model.remembersVisionPro || model.sendState?.isBusy == true)
             Divider()
             // Repair and Improve never run together (decision 271).
             Button("Repair…") { Task { await model.proposeRepair() } }

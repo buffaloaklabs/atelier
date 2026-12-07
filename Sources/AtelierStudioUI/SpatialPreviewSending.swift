@@ -75,6 +75,17 @@
             return try? JSONDecoder().decode(type, from: data)
         }
 
+        /// Whether a Vision Pro is remembered.
+        var remembersOne: Bool {
+            FileManager.default.fileExists(atPath: url.path)
+        }
+
+        /// Forgets the remembered Vision Pro, if any (Layout > Forget Vision Pro, decision 403).
+        func forget() throws {
+            guard remembersOne else { return }
+            try FileManager.default.removeItem(at: url)
+        }
+
         /// Saves `endpoint` in place of the last, its folder made first, through a temporary file renamed into place.
         func remember<Endpoint: Encodable>(_ endpoint: Endpoint) throws {
             try FileManager.default.createDirectory(
@@ -84,10 +95,11 @@
     }
 
     /// The order a send tries Vision Pros in, over endpoints of any type, so tests drive it with made-up ones;
-    /// `LiveSpatialPreview` fills it with `SpatialPreviewEndpoint`s (decisions 393 and 396). A picked Vision Pro is
+    /// `LiveSpatialPreview` fills it with `SpatialPreviewEndpoint`s (decisions 393, 396 and 403). A picked Vision Pro is
     /// tried alone, at `USDVisionPreview.connectionTimeout`, and remembered once it connects; a failure to remember it is
-    /// logged and the send still succeeds. Otherwise the remembered one is tried, at `rememberedTimeout`, then the one
-    /// Mac Virtual Display reports; with neither, `noHeadset`.
+    /// logged and the send still succeeds. Otherwise the one Mac Virtual Display reports is tried first, at
+    /// `connectionTimeout`, since it is known to be there, then the remembered one, at `rememberedTimeout`; when both
+    /// fail the first failure is said, and with neither, `noHeadset`.
     @MainActor
     struct SendRouting<Endpoint: Sendable> {
         /// The Vision Pro remembered, if any.
@@ -114,19 +126,25 @@
                 }
                 return route
             }
+            // Mac Virtual Display's headset is known to be there, so it goes first and its failure is the one said.
             var failure: SendError?
-            if let endpoint = remembered() {
+            if let endpoint = await mirrored() {
+                if Task.isCancelled { throw .canceled }
                 do throws(SendError) {
-                    return try await start(payload, endpoint, USDVisionPreview.rememberedTimeout)
+                    return try await start(payload, endpoint, USDVisionPreview.connectionTimeout)
                 } catch {
                     if error == .canceled { throw .canceled }
                     failure = error
                 }
             }
             if Task.isCancelled { throw .canceled }
-            if let endpoint = await mirrored() {
-                if Task.isCancelled { throw .canceled }
-                return try await start(payload, endpoint, USDVisionPreview.connectionTimeout)
+            if let endpoint = remembered() {
+                do throws(SendError) {
+                    return try await start(payload, endpoint, USDVisionPreview.rememberedTimeout)
+                } catch {
+                    if error == .canceled { throw .canceled }
+                    failure = failure ?? error
+                }
             }
             throw failure ?? .noHeadset
         }

@@ -324,7 +324,9 @@
             if let mode = options.spatialPreview {
                 model.makeSpatialSender = { StandInSpatialPreview(mode) }
             } else {
-                model.makeSpatialSender = { LiveSpatialPreview() }
+                let remembered = RememberedVisionPro(url: RememberedVisionPro.standardURL())
+                model.makeSpatialSender = { LiveSpatialPreview(remembered: remembered) }
+                model.rememberedVisionPro = remembered
             }
             model.sendOptions = StudioLaunch.sendOptionMemory(for: options)
             model.opensQuickLook = options.screenshot == nil

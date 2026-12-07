@@ -162,6 +162,24 @@
             sendState?.phase = .canceled
         }
 
+        /// Layout > Forget Vision Pro: deletes the remembered Vision Pro, so the next send tries Mac Virtual Display's
+        /// alone and then offers the picker (decision 403). Says why in `notice` when the file cannot be deleted.
+        func forgetVisionPro() {
+            guard let rememberedVisionPro, sendState?.isBusy != true else { return }
+            do {
+                try rememberedVisionPro.forget()
+            } catch {
+                notice = Notice(message: "The Vision Pro could not be forgotten: \(error.localizedDescription)")
+            }
+            refreshRememberedVisionPro()
+        }
+
+        /// Reads again whether a Vision Pro is remembered: after a send, which may have remembered one, and a forget.
+        func refreshRememberedVisionPro() {
+            let remembers = rememberedVisionPro?.remembersOne == true
+            if remembersVisionPro != remembers { remembersVisionPro = remembers }
+        }
+
         /// Closes the sheet; the session, if one is open, stays until the next send, the window's close or the quit.
         func dismissSend() {
             guard sendState?.isBusy != true else { return }
@@ -312,6 +330,7 @@
             guard generation == sendGeneration, sendState != nil else { return }
             sendTask = nil
             sendState?.phase = phase
+            refreshRememberedVisionPro()
         }
 
         /// Why a write failed, in words.

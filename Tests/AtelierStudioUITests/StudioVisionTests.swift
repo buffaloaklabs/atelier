@@ -269,6 +269,19 @@
             #expect(!model.usesSystemPicker)
         }
 
+        @Test func forgetVisionProDeletesTheRememberedOne() async throws {
+            let (model, _) = await open()
+            #expect(!model.remembersVisionPro)
+            let remembered = RememberedVisionPro(
+                url: house.url.appending(path: "made-up-data/vision-pro/endpoint.json"))
+            try remembered.remember(["id": "made-up"])
+            model.rememberedVisionPro = remembered
+            #expect(model.remembersVisionPro)
+            model.forgetVisionPro()
+            #expect(!model.remembersVisionPro)
+            #expect(!FileManager.default.fileExists(atPath: remembered.url.path))
+        }
+
         @Test func quittingWithNoSessionQuitsAtOnce() async throws {
             let (model, _) = await open()
             let answer = StudioQuit.shouldTerminate(

@@ -406,6 +406,13 @@
         @ObservationIgnored var spatialSenderIfMade: (any SpatialPreviewSending)?
         /// The last file written for a send, which Choose Vision Pro… sends again.
         @ObservationIgnored var lastSendPayload: SendPayload?
+        /// The Vision Pro the app remembers, which Layout > Forget Vision Pro forgets; `nil` in tests unless set and
+        /// under `--spatial-preview` (decision 403).
+        @ObservationIgnored var rememberedVisionPro: RememberedVisionPro? {
+            didSet { refreshRememberedVisionPro() }
+        }
+        /// Whether a Vision Pro is remembered, which enables Forget Vision Pro.
+        var remembersVisionPro = false
         /// The send under way, which Cancel and the window's close cancel (decision 397).
         @ObservationIgnored var sendTask: Task<SendState.Phase, Never>?
         /// Bumped by each export and send, so a result that lands after a newer one started is dropped.
