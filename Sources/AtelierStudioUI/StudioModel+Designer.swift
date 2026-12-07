@@ -161,35 +161,67 @@
             critic != nil && critiqueBlock == nil
         }
 
+        /// The designer's own sheets, so the one asking does not count itself.
+        enum DesignerSheetKind {
+            case designer
+            case critique
+        }
+
         /// Why Designer… is off, for its help; `nil` when it is on.
         var designBlock: String? {
-            if designer == nil { return "No models are connected." }
-            if let run = designRun, !run.isFinished { return "A run is under way; stop it or wait for it to end." }
-            if session == nil { return "Open a layout first." }
-            if mode != .edit { return "Leave \(mode == .compareAll ? "Compare All" : "the import") first." }
-            return sheetBlock
+            designBlock(besides: nil)
         }
 
         /// Why Critique… is off, for its help; `nil` when it is on.
         var critiqueBlock: String? {
+            critiqueBlock(besides: nil)
+        }
+
+        /// Whether Model Calls… may open: the services read the ledger, and no other sheet is up (decision 383).
+        var canShowModelCalls: Bool {
+            calls != nil && sheetBlock(besides: nil) == nil
+        }
+
+        /// `designBlock`, not counting the sheet `own`, which Start reads with its own sheet still up.
+        private func designBlock(besides own: DesignerSheetKind?) -> String? {
+            if designer == nil { return "No models are connected." }
+            if let run = designRun, !run.isFinished { return "A run is under way; stop it or wait for it to end." }
+            if session == nil { return "Open a layout first." }
+            if mode != .edit { return "Leave \(mode == .compareAll ? "Compare All" : "the import") first." }
+            return sheetBlock(besides: own)
+        }
+
+        /// `critiqueBlock`, not counting the sheet `own`.
+        private func critiqueBlock(besides own: DesignerSheetKind?) -> String? {
             if critic == nil { return "No models are connected." }
             if let run = designRun, !run.isFinished { return "A run is under way; stop it or wait for it to end." }
             if openRoom == nil { return "Open a room first." }
             if mode == .importing { return "Leave the import first." }
             if variants.count < 2 { return "A critique needs two layouts of the room." }
-            if mode == .edit, let block = sheetBlock { return block }
+            if let block = designerSheetBlock(besides: own) { return block }
+            if mode == .edit, let block = sheetBlock(besides: own) { return block }
             return nil
         }
 
         /// What else holds the window: a drag, a sheet, an answer being written.
-        private var sheetBlock: String? {
+        private func sheetBlock(besides own: DesignerSheetKind?) -> String? {
             if isDragging { return "Finish the drag first." }
             if repairProposal != nil || improvementProposal != nil || isRepairing || isImproving {
                 return "Close the Repair or Improve sheet first."
             }
             if pieceSheet != nil || piecePicker != nil || showsStyleGallery { return "Close the open sheet first." }
+            if let block = designerSheetBlock(besides: own) { return block }
             if isAnswering { return "Wait for the answer to be written." }
             return nil
+        }
+
+        /// The designer's sheets, any of which holds the others (decision 383): AppKit shows one sheet at a time, and a
+        /// second asked for while one is up would appear once the first closes.
+        private func designerSheetBlock(besides own: DesignerSheetKind?) -> String? {
+            let isUp =
+                (designerSheet != nil && own != .designer) || (critiqueSheet != nil && own != .critique)
+                || showsModelCalls || showsCritiqueResult
+            return isUp ? "Close the open sheet first." : nil
         }
 
         /// The design profiles offered as styles, by title, then No style. The owner's personal profile rides in every
@@ -254,8 +286,9 @@
         /// Starts the run the Designer sheet describes, closing the sheet. The run carries on when another room is
         /// selected; its layouts are added to the strip as they land, when their room is shown.
         func startDesign() async {
-            guard let sheet = designerSheet, sheet.missing(tally: callTally) == nil, canDesign, let designer,
-                let openRoom
+            guard let sheet = designerSheet, sheet.missing(tally: callTally) == nil,
+                designBlock(besides: .designer) == nil,
+                let designer, let openRoom
             else { return }
             designerSheet = nil
             let request = DesignRequest(
@@ -427,8 +460,8 @@
 
         /// Starts the critique the sheet describes, closing it.
         func startCritique() async {
-            guard let sheet = critiqueSheet, sheet.missing(tally: callTally) == nil, canCritique, let critic,
-                let openRoom
+            guard let sheet = critiqueSheet, sheet.missing(tally: callTally) == nil,
+                critiqueBlock(besides: .critique) == nil, let critic, let openRoom
             else { return }
             critiqueSheet = nil
             let store = openRoom.store
@@ -500,7 +533,9 @@
 
         /// Opens the critique's result sheet.
         func showCritiqueResult() {
-            guard designRun?.kind == .critique, designRun?.critique != nil else { return }
+            guard designRun?.kind == .critique, designRun?.critique != nil, sheetBlock(besides: nil) == nil else {
+                return
+            }
             showsCritiqueResult = true
         }
 

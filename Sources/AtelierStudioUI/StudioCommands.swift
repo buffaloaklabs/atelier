@@ -184,7 +184,7 @@
                 .disabled(model.designRun.map { $0.isFinished } ?? true)
             Divider()
             Button("Model Calls…") { model.showsModelCalls = true }
-                .disabled(model.calls == nil)
+                .disabled(!model.canShowModelCalls)
         }
     }
 #endif

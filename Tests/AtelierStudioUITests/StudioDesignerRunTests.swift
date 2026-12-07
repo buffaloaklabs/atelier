@@ -143,6 +143,31 @@
             #expect(model.canDesign)
         }
 
+        @Test func noSheetOpensOverAnother() async throws {
+            let model = await open(designer: StandIn([:]), critic: StandInCriticUI())
+            model.referenceVariant = "no-lamps"
+            model.openDesigner()
+            #expect(model.designerSheet != nil)
+            #expect(!model.canCritique)
+            #expect(!model.canShowModelCalls)
+            model.openCritique()
+            #expect(model.critiqueSheet == nil)
+            // Its own sheet does not keep Start off.
+            await model.refreshTally()
+            model.designerSheet?.brief = "Movies."
+            await model.startDesign()
+            #expect(model.designRun != nil)
+            await model.waitForRun()
+            model.openCritique()
+            #expect(model.critiqueSheet != nil)
+            #expect(!model.canDesign)
+            model.dismissCritique()
+            #expect(model.canShowModelCalls)
+            model.showsModelCalls = true
+            #expect(!model.canDesign)
+            #expect(!model.canCritique)
+        }
+
         @Test func theDesignerDefaultsFollowTheLayout() async throws {
             let designer = StandIn(["japandi": .layout("style-japandi")])
             let store = try house.store(forRoom: "living-rect")
