@@ -131,6 +131,32 @@
             #expect(model.stopCardID == nil)
         }
 
+        @Test func theStripShowsTheRun() async throws {
+            let designer = StandIn(["japandi": .layout("style-japandi"), "none": .gated])
+            let model = await open(designer: designer)
+            #expect(model.runStripAnchor == nil)
+            await start(model, styles: ["japandi", nil])
+            // Before any layout lands, the run's first card.
+            #expect(model.runStripAnchor == .runCard(0))
+            for _ in 0..<1000 where !model.variants.contains(where: { $0.id == "japandi-20261205-1432" }) {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            // The first style's layout, listed after every other layout, then the card still under way.
+            #expect(model.variants.last?.id == "japandi-20261205-1432")
+            #expect(model.runStripAnchor == .variant("japandi-20261205-1432"))
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            #expect(model.runStripAnchor == nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            #expect(model.runStripAnchor == .variant("japandi-20261205-1432"))
+            designer.openGate()
+            await model.waitForRun()
+            #expect(model.runStripAnchor == .variant("japandi-20261205-1432"))
+            model.dismissRun()
+            #expect(model.runStripAnchor == nil)
+        }
+
         @Test func oneRunAtATime() async throws {
             let designer = StandIn(["none": .gated])
             let model = await open(designer: designer, critic: StandInCriticUI())

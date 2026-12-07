@@ -53,7 +53,7 @@
                                 isActive: variant.id == model.activeVariant,
                                 isReference: variant.id == model.referenceVariant
                             )
-                            .id(variant.id)
+                            .id(StudioModel.StripItem.variant(variant.id))
                             .onTapGesture { model.selectVariant(variant.id) }
                             .contextMenu {
                                 Button("Use as Reference") { model.referenceVariant = variant.id }
@@ -69,7 +69,9 @@
                             ForEach(model.runCards) { card in
                                 RunCard(
                                     model: model, card: card, run: run, width: cardWidth,
-                                    showsStop: card.id == model.stopCardID)
+                                    showsStop: card.id == model.stopCardID
+                                )
+                                .id(StudioModel.StripItem.runCard(card.id))
                             }
                         }
                     }
@@ -79,14 +81,25 @@
                 // Cards stop at their edges, so none is left cut at the strip's ends.
                 .scrollTargetBehavior(.viewAligned)
                 .scrollIndicators(.automatic)
-                .onChange(of: model.variants.count, initial: true) { scrollToActive(proxy) }
+                // A run's layouts and cards come after every other layout, so while the selected room has a run
+                // the strip shows the run rather than the active layout (decision 389).
+                .onChange(of: model.variants.count, initial: true) { scrollToRunOrActive(proxy) }
+                .onChange(of: model.runStripAnchor) { scrollToRunOrActive(proxy) }
                 .onChange(of: model.activeVariant) { scrollToActive(proxy) }
+            }
+        }
+
+        private func scrollToRunOrActive(_ proxy: ScrollViewProxy) {
+            if let anchor = model.runStripAnchor {
+                proxy.scrollTo(anchor, anchor: .leading)
+            } else {
+                scrollToActive(proxy)
             }
         }
 
         private func scrollToActive(_ proxy: ScrollViewProxy) {
             guard let active = model.activeVariant, model.variants.contains(where: { $0.id == active }) else { return }
-            proxy.scrollTo(active, anchor: .leading)
+            proxy.scrollTo(StudioModel.StripItem.variant(active), anchor: .leading)
         }
 
         private var deletionPresented: Binding<Bool> {
