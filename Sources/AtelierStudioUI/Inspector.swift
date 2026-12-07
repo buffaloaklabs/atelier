@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AppKit
     import AtelierCore
     import AtelierStudio
     import SwiftUI
@@ -244,6 +245,10 @@
                         .fixedSize(horizontal: false, vertical: true)
                     if notice.offersReload {
                         Button("Open Again") { model.reloadActiveVariant() }
+                            .controlSize(.small)
+                    }
+                    if let file = notice.revealedFile {
+                        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file]) }
                             .controlSize(.small)
                     }
                 }

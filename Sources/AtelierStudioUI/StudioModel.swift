@@ -55,10 +55,13 @@
         struct Notice: Equatable, Sendable {
             var message: String
             var offersReload: Bool
+            /// A file the notice offers to show in Finder: an export's (decision 404).
+            var revealedFile: URL?
 
-            init(message: String, offersReload: Bool = false) {
+            init(message: String, offersReload: Bool = false, revealedFile: URL? = nil) {
                 self.message = message
                 self.offersReload = offersReload
+                self.revealedFile = revealedFile
             }
         }
 
@@ -391,8 +394,6 @@
         var showsDevicePicker = false
         /// The file Quick Look shows on the Mac; `nil` when its panel is down.
         var quickLookURL: URL?
-        /// Whether a send opens Quick Look on the file; off in tests and under `--screenshot` (decision 394).
-        @ObservationIgnored var opensQuickLook = false
         /// Where the Send sheet's toggles are remembered: memory alone unless the app's launch hands it the app's
         /// defaults (decision 399).
         @ObservationIgnored var sendOptions = SendOptionMemory()

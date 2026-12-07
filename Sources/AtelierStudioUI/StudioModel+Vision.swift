@@ -187,8 +187,8 @@
             showsDevicePicker = false
         }
 
-        /// File > Export USDZ…: the same export as a send, at `url`. Says why in `notice` when it fails; returns
-        /// whether it wrote the file.
+        /// File > Export USDZ…: the same export as a send, at `url`. Says "Exported <name>." in `notice`, with its notes
+        /// and Show in Finder, or why it failed (decision 404); returns whether it wrote the file.
         @discardableResult
         func exportUSDZ(to url: URL) async -> Bool {
             guard let session, let selectedRoom else { return false }
@@ -206,10 +206,8 @@
             .value
             switch result {
             case .success(let notes):
-                let all = plan.notes + notes
-                if !all.isEmpty {
-                    notice = Notice(message: "Exported \(url.lastPathComponent). " + all.joined(separator: " "))
-                }
+                let words = (["Exported \(url.lastPathComponent)."] + plan.notes + notes).joined(separator: " ")
+                notice = Notice(message: words, revealedFile: url)
                 return true
             case .failure(let failure):
                 notice = Notice(message: "The USDZ file could not be written: \(failure.words)")
@@ -258,8 +256,9 @@
             sendOptions.bool(forKey: StudioModel.sendSeeThroughKey) ?? false
         }
 
-        /// Writes the layout as it stands to `<house>/exports/<room>/<variant>.usdz`, opens it in Quick Look, and sends
-        /// it to the remembered or mirrored headset.
+        /// Writes the layout as it stands to `<house>/exports/<room>/<variant>.usdz` and sends it to the mirrored or
+        /// remembered headset. Quick Look opens only from the sheet's button; a panel already open on the file is closed
+        /// before it is replaced, since it would go on showing the old contents (decision 404).
         private func exportAndSend() async {
             guard let state = sendState, let session, selectedRoom == state.roomSlug,
                 session.variant == state.variant
@@ -278,6 +277,7 @@
             let file = plan.file
             sendGeneration += 1
             let generation = sendGeneration
+            if quickLookURL == file { quickLookURL = nil }
             let result = await Task.detached {
                 do {
                     try FileManager.default.createDirectory(
@@ -298,7 +298,6 @@
                 sendState?.file = file
                 sendState?.notes = plan.notes + notes
             }
-            if opensQuickLook { quickLookURL = file }
             let payload = SendPayload(
                 room: room, layout: layout, options: options, file: file, name: "\(state.roomSlug) – \(state.variant)")
             lastSendPayload = payload

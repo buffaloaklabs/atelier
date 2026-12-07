@@ -319,8 +319,7 @@
                 house: house, playbook: try? loaded?.get(), pieceExtractor: services.pieceExtractor,
                 designer: services.designer, critic: services.critic, calls: services.calls)
             if let now = options.now { model.designClock = { now } }
-            // A made-up headset, so the launch reaches no device (decision 393); Quick Look's panel, a window of its
-            // own, would stand in front of a screenshot (decision 394).
+            // A made-up headset, so the launch reaches no device (decision 393).
             if let mode = options.spatialPreview {
                 model.makeSpatialSender = { StandInSpatialPreview(mode) }
             } else {
@@ -329,7 +328,6 @@
                 model.rememberedVisionPro = remembered
             }
             model.sendOptions = StudioLaunch.sendOptionMemory(for: options)
-            model.opensQuickLook = options.screenshot == nil
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {
                 do {

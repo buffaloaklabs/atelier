@@ -138,6 +138,16 @@
             #expect(model.sendState?.includeCeiling == false)
         }
 
+        @Test func quickLookOpensOnlyWhenAskedAndClosesBeforeTheFileIsReplaced() async throws {
+            let (model, _) = await open()
+            await model.sendToVisionPro()
+            #expect(model.quickLookURL == nil)
+            model.quickLookURL = exported
+            await model.setSendOptions(includeCeiling: false)
+            #expect(model.quickLookURL == nil)
+            #expect(model.sendState?.phase == .sent(SendResult(route: .usdStage, device: "Made-up Vision Pro")))
+        }
+
         @Test func seeThroughWallsDrawTheWallsAtTheCheckpointsOpacity() async throws {
             let (model, sender) = await open()
             await model.sendToVisionPro()
@@ -169,6 +179,7 @@
             let url = try temporaryDirectory().appending(path: "living-rect-good.usdz")
             #expect(await model.exportUSDZ(to: url))
             #expect(try hasPrim("/Room/Ceiling", in: url))
+            #expect(model.notice == StudioModel.Notice(message: "Exported living-rect-good.usdz.", revealedFile: url))
             #expect(sender.sent.isEmpty)
             #expect(!model.hasSendSession)
         }
