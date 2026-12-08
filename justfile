@@ -136,6 +136,8 @@ mac-app-shots:
         mkdir -p build/designer-shot-data build/send-shot-data build/empty-house-shot
         shot living-rect --fixture-house "$house" --room living-rect --layout good --reference no-lamps
         shot living-rect-no-sidebar --fixture-house "$house" --room living-rect --layout good --reference no-lamps --hide-sidebar
+        # The sidebar hidden and shown again once the window has drawn (decision 416).
+        shot living-rect-reshown --fixture-house "$house" --room living-rect --layout good --reference no-lamps --reshow-sidebar
         shot living-rect-edited --fixture-house "$house" --room living-rect --layout good --reference no-lamps --move armchair-1@3.35,0.75
         shot living-rect-invalid --fixture-house "$house" --room living-rect --layout chair-in-door-swing
         shot living-rect-dragging --fixture-house "$house" --room living-rect --layout good --reference no-lamps --drag armchair-1@3.35,0.75
@@ -179,6 +181,7 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/empty-house-shot" shot empty-house
         # Import. Found room 4 is the laundry whose window rises above its ceiling.
         shot import-found --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan"
+        shot import-found-reshown --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --reshow-sidebar
         shot import-checklist --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 0=Made-up-Living
         shot import-door --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 0=Made-up-Living --answer-row door-1
         shot import-measure --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 2=Made-up-Hall --answer-row measure-ceiling

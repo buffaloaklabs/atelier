@@ -30,6 +30,9 @@
         var styleGallery = false
         /// `--hide-sidebar`: open with the sidebar collapsed.
         var hidesSidebar = false
+        /// `--reshow-sidebar`: with `--screenshot`, hide the sidebar and show it again once the window has drawn, as the
+        /// toolbar's button would, before the window is written (decision 416).
+        var reshowsSidebar = false
         /// `--screenshot <file.png>`: write the window to the file and quit.
         var screenshot: URL?
         /// `--move <item>@<x>,<z>`: move an item of the layout to a room point in meters, as a drag would, and select
@@ -311,6 +314,7 @@
                 case "--reference": options.reference = try value(for: argument)
                 case "--compare-all": options.compareAll = true
                 case "--hide-sidebar": options.hidesSidebar = true
+                case "--reshow-sidebar": options.reshowsSidebar = true
                 case "--improve": options.improve = true
                 case "--style-gallery": options.styleGallery = true
                 case "--room-type":

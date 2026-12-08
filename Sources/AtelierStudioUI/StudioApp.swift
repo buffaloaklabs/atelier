@@ -365,6 +365,14 @@
             await model?.waitForModelChecks()
             StudioLaunch.watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
+            if options.reshowsSidebar, let model {
+                // The window draws with the sidebar, loses it and gets it back, each after a drawn frame or two.
+                StudioLaunch.watchdog?.reached("hiding and showing the sidebar")
+                try? await Task.sleep(for: .milliseconds(500))
+                model.toggleSidebar()
+                try? await Task.sleep(for: .milliseconds(500))
+                model.toggleSidebar()
+            }
             StudioLaunch.watchdog?.reached("drawing the window")
             // One more turn of the run loop, so the window draws what the evaluations changed.
             await withCheckedContinuation { continuation in

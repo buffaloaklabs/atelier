@@ -14,12 +14,18 @@
         var body: some View {
             // Plain splits rather than `NavigationSplitView`, whose floating sidebar draws in layers a window snapshot
             // cannot capture, so `--screenshot` would show it empty.
-            // Collapsing the sidebar takes its pane out of the split (decision 269).
+            // Collapsing the sidebar narrows its pane to nothing rather than taking it out of the split: a pane added
+            // back came back at its narrowest and, on the owner's Mac, under the title bar (decision 416, which amends
+            // decision 269).
             HSplitView {
-                if model.showsSidebar {
-                    Sidebar(model: model)
-                        .frame(minWidth: 170, idealWidth: 236, maxWidth: 240, maxHeight: .infinity)
-                }
+                let width = StudioWindow.sidebarWidth(showing: model.showsSidebar)
+                Sidebar(model: model)
+                    .frame(
+                        minWidth: width.minimum, idealWidth: width.ideal, maxWidth: width.maximum, maxHeight: .infinity
+                    )
+                    .clipped()
+                    .allowsHitTesting(model.showsSidebar)
+                    .accessibilityHidden(!model.showsSidebar)
                 center
                     .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
                     .layoutPriority(1)
@@ -92,6 +98,11 @@
                     }
                 }
             }
+        }
+
+        /// The sidebar pane's widths: 170 to 240 points, 236 ideally, while it shows, and nothing while it is collapsed.
+        static func sidebarWidth(showing: Bool) -> (minimum: CGFloat, ideal: CGFloat, maximum: CGFloat) {
+            showing ? (170, 236, 240) : (0, 0, 0)
         }
 
         private var sendPresented: Binding<Bool> {

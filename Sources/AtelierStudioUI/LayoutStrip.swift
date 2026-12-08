@@ -87,6 +87,8 @@
                 .onChange(of: model.variants.count, initial: true) { scrollToRunOrActive(proxy) }
                 .onChange(of: model.runStripAnchor) { scrollToRunOrActive(proxy) }
                 .onChange(of: model.activeVariant) { scrollToActive(proxy) }
+                // The strip widens or narrows with the sidebar; its cards settle again (decision 416).
+                .onChange(of: model.showsSidebar) { scrollToRunOrActive(proxy) }
             }
         }
 
