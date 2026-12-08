@@ -84,9 +84,7 @@
         }
 
         private func label(_ text: String) -> some View {
-            Text(text.uppercased())
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+            SectionHeading(text)
         }
 
         /// A field of the sheet's state; once the state is gone (Start or Cancel, while the sheet is still being torn

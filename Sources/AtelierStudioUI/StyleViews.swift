@@ -97,9 +97,7 @@
                             }
                             let deferrals = model.session?.profile == nil ? [] : model.deferralLines
                             if !deferrals.isEmpty {
-                                Text("DEFERRED TO \(profile.title.uppercased())")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                SectionHeading("DEFERRED TO \(profile.title.uppercased())")
                                     .padding(.top, 4)
                                 ForEach(deferrals, id: \.self) { line in
                                     Text(line)

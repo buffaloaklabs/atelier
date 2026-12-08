@@ -59,6 +59,7 @@
 
     /// The marks over the plan, in the plan's own scene units through its frame.
     struct MarksLayer: View {
+        @Environment(\.studioColors) private var colors
         let scene: PlanScene
         let room: Room
         let marks: AnnotationMarks
@@ -90,7 +91,7 @@
                         let point = map(
                             span.midpoint + (room.wall(opening.wallID)?.inwardNormal ?? Vec2(x: 0, z: 0)) * 0.25)
                         context.draw(
-                            Text(Image(systemName: "ruler")).font(.system(size: 11)).foregroundColor(.orange),
+                            Text(Image(systemName: "ruler")).font(.system(size: 11)).foregroundColor(colors.soft),
                             at: point)
                     }
                     if mark == .annotated {
@@ -98,7 +99,7 @@
                             span.midpoint + (room.wall(opening.wallID)?.inwardNormal ?? Vec2(x: 0, z: 0)) * 0.25)
                         context.draw(
                             Text(Image(systemName: "checkmark")).font(.system(size: 10, weight: .bold))
-                                .foregroundColor(.green), at: point)
+                                .foregroundColor(colors.done), at: point)
                     }
                 }
                 // A swing being edited, drawn on its door before it is saved.
@@ -111,7 +112,7 @@
                         * (1 / Double(max(room.outline.count, 1)))
                     context.draw(
                         Text("\(Image(systemName: "ruler")) Ceiling \(Length.feetAndInches(room.ceilingHeight))")
-                            .font(.system(size: 11)).foregroundColor(.orange),
+                            .font(.system(size: 11)).foregroundColor(colors.soft),
                         at: map(center))
                 }
             }
@@ -119,11 +120,21 @@
         }
 
         private func color(_ mark: AnnotationMarks.Mark) -> Color? {
+            MarksLayer.color(mark, colors: colors)
+        }
+
+        /// A mark's color in the palette's import mapping (decision 415): open and proposed in the accent, a problem
+        /// in the problem color, unconfirmed in the soft color, answered in the done color.
+        static func color(_ mark: AnnotationMarks.Mark, colors: StudioColors) -> Color? {
+            token(mark, palette: colors.palette).map(StudioColors.color)
+        }
+
+        static func token(_ mark: AnnotationMarks.Mark, palette: StudioPalette) -> PlanTheme.Color? {
             switch mark {
-            case .open, .proposed: .accentColor
-            case .problem: .red
-            case .unconfirmed: .orange
-            case .annotated: .green
+            case .open, .proposed: palette.accent
+            case .problem: palette.problem
+            case .unconfirmed: palette.soft
+            case .annotated: palette.done
             case .detected, .inferred, .unknown: nil
             }
         }
@@ -175,7 +186,7 @@
             }
             arc.addLine(to: map(hingePoint))
             context.stroke(
-                arc, with: .color(.accentColor), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
+                arc, with: .color(colors.accent), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
         }
 
         /// The number each open row's subject carries: its place among the open rows.
@@ -222,13 +233,17 @@
     /// The marks shown, named.
     struct MarksLegend: View {
         let marks: AnnotationMarks
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             let shown = Set(marks.marks.values)
-            let entries: [(AnnotationMarks.Mark, String, Color)] = [
-                (.open, "To answer", .accentColor), (.proposed, "Proposed by MagicPlan", .accentColor),
-                (.unconfirmed, "To measure", .orange), (.problem, "Problem", .red), (.annotated, "Answered", .green),
+            let names: [(AnnotationMarks.Mark, String)] = [
+                (.open, "To answer"), (.proposed, "Proposed by MagicPlan"), (.unconfirmed, "To measure"),
+                (.problem, "Problem"), (.annotated, "Answered"),
             ]
+            let entries: [(AnnotationMarks.Mark, String, Color)] = names.map { entry in
+                (entry.0, entry.1, MarksLayer.color(entry.0, colors: colors) ?? colors.secondaryText)
+            }
             let visible = entries.filter { shown.contains($0.0) }
             if !visible.isEmpty {
                 HStack(spacing: 10) {

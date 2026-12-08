@@ -12,6 +12,7 @@
     /// reached no headset. What the headset shows after a send is not described until the owner's device check says
     /// (decision 395).
     struct SendSheet: View {
+        @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let state: StudioModel.SendState
 
@@ -24,7 +25,7 @@
                 } else {
                     if let banner = state.invalidBanner {
                         Label(banner, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(colors.hard)
                     }
                     outcome
                     if let file = state.file { fileRow(file) }
@@ -61,7 +62,7 @@
         private func question(_ summary: String) -> some View {
             VStack(alignment: .leading, spacing: 12) {
                 Label("This layout \(summary). Send it anyway?", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(colors.hard)
                     .fixedSize(horizontal: false, vertical: true)
                 Text("It is not finished until every hard rule passes; seeing it at full size can help show why.")
                     .foregroundStyle(.secondary)
@@ -83,13 +84,13 @@
             case .exporting:
                 ProgressView { Text("Writing the file…") }.progressViewStyle(.linear)
             case .exportFailed(let words):
-                Label("The file could not be written.", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                Label("The file could not be written.", systemImage: "xmark.octagon.fill").foregroundStyle(colors.hard)
                 Text(words).foregroundStyle(.secondary).textSelection(.enabled)
             case .sending:
                 ProgressView { Text("Sending to Vision Pro…") }.progressViewStyle(.linear)
             case .sent(let result):
                 Label("Sent to \(result.device).", systemImage: "checkmark.circle.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(colors.done)
                     .font(.headline)
                 Text(SendSheetText.sentDetail(result))
                     .foregroundStyle(.secondary)
@@ -105,7 +106,7 @@
                 elsewhere
             case .failed(let words):
                 Label("The room could not be sent.", systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(colors.soft)
                     .font(.headline)
                 Text(words).foregroundStyle(.secondary).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)

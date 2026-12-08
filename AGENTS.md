@@ -75,8 +75,11 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           (`<house>/imports/`, `ImportRecord`), `AnnotationChecklist` and `AnnotationMarks` (a room's
                           questions and the plan's marks), `DoorText` (a hinge in words, from inside the room),
                           `LengthEntry` (a typed length kept exact until edited), `SourceFile` (a file read for
-                          import: regular, links resolved, capped) and `VisionExport` (what Send to Vision Pro writes:
-                          `<house>/exports/<room>/<variant>.usdz`, a ceiling, the pieces' models, the invalid summary)
+                          import: regular, links resolved, capped), `VisionExport` (what Send to Vision Pro writes:
+                          `<house>/exports/<room>/<variant>.usdz`, a ceiling, the pieces' models, the invalid summary),
+                          and the blueprint redesign's logic: `StudioPalette` (the chrome's and the ring's colors,
+                          light, dark and Increase Contrast), `BlueprintGrid` (the canvas's grid at a scale),
+                          `FindingCounts` and `ScoreRingGeometry` (the score ring) and `WindowSubtitle`
   Designer/               Designer and critique runs: `DesignCalling` and `CritiqueCalling` (the seams to one designer
                           or critic call, which `AtelierStudioModels` fills), `DesignJob` and `CritiqueJob` (a run's
                           calls, rescoring, repair and saving, each result a new layout), `DesignVariantName` (a
@@ -100,8 +103,11 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           sidebar's IMPORTS), `ImportView` (the rooms found, the Add sheet and the checklist),
                           `AnswerEditors` (one editor per checklist row) and `AnnotationCanvas` (the plan with its
                           marks), `StudioApp` and
-                          `StudioWindow`, `StudioToolbar`, `Sidebar`, `CanvasArea` and `PlanCanvas` (the plans),
-                          `LayoutStrip`, `Inspector` (with the Room section), `FindingRow` and `InspectorText`,
+                          `StudioWindow`, `StudioToolbar`, `Sidebar`, `CanvasArea` and `PlanCanvas` (the plans, the
+                          grid's cached tile), `StudioColors` (the palette in the environment, with `StudioAppearance`),
+                          `SectionHeading` (with `Card` and `CanvasPill`), `ScoreRing`,
+                          `LayoutStrip`, `Inspector` (with the Room section and the score card), `FindingRow` (with
+                          `FindingCard`) and `InspectorText`,
                           `StyleViews` (the style button and the style fit section), `StyleGallery` (the style
                           gallery's sheet) and `StylePhotoImages` (its thumbnails, decoded off the main actor and
                           cached), `RepairSheet`, `ImproveSheet` and

@@ -7,14 +7,15 @@
     /// critique run's cards follow while its room is selected (decision 376).
     struct LayoutStrip: View {
         @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
         @State private var pendingDeletion: String?
 
-        static let height: CGFloat = 138
+        static let height: CGFloat = 140
         /// The narrowest a card's thumbnail is drawn; cards widen from it so a whole number fill the strip.
         static let minimumCardWidth: CGFloat = 124
         static let spacing: CGFloat = 8
         /// The card's padding on each side, around its thumbnail.
-        static let cardPadding: CGFloat = 5
+        static let cardPadding: CGFloat = 6
 
         /// The thumbnail width at which a whole number of cards fill `width`, so paging by card never leaves one cut
         /// at either end.
@@ -31,7 +32,7 @@
             // Gutters outside the scroll view's clip, so no card shows a sliver at either end.
             .padding(.horizontal, 10)
             .frame(height: LayoutStrip.height)
-            .background(.background.secondary)
+            .background(colors.toolbar)
             .confirmationDialog(
                 "Delete the layout “\(pendingDeletion ?? "")”?", isPresented: deletionPresented,
                 presenting: pendingDeletion
@@ -107,63 +108,77 @@
         }
     }
 
-    /// One layout in the strip.
-    private struct LayoutCard: View {
+    /// One layout in the strip (decision 415): a card with its thumbnail, its name, the INVALID badge, the 14 pt ring of
+    /// its findings and its score, its profile under the name, and REF on the reference's thumbnail.
+    struct LayoutCard: View {
         let width: CGFloat
         let variant: StudioModel.VariantEntry
         let thumbnail: PlanScene?
         let isActive: Bool
         let isReference: Bool
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .topTrailing) {
                     Group {
                         if let thumbnail {
                             PlanCanvas(scene: thumbnail, detail: .thumbnail)
                         } else {
-                            Color(nsColor: .textBackgroundColor)
+                            colors.card
                         }
                     }
-                    .frame(width: width, height: 74)
-                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                    .frame(width: width, height: 70)
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
                     if isReference {
                         Text("REF")
-                            .font(.system(size: 8, weight: .bold))
-                            .padding(.horizontal, 3)
-                            .background(.secondary.opacity(0.25), in: RoundedRectangle(cornerRadius: 2))
-                            .padding(3)
+                            .font(.system(size: 9, weight: .bold))
+                            .tracking(0.45)
+                            .foregroundStyle(colors.secondaryText)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(colors.card, in: RoundedRectangle(cornerRadius: 4))
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(colors.secondaryText, lineWidth: 1))
+                            .padding(4)
                     }
                 }
                 Text(variant.id)
-                    .font(.caption.weight(isActive ? .semibold : .regular))
+                    .font(.system(size: 12, weight: isActive ? .semibold : .regular))
+                    .foregroundStyle(colors.text)
                     .lineLimit(1)
                     .truncationMode(.middle)
+                // The ring and score lead the second line, so a long name keeps the card's whole width.
                 HStack(spacing: 4) {
+                    ScoreRing(counts: variant.counts, diameter: 14, lineWidth: 3)
                     Text(InspectorText.score(variant.softScore))
-                        .font(.caption.monospacedDigit())
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(isActive ? colors.text : colors.secondaryText)
+                        .fixedSize()
                     if !variant.isValid {
                         Text("INVALID")
                             .font(.system(size: 9, weight: .bold))
-                            .foregroundStyle(.red)
+                            .tracking(0.45)
+                            .foregroundStyle(colors.hard)
+                            .padding(.horizontal, 3)
+                            .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(colors.hard, lineWidth: 1))
+                            .fixedSize()
                     }
                     if let profile = variant.profileID {
                         Text(profile)
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 11))
+                            .foregroundStyle(colors.secondaryText)
                             .lineLimit(1)
+                            .truncationMode(.middle)
                     }
+                    Spacer(minLength: 0)
                 }
             }
             .frame(width: width)
             .padding(LayoutStrip.cardPadding)
-            .background(
-                RoundedRectangle(cornerRadius: 6)
-                    .fill(isActive ? Color.accentColor.opacity(0.15) : Color.clear)
-            )
+            .background(colors.card, in: RoundedRectangle(cornerRadius: 9))
             .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(isActive ? Color.accentColor : Color.secondary.opacity(0.2), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(isActive ? colors.accent : colors.border, lineWidth: isActive ? 2 : 1)
             )
             .contentShape(Rectangle())
             .help(variant.problem ?? variant.id)

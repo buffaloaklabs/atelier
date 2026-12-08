@@ -144,7 +144,7 @@
                         }
                         if let label = selection.fallbackLabel, !selection.photos.isEmpty {
                             Text(label)
-                                .font(.caption2.weight(.semibold))
+                                .font(.system(size: 11, weight: .semibold))
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -157,6 +157,7 @@
 
     /// A style's name, the layout's fit to it, and the button that chooses it, or a mark when it is the layout's.
     struct StyleGalleryChoice: View {
+        @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let title: String
         let profileID: String?
@@ -174,7 +175,7 @@
                 if isCurrent {
                     Label("Current style", systemImage: "checkmark.circle.fill")
                         .font(.callout)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(colors.accent)
                         .padding(.top, 2)
                 } else {
                     Button("Use This Style") { Task { await model.chooseGalleryStyle(profileID) } }

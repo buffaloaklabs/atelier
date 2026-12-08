@@ -109,7 +109,8 @@
                         .help(variant)
                     if variant == model.activeVariant {
                         Text("EDITING")
-                            .font(.caption2.weight(.semibold))
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .tracking(0.42)
                             .foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 4)
@@ -140,10 +141,11 @@
 
     /// "INVALID" in red, as the strip shows it.
     private struct InvalidTag: View {
+        @Environment(\.studioColors) private var colors
         var body: some View {
             Text("INVALID")
                 .font(.caption2.weight(.bold))
-                .foregroundStyle(.red)
+                .foregroundStyle(colors.hard)
         }
     }
 
@@ -249,6 +251,7 @@
     }
 
     private struct ColumnHeader: View {
+        @Environment(\.studioColors) private var colors
         let model: StudioModel
         let column: ComparisonTable.Column
 
@@ -260,7 +263,7 @@
                     if pinned {
                         Image(systemName: "pin.fill")
                             .font(.caption2)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(colors.accent)
                     }
                     Text(column.id)
                         .font(.caption.weight(.semibold))
@@ -281,7 +284,7 @@
             }
             .padding(.horizontal, 8)
             .frame(width: RuleTable.columnWidth, height: RuleTable.headerHeight, alignment: .trailing)
-            .background(pinned ? Color.accentColor.opacity(0.12) : .clear)
+            .background(pinned ? colors.accent.opacity(0.12) : .clear)
             .overlay(alignment: .trailing) { ColumnRule() }
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { model.edit(column.id) }
@@ -295,6 +298,7 @@
     /// One rule: its name for people and severity, then a cell per layout, the pinned ones beside the name. A click
     /// selects the rule (or clears it), and a double click on a cell edits that layout.
     private struct RuleRow: View {
+        @Environment(\.studioColors) private var colors
         let model: StudioModel
         let row: ComparisonTable.Row
         let layout: ColumnLayout
@@ -335,7 +339,7 @@
         }
 
         private func background(selected: Bool) -> Color {
-            if selected { return Color.accentColor.opacity(0.16) }
+            if selected { return colors.accent.opacity(0.16) }
             return isOdd
                 ? Color(nsColor: .alternatingContentBackgroundColors[1]) : Color(nsColor: .controlBackgroundColor)
         }
@@ -377,6 +381,7 @@
     /// One rule on one layout: the worst measured value in feet and inches and the score, tinted red for a hard
     /// failure and amber for a soft one; an en dash when not applicable; gray when deferred to the profile.
     struct CellView: View {
+        @Environment(\.studioColors) private var colors
         let cell: ComparisonTable.Cell
         let severity: Severity
         let isSelected: Bool
@@ -408,12 +413,12 @@
 
         private var tint: Color {
             guard isFailing else { return .clear }
-            return severity == .hard ? Color.red.opacity(0.16) : Color.orange.opacity(0.18)
+            return severity == .hard ? colors.hard.opacity(0.16) : colors.soft.opacity(0.18)
         }
 
         private var primaryColor: Color {
             switch cell.status {
-            case .fail: severity == .hard ? .red : Color(nsColor: .systemOrange)
+            case .fail: severity == .hard ? colors.hard : colors.soft
             case .deferred, .notApplicable: .secondary
             case .pass: .primary
             }
@@ -492,9 +497,7 @@
 
         private var header: some View {
             VStack(alignment: .leading, spacing: 2) {
-                Text("RULE")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                SectionHeading("RULE")
                 if let rule = model.selectedRule {
                     Text(InspectorText.ruleName(rule))
                         .font(.title3.weight(.semibold))
@@ -513,6 +516,7 @@
     /// One pinned layout in the inspector: its name and plain score, the invalid banner when it has a hard failure,
     /// and the selected rule's findings, failing first.
     private struct PinnedFindings: View {
+        @Environment(\.studioColors) private var colors
         let model: StudioModel
         let column: ComparisonTable.Column
 
@@ -528,14 +532,14 @@
                 if let banner = InspectorText.invalidBanner(column.report) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Image(systemName: "exclamationmark.octagon.fill")
-                            .foregroundStyle(.red)
+                            .foregroundStyle(colors.hard)
                         Text(banner)
                             .font(.caption)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .padding(6)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
+                    .background(colors.hard.opacity(0.1), in: RoundedRectangle(cornerRadius: 5))
                 }
                 if let rule = model.selectedRule {
                     let findings = CompareText.findings(of: rule, in: column.report)
@@ -555,6 +559,7 @@
 
     /// A finding of the selected rule: its status, its message as the rule wrote it, and its score.
     private struct RuleFindingMessage: View {
+        @Environment(\.studioColors) private var colors
         let finding: RuleFinding
 
         var body: some View {
@@ -575,10 +580,10 @@
         @ViewBuilder
         private var symbol: some View {
             switch (finding.status, finding.severity) {
-            case (.fail, .hard): Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
-            case (.fail, _): Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            case (.fail, .hard): Image(systemName: "xmark.octagon.fill").foregroundStyle(colors.hard)
+            case (.fail, _): Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(colors.soft)
             case (.deferred, _): Image(systemName: "arrow.uturn.down.circle").foregroundStyle(.secondary)
-            case (.pass, _): Image(systemName: "checkmark.circle").foregroundStyle(.green)
+            case (.pass, _): Image(systemName: "checkmark.circle").foregroundStyle(colors.done)
             case (.notApplicable, _): Image(systemName: "minus.circle").foregroundStyle(.tertiary)
             }
         }

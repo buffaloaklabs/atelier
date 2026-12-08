@@ -139,11 +139,11 @@
                 switch model.modelChecks[piece.id] {
                 case .success(let check) where check.isFlagged:
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(colors.soft)
                         .help("Its model's size differs from the piece's: " + check.differences.joined(separator: "; "))
                 case .failure(let error):
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(colors.soft)
                         .help(error.description)
                 default:
                     Image(systemName: "cube")
