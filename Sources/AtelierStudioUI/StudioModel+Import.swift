@@ -398,7 +398,7 @@
         /// The import mode's plan: the canvas's options with no clearances, since no layout is drawn.
         nonisolated static let annotationPlanOptions = PlanOptions(
             showClearances: .none, showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false,
-            showLegend: false)
+            showLegend: false, look: .blueprint)
 
         static func review(_ record: ImportRecord, selecting index: Int) -> ImportReview {
             let found = record.rooms[index]

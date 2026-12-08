@@ -617,7 +617,9 @@
 
         /// The styles a fitted region holds besides the room's drawing: the items, and the hard failures with their
         /// tags, so nothing failing is ever cut off at a pane's edge (decision 303).
-        nonisolated static let regionStyles: Set<PlanScene.StyleClass> = [.item, .raisedItem, .rug, .violation]
+        nonisolated static let regionStyles: Set<PlanScene.StyleClass> = [
+            .item, .raisedItem, .rug, .violation, .violationTag, .softViolationTag,
+        ]
 
         /// The open room's drawing with `options` grown to hold the `regionStyles` of `scenes`, kept under `key` while
         /// the layouts are `layouts`; the room's own region is kept per room and options. Both are cleared when a room
@@ -852,7 +854,8 @@
         /// and 65 scene units per meter, so the plan's fixed-size text is drawn larger against the room and item
         /// labels read at about 8 to 10 points at the default window size with a reference beside it.
         nonisolated static let planOptions = PlanOptions(
-            showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false, showLegend: false)
+            showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false, showLegend: false,
+            look: .blueprint)
 
         /// The options of Compare All's pinned plans, three to a row: the canvas's, less the wall IDs and dimensions,
         /// which the editing canvas shows, at 45 scene units per meter, so the fixed-size labels read about a third
@@ -860,11 +863,12 @@
         /// labels beside the side walls ("WINDOW window-1") on the canvas at that scale; at 1.7 m they were cut off.
         nonisolated static let compareOptions = PlanOptions(
             showDimensions: false, showWallIDs: false, showCoordinateTicks: false, pixelsPerMeter: 45, margin: 2.5,
-            showTitle: false, showLegend: false)
+            showTitle: false, showLegend: false, look: .blueprint)
 
         /// The options of a strip thumbnail: no dimensions, wall IDs, rulers or clearances, which it does not draw.
         nonisolated static let thumbnailOptions = PlanOptions(
-            showClearances: .none, showDimensions: false, showWallIDs: false, showCoordinateTicks: false)
+            showClearances: .none, showDimensions: false, showWallIDs: false, showCoordinateTicks: false,
+            look: .blueprint, showTags: false)
 
         /// A variant's plan for the strip, whose hard failures are drawn in red.
         nonisolated static func thumbnail(room: Room, layout: Layout, report: RuleReport) -> PlanScene {

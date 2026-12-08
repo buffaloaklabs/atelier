@@ -78,9 +78,7 @@
                     ZStack {
                         PlanCanvas(
                             scene: scene, zoom: PlanMapping.zoom, pan: PlanMapping.pan, drag: model.canvasDrag,
-                            region: model.canvasRegion)
-                        SelectionOutline(model: model, scene: scene)
-                            .allowsHitTesting(false)
+                            region: model.canvasRegion, selectedItemID: model.selectedItemID)
                         if let kind = model.pendingMountedKind {
                             VStack {
                                 HStack(spacing: 8) {
@@ -267,25 +265,6 @@
             let view = painter.viewport(size: size, zoom: PlanMapping.zoom, pan: PlanMapping.pan).viewPoint(
                 PlanScene.Point(x: scenePoint.x - region.minX, y: scenePoint.y - region.minY))
             return CGPoint(x: view.x, y: view.y)
-        }
-    }
-
-    /// The selected item's outline in the accent color, over the plan, moved with a drag.
-    private struct SelectionOutline: View {
-        let model: StudioModel
-        let scene: PlanScene
-
-        var body: some View {
-            Canvas { context, size in
-                guard let id = model.selectedItemID, let item = model.displayedLayout?.item(id) else { return }
-                let mapping = PlanMapping(scene: scene, size: size, region: model.canvasRegion)
-                let points = item.footprint.corners.compactMap(mapping.viewPoint)
-                guard points.count == 4 else { return }
-                var path = Path()
-                path.addLines(points)
-                path.closeSubpath()
-                context.stroke(path, with: .color(.accentColor), lineWidth: 2)
-            }
         }
     }
 #endif
