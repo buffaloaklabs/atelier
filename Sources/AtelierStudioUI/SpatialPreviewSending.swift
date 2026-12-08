@@ -248,7 +248,16 @@
             let observer = self.observer
             return try? await USDVisionPreview.bounded(
                 USDVisionPreview.connectionTimeout, onTimeout: CancellationError()
-            ) { @MainActor in try await observer.endpoint }
+            ) { try await Self.endpoint(of: observer) }
+        }
+
+        /// The observer's endpoint, read on the main actor as `SpatialPreview` requires. A `{ @MainActor in … }` closure
+        /// handed to `USDVisionPreview.bounded` ran on the cooperative pool, and the getter's isolation check stopped the
+        /// app on the first real send; a call to a main-actor function always hops.
+        private static func endpoint(of observer: ConnectedSpatialEndpointObserver) async throws
+            -> SpatialPreviewEndpoint
+        {
+            try await observer.endpoint
         }
 
         /// Starts a preview at `endpoint`, each route bounded at `timeout` (decision 396).

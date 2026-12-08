@@ -179,6 +179,20 @@
             #expect(clock.now - began < .seconds(15))
         }
 
+        /// The studio reads Mac Virtual Display's endpoint, a main-actor getter, through `bounded`; the work must reach
+        /// the main actor when it calls a main-actor function, or `SpatialPreview` stops the app.
+        @Test func boundedWorkReachesTheMainActorThroughAMainActorCall() async throws {
+            let onMain = try await USDVisionPreview.bounded(.seconds(30), onTimeout: ScriptedRefusal()) {
+                await Self.mainActorOnly()
+            }
+            #expect(onMain)
+        }
+
+        @MainActor private static func mainActorOnly() -> Bool {
+            MainActor.preconditionIsolated()
+            return Thread.isMainThread
+        }
+
         @Test func aNewStartClosesTheSessionHeld() async throws {
             let preview = try preview()
             let first = ScriptedSession(.connects)
