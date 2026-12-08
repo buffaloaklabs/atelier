@@ -30,9 +30,21 @@
                 .toggleStyle(.button)
                 .disabled(model.selectedRoom == nil || model.isDragging)
                 .help("Every layout of the room over one table of the rules")
-                Button("Repair", systemImage: "wrench.adjustable") { Task { await model.proposeRepair() } }
-                    .disabled(!model.canRepair)
-                    .help("Clear the layout's hard failures by the nearest moves")
+            }
+            // Repair is an item of its own, since a group's buttons take the toolbar's style and not their own.
+            ToolbarItem(placement: .primaryAction) {
+                let repair = Button("Repair", systemImage: "wrench.adjustable") {
+                    Task { await model.proposeRepair() }
+                }
+                .disabled(!model.canRepair)
+                .help("Clear the layout's hard failures by the nearest moves")
+                if StudioToolbar.repairStyle(isValid: model.session?.report.isValid) == .prominent {
+                    repair.buttonStyle(.borderedProminent)
+                } else {
+                    repair
+                }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button("Designer…", systemImage: "wand.and.stars") { model.openDesigner() }
                     .disabled(!model.canDesign)
                     .help(model.designBlock ?? "Ask a model for new layouts of the room, one per style")
@@ -43,6 +55,16 @@
         }
 
         private var comparing: Bool { model.mode == .compareAll }
+
+        enum RepairStyle: Equatable {
+            case prominent
+            case plain
+        }
+
+        /// Repair stands out while the layout edited is invalid (decision 413).
+        static func repairStyle(isValid: Bool?) -> RepairStyle {
+            isValid == false ? .prominent : .plain
+        }
 
         private var compareAll: Binding<Bool> {
             Binding(

@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AtelierCore
     import AtelierStudio
     import SwiftUI
 
@@ -6,18 +7,17 @@
     /// imports (`ImportsSection`). A room with things to fill in offers Fill In Room Details… on a secondary click.
     struct Sidebar: View {
         @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             // Rows drawn by hand rather than a selectable `List`, whose selection highlight a window snapshot draws as
             // a solid black bar over the row's text.
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("House")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    SectionHeading("House")
                         .padding(.horizontal, 8)
                         .padding(.top, 10)
-                        .padding(.bottom, 4)
+                        .padding(.bottom, 8)
                     ForEach(model.rooms) { room in
                         RoomRow(
                             room: room,
@@ -39,19 +39,45 @@
                 }
                 .padding(.horizontal, 8)
             }
-            .background(.background.secondary)
+            .background(colors.sidebar)
         }
     }
 
     /// A room in the sidebar: its name with its type in words under it (decision 287), and how many annotation gaps it
     /// still has open, or why it cannot be opened.
-    private struct RoomRow: View {
+    struct RoomRow: View {
         let room: StudioModel.RoomEntry
         let isSelected: Bool
         /// A designer or critique run of the room is under way (decision 376).
         let isRunning: Bool
 
+        @Environment(\.studioColors) private var colors
+
+        /// The colors of a row's marks (decision 413): on the selected row's fill every mark takes the selection's
+        /// secondary text, since the status colors measure under 1.2 against it; otherwise the gap badge is the
+        /// secondary text on a border-colored capsule and the problem symbol is the soft status color.
+        struct Marks: Equatable {
+            var secondaryText: PlanTheme.Color
+            var badgeText: PlanTheme.Color
+            /// The badge's capsule fill; `nil` on the selected row, where it is an outline.
+            var badgeFill: PlanTheme.Color?
+            var badgeOutline: PlanTheme.Color?
+            var problem: PlanTheme.Color
+        }
+
+        static func marks(isSelected: Bool, palette: StudioPalette) -> Marks {
+            isSelected
+                ? Marks(
+                    secondaryText: palette.selectionSecondaryText, badgeText: palette.selectionSecondaryText,
+                    badgeFill: nil, badgeOutline: palette.selectionSecondaryText,
+                    problem: palette.selectionSecondaryText)
+                : Marks(
+                    secondaryText: palette.secondaryText, badgeText: palette.secondaryText, badgeFill: palette.border,
+                    badgeOutline: nil, problem: palette.soft)
+        }
+
         var body: some View {
+            let marks = RoomRow.marks(isSelected: isSelected, palette: colors.palette)
             HStack {
                 Label {
                     VStack(alignment: .leading, spacing: 1) {
@@ -59,37 +85,46 @@
                         if let roomType = room.roomType {
                             Text(RoomTypeText.name(roomType))
                                 .font(.caption)
-                                .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondary)
+                                .foregroundStyle(StudioColors.color(marks.secondaryText))
                         }
                     }
                 } icon: {
                     Image(systemName: "square.split.bottomrightquarter")
+                        .foregroundStyle(StudioColors.color(marks.secondaryText))
                 }
-                .foregroundStyle(isSelected ? Color.white : Color.primary)
+                .foregroundStyle(isSelected ? colors.selectionText : colors.text)
                 Spacer()
                 if isRunning {
                     ProgressView()
                         .controlSize(.mini)
+                        .tint(StudioColors.color(marks.secondaryText))
                         .help("A designer or critique run of this room is under way")
                 }
                 if let problem = room.problem {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.yellow)
+                        .foregroundStyle(StudioColors.color(marks.problem))
                         .help(problem)
                 } else if room.gapCount > 0 {
                     Text("\(room.gapCount)")
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(StudioColors.color(marks.badgeText))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
-                        .background(.quaternary, in: Capsule())
+                        .background {
+                            if let fill = marks.badgeFill { Capsule().fill(StudioColors.color(fill)) }
+                        }
+                        .overlay {
+                            if let outline = marks.badgeOutline {
+                                Capsule().strokeBorder(StudioColors.color(outline), lineWidth: 1)
+                            }
+                        }
                         .help(room.gapCount == 1 ? "1 thing to fill in" : "\(room.gapCount) things to fill in")
                 }
             }
             .padding(.horizontal, 8)
-            .padding(.vertical, 5)
+            .frame(minHeight: 44)
             .background(
-                RoundedRectangle(cornerRadius: 5).fill(isSelected ? Color.accentColor : Color.clear))
+                RoundedRectangle(cornerRadius: 7).fill(isSelected ? colors.selection : Color.clear))
         }
     }
 #endif

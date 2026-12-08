@@ -304,6 +304,21 @@
             var scene: PlanScene
         }
 
+        /// The window's title (ruling 11, decision 413): the selected room's name, or the house's with no room or in the
+        /// import mode.
+        var windowTitle: String {
+            guard mode != .importing, let slug = selectedRoom, let entry = rooms.first(where: { $0.id == slug }) else {
+                return houseName
+            }
+            return entry.name
+        }
+
+        /// The window's subtitle: the house and the room's size, when the title is the room.
+        var windowSubtitle: String? {
+            guard mode != .importing, let open = openRoom, open.slug == selectedRoom else { return nil }
+            return WindowSubtitle.text(house: houseName, room: open.room.room)
+        }
+
         struct OpenRoom {
             var slug: String
             var store: ProjectStore

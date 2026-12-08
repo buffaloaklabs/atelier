@@ -9,55 +9,91 @@
     /// decision 298), so they share a scale. The edited plan takes clicks, drags and keys.
     struct CanvasArea: View {
         @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             HStack(spacing: 0) {
                 if let active = model.activeVariant {
-                    VStack(spacing: 0) {
-                        PaneTitle(title: active, caption: "Editing")
-                        EditablePlan(model: model)
-                    }
+                    EditablePlan(model: model)
+                        .overlay(alignment: .topLeading) {
+                            PaneTitle(title: active, caption: "Editing").padding(14)
+                        }
                 }
                 if let reference = model.referenceVariant {
-                    Divider()
-                    VStack(spacing: 0) {
-                        PaneTitle(title: reference, caption: "Reference")
+                    Rectangle().fill(colors.border).frame(width: 1)
+                    Group {
                         if let scene = model.planScene(for: reference) {
-                            PlanCanvas(scene: scene, region: model.canvasRegion)
+                            GeometryReader { geometry in
+                                PlanCanvas(scene: scene, region: model.canvasRegion)
+                                    .overlay(alignment: .bottomTrailing) {
+                                        ScaleNote(scene: scene, region: model.canvasRegion, size: geometry.size)
+                                    }
+                            }
                         } else {
                             Color(nsColor: .textBackgroundColor)
                         }
+                    }
+                    .overlay(alignment: .topLeading) {
+                        PaneTitle(title: reference, caption: "Reference").padding(14)
                     }
                 }
             }
         }
     }
 
-    /// A plan pane's title bar. A long layout name is cut in the middle, with the whole name as help, so it never
-    /// pushes the caption out or widens the pane (decision 299).
+    /// A plan pane's caption, a pill over its top-left corner (decision 413). A long layout name is cut in the middle,
+    /// with the whole name as help, so it never pushes the caption out or widens the pane (decision 299).
     struct PaneTitle: View {
         let title: String
         let caption: String?
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
-            VStack(spacing: 0) {
+            CanvasPill {
                 HStack(spacing: 6) {
                     if let caption {
                         Text(caption.uppercased())
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .tracking(0.42)
+                            .foregroundStyle(colors.secondaryText)
                     }
                     Text(title)
-                        .font(.callout.weight(.medium))
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(colors.text)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .help(title)
-                    Spacer(minLength: 4)
                 }
-                .padding(.horizontal, 10)
-                .frame(height: 26)
-                .background(.bar)
-                Divider()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    /// The grid's scale as a pill in a plan's bottom-right corner (decision 413): "1 dot = 1 ft", "1 plus = 4 ft" when
+    /// the dots are thinned out, nothing when the grid is not drawn.
+    struct ScaleNote: View {
+        let scene: PlanScene
+        let region: PlanScene.Rect?
+        let size: CGSize
+        @Environment(\.studioColors) private var colors
+
+        static func text(_ marks: BlueprintGrid.Marks?) -> String? {
+            if marks == .dotsAndPluses { return "1 dot = 1 ft" }
+            if marks == .plusesOnly { return "1 plus = 4 ft" }
+            return nil
+        }
+
+        var body: some View {
+            let painter = PlanPainter(scene: scene, detail: .full, theme: colors.plan, drag: nil, fitted: region)
+            let viewport = painter.viewport(size: size, zoom: 1, pan: .zero)
+            if let text = ScaleNote.text(painter.grid(size: size, viewport: viewport)?.marks) {
+                CanvasPill {
+                    Text(text)
+                        .font(.system(size: 11, weight: .medium, design: .monospaced))
+                        .foregroundStyle(colors.secondaryText)
+                }
+                .padding(14)
+                .allowsHitTesting(false)
             }
         }
     }
@@ -79,23 +115,24 @@
                         PlanCanvas(
                             scene: scene, zoom: PlanMapping.zoom, pan: PlanMapping.pan, drag: model.canvasDrag,
                             region: model.canvasRegion, selectedItemID: model.selectedItemID)
+                        ScaleNote(scene: scene, region: model.canvasRegion, size: geometry.size)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         if let kind = model.pendingMountedKind {
                             VStack {
-                                HStack(spacing: 8) {
-                                    Text(
-                                        "Click where the \(InspectorText.kind(kind).lowercased()) goes. Escape cancels."
-                                    )
-                                    .font(.callout)
-                                    // A button with Escape as its shortcut, so Escape cancels wherever the focus is,
-                                    // straight after the Add Item menu too (the review's M11).
-                                    Button("Cancel") { model.cancelAdding() }
-                                        .keyboardShortcut(.cancelAction)
-                                        .controlSize(.small)
+                                CanvasPill {
+                                    HStack(spacing: 8) {
+                                        Text(
+                                            "Click where the \(InspectorText.kind(kind).lowercased()) goes. Escape cancels."
+                                        )
+                                        .font(.callout)
+                                        // A button with Escape as its shortcut, so Escape cancels wherever the focus is,
+                                        // straight after the Add Item menu too (the review's M11).
+                                        Button("Cancel") { model.cancelAdding() }
+                                            .keyboardShortcut(.cancelAction)
+                                            .controlSize(.small)
+                                    }
                                 }
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(.regularMaterial, in: Capsule())
-                                .padding(.top, 8)
+                                .padding(.top, 14)
                                 Spacer()
                             }
                         }

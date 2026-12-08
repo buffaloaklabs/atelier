@@ -30,7 +30,6 @@
             proposals: MagicPlanProposals, preview: Room?, title: String, caption: String
         ) -> some View {
             VStack(spacing: 0) {
-                PaneTitle(title: title, caption: caption)
                 GeometryReader { geometry in
                     ZStack(alignment: .topLeading) {
                         PlanCanvas(scene: scene)
@@ -38,8 +37,11 @@
                             scene: scene, room: room, marks: marks, checklist: checklist,
                             selectedSubject: selected.flatMap { checklist.row($0)?.subject }, proposals: proposals,
                             preview: preview, selectedRow: selected)
-                        MarksLegend(marks: marks)
-                            .padding(10)
+                        VStack(alignment: .leading, spacing: 8) {
+                            PaneTitle(title: title, caption: caption)
+                            MarksLegend(marks: marks)
+                        }
+                        .padding(14)
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { location in

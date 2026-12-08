@@ -9,22 +9,20 @@
     /// `.usdz` dropped on a row attaches it.
     struct PiecesSection: View {
         @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
-                HStack {
-                    Text("Pieces")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                SectionHeading("Pieces") {
                     Button("New Piece", systemImage: "plus") { model.openNewPiece() }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
+                        .foregroundStyle(colors.accent)
                         .help("New Piece (⇧⌘N)")
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 14)
-                .padding(.bottom, 4)
+                .padding(.bottom, 8)
                 Picker("Show", selection: $model.piecesFilter) {
                     Text("All").tag(StudioModel.PiecesFilter.all)
                     Text("Chosen").tag(StudioModel.PiecesFilter.chosen)
@@ -41,11 +39,14 @@
                         .padding(.horizontal, 8)
                 }
                 ForEach(model.pieceGroups, id: \.status) { group in
-                    Text(PiecesSection.title(group.status))
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .padding(.horizontal, 8)
-                        .padding(.top, 6)
+                    HStack(spacing: 6) {
+                        GroupDot(status: group.status)
+                        Text(PiecesSection.title(group.status))
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(colors.secondaryText)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.top, 6)
                     ForEach(group.pieces) { piece in
                         PieceRow(model: model, piece: piece)
                     }
@@ -55,10 +56,27 @@
 
         static func title(_ status: Piece.Status) -> String {
             switch status {
-            case .owned: "OWNED"
-            case .chosen: "CHOSEN"
-            case .considering: "CONSIDERING"
+            case .owned: "Owned"
+            case .chosen: "Chosen"
+            case .considering: "Considering"
             }
+        }
+    }
+
+    /// A piece group's 7 pt dot: owned filled in the text color, chosen in the accent, considering a hollow ring.
+    private struct GroupDot: View {
+        let status: Piece.Status
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            Group {
+                switch status {
+                case .owned: Circle().fill(colors.text)
+                case .chosen: Circle().fill(colors.accent)
+                case .considering: Circle().strokeBorder(colors.secondaryText, lineWidth: 1.5)
+                }
+            }
+            .frame(width: 7, height: 7)
         }
     }
 
@@ -67,6 +85,7 @@
         let model: StudioModel
         let piece: Piece
         @State private var isTargeted = false
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             HStack(alignment: .top, spacing: 6) {
@@ -82,16 +101,26 @@
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                    Text(PiecePlacements.summary(model.piecePlacements[piece.id] ?? []))
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text(PiecePlacements.summary(model.piecePlacements[piece.id] ?? []))
+                            .font(.caption)
+                            .foregroundStyle(.tertiary)
+                            .lineLimit(1)
+                        if let placement = (model.piecePlacements[piece.id] ?? []).first(where: \.isActive) {
+                            Text(placement.itemID)
+                                .font(.system(size: 10.5, design: .monospaced))
+                                .foregroundStyle(colors.secondaryText)
+                                .padding(.horizontal, 4)
+                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(colors.border, lineWidth: 1))
+                                .lineLimit(1)
+                        }
+                    }
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 5).fill(isTargeted ? Color.accentColor.opacity(0.2) : .clear))
+            .background(RoundedRectangle(cornerRadius: 5).fill(isTargeted ? colors.accent.opacity(0.2) : .clear))
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { model.openPiece(piece.id) }
             .help("Double-click to edit; drop a .usdz model here to attach it")

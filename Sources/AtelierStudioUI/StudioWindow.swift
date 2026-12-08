@@ -9,6 +9,7 @@
     /// findings on each pinned layout.
     struct StudioWindow: View {
         @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             // Plain splits rather than `NavigationSplitView`, whose floating sidebar draws in layers a window snapshot
@@ -17,7 +18,7 @@
             HSplitView {
                 if model.showsSidebar {
                     Sidebar(model: model)
-                        .frame(minWidth: 170, idealWidth: 190, maxWidth: 240, maxHeight: .infinity)
+                        .frame(minWidth: 170, idealWidth: 236, maxWidth: 240, maxHeight: .infinity)
                 }
                 center
                     .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
@@ -38,7 +39,7 @@
                         }
                     }
                 inspector
-                    .frame(minWidth: 280, idealWidth: 310, maxWidth: 340, maxHeight: .infinity)
+                    .frame(minWidth: 280, idealWidth: 296, maxWidth: 340, maxHeight: .infinity)
                     // On the inspector, since one view takes one sheet (decision 289).
                     .sheet(isPresented: $model.showsStyleGallery) {
                         StyleGallery(model: model)
@@ -58,7 +59,8 @@
             .toolbar { StudioToolbar(model: model) }
             // Closing the window during a run asks first (decision 376).
             .background { WindowCloseGuardInstaller() }
-            .navigationTitle(title)
+            .navigationTitle(model.windowTitle)
+            .navigationSubtitle(model.windowSubtitle ?? "")
             .sheet(isPresented: repairPresented) {
                 if let proposal = model.repairProposal {
                     RepairSheet(model: model, proposal: proposal)
@@ -127,10 +129,6 @@
                 get: { model.improvementProposal != nil }, set: { if !$0 { model.dismissImprovement() } })
         }
 
-        private var title: String {
-            model.houseName
-        }
-
         @ViewBuilder
         private var inspector: some View {
             if model.mode == .importing {
@@ -152,7 +150,7 @@
                 VStack(spacing: 0) {
                     CanvasArea(model: model)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Divider()
+                    Rectangle().fill(colors.border).frame(height: 1)
                     LayoutStrip(model: model)
                 }
             } else {
