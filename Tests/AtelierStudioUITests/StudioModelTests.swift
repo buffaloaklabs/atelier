@@ -301,6 +301,23 @@
             #expect(!model.variants.contains { $0.id == "chair-in-door-swing" })
         }
 
+        /// The strip's ring follows an edit: the entry's counts are the session's report's after the commit lands
+        /// (decision 412).
+        @Test func anEditUpdatesTheStripsRing() async throws {
+            let model = StudioModel(house: try fixtureHouse(), playbook: nil)
+            model.selectRoom("living-rect")
+            model.selectVariant("chair-in-door-swing")
+            await model.waitForVariants()
+            let before = try #require(model.variants.first { $0.id == "chair-in-door-swing" })
+            #expect(before.counts.hard == 1)
+            // Where the armchair stands in `good`, out of the door's swing.
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.325, z: 3.425)))
+            let after = try #require(model.variants.first { $0.id == "chair-in-door-swing" })
+            let session = try #require(model.openedSession("chair-in-door-swing"))
+            #expect(after.counts.hard == 0)
+            #expect(after.counts == FindingCounts(report: session.report))
+        }
+
         @Test func theVariantShownCannotBeDeleted() async throws {
             let model = try await openLivingRect()
             await model.deleteVariant("good")

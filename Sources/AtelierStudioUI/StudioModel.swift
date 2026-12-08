@@ -41,6 +41,8 @@
             var profileID: String?
             /// Why the variant cannot be read, when it cannot; it then reads as invalid with a score of 0.
             var problem: String?
+            /// Its findings by kind, for the strip's score ring (decision 412); none when it cannot be read.
+            var counts = FindingCounts(passing: 0, soft: 0, hard: 0)
         }
 
         enum Mode: Equatable, Sendable {
@@ -839,7 +841,7 @@
                 let entry = VariantEntry(
                     id: name, softScore: report.softScore,
                     plainScore: report.softScoreWithoutDeferrals ?? report.softScore, isValid: report.isValid,
-                    profileID: layout.provenance.profileID, problem: nil)
+                    profileID: layout.provenance.profileID, problem: nil, counts: FindingCounts(report: report))
                 return (entry, thumbnail(room: room.room, layout: layout, report: report))
             } catch {
                 let entry = VariantEntry(
@@ -902,6 +904,7 @@
             variants[index].isValid = session.report.isValid
             variants[index].profileID = session.layout.provenance.profileID
             variants[index].problem = nil
+            variants[index].counts = FindingCounts(report: session.report)
             refreshThumbnail(of: session, room: room)
         }
 
