@@ -55,13 +55,16 @@ final class PieceCatalogFullModelTests {
         #expect(try catalog.modelURL(for: stored).get().lastPathComponent == "made-up-chair.usdz")
     }
 
-    @Test func anotherWorkingModelDropsTheFullOne() throws {
+    @Test func anotherWorkingModelDropsTheFullOneAndTheOutline() throws {
         let catalog = catalog()
         let piece = try chair(catalog)
         try catalog.attachModel(from: try model(named: "medium.usdz"), to: piece.id)
         try catalog.attachFullModel(from: try model(named: "full.usdz"), to: piece.id)
+        try catalog.setPlanOutline(outline, of: piece.id)
         let replaced = try catalog.attachModel(from: try model(named: "other.usdz", fill: 3), to: piece.id)
         #expect(replaced.fullModelFile == nil)
+        #expect(replaced.planOutline == nil)
+        #expect(try catalog.piece(piece.id)?.planOutline == nil)
         #expect(
             !FileManager.default.fileExists(atPath: catalog.modelsURL.appending(path: "made-up-chair.full.usdz").path))
     }

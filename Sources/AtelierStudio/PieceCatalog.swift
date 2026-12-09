@@ -141,7 +141,8 @@ public struct PieceCatalog: Sendable {
     }
 
     /// Copies a dropped USDZ in as `models/<id>.usdz` and sets `modelFile`; replaces an earlier model. A full-detail
-    /// model kept beside an earlier one is removed, since it no longer matches (decision 421).
+    /// model kept beside an earlier one, and the outline traced from it, are removed, since they no longer match
+    /// (decision 421).
     @discardableResult
     public func attachModel(from source: URL, to id: String) throws(PieceCatalogError) -> Piece {
         try copyModel(from: source, to: id, full: false)
@@ -158,10 +159,17 @@ public struct PieceCatalog: Sendable {
         return try copyModel(from: source, to: id, full: true)
     }
 
-    /// Sets the piece's plan outline, validated against its size, or clears it with `nil` (decision 421).
+    /// Sets the piece's plan outline, or clears it with `nil` (decision 421); an outline that does not fit the piece's
+    /// size is refused with its problems, and the catalog is left as it was.
     public func setPlanOutline(_ outline: [Vec2]?, of id: String) throws(PieceCatalogError) {
         var list = try list()
         guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+        if let outline {
+            let problems = Piece.outlineProblems(outline, size: list.pieces[index].size)
+            guard problems.isEmpty else {
+                throw .invalid(problems.map { ValidationIssue(path: "/pieces/\(index)/planOutline", problem: $0) })
+            }
+        }
         list.pieces[index].planOutline = outline
         try write(list)
     }
@@ -192,10 +200,12 @@ public struct PieceCatalog: Sendable {
             list.pieces[index].fullModelFile = name
         } else {
             list.pieces[index].modelFile = name
+            // What came from the model it replaces: its full-detail model and its outline (decision 421).
             if list.pieces[index].fullModelFile != nil {
                 removeModelFile(Piece.fullModelFileName(for: id))
                 list.pieces[index].fullModelFile = nil
             }
+            list.pieces[index].planOutline = nil
         }
         try write(list)
         return list.pieces[index]
