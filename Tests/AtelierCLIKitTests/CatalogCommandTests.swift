@@ -54,4 +54,33 @@ struct CatalogCommandTests {
         }
         #expect(captured.outputText == "The catalog is empty.\n")
     }
+
+    @Test func settingsWritesTheCap() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let captured = CapturedConsole()
+        try await CommandEnvironment.$current.withValue(environment(data: data)) {
+            try await CatalogCommand.Settings.parse([
+                "--monthly-cap", "12.50", "--tripo-reference", "op://Made-Up/Tripo/credential",
+            ]).execute(console: captured.console)
+        }
+        let settings = try GenerationSettings.read(dataDirectory: data)
+        #expect(settings.monthlyCapUSD == Decimal(string: "12.5"))
+        #expect(settings.tripoKeyReference == "op://Made-Up/Tripo/credential")
+        #expect(captured.outputText.contains("Monthly cap: $12.50"))
+        #expect(captured.outputText.contains("Spent this month: $0.00"))
+        #expect(captured.outputText.contains("Sketchfab token: not set"))
+    }
+
+    @Test func settingsRefusesAKey() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        await #expect(throws: ArgumentParser.ValidationError.self) {
+            try await CommandEnvironment.$current.withValue(environment(data: data)) {
+                try await CatalogCommand.Settings.parse(["--tripo-reference", "tsk_made-up"])
+                    .execute(console: CapturedConsole().console)
+            }
+        }
+        #expect(!FileManager.default.fileExists(atPath: GenerationSettings.url(dataDirectory: data).path))
+    }
 }

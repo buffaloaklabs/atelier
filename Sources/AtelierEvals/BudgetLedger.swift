@@ -28,6 +28,10 @@ public actor BudgetLedger {
         public var outcome: Outcome
         /// Why a call was entered by hand, for calls made outside the runner.
         public var note: String?
+        /// A paid generation's estimate when it was reserved, in US dollars (decision 441).
+        public var estimateUSD: Decimal?
+        /// A paid generation's cost when it settled, in US dollars.
+        public var costUSD: Decimal?
     }
 
     /// A reserved call, to settle when it finishes.
@@ -76,7 +80,9 @@ public actor BudgetLedger {
     /// Counts a call before it starts. Throws `BudgetError.capReached` when a subscription call would go past the cap,
     /// and `BudgetError.unusable` when the ledger cannot be read or written.
     public func reserve(model: String, billing: Billing) throws -> Reservation {
-        let entry = Entry(id: UUID(), model: model, billing: billing, reservedAt: Date(), outcome: .inFlight, note: nil)
+        let entry = Entry(
+            id: UUID(), model: model, billing: billing, reservedAt: Date(), outcome: .inFlight, note: nil,
+            estimateUSD: nil, costUSD: nil)
         try update { file in
             if billing == .subscription, let cap, file.count(.subscription) >= cap {
                 throw BudgetError.capReached(used: file.count(.subscription), cap: cap)
@@ -84,6 +90,62 @@ public actor BudgetLedger {
             file.entries.append(entry)
         }
         return Reservation(id: entry.id, model: model, billing: billing)
+    }
+
+    /// Reserves a paid generation of `estimate` US dollars (billing `.api`, so never against the subscription cap),
+    /// refusing with `BudgetError.monthlyCapReached` when this month's spend and `estimate` together would pass
+    /// `monthlyCap` (decision 441). The month's spend counts each entry reserved in `now`'s month by `calendar`: its
+    /// cost when settled, else its estimate, so generations in flight count.
+    public func reserveSpending(
+        model: String, estimate: Decimal, monthlyCap: Decimal, calendar: Calendar, now: Date = Date()
+    ) throws -> Reservation {
+        let entry = Entry(
+            id: UUID(), model: model, billing: .api, reservedAt: now, outcome: .inFlight, note: nil,
+            estimateUSD: estimate, costUSD: nil)
+        try update { file in
+            let spent = Self.spending(in: file, calendar: calendar, now: now)
+            if spent + estimate > monthlyCap {
+                throw BudgetError.monthlyCapReached(spent: spent, estimate: estimate, cap: monthlyCap)
+            }
+            file.entries.append(entry)
+        }
+        return Reservation(id: entry.id, model: model, billing: .api)
+    }
+
+    /// Records how a paid generation ended and what it cost, in US dollars.
+    public func settle(_ reservation: Reservation, succeeded: Bool, cost: Decimal) {
+        settleSpending(id: reservation.id, succeeded: succeeded, cost: cost)
+    }
+
+    /// Records how the paid generation reserved as `id` ended, as `settle(_:succeeded:cost:)` does: for a generation
+    /// reserved by an earlier launch, whose reservation is known only by its ID.
+    public func settleSpending(id: UUID, succeeded: Bool, cost: Decimal) {
+        try? update { file in
+            guard let index = file.entries.firstIndex(where: { $0.id == id }) else { return }
+            file.entries[index].outcome = succeeded ? .succeeded : .failed
+            file.entries[index].costUSD = cost
+        }
+    }
+
+    /// Removes the paid generation reserved as `id`, which was never charged.
+    public func releaseSpending(id: UUID) {
+        try? update { file in
+            file.entries.removeAll { $0.id == id }
+        }
+    }
+
+    /// The paid generations' spend in `now`'s month by `calendar`, in US dollars.
+    public func monthSpending(calendar: Calendar, now: Date = Date()) throws -> Decimal {
+        Self.spending(in: try read(), calendar: calendar, now: now)
+    }
+
+    private static func spending(in file: File, calendar: Calendar, now: Date) -> Decimal {
+        file.entries.reduce(Decimal(0)) { total, entry in
+            guard entry.estimateUSD != nil || entry.costUSD != nil,
+                calendar.isDate(entry.reservedAt, equalTo: now, toGranularity: .month)
+            else { return total }
+            return total + (entry.costUSD ?? entry.estimateUSD ?? 0)
+        }
     }
 
     /// Records how a reserved call ended. The call stays counted either way.
@@ -107,7 +169,9 @@ public actor BudgetLedger {
     public func recordManual(model: String, billing: Billing, note: String, at date: Date = Date()) throws {
         try update { file in
             file.entries.append(
-                Entry(id: UUID(), model: model, billing: billing, reservedAt: date, outcome: .succeeded, note: note))
+                Entry(
+                    id: UUID(), model: model, billing: billing, reservedAt: date, outcome: .succeeded, note: note,
+                    estimateUSD: nil, costUSD: nil))
         }
     }
 
@@ -160,6 +224,8 @@ public enum BudgetError: Error, Equatable, CustomStringConvertible {
     case capReached(used: Int, cap: Int)
     /// The ledger file cannot be read or written, so no call may be counted.
     case unusable(path: String, reason: String)
+    /// A paid generation would pass the month's cap in US dollars.
+    case monthlyCapReached(spent: Decimal, estimate: Decimal, cap: Decimal)
 
     public var description: String {
         switch self {
@@ -167,7 +233,17 @@ public enum BudgetError: Error, Equatable, CustomStringConvertible {
             "The eval budget is spent: \(used) of \(cap) subscription calls used. Raise ATELIER_EVAL_CALL_CAP to go on."
         case .unusable(let path, let reason):
             "The budget ledger at \(path) cannot be used: \(reason)"
+        case .monthlyCapReached(let spent, let estimate, let cap):
+            "This month's generations come to \(Self.dollars(spent)) of the \(Self.dollars(cap)) cap; this one would cost "
+                + "\(Self.dollars(estimate))."
         }
+    }
+}
+
+extension BudgetError {
+    /// `amount` as "$9.70".
+    static func dollars(_ amount: Decimal) -> String {
+        Money(amount: amount, currency: "USD").words
     }
 }
 
