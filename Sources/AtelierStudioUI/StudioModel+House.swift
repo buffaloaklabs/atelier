@@ -17,7 +17,8 @@
         }
 
         /// Whether a write that reaches the house is under way: an import being read, a found room being added or an
-        /// answer written, or a rename. `house.json` has no lock, so its writers in the app never overlap (decision 418).
+        /// answer written, or a rename. Its writers in the app never overlap (decision 418), so a second write is
+        /// refused rather than queued; `house.json`'s lock (decision 472) keeps writers in other processes apart.
         var isWritingHouse: Bool {
             isAnswering || isReadingImport || isRenamingHouse
         }

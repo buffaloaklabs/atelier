@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierStudio
@@ -120,5 +121,67 @@ struct HouseTests {
 
     @Test func standardURLIsUnderTheDataDirectory() {
         #expect(House.standardURL(environment: ["ATELIER_DATA_DIR": "/tmp/a"]).path == "/tmp/a/house")
+    }
+
+    /// Two writers of `house.json` at once, one adding rooms and the other renaming the house and moving rooms, lose
+    /// nothing: every room is listed and the last name stands (decision 472). Without the lock, a read-modify-write
+    /// that overlaps another writes back a manifest without the other's change.
+    @Test func twoConcurrentWritersLoseNothing() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "H")
+        let room = try fixtureCatalog.room("living-rect")
+        let rounds = 12
+        let failures = Mutex<[String]>([])
+        DispatchQueue.concurrentPerform(iterations: 2) { writer in
+            for round in 0..<rounds {
+                do {
+                    if writer == 0 {
+                        try house.addRoom(room, name: "Room \(round)")
+                    } else {
+                        try house.rename(to: "Name \(round)")
+                        if let first = try house.manifest().rooms.first { try house.moveRoom(first, to: .max) }
+                    }
+                } catch {
+                    failures.withLock { $0.append(String(describing: error)) }
+                }
+            }
+        }
+        #expect(failures.withLock { $0 }.isEmpty)
+        let manifest = try house.manifest()
+        #expect(manifest.name == "Name \(rounds - 1)")
+        #expect(Set(manifest.rooms) == Set((0..<rounds).map { "room-\($0)" }))
+        #expect(manifest.rooms.count == rounds)
+    }
+
+    /// A writer waits while another holds `<house>/.lock`, and writes once it is released (decision 472).
+    @Test func aWriterWaitsForTheHouseLock() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "H")
+        let room = try fixtureCatalog.room("living-rect")
+        let descriptor = open(house.lockURL.path, O_RDWR | O_CREAT | O_CLOEXEC, 0o644)
+        try #require(descriptor >= 0)
+        defer { close(descriptor) }
+        try #require(flock(descriptor, LOCK_EX) == 0)
+
+        let finished = DispatchSemaphore(value: 0)
+        let result = AddResult()
+        DispatchQueue.global().async {
+            let added = Result { () throws(HouseError) in try house.addRoom(room, name: "Den") }
+            result.value.withLock { $0 = added }
+            finished.signal()
+        }
+        #expect(finished.wait(timeout: .now() + .milliseconds(300)) == .timedOut)
+        #expect(try house.manifest().rooms.isEmpty)
+        flock(descriptor, LOCK_UN)
+        #expect(finished.wait(timeout: .now() + .seconds(30)) == .success)
+        #expect(try result.value.withLock { $0 }?.get().slug == "den")
+        #expect(try house.manifest().rooms == ["den"])
+    }
+
+    /// What the waiting writer's `addRoom` returned, shared with the test.
+    private final class AddResult: Sendable {
+        let value = Mutex<Result<HouseRoom, HouseError>?>(nil)
     }
 }

@@ -39,7 +39,7 @@
             #expect(model.houseRenameError == nil)
         }
 
-        /// `house.json` has no lock, so a rename never overlaps another write that reaches it (decision 418).
+        /// A rename never overlaps another write in the window that reaches the house (decision 418).
         @Test func renameWaitsForAnotherHouseWrite() async throws {
             let house = try smallFixtureHouse()
             let model = StudioModel(house: house, playbook: nil)
