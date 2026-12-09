@@ -159,6 +159,30 @@
             #expect(problem?.contains("was not chosen") == true)
         }
 
+        /// Choices that keep arriving, a fitted scale moving back and forth, do not hold a screenshot's wait past its
+        /// limit; it says why it gave up (the follow-ups review's M2; decision 476).
+        @Test func aScreenshotsWaitKeepsItsLimitWhileChoicesKeepArriving() async throws {
+            let model = try await openLivingRect()
+            model.canvasFitted(viewportScale: 1)
+            await model.waitForCanvasTextScale()
+            // Both far from the scale chosen, and sooner apart than the debounce, so a choice is always waiting.
+            let flicker = Task { @MainActor in
+                var scale = 2.4
+                while !Task.isCancelled {
+                    model.canvasFitted(viewportScale: scale)
+                    scale = scale == 2.4 ? 1.6 : 2.4
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            defer { flicker.cancel() }
+            model.canvasFitted(viewportScale: 1.6)
+            let clock = ContinuousClock()
+            let started = clock.now
+            let problem = await model.waitForFirstCanvasTextScale(limit: .milliseconds(500))
+            #expect(clock.now - started < .seconds(5))
+            #expect(problem?.contains("was not chosen") == true, "\(String(describing: problem))")
+        }
+
         @Test func anotherRoomGetsItsOwnChoice() async throws {
             let model = StudioModel(house: try fixtureHouse(), playbook: nil)
             model.selectRoom("living-rect")

@@ -490,6 +490,12 @@
             // When a choice last ended without adopting a scale.
             var unchosenSince: ContinuousClock.Instant?
             while mode == .edit, activeVariant != nil {
+                // Checked before each wait for a choice too, so choices that keep arriving (a fitted scale that moves
+                // back and forth) cannot hold the wait past its limit (the follow-ups review's M2; decision 476).
+                guard clock.now < deadline else {
+                    return "The canvas's text scale was not chosen within \(limit), so the plans are drawn at text "
+                        + "scale \(canvasTextScale.current)."
+                }
                 if let task = canvasTextScaleTask {
                     let adoptions = canvasTextScaleAdoptions
                     await task.value
@@ -507,10 +513,6 @@
                 if let since = unchosenSince, clock.now - since > .milliseconds(500) {
                     return "The canvas's text scale could not be chosen, so the plans are drawn at text scale "
                         + "\(canvasTextScale.current)."
-                }
-                guard clock.now < deadline else {
-                    return "The canvas's text scale was not chosen within \(limit), so the plans are drawn at text "
-                        + "scale \(canvasTextScale.current)."
                 }
                 try? await Task.sleep(for: .milliseconds(50))
             }
