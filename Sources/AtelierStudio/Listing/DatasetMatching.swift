@@ -93,6 +93,8 @@ public struct DatasetMatchIndex: Sendable {
 
     public let datasets: [String]
     public let recordCount: Int
+    /// The index lines that could not be read, each "<dataset>/index.jsonl line <n>"; those lines are skipped.
+    public var problems: [String] = []
     private let byIdentifier: [String: [DatasetRecord]]
     private let byMaker: [String: [(words: [String], record: DatasetRecord)]]
 
@@ -156,17 +158,29 @@ public struct DatasetMatchIndex: Sendable {
         let root = folder(dataDirectory: dataDirectory)
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         var records: [DatasetRecord] = []
+        var problems: [String] = []
         var any = false
         for name in names.sorted() {
             let url = root.appending(path: name).appending(path: indexFileName)
             guard FileManager.default.fileExists(atPath: url.path) else { continue }
             any = true
             let data = try Data(contentsOf: url)
-            for line in data.split(separator: UInt8(ascii: "\n")) where !line.isEmpty {
-                records.append(try JSONDecoder().decode(DatasetRecord.self, from: Data(line)))
+            let decoder = JSONDecoder()
+            // Lines are split keeping empty ones, so a problem names the line a text editor shows.
+            for (number, line) in data.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false)
+                .enumerated() where !line.isEmpty
+            {
+                if let record = try? decoder.decode(DatasetRecord.self, from: Data(line)) {
+                    records.append(record)
+                } else {
+                    problems.append("\(name)/\(indexFileName) line \(number + 1)")
+                }
             }
         }
-        return any ? DatasetMatchIndex(records: records) : nil
+        guard any else { return nil }
+        var index = DatasetMatchIndex(records: records)
+        index.problems = problems
+        return index
     }
 
     /// Writes `records` as one JSON object per line, atomically.
@@ -223,14 +237,18 @@ public final class LocalDatasetLookup: DatasetLooking {
         self.dataDirectory = dataDirectory
     }
 
+    /// `ATELIER_DATA_DIR/datasets/`, beside the datasets, never inside `catalog/`, whose every item is an entry
+    /// (the review's M7).
     public static func logFolder(dataDirectory: URL) -> URL {
-        dataDirectory.appending(path: "catalog", directoryHint: .isDirectory)
+        DatasetMatchIndex.folder(dataDirectory: dataDirectory)
     }
 
+    /// The index, loaded once; an index file that cannot be read at all is tried again on the next lookup, and its
+    /// lines that cannot be read are skipped and named by `atelier catalog datasets report`.
     private func loadedIndex() -> DatasetMatchIndex? {
         index.withLock { cached in
             if let cached { return cached }
-            let loaded = try? DatasetMatchIndex.load(dataDirectory: dataDirectory)
+            guard let loaded = try? DatasetMatchIndex.load(dataDirectory: dataDirectory) else { return nil }
             cached = .some(loaded)
             return loaded
         }

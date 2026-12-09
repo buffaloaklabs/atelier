@@ -83,9 +83,10 @@ extension CatalogCommand {
                 commandName: "report",
                 abstract: "Print how many imports were looked up and how many matched each dataset.",
                 discussion: """
-                    Reads catalog/dataset-lookups.jsonl and catalog/dataset-matches.jsonl in the data directory and \
+                    Reads datasets/dataset-lookups.jsonl and datasets/dataset-matches.jsonl in the data directory and \
                     prints the imports looked up, and per dataset the imports that matched, the rate and the matching \
-                    records, then the same for records with a 3D model. Exit 0.
+                    records, then the same for records with a 3D model, and any index line that could not be read. \
+                    Exit 0.
                     """
             )
 
@@ -105,6 +106,9 @@ extension CatalogCommand {
                     throw ExitCode(1)
                 }
                 for line in report.lines { console.output(line) }
+                if let index = try? DatasetMatchIndex.load(dataDirectory: data) {
+                    for problem in index.problems { console.output("\(problem) could not be read and is skipped.") }
+                }
             }
         }
     }

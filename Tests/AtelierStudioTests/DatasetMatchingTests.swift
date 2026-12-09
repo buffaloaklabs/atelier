@@ -87,6 +87,28 @@ struct DatasetMatchingTests {
             ])
     }
 
+    /// The logs sit beside the datasets, never in `catalog/`, and a line of the index that cannot be read is skipped
+    /// and named while the rest still match (the review's M7).
+    @Test func aBadIndexLineIsSkippedAndNamed() async throws {
+        let data = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: data) }
+        let url = DatasetMatchIndex.indexURL(dataDirectory: data, dataset: "abo")
+        try DatasetMatchIndex.write(Self.records, to: url)
+        let handle = try FileHandle(forWritingTo: url)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("{ not a record\n".utf8))
+        try handle.close()
+        let index = try #require(try DatasetMatchIndex.load(dataDirectory: data))
+        #expect(index.recordCount == Self.records.count)
+        #expect(index.problems == ["abo/index.jsonl line \(Self.records.count + 1)"])
+        await LocalDatasetLookup(dataDirectory: data).lookUp(
+            ProductListing(
+                name: "Made-Up Harbor Sofa", maker: "Northwind Home", productURL: "https://shop.example.com/a"),
+            at: Date())
+        #expect(!FileManager.default.fileExists(atPath: data.appending(path: "catalog").path))
+        #expect(try LocalDatasetLookup.report(dataDirectory: data).lookups == 1)
+    }
+
     @Test func withNoIndexNothingIsLogged() async throws {
         let data = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: data) }
