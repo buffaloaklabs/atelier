@@ -179,7 +179,8 @@ public struct PlanScene: Sendable, Equatable {
     /// Where the room sits on the canvas, for hit-testing in room meters; `nil` only for a scene built by hand, since
     /// `PlanSceneBuilder` always sets it.
     public var frame: PlanFrame?
-    /// The `PlanOptions.textScale` the scene was built at; the back ends draw text halos this much wider (decision 420).
+    /// The `PlanOptions.textScale` the scene was built at; the back ends draw every text's halo this much wider, the
+    /// fixed-size corner annotations' too (decision 420).
     public var textScale: Double
 
     public init(

@@ -53,7 +53,8 @@ public struct PlanOptions: Sendable, Equatable {
     /// labels, failure tags and widths, with the gaps and boxes measured from them. The studio sets it from its canvas's
     /// fitted scale so that text keeps about one size on screen (decision 420); everything else draws at 1, the
     /// default, which leaves every scene as it was. The title, scale bar, axis marker, rulers and legend, which the
-    /// studio does not draw on its canvas, keep their sizes.
+    /// studio does not draw on its canvas, keep their sizes, though the back ends widen every text's halo by it,
+    /// theirs included. Spacing measured in meters does not scale.
     public var textScale: Double
 
     public init(

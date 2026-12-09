@@ -25,21 +25,20 @@ struct PlanTextScaleTests {
         }
     }
 
-    @Test(arguments: PlanOptions.Look.allCases)
-    func aTextScaleOfOneChangesNothing(_ look: PlanOptions.Look) throws {
-        let catalog = try FixtureCatalog()
-        let room = try catalog.room("living-rect")
-        let layout = try catalog.layout(room: "living-rect", variant: "chair-in-door-swing")
-        let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
-        let explicit = Self.options(textScale: 1, look: look)
-        let unscaled = PlanSceneBuilder.build(
-            room: room, layout: layout, report: report,
-            options: PlanOptions(
-                showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false, showLegend: false,
-                look: look))
-        let scaled = PlanSceneBuilder.build(room: room, layout: layout, report: report, options: explicit)
-        #expect(unscaled == scaled)
-        #expect(SVGPlanWriter.svg(unscaled) == SVGPlanWriter.svg(scaled))
+    /// A text scale of 1, given explicitly, draws every golden plan byte for byte: the classic and blueprint goldens of
+    /// `SVGPlanWriterTests.goldenCases`, drawn as they are written there but with `textScale: 1`.
+    @Test(arguments: SVGPlanWriterTests.goldenCases, PlanOptions.Look.allCases)
+    func aTextScaleOfOneDrawsTheGoldens(_ fixture: (room: String, variant: String), _ look: PlanOptions.Look) throws {
+        let room = try fixtureCatalog.room(fixture.room)
+        let layout = try fixtureCatalog.layout(room: fixture.room, variant: fixture.variant)
+        let report = try fixtureReport(fixture.room, fixture.variant)
+        let scene = PlanSceneBuilder.build(
+            room: room, layout: layout, report: report, options: PlanOptions(look: look, textScale: 1))
+        let name = look == .blueprint ? "\(fixture.variant).blueprint.svg" : "\(fixture.variant).svg"
+        let url = fixturesRoot.appendingPathComponent("expected").appendingPathComponent(fixture.room)
+            .appendingPathComponent(name)
+        let expected = try String(contentsOf: url, encoding: .utf8)
+        #expect(SVGPlanWriter.svg(scene) == expected)
     }
 
     @Test(arguments: [0.5, 1.6])
