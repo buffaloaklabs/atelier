@@ -110,6 +110,10 @@ public enum PieceModelNormalizer {
                 turned.max.x - turned.min.x, measured.max.y - measured.min.y, turned.max.z - turned.min.z)
             let wanted = SIMD3(size.width, size.height, size.depth)
             for axis in 0..<3 where extent[axis] > 1e-9 && wanted[axis] > 0 { fit[axis] = wanted[axis] / extent[axis] }
+            // Measured against the model's own proportions, the unscaled source turned: the uniform part of the fit
+            // (units, or a model made a little large) is free, and only the stretch of one axis against the others
+            // is bounded (decision 454).
+            if let stretch = Self.stretch(of: fit) { throw .distorted(stretch) }
         }
         // Applied right to left: Z up to Y up, units to meters, the turn, the fit to `size`, then the move.
         let turning: USDPrim
@@ -173,11 +177,54 @@ public enum PieceModelNormalizeError: Error, Sendable, Equatable, CustomStringCo
     /// The source could not be measured, or is not used (decision 315).
     case model(PieceModelError)
     case writeFailed(String, String)
+    /// Scaling to the size would stretch the model's proportions past `PieceModelNormalizer.maximumStretch` on an
+    /// axis (decision 454).
+    case distorted(PieceModelNormalizer.Stretch)
 
     public var description: String {
         switch self {
         case .model(let error): error.description
         case .writeFailed(let path, let reason): "Could not write \(path): \(reason)"
+        case .distorted(let stretch):
+            "The size is far from the model's own proportions: fitting it would make the model "
+                + stretch.words + ". Check the width, depth and height, and the front's turn."
         }
+    }
+}
+
+extension PieceModelNormalizer {
+    /// How far each axis's scale may differ from the uniform scale, the geometric mean of the three: up to twice
+    /// it, or down to half (decision 454).
+    public static let maximumStretch = 2.0
+
+    /// Each axis's scale against the uniform scale, when one passes `maximumStretch`.
+    public struct Stretch: Sendable, Equatable {
+        /// Width, height and depth, each its scale over the uniform one.
+        public var width: Double
+        public var height: Double
+        public var depth: Double
+
+        /// "2.7× as deep and 0.4× as wide for its height", the axes past the bound.
+        public var words: String {
+            var parts: [String] = []
+            for (ratio, name) in [(width, "wide"), (depth, "deep"), (height, "tall")]
+            where ratio > PieceModelNormalizer.maximumStretch || ratio < 1 / PieceModelNormalizer.maximumStretch {
+                parts.append("\(ratio.formatted(.number.precision(.fractionLength(1))))× as \(name)")
+            }
+            return parts.joined(separator: " and ") + " as its other sides allow"
+        }
+    }
+
+    /// The stretch of `fit` (x, y, z scales) when an axis's scale is more than `maximumStretch` times the uniform
+    /// scale, or less than its inverse; `nil` within the bound.
+    static func stretch(of fit: SIMD3<Double>) -> Stretch? {
+        let uniform = Foundation.cbrt(fit.x * fit.y * fit.z)
+        guard uniform > 0, uniform.isFinite else { return nil }
+        let ratios = fit / uniform
+        let bound = maximumStretch
+        guard (0..<3).contains(where: { ratios[$0] > bound + 1e-9 || ratios[$0] < 1 / bound - 1e-9 }) else {
+            return nil
+        }
+        return Stretch(width: ratios.x, height: ratios.y, depth: ratios.z)
     }
 }

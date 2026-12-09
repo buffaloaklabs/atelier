@@ -48,6 +48,40 @@ struct PieceModelScalingTests {
         #expect(!highest.isEmpty && highest.allSatisfy { $0 < 0 })
     }
 
+    /// A size far from the model's own proportions is refused, nothing written; one far from its scale alone is not
+    /// (decision 454).
+    @Test func aDistortingSizeIsRefused() throws {
+        let folder = try Self.folder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let chair = try Self.tripoChair(in: folder)
+        let output = folder.appending(path: "piece.usdz")
+        do {
+            _ = try PieceModelNormalizer.write(
+                modelAt: chair, turnedBy: 270, scaledTo: ItemSize(width: 2.6, depth: 0.97, height: 0.82), to: output)
+            Issue.record("expected the stretch to be refused")
+        } catch {
+            guard case .distorted(let stretch) = error else {
+                Issue.record("expected a distortion, got \(error)")
+                return
+            }
+            #expect(stretch.width > PieceModelNormalizer.maximumStretch)
+            #expect(error.description.contains("as wide"))
+        }
+        #expect(!FileManager.default.fileExists(atPath: output.path))
+        // Ten times the size on every axis keeps the proportions: written.
+        _ = try PieceModelNormalizer.write(
+            modelAt: chair, turnedBy: 270, scaledTo: ItemSize(width: 8.4, depth: 9.7, height: 8.2), to: output)
+        #expect(abs(try PieceModelCheck.measure(modelAt: output).bounds.width - 8.4) < 0.01)
+    }
+
+    @Test func stretchIsBoundedAgainstTheUniformScale() {
+        #expect(PieceModelNormalizer.stretch(of: SIMD3(1, 1, 1)) == nil)
+        #expect(PieceModelNormalizer.stretch(of: SIMD3(100, 100, 100)) == nil)
+        #expect(PieceModelNormalizer.stretch(of: SIMD3(1.9, 1, 1)) == nil)
+        #expect(PieceModelNormalizer.stretch(of: SIMD3(0.375, 1, 2.67)) != nil)
+        #expect(PieceModelNormalizer.stretch(of: SIMD3(5, 1, 1)) != nil)
+    }
+
     @Test func withoutASizeNothingChanges() throws {
         let folder = try Self.folder()
         defer { try? FileManager.default.removeItem(at: folder) }
