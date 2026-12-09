@@ -8,7 +8,8 @@ import Foundation
 public struct CatalogCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "catalog",
-        abstract: "List and show the local model catalog's entries, and set paid generation's cap and keys.",
+        abstract:
+            "List and show the local model catalog's entries, set paid generation's cap, and match imports to datasets.",
         subcommands: [List.self, Show.self, Settings.self, Datasets.self]
     )
 
