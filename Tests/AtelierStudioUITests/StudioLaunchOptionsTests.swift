@@ -122,6 +122,21 @@
             #expect(try StudioLaunchOptions.parse(["app", "--improve"]).improve)
         }
 
+        @Test func parsesWindowSize() throws {
+            #expect(
+                try StudioLaunchOptions.parse(["app", "--window-size", "2200x1300", "--screenshot", "/tmp/shot.png"])
+                    .windowSize == WindowSize(width: 2200, height: 1300))
+            #expect(try StudioLaunchOptions.parse(["app"]).windowSize == nil)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--window-size", "without --screenshot")) {
+                try StudioLaunchOptions.parse(["app", "--window-size", "1200x800"])
+            }
+            for text in ["1200", "800x1200x3", "big x 800", "640x480"] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--window-size", text)) {
+                    try StudioLaunchOptions.parse(["app", "--window-size", text, "--screenshot", "/tmp/shot.png"])
+                }
+            }
+        }
+
         @Test func parsesEveryOption() throws {
             let options = try StudioLaunchOptions.parse([
                 "app", "--house", "/tmp/house", "--layout", "good", "--reference", "no-lamps", "--compare-all",

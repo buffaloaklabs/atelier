@@ -360,6 +360,15 @@
         /// and quits, with status 1 when it cannot.
         func takeScreenshotIfAsked() async {
             guard let url = options.screenshot else { return }
+            if let size = options.windowSize {
+                StudioLaunch.watchdog?.reached("sizing the window")
+                // One turn of the run loop first, so the window exists.
+                await withCheckedContinuation { continuation in
+                    RunLoop.main.perform { continuation.resume() }
+                }
+                NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil })?
+                    .setContentSize(NSSize(width: size.width, height: size.height))
+            }
             StudioLaunch.watchdog?.reached("waiting for the layouts' evaluations")
             await model?.waitForVariants()
             await model?.waitForPlacements()
