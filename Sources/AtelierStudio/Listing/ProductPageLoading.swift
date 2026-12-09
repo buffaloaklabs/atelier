@@ -18,8 +18,9 @@ public enum PageLoadProgress: Sendable, Equatable {
 /// Why a page gave nothing to read.
 public enum PageLoadError: Error, Sendable, Equatable, CustomStringConvertible {
     case unreachable(String)
-    /// The site answered 401, 403 or 429: a bot wall or a login.
-    case blocked(status: Int)
+    /// The site answered 401, 403 or 429, or showed a refusal page in place of the product (decision 450): a bot wall
+    /// or a login. `site` is its host without `www.`; `status` is `nil` for a refusal page.
+    case blocked(site: String, status: Int?)
     case timedOut
     case canceled
     case notAWebAddress
@@ -27,7 +28,9 @@ public enum PageLoadError: Error, Sendable, Equatable, CustomStringConvertible {
     public var description: String {
         switch self {
         case .unreachable(let reason): "The page did not load: \(reason)"
-        case .blocked(let status): "The site refused to show the page to Drawing Room (HTTP \(status))."
+        case .blocked(let site, let status):
+            "\(site) refused to show the page to Drawing Room\(status.map { " (HTTP \($0))" } ?? "")."
+
         case .timedOut: "The page did not finish loading in time."
         case .canceled: "Reading the page was canceled."
         case .notAWebAddress: "That is not a web address starting http:// or https://."

@@ -112,8 +112,9 @@ public struct ListingCommand: AsyncParsableCommand {
             let folder = URL(fileURLWithPath: output)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let page: ProductPage
-            do {
+            do throws(PageLoadError) {
                 page = try await loader.load(url) { _ in }
+                if let refusal = page.refusal { throw refusal }
             } catch {
                 console.error(error.description)
                 throw ExitCode(1)

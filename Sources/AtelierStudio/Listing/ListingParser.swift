@@ -21,8 +21,12 @@ public enum ListingParser {
             nodes.append(contentsOf: flatten(object))
         }
         let canonical = page.canonicalURL.flatMap(ProductIdentifier.canonicalURL)
+        // A ProductGroup (variants of one product, as West Elm's and Pottery Barn's pages give) is read as the product
+        // when the page has no Product of its own (decision 450).
         let productNodes = nodes.filter { types(of: $0).contains("Product") }
-        let product = chooseProduct(productNodes, canonical: canonical)
+        let groups = nodes.filter { types(of: $0).contains("ProductGroup") }
+        let product =
+            chooseProduct(productNodes, canonical: canonical) ?? chooseProduct(groups, canonical: canonical)
         if productNodes.count > 1 {
             notes.append("The page has \(productNodes.count) product records; Drawing Room read the page's own.")
         }
@@ -38,6 +42,7 @@ public enum ListingParser {
         var dimensions = StructuredDimensions()
         var price: ReadValue<Money>?
         var productPhotos: [String] = []
+        var makerIsBrand = true
         if let product {
             name = text(product["name"])
             maker = brandName(product["brand"]) ?? brandName(product["manufacturer"])
@@ -46,8 +51,23 @@ public enum ListingParser {
             dimensions.width = length(product["width"])
             dimensions.depth = length(product["depth"])
             dimensions.height = length(product["height"])
-            price = offerPrice(product["offers"])
+            let variants = flatten(product["hasVariant"] ?? [Any]())
+            price = offerPrice(product["offers"]) ?? lowestPrice(variants.map { $0["offers"] })
             productPhotos = imageURLs(product["image"])
+            if !variants.isEmpty {
+                notes.append(
+                    "The page offers \(variants.count) variants; Drawing Room read the product they share, and their "
+                        + "sizes may differ.")
+            }
+            // A retailer selling its own designs often names no brand: the seller, else the site's organization.
+            if maker == nil,
+                let seller = sellerName(product["offers"]) ?? variants.lazy.compactMap({ sellerName($0["offers"]) })
+                    .first
+                    ?? nodes.first(where: { types(of: $0).contains("Organization") }).flatMap({ text($0["name"]) })
+            {
+                maker = seller
+                makerIsBrand = false
+            }
         } else if let microdata {
             let properties = microdata.properties
             name = properties["name"]?.first
@@ -69,10 +89,16 @@ public enum ListingParser {
         }
         name = name.map(clean).flatMap { $0.isEmpty ? nil : $0 }
         maker = maker.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+        if let maker, !makerIsBrand {
+            notes.append("The page names no brand; the maker proposed is its seller, \(maker).")
+        }
 
-        if dimensions.width == nil || dimensions.depth == nil || dimensions.height == nil,
-            let found = visibleDimensions(page.visibleText)
-        {
+        // The dimensions sections first, read even while collapsed, then the visible text without the sections that
+        // show other products (decision 450).
+        for source in [page.detailsText ?? "", ListingParser.ownText(page.visibleText)] {
+            guard dimensions.width == nil || dimensions.depth == nil || dimensions.height == nil,
+                let found = visibleDimensions(source)
+            else { continue }
             dimensions.width = dimensions.width ?? found.width
             dimensions.depth = dimensions.depth ?? found.depth
             dimensions.height = dimensions.height ?? found.height
@@ -86,7 +112,7 @@ public enum ListingParser {
                 notes.append("The GTIN '\(text)' is not a valid one and was skipped.")
             }
         }
-        if let maker, let mpn, let identifier = ProductIdentifier.makerPart(maker: maker, mpn: mpn) {
+        if makerIsBrand, let maker, let mpn, let identifier = ProductIdentifier.makerPart(maker: maker, mpn: mpn) {
             identifiers.insert(identifier)
         }
         if let url = URL(string: page.finalURL), let asin = ProductIdentifier.amazonASIN(from: url) {
@@ -182,6 +208,24 @@ public enum ListingParser {
         return nil
     }
 
+    /// The lowest of several offers' prices in one currency, for a product group's variants.
+    static func lowestPrice(_ offers: [Any?]) -> ReadValue<Money>? {
+        let prices = offers.compactMap { offerPrice($0) }
+        guard let currency = prices.first?.value.currency else { return nil }
+        return prices.filter { $0.value.currency == currency }.min { $0.value.amount < $1.value.amount }
+    }
+
+    /// The name of the seller of an offer, or of the first of several.
+    static func sellerName(_ value: Any?) -> String? {
+        let offers: [[String: Any]] =
+            (value as? [[String: Any]]) ?? (value as? [String: Any]).map { [$0] } ?? []
+        for offer in offers {
+            if let seller = brandName(offer["seller"]) { return seller }
+            if let nested = sellerName(offer["offers"]) { return nested }
+        }
+        return nil
+    }
+
     static func imageURLs(_ value: Any?) -> [String] {
         switch value {
         case let string as String: [string]
@@ -192,6 +236,38 @@ public enum ListingParser {
     }
 
     // MARK: Visible text
+
+    /// Headings of sections that show other products: a collection's other pieces, recommendations, recently viewed.
+    static var otherProductsHeading: some RegexComponent {
+        #/^(shop the (collection|look|room)|complete (your|the) (space|look|room|set)|you (may|might) also (like|love)|customers (also|who) (viewed|bought)|more (styles|from|like this|to consider)|similar (items|products|styles)|view similar|related (items|products)|frequently bought together|recently viewed|pairs (well )?with|goes well with|style it with|bought together)\b/#
+            .ignoresCase()
+    }
+    /// Headings of the product's own sections, which end a section of other products.
+    static var ownSectionHeading: some RegexComponent {
+        #/^(product )?(details|dimensions|description|overview|specifications|measurements|features|materials|care|reviews|shipping)\b/#
+            .ignoresCase()
+    }
+
+    /// `text` without the sections that show other products: each runs from its heading to the next heading of the
+    /// product's own, or for at most 40 lines.
+    static func ownText(_ text: String) -> String {
+        var kept: [Substring] = []
+        var skipping = 0
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.firstMatch(of: otherProductsHeading) != nil {
+                skipping = 40
+                continue
+            }
+            if skipping > 0, trimmed.firstMatch(of: ownSectionHeading) == nil {
+                skipping -= 1
+                continue
+            }
+            skipping = 0
+            kept.append(line)
+        }
+        return kept.joined(separator: "\n")
+    }
 
     /// The first line of the visible text holding at least two lengths named by letter or word, as Core reads an
     /// overall dimensions run (`ProductDimensions.overall`).

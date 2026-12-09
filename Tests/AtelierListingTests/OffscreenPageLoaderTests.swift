@@ -51,6 +51,28 @@ struct OffscreenPageLoaderTests {
         #expect(listing.identifiers.first?.key == "gtin:04006381333931")
     }
 
+    /// A collapsed dimensions panel and a closed `details` are read into `detailsText`; `innerText` leaves them out
+    /// (decision 450).
+    @Test func readsCollapsedDimensionSections() async throws {
+        let page = try await load("product-group")
+        let details = try #require(page.detailsText)
+        #expect(details.contains("Overall: 90\" w x 38\" d x 34\" h"))
+        #expect(details.contains("Frame Made-up kiln-dried wood"))
+        #expect(!page.visibleText.contains("Overall: 90"))
+        #expect(page.visibleText.contains("Shop the Collection"))
+        #expect(!details.contains("60\"W"))
+    }
+
+    /// A blank page in place of the product is a refusal, not a page without a product (decision 450).
+    @Test func aBlankPageIsARefusal() async throws {
+        await #expect(throws: PageLoadError.blocked(site: "The site", status: nil)) {
+            _ = try await load("refusal-page")
+        }
+        await #expect(throws: PageLoadError.blocked(site: "The site", status: nil)) {
+            _ = try await load("blocked")
+        }
+    }
+
     @Test func runsPageScripts() async throws {
         let page = try await load("script-rendered")
         #expect(page.jsonLD.contains { $0.contains("Made-Up Floor Lamp") })

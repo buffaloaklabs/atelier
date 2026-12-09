@@ -36,7 +36,7 @@ struct ListingCommandTests {
         let folder = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
         let html = fixturesRoot.appending(path: "listings/blocked.html")
-        let loader = StandInPageLoader(result: .failure(.blocked(status: 403)))
+        let loader = StandInPageLoader(result: .failure(.blocked(site: "shop.example.com", status: 403)))
         let captured = CapturedConsole()
         await #expect(throws: ExitCode(1)) {
             try await ListingCommand.$pageLoader.withValue(loader) {

@@ -89,7 +89,7 @@ public struct ScriptedListingServices: Sendable {
         self.script = script
         var page: Result<ProductPage, PageLoadError>
         switch script.pageFailure {
-        case .blocked: page = .failure(.blocked(status: 403))
+        case .blocked: page = .failure(.blocked(site: "shop.example.com", status: 403))
         case .unreachable: page = .failure(.unreachable("the made-up site is down"))
         case .hangs: page = .failure(.timedOut)
         case nil:

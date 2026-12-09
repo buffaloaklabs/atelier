@@ -233,7 +233,7 @@ final class ListingJobTests {
     }
 
     @Test func blockedPageFallsBack() async throws {
-        let setup = try setup(page: .failure(.blocked(status: 403)))
+        let setup = try setup(page: .failure(.blocked(site: "shop.example.com", status: 403)))
         do {
             _ = try await job(setup).read(extractionModel: nil)
             Issue.record("a blocked page was read")
@@ -241,6 +241,16 @@ final class ListingJobTests {
             guard case .noProduct = error else { throw error }
             #expect(error.description.contains("Paste the product's description"))
             #expect(error.description.contains("drop its photos"))
+        }
+    }
+
+    /// A refusal page that loads with 200 is told apart from a page without a product, naming the site (decision 450).
+    @Test func aRefusalPageNamesTheSiteAndFallsBack() async throws {
+        let setup = try setup(page: .success(try Self.page("refusal-page")))
+        await #expect(
+            throws: ListingFailure.noProduct("shop.example.com refused to show the page to Drawing Room.")
+        ) {
+            _ = try await self.job(setup).read(extractionModel: nil)
         }
     }
 
@@ -265,7 +275,7 @@ final class ListingJobTests {
     }
 
     @Test func droppedPhotosCanBeGenerated() async throws {
-        let setup = try setup(page: .failure(.blocked(status: 403)))
+        let setup = try setup(page: .failure(.blocked(site: "shop.example.com", status: 403)))
         let job = job(setup, url: "https://shop.example.com/p/made-up-blocked-chair?ref=made-up")
         _ = try? await job.read(extractionModel: nil)
         let photos = [try photoFile("dropped-a.png"), try photoFile("dropped-b.png")]

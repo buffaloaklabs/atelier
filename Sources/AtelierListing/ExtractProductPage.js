@@ -68,6 +68,35 @@ const openGraphImages = Array.from(document.querySelectorAll('meta[property="og:
   .map((meta) => absolute(meta.getAttribute("content") || ""))
   .filter((value) => value);
 const visibleText = (document.body ? document.body.innerText : "").slice(0, 100000);
+// The dimensions and specifications sections, read from the DOM even while collapsed, since innerText leaves hidden
+// text out (decision 450): each heading, tab or toggle named for them, and the panel it opens.
+const blockTags = new Set(["P", "DIV", "LI", "TR", "DT", "DD", "H1", "H2", "H3", "H4", "H5", "H6", "SECTION", "UL", "OL",
+  "TABLE", "TBODY", "BR", "DETAILS", "SUMMARY"]);
+const linesOf = (root) => {
+  const parts = [];
+  const walk = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) { parts.push(node.textContent); return; }
+    if (node.nodeType !== Node.ELEMENT_NODE || ["SCRIPT", "STYLE", "NOSCRIPT", "SVG"].includes(node.tagName)) { return; }
+    const block = blockTags.has(node.tagName);
+    if (block) { parts.push("\n"); }
+    node.childNodes.forEach(walk);
+    if (block) { parts.push("\n"); } else if (node.tagName === "TD" || node.tagName === "TH") { parts.push(" "); }
+  };
+  walk(root);
+  return parts.join("").split("\n").map((line) => line.replace(/\s+/g, " ").trim()).filter((line) => line).join("\n");
+};
+const sectionName = /^(product |item |overall |size (and|&) )?(dimensions|measurements|specifications|specs)( (and|&) (specifications|care|materials|details))?$/i;
+const panels = [];
+document.querySelectorAll("button, summary, h2, h3, h4, h5, [role=tab], [aria-controls], [aria-expanded]").forEach((toggle) => {
+  if (panels.length >= 6 || !sectionName.test((toggle.textContent || "").replace(/\s+/g, " ").trim())) { return; }
+  let panel = null;
+  const controls = toggle.getAttribute("aria-controls");
+  if (controls) { panel = document.getElementById(controls); }
+  if (!panel && toggle.tagName === "SUMMARY") { panel = toggle.parentElement; }
+  if (!panel) { panel = toggle.nextElementSibling; }
+  if (panel && !panels.includes(panel)) { panels.push(panel); }
+});
+const detailsText = panels.map(linesOf).join("\n").slice(0, 100000);
 const result = {
   finalURL: document.location.href,
   title: document.title || "",
@@ -78,6 +107,7 @@ const result = {
   images: images,
   openGraphImages: openGraphImages,
   visibleText: visibleText,
+  detailsText: detailsText,
 };
 if (canonical && canonical.getAttribute("href")) { result.canonicalURL = absolute(canonical.getAttribute("href")); }
 return JSON.stringify(result);

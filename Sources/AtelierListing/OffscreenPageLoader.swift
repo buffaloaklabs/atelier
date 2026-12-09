@@ -82,7 +82,10 @@
             limit.cancel()
             if timedOut.withLock({ $0 }) { throw .timedOut }
             if Task.isCancelled { throw .canceled }
-            return try result.get()
+            let page = try result.get()
+            // A bot wall that answers 200 and shows its own page in place of the product (decision 450).
+            if let refusal = page.refusal { throw refusal }
+            return page
         }
     }
 
@@ -95,6 +98,7 @@
         private var webView: WKWebView?
         private var navigation: CheckedContinuation<PageLoadError?, Never>?
         private var blockedStatus: Int?
+        private var site = "The site"
 
         init(policy: OffscreenPageLoader.Policy, timing: OffscreenPageLoader.Timing) {
             self.policy = policy
@@ -106,6 +110,7 @@
             onDebugBeacon: (@Sendable (String) -> Void)?
         ) async -> Result<ProductPage, PageLoadError> {
             defer { tearDown() }
+            site = ProductPage.site(of: url.absoluteString)
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
             configuration.applicationNameForUserAgent = BrowserIdentity.applicationName
@@ -175,7 +180,8 @@
             return ProductPage(
                 finalURL: page.finalURL, canonicalURL: page.canonicalURL, title: page.title, jsonLD: page.jsonLD,
                 microdata: page.microdata, arLinks: page.arLinks, modelViewers: page.modelViewers,
-                images: page.images, openGraphImages: page.openGraphImages, visibleText: page.visibleText)
+                images: page.images, openGraphImages: page.openGraphImages, visibleText: page.visibleText,
+                detailsText: page.detailsText)
         }
 
         /// The page's own `window.__madeUpBeacon`, read only under `.offline`: tests' proof that requests are blocked.
@@ -204,20 +210,22 @@
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             if let blockedStatus {
-                finishNavigation(.blocked(status: blockedStatus))
+                finishNavigation(.blocked(site: site, status: blockedStatus))
             } else {
                 finishNavigation(nil)
             }
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error) {
-            finishNavigation(blockedStatus.map { .blocked(status: $0) } ?? .unreachable(error.localizedDescription))
+            finishNavigation(
+                blockedStatus.map { .blocked(site: site, status: $0) } ?? .unreachable(error.localizedDescription))
         }
 
         func webView(
             _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error
         ) {
-            finishNavigation(blockedStatus.map { .blocked(status: $0) } ?? .unreachable(error.localizedDescription))
+            finishNavigation(
+                blockedStatus.map { .blocked(site: site, status: $0) } ?? .unreachable(error.localizedDescription))
         }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async

@@ -54,11 +54,15 @@ public struct ProductPage: Codable, Sendable, Equatable {
     public var images: [PageImage]
     public var openGraphImages: [String]
     public var visibleText: String
+    /// The text of the page's dimensions and specifications sections, read even while they are collapsed, one line
+    /// per row (decision 450); `nil` in pages read before it.
+    public var detailsText: String?
 
     public init(
         finalURL: String, canonicalURL: String? = nil, title: String = "", jsonLD: [String] = [],
         microdata: [MicrodataItem] = [], arLinks: [String] = [], modelViewers: [ModelViewerLink] = [],
-        images: [PageImage] = [], openGraphImages: [String] = [], visibleText: String = ""
+        images: [PageImage] = [], openGraphImages: [String] = [], visibleText: String = "",
+        detailsText: String? = nil
     ) {
         self.finalURL = finalURL
         self.canonicalURL = canonicalURL
@@ -70,5 +74,31 @@ public struct ProductPage: Codable, Sendable, Equatable {
         self.images = images
         self.openGraphImages = openGraphImages
         self.visibleText = String(visibleText.prefix(ProductPage.maximumVisibleText))
+        self.detailsText = detailsText.map { String($0.prefix(ProductPage.maximumVisibleText)) }
+    }
+
+    /// Words in a page's title that mark a bot wall's or a login's page shown in place of the product (decision 450).
+    public static let refusalPhrases = [
+        "access denied", "attention required", "just a moment", "are you a robot", "are you a human",
+        "pardon our interruption", "request blocked", "request unsuccessful", "security check", "captcha",
+        "verify you are human", "bot verification", "403 forbidden",
+    ]
+
+    /// `.blocked` when the page is a refusal shown in place of the product: its title says so, or, with no title, its
+    /// opening text does, or it has no title, no text and no product record at all. `nil` for any other page.
+    public var refusal: PageLoadError? {
+        let title = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let text = visibleText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let opening = text.prefix(400).lowercased()
+        let refused =
+            Self.refusalPhrases.contains { title.contains($0) || (title.isEmpty && opening.contains($0)) }
+            || (title.isEmpty && text.isEmpty && jsonLD.isEmpty && microdata.isEmpty)
+        return refused ? .blocked(site: Self.site(of: finalURL), status: nil) : nil
+    }
+
+    /// The site a page is on, as a person names it: its host without `www.`, else "The site".
+    public static func site(of address: String) -> String {
+        guard let host = URLComponents(string: address)?.host?.lowercased(), !host.isEmpty else { return "The site" }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
     }
 }

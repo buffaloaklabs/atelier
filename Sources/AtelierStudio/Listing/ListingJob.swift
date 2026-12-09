@@ -150,6 +150,7 @@ public actor ListingJob {
             default: throw .pageUnreadable(error.description)
             }
         }
+        if let refusal = page.refusal { throw .noProduct(refusal.description) }
         let listing = ListingParser.parse(page)
         guard listing.name != nil || !listing.identifiers.isEmpty else {
             throw .noProduct("The page shows no product Drawing Room can read.")
