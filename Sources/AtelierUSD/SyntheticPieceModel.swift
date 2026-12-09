@@ -1,0 +1,103 @@
+import AtelierCore
+import Foundation
+import USDKit
+
+/// Made-up models built from colored boxes, written with USDKit at run time, for tests, screenshots and the made-up
+/// capture (`atelier pieces synthesize-capture`): no real capture or vendor's model is in the repo.
+public enum SyntheticPieceModel {
+    /// One box, in meters with Y up, in the model's own frame, and its color.
+    public struct Box: Sendable, Equatable {
+        public var min: SIMD3<Double>
+        public var max: SIMD3<Double>
+        /// Linear red, green and blue, each in [0, 1].
+        public var color: SIMD3<Double>
+
+        public init(min: SIMD3<Double>, max: SIMD3<Double>, color: SIMD3<Double>) {
+            self.min = min
+            self.max = max
+            self.color = color
+        }
+    }
+
+    /// A made-up armchair 0.6 m wide, 0.65 m deep and 0.8 m high, centered on x and z, standing on y = 0, its front
+    /// toward +z: a seat, a back along −z, two arms and four legs splayed 2 cm past the seat.
+    public static let chair: [Box] = {
+        let wood = SIMD3(0.45, 0.30, 0.18)
+        let fabric = SIMD3(0.30, 0.47, 0.55)
+        var boxes = [
+            Box(min: SIMD3(-0.28, 0.22, -0.30), max: SIMD3(0.28, 0.42, 0.30), color: fabric),
+            Box(min: SIMD3(-0.28, 0.42, -0.30), max: SIMD3(0.28, 0.80, -0.20), color: fabric),
+            Box(min: SIMD3(-0.28, 0.42, -0.20), max: SIMD3(-0.20, 0.60, 0.26), color: fabric),
+            Box(min: SIMD3(0.20, 0.42, -0.20), max: SIMD3(0.28, 0.60, 0.26), color: fabric),
+        ]
+        for (x, z) in [(-0.30, -0.325), (0.26, -0.325), (-0.30, 0.285), (0.26, 0.285)] {
+            boxes.append(Box(min: SIMD3(x, 0, z), max: SIMD3(x + 0.04, 0.22, z + 0.04), color: wood))
+        }
+        return boxes
+    }()
+
+    /// A made-up L-shaped sofa 2.4 m wide and 1.6 m deep, its long arm along −z and the short one along −x.
+    public static let sectional: [Box] = {
+        let fabric = SIMD3(0.55, 0.52, 0.46)
+        return [
+            Box(min: SIMD3(-1.2, 0, -0.8), max: SIMD3(1.2, 0.8, 0.1), color: fabric),
+            Box(min: SIMD3(-1.2, 0, 0.1), max: SIMD3(-0.3, 0.8, 0.8), color: fabric),
+        ]
+    }()
+
+    /// Writes `boxes` as a USDZ at `url`, under a root prim `/Capture` turned by `yawDegrees` about +Y and moved by
+    /// `offset`, so a test or a made-up capture has something to turn back and center. One mesh per box, each bound to
+    /// a matte material of its color.
+    public static func write(
+        _ boxes: [Box], turnedBy yawDegrees: Double = 0, movedBy offset: SIMD3<Double> = .zero, to url: URL
+    ) throws {
+        let stage = USDStage()
+        stage.upAxis = USDToken("Y")
+        stage.metersPerUnit = 1
+        let root = stage.definePrim(at: USDLayer.Path("/Capture"), type: USDToken("Xform"))
+        stage.defaultPrim = root
+        root.addTransformOperation(type: .translate)
+        root.addTransformOperation(type: .rotateY)
+        root.attribute(named: USDToken("xformOp:translate")).setValue(USDValue.Vec3d(offset.x, offset.y, offset.z))
+        root.attribute(named: USDToken("xformOp:rotateY")).setValue(yawDegrees)
+        _ = stage.definePrim(at: USDLayer.Path("/Capture/Looks"), type: USDToken("Scope"))
+        for (index, box) in boxes.enumerated() {
+            let look = "/Capture/Looks/Color\(index)"
+            let material = stage.definePrim(at: USDLayer.Path(look), type: USDToken("Material"))
+            let shader = stage.definePrim(at: USDLayer.Path("\(look)/Surface"), type: USDToken("Shader"))
+            shader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
+                .setValue(USDToken("UsdPreviewSurface"))
+            shader.makeAttribute(named: USDToken("inputs:diffuseColor"), as: .color3f, custom: false)
+                .setValue(USDValue.Vec3f(Float(box.color.x), Float(box.color.y), Float(box.color.z)))
+            shader.makeAttribute(named: USDToken("inputs:roughness"), as: .float, custom: false).setValue(Float(0.8))
+            shader.makeAttribute(named: USDToken("outputs:surface"), as: .token, custom: false)
+            material.makeAttribute(named: USDToken("outputs:surface"), as: .token, custom: false).connections = [
+                USDLayer.Path("\(look)/Surface.outputs:surface")
+            ]
+
+            var mesh = MeshData()
+            let corners = [
+                Vec2(x: box.min.x, z: box.max.z), Vec2(x: box.max.x, z: box.max.z), Vec2(x: box.max.x, z: box.min.z),
+                Vec2(x: box.min.x, z: box.min.z),
+            ]
+            mesh.addPrism(Prism(base: corners, bottom: box.min.y, top: box.max.y))
+            let prim = stage.definePrim(at: USDLayer.Path("/Capture/Box\(index)"), type: USDToken("Mesh"))
+            prim.makeAttribute(named: USDToken("points"), as: .point3f.array, custom: false)
+                .setValue(USDArray(mesh.points.map { USDValue.Vec3f(Float($0.x), Float($0.y), Float($0.z)) }))
+            let normals = prim.makeAttribute(named: USDToken("normals"), as: .normal3f.array, custom: false)
+            normals.setValue(USDArray(mesh.normals.map { USDValue.Vec3f(Float($0.x), Float($0.y), Float($0.z)) }))
+            try normals.setMetadata(USDToken("interpolation"), value: USDToken("vertex"))
+            prim.makeAttribute(named: USDToken("faceVertexCounts"), as: .int32.array, custom: false)
+                .setValue(USDArray(mesh.faceVertexCounts))
+            prim.makeAttribute(named: USDToken("faceVertexIndices"), as: .int32.array, custom: false)
+                .setValue(USDArray(mesh.faceVertexIndices))
+            prim.makeAttribute(named: USDToken("subdivisionScheme"), as: .token, custom: false, variability: .uniform)
+                .setValue(USDToken("none"))
+            try prim.applyAPISchema(USDToken("MaterialBindingAPI"))
+            prim.makeRelationship(named: USDToken("material:binding"), custom: false).targets = [USDLayer.Path(look)]
+        }
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try stage.exportPackage(to: url)
+    }
+}
