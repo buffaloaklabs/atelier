@@ -94,11 +94,14 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
     case catalog(String)
     case modelUnusable(String)
 
+    /// What a page with no product to read leaves the owner, which `noProduct` says after its reason.
+    public static let fallback =
+        "Paste the product's description into the piece sheet, and drop its photos here to generate a model."
+
     public var description: String {
         switch self {
         case .pageUnreadable(let reason): reason
-        case .noProduct(let reason):
-            "\(reason) Paste the product's description into the piece sheet, and drop its photos here to generate a model."
+        case .noProduct(let reason): "\(reason) \(Self.fallback)"
         case .capReached(let sentence): sentence
         case .generation(let error): error.description
         case .canceledAfterCharge:

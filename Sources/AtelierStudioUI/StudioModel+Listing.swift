@@ -119,7 +119,9 @@
         }
 
         private func show(_ search: ModelSearch, review: ListingReview) {
-            listingSheet?.notes = review.notes + search.notes
+            // The page's reading and the search may say the same thing ("The page has no 3D model."): once each.
+            var seen: Set<String> = []
+            listingSheet?.notes = (review.notes + search.notes).filter { seen.insert($0).inserted }
             listingSheet?.entry = search.entry
             if case .offerGeneration(let offer) = search.result {
                 listingSheet?.phase = .offer(offer, selected: offer.preselected)

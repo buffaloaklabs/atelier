@@ -32,6 +32,9 @@
         var hidesSidebar = false
         /// `--rename-house`: open the Rename House sheet at launch, so a screenshot shows it (decision 417).
         var renameHouse = false
+        /// `--generation-settings`: show Settings' Generation pane as a sheet over the window, so a screenshot, which
+        /// writes the studio's window alone, shows it (decision 451).
+        var generationSettings = false
         /// `--reshow-sidebar`: with `--screenshot`, hide the sidebar and show it again once the window has drawn, as the
         /// toolbar's button would, before the window is written (decision 416).
         var reshowsSidebar = false
@@ -404,6 +407,7 @@
                 case "--compare-all": options.compareAll = true
                 case "--hide-sidebar": options.hidesSidebar = true
                 case "--rename-house": options.renameHouse = true
+                case "--generation-settings": options.generationSettings = true
                 case "--reshow-sidebar": options.reshowsSidebar = true
                 case "--improve": options.improve = true
                 case "--style-gallery": options.styleGallery = true

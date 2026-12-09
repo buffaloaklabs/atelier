@@ -4,7 +4,7 @@
     import AtelierUSD
     import Foundation
 
-    /// The made-up files `--listing-script` hands out (decision 449): the made-up chair as a USDZ, a photo of a
+    /// The made-up files `--listing-script` hands out (decision 451): the made-up chair as a USDZ, a photo of a
     /// product alone on white and a room scene, drawn at launch so none is in the repo.
     enum ListingScriptAssets {
         static func write(into folder: URL) throws -> ScriptedListingServices.Assets {

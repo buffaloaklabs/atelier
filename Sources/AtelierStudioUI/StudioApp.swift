@@ -62,8 +62,17 @@
             if StudioLaunch.watchdog == nil {
                 StudioLaunch.watchdog = ScreenshotWatchdog.start(forArguments: arguments)
             }
-            StudioLaunch.services = services
+            StudioLaunch.services = StudioApp.servicesForLaunch(services, arguments: arguments)
             StudioApp.registerLaunchDefaults(in: defaults)
+        }
+
+        /// The services a launch keeps: under `--listing-script`, secrets in memory with a made-up key in place of the
+        /// given store, set before any scene reads them, so a scripted launch never reaches the Keychain (decision 451).
+        static func servicesForLaunch(_ services: StudioServices, arguments: [String]) -> StudioServices {
+            guard arguments.contains("--listing-script") else { return services }
+            var scripted = services
+            scripted.secrets = InMemorySecretStore.withMadeUpKey()
+            return scripted
         }
 
         /// The name of AppKit's default that makes a launch neither read the saved window state nor write over it: the
@@ -120,6 +129,8 @@
         static let secrets: any SecretStore = services.secrets ?? InMemorySecretStore()
         /// The bound on a `--screenshot` launch (decision 378), started by `StudioApp.init(services:)` (decision 380).
         static var watchdog: ScreenshotWatchdog?
+        /// The scripted listing services of a `--listing-script` launch.
+        static var scriptedListing: ScriptedListingServices?
 
         let options: StudioLaunchOptions
         private(set) var model: StudioModel?
@@ -312,6 +323,16 @@
         /// `--listing-url` taken to `--listing-stop` over the script's services (decision 451).
         @MainActor private static func runListing(_ url: URL, options: StudioLaunchOptions, model: StudioModel) async {
             let stop = options.listingStop ?? .review
+            if let scripted = StudioLaunch.scriptedListing {
+                let folder = FileManager.default.temporaryDirectory.appending(
+                    path: StudioModel.listingFolderPrefix + "prime-" + UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at: folder) }
+                do {
+                    try await scripted.primeCatalog(url: url, workFolder: folder)
+                } catch {
+                    model.notice = .init(message: "The script's catalog could not be primed: \(error)")
+                }
+            }
             model.startListing(url: url)
             // The script's page that never loads (`"pageFailure": "hangs"`) holds the sheet on "Reading the page…".
             if stop == .reading { return }
@@ -325,6 +346,11 @@
                     try? await Task.sleep(for: .milliseconds(10))
                 }
             case .placing:
+                // From an offer, the made-up generation runs first, as the owner's consent would start it.
+                if case .offer? = model.listingSheet?.phase {
+                    model.confirmGeneration()
+                    await model.waitForListing()
+                }
                 model.continueToPlacing()
                 await model.waitForCapture()
             case .reading, .review, .offer, .failed: break
@@ -409,13 +435,13 @@
                     let folder = FileManager.default.temporaryDirectory.appending(
                         path: StudioModel.listingFolderPrefix + "script-" + UUID().uuidString)
                     let assets = try ListingScriptAssets.write(into: folder.appending(path: "assets"))
-                    let scripted = try ScriptedListingServices(
-                        scriptAt: script, assets: assets, catalogURL: folder.appending(path: "catalog")
-                    ).services
+                    let scriptedListing = try ScriptedListingServices(
+                        scriptAt: script, assets: assets, catalogURL: folder.appending(path: "catalog"))
+                    StudioLaunch.scriptedListing = scriptedListing
+                    let scripted = scriptedListing.services
                     model.listingServices = scripted
                     // Settings reads the script's spending and a made-up key held in memory, never the Keychain.
                     StudioLaunch.services.listing = scripted
-                    StudioLaunch.services.secrets = InMemorySecretStore.withMadeUpKey()
                 } catch {
                     model.notice = .init(message: "The listing script could not be read: \(error.localizedDescription)")
                 }
@@ -436,6 +462,7 @@
             if let reference = options.reference { model.referenceVariant = reference }
             if options.hidesSidebar { model.showsSidebar = false }
             if options.renameHouse { model.openRenameHouse() }
+            if options.generationSettings { model.showsGenerationSettings = true }
 
             switch loaded {
             case nil:

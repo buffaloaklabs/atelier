@@ -91,6 +91,20 @@
             #expect(abs(measured.height - piece.size.height) < 0.005)
         }
 
+        /// A script with `cataloged` primes the catalog, so the listing finds its entry there (the catalog hit's
+        /// screenshot; decision 451).
+        @Test func aCatalogedScriptFindsTheEntryInTheCatalog() async throws {
+            let (model, scripted) = try model(ListingScript(page: StudioListingTests.page, cataloged: true))
+            try await scripted.primeCatalog(url: StudioListingTests.url, workFolder: directory.appending(path: "prime"))
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            let sheet = try #require(model.listingSheet)
+            guard case .review(_, let search?) = sheet.phase, case .inCatalog = search.result else {
+                Issue.record("expected the catalog's entry, got \(sheet.phase)")
+                return
+            }
+        }
+
         @Test func generationFlowConfirmsThePrice() async throws {
             let clean = PhotoStats(pixelWidth: 1200, pixelHeight: 1200, borderWhiteness: 0.99, coverage: 0.5)
             let (model, scripted) = try model(
@@ -140,6 +154,15 @@
             other.continueToPlacing()
             #expect(other.listingSheet == nil)
             #expect(other.pieceSheet?.form.text(.productURL) == StudioListingTests.url.absoluteString)
+        }
+
+        @Test func aNoteIsShownOnce() async throws {
+            let (model, _) = try model(
+                ListingScript(page: StudioListingTests.page, withoutPageModels: true, generator: .running))
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            let notes = try #require(model.listingSheet).notes
+            #expect(notes.filter { $0 == "The page has no 3D model." }.count == 1)
         }
 
         @Test func photoPickerChangesTheChoice() async throws {

@@ -116,6 +116,9 @@
                 }
             }
             .background {
+                Color.clear.sheet(isPresented: $model.showsGenerationSettings) { GenerationSettingsSheet(model: model) }
+            }
+            .background {
                 Color.clear.sheet(isPresented: critiqueResultPresented) {
                     if let run = model.designRun, let summary = run.critique {
                         CritiqueResultSheet(model: model, summary: summary, savedVariant: run.cards.first?.variant)

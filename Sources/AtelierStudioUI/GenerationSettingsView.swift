@@ -37,7 +37,7 @@
         }
     }
 
-    /// A service's key in Settings (decisions 447 and 449): whether one is saved, a secure field to enter or replace it,
+    /// A service's key in Settings (decisions 447 and 451): whether one is saved, a secure field to enter or replace it,
     /// and Remove. The key is written to the store and the field emptied; it is never read back or shown.
     struct SecretKeyDraft: Equatable {
         let account: SecretAccount
@@ -151,6 +151,25 @@
                 spent = try? await spending?.monthToDate()
             }
             .onChange(of: draft) { saved = false }
+        }
+    }
+
+    /// Settings' Generation pane as a sheet over the window, for `--generation-settings` (decision 451): a screenshot
+    /// writes the studio's window alone, never the Settings window.
+    struct GenerationSettingsSheet: View {
+        let model: StudioModel
+
+        var body: some View {
+            VStack(spacing: 0) {
+                GenerationSettingsView(
+                    dataDirectory: DataDirectory.url(), spending: model.listingServices?.spending,
+                    secrets: StudioLaunch.secrets)
+                HStack {
+                    Spacer()
+                    Button("Done") { model.showsGenerationSettings = false }
+                }
+                .padding([.horizontal, .bottom], 16)
+            }
         }
     }
 #endif

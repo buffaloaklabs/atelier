@@ -29,10 +29,12 @@ public struct ListingScript: Codable, Sendable, Equatable {
     public var photoStats: [PhotoStats]
     public var spentUSD: Decimal
     public var capUSD: Decimal
+    /// The page's product is in the catalog before the listing starts, so the search finds it there.
+    public var cataloged: Bool
 
     public init(
         page: String?, pageFailure: PageFailure? = nil, withoutPageModels: Bool = false, generator: Generator = .done,
-        photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10
+        photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10, cataloged: Bool = false
     ) {
         self.page = page
         self.pageFailure = pageFailure
@@ -41,10 +43,11 @@ public struct ListingScript: Codable, Sendable, Equatable {
         self.photoStats = photoStats
         self.spentUSD = spentUSD
         self.capUSD = capUSD
+        self.cataloged = cataloged
     }
 
     private enum CodingKeys: String, CodingKey {
-        case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD
+        case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD, cataloged
     }
 
     /// Every key but `page` or `pageFailure` may be left out, for its default.
@@ -57,6 +60,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
         photoStats = try container.decodeIfPresent([PhotoStats].self, forKey: .photoStats) ?? []
         spentUSD = try container.decodeIfPresent(Decimal.self, forKey: .spentUSD) ?? 0
         capUSD = try container.decodeIfPresent(Decimal.self, forKey: .capUSD) ?? 10
+        cataloged = try container.decodeIfPresent(Bool.self, forKey: .cataloged) ?? false
     }
 }
 
@@ -131,6 +135,15 @@ public struct ScriptedListingServices: Sendable {
             catalog: LocalProductCatalog(url: catalogURL),
             preparer: StandInPreparer(working: assets.model, workingTriangles: 12_000), generator: generator,
             spending: generator == nil ? nil : spending, photos: StandInPhotoSampler(stats), extractor: nil)
+    }
+
+    /// With `cataloged`, reads the page at `url` and takes its own model into the catalog, as a listing would, so the
+    /// next listing of it finds the entry there; otherwise does nothing.
+    public func primeCatalog(url: URL, workFolder: URL) async throws {
+        guard script.cataloged else { return }
+        let job = ListingJob(url: url, services: services, workFolder: workFolder)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
     }
 
     /// The script at `url`, read with the fixtures found from the current directory.

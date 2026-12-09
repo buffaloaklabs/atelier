@@ -77,8 +77,11 @@
                 Label(reason, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(colors.hard)
                     .fixedSize(horizontal: false, vertical: true)
-                Text(isTargeted ? "Drop to generate from these photos." : ListingSheetText.dropHint)
-                    .font(.callout).foregroundStyle(isTargeted ? colors.accent : .secondary)
+                // A reason that already says what is left needs no hint under it, until photos are dragged over.
+                if isTargeted || !reason.hasSuffix(ListingFailure.fallback) {
+                    Text(isTargeted ? "Drop to generate from these photos." : ListingSheetText.dropHint)
+                        .font(.callout).foregroundStyle(isTargeted ? colors.accent : .secondary)
+                }
             }
         }
 

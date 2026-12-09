@@ -453,6 +453,8 @@
         var critiqueSheet: CritiqueSheetState?
         var showsCritiqueResult = false
         var showsModelCalls = false
+        /// Settings' Generation pane shown as a sheet, for `--generation-settings`.
+        var showsGenerationSettings = false
         /// The ledger's tally as last read, or why it could not be read; `nil` before the first read.
         var callTally: Result<CallTally, CallTallyError>?
         /// The run's job, which `stopRun` cancels, and the task applying its events, which a stop leaves to drain.

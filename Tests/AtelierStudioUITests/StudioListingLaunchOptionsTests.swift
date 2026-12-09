@@ -1,4 +1,6 @@
 #if os(macOS)
+    import AtelierCore
+    import AtelierStudio
     import Foundation
     import Testing
 
@@ -13,6 +15,35 @@
         @Test func listingURLNeedsScript() {
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-url", "without --listing-script")) {
                 try StudioLaunchOptions.parse(["app"] + house + url)
+            }
+        }
+
+        @Test func generationSettingsParses() throws {
+            #expect(try StudioLaunchOptions.parse(["app"] + house + ["--generation-settings"]).generationSettings)
+        }
+
+        /// A scripted launch keeps its secrets in memory, set before any scene reads them, whatever store the app
+        /// gives; any other launch keeps the given store.
+        @Test func aScriptedLaunchNeverReachesTheGivenStore() throws {
+            let given = InMemorySecretStore()
+            var services = StudioServices()
+            services.secrets = given
+            let scripted = StudioApp.servicesForLaunch(services, arguments: ["app"] + house + script)
+            #expect((scripted.secrets as? InMemorySecretStore) !== given)
+            #expect(scripted.secrets?.hasSecret(for: .tripo) == true)
+            let plain = StudioApp.servicesForLaunch(services, arguments: ["app"] + house)
+            #expect((plain.secrets as? InMemorySecretStore) === given)
+        }
+
+        /// Every made-up listing script the screenshots use reads.
+        @Test func everyListingScriptReads() throws {
+            let folder = try FixtureCatalog().root.appending(path: "studio")
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+                .filter { $0.hasPrefix("listing-script") && $0.hasSuffix(".json") }
+            #expect(names.count >= 6)
+            for name in names {
+                _ = try ContractCoding.decoder.decode(
+                    ListingScript.self, from: Data(contentsOf: folder.appending(path: name)))
             }
         }
 
