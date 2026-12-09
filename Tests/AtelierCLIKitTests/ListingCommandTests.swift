@@ -1,6 +1,7 @@
 import ArgumentParser
 import AtelierCore
 import AtelierStudio
+import AtelierUSD
 import Foundation
 import Testing
 
@@ -45,4 +46,41 @@ struct ListingCommandTests {
         }
         #expect(captured.errorText.contains("HTTP 403"))
     }
+
+    #if os(macOS)
+        @Test func modelFromFiles() async throws {
+            let folder = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let small = folder.appending(path: "lod1.glb")
+            let large = folder.appending(path: "lod2.glb")
+            // 12 × 2² = 48 and 12 × 75² = 67,500 triangles.
+            try SyntheticGLB.write([SyntheticPieceModel.chair[0]], subdivisions: 2, to: small)
+            try SyntheticGLB.write([SyntheticPieceModel.chair[0]], subdivisions: 75, to: large)
+            let output = folder.appending(path: "out")
+            let captured = CapturedConsole()
+            try await ListingCommand.$transport.withValue(StandInTransport()) {
+                try await ListingCommand.Model.parse([small.path, large.path, "--output", output.path])
+                    .execute(console: captured.console)
+            }
+            #expect(captured.outputText.contains("Working model: 48 triangles"))
+            #expect(captured.outputText.contains("Full model: 67,500 triangles"))
+            #expect(FileManager.default.fileExists(atPath: output.appending(path: "working.usdz").path))
+            #expect(FileManager.default.fileExists(atPath: output.appending(path: "full.usdz").path))
+        }
+
+        @Test func modelWithNothingUsableExitsOne() async throws {
+            let folder = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let text = folder.appending(path: "chair.usdz")
+            try Data("made-up text".utf8).write(to: text)
+            let captured = CapturedConsole()
+            await #expect(throws: ExitCode(1)) {
+                try await ListingCommand.$transport.withValue(StandInTransport()) {
+                    try await ListingCommand.Model.parse([text.path, "--output", folder.appending(path: "out").path])
+                        .execute(console: captured.console)
+                }
+            }
+            #expect(captured.errorText.contains("chair.usdz"))
+        }
+    #endif
 }

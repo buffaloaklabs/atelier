@@ -31,4 +31,19 @@ struct ListingGuardTests {
         }
         #expect(found.isEmpty, "\(found)")
     }
+
+    @Test func noTestUsesTheLiveTransport() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() {
+            for forbidden in ["URLSession" + "Transport", "URLSession" + ".shared"] where text.contains(forbidden) {
+                found.append("\(name): \(forbidden)")
+            }
+            let runsModel =
+                text.contains("\"listing\", " + "\"model\"") || text.contains("ListingCommand.Model" + ".parse(")
+            if runsModel, !text.contains("$transport" + ".withValue") {
+                found.append("\(name): runs listing model without binding the transport")
+            }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
 }
