@@ -47,6 +47,17 @@ struct FixtureHouseTests {
         #expect(try house.manifest().rooms == fixtureCatalog.rooms())
     }
 
+    /// A first write of `house.json` that failed leaves a folder holding only the lock, which is cleared (decision 476).
+    @Test func aFolderHoldingOnlyTheLockIsCleared() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "house")
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        try Data().write(to: url.appending(path: House.lockFile))
+        let house = try FixtureHouse.build(at: url, catalog: fixtureCatalog)
+        #expect(try house.manifest().rooms == fixtureCatalog.rooms())
+    }
+
     @Test func buildingOverAnUnrelatedDirectoryThrowsAndLeavesIt() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
