@@ -89,6 +89,7 @@
         let dataDirectory: URL
         var spending: (any GenerationSpending)?
         let secrets: any SecretStore
+        @Environment(\.studioColors) private var colors
         @State private var draft = GenerationSettingsDraft(GenerationSettings())
         @State private var tripo: SecretKeyDraft
         @State private var problem: String?
@@ -108,7 +109,8 @@
                     TextField("Monthly cap (US dollars)", text: $draft.cap)
                     if let spent { Text("This month: \(spent.words)").font(.callout) }
                     if let problem {
-                        Text(problem).font(.callout).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                        Text(problem).font(.callout).foregroundStyle(colors.hard).fixedSize(
+                            horizontal: false, vertical: true)
                     }
                     HStack {
                         Spacer()
@@ -126,7 +128,7 @@
                     SecureField(tripo.isSaved ? "Replace key" : "Enter key", text: $tripo.entry)
                         .onSubmit { if tripo.canSave { tripo.save(to: secrets) } }
                     if let keyProblem = tripo.problem {
-                        Text(keyProblem).font(.callout).foregroundStyle(.red)
+                        Text(keyProblem).font(.callout).foregroundStyle(colors.hard)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     HStack {
