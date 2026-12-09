@@ -57,4 +57,13 @@ struct ListingGuardTests {
         }
         #expect(found.isEmpty, "\(found)")
     }
+
+    @Test func noTestCallsTripo() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() {
+            if text.contains("TripoClient" + ".live") { found.append("\(name): the live client") }
+            if text.contains("openapi.tripo3d" + ".ai") { found.append("\(name): Tripo's address") }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
 }
