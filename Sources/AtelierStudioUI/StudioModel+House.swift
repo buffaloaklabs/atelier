@@ -5,10 +5,12 @@
     /// Renaming the house (decision 417): File > Rename House… or a double click on the sidebar's HOUSE heading opens a
     /// sheet with the name, and Rename writes it to `house.json`.
     extension StudioModel {
-        /// Whether Rename House can open: no other sheet is up, no drag is under way, no design run is working and
-        /// nothing else is writing the house (decision 418).
+        /// Whether Rename House can open: no other sheet or confirmation is up, no drag is under way, no design run is
+        /// working, nothing else is writing the house (decision 418), and the window is not in the import mode, whose
+        /// Add sheet the view keeps to itself (the review's M3).
         var canRenameHouse: Bool {
-            houseRename == nil && !isWritingHouse && !isDragging && repairProposal == nil && improvementProposal == nil
+            houseRename == nil && !isWritingHouse && mode != .importing && pendingVariantDeletion == nil && !isDragging
+                && repairProposal == nil && improvementProposal == nil
                 && piecePicker == nil && pieceSheet == nil && !showsStyleGallery && sendState == nil
                 && designerSheet == nil && critiqueSheet == nil && !showsModelCalls && !showsCritiqueResult
                 && (designRun.map(\.isFinished) ?? true)

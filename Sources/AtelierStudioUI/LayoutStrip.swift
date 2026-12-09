@@ -8,7 +8,6 @@
     struct LayoutStrip: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
-        @State private var pendingDeletion: String?
 
         static let height: CGFloat = 140
         /// The narrowest a card's thumbnail is drawn; cards widen from it so a whole number fill the strip.
@@ -34,8 +33,8 @@
             .frame(height: LayoutStrip.height)
             .background(colors.toolbar)
             .confirmationDialog(
-                "Delete the layout “\(pendingDeletion ?? "")”?", isPresented: deletionPresented,
-                presenting: pendingDeletion
+                "Delete the layout “\(model.pendingVariantDeletion ?? "")”?", isPresented: deletionPresented,
+                presenting: model.pendingVariantDeletion
             ) { name in
                 Button("Delete", role: .destructive) { Task { await model.deleteVariant(name) } }
                 Button("Cancel", role: .cancel) {}
@@ -62,7 +61,9 @@
                                 Button("Critique Layouts…") { model.openCritique() }
                                     .disabled(!model.canCritique)
                                 Divider()
-                                Button("Delete Layout…", role: .destructive) { pendingDeletion = variant.id }
+                                Button("Delete Layout…", role: .destructive) {
+                                    model.pendingVariantDeletion = variant.id
+                                }
                             }
                         }
                         // The run's calls, until each one's layout is listed above (decision 376).
@@ -106,7 +107,8 @@
         }
 
         private var deletionPresented: Binding<Bool> {
-            Binding(get: { pendingDeletion != nil }, set: { if !$0 { pendingDeletion = nil } })
+            Binding(
+                get: { model.pendingVariantDeletion != nil }, set: { if !$0 { model.pendingVariantDeletion = nil } })
         }
     }
 

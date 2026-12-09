@@ -64,6 +64,12 @@
             #expect(model.canRenameHouse)
             model.showsModelCalls = true
             #expect(!model.canRenameHouse)
+            model.showsModelCalls = false
+            model.pendingVariantDeletion = "good"
+            #expect(!model.canRenameHouse)
+            model.pendingVariantDeletion = nil
+            #expect(model.canRenameHouse)
+            model.showsModelCalls = true
             model.openRenameHouse()
             #expect(model.houseRename == nil)
         }

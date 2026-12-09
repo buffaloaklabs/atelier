@@ -116,6 +116,8 @@
         var isRenamingHouse = false
         /// Why the last rename was refused, shown in the rename sheet itself (decision 417).
         var houseRenameError: String?
+        /// The layout whose Delete Layout… confirmation is up, held here so Rename House can see it (the review's M3).
+        var pendingVariantDeletion: String?
         /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
         private(set) var lastDelta: ReportDelta?
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.
