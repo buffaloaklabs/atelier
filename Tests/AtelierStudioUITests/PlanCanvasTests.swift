@@ -273,6 +273,26 @@
             #expect(distance(try color(image, at: point), PlanTheme.Color(hex: 0xDCE8FC)) <= 3)
         }
 
+        /// A ceiling light's fixture symbol takes the selection too, so a selected light shows on the canvas.
+        @Test func aSelectedCeilingLightIsDrawnSelected() throws {
+            let room = try fixtureCatalog.room("office-small")
+            let layout = try fixtureCatalog.layout(room: "office-small", variant: "good")
+            let scene = PlanSceneBuilder.build(
+                room: room, layout: layout, report: RuleCatalog.standard.evaluate(room: room, layout: layout),
+                options: PlanOptions(look: .blueprint))
+            let painter = PlanPainter(
+                scene: scene, detail: .full, theme: .blueprintLight, drag: nil, selectedItemID: "ceiling-light-1")
+            let fixture = scene.elements.filter { $0.subject == "ceiling-light-1" && $0.style == .ceilingFixture }
+            #expect(!fixture.isEmpty)
+            #expect(
+                fixture.contains { element in
+                    if case .circle = element.shape { return painter.isSelected(element) }
+                    return false
+                })
+            let unselected = PlanPainter(scene: scene, detail: .full, theme: .blueprintLight, drag: nil)
+            #expect(fixture.allSatisfy { !unselected.isSelected($0) })
+        }
+
         @Test func aSelectedItemsLabelHaloesInTheSelectionFill() throws {
             let scene = try blueprintScene()
             let painter = PlanPainter(

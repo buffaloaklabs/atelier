@@ -132,8 +132,9 @@
         /// any shape, so left out without `.text` (decisions 408 and 410).
         static let textStyles: Set<PlanScene.StyleClass> = [.violationTag, .softViolationTag, .dimensionBreak]
 
-        /// The styles drawn in `.selection` when their subject is the selected item.
-        static let selectableStyles: Set<PlanScene.StyleClass> = [.item, .raisedItem, .rug]
+        /// The styles drawn in `.selection` when their subject is the selected item: every item's own drawing, a
+        /// ceiling light's fixture symbol included (decision 411, the review's I2).
+        static let selectableStyles: Set<PlanScene.StyleClass> = [.item, .raisedItem, .rug, .ceilingFixture]
 
         /// The part of the scene fitted to the view: the region given, else the whole canvas, or for a thumbnail the
         /// floor's bounds with room for the walls.
