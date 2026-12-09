@@ -1,0 +1,78 @@
+import AtelierCore
+import Foundation
+
+/// Where catalog entries are kept: the local catalog now, a hosted one beside it later (decision 430). Every lookup
+/// matches any of an entry's identifiers.
+public protocol ProductCatalogStoring: Sendable {
+    /// The entry holding any of `identifiers`; `nil` when none does.
+    func entry(matching identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry?
+    /// Every entry that reads, in ID order.
+    func entries() throws(CatalogError) -> [CatalogEntry]
+    /// A new entry with its models and photos copied in.
+    func add(_ draft: CatalogEntryDraft, workingModel: URL, fullModel: URL?, photos: [URL]) throws(CatalogError)
+        -> CatalogEntry
+    /// Merges `identifiers` into entry `id` and appends `price` when it differs from the latest one seen.
+    func record(identifiers: [ProductIdentifier], price: PriceSighting?, in id: String) throws(CatalogError)
+        -> CatalogEntry
+    /// The owner's confirmed turn and the outline traced in the turned frame.
+    func setFront(turn: Double, outline: [Vec2]?, bounds: OutlineBounds?, of id: String) throws(CatalogError)
+    func modelURL(for entry: CatalogEntry) -> URL?
+    func fullModelURL(for entry: CatalogEntry) -> URL?
+    /// Records a paid generation submitted but not yet downloaded.
+    func addPending(_ pending: PendingGeneration) throws(CatalogError)
+    /// The pending generation for any of `identifiers` that has not expired by `now`; expired ones are removed.
+    func pending(matching identifiers: [ProductIdentifier], now: Date) throws(CatalogError) -> PendingGeneration?
+    func removePending(taskID: String) throws(CatalogError)
+}
+
+/// What a new catalog entry is made from; the store assigns the ID, the files and the dates.
+public struct CatalogEntryDraft: Sendable, Equatable {
+    public var identifiers: [ProductIdentifier]
+    public var name: String
+    public var maker: String?
+    public var dimensions: ItemSize?
+    public var price: PriceSighting?
+    public var productURL: String
+    public var photoURLs: [String]
+    public var provenance: CatalogProvenance
+    public var frontTurnDegrees: Double
+    public var planOutline: [Vec2]?
+    public var outlineBounds: OutlineBounds?
+
+    public init(
+        identifiers: [ProductIdentifier], name: String, maker: String? = nil, dimensions: ItemSize? = nil,
+        price: PriceSighting? = nil, productURL: String, photoURLs: [String] = [], provenance: CatalogProvenance,
+        frontTurnDegrees: Double = 0, planOutline: [Vec2]? = nil, outlineBounds: OutlineBounds? = nil
+    ) {
+        self.identifiers = identifiers
+        self.name = name
+        self.maker = maker
+        self.dimensions = dimensions
+        self.price = price
+        self.productURL = productURL
+        self.photoURLs = photoURLs
+        self.provenance = provenance
+        self.frontTurnDegrees = frontTurnDegrees
+        self.planOutline = planOutline
+        self.outlineBounds = outlineBounds
+    }
+}
+
+/// Why the catalog could not be read or written.
+public enum CatalogError: Error, Sendable, Equatable, CustomStringConvertible {
+    case unreadable(path: String, reason: String)
+    case newerVersion(path: String)
+    case invalid(String)
+    case writeFailed(path: String, reason: String)
+    case notAModel(path: String, reason: String)
+
+    public var description: String {
+        switch self {
+        case .unreadable(let path, let reason): "The catalog could not read \(path): \(reason)"
+        case .newerVersion(let path): "\(path) was written by a newer Drawing Room."
+        case .invalid(let reason): "The catalog entry is not valid: \(reason)"
+        case .writeFailed(let path, let reason): "The catalog could not write \(path): \(reason)"
+        case .notAModel(let path, let reason): "\(path) is not a model the catalog takes: \(reason)"
+        }
+    }
+}
