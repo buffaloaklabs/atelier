@@ -121,6 +121,7 @@
             do {
                 let model = try StudioLaunch.open(options)
                 self.model = model
+                if let itemID = options.selectItem { model.selectedItemID = itemID }
                 if let move = options.move {
                     model.selectedItemID = move.itemID
                     pendingEdit = Task { await model.apply(.move(itemID: move.itemID, position: move.position)) }
@@ -340,6 +341,7 @@
             if let layout = options.layout { model.selectVariant(layout) }
             if let reference = options.reference { model.referenceVariant = reference }
             if options.hidesSidebar { model.showsSidebar = false }
+            if options.renameHouse { model.openRenameHouse() }
 
             switch loaded {
             case nil:
@@ -364,6 +366,14 @@
             await model?.waitForModelChecks()
             StudioLaunch.watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
+            if options.reshowsSidebar, let model {
+                // The window draws with the sidebar, loses it and gets it back, each after a drawn frame or two.
+                StudioLaunch.watchdog?.reached("hiding and showing the sidebar")
+                try? await Task.sleep(for: .milliseconds(500))
+                model.toggleSidebar()
+                try? await Task.sleep(for: .milliseconds(500))
+                model.toggleSidebar()
+            }
             StudioLaunch.watchdog?.reached("drawing the window")
             // One more turn of the run loop, so the window draws what the evaluations changed.
             await withCheckedContinuation { continuation in
@@ -393,6 +403,18 @@
     /// The window's root: the studio, or why the house could not be opened.
     struct StudioRoot: View {
         let launch: StudioLaunch
+        @Environment(\.colorSchemeContrast) private var contrast
+        @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+        @Environment(\.colorScheme) private var colorScheme
+
+        private var appearance: StudioAppearance {
+            StudioAppearance.resolve(
+                contrast: contrast, reduceTransparency: reduceTransparency, options: launch.options)
+        }
+
+        private var colors: StudioColors {
+            StudioColors.resolve(colorScheme: colorScheme, appearance: appearance)
+        }
 
         var body: some View {
             Group {
@@ -405,6 +427,10 @@
                 }
             }
             .frame(minWidth: 900, minHeight: 600)
+            .environment(\.studioAppearance, appearance)
+            .environment(\.studioColors, colors)
+            // The tint is the selection color, never the accent: SwiftUI draws white on it (decision 406).
+            .tint(colors.tint)
             .task { await launch.takeScreenshotIfAsked() }
         }
     }

@@ -178,6 +178,7 @@
     }
 
     struct RoomTypeEditor: View {
+        @Environment(\.studioColors) private var colors
         let current: RoomType
         let proposal: RoomType?
         let save: @MainActor (RoomType) async -> Void
@@ -186,7 +187,7 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
                 if proposal != nil, current == .unspecified {
-                    Text("Proposed by MagicPlan").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    Text("Proposed by MagicPlan").font(.caption.weight(.semibold)).foregroundStyle(colors.accent)
                 }
                 Picker("Type", selection: $choice) {
                     ForEach(RoomTypeText.choices, id: \.self) { Text(RoomTypeText.name($0)).tag($0) }
@@ -235,6 +236,7 @@
     /// from inside the room and Into or Out of the room, both required; for bifold, the direction, optional. The swing
     /// is drawn on the plan as it is chosen.
     struct DoorEditor: View {
+        @Environment(\.studioColors) private var colors
         let opening: Opening
         let proposal: AnnotationChecklist.Proposal?
         let save: @MainActor (RoomAnswer) async -> Void
@@ -249,7 +251,7 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
                 if case .swing = proposal {
-                    Text("Proposed by MagicPlan").font(.caption.weight(.semibold)).foregroundStyle(Color.accentColor)
+                    Text("Proposed by MagicPlan").font(.caption.weight(.semibold)).foregroundStyle(colors.accent)
                 }
                 Picker("Kind", selection: $isCloset) {
                     Text("Door").tag(false)

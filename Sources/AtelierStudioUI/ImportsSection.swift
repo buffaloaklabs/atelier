@@ -8,26 +8,24 @@
     /// how many of its rooms were added; + and File > Import… choose a file. A click shows the import.
     struct ImportsSection: View {
         @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
-                HStack {
-                    Text("Imports")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
+                SectionHeading("Imports") {
                     Button {
                         ImportPanel.run(model)
                     } label: {
                         Image(systemName: "plus")
                     }
                     .buttonStyle(.borderless)
+                    .foregroundStyle(colors.accent)
                     .disabled(!model.canImport)
                     .help("Import a MagicPlan plan.xml, its folder, or a capture file.")
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 14)
-                .padding(.bottom, 4)
+                .padding(.bottom, 8)
                 if model.isReadingImport {
                     HStack(spacing: 6) {
                         ProgressView().controlSize(.small)
@@ -60,6 +58,7 @@
     private struct ImportRow: View {
         let record: ImportRecord
         let isSelected: Bool
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             HStack(alignment: .top) {
@@ -71,14 +70,14 @@
                         .truncationMode(.middle)
                     Text("\(record.importedAt.formatted(date: .abbreviated, time: .omitted)) · \(record.progress)")
                         .font(.caption)
-                        .foregroundStyle(isSelected ? Color.white.opacity(0.8) : Color.secondary)
+                        .foregroundStyle(isSelected ? colors.selectionSecondaryText : colors.secondaryText)
                 }
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(isSelected ? Color.white : Color.primary)
+            .foregroundStyle(isSelected ? colors.selectionText : colors.text)
             .padding(.horizontal, 8)
             .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: 5).fill(isSelected ? Color.accentColor : Color.clear))
+            .background(RoundedRectangle(cornerRadius: 7).fill(isSelected ? colors.selection : Color.clear))
         }
     }
 

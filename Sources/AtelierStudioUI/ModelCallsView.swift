@@ -11,9 +11,7 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 4) {
-                Text("MODEL CALLS")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                SectionHeading("MODEL CALLS")
                 ForEach(ModelCallsView.lines(tally: tally), id: \.self) { line in
                     Text(line).font(.callout)
                 }

@@ -4,88 +4,55 @@
     import AtelierStudio
     import SwiftUI
 
-    /// The right-hand panel: the score and its change with the layout's style, the room's type, the invalid banner
-    /// whenever the report is not valid, the findings sorted by change, the style fit (decision 286), and the selected
-    /// item.
+    /// The right-hand panel (decision 414), on the palette's inspector color: the score card with its ring, counts and,
+    /// when invalid, the first hard failure in words with Repair; the style and the room in one card; the notice; the
+    /// findings as cards, changed first after an edit, the passing ones folded; the style fit (decision 286); the
+    /// selected item; and Add Item.
     struct Inspector: View {
         @Bindable var model: StudioModel
         @State private var showsPassing = false
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             if let session = model.session, let report = model.displayedReport {
-                VStack(alignment: .leading, spacing: 0) {
-                    scoreHeader(report: report, session: session)
-                    RoomSection(model: model)
-                    if let banner = InspectorText.invalidBanner(report) {
-                        InvalidBanner(text: banner, isRepairing: model.isRepairing, canRepair: model.canRepair) {
-                            Task { await model.proposeRepair() }
+                VStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            ScoreCard(model: model, report: report, session: session)
+                            Card(padding: 0) {
+                                VStack(spacing: 0) {
+                                    InspectorRow(title: "Style") { StylePicker(model: model) }
+                                    RoomSection(model: model)
+                                }
+                            }
+                            if let notice = model.notice {
+                                NoticeView(notice: notice, model: model)
+                            }
+                            findings(report)
+                            StyleFitSection(model: model)
+                            if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
+                                SelectedItemView(model: model, item: item)
+                            }
                         }
+                        .padding(14)
                     }
-                    if let notice = model.notice {
-                        NoticeView(notice: notice, model: model)
-                    }
-                    Divider()
-                    findings(report)
-                    Divider()
-                    StyleFitSection(model: model)
-                    if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
-                        Divider()
-                        SelectedItemView(model: model, item: item)
-                    }
-                    Divider()
                     AddItemBar(model: model)
+                        .padding(14)
                 }
+                .background(colors.inspector)
             } else {
                 ContentUnavailableView("No Layout", systemImage: "square.dashed")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(colors.inspector)
             }
-        }
-
-        private func scoreHeader(report: RuleReport, session: EditSession) -> some View {
-            VStack(alignment: .leading, spacing: 2) {
-                Text("SCORE")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                HStack(alignment: .firstTextBaseline) {
-                    // A drag checks the hard rules alone (decision 250), so the score is the session's until release.
-                    Text(InspectorText.score(model.isDragging ? nil : model.lastDelta, current: session.report))
-                        .font(.system(size: 22, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(model.isDragging ? .secondary : scoreColor)
-                    if model.isDragging {
-                        Text("scored on release")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                // Its own row, so the score's change ("0.97 → 0.73") keeps the width it needs.
-                HStack(spacing: 6) {
-                    Text("Style")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                    StylePicker(model: model)
-                    Spacer()
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
-        }
-
-        private var scoreColor: Color {
-            guard let delta = model.lastDelta else { return .primary }
-            if delta.scoreAfter < delta.scoreBefore - ReportDelta.scoreTolerance { return .orange }
-            if delta.scoreAfter > delta.scoreBefore + ReportDelta.scoreTolerance { return .green }
-            return .primary
         }
 
         private func findings(_ report: RuleReport) -> some View {
             let delta = model.dragPreview != nil ? nil : model.lastDelta
             let rows = InspectorText.findings(report, delta: delta)
-            return VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    Text(delta == nil ? "FINDINGS" : "FINDINGS, CHANGED FIRST")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    Spacer()
+            let cards = FindingCard.cards(rows.attention)
+            return VStack(alignment: .leading, spacing: 8) {
+                SectionHeading(delta == nil ? "Findings" : "Findings, changed first") {
                     if InspectorText.hasFailingSoftFinding(report) {
                         if model.isImproving {
                             ProgressView().controlSize(.small)
@@ -98,31 +65,156 @@
                         }
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.top, 8)
-                .padding(.bottom, 4)
-                List {
-                    ForEach(rows.attention.indices, id: \.self) { index in
-                        FindingRow(change: rows.attention[index].change, namesRule: rows.attention[index].namesRule)
-                            .listRowSeparator(.hidden)
-                    }
-                    if !rows.passing.isEmpty {
-                        DisclosureGroup(isExpanded: $showsPassing) {
+                ForEach(cards.indices, id: \.self) { index in
+                    FindingCard(lines: cards[index])
+                }
+                if !rows.passing.isEmpty {
+                    DisclosureGroup(isExpanded: $showsPassing) {
+                        VStack(alignment: .leading, spacing: 6) {
                             ForEach(rows.passing.indices, id: \.self) { index in
                                 FindingRow(change: rows.passing[index].change, namesRule: rows.passing[index].namesRule)
-                                    .listRowSeparator(.hidden)
                             }
-                        } label: {
-                            Text("\(rows.passing.count) passing")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
                         }
-                        .listRowSeparator(.hidden)
+                        .padding(.top, 4)
+                    } label: {
+                        Text(InspectorText.passingFold(count: rows.passing.count, afterEdit: delta != nil))
+                            .font(.callout)
+                            .foregroundStyle(colors.secondaryText)
                     }
                 }
-                .listStyle(.plain)
-                .scrollContentBackground(.hidden)
             }
+        }
+    }
+
+    /// A 32 pt row of the style and room card: a label on the left and its control.
+    struct InspectorRow<Control: View>: View {
+        let title: String
+        let control: Control
+        var showsDivider = false
+        @Environment(\.studioColors) private var colors
+
+        init(title: String, showsDivider: Bool = false, @ViewBuilder control: () -> Control) {
+            self.title = title
+            self.showsDivider = showsDivider
+            self.control = control()
+        }
+
+        var body: some View {
+            VStack(spacing: 0) {
+                if showsDivider { Rectangle().fill(colors.border).frame(height: 1) }
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(.callout)
+                        .foregroundStyle(colors.secondaryText)
+                    Spacer(minLength: 6)
+                    control
+                }
+                .padding(.horizontal, 10)
+                .frame(minHeight: 32)
+            }
+        }
+    }
+
+    /// The score card (rulings 9 and 10): the ring, the score, the INVALID badge, the change line and the counts; when
+    /// invalid, the first hard failure in words with Repair.
+    struct ScoreCard: View {
+        let model: StudioModel
+        let report: RuleReport
+        let session: EditSession
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            let delta = model.isDragging ? nil : model.lastDelta
+            let counts = FindingCounts(report: report)
+            Card {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(alignment: .center, spacing: 12) {
+                        ScoreRing(counts: counts, diameter: 56, lineWidth: 6)
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                // A drag checks the hard rules alone (decision 250), so the score is the session's
+                                // until release.
+                                Text(InspectorText.score(InspectorText.currentScore(delta, current: session.report)))
+                                    .font(.system(size: 34, weight: .bold).monospacedDigit())
+                                    .fixedSize()
+                                    .foregroundStyle(model.isDragging ? colors.secondaryText : colors.text)
+                                if !report.isValid {
+                                    InvalidBadge()
+                                }
+                            }
+                            if model.isDragging {
+                                Text("scored on release")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(colors.secondaryText)
+                            } else if let line = InspectorText.changeLine(delta) {
+                                Text(line.text)
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(trendColor(line.trend))
+                            }
+                            HStack(spacing: 8) {
+                                if counts.hard > 0 {
+                                    Text("\(counts.hard) hard").foregroundStyle(colors.hard)
+                                }
+                                if counts.soft > 0 {
+                                    Text("\(counts.soft) soft").foregroundStyle(colors.soft)
+                                }
+                                if counts.passing > 0 {
+                                    Text("\(counts.passing) passing").foregroundStyle(colors.secondaryText)
+                                }
+                            }
+                            .font(.system(size: 12, weight: .semibold))
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    if let banner = InspectorText.invalidBanner(report) {
+                        HStack(alignment: .center, spacing: 8) {
+                            Text(banner)
+                                .font(.system(size: 12))
+                                .foregroundStyle(colors.hard)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 4)
+                            if model.isRepairing {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Button("Repair…") { Task { await model.proposeRepair() } }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                                    .disabled(!model.canRepair)
+                                    .help("Clear the hard failures by the nearest moves")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        private func trendColor(_ trend: InspectorText.Trend) -> Color {
+            switch trend {
+            case .fell: colors.soft
+            case .rose: colors.accent
+            case .unchanged: colors.secondaryText
+            }
+        }
+    }
+
+    /// "INVALID" in the inspector: white on the hard color, with a triangle.
+    struct InvalidBadge: View {
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            HStack(spacing: 3) {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 12, weight: .semibold))
+                Text("INVALID")
+                    .font(.system(size: 11, weight: .bold))
+                    .tracking(0.44)
+            }
+            .lineLimit(1)
+            .foregroundStyle(colors.hardOnFill)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(colors.hard, in: RoundedRectangle(cornerRadius: 5))
+            .fixedSize()
         }
     }
 
@@ -136,14 +228,7 @@
             // body, so a type read only there is not observed, and switching rooms would leave the menu showing the
             // last room's type.
             let current = model.activeRoomType
-            HStack(spacing: 6) {
-                Text("ROOM")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                Spacer().frame(width: 4)
-                Text("Type")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+            InspectorRow(title: "Room type", showsDivider: true) {
                 Picker("Type", selection: selection(current)) {
                     ForEach(RoomTypeText.choices, id: \.self) { roomType in
                         Text(RoomTypeText.name(roomType)).tag(Optional(roomType))
@@ -155,32 +240,24 @@
                 .fixedSize()
                 .disabled(!model.canChangeRoomType)
                 .help("What kind of room this is, for every layout of it. Changing it is one step you can undo.")
-                Spacer()
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 4)
             // The room's ceiling, which can be corrected at any time, and what is still to fill in (decision 363).
             if let room = model.session?.room.room, let slug = model.selectedRoom {
-                HStack(spacing: 6) {
-                    Text("Ceiling \(Length.feetAndInches(room.ceilingHeight))")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
+                InspectorRow(title: "Ceiling \(Length.feetAndInches(room.ceilingHeight))", showsDivider: true) {
                     Button("Change…") { model.annotateRoom(slug, row: "ceilingHeight") }
                         .controlSize(.small)
                         .disabled(!model.canChangeRoomType)
-                    Spacer()
-                    let gaps = room.annotationGaps.count
-                    if gaps > 0 {
-                        Text(gaps == 1 ? "1 thing to fill in" : "\(gaps) things to fill in")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                }
+                let gaps = room.annotationGaps.count
+                if gaps > 0 {
+                    InspectorRow(
+                        title: gaps == 1 ? "1 thing to fill in" : "\(gaps) things to fill in", showsDivider: true
+                    ) {
                         Button("Fill In…") { model.annotateRoom(slug) }
                             .controlSize(.small)
                             .disabled(!model.canChangeRoomType)
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
             }
         }
 
@@ -191,43 +268,6 @@
                     guard let roomType else { return }
                     Task { await model.setRoomType(roomType) }
                 })
-        }
-    }
-
-    /// "Invalid: Door swing clear, reach into the swing 0′ 5½″" with a Repair button: shown whenever the report has a
-    /// hard failure, as a tinted banner in the manner of AppKit's.
-    struct InvalidBanner: View {
-        let text: String
-        let isRepairing: Bool
-        /// Whether Repair may start; off while Improve runs or is proposed (decision 271).
-        let canRepair: Bool
-        let repair: () -> Void
-
-        var body: some View {
-            HStack(alignment: .center, spacing: 8) {
-                Image(systemName: "exclamationmark.octagon.fill")
-                    .foregroundStyle(.red)
-                    .font(.title3)
-                Text(text)
-                    .font(.callout)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                if isRepairing {
-                    ProgressView().controlSize(.small)
-                } else {
-                    Button("Repair…", action: repair)
-                        .buttonStyle(.bordered)
-                        .controlSize(.small)
-                        .disabled(!canRepair)
-                        .help("Clear the hard failures by the nearest moves")
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(Color.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.red.opacity(0.35), lineWidth: 1))
-            .padding(.horizontal, 10)
-            .padding(.bottom, 8)
         }
     }
 
@@ -264,8 +304,6 @@
             }
             .padding(8)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
-            .padding(.horizontal, 10)
-            .padding(.bottom, 8)
         }
     }
 
@@ -273,6 +311,7 @@
     /// Lock toggle, turns and Remove.
     struct SelectedItemView: View {
         @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
         let item: PlacedItem
         @State private var width = ""
         @State private var depth = ""
@@ -281,11 +320,23 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
-                Text("SELECTED")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                SectionHeading("Selected")
+                Card {
+                    selected
+                }
+            }
+            .onAppear(perform: fill)
+            .onChange(of: item.size) { fill() }
+            .onChange(of: item.id) { fill() }
+            // While a size field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
+            .onChange(of: focusedField) { model.isEditingText = focusedField != nil }
+            .onDisappear { model.isEditingText = false }
+        }
+
+        private var selected: some View {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Text(item.id).font(.headline)
+                    Text(item.id).font(.system(size: 13, weight: .semibold, design: .monospaced))
                     Text(InspectorText.kind(item.kind)).foregroundStyle(.secondary)
                     Spacer()
                     Toggle(isOn: lockBinding) {
@@ -337,13 +388,6 @@
                         .help("Remove the item and anything resting on it (Delete)")
                 }
             }
-            .padding(12)
-            .onAppear(perform: fill)
-            .onChange(of: item.size) { fill() }
-            .onChange(of: item.id) { fill() }
-            // While a size field has focus, the Edit menu's Undo and Redo go to its text (decision 259).
-            .onChange(of: focusedField) { model.isEditingText = focusedField != nil }
-            .onDisappear { model.isEditingText = false }
         }
 
         private func field(_ text: Binding<String>, _ label: String) -> some View {
@@ -388,6 +432,7 @@
     struct PieceInspectorRow: View {
         let model: StudioModel
         let item: PlacedItem
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             VStack(alignment: .leading, spacing: 4) {
@@ -399,7 +444,7 @@
                 if model.selectedSizeDiffersFromPiece {
                     HStack {
                         Label("Size differs from the piece", systemImage: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(colors.soft)
                         Spacer()
                         Button("Update Size") { Task { await model.updatePieceSize() } }
                             .controlSize(.small)
@@ -434,33 +479,41 @@
         }
     }
 
-    /// Adds a floor item at the middle of the room (decision 257).
+    /// Adds a floor item at the middle of the room (decision 257): a full-width 36 pt button in the card's colors.
     private struct AddItemBar: View {
         let model: StudioModel
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
-            HStack {
-                Menu("Add Item", systemImage: "plus") {
-                    ForEach(ItemFactory.addableKinds, id: \.self) { kind in
-                        Button(InspectorText.kind(kind)) { Task { await model.beginAdding(kind) } }
-                    }
-                    Divider()
-                    Section("On a Wall, a Piece or the Ceiling") {
-                        ForEach(ItemFactory.mountedKinds, id: \.self) { kind in
-                            Button(InspectorText.kind(kind) + "…") { Task { await model.beginAdding(kind) } }
-                        }
+            Menu {
+                ForEach(ItemFactory.addableKinds, id: \.self) { kind in
+                    Button(InspectorText.kind(kind)) { Task { await model.beginAdding(kind) } }
+                }
+                Divider()
+                Section("On a Wall, a Piece or the Ceiling") {
+                    ForEach(ItemFactory.mountedKinds, id: \.self) { kind in
+                        Button(InspectorText.kind(kind) + "…") { Task { await model.beginAdding(kind) } }
                     }
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .help(
-                    "Add a floor item at the middle of the room, or a wall, surface or ceiling item where you click "
-                        + "next"
-                )
-                Spacer()
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "plus")
+                    Text("Add Item")
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(colors.accent)
+                .frame(maxWidth: .infinity, minHeight: 36)
+                .background(colors.card, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(colors.border, lineWidth: 1))
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .help(
+                "Add a floor item at the middle of the room, or a wall, surface or ceiling item where you click "
+                    + "next"
+            )
         }
     }
 #endif

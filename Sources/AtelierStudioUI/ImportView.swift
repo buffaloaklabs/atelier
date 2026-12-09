@@ -7,6 +7,7 @@
     /// selected one's warnings and problems, Add to House… and Skip; for a house room, its checklist, open rows first,
     /// with the editor of the row selected. Done ends the mode.
     struct ImportView: View {
+        @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         @State private var adding: AddRoomForm?
 
@@ -18,7 +19,7 @@
                         .font(.callout)
                         .padding(8)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.yellow.opacity(0.15))
+                        .background(colors.soft.opacity(0.15))
                 }
                 Divider()
                 ScrollView {
@@ -39,9 +40,7 @@
         private var header: some View {
             HStack {
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(model.annotation != nil ? "FILL IN" : "IMPORT")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    SectionHeading(model.annotation != nil ? "FILL IN" : "IMPORT")
                     Text(title)
                         .font(.headline)
                         .lineLimit(1)
@@ -99,6 +98,7 @@
 
     /// The rooms found in an import, grouped by floor.
     struct FoundRooms: View {
+        @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let review: StudioModel.ImportReview
         @Binding var adding: AddRoomForm?
@@ -107,9 +107,7 @@
         var body: some View {
             let floors = FoundRooms.floors(review.record)
             ForEach(floors, id: \.name) { floor in
-                Text(floor.name.uppercased())
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                SectionHeading(floor.name)
                     .padding(.horizontal, 12)
                     .padding(.top, 10)
                     .padding(.bottom, 2)
@@ -140,7 +138,7 @@
                             ? "1 problem to fix first" : "\(found.issues.count) problems to fix first"
                     )
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(colors.problem)
                     ForEach(review.checklist.open.filter { $0.group == .problem }) { row in
                         VStack(alignment: .leading, spacing: 4) {
                             Text(row.detail).font(.callout)
@@ -168,7 +166,7 @@
                         }
                         .disabled(model.isAnswering)
                         .padding(8)
-                        .background(Color.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+                        .background(colors.problem.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
                 let warnings = found.log.warnings
@@ -205,6 +203,7 @@
 
     /// A room found: its name, size in feet and inches, walls and openings counted, warnings and status.
     struct FoundRoomRow: View {
+        @Environment(\.studioColors) private var colors
         let found: FoundRoom
         let isSelected: Bool
 
@@ -215,7 +214,7 @@
                     Spacer()
                     Text(status)
                         .font(.caption)
-                        .foregroundStyle(found.issues.isEmpty ? Color.secondary : Color.red)
+                        .foregroundStyle(found.issues.isEmpty ? Color.secondary : colors.problem)
                 }
                 Text(FoundRoomRow.summary(found))
                     .font(.caption)
@@ -223,7 +222,7 @@
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(isSelected ? Color.accentColor.opacity(0.18) : Color.clear)
+            .background(isSelected ? colors.accent.opacity(0.18) : Color.clear)
         }
 
         private var status: String {
@@ -305,6 +304,7 @@
 
     /// A house room's checklist: Problems never occur here; the gaps, then To Measure, then Answered.
     struct ChecklistView: View {
+        @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let state: StudioModel.AnnotationState
 
@@ -332,9 +332,7 @@
         private func section(_ title: String, rows: [AnnotationChecklist.Row], numbered: Bool, note: String?)
             -> some View
         {
-            Text(title)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+            SectionHeading(title)
                 .padding(.horizontal, 12)
                 .padding(.top, 10)
             if let note {
@@ -360,13 +358,14 @@
                     .disabled(model.isAnswering)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
-                    .background(Color.accentColor.opacity(0.06))
+                    .background(colors.accent.opacity(0.06))
                 }
             }
         }
     }
 
     struct ChecklistRow: View {
+        @Environment(\.studioColors) private var colors
         let row: AnnotationChecklist.Row
         let number: Int?
         let isSelected: Bool
@@ -378,24 +377,24 @@
                         .font(.caption.weight(.bold).monospacedDigit())
                         .foregroundStyle(.white)
                         .frame(width: 18, height: 18)
-                        .background(row.group == .toMeasure ? Color.orange : Color.accentColor, in: Circle())
+                        .background(row.group == .toMeasure ? colors.soft : colors.accent, in: Circle())
                 } else {
                     Image(systemName: "checkmark.circle.fill")
-                        .foregroundStyle(.green)
+                        .foregroundStyle(colors.done)
                         .frame(width: 18, height: 18)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.title).font(.callout.weight(.medium))
                     Text(row.detail)
                         .font(.caption)
-                        .foregroundStyle(row.proposal != nil ? Color.accentColor : Color.secondary)
+                        .foregroundStyle(row.proposal != nil ? colors.accent : Color.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 5)
-            .background(isSelected ? Color.accentColor.opacity(0.14) : Color.clear)
+            .background(isSelected ? colors.accent.opacity(0.14) : Color.clear)
         }
     }
 #endif

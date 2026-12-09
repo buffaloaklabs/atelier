@@ -1,11 +1,14 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AppKit
     import CoreText
     import SwiftUI
 
-    /// Draws a `PlanScene` natively, as `SVGPlanWriter` and `CGPlanRasterizer` do: every element in order, in the
-    /// renderer's own theme (`PlanTheme.dark` in dark mode, else `.light`), fitted by `PlanViewport`.
+    /// Draws a `PlanScene` natively, as `SVGPlanWriter` and `CGPlanRasterizer` do: every element in order, fitted by
+    /// `PlanViewport`, in the blueprint theme `StudioColors` resolves for the color scheme and Increase Contrast (a
+    /// classic scene in the renderer's own `light` or `dark`), over the blueprint grid at full detail, with the
+    /// selected item filled in the selection color (decision 411).
     ///
     /// During a drag (decision 256) the canvas moves the dragged items' existing drawing by `drag`'s translation on
     /// every frame, without a new scene; the caller rebuilds the scene, with the live check's overlays, when
@@ -39,12 +42,18 @@
         let drag: Drag?
         /// The part of the scene fitted to the view, for a full plan; the whole canvas when `nil` (decision 298).
         let region: PlanScene.Rect?
+        /// The selected item, drawn in the selection style.
+        let selectedItemID: String?
 
         @Environment(\.colorScheme) private var colorScheme
+        @Environment(\.studioAppearance) private var appearance
+        @Environment(\.displayScale) private var displayScale
+        /// The grid's tiles, one per scale and theme, kept across frames.
+        @State private var tiles = GridTileCache()
 
         init(
             scene: PlanScene, detail: Detail = .full, zoom: Double = 1, pan: CGSize = .zero, drag: Drag? = nil,
-            region: PlanScene.Rect? = nil
+            region: PlanScene.Rect? = nil, selectedItemID: String? = nil
         ) {
             self.scene = scene
             self.detail = detail
@@ -52,11 +61,21 @@
             self.pan = pan
             self.drag = drag
             self.region = region
+            self.selectedItemID = selectedItemID
+        }
+
+        /// The theme a scene is drawn in: the blueprint one `StudioColors` resolves, or a classic scene's own.
+        static func theme(for scene: PlanScene, colorScheme: ColorScheme, appearance: StudioAppearance) -> PlanTheme {
+            scene.look == .blueprint
+                ? StudioColors.resolve(colorScheme: colorScheme, appearance: appearance).plan
+                : PlanTheme.theme(for: scene.look, dark: colorScheme == .dark)
         }
 
         var body: some View {
-            let theme = colorScheme == .dark ? PlanTheme.dark : PlanTheme.light
-            let painter = PlanPainter(scene: scene, detail: detail, theme: theme, drag: drag, fitted: region)
+            let theme = PlanCanvas.theme(for: scene, colorScheme: colorScheme, appearance: appearance)
+            let painter = PlanPainter(
+                scene: scene, detail: detail, theme: theme, drag: drag, fitted: region, selectedItemID: selectedItemID,
+                tiles: tiles, backingScale: displayScale)
             Canvas { context, size in
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(PlanPainter.color(theme.background)))
                 painter.draw(in: &context, size: size, zoom: zoom, pan: pan)
@@ -74,16 +93,26 @@
         let floorBounds: PlanScene.Rect?
         /// The part of a full plan fitted to the view, in place of the whole canvas (decision 298).
         let fitted: PlanScene.Rect?
+        /// The selected item, drawn in `.selection` (decision 411).
+        let selectedItemID: String?
+        /// Where the grid's tile is kept; `nil` draws no grid.
+        let tiles: GridTileCache?
+        /// The window's backing scale, at which the grid's tile is made.
+        let backingScale: Double
 
         init(
             scene: PlanScene, detail: PlanCanvas.Detail, theme: PlanTheme, drag: PlanCanvas.Drag?,
-            fitted: PlanScene.Rect? = nil
+            fitted: PlanScene.Rect? = nil, selectedItemID: String? = nil, tiles: GridTileCache? = nil,
+            backingScale: Double = 2
         ) {
             self.scene = scene
             self.detail = detail
             self.theme = theme
             self.drag = drag
             self.fitted = fitted
+            self.selectedItemID = selectedItemID
+            self.tiles = tiles
+            self.backingScale = backingScale
             let floor = scene.elements.filter { $0.style == .floor }.compactMap { PlanPainter.bounds($0.shape) }
             floorBounds = floor.dropFirst().reduce(floor.first) { union, next in
                 union.map {
@@ -95,7 +124,17 @@
         }
 
         /// The style classes that are annotations rather than the plan: left out without `.annotations`.
-        static let annotationStyles: Set<PlanScene.StyleClass> = [.dimension, .ruler, .scaleBar, .axis]
+        static let annotationStyles: Set<PlanScene.StyleClass> = [
+            .dimension, .ruler, .scaleBar, .axis, .dimensionBreak,
+        ]
+
+        /// The styles a tag's box, text and leader are drawn in, and the dimension break under a wall's label: text in
+        /// any shape, so left out without `.text` (decisions 408 and 410).
+        static let textStyles: Set<PlanScene.StyleClass> = [.violationTag, .softViolationTag, .dimensionBreak]
+
+        /// The styles drawn in `.selection` when their subject is the selected item: every item's own drawing, a
+        /// ceiling light's fixture symbol included (decision 411, the review's I2).
+        static let selectableStyles: Set<PlanScene.StyleClass> = [.item, .raisedItem, .rug, .ceilingFixture]
 
         /// The part of the scene fitted to the view: the region given, else the whole canvas, or for a thumbnail the
         /// floor's bounds with room for the walls.
@@ -112,7 +151,8 @@
         /// Whether an element is drawn at this detail.
         func includes(_ element: PlanScene.Element) -> Bool {
             if fitted != nil, PlanPainter.cornerStyles.contains(element.style) { return false }
-            if case .text = element.shape { return detail.contains(.text) }
+            if element.shape.textLines != nil { return detail.contains(.text) }
+            if PlanPainter.textStyles.contains(element.style), !detail.contains(.text) { return false }
             if detail.contains(.annotations) { return true }
             if PlanPainter.annotationStyles.contains(element.style) { return false }
             // Leaders are drawn in the label style; nothing else is.
@@ -152,28 +192,77 @@
                 width: drag.translation.x * frame.pixelsPerMeter, height: drag.translation.z * frame.pixelsPerMeter)
         }
 
+        /// Three passes (decision 411): the floor in the scene's transform; the grid in view points, at full detail
+        /// only, one fill of the pane from the cached tile; then every other element, in order.
         func draw(in context: inout GraphicsContext, size: CGSize, zoom: Double, pan: CGSize) {
             let viewport = viewport(size: size, zoom: zoom, pan: pan)
             guard viewport.scale > 0 else { return }
+            var grid = context
             let region = region
             let origin = viewport.viewPoint(PlanScene.Point(x: 0, y: 0))
             context.translateBy(x: origin.x, y: origin.y)
             context.scaleBy(x: viewport.scale, y: viewport.scale)
             context.translateBy(x: -region.minX, y: -region.minY)
 
-            for element in scene.elements where includes(element) {
-                if let offset = dragOffset(for: element) {
-                    var moved = context
-                    moved.translateBy(x: offset.width, y: offset.height)
-                    draw(element, in: &moved)
-                } else {
-                    draw(element, in: &context)
-                }
+            let drawn = scene.elements.filter(includes)
+            for element in drawn where element.style == .floor {
+                drawMoving(element, in: &context)
+            }
+            if detail == .full { drawGrid(in: &grid, size: size, viewport: viewport) }
+            for element in drawn where element.style != .floor {
+                drawMoving(element, in: &context)
+            }
+        }
+
+        private func drawMoving(_ element: PlanScene.Element, in context: inout GraphicsContext) {
+            if let offset = dragOffset(for: element) {
+                var moved = context
+                moved.translateBy(x: offset.width, y: offset.height)
+                draw(element, in: &moved)
+            } else {
+                draw(element, in: &context)
+            }
+        }
+
+        /// The grid at this viewport: its tile from the room's origin, or `nil` in a theme without one or below the
+        /// smallest scale.
+        func grid(size: CGSize, viewport: PlanViewport) -> BlueprintGrid? {
+            guard theme.grid != nil, let frame = scene.frame else { return nil }
+            let region = region
+            let roomOrigin = frame.scenePoint(Vec2(x: 0, z: 0))
+            let origin = viewport.viewPoint(
+                PlanScene.Point(x: roomOrigin.x - region.minX, y: roomOrigin.y - region.minY))
+            let grid = BlueprintGrid(
+                origin: PlanScene.Point(x: origin.x, y: origin.y),
+                pointsPerMeter: viewport.scale * frame.pixelsPerMeter)
+            return grid.marks == .none ? nil : grid
+        }
+
+        private func drawGrid(in context: inout GraphicsContext, size: CGSize, viewport: PlanViewport) {
+            guard let tiles, let colors = theme.grid, let grid = grid(size: size, viewport: viewport),
+                let tile = tiles.tile(for: grid, colors: colors, backingScale: backingScale)
+            else { return }
+            let image = Image(decorative: tile, scale: 1)
+            context.fill(
+                Path(CGRect(origin: .zero, size: size)),
+                with: .tiledImage(
+                    image, origin: CGPoint(x: grid.phase.x, y: grid.phase.y),
+                    sourceRect: CGRect(x: 0, y: 0, width: 1, height: 1), scale: grid.tileSize / Double(tile.width)))
+        }
+
+        /// Whether the element is drawn in `.selection`: an item's own shape whose subject is selected.
+        func isSelected(_ element: PlanScene.Element) -> Bool {
+            guard let selectedItemID, element.subject == selectedItemID,
+                PlanPainter.selectableStyles.contains(element.style)
+            else { return false }
+            switch element.shape {
+            case .polygon, .circle: return true
+            default: return false
             }
         }
 
         private func draw(_ element: PlanScene.Element, in context: inout GraphicsContext) {
-            let style = theme.style(element.style)
+            let style = theme.style(isSelected(element) ? .selection : element.style)
             let stroke = StrokeStyle(
                 lineWidth: style.lineWidth, lineCap: .butt, lineJoin: .round, dash: style.dash.map { CGFloat($0) })
             switch element.shape {
@@ -196,13 +285,36 @@
                 context.stroke(path, with: .color(PlanPainter.color(color)), style: stroke)
             case .text(let lines, let position, let anchor, let fontSize, let bold):
                 let color = style.text ?? style.stroke ?? theme.background
-                let halo = theme.background
+                let halo = halo(of: element)
+                let monospaced = scene.look == .blueprint
+                let haloWidth = theme.textHalo
                 context.withCGContext { cg in
                     PlanPainter.drawText(
                         lines, at: position, anchor: anchor, fontSize: fontSize, bold: bold, color: color, halo: halo,
-                        in: cg)
+                        haloWidth: haloWidth, monospaced: monospaced, in: cg)
+                }
+            case .verticalText(let lines, let position, let anchor, let fontSize, let bold):
+                let color = style.text ?? style.stroke ?? theme.background
+                let halo = halo(of: element)
+                let monospaced = scene.look == .blueprint
+                let haloWidth = theme.textHalo
+                context.withCGContext { cg in
+                    // Turned a quarter turn counterclockwise on the page about its position (decision 408).
+                    cg.translateBy(x: position.x, y: position.y)
+                    cg.rotate(by: -.pi / 2)
+                    PlanPainter.drawText(
+                        lines, at: PlanScene.Point(x: 0, y: 0), anchor: anchor, fontSize: fontSize, bold: bold,
+                        color: color, halo: halo, haloWidth: haloWidth, monospaced: monospaced, in: cg)
                 }
             }
+        }
+
+        /// A text's halo: the surface beneath, or the selection's fill on the selected item (decision 411).
+        func halo(of element: PlanScene.Element) -> PlanTheme.Color? {
+            if element.halo == .item, let selectedItemID, element.subject == selectedItemID {
+                return theme.style(.selection).fill ?? theme.halo(on: element.halo)
+            }
+            return theme.halo(on: element.halo)
         }
 
         private func fillAndStroke(
@@ -233,19 +345,26 @@
             return path
         }
 
-        /// Text drawn as `CGPlanRasterizer` draws it: Helvetica, each line at `PlanScene.baseline`, over a halo of the
-        /// background color `PlanTheme.haloWidth` wide.
+        /// Text drawn as `CGPlanRasterizer` draws it: Helvetica, or in the blueprint look the system's monospaced font
+        /// at medium or bold weight (decision 407), each line at `PlanScene.baseline`, over a halo `haloWidth` wide in
+        /// the color of the surface beneath, or none.
         static func drawText(
             _ lines: [String], at position: PlanScene.Point, anchor: PlanScene.TextAnchor, fontSize: Double, bold: Bool,
-            color: PlanTheme.Color, halo: PlanTheme.Color, in context: CGContext
+            color: PlanTheme.Color, halo: PlanTheme.Color?, haloWidth: Double = PlanTheme.haloWidth,
+            monospaced: Bool = false, in context: CGContext
         ) {
-            let font = CTFontCreateWithName((bold ? "Helvetica-Bold" : "Helvetica") as CFString, fontSize, nil)
+            let font: CTFont =
+                monospaced
+                ? NSFont.monospacedSystemFont(ofSize: fontSize, weight: bold ? .bold : .medium) as CTFont
+                : CTFontCreateWithName((bold ? "Helvetica-Bold" : "Helvetica") as CFString, fontSize, nil)
             // The canvas has y down, so flip glyphs back upright.
             context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
             for (index, line) in lines.enumerated() {
                 let baseline = PlanScene.baseline(line: index, of: lines.count, centerY: position.y, fontSize: fontSize)
                 // A positive stroke width strokes without filling; it is a percentage of the font size.
-                let haloLine = ctLine(line, font: font, color: halo, strokeWidth: PlanTheme.haloWidth / fontSize * 100)
+                let haloLine = halo.map {
+                    ctLine(line, font: font, color: $0, strokeWidth: haloWidth / fontSize * 100)
+                }
                 let fillLine = ctLine(line, font: font, color: color, strokeWidth: 0)
                 let width = CTLineGetTypographicBounds(fillLine, nil, nil, nil)
                 let x: Double
@@ -254,7 +373,7 @@
                 case .middle: x = position.x - width / 2
                 case .end: x = position.x - width
                 }
-                for drawn in [haloLine, fillLine] {
+                for drawn in [haloLine, fillLine].compactMap({ $0 }) {
                     context.textPosition = CGPoint(x: x, y: baseline)
                     CTLineDraw(drawn, context)
                 }
@@ -294,7 +413,7 @@
             case .circle(let center, let radius), .arc(let center, let radius, _, _):
                 return PlanScene.Rect(
                     minX: center.x - radius, minY: center.y - radius, maxX: center.x + radius, maxY: center.y + radius)
-            case .text: return nil
+            case .text, .verticalText: return nil
             }
             guard let first = points.first else { return nil }
             return points.reduce(PlanScene.Rect(minX: first.x, minY: first.y, maxX: first.x, maxY: first.y)) {
@@ -302,6 +421,68 @@
                     minX: min($0.minX, $1.x), minY: min($0.minY, $1.y), maxX: max($0.maxX, $1.x),
                     maxY: max($0.maxY, $1.y))
             }
+        }
+    }
+
+    /// The grid's tiles, one per tile key, theme colors and backing scale, so a drag frame, a hover or a commit at the
+    /// same scale reuses its tile (decision 411). Drawn on the main thread; the lock keeps it safe anyway.
+    final class GridTileCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var images: [String: CGImage] = [:]
+        /// How many tiles were made, for tests.
+        private(set) var made = 0
+
+        func tile(for grid: BlueprintGrid, colors: PlanTheme.Grid, backingScale: Double) -> CGImage? {
+            let rgba = { (c: PlanTheme.Color) in "\(c.red),\(c.green),\(c.blue),\(c.alpha)" }
+            let key = "\(grid.tileKey)|\(rgba(colors.dot))|\(rgba(colors.plus))|\(backingScale)"
+            lock.lock()
+            defer { lock.unlock() }
+            if let image = images[key] { return image }
+            guard let image = GridTileCache.makeTile(grid, colors: colors, backingScale: backingScale) else {
+                return nil
+            }
+            if images.count > 8 { images.removeAll() }
+            images[key] = image
+            made += 1
+            return image
+        }
+
+        /// One 4 ft square at the backing scale: a dot every foot, and the plus centered on its corner, drawn wrapping
+        /// so its arms meet across the tile's edges.
+        static func makeTile(_ grid: BlueprintGrid, colors: PlanTheme.Grid, backingScale: Double) -> CGImage? {
+            let pixels = Int((grid.tileSize * backingScale).rounded(.up))
+            guard pixels > 0, let space = CGColorSpace(name: CGColorSpace.sRGB),
+                let context = CGContext(
+                    data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0, space: space,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            else { return nil }
+            // Pixels per point in the tile, so that the tile spans exactly `tileSize` points when drawn.
+            let scale = Double(pixels) / grid.tileSize
+            let size = Double(pixels)
+            context.setShouldAntialias(true)
+            context.setFillColor(PlanPainter.cgColor(colors.dot))
+            let radius = BlueprintGrid.dotDiameter / 2 * scale
+            for center in grid.dotCenters {
+                for dx in [-1.0, 0, 1] {
+                    for dy in [-1.0, 0, 1] {
+                        let x = center.x * scale + dx * size
+                        let y = center.y * scale + dy * size
+                        context.fillEllipse(
+                            in: CGRect(x: x - radius, y: y - radius, width: 2 * radius, height: 2 * radius))
+                    }
+                }
+            }
+            context.setStrokeColor(PlanPainter.cgColor(colors.plus))
+            context.setLineWidth(BlueprintGrid.plusLineWidth * scale)
+            let arm = BlueprintGrid.plusArm * scale
+            for corner in [(0.0, 0.0), (size, 0), (0, size), (size, size)] {
+                context.move(to: CGPoint(x: corner.0 - arm, y: corner.1))
+                context.addLine(to: CGPoint(x: corner.0 + arm, y: corner.1))
+                context.move(to: CGPoint(x: corner.0, y: corner.1 - arm))
+                context.addLine(to: CGPoint(x: corner.0, y: corner.1 + arm))
+            }
+            context.strokePath()
+            return context.makeImage()
         }
     }
 #endif

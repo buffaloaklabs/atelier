@@ -30,6 +30,11 @@
         var styleGallery = false
         /// `--hide-sidebar`: open with the sidebar collapsed.
         var hidesSidebar = false
+        /// `--rename-house`: open the Rename House sheet at launch, so a screenshot shows it (decision 417).
+        var renameHouse = false
+        /// `--reshow-sidebar`: with `--screenshot`, hide the sidebar and show it again once the window has drawn, as the
+        /// toolbar's button would, before the window is written (decision 416).
+        var reshowsSidebar = false
         /// `--screenshot <file.png>`: write the window to the file and quit.
         var screenshot: URL?
         /// `--move <item>@<x>,<z>`: move an item of the layout to a room point in meters, as a drag would, and select
@@ -87,6 +92,20 @@
         /// `--spatial-preview <none|connected|failing|hanging>`: a made-up headset in place of `SpatialPreview`, which
         /// `--send-to-vision-pro` needs, so no launch from the command line reaches a real one.
         var spatialPreview: StandInSpatialPreview.Mode?
+        /// `--appearance <light|dark>`: draw the window in this appearance whatever the system's, so a screenshot is
+        /// taken in both (decision 404).
+        var appearance: Appearance?
+        /// `--increase-contrast`: draw as under the system's Increase Contrast.
+        var increaseContrast = false
+        /// `--reduce-transparency`: draw as under the system's Reduce Transparency.
+        var reduceTransparency = false
+        /// `--select-item <item-id>`: select an item of the layout after it opens, as a click would.
+        var selectItem: String?
+
+        enum Appearance: String, Sendable, Equatable {
+            case light
+            case dark
+        }
 
         struct FoundChoice: Sendable, Equatable {
             var index: Int
@@ -169,6 +188,7 @@
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (roomType != nil, "--room-type"),
+                    (selectItem != nil, "--select-item"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
             }
@@ -296,6 +316,8 @@
                 case "--reference": options.reference = try value(for: argument)
                 case "--compare-all": options.compareAll = true
                 case "--hide-sidebar": options.hidesSidebar = true
+                case "--rename-house": options.renameHouse = true
+                case "--reshow-sidebar": options.reshowsSidebar = true
                 case "--improve": options.improve = true
                 case "--style-gallery": options.styleGallery = true
                 case "--room-type":
@@ -365,6 +387,13 @@
                         throw .invalidValue(argument, text)
                     }
                     options.spatialPreview = mode
+                case "--appearance":
+                    let text = try value(for: argument)
+                    guard let appearance = Appearance(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.appearance = appearance
+                case "--increase-contrast": options.increaseContrast = true
+                case "--reduce-transparency": options.reduceTransparency = true
+                case "--select-item": options.selectItem = try value(for: argument)
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--move":
                     let text = try value(for: argument)
@@ -383,7 +412,15 @@
             if options.house != nil && options.fixtureHouse != nil {
                 throw .conflicting("--house", "--fixture-house")
             }
+            if options.selectItem != nil {
+                if options.layout == nil { throw .conflicting("--select-item", "without --layout") }
+                if options.compareAll { throw .conflicting("--select-item", "--compare-all") }
+            }
             try options.checkImportOptions()
+            // `--reshow-sidebar` acts only before a screenshot is written (decision 416).
+            if options.reshowsSidebar && options.screenshot == nil {
+                throw .conflicting("--reshow-sidebar", "without --screenshot")
+            }
             try options.checkDesignerOptions()
             try options.checkSendOptions()
             return options

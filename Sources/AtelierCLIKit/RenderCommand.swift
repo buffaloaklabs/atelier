@@ -33,13 +33,19 @@ public struct RenderCommand: ParsableCommand {
     @Option(help: "PNG pixels per plan pixel; the plan has 100 pixels per meter.")
     var scale = 2.0
 
+    @Option(help: "The plan's look: classic, the one models and eval reports see, or blueprint, the studio's.")
+    var look = "classic"
+
+    @Option(help: "For a PNG of a blueprint plan, its theme: light or dark. An SVG carries both.")
+    var theme: String?
+
     /// Where fixture names are looked up; tests point it at the repo's fixtures.
     var fixturesRoot: URL?
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case room, layout, output, report, allClearances, dimensions, ticks, scale
+        case room, layout, output, report, allClearances, dimensions, ticks, scale, look, theme
     }
 
     public func validate() throws {
@@ -53,6 +59,12 @@ public struct RenderCommand: ParsableCommand {
         guard scale.isFinite, scale > 0 else {
             throw ArgumentParser.ValidationError("--scale must be a positive number.")
         }
+        guard PlanOptions.Look(rawValue: look) != nil else {
+            throw ArgumentParser.ValidationError("--look must be classic or blueprint.")
+        }
+        guard theme == nil || theme == "light" || theme == "dark" else {
+            throw ArgumentParser.ValidationError("--theme must be light or dark.")
+        }
     }
 
     public func run() throws {
@@ -64,6 +76,11 @@ public struct RenderCommand: ParsableCommand {
     /// Runs the command, writing what it did to `output` and problems to `errors`. Exits 2 when an input cannot be
     /// loaded.
     func run(output standardOutput: inout some TextOutputStream, errors: inout some TextOutputStream) throws {
+        let isPNG = URL(fileURLWithPath: output).pathExtension.lowercased() == "png"
+        if theme != nil && !isPNG {
+            print("--theme is for a PNG: an SVG carries the light theme and the dark one.", to: &errors)
+            throw ExitCode(2)
+        }
         let loader = InputLoader(fixturesRoot: fixturesRoot)
         let loadedRoom: Room
         let loadedLayout: Layout?
@@ -80,13 +97,14 @@ public struct RenderCommand: ParsableCommand {
         let scene = PlanSceneBuilder.build(
             room: loadedRoom, layout: loadedLayout, report: ruleReport,
             options: PlanOptions(
-                showClearances: allClearances ? .all : .failing, showDimensions: dimensions, showCoordinateTicks: ticks)
+                showClearances: allClearances ? .all : .failing, showDimensions: dimensions, showCoordinateTicks: ticks,
+                look: PlanOptions.Look(rawValue: look) ?? .classic)
         )
 
         let url = URL(fileURLWithPath: output)
         let data: Data
         if url.pathExtension.lowercased() == "png" {
-            guard let png = CGPlanRasterizer.png(scene, scale: scale) else {
+            guard let png = CGPlanRasterizer.png(scene, scale: scale, dark: theme == "dark") else {
                 print("Could not draw the plan as PNG.", to: &errors)
                 throw ExitCode.failure
             }

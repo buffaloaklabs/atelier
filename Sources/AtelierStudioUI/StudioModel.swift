@@ -41,6 +41,8 @@
             var profileID: String?
             /// Why the variant cannot be read, when it cannot; it then reads as invalid with a score of 0.
             var problem: String?
+            /// Its findings by kind, for the strip's score ring (decision 412); none when it cannot be read.
+            var counts = FindingCounts(passing: 0, soft: 0, hard: 0)
         }
 
         enum Mode: Equatable, Sendable {
@@ -106,8 +108,16 @@
         var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
         var isEditingText = false
-        /// The house's name, for the window's title.
-        let houseName: String
+        /// The house's name, for the window's title; Rename House changes it (decision 417).
+        internal(set) var houseName: String
+        /// The rename sheet's starting name while it is up; `nil` otherwise (decision 417).
+        var houseRename: String?
+        /// Whether a new name is being written to `house.json`; Add to House waits for it (decision 418).
+        var isRenamingHouse = false
+        /// Why the last rename was refused, shown in the rename sheet itself (decision 417).
+        var houseRenameError: String?
+        /// The layout whose Delete Layout… confirmation is up, held here so Rename House can see it (the review's M3).
+        var pendingVariantDeletion: String?
         /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
         private(set) var lastDelta: ReportDelta?
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.
@@ -300,6 +310,21 @@
             var layout: Layout
             var report: RuleReport
             var scene: PlanScene
+        }
+
+        /// The window's title (ruling 11, decision 413): the selected room's name, or the house's with no room or in the
+        /// import mode.
+        var windowTitle: String {
+            guard mode != .importing, let slug = selectedRoom, let entry = rooms.first(where: { $0.id == slug }) else {
+                return houseName
+            }
+            return entry.name
+        }
+
+        /// The window's subtitle: the house and the room's size, when the title is the room.
+        var windowSubtitle: String? {
+            guard mode != .importing, let open = openRoom, open.slug == selectedRoom else { return nil }
+            return WindowSubtitle.text(house: houseName, room: open.room.room)
         }
 
         struct OpenRoom {
@@ -617,7 +642,9 @@
 
         /// The styles a fitted region holds besides the room's drawing: the items, and the hard failures with their
         /// tags, so nothing failing is ever cut off at a pane's edge (decision 303).
-        nonisolated static let regionStyles: Set<PlanScene.StyleClass> = [.item, .raisedItem, .rug, .violation]
+        nonisolated static let regionStyles: Set<PlanScene.StyleClass> = [
+            .item, .raisedItem, .rug, .violation, .violationTag, .softViolationTag,
+        ]
 
         /// The open room's drawing with `options` grown to hold the `regionStyles` of `scenes`, kept under `key` while
         /// the layouts are `layouts`; the room's own region is kept per room and options. Both are cleared when a room
@@ -837,7 +864,7 @@
                 let entry = VariantEntry(
                     id: name, softScore: report.softScore,
                     plainScore: report.softScoreWithoutDeferrals ?? report.softScore, isValid: report.isValid,
-                    profileID: layout.provenance.profileID, problem: nil)
+                    profileID: layout.provenance.profileID, problem: nil, counts: FindingCounts(report: report))
                 return (entry, thumbnail(room: room.room, layout: layout, report: report))
             } catch {
                 let entry = VariantEntry(
@@ -852,7 +879,8 @@
         /// and 65 scene units per meter, so the plan's fixed-size text is drawn larger against the room and item
         /// labels read at about 8 to 10 points at the default window size with a reference beside it.
         nonisolated static let planOptions = PlanOptions(
-            showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false, showLegend: false)
+            showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false, showLegend: false,
+            look: .blueprint)
 
         /// The options of Compare All's pinned plans, three to a row: the canvas's, less the wall IDs and dimensions,
         /// which the editing canvas shows, at 45 scene units per meter, so the fixed-size labels read about a third
@@ -860,11 +888,12 @@
         /// labels beside the side walls ("WINDOW window-1") on the canvas at that scale; at 1.7 m they were cut off.
         nonisolated static let compareOptions = PlanOptions(
             showDimensions: false, showWallIDs: false, showCoordinateTicks: false, pixelsPerMeter: 45, margin: 2.5,
-            showTitle: false, showLegend: false)
+            showTitle: false, showLegend: false, look: .blueprint)
 
         /// The options of a strip thumbnail: no dimensions, wall IDs, rulers or clearances, which it does not draw.
         nonisolated static let thumbnailOptions = PlanOptions(
-            showClearances: .none, showDimensions: false, showWallIDs: false, showCoordinateTicks: false)
+            showClearances: .none, showDimensions: false, showWallIDs: false, showCoordinateTicks: false,
+            look: .blueprint, showTags: false)
 
         /// A variant's plan for the strip, whose hard failures are drawn in red.
         nonisolated static func thumbnail(room: Room, layout: Layout, report: RuleReport) -> PlanScene {
@@ -898,6 +927,7 @@
             variants[index].isValid = session.report.isValid
             variants[index].profileID = session.layout.provenance.profileID
             variants[index].problem = nil
+            variants[index].counts = FindingCounts(report: session.report)
             refreshThumbnail(of: session, room: room)
         }
 

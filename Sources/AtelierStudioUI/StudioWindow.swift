@@ -9,16 +9,23 @@
     /// findings on each pinned layout.
     struct StudioWindow: View {
         @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             // Plain splits rather than `NavigationSplitView`, whose floating sidebar draws in layers a window snapshot
             // cannot capture, so `--screenshot` would show it empty.
-            // Collapsing the sidebar takes its pane out of the split (decision 269).
+            // Collapsing the sidebar narrows its pane to nothing rather than taking it out of the split: a pane added
+            // back came back at its narrowest and, on the owner's Mac, under the title bar (decision 416, which amends
+            // decision 269).
             HSplitView {
-                if model.showsSidebar {
-                    Sidebar(model: model)
-                        .frame(minWidth: 170, idealWidth: 190, maxWidth: 240, maxHeight: .infinity)
-                }
+                let width = StudioWindow.sidebarWidth(showing: model.showsSidebar)
+                Sidebar(model: model)
+                    .frame(
+                        minWidth: width.minimum, idealWidth: width.ideal, maxWidth: width.maximum, maxHeight: .infinity
+                    )
+                    .clipped()
+                    .allowsHitTesting(model.showsSidebar)
+                    .accessibilityHidden(!model.showsSidebar)
                 center
                     .frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
                     .layoutPriority(1)
@@ -38,7 +45,7 @@
                         }
                     }
                 inspector
-                    .frame(minWidth: 280, idealWidth: 310, maxWidth: 340, maxHeight: .infinity)
+                    .frame(minWidth: 280, idealWidth: 296, maxWidth: 340, maxHeight: .infinity)
                     // On the inspector, since one view takes one sheet (decision 289).
                     .sheet(isPresented: $model.showsStyleGallery) {
                         StyleGallery(model: model)
@@ -58,7 +65,8 @@
             .toolbar { StudioToolbar(model: model) }
             // Closing the window during a run asks first (decision 376).
             .background { WindowCloseGuardInstaller() }
-            .navigationTitle(title)
+            .navigationTitle(model.windowTitle)
+            .navigationSubtitle(model.windowSubtitle ?? "")
             .sheet(isPresented: repairPresented) {
                 if let proposal = model.repairProposal {
                     RepairSheet(model: model, proposal: proposal)
@@ -83,6 +91,14 @@
                 }
             }
             .quickLookPreview($model.quickLookURL)
+            // Rename House (decision 417).
+            .background {
+                Color.clear.sheet(isPresented: renameHousePresented) {
+                    if let name = model.houseRename {
+                        RenameHouseSheet(model: model, name: name)
+                    }
+                }
+            }
             .background {
                 Color.clear.sheet(isPresented: critiqueResultPresented) {
                     if let run = model.designRun, let summary = run.critique {
@@ -90,6 +106,15 @@
                     }
                 }
             }
+        }
+
+        /// The sidebar pane's widths: 170 to 240 points, 236 ideally, while it shows, and nothing while it is collapsed.
+        static func sidebarWidth(showing: Bool) -> (minimum: CGFloat, ideal: CGFloat, maximum: CGFloat) {
+            showing ? (170, 236, 240) : (0, 0, 0)
+        }
+
+        private var renameHousePresented: Binding<Bool> {
+            Binding(get: { model.houseRename != nil }, set: { if !$0 { model.dismissRenameHouse() } })
         }
 
         private var sendPresented: Binding<Bool> {
@@ -127,10 +152,6 @@
                 get: { model.improvementProposal != nil }, set: { if !$0 { model.dismissImprovement() } })
         }
 
-        private var title: String {
-            model.houseName
-        }
-
         @ViewBuilder
         private var inspector: some View {
             if model.mode == .importing {
@@ -152,7 +173,7 @@
                 VStack(spacing: 0) {
                     CanvasArea(model: model)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Divider()
+                    Rectangle().fill(colors.border).frame(height: 1)
                     LayoutStrip(model: model)
                 }
             } else {

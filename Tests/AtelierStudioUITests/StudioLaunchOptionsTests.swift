@@ -17,6 +17,65 @@
             #expect(StudioLaunch.sendOptionMemory(for: launch, defaults: defaults).isPersistent)
         }
 
+        @Test func appearanceIsReadAsLightOrDark() throws {
+            #expect(try StudioLaunchOptions.parse(["app", "--appearance", "dark"]).appearance == .dark)
+            #expect(try StudioLaunchOptions.parse(["app", "--appearance", "light"]).appearance == .light)
+            #expect(try StudioLaunchOptions.parse(["app"]).appearance == nil)
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--appearance", "dusk")) {
+                try StudioLaunchOptions.parse(["app", "--appearance", "dusk"])
+            }
+        }
+
+        @MainActor
+        @Test func theForcedAppearanceIsAquaOrDarkAqua() {
+            #expect(StudioAppDelegate.appearance(for: .dark)?.name == .darkAqua)
+            #expect(StudioAppDelegate.appearance(for: .light)?.name == .aqua)
+        }
+
+        @Test func accessibilityFlagsAreRead() throws {
+            let options = try StudioLaunchOptions.parse(["app", "--increase-contrast", "--reduce-transparency"])
+            #expect(options.increaseContrast)
+            #expect(options.reduceTransparency)
+            let plain = try StudioLaunchOptions.parse(["app"])
+            #expect(!plain.increaseContrast && !plain.reduceTransparency)
+        }
+
+        @Test func theStudioAppearanceForcesWhatTheOptionsSay() throws {
+            let forced = try StudioLaunchOptions.parse(["app", "--increase-contrast", "--reduce-transparency"])
+            #expect(
+                StudioAppearance.resolve(contrast: .standard, reduceTransparency: false, options: forced)
+                    == StudioAppearance(increasedContrast: true, reduceTransparency: true))
+            let plain = StudioLaunchOptions()
+            #expect(
+                StudioAppearance.resolve(contrast: .increased, reduceTransparency: true, options: plain)
+                    == StudioAppearance(increasedContrast: true, reduceTransparency: true))
+            #expect(
+                StudioAppearance.resolve(contrast: .standard, reduceTransparency: false, options: plain)
+                    == StudioAppearance(increasedContrast: false, reduceTransparency: false))
+        }
+
+        @Test func selectItemNeedsALayout() throws {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--select-item", "without --layout")) {
+                try StudioLaunchOptions.parse(["app", "--select-item", "armchair-1"])
+            }
+            let options = try StudioLaunchOptions.parse(["app", "--layout", "good", "--select-item", "armchair-1"])
+            #expect(options.selectItem == "armchair-1")
+        }
+
+        @Test func selectItemConflictsWithCompareAll() {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--select-item", "--compare-all")) {
+                try StudioLaunchOptions.parse(["app", "--layout", "good", "--select-item", "a", "--compare-all"])
+            }
+        }
+
+        @Test func selectItemConflictsWithTheImportMode() {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--select-item")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--layout", "good", "--select-item", "a", "--import", "/tmp/plan.xml",
+                ])
+            }
+        }
+
         @Test func parsesTheFixtureHouseAndSkipsCocoasOwnArguments() throws {
             let options = try StudioLaunchOptions.parse([
                 "app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--screenshot", "/tmp/s.png",
@@ -52,6 +111,14 @@
         @Test func parsesHideSidebar() throws {
             #expect(try StudioLaunchOptions.parse(["app", "--hide-sidebar"]).hidesSidebar)
             #expect(try !StudioLaunchOptions.parse(["app"]).hidesSidebar)
+            #expect(
+                try StudioLaunchOptions.parse(["app", "--reshow-sidebar", "--screenshot", "/tmp/shot.png"])
+                    .reshowsSidebar)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--reshow-sidebar", "without --screenshot")) {
+                try StudioLaunchOptions.parse(["app", "--reshow-sidebar"])
+            }
+            #expect(try StudioLaunchOptions.parse(["app", "--rename-house"]).renameHouse)
+            #expect(try !StudioLaunchOptions.parse(["app"]).renameHouse)
             #expect(try StudioLaunchOptions.parse(["app", "--improve"]).improve)
         }
 

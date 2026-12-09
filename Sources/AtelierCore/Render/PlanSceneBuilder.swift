@@ -10,6 +10,13 @@ public struct PlanOptions: Sendable, Equatable {
         case dark
     }
 
+    /// How a plan is drawn: `.classic`, the look models, eval reports and the CLI's default see, or `.blueprint`, the
+    /// studio's (decision 405).
+    public enum Look: String, Sendable, CaseIterable {
+        case classic
+        case blueprint
+    }
+
     /// Which of a report's clearance zones and walkways to draw.
     public enum ClearanceDisplay: String, Sendable, CaseIterable {
         case none
@@ -37,6 +44,11 @@ public struct PlanOptions: Sendable, Equatable {
     public var showTitle: Bool
     /// The legend naming each kind of overlay drawn. The studio leaves it out (decision 260).
     public var showLegend: Bool
+    /// The classic look or the blueprint one (decision 405).
+    public var look: Look
+    /// The failure tags and a walkway's width at its narrowest point, in either look; `false` leaves them out and keeps
+    /// the failing areas and outlines (decision 410).
+    public var showTags: Bool
 
     public init(
         showClearances: ClearanceDisplay = .failing,
@@ -47,7 +59,9 @@ public struct PlanOptions: Sendable, Equatable {
         margin: Double = 1.5,
         theme: Theme = .automatic,
         showTitle: Bool = true,
-        showLegend: Bool = true
+        showLegend: Bool = true,
+        look: Look = .classic,
+        showTags: Bool = true
     ) {
         self.showClearances = showClearances
         self.showDimensions = showDimensions
@@ -58,6 +72,8 @@ public struct PlanOptions: Sendable, Equatable {
         self.theme = theme
         self.showTitle = showTitle
         self.showLegend = showLegend
+        self.look = look
+        self.showTags = showTags
     }
 }
 
@@ -79,7 +95,7 @@ public enum PlanSceneBuilder {
 }
 
 /// The builder's working state. Geometry is converted to scene units first and placed there.
-private struct SceneBuilder {
+struct SceneBuilder {
     let room: Room
     let layout: Layout?
     let report: RuleReport?
@@ -103,12 +119,30 @@ private struct SceneBuilder {
     /// Text a report puts beside a shape: a hard failure's tag, or a width at a walkway's narrowest point. Placed after
     /// every item and feature label.
     var annotationLabels: [(lines: [String], subject: String, box: OrientedBox, style: PlanScene.StyleClass)] = []
+    /// The blueprint look's tags, hard ones first (decision 410).
+    var tags: [BlueprintTag] = []
+    /// Each wall's dimension line in scene units, by wall ID.
+    var dimensionLineByWall: [String: Segment] = [:]
 
-    static let labelSize = 10.0
-    static let smallestLabelSize = 8.0
-    /// The label sizes to try, largest first, before placing a label where it overlaps.
+    /// The label sizes to try, largest first, before placing a label where it overlaps: 10, 9 and 8 in the classic
+    /// look, 10.5, 9.5 and 8.5 in the blueprint one's monospaced text (decision 407).
     static let labelSizes = [10.0, 9.0, 8.0]
+    static let blueprintLabelSizes = [10.5, 9.5, 8.5]
+    var labelSizes: [Double] { isBlueprint ? SceneBuilder.blueprintLabelSizes : SceneBuilder.labelSizes }
+    var isBlueprint: Bool { options.look == .blueprint }
+
+    /// A text block's box as this look measures it.
+    func textBox(
+        lines: [String], at position: PlanScene.Point, anchor: PlanScene.TextAnchor, fontSize: Double
+    ) -> PlanScene.Rect {
+        PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: isBlueprint)
+    }
     static let minimumInsideLabelSide = 0.5
+    /// The blueprint look labels an item inside itself from 2 ft on its short side (decision 409).
+    static let blueprintMinimumInsideLabelSide = 0.6096
+    var minimumInsideLabelSide: Double {
+        isBlueprint ? SceneBuilder.blueprintMinimumInsideLabelSide : SceneBuilder.minimumInsideLabelSide
+    }
 
     struct Layers {
         var floor: [PlanScene.Element] = []
@@ -184,8 +218,16 @@ private struct SceneBuilder {
         if options.showLegend { addLegend() }
         addFeatures()
         addItems()
-        addOpeningLabels()
-        addWallLabels()
+        if isBlueprint {
+            // The dimension lines first, so the opening labels between them and the walls keep off them.
+            addDimensionLines()
+            addBlueprintOpeningLabels()
+            addBlueprintWallLabels()
+        } else {
+            addOpeningLabels()
+            addDimensionLines()
+            addWallLabels()
+        }
         // Items before features: a feature is large and can take its label wherever an item's leader leaves room,
         // while a wall-mounted item over it (a TV over a fireplace) has only one way out.
         addItemLabels()
@@ -195,9 +237,14 @@ private struct SceneBuilder {
                 annotation.lines, subject: annotation.subject, box: annotation.box, style: annotation.style,
                 sizes: [9, 8], bold: true)
         }
+        // Hard tags before soft ones, each kind in the order found (decision 410).
+        for tag in tags.filter(\.hard) + tags.filter({ !$0.hard }) {
+            placeTag(tag)
+        }
+        if isBlueprint { setHalos() }
         return PlanScene(
             bounds: bounds, elements: layers.all, theme: options.theme, unplacedLabels: orderedUnique(unplacedLabels),
-            frame: frame)
+            frame: frame, look: options.look)
     }
 
     // MARK: Title, scale bar, axis marker
@@ -251,7 +298,7 @@ private struct SceneBuilder {
         layers.annotations.append(PlanScene.Element(.polygon(meter), style: .scaleBar))
         let meterLabel = PlanScene.Point(x: left + scale + 5, y: meterY + 2)
         addFixedText(["1 m"], at: meterLabel, anchor: .start, size: 9, bold: false, style: .scaleBar)
-        let meterLabelBox = PlanScene.textBox(lines: ["1 m"], at: meterLabel, anchor: .start, fontSize: 9)
+        let meterLabelBox = textBox(lines: ["1 m"], at: meterLabel, anchor: .start, fontSize: 9)
         scaleBarArea = PlanScene.Rect(
             minX: left - 6, minY: barY - 14, maxX: max(left + 4 * foot + 6, meterLabelBox.maxX), maxY: meterY + 4)
 
@@ -273,9 +320,9 @@ private struct SceneBuilder {
             ["+x"], at: PlanScene.Point(x: xTip.x + 5, y: xTip.y), anchor: .start, size: 11, bold: true, style: .axis)
         let zLabel = PlanScene.Point(x: zTip.x, y: zTip.y + 11)
         addFixedText(["+z"], at: zLabel, anchor: .middle, size: 11, bold: true, style: .axis)
-        let xLabelBox = PlanScene.textBox(
+        let xLabelBox = textBox(
             lines: ["+x"], at: PlanScene.Point(x: xTip.x + 5, y: xTip.y), anchor: .start, fontSize: 11)
-        let zLabelBox = PlanScene.textBox(lines: ["+z"], at: zLabel, anchor: .middle, fontSize: 11)
+        let zLabelBox = textBox(lines: ["+z"], at: zLabel, anchor: .middle, fontSize: 11)
         axisArea = PlanScene.Rect(
             minX: min(axisOrigin.x - 4, zLabelBox.minX), minY: min(axisOrigin.y - 5, xLabelBox.minY),
             maxX: xLabelBox.maxX, maxY: zLabelBox.maxY)
@@ -367,7 +414,7 @@ private struct SceneBuilder {
         bold: Bool,
         style: PlanScene.StyleClass = .label
     ) {
-        placer.claim(PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: size))
+        placer.claim(textBox(lines: lines, at: position, anchor: anchor, fontSize: size))
         layers.text.append(
             PlanScene.Element(
                 .text(lines: lines, position: position, anchor: anchor, fontSize: size, bold: bold), style: style))
@@ -543,13 +590,22 @@ private struct SceneBuilder {
                 case .segment(let segment):
                     shape = .polyline([scenePoint(segment.a), scenePoint(segment.b)])
                 }
-                if let label = overlay.label, style == failureStyle {
+                if let label = overlay.label, style == failureStyle, options.showTags {
                     // A soft rule marking the same spot as a hard one (a walkway's narrowest point) adds nothing.
                     let box = SceneBuilder.box(around: overlay.geometry)
                     let repeated = annotationLabels.contains {
                         $0.lines == [label] && $0.box.center.distance(to: box.center) < 0.1
                     }
-                    if !repeated {
+                    let repeatedTag = tags.contains {
+                        $0.text == label && $0.box.center.distance(to: box.center) < 0.1
+                    }
+                    if isBlueprint, !repeatedTag {
+                        // A walkway's width is a tag of its finding's kind, outside the soft tags' cap.
+                        tags.append(
+                            BlueprintTag(
+                                text: label, subject: "\(finding.ruleID.rawValue) width", box: box,
+                                hard: finding.severity == .hard))
+                    } else if !isBlueprint, !repeated {
                         annotationLabels.append(([label], "\(finding.ruleID.rawValue) width", box, failureStyle))
                     }
                 }
@@ -570,19 +626,33 @@ private struct SceneBuilder {
             // A rule failing the same way for several items (every item behind one blocked door) is tagged once,
             // beside the first; the others are outlined in red without a tag. A tag left out uses up neither key, so
             // a later finding of the rule on its item with another value is still tagged (decision 331).
-            if failing && finding.severity == .hard, let tag = tag(for: finding) {
+            if failing && finding.severity == .hard && options.showTags, let tag = tag(for: finding) {
                 let subjectKey = "\(finding.ruleID.rawValue)|\(tag.subject)"
                 let textKey = "\(finding.ruleID.rawValue)|text|\(tag.text)"
                 guard !tagged.contains(subjectKey), !tagged.contains(textKey) else { continue }
                 tagged.insert(subjectKey)
                 tagged.insert(textKey)
-                annotationLabels.append(([tag.text], tag.subject, tag.box, .violation))
+                if isBlueprint {
+                    tags.append(BlueprintTag(text: tag.text, subject: tag.subject, box: tag.box, hard: true))
+                } else {
+                    annotationLabels.append(([tag.text], tag.subject, tag.box, .violation))
+                }
             }
         }
+        if isBlueprint && options.showTags { addSoftTags(report) }
         for id in violatedItems {
             guard let item = layout?.item(id) else { continue }
+            var outline = item.footprint
+            if isBlueprint {
+                // Grown outward by half the stroke, so the stroke lies on the floor, not on the item's fill
+                // (decisions 406 and 410).
+                let grow = 2 * SceneBuilder.outlineGrowth / scale
+                outline = OrientedBox(
+                    center: outline.center, width: outline.width + grow, depth: outline.depth + grow,
+                    yawDegrees: outline.yawDegrees)
+            }
             layers.violations.append(
-                PlanScene.Element(.polygon(item.footprint.corners.map(scenePoint)), style: .violation, subject: id))
+                PlanScene.Element(.polygon(outline.corners.map(scenePoint)), style: .violation, subject: id))
         }
     }
 
@@ -598,7 +668,8 @@ private struct SceneBuilder {
             } ?? finding.measurements.first
         var text = RuleCatalog.displayName(of: finding.ruleID)
         if let measurement {
-            text += ": " + SceneBuilder.shortValue(measurement)
+            // The blueprint look separates the rule and its value with a middle dot (decision 410).
+            text += (isBlueprint ? " · " : ": ") + SceneBuilder.shortValue(measurement)
             if let noun = PlanSceneBuilder.valueNoun(of: measurement, in: finding) { text += " " + noun }
         }
         if let item = finding.itemIDs.lazy.compactMap({ self.layout?.item($0) }).first {
@@ -660,7 +731,7 @@ private struct SceneBuilder {
         let swatch = 16.0
         let gap = 14.0
         let widths = entries.map { entry in
-            swatch + 5 + PlanScene.estimatedWidth(entry.name, fontSize: 9)
+            swatch + 5 + PlanScene.estimatedWidth(entry.name, fontSize: 9, monospaced: isBlueprint)
         }
         let total = widths.reduce(0, +) + gap * Double(entries.count - 1)
         var x = scaleBarArea.maxX + gap
@@ -746,18 +817,20 @@ private struct SceneBuilder {
         let center = scenePoint(item.position)
         let radius = min(item.size.width, item.size.depth) / 2 * scale
         let arm = radius * 0.7071
+        // The blueprint look draws it as a fixture symbol of its own (decision 409).
+        let style: PlanScene.StyleClass = isBlueprint ? .ceilingFixture : .raisedItem
         return [
-            PlanScene.Element(.circle(center: center, radius: radius), style: .raisedItem, subject: item.id),
+            PlanScene.Element(.circle(center: center, radius: radius), style: style, subject: item.id),
             PlanScene.Element(
                 .polyline([
                     PlanScene.Point(x: center.x - arm, y: center.y - arm),
                     PlanScene.Point(x: center.x + arm, y: center.y + arm),
-                ]), style: .raisedItem, subject: item.id),
+                ]), style: style, subject: item.id),
             PlanScene.Element(
                 .polyline([
                     PlanScene.Point(x: center.x - arm, y: center.y + arm),
                     PlanScene.Point(x: center.x + arm, y: center.y - arm),
-                ]), style: .raisedItem, subject: item.id),
+                ]), style: style, subject: item.id),
         ]
     }
 
@@ -774,17 +847,20 @@ private struct SceneBuilder {
             center: back + box.forward * (face + depth / 2), width: box.width, depth: depth, yawDegrees: box.yawDegrees)
     }
 
-    /// A thick line along the front edge and a small triangle pointing out of it.
+    /// A thick line along the front edge and a small triangle pointing out of it; in the blueprint look the triangle
+    /// alone (decision 409).
     func frontMarker(of box: OrientedBox, subject: String) -> [PlanScene.Element] {
         let front = box.frontEdge
         let height = min(0.14, box.depth * 0.35, box.width * 0.35)
         let apex = front.midpoint
         let base = apex - box.forward * height
         let triangle = [apex, base + box.right * (height * 0.8), base - box.right * (height * 0.8)]
+        let marker = PlanScene.Element(.polygon(triangle.map(scenePoint)), style: .itemFront, subject: subject)
+        guard !isBlueprint else { return [marker] }
         return [
             PlanScene.Element(
                 .polyline([scenePoint(front.a), scenePoint(front.b)]), style: .itemFront, subject: subject),
-            PlanScene.Element(.polygon(triangle.map(scenePoint)), style: .itemFront, subject: subject),
+            marker,
         ]
     }
 
@@ -800,11 +876,15 @@ private struct SceneBuilder {
         }
     }
 
-    mutating func addWallLabels() {
+    /// How far outside its wall a dimension line runs: 0.15 m in the classic look, 0.45 m in the blueprint one, whose
+    /// wall labels ride the line (decision 408).
+    var dimensionOffset: Double { isBlueprint ? 0.45 : 0.15 }
+
+    mutating func addDimensionLines() {
         if options.showDimensions {
             for wall in room.walls {
                 let outward = -wall.inwardNormal
-                let offset = outward * 0.15
+                let offset = outward * dimensionOffset
                 let tick = outward * 0.06
                 let a = wall.start + offset
                 let b = wall.end + offset
@@ -819,8 +899,12 @@ private struct SceneBuilder {
                 }
                 placer.barriers.append(Segment(a: px(a), b: px(b)))
                 placer.dimensionLines.append(Segment(a: px(a), b: px(b)))
+                dimensionLineByWall[wall.id] = Segment(a: px(a), b: px(b))
             }
         }
+    }
+
+    mutating func addWallLabels() {
         guard options.showWallIDs else { return }
         for wall in room.walls {
             var lines = [wall.id]
@@ -841,31 +925,35 @@ private struct SceneBuilder {
         middle: Vec2,
         along: Vec2,
         outward: Vec2,
-        slides: [Double]
+        slides: [Double],
+        offsets: [Double] = SceneBuilder.outsideOffsets,
+        style: PlanScene.StyleClass = .label
     ) {
         var fallback: LabelPlacer.Candidate?
-        for size in SceneBuilder.labelSizes {
+        for size in labelSizes {
             let options = outsideCandidates(
-                lines, size: size, middle: middle, along: along, outward: outward, slides: slides)
+                lines, size: size, middle: middle, along: along, outward: outward, slides: slides, offsets: offsets)
             fallback = fallback ?? options.first
             if let chosen = placer.choose(options, owner: nil) {
-                addLabel(chosen, subject: subject)
+                addLabel(chosen, subject: subject, style: style)
                 return
             }
         }
         guard let fallback else { return }
         unplacedLabels.append(subject)
-        addLabel(fallback, subject: subject)
+        addLabel(fallback, subject: subject, style: style)
     }
 
-    mutating func addLabel(_ chosen: LabelPlacer.Candidate, subject: String) {
+    mutating func addLabel(
+        _ chosen: LabelPlacer.Candidate, subject: String, style: PlanScene.StyleClass = .label, bold: Bool = false,
+        halo: PlanScene.HaloSurface? = nil
+    ) {
         placer.claim(chosen.box)
-        layers.text.append(
-            PlanScene.Element(
-                .text(
-                    lines: chosen.lines, position: chosen.position, anchor: chosen.anchor, fontSize: chosen.fontSize,
-                    bold: false), style: .label, subject: subject))
+        layers.text.append(PlanScene.Element(chosen.shape(bold: bold), style: style, subject: subject, halo: halo))
     }
+
+    /// How far beyond a wall `placeOutside` tries a label, nearest first.
+    static let outsideOffsets = [0.3, 0.5, 0.75, 1.0, 1.25]
 
     /// Spots beyond a wall, nearest first; `choose` takes the first free one with the least covered, so covering
     /// nothing beats being close.
@@ -875,11 +963,13 @@ private struct SceneBuilder {
         middle: Vec2,
         along: Vec2,
         outward: Vec2,
-        slides: [Double]
+        slides: [Double],
+        offsets: [Double] = SceneBuilder.outsideOffsets
     ) -> [LabelPlacer.Candidate] {
         let height = Double(lines.count) * PlanScene.lineHeight * size
         var candidates: [(cost: Double, position: PlanScene.Point, anchor: PlanScene.TextAnchor)] = []
-        for offset in [0.3, 0.5, 0.75, 1.0, 1.25] {
+        let nearest = offsets.first ?? 0.3
+        for offset in offsets {
             for slide in slides {
                 let base = px(middle + along * slide + outward * offset)
                 let anchor: PlanScene.TextAnchor
@@ -890,13 +980,14 @@ private struct SceneBuilder {
                     anchor = .middle
                     position.y += (outward.z > 0 ? 1 : -1) * height / 2
                 }
-                candidates.append((abs(slide) + (offset - 0.3) * 1.5, position, anchor))
+                candidates.append((abs(slide) + (offset - nearest) * 1.5, position, anchor))
             }
         }
         candidates.sort { $0.cost < $1.cost }
         return candidates.map { candidate in
             LabelPlacer.Candidate(
-                lines: lines, position: candidate.position, anchor: candidate.anchor, fontSize: size, cost: 0)
+                lines: lines, position: candidate.position, anchor: candidate.anchor, fontSize: size, cost: 0,
+                monospaced: isBlueprint)
         }
     }
 
@@ -948,12 +1039,17 @@ private struct SceneBuilder {
         for item in ordered {
             let short = min(item.size.width, item.size.depth)
             // A ceiling light's symbol would be hidden by its own label, so it always gets a leader.
-            if short >= SceneBuilder.minimumInsideLabelSide, item.kind != .ceilingLight,
+            if short >= minimumInsideLabelSide, item.kind != .ceilingLight,
                 placeInside(SceneBuilder.lineVariants(item.id), subject: item.id, box: drawnBox(of: item))
             {
                 continue
             }
             pending.append(item)
+        }
+        // In the blueprint look a small item is labeled just outside itself when a spot is clear, and takes a
+        // leader only when none is (decision 409).
+        if isBlueprint {
+            pending = pending.filter { !placeBeside($0) }
         }
         for item in layout.items where pending.contains(where: { $0.id == item.id }) {
             placeLeader([item.id], subject: item.id, box: drawnBox(of: item), isCircle: item.kind == .ceilingLight)
@@ -1008,13 +1104,13 @@ private struct SceneBuilder {
             }
         }
         offsets.sort { ($0.0 * $0.0 + $0.1 * $0.1) < ($1.0 * $1.0 + $1.1 * $1.1) }
-        var size = SceneBuilder.labelSize
-        while size >= SceneBuilder.smallestLabelSize {
+        for size in labelSizes {
             for lines in variants {
                 for (u, v) in offsets {
                     let center = px(box.center + box.right * (u * box.width / 2) + box.forward * (v * box.depth / 2))
                     let candidate = LabelPlacer.Candidate(
-                        lines: lines, position: point(center), anchor: .middle, fontSize: size, cost: 0)
+                        lines: lines, position: point(center), anchor: .middle, fontSize: size, cost: 0,
+                        monospaced: isBlueprint)
                     let padded = candidate.box.expanded(by: 1.5)
                     let paddedShape = padded.shape
                     guard padded.corners.allSatisfy({ shape.contains(Vec2(x: $0.x, z: $0.y)) }) else { continue }
@@ -1032,7 +1128,6 @@ private struct SceneBuilder {
                     return true
                 }
             }
-            size -= 1
         }
         return false
     }
@@ -1049,9 +1144,10 @@ private struct SceneBuilder {
         box: OrientedBox,
         isCircle: Bool = false,
         style: PlanScene.StyleClass = .label,
-        sizes: [Double] = SceneBuilder.labelSizes,
+        sizes: [Double]? = nil,
         bold: Bool = false
     ) {
+        let sizes = sizes ?? labelSizes
         let center = px(box.center)
         var anchor = center
         var avoid: Vec2?
@@ -1111,12 +1207,14 @@ private struct SceneBuilder {
         box: OrientedBox,
         size: Double,
         from anchor: Vec2,
-        avoiding sharedDirection: Vec2?
+        avoiding sharedDirection: Vec2?,
+        padding: PlanScene.Point = PlanScene.Point(x: 0, y: 0)
     ) -> (usable: [LabelPlacer.Candidate], unfiltered: [LabelPlacer.Candidate]) {
         let center = anchor
         let middle = px(box.center)
         let own = ConvexShape(vertices: box.corners.map(px))
-        let estimate = PlanScene.textBox(lines: lines, at: point(center), anchor: .middle, fontSize: size)
+        let estimate = textBox(lines: lines, at: point(center), anchor: .middle, fontSize: size)
+            .padded(by: padding)
         let halfWidth = (estimate.maxX - estimate.minX) / 2
         let halfHeight = (estimate.maxY - estimate.minY) / 2
         let room = Polygon(vertices: self.room.outline.map(px))
@@ -1137,7 +1235,7 @@ private struct SceneBuilder {
                 let position = middle + direction * (reach * scale + gap * scale + extent)
                 var candidate = LabelPlacer.Candidate(
                     lines: lines, position: point(position), anchor: .middle, fontSize: size,
-                    cost: gap * 100 + Double(step % 2) * 3)
+                    cost: gap * 100 + Double(step % 2) * 3, monospaced: isBlueprint, padding: padding)
                 if let sharedDirection, direction.dot(sharedDirection) > 0 { candidate.cost += 50 }
                 unfiltered.append(candidate)
                 let labelBox = candidate.box
@@ -1176,6 +1274,49 @@ private struct SceneBuilder {
             }
         }
         return (candidates, unfiltered)
+    }
+
+    // MARK: Halos
+
+    /// Gives each text of the blueprint look the surface under the center of its box, topmost first: an item other
+    /// than a rug or a ceiling light, a fixed feature, a rug, the floor, else the ground (decision 407). A text that
+    /// already has one (a tag's `.none`) keeps it.
+    mutating func setHalos() {
+        let items = (layout?.items ?? []).filter { $0.kind != .rug && $0.kind != .ceilingLight }.map {
+            ConvexShape(vertices: drawnBox(of: $0).corners.map(px))
+        }
+        let features = room.fixedFeatures.map { ConvexShape(vertices: $0.footprint.corners.map(px)) }
+        let rugs = (layout?.items ?? []).filter { $0.kind == .rug }.map {
+            ConvexShape(vertices: drawnBox(of: $0).corners.map(px))
+        }
+        let floor = Polygon(vertices: room.outline.map(px))
+        for index in layers.text.indices where layers.text[index].halo == nil {
+            let center: PlanScene.Point
+            switch layers.text[index].shape {
+            case .text(let lines, let position, let anchor, let fontSize, _):
+                center = textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize).center
+            case .verticalText(let lines, let position, let anchor, let fontSize, _):
+                center =
+                    PlanScene.verticalTextBox(
+                        lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: true
+                    ).center
+            default: continue
+            }
+            let point = Vec2(x: center.x, z: center.y)
+            let surface: PlanScene.HaloSurface
+            if items.contains(where: { $0.contains(point) }) {
+                surface = .item
+            } else if features.contains(where: { $0.contains(point) }) {
+                surface = .feature
+            } else if rugs.contains(where: { $0.contains(point) }) {
+                surface = .rug
+            } else if floor.contains(point) {
+                surface = .floor
+            } else {
+                surface = .ground
+            }
+            layers.text[index].halo = surface
+        }
     }
 
     /// Whether the segment enters the shape.

@@ -19,4 +19,9 @@ struct RenderedPlanSVGTests {
         }
         #expect(svg.contains("Door swing clear"))
     }
+
+    /// The plan an eval report shows stays in the classic look (decision 405).
+    @Test func evalPlansUseTheClassicLook() {
+        #expect(RenderedPlanSVG().options.look == .classic)
+    }
 }

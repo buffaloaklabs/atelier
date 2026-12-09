@@ -65,25 +65,22 @@
     /// here. All of it reads the session's layout, so it holds during a drag.
     struct StyleFitSection: View {
         @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             DisclosureGroup(isExpanded: $model.showsStyleFit) {
-                content
+                Card { content }
+                    .padding(.top, 4)
             } label: {
-                HStack(spacing: 6) {
-                    Text("STYLE FIT")
-                        .font(.caption2.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                SectionHeading("Style fit") {
                     if let fit = model.styleFit {
                         Text(StyleFitText.summary(fit))
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 11))
+                            .foregroundStyle(colors.secondaryText)
                             .lineLimit(1)
                     }
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
         }
 
         @ViewBuilder
@@ -100,9 +97,7 @@
                             }
                             let deferrals = model.session?.profile == nil ? [] : model.deferralLines
                             if !deferrals.isEmpty {
-                                Text("DEFERRED TO \(profile.title.uppercased())")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                SectionHeading("DEFERRED TO \(profile.title.uppercased())")
                                     .padding(.top, 4)
                                 ForEach(deferrals, id: \.self) { line in
                                     Text(line)
@@ -144,6 +139,7 @@
     /// One target: its status, the reading in words and the miss as a bar, over the target and the reading.
     struct StyleFitRow: View {
         let row: StyleFitText.Row
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -185,8 +181,8 @@
         @ViewBuilder
         private var symbol: some View {
             switch row.status {
-            case .inside: Image(systemName: "checkmark.circle").foregroundStyle(.green)
-            case .outside: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            case .inside: Image(systemName: "checkmark").foregroundStyle(colors.ringPass)
+            case .outside: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(colors.soft)
             case .nothingToMeasure: Image(systemName: "minus.circle").foregroundStyle(.tertiary)
             }
         }
@@ -195,11 +191,12 @@
     /// A miss from 0 to 1 as a short filled bar.
     struct MissBar: View {
         let miss: Double
+        @Environment(\.studioColors) private var colors
 
         var body: some View {
             ZStack(alignment: .leading) {
                 Capsule().fill(.quaternary)
-                Capsule().fill(Color.orange).frame(width: max(3, 40 * min(max(miss, 0), 1)))
+                Capsule().fill(colors.soft).frame(width: max(3, 40 * min(max(miss, 0), 1)))
             }
             .frame(width: 40, height: 5)
             .accessibilityLabel("miss \(String(format: "%.2f", miss))")

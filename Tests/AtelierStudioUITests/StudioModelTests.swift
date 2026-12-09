@@ -50,9 +50,31 @@
             for box in StudioModelTests.failureBoxes(reference) { #expect(both.contains(box), "\(box)") }
         }
 
+        /// Every tag of the reference layout lies inside the fitted region (decisions 303 and 411).
+        @Test func theCanvasRegionHoldsEveryTag() async throws {
+            let model = try await openLivingRect()
+            model.referenceVariant = "chair-in-door-swing"
+            let scene = try #require(model.planScene(for: "chair-in-door-swing"))
+            let region = try #require(model.canvasRegion)
+            let tags = scene.elements.filter { [.violationTag, .softViolationTag].contains($0.style) }
+            #expect(!tags.isEmpty)
+            for tag in tags {
+                let alone = PlanScene(bounds: scene.bounds, elements: [tag], look: scene.look)
+                let box = try #require(alone.contentBounds())
+                #expect(region.contains(box), "\(tag)")
+            }
+        }
+
+        @Test func theImportCanvasIsBlueprint() {
+            #expect(StudioModel.annotationPlanOptions.look == .blueprint)
+            #expect(StudioModel.planOptions.look == .blueprint)
+            #expect(StudioModel.compareOptions.look == .blueprint)
+            #expect(StudioModel.thumbnailOptions.look == .blueprint)
+        }
+
         /// The boxes of a scene's hard failures: their shapes and their tags.
         static func failureBoxes(_ scene: PlanScene) -> [PlanScene.Rect] {
-            let others = Set(PlanScene.StyleClass.allCases).subtracting([.violation])
+            let others = Set(PlanScene.StyleClass.allCases).subtracting([.violation, .violationTag])
             var boxes = scene.contentBounds(leavingOut: others).map { [$0] } ?? []
             for element in scene.elements where element.style == .violation {
                 if case .text(let lines, let position, let anchor, let size, _) = element.shape {
@@ -277,6 +299,23 @@
             #expect(throws: (any Error).self) { try store.layout(variant: "chair-in-door-swing") }
             #expect(model.openedSession("chair-in-door-swing") == nil)
             #expect(!model.variants.contains { $0.id == "chair-in-door-swing" })
+        }
+
+        /// The strip's ring follows an edit: the entry's counts are the session's report's after the commit lands
+        /// (decision 412).
+        @Test func anEditUpdatesTheStripsRing() async throws {
+            let model = StudioModel(house: try fixtureHouse(), playbook: nil)
+            model.selectRoom("living-rect")
+            model.selectVariant("chair-in-door-swing")
+            await model.waitForVariants()
+            let before = try #require(model.variants.first { $0.id == "chair-in-door-swing" })
+            #expect(before.counts.hard == 1)
+            // Where the armchair stands in `good`, out of the door's swing.
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.325, z: 3.425)))
+            let after = try #require(model.variants.first { $0.id == "chair-in-door-swing" })
+            let session = try #require(model.openedSession("chair-in-door-swing"))
+            #expect(after.counts.hard == 0)
+            #expect(after.counts == FindingCounts(report: session.report))
         }
 
         @Test func theVariantShownCannotBeDeleted() async throws {

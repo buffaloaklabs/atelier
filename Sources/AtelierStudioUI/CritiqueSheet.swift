@@ -6,6 +6,7 @@
     /// The Critique sheet: the room's layouts to choose from, two to six and each valid, the brief, the model, the
     /// rounds and the most calls it may make (decision 376).
     struct CritiqueSheet: View {
+        @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         @AppStorage("pieceExtractionModel") private var rememberedModel = ""
 
@@ -88,15 +89,13 @@
                 }
                 Text(InspectorText.score(candidate.score)).font(.caption.monospacedDigit())
                 if !candidate.isValid {
-                    Text("Repair it first").font(.caption).foregroundStyle(.red)
+                    Text("Repair it first").font(.caption).foregroundStyle(colors.hard)
                 }
             }
         }
 
         private func heading(_ text: String) -> some View {
-            Text(text.uppercased())
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(.secondary)
+            SectionHeading(text)
         }
 
         /// A field of the sheet's state; once the state is gone (Start or Cancel, while the sheet is still being torn
@@ -137,9 +136,7 @@
                     VStack(alignment: .leading, spacing: 12) {
                         ForEach(summary.rounds, id: \.number) { round in
                             VStack(alignment: .leading, spacing: 8) {
-                                Text("ROUND \(round.number)")
-                                    .font(.caption2.weight(.semibold))
-                                    .foregroundStyle(.secondary)
+                                SectionHeading("ROUND \(round.number)")
                                 ForEach(round.reviews.indices, id: \.self) { index in
                                     ReviewView(review: round.reviews[index])
                                 }
@@ -182,6 +179,7 @@
     /// One review: the candidate, Keep or Revise, the revisions applied and refused, and the plain score before and
     /// after, all Core's; then the critic's words.
     private struct ReviewView: View {
+        @Environment(\.studioColors) private var colors
         let review: CritiqueSummary.Review
 
         var body: some View {
@@ -195,7 +193,7 @@
                 if let failure = review.failure {
                     Text(CritiqueText.failureLine(failure))
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(colors.hard)
                     // The failure's message can quote the critic's answer, so it is set apart too (decision 386).
                     if !failure.message.isEmpty {
                         CriticsWords(label: CritiqueText.callsMessageLabel, text: failure.message)
@@ -219,7 +217,7 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(label)
-                    .font(.caption2.weight(.semibold))
+                    .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(.secondary)
                 Text(text)
                     .font(.callout.italic())

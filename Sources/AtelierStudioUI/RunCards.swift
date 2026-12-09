@@ -7,6 +7,7 @@
     /// works, Stop on the first card while the run is under way, and a close button once a call failed or was not made
     /// (decision 376).
     struct RunCard: View {
+        @Environment(\.studioColors) private var colors
         let model: StudioModel
         let card: DesignRunState.Card
         let run: DesignRunState
@@ -17,8 +18,8 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 3) {
                 ZStack {
-                    RoundedRectangle(cornerRadius: 4)
-                        .fill(Color(nsColor: .textBackgroundColor))
+                    RoundedRectangle(cornerRadius: 5)
+                        .fill(colors.inspector)
                     if !card.stage.isEnded {
                         ProgressView().controlSize(.small)
                     } else {
@@ -27,7 +28,7 @@
                             .foregroundStyle(tint)
                     }
                 }
-                .frame(width: width, height: 74)
+                .frame(width: width, height: 70)
                 .overlay(alignment: .topTrailing) { trailingButton.padding(3) }
                 Text(card.title)
                     .font(.caption.weight(.semibold))
@@ -35,17 +36,17 @@
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     Text(DesignerText.stage(card.stage, model: run.modelName, now: context.date))
                         .font(.caption2)
-                        .foregroundStyle(isInvalid ? Color.red : Color.secondary)
+                        .foregroundStyle(isInvalid ? colors.hard : Color.secondary)
                         .lineLimit(2)
                         .truncationMode(.tail)
                 }
             }
             .frame(width: width)
             .padding(LayoutStrip.cardPadding)
+            .background(colors.card, in: RoundedRectangle(cornerRadius: 9))
             .overlay(
-                RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
-                    .foregroundStyle(.secondary.opacity(0.5))
+                RoundedRectangle(cornerRadius: 9)
+                    .strokeBorder(colors.border, style: StrokeStyle(lineWidth: 1, dash: [3, 2]))
             )
             .contentShape(Rectangle())
             .onTapGesture {
@@ -94,10 +95,10 @@
 
         private var tint: Color {
             switch card.stage {
-            case .saved(true, _), .chose: .green
-            case .saved(false, _): .red
+            case .saved(true, _), .chose: colors.done
+            case .saved(false, _): colors.hard
             case .canceled: .secondary
-            default: .orange
+            default: colors.soft
             }
         }
     }

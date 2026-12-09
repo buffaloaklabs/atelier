@@ -15,6 +15,17 @@
             super.init()
         }
 
+        /// `--appearance` sets the app's appearance before any window opens (decision 404). The options are read again
+        /// here rather than through `StudioLaunch.shared`, which would open the house before the app has launched.
+        public func applicationWillFinishLaunching(_ notification: Notification) {
+            guard let appearance = try? StudioLaunchOptions.parse(CommandLine.arguments).appearance else { return }
+            NSApp.appearance = StudioAppDelegate.appearance(for: appearance)
+        }
+
+        static func appearance(for appearance: StudioLaunchOptions.Appearance) -> NSAppearance? {
+            NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
+        }
+
         public func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
             StudioQuit.shouldTerminate(
                 model: StudioLaunch.shared.model, services: StudioLaunch.services, confirm: StudioQuit.askToStop

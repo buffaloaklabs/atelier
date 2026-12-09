@@ -12,10 +12,22 @@ public struct PlanTheme: Sendable {
         public internal(set) var alpha: Double = 1
 
         init(_ hex: Int, alpha: Double = 1) {
+            self.init(hex: hex, alpha: alpha)
+        }
+
+        /// A color from its 0xRRGGBB value and an alpha from 0 to 1.
+        public init(hex: Int, alpha: Double = 1) {
             self.red = (hex >> 16) & 0xFF
             self.green = (hex >> 8) & 0xFF
             self.blue = hex & 0xFF
             self.alpha = alpha
+        }
+
+        /// The same color at another alpha.
+        public func withAlpha(_ alpha: Double) -> Color {
+            var color = self
+            color.alpha = alpha
+            return color
         }
 
         var css: String {
@@ -26,7 +38,7 @@ public struct PlanTheme: Sendable {
     }
 
     /// How one style class is drawn, in scene units.
-    public struct Style: Sendable {
+    public struct Style: Sendable, Equatable {
         public internal(set) var stroke: Color?
         public internal(set) var lineWidth: Double = 1
         public internal(set) var dash: [Double] = []
@@ -36,17 +48,63 @@ public struct PlanTheme: Sendable {
         public internal(set) var text: Color?
     }
 
+    /// The colors of the blueprint grid the studio's canvas draws under a plan (decision 405): a dot every foot and a
+    /// plus every 4 ft. The renderer never draws it.
+    public struct Grid: Sendable, Equatable {
+        public internal(set) var dot: Color
+        public internal(set) var plus: Color
+    }
+
     public internal(set) var background: Color
     var styles: [PlanScene.StyleClass: Style]
+    /// The grid's colors; `nil` in the classic themes, which have no grid.
+    public internal(set) var grid: Grid?
+    /// The width of the halo behind text: `haloWidth` in the classic themes, 3.5 in the blueprint ones.
+    public internal(set) var textHalo: Double
+
+    init(
+        background: Color, styles: [PlanScene.StyleClass: Style], grid: Grid? = nil,
+        textHalo: Double = PlanTheme.haloWidth
+    ) {
+        self.background = background
+        self.styles = styles
+        self.grid = grid
+        self.textHalo = textHalo
+    }
+
+    /// A classic theme with entries for the classes only the blueprint look draws, so every class has a style in
+    /// every theme (decision 405); a classic scene never draws them.
+    static func classic(background: Color, styles: [PlanScene.StyleClass: Style], selection: Style) -> PlanTheme {
+        var all = styles
+        all[.ceilingFixture] = styles[.raisedItem]
+        all[.dimensionBreak] = Style(fill: background)
+        all[.violationTag] = styles[.violation]
+        all[.softViolationTag] = styles[.softViolation]
+        all[.selection] = selection
+        return PlanTheme(background: background, styles: all)
+    }
 
     public func style(_ styleClass: PlanScene.StyleClass) -> Style {
         styles[styleClass] ?? Style()
     }
 
+    /// The color of a text's halo on `surface`: the surface's own fill, the background with none given, and no halo
+    /// for `.none` (decision 407).
+    public func halo(on surface: PlanScene.HaloSurface?) -> Color? {
+        switch surface {
+        case nil, .ground?: background
+        case .floor?: style(.floor).fill ?? background
+        case .rug?: style(.rug).fill ?? background
+        case .feature?: style(.feature).fill ?? background
+        case .item?: style(.item).fill ?? background
+        case .none?: nil
+        }
+    }
+
     /// Width of the background-colored halo drawn behind text so it reads over lines.
     public static let haloWidth = 3.0
 
-    public static let light = PlanTheme(
+    public static let light = PlanTheme.classic(
         background: Color(0xFFFFFF),
         styles: [
             .floor: Style(fill: Color(0xF6F3EC)),
@@ -73,9 +131,10 @@ public struct PlanTheme: Sendable {
             .axis: Style(stroke: Color(0x333A44), lineWidth: 1.5, fill: Color(0x333A44), text: Color(0x333A44)),
             .scaleBar: Style(stroke: Color(0x333A44), lineWidth: 1, fill: Color(0x333A44), text: Color(0x333A44)),
             .ruler: Style(stroke: Color(0xA3AAB4), lineWidth: 0.8, text: Color(0x7D8590)),
-        ])
+        ],
+        selection: Style(stroke: Color(0x0B63E5), lineWidth: 2, fill: Color(0xDCE8FC)))
 
-    public static let dark = PlanTheme(
+    public static let dark = PlanTheme.classic(
         background: Color(0x15181D),
         styles: [
             .floor: Style(fill: Color(0x21262E)),
@@ -102,5 +161,6 @@ public struct PlanTheme: Sendable {
             .axis: Style(stroke: Color(0xD5DAE0), lineWidth: 1.5, fill: Color(0xD5DAE0), text: Color(0xD5DAE0)),
             .scaleBar: Style(stroke: Color(0xD5DAE0), lineWidth: 1, fill: Color(0xD5DAE0), text: Color(0xD5DAE0)),
             .ruler: Style(stroke: Color(0x5E6772), lineWidth: 0.8, text: Color(0x939CA7)),
-        ])
+        ],
+        selection: Style(stroke: Color(0xFFFFFF), lineWidth: 2, fill: Color(0x3370B2)))
 }

@@ -709,9 +709,14 @@ struct PlanSceneBuilderTests {
                 }.filter { $0.length >= minimumLength }
             }
         }
-        for (name, hasLayout, scene) in Self.everyFixtureScene where hasLayout {
+        // Both looks; in the blueprint look a tag's leader is drawn in its tag's style (decision 410).
+        let blueprint = BlueprintLabelTests.everyBlueprintScene.map { ($0.name, true, $0.scene) }
+        for (name, hasLayout, scene) in Self.everyFixtureScene + blueprint where hasLayout {
             let dimensions = segments(scene, .dimension, minimumLength: 20)
-            for leader in segments(scene, .label, minimumLength: 1) {
+            let leaders = [PlanScene.StyleClass.label, .violationTag, .softViolationTag].flatMap {
+                segments(scene, $0, minimumLength: 1)
+            }
+            for leader in leaders {
                 for dimension in dimensions {
                     let parallel = abs(leader.direction.cross(dimension.direction)) < 0.35
                     #expect(
@@ -770,17 +775,28 @@ extension PlanScene {
 
     func labels(for subject: String) -> [Label] {
         elements.compactMap { element in
-            guard element.style == .label, element.subject == subject else { return nil }
-            guard case .text(let lines, let position, let anchor, let fontSize, _) = element.shape else { return nil }
-            return Label(
-                lines: lines, box: PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize))
+            // A blueprint wall's ID is drawn in the dimension style, and may be turned (decision 408).
+            guard element.style == .label || element.style == .dimension, element.subject == subject else { return nil }
+            let monospaced = look == .blueprint
+            switch element.shape {
+            case .text(let lines, let position, let anchor, let fontSize, _):
+                return Label(
+                    lines: lines,
+                    box: PlanScene.textBox(
+                        lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced))
+            case .verticalText(let lines, let position, let anchor, let fontSize, _):
+                return Label(
+                    lines: lines,
+                    box: PlanScene.verticalTextBox(
+                        lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced))
+            default: return nil
+            }
         }
     }
 
     var allText: [String] {
         elements.compactMap { element in
-            guard case .text(let lines, _, _, _, _) = element.shape else { return nil }
-            return lines.joined(separator: " ")
+            element.shape.textLines?.joined(separator: " ")
         }
     }
 

@@ -10,8 +10,9 @@
     /// text and ImageIO encodes the PNG: CoreGraphics alone can do neither.
     public enum CGPlanRasterizer {
         /// The scene as PNG data at `scale` pixels per scene unit, or `nil` when `scale` is not a positive finite
-        /// number or drawing fails.
-        public static func png(_ scene: PlanScene, scale: Double = 1) -> Data? {
+        /// number or drawing fails. A classic scene is always drawn in `PlanTheme.light`; `dark` is read only for a
+        /// blueprint scene, for a person's review of it (decision 405). Every model path leaves it false.
+        public static func png(_ scene: PlanScene, scale: Double = 1, dark: Bool = false) -> Data? {
             guard scale.isFinite, scale > 0 else { return nil }
             let width = Int((scene.bounds.width * scale).rounded(.up))
             let height = Int((scene.bounds.height * scale).rounded(.up))
@@ -21,7 +22,7 @@
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { return nil }
 
-            let theme = PlanTheme.light
+            let theme = scene.look == .classic ? PlanTheme.light : PlanTheme.theme(for: scene.look, dark: dark)
             context.setFillColor(cgColor(theme.background))
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             // Scene y points down the page; CoreGraphics' points up.
@@ -29,7 +30,7 @@
             context.scaleBy(x: CGFloat(scale), y: CGFloat(-scale))
             context.setLineJoin(.round)
             for element in scene.elements {
-                draw(element, in: context, theme: theme)
+                draw(element, in: context, theme: theme, monospaced: scene.look == .blueprint)
             }
 
             guard let image = context.makeImage() else { return nil }
@@ -43,7 +44,9 @@
             return data as Data
         }
 
-        private static func draw(_ element: PlanScene.Element, in context: CGContext, theme: PlanTheme) {
+        private static func draw(
+            _ element: PlanScene.Element, in context: CGContext, theme: PlanTheme, monospaced: Bool
+        ) {
             let style = theme.style(element.style)
             context.saveGState()
             defer { context.restoreGState() }
@@ -81,8 +84,18 @@
             case .text(let lines, let position, let anchor, let fontSize, let bold):
                 drawText(
                     lines, at: position, anchor: anchor, fontSize: fontSize, bold: bold,
-                    color: style.text ?? style.stroke ?? PlanTheme.Color(0x000000), halo: theme.background,
-                    in: context)
+                    color: style.text ?? style.stroke ?? PlanTheme.Color(0x000000), halo: theme.halo(on: element.halo),
+                    haloWidth: theme.textHalo, monospaced: monospaced, in: context)
+            case .verticalText(let lines, let position, let anchor, let fontSize, let bold):
+                // Turned a quarter turn counterclockwise on the page about its position (decision 408).
+                context.saveGState()
+                context.translateBy(x: position.x, y: position.y)
+                context.rotate(by: -.pi / 2)
+                drawText(
+                    lines, at: PlanScene.Point(x: 0, y: 0), anchor: anchor, fontSize: fontSize, bold: bold,
+                    color: style.text ?? style.stroke ?? PlanTheme.Color(0x000000), halo: theme.halo(on: element.halo),
+                    haloWidth: theme.textHalo, monospaced: monospaced, in: context)
+                context.restoreGState()
             }
         }
 
@@ -104,17 +117,22 @@
             fontSize: Double,
             bold: Bool,
             color: PlanTheme.Color,
-            halo: PlanTheme.Color,
+            halo: PlanTheme.Color?,
+            haloWidth: Double,
+            monospaced: Bool,
             in context: CGContext
         ) {
-            let font = CTFontCreateWithName((bold ? "Helvetica-Bold" : "Helvetica") as CFString, CGFloat(fontSize), nil)
+            // The blueprint look's text is Menlo, its bold Menlo-Bold (decision 407).
+            let name = monospaced ? (bold ? "Menlo-Bold" : "Menlo") : (bold ? "Helvetica-Bold" : "Helvetica")
+            let font = CTFontCreateWithName(name as CFString, CGFloat(fontSize), nil)
             // The context is flipped, so flip glyphs back upright.
             context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
             for (index, line) in lines.enumerated() {
                 let baseline = PlanScene.baseline(line: index, of: lines.count, centerY: position.y, fontSize: fontSize)
                 // A positive stroke width strokes without filling; it is a percentage of the font size.
-                let haloLine = ctLine(
-                    line, font: font, color: halo, strokeWidth: PlanTheme.haloWidth / fontSize * 100)
+                let haloLine = halo.map {
+                    ctLine(line, font: font, color: $0, strokeWidth: haloWidth / fontSize * 100)
+                }
                 let fillLine = ctLine(line, font: font, color: color, strokeWidth: 0)
                 let width = CTLineGetTypographicBounds(fillLine, nil, nil, nil)
                 let x: Double
@@ -123,7 +141,7 @@
                 case .middle: x = position.x - width / 2
                 case .end: x = position.x - width
                 }
-                for drawn in [haloLine, fillLine] {
+                for drawn in [haloLine, fillLine].compactMap({ $0 }) {
                     context.textPosition = CGPoint(x: x, y: baseline)
                     CTLineDraw(drawn, context)
                 }

@@ -100,6 +100,17 @@ public struct PlanScene: Sendable, Equatable {
         /// Coordinate ticks in meters along the top and left of the room, and the origin marker: light, so they
         /// never compete with the wall dimensions.
         case ruler
+        /// A ceiling light's symbol in the blueprint look; the classic look draws it as a `raisedItem`.
+        case ceilingFixture
+        /// The ground behind a label on a dimension line, which interrupts the line (the blueprint look).
+        case dimensionBreak
+        /// A hard failure's filled tag: its box, text and leader (the blueprint look).
+        case violationTag
+        /// A soft failure's outlined tag: its box, text and leader (the blueprint look).
+        case softViolationTag
+        /// The selected item, which the studio's painter draws in place of the item's own style; the builder never
+        /// emits it.
+        case selection
     }
 
     public enum TextAnchor: String, Sendable {
@@ -120,6 +131,22 @@ public struct PlanScene: Sendable, Equatable {
         case circle(center: Point, radius: Double)
         /// Lines of text, stacked top to bottom. `position` is the anchor's x and the vertical center of the block.
         case text(lines: [String], position: Point, anchor: TextAnchor, fontSize: Double, bold: Bool)
+        /// Text turned a quarter turn counterclockwise on the page, read bottom to top: a label along a vertical
+        /// dimension line. `position` and `anchor` are along the turned baseline, as `text`'s are along its own; the
+        /// blueprint look only (decision 408).
+        case verticalText(lines: [String], position: Point, anchor: TextAnchor, fontSize: Double, bold: Bool)
+    }
+
+    /// The surface a text sits on, whose color its halo takes in the blueprint look (decision 407); a text with none
+    /// is haloed in the background, as in the classic look.
+    public enum HaloSurface: String, Sendable, Hashable, CaseIterable {
+        case ground
+        case floor
+        case rug
+        case feature
+        case item
+        /// No halo: a tag's text, on its own box.
+        case none
     }
 
     public struct Element: Sendable, Equatable {
@@ -127,11 +154,14 @@ public struct PlanScene: Sendable, Equatable {
         public var style: StyleClass
         /// The ID of the wall, opening, feature or item the element depicts, if any.
         public var subject: String?
+        /// For text in the blueprint look, the surface under it, whose color its halo takes; `nil` otherwise.
+        public var halo: HaloSurface?
 
-        public init(_ shape: Shape, style: StyleClass, subject: String? = nil) {
+        public init(_ shape: Shape, style: StyleClass, subject: String? = nil, halo: HaloSurface? = nil) {
             self.shape = shape
             self.style = style
             self.subject = subject
+            self.halo = halo
         }
     }
 
@@ -141,6 +171,8 @@ public struct PlanScene: Sendable, Equatable {
     public var elements: [Element]
     /// The colors an SVG of this scene uses; the PNG is always light.
     public var theme: PlanOptions.Theme
+    /// How the scene is drawn: the classic look models see, or the studio's blueprint (decision 405).
+    public var look: PlanOptions.Look
     /// The subjects whose labels could not be placed clear of every other label, wall and dimension line. Each is
     /// still drawn, at the best spot found; callers and tests can see which.
     public var unplacedLabels: [String]
@@ -153,11 +185,13 @@ public struct PlanScene: Sendable, Equatable {
         elements: [Element],
         theme: PlanOptions.Theme = .automatic,
         unplacedLabels: [String] = [],
-        frame: PlanFrame? = nil
+        frame: PlanFrame? = nil,
+        look: PlanOptions.Look = .classic
     ) {
         self.bounds = bounds
         self.elements = elements
         self.theme = theme
+        self.look = look
         self.unplacedLabels = unplacedLabels
         self.frame = frame
     }
@@ -184,7 +218,11 @@ public struct PlanScene: Sendable, Equatable {
                 box = Rect(
                     minX: center.x - radius, minY: center.y - radius, maxX: center.x + radius, maxY: center.y + radius)
             case .text(let lines, let position, let anchor, let fontSize, _):
-                box = PlanScene.textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize)
+                box = PlanScene.textBox(
+                    lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: look == .blueprint)
+            case .verticalText(let lines, let position, let anchor, let fontSize, _):
+                box = PlanScene.verticalTextBox(
+                    lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: look == .blueprint)
             }
             if let box { union = union.map { $0.union(box) } ?? box }
         }
@@ -209,7 +247,18 @@ public struct PlanScene: Sendable, Equatable {
     /// An estimate of the box a text block covers, generous enough for common sans-serif fonts. Placement uses it so
     /// that the scene is the same whatever font a back end draws with.
     public static func textBox(lines: [String], at position: Point, anchor: TextAnchor, fontSize: Double) -> Rect {
-        let width = lines.map { estimatedWidth($0, fontSize: fontSize) }.max() ?? 0
+        textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: false)
+    }
+
+    /// Width estimate of the blueprint look's monospaced text: every character 0.62 em (SF Mono and Menlo advance
+    /// 0.60 to 0.602).
+    public static let monospacedAdvance = 0.62
+
+    /// `textBox`, measuring each character at `monospacedAdvance` when `monospaced`, as the blueprint look draws it.
+    public static func textBox(
+        lines: [String], at position: Point, anchor: TextAnchor, fontSize: Double, monospaced: Bool
+    ) -> Rect {
+        let width = lines.map { estimatedWidth($0, fontSize: fontSize, monospaced: monospaced) }.max() ?? 0
         let height = Double(lines.count) * lineHeight * fontSize
         let minX: Double
         switch anchor {
@@ -218,6 +267,23 @@ public struct PlanScene: Sendable, Equatable {
         case .end: minX = position.x - width
         }
         return Rect(minX: minX, minY: position.y - height / 2, maxX: minX + width, maxY: position.y + height / 2)
+    }
+
+    /// The box of turned text: `textBox` turned a quarter turn counterclockwise about `position`, so its width is the
+    /// text's height and its height the text's width.
+    public static func verticalTextBox(
+        lines: [String], at position: Point, anchor: TextAnchor, fontSize: Double, monospaced: Bool
+    ) -> Rect {
+        let flat = textBox(lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: monospaced)
+        // Turning (dx, dy) about the position to (dy, -dx).
+        return Rect(
+            minX: position.x + (flat.minY - position.y), minY: position.y - (flat.maxX - position.x),
+            maxX: position.x + (flat.maxY - position.y), maxY: position.y - (flat.minX - position.x))
+    }
+
+    /// The estimated width of a line, monospaced or in the classic look's proportional estimate.
+    static func estimatedWidth(_ text: String, fontSize: Double, monospaced: Bool) -> Double {
+        monospaced ? Double(text.count) * monospacedAdvance * fontSize : estimatedWidth(text, fontSize: fontSize)
     }
 
     /// Per-character advance widths, in ems, close to Helvetica's and rounded up.
@@ -235,5 +301,15 @@ public struct PlanScene: Sendable, Equatable {
             }
         }
         return ems * fontSize
+    }
+}
+
+extension PlanScene.Shape {
+    /// The lines of a text, or `nil` for a shape that is not text; the one test for "is this text".
+    public var textLines: [String]? {
+        switch self {
+        case .text(let lines, _, _, _, _), .verticalText(let lines, _, _, _, _): return lines
+        default: return nil
+        }
     }
 }

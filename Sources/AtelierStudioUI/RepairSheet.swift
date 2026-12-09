@@ -6,6 +6,7 @@
     /// What a proposed repair would do: each item it moved or turned, each soft finding it lowered, and the score
     /// before and after; or why it cannot repair the layout. Accept applies it as one undoable step.
     struct RepairSheet: View {
+        @Environment(\.studioColors) private var colors
         let model: StudioModel
         let proposal: RepairResult
 
@@ -19,7 +20,7 @@
                     .font(.headline)
                 if let rejection = proposal.rejection {
                     Label(rejection.message, systemImage: "xmark.octagon")
-                        .foregroundStyle(.red)
+                        .foregroundStyle(colors.hard)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     scores
@@ -74,9 +75,7 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title.uppercased())
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                SectionHeading(title)
                 if lines.isEmpty {
                     Text(empty).font(.callout).foregroundStyle(.secondary)
                 } else {

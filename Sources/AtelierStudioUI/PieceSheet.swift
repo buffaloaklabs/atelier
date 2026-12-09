@@ -8,6 +8,7 @@
     /// until the owner confirms it; the paste area, whose description one counted call reads; the model's drop target
     /// and its check; and Save, which waits until the form validates.
     struct PieceSheet: View {
+        @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let state: StudioModel.PieceSheetState
         @State private var description = ""
@@ -33,7 +34,7 @@
                     .frame(width: 300)
                 }
                 if let problem = state.saveProblem {
-                    Text(problem).font(.callout).foregroundStyle(.red)
+                    Text(problem).font(.callout).foregroundStyle(colors.hard)
                 }
                 HStack {
                     Spacer()
@@ -102,11 +103,11 @@
                             .padding(2)
                             .background(
                                 RoundedRectangle(cornerRadius: 6)
-                                    .fill(form.proposed.contains(field) ? Color.accentColor.opacity(0.18) : .clear)
+                                    .fill(form.proposed.contains(field) ? colors.accent.opacity(0.18) : .clear)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 6)
-                                    .stroke(form.proposed.contains(field) ? Color.accentColor : .clear, lineWidth: 2))
+                                    .stroke(form.proposed.contains(field) ? colors.accent : .clear, lineWidth: 2))
                         if form.proposed.contains(field) {
                             Button("Confirm") { model.updateForm { $0.confirm(field) } }
                                 .controlSize(.small)
@@ -114,9 +115,9 @@
                         }
                     }
                     if let problem = problems[field], !(problem == PieceFormProblems.confirmProposed) {
-                        Text(problem).font(.caption).foregroundStyle(.red)
+                        Text(problem).font(.caption).foregroundStyle(colors.hard)
                     } else if let warning = form.warnings[field] {
-                        Text(warning).font(.caption).foregroundStyle(.orange)
+                        Text(warning).font(.caption).foregroundStyle(colors.soft)
                     }
                 }
             }
@@ -152,9 +153,7 @@
 
         private var pasteArea: some View {
             VStack(alignment: .leading, spacing: 6) {
-                Text("PRODUCT DESCRIPTION")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                SectionHeading("PRODUCT DESCRIPTION")
                 TextEditor(text: $description)
                     .font(.callout)
                     .frame(height: 120)
@@ -197,9 +196,7 @@
 
         private var modelArea: some View {
             VStack(alignment: .leading, spacing: 6) {
-                Text("3D MODEL")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
+                SectionHeading("3D MODEL")
                 if let id = state.pieceID {
                     let piece = model.pieces.first { $0.id == id }
                     VStack(spacing: 4) {
@@ -216,7 +213,7 @@
                     .background(
                         RoundedRectangle(cornerRadius: 6)
                             .strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4]))
-                            .foregroundStyle(isTargeted ? Color.accentColor : Color.secondary.opacity(0.5))
+                            .foregroundStyle(isTargeted ? colors.accent : Color.secondary.opacity(0.5))
                     )
                     .dropDestination(for: URL.self) { urls, _ in
                         guard let url = urls.first else { return false }
@@ -231,7 +228,7 @@
                         ForEach(check.differences, id: \.self) { difference in
                             Label(difference, systemImage: "exclamationmark.triangle.fill")
                                 .font(.caption)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(colors.soft)
                         }
                         if check.convertedFromZUp {
                             Text("Turned from Z up to Y up; check which way it faces.")
@@ -240,7 +237,7 @@
                         }
                     }
                     if let problem = state.modelProblem {
-                        Text(problem).font(.caption).foregroundStyle(.red)
+                        Text(problem).font(.caption).foregroundStyle(colors.hard)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if piece?.modelFile != nil {

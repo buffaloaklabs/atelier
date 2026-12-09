@@ -87,6 +87,21 @@
             #expect(try house.store(forRoom: "made-up-living").history().last?.roomAnswer != nil)
         }
 
+        /// Add to House does not start while a rename is writing `house.json` (decision 418).
+        @Test func addingWaitsForARename() async throws {
+            let model = await model()
+            await model.importFile(at: try plan())
+            let rooms = try house.manifest().rooms
+            // Rename House is off in the import mode, whose Add sheet the model cannot see.
+            #expect(!model.canRenameHouse)
+            model.isRenamingHouse = true
+            await model.addFoundRoom(0, name: "Made-up Living", ceilingHeight: 2.44, roomType: .unspecified)
+            #expect(try house.manifest().rooms == rooms)
+            model.isRenamingHouse = false
+            await model.addFoundRoom(0, name: "Made-up Living", ceilingHeight: 2.44, roomType: .unspecified)
+            #expect(try house.manifest().rooms == rooms + ["made-up-living"])
+        }
+
         @Test func aDefaultedValueIsUnconfirmed() async throws {
             let model = await model()
             await model.importFile(at: try plan(traps: true))

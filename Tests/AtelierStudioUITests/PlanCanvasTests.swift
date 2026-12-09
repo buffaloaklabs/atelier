@@ -84,6 +84,252 @@
             try writePNG(broken, name: "plan-canvas-broken.png")
         }
 
+        @Test func theBlueprintCanvasDrawsMonospacedText() throws {
+            let room = try fixtureCatalog.room("living-rect")
+            let layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+            let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+            let scene = PlanSceneBuilder.build(
+                room: room, layout: layout, report: report, options: PlanOptions(look: .blueprint))
+            let image = try render(PlanCanvas(scene: scene), width: 800, height: 600)
+            let background = PlanTheme.blueprintLight.background
+            #expect(try drawnShare(image, background: background) >= 0.02)
+            try writePNG(image, name: "plan-canvas-blueprint.png")
+            // The same scene drawn with the classic look's text: the labels' pixels differ.
+            var classic = scene
+            classic.look = .classic
+            let classicImage = try render(PlanCanvas(scene: classic), width: 800, height: 600)
+            #expect(try pixels(image).bytes != pixels(classicImage).bytes)
+        }
+
+        /// A scene of one turned label, so its ink can be measured.
+        private func turnedLabelScene() -> PlanScene {
+            PlanScene(
+                bounds: PlanScene.Size(width: 200, height: 200),
+                elements: [
+                    PlanScene.Element(
+                        .verticalText(
+                            lines: ["wall-1 · 14′ 0″"], position: PlanScene.Point(x: 100, y: 160), anchor: .start,
+                            fontSize: 12, bold: false), style: .label, subject: "wall-1", halo: .ground)
+                ], look: .blueprint)
+        }
+
+        @Test func verticalTextIsDrawnTurned() throws {
+            let image = try render(PlanCanvas(scene: turnedLabelScene()), width: 200, height: 200)
+            let (bytes, width, height) = try pixels(image)
+            let background = PlanTheme.blueprintLight.background
+            var minX = width
+            var maxX = 0
+            var minY = height
+            var maxY = 0
+            for y in 0..<height {
+                for x in 0..<width {
+                    let offset = (y * width + x) * 4
+                    let distance =
+                        abs(Int(bytes[offset]) - background.red) + abs(Int(bytes[offset + 1]) - background.green)
+                        + abs(Int(bytes[offset + 2]) - background.blue)
+                    guard distance > 60 else { continue }
+                    minX = min(minX, x)
+                    maxX = max(maxX, x)
+                    minY = min(minY, y)
+                    maxY = max(maxY, y)
+                }
+            }
+            #expect(maxX > minX && maxY > minY)
+            #expect(maxY - minY > 2 * (maxX - minX))
+        }
+
+        @Test func contentBoundsHoldVerticalText() throws {
+            let scene = turnedLabelScene()
+            let label = try #require(scene.elements.first)
+            guard case .verticalText(let lines, let position, let anchor, let fontSize, _) = label.shape else {
+                Issue.record("not turned text")
+                return
+            }
+            let box = PlanScene.verticalTextBox(
+                lines: lines, at: position, anchor: anchor, fontSize: fontSize, monospaced: true)
+            let bounds = try #require(scene.contentBounds())
+            #expect(bounds.minX <= box.minX && bounds.maxX >= box.maxX)
+            #expect(bounds.minY <= box.minY && bounds.maxY >= box.maxY)
+        }
+
+        // MARK: The blueprint canvas (decision 411)
+
+        private func blueprintScene(_ variant: String = "good", options: PlanOptions = PlanOptions(look: .blueprint))
+            throws -> PlanScene
+        {
+            let room = try fixtureCatalog.room("living-rect")
+            let layout = try fixtureCatalog.layout(room: "living-rect", variant: variant)
+            let report = RuleCatalog.standard.evaluate(room: room, layout: layout)
+            return PlanSceneBuilder.build(room: room, layout: layout, report: report, options: options)
+        }
+
+        /// A view rendered at 2 pixels a point, as on a Retina display.
+        private func renderRetina(_ view: some View, width: Double, height: Double) throws -> CGImage {
+            let renderer = ImageRenderer(content: view.frame(width: width, height: height))
+            renderer.scale = 2
+            return try #require(renderer.cgImage)
+        }
+
+        /// The color at a view point of a 2× image.
+        private func color(_ image: CGImage, at point: CGPoint) throws -> PlanTheme.Color {
+            let (bytes, width, _) = try pixels(image)
+            let offset = (Int(point.y * 2) * width + Int(point.x * 2)) * 4
+            return PlanTheme.Color(
+                hex: (Int(bytes[offset]) << 16) | (Int(bytes[offset + 1]) << 8) | Int(bytes[offset + 2]))
+        }
+
+        private func distance(_ a: PlanTheme.Color, _ b: PlanTheme.Color) -> Int {
+            abs(a.red - b.red) + abs(a.green - b.green) + abs(a.blue - b.blue)
+        }
+
+        /// A room point's view point in a pane of `size`, as the canvas draws `scene`.
+        private func viewPoint(_ room: Vec2, scene: PlanScene, size: CGSize) throws -> CGPoint {
+            let frame = try #require(scene.frame)
+            let painter = PlanPainter(scene: scene, detail: .full, theme: .blueprintLight, drag: nil)
+            let region = painter.region
+            let point = frame.scenePoint(room)
+            let view = painter.viewport(size: size, zoom: 1, pan: .zero).viewPoint(
+                PlanScene.Point(x: point.x - region.minX, y: point.y - region.minY))
+            return CGPoint(x: view.x, y: view.y)
+        }
+
+        @Test func theBlueprintCanvasPaintsTheGround() throws {
+            let scene = try blueprintScene()
+            for (scheme, ground) in [(ColorScheme.light, 0xE8EEF6), (.dark, 0x0F2740)] {
+                let image = try renderRetina(
+                    PlanCanvas(scene: scene).environment(\.colorScheme, scheme), width: 800, height: 600)
+                // The most common color of the top-left corner's 10 × 10 points, where a grid mark may fall.
+                var counts: [Int: Int] = [:]
+                for x in 0..<10 {
+                    for y in 0..<10 {
+                        let color = try color(image, at: CGPoint(x: x, y: y))
+                        counts[(color.red << 16) | (color.green << 8) | color.blue, default: 0] += 1
+                    }
+                }
+                #expect(counts.max { $0.value < $1.value }?.key == ground, "\(scheme)")
+            }
+        }
+
+        @Test func theGridIsDrawnOverTheFloorAtTheRoomsOrigin() throws {
+            let scene = try blueprintScene()
+            let size = CGSize(width: 800, height: 600)
+            let image = try renderRetina(PlanCanvas(scene: scene), width: size.width, height: size.height)
+            let floor = try #require(PlanTheme.blueprintLight.style(.floor).fill)
+            // Five feet from the origin each way: open floor, on a dot.
+            let dot = try viewPoint(Vec2(x: 5 * 0.3048, z: 5 * 0.3048), scene: scene, size: size)
+            #expect(distance(try color(image, at: dot), floor) > 12)
+            let between = try viewPoint(Vec2(x: 5.5 * 0.3048, z: 5 * 0.3048), scene: scene, size: size)
+            #expect(distance(try color(image, at: between), floor) <= 3)
+        }
+
+        @Test func theGridIsDrawnUnderTheItems() throws {
+            let scene = try blueprintScene()
+            let size = CGSize(width: 800, height: 600)
+            let image = try renderRetina(PlanCanvas(scene: scene), width: size.width, height: size.height)
+            let fill = try #require(PlanTheme.blueprintLight.style(.item).fill)
+            // 4 ft by 15 ft: inside sofa-1, clear of its label and front marker.
+            let point = try viewPoint(Vec2(x: 4 * 0.3048, z: 15 * 0.3048), scene: scene, size: size)
+            #expect(distance(try color(image, at: point), fill) <= 3)
+        }
+
+        @Test func aThumbnailHasNoGrid() throws {
+            let scene = try blueprintScene(options: StudioModel.thumbnailOptions)
+            let painter = PlanPainter(
+                scene: scene, detail: .thumbnail, theme: .blueprintLight, drag: nil, tiles: GridTileCache())
+            let image = try renderRetina(
+                Canvas { context, size in painter.draw(in: &context, size: size, zoom: 1, pan: .zero) }, width: 400,
+                height: 300)
+            _ = image
+            #expect(painter.tiles?.made == 0)
+        }
+
+        @Test func aThumbnailDrawsNoTagBox() throws {
+            var options = StudioModel.thumbnailOptions
+            options.showTags = true
+            let scene = try blueprintScene("chair-in-door-swing", options: options)
+            #expect(scene.elements.contains { $0.style == .violationTag })
+            let painter = PlanPainter(scene: scene, detail: .thumbnail, theme: .blueprintLight, drag: nil)
+            for element in scene.elements
+            where [.violationTag, .softViolationTag, .dimensionBreak].contains(element.style) {
+                #expect(!painter.includes(element), "\(element)")
+            }
+            #expect(StudioModel.thumbnailOptions.showTags == false)
+        }
+
+        @Test func turnedTextIsLeftOutOfAThumbnail() throws {
+            let scene = try blueprintScene()
+            let turned = scene.elements.filter { if case .verticalText = $0.shape { true } else { false } }
+            #expect(!turned.isEmpty)
+            let painter = PlanPainter(scene: scene, detail: .thumbnail, theme: .blueprintLight, drag: nil)
+            #expect(turned.allSatisfy { !painter.includes($0) })
+        }
+
+        @Test func theSelectedItemIsFilledInTheSelectionColor() throws {
+            let scene = try blueprintScene()
+            let size = CGSize(width: 800, height: 600)
+            let image = try renderRetina(
+                PlanCanvas(scene: scene, selectedItemID: "sofa-1"), width: size.width, height: size.height)
+            let point = try viewPoint(Vec2(x: 4 * 0.3048, z: 15 * 0.3048), scene: scene, size: size)
+            #expect(distance(try color(image, at: point), PlanTheme.Color(hex: 0xDCE8FC)) <= 3)
+        }
+
+        /// A ceiling light's fixture symbol takes the selection too, so a selected light shows on the canvas.
+        @Test func aSelectedCeilingLightIsDrawnSelected() throws {
+            let room = try fixtureCatalog.room("office-small")
+            let layout = try fixtureCatalog.layout(room: "office-small", variant: "good")
+            let scene = PlanSceneBuilder.build(
+                room: room, layout: layout, report: RuleCatalog.standard.evaluate(room: room, layout: layout),
+                options: PlanOptions(look: .blueprint))
+            let painter = PlanPainter(
+                scene: scene, detail: .full, theme: .blueprintLight, drag: nil, selectedItemID: "ceiling-light-1")
+            let fixture = scene.elements.filter { $0.subject == "ceiling-light-1" && $0.style == .ceilingFixture }
+            #expect(!fixture.isEmpty)
+            #expect(
+                fixture.contains { element in
+                    if case .circle = element.shape { return painter.isSelected(element) }
+                    return false
+                })
+            let unselected = PlanPainter(scene: scene, detail: .full, theme: .blueprintLight, drag: nil)
+            #expect(fixture.allSatisfy { !unselected.isSelected($0) })
+        }
+
+        @Test func aSelectedItemsLabelHaloesInTheSelectionFill() throws {
+            let scene = try blueprintScene()
+            let painter = PlanPainter(
+                scene: scene, detail: .full, theme: .blueprintDark, drag: nil, selectedItemID: "sofa-1")
+            let label = try #require(scene.elements.first { $0.subject == "sofa-1" && $0.shape.textLines != nil })
+            #expect(label.halo == .item)
+            #expect(painter.halo(of: label) == PlanTheme.Color(hex: 0x3370B2))
+            let unselected = PlanPainter(scene: scene, detail: .full, theme: .blueprintDark, drag: nil)
+            #expect(unselected.halo(of: label) == PlanTheme.blueprintDark.style(.item).fill)
+        }
+
+        @Test func aDraggedSelectionMovesWithTheItem() throws {
+            let scene = try blueprintScene()
+            let size = CGSize(width: 800, height: 600)
+            let drag = PlanCanvas.Drag(itemIDs: ["sofa-1"], translation: Vec2(x: 0, z: -1.2))
+            let image = try renderRetina(
+                PlanCanvas(scene: scene, drag: drag, selectedItemID: "sofa-1"), width: size.width,
+                height: size.height)
+            // The sofa's selected fill, 1.2 m up the page from where it stands.
+            let point = try viewPoint(Vec2(x: 0.85, z: 15 * 0.3048 - 1.2), scene: scene, size: size)
+            #expect(distance(try color(image, at: point), PlanTheme.Color(hex: 0xDCE8FC)) <= 3)
+        }
+
+        @Test func theTileIsMadeOncePerScale() throws {
+            let scene = try blueprintScene()
+            let tiles = GridTileCache()
+            for step in 0..<10 {
+                let drag = PlanCanvas.Drag(itemIDs: ["sofa-1"], translation: Vec2(x: Double(step) * 0.05, z: 0))
+                let painter = PlanPainter(
+                    scene: scene, detail: .full, theme: .blueprintLight, drag: drag, tiles: tiles)
+                _ = try renderRetina(
+                    Canvas { context, size in painter.draw(in: &context, size: size, zoom: 1, pan: .zero) },
+                    width: 800, height: 600)
+            }
+            #expect(tiles.made == 1)
+        }
+
         @Test func drawsTheDarkTheme() throws {
             let view = PlanCanvas(scene: try goodScene()).environment(\.colorScheme, .dark)
             let image = try render(view, width: 800, height: 600)

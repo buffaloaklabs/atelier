@@ -9,6 +9,7 @@
     /// lands.
     /// Under each column, for the active layout: Use, and Use and Move Others when repair made room.
     struct PiecePicker: View {
+        @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let state: StudioModel.PiecePickerState
 
@@ -100,7 +101,7 @@
                     Text(String(format: "%.2f", entry.softScore) + (entry.isValid ? "" : " · invalid"))
                         .font(.caption)
                         .monospacedDigit()
-                        .foregroundStyle(entry.isValid ? Color.secondary : Color.red)
+                        .foregroundStyle(entry.isValid ? Color.secondary : colors.hard)
                     if let style = entry.profileID {
                         Text(style).font(.caption2).foregroundStyle(.secondary)
                     }
@@ -118,7 +119,7 @@
                     Text(PieceFitText.verdict(cell))
                         .help(PiecePicker.reason(cell.verdict))
                         .font(.caption)
-                        .foregroundStyle(PiecePicker.color(cell.verdict))
+                        .foregroundStyle(PiecePicker.color(cell.verdict, colors: colors))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
@@ -136,10 +137,10 @@
             return ""
         }
 
-        static func color(_ verdict: PieceFitCell.Verdict) -> Color {
+        static func color(_ verdict: PieceFitCell.Verdict, colors: StudioColors) -> Color {
             switch verdict {
-            case .fits, .fitsAfterMoving: .green
-            case .doesNotFit: .red
+            case .fits, .fitsAfterMoving: colors.done
+            case .doesNotFit: colors.hard
             case .notCheckedFully, .layoutAlreadyFails, .noItem, .itemLocked, .cannotPlace: .secondary
             }
         }
@@ -148,6 +149,7 @@
     /// A cell's plan: the layout with the piece in place, drawn as a thumbnail with its hard failures, the item
     /// outlined in the accent color.
     private struct PieceCellPlan: View {
+        @Environment(\.studioColors) private var colors
         let cell: PieceFitCell
         let scene: PlanScene?
 
@@ -164,7 +166,7 @@
                         var path = Path()
                         path.addLines(points)
                         path.closeSubpath()
-                        context.stroke(path, with: .color(.accentColor), lineWidth: 2)
+                        context.stroke(path, with: .color(colors.accent), lineWidth: 2)
                     }
                 }
                 .clipShape(RoundedRectangle(cornerRadius: 4))

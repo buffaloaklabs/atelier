@@ -148,5 +148,46 @@
             case .unchanged: nil
             }
         }
+
+        /// The score the inspector shows: the last edit's score after, else the report's (ruling 10).
+        static func currentScore(_ delta: ReportDelta?, current: RuleReport) -> Double {
+            delta?.scoreAfter ?? current.softScore
+        }
+
+        /// Which way the score moved in the last edit.
+        enum Trend: Equatable {
+            case rose
+            case fell
+            case unchanged
+        }
+
+        /// The line under the score after an edit (ruling 10): "from 0.81" and which way it moved; `nil` with no edit.
+        struct ChangeLine: Equatable {
+            var text: String
+            var trend: Trend
+        }
+
+        static func changeLine(_ delta: ReportDelta?) -> ChangeLine? {
+            guard let delta else { return nil }
+            let trend: Trend =
+                delta.scoreAfter < delta.scoreBefore - ReportDelta.scoreTolerance
+                ? .fell : delta.scoreAfter > delta.scoreBefore + ReportDelta.scoreTolerance ? .rose : .unchanged
+            return ChangeLine(text: "from \(score(delta.scoreBefore))", trend: trend)
+        }
+
+        /// The score card's counts, hard first, zero kinds left out: "1 hard", "2 soft", "64 passing".
+        static func counts(_ counts: FindingCounts) -> [String] {
+            [
+                counts.hard > 0 ? "\(counts.hard) hard" : nil,
+                counts.soft > 0 ? "\(counts.soft) soft" : nil,
+                counts.passing > 0 ? "\(counts.passing) passing" : nil,
+            ].compactMap { $0 }
+        }
+
+        /// The folded findings' label: "64 passing", or "62 passing, unchanged" after an edit, since the fold then
+        /// holds only the findings the edit left as they were, and the score card's count holds every passing one.
+        static func passingFold(count: Int, afterEdit: Bool) -> String {
+            afterEdit ? "\(count) passing, unchanged" : "\(count) passing"
+        }
     }
 #endif
