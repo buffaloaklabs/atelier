@@ -38,6 +38,8 @@
                 .disabled(launch.model?.canImport != true)
                 Button("Rename House…") { launch.model?.openRenameHouse() }
                     .disabled(launch.model?.canRenameHouse != true)
+                    // Off in the import mode, which says why (decision 473).
+                    .help(launch.model?.renameHouseUnavailableReason ?? "")
                 // The layout as it stands, written as USDZ wherever the save panel says (decision 392).
                 Button("Export USDZ…") {
                     if let model = launch.model { ExportPanel.run(model) }
