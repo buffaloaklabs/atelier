@@ -17,14 +17,12 @@ public struct PieceModelShape: Sendable {
     /// The model's x–z bounds.
     public var bounds: (min: Vec2, max: Vec2) { footprint.bounds(turnedBy: 0) }
 
-    /// The plan outline of the model, fitted to a piece of `size` as the export fits the model to an item (decision
-    /// 421), or `nil` when none can be traced or it would not be a valid outline.
+    /// The plan outline of the model, fitted to a piece of `size` from the bounds of all its points (`bounds`), as the
+    /// export fits the model to an item and the studio fits a pending outline (decision 421), or `nil` when none can be
+    /// traced or it would not be a valid outline.
     public func planOutline(fittedTo size: ItemSize) -> [Vec2]? {
         guard let traced = PlanOutline.trace(triangles: triangles) else { return nil }
-        let triangleBounds = triangles.flatMap { [$0.0, $0.1, $0.2] }
-        let low = Vec2(x: triangleBounds.map(\.x).min() ?? 0, z: triangleBounds.map(\.z).min() ?? 0)
-        let high = Vec2(x: triangleBounds.map(\.x).max() ?? 0, z: triangleBounds.map(\.z).max() ?? 0)
-        let fitted = PlanOutline.fitted(traced, from: (low, high), to: size)
+        let fitted = PlanOutline.fitted(traced, from: bounds, to: size)
         return Piece.outlineProblems(fitted, size: size).isEmpty ? fitted : nil
     }
 }
