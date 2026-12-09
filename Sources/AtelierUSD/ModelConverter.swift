@@ -32,7 +32,8 @@
             do {
                 try FileManager.default.createDirectory(at: given, withIntermediateDirectories: true)
             } catch {
-                throw .toolFailed(tool: "usdextract", reason: error.localizedDescription)
+                throw .toolFailed(
+                    tool: "usdextract", reason: "its folder could not be made: \(error.localizedDescription)")
             }
             // The folder's real path: under a link (`/var` is `/private/var`), `usdextract` cannot write a GLB's
             // textures relative to the layer, and names them inside the source file by its absolute path instead.
@@ -49,7 +50,8 @@
             do {
                 try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
             } catch {
-                throw .toolFailed(tool: "usdextract", reason: error.localizedDescription)
+                throw .toolFailed(
+                    tool: "usdextract", reason: "its folder could not be made: \(error.localizedDescription)")
             }
             defer { try? FileManager.default.removeItem(at: staging) }
             let stem = "model"
@@ -60,7 +62,8 @@
                 do {
                     try FileManager.default.copyItem(at: source.resolvingSymlinksInPath(), to: input)
                 } catch {
-                    throw .toolFailed(tool: "usdextract", reason: error.localizedDescription)
+                    throw .toolFailed(
+                        tool: "usdextract", reason: "the model could not be copied in: \(error.localizedDescription)")
                 }
             }
             _ = try run("usdextract", [input.path, "--out", folder.path], in: folder, names: [staging, folder])
@@ -121,26 +124,37 @@
         static func run(
             _ tool: String, _ arguments: [String], in folder: URL, names: [URL], allowFailure: Bool = false
         ) throws(ModelConversionError) -> ToolResult {
-            let process = Process()
-            process.executableURL = URL(fileURLWithPath: "/usr/bin/\(tool)")
-            process.arguments = arguments
-            process.currentDirectoryURL = folder
             let log = FileManager.default.temporaryDirectory.appending(path: "DrawingRoom-\(tool)-\(UUID().uuidString)")
             FileManager.default.createFile(atPath: log.path, contents: nil)
             defer { try? FileManager.default.removeItem(at: log) }
             guard let handle = try? FileHandle(forWritingTo: log) else {
                 throw .toolFailed(tool: tool, reason: "its output could not be kept")
             }
-            process.standardOutput = handle
-            process.standardError = handle
-            process.standardInput = FileHandle.nullDevice
             let finished = DispatchSemaphore(value: 0)
-            process.terminationHandler = { _ in finished.signal() }
+            func makeProcess() -> Process {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/\(tool)")
+                process.arguments = arguments
+                process.currentDirectoryURL = folder
+                process.standardOutput = handle
+                process.standardError = handle
+                process.standardInput = FileHandle.nullDevice
+                process.terminationHandler = { _ in finished.signal() }
+                return process
+            }
+            var process = makeProcess()
             do {
                 try process.run()
             } catch {
-                try? handle.close()
-                throw .toolFailed(tool: tool, reason: error.localizedDescription)
+                // A launch can fail once under load (`posix_spawn` answering "Bad address" while many tests start
+                // processes at once): it is tried again once, with a fresh process.
+                process = makeProcess()
+                do {
+                    try process.run()
+                } catch {
+                    try? handle.close()
+                    throw .toolFailed(tool: tool, reason: "it could not be started: \(error.localizedDescription)")
+                }
             }
             if finished.wait(timeout: .now() + toolTimeout) == .timedOut {
                 process.terminate()
