@@ -64,4 +64,41 @@ struct EvalRunStoreTests {
         try store.append(retried)
         #expect(store.outcomes() == [retried])
     }
+
+    /// A `run.json` written before decision 471 stored a canceled run's status as `cancelled`: it still loads, reads
+    /// as `canceled` in the report, and is written back with only the new spelling.
+    @Test func aRunWrittenWithTheOldCanceledSpellingStillLoads() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = EvalRunStore(root: directory)
+        let info = RunInfo(
+            name: "night one", startedAt: Date(timeIntervalSince1970: 1_790_000_000), models: ["m"],
+            cases: [livingRectCase("living-rect--a")], attachPlanImage: false, status: .canceled)
+        try store.writeRunInfo(info)
+        let written = try String(contentsOf: store.runInfoURL, encoding: .utf8)
+        #expect(written.contains(#""status" : "canceled""#))
+        try Data(written.replacingOccurrences(of: #""canceled""#, with: #""cancelled""#).utf8)
+            .write(to: store.runInfoURL)
+
+        let read = try store.runInfo()
+        #expect(read.status == .canceled)
+        #expect(read == info)
+        try store.writeReport()
+        let report = try String(contentsOf: store.reportURL, encoding: .utf8)
+        #expect(report.contains("Status: canceled."))
+        #expect(!report.contains("cancelled"))
+
+        try store.writeRunInfo(read)
+        let rewritten = try String(contentsOf: store.runInfoURL, encoding: .utf8)
+        #expect(rewritten.contains(#""status" : "canceled""#) && !rewritten.contains("cancelled"))
+    }
+
+    @Test func anUnknownRunStatusIsRefused() throws {
+        let data = Data(#"["canceling"]"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode([RunStatus].self, from: data) }
+        #expect(
+            try JSONDecoder().decode([RunStatus].self, from: Data(#"["cancelled", "completed"]"#.utf8)) == [
+                .canceled, .completed,
+            ])
+    }
 }

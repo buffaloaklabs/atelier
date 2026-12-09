@@ -39,7 +39,7 @@
             #expect(model.houseRenameError == nil)
         }
 
-        /// `house.json` has no lock, so a rename never overlaps another write that reaches it (decision 418).
+        /// A rename never overlaps another write in the window that reaches the house (decision 418).
         @Test func renameWaitsForAnotherHouseWrite() async throws {
             let house = try smallFixtureHouse()
             let model = StudioModel(house: house, playbook: nil)
@@ -57,6 +57,29 @@
             #expect(await !model.renameHouse(to: "Elm Street"))
             model.isRenamingHouse = false
             #expect(model.canRenameHouse)
+        }
+
+        /// A second Return while the rename writes returns quietly: the sheet shows no refusal before the first write
+        /// closes it (the blueprint review's N1; decision 473). Another write under way still says why.
+        @Test func aSecondReturnDuringTheRenameSaysNothing() async throws {
+            let model = StudioModel(house: try smallFixtureHouse(), playbook: nil)
+            model.openRenameHouse()
+            model.isRenamingHouse = true
+            #expect(await !model.renameHouse(to: "Elm Street"))
+            #expect(model.houseRenameError == nil)
+            model.isRenamingHouse = false
+            model.isAnswering = true
+            #expect(await !model.renameHouse(to: "Elm Street"))
+            #expect(model.houseRenameError != nil)
+        }
+
+        /// Rename House says why it is off in the import mode, and nothing otherwise (the blueprint review's N2).
+        @Test func renameHouseSaysWhyItIsOffInTheImportMode() throws {
+            let model = StudioModel(house: try smallFixtureHouse(), playbook: nil)
+            #expect(model.renameHouseUnavailableReason == nil)
+            model.mode = .importing
+            #expect(!model.canRenameHouse)
+            #expect(model.renameHouseUnavailableReason == StudioModel.renameHouseInImportReason)
         }
 
         @Test func renameWaitsForOtherSheets() throws {

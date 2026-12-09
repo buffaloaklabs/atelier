@@ -104,7 +104,7 @@
             let status = try await run.value
             // Far below the stand-in's 60 s, but loose: the rest of the suite can keep the cooperative pool busy.
             #expect(clock.now - interruptedAt < .seconds(30))
-            #expect(status == .cancelled)
+            #expect(status == .canceled)
             for _ in 0..<100 where !started.joined().allSatisfy({ kill($0, 0) == -1 }) {
                 try await Task.sleep(for: .milliseconds(50))
             }
@@ -115,7 +115,7 @@
             #expect(store.outcomes().isEmpty)
             #expect(try await ledger.subscriptionCallsUsed == 2)
             #expect(try await ledger.entries.allSatisfy { $0.outcome == .failed })
-            #expect(try store.runInfo().status == .cancelled)
+            #expect(try store.runInfo().status == .canceled)
         }
     }
 #endif

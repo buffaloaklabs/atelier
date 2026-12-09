@@ -503,7 +503,9 @@
             await pendingEdit?.value
             // The window draws its plans once more, at the text scale its canvas was fitted at (decision 420).
             StudioLaunch.watchdog?.reached("choosing the canvas's text scale")
-            await model?.waitForFirstCanvasTextScale()
+            if let problem = await model?.waitForFirstCanvasTextScale() {
+                FileHandle.standardError.write(Data("\(problem)\n".utf8))
+            }
             if options.reshowsSidebar, let model {
                 // The window draws with the sidebar, loses it and gets it back, each after a drawn frame or two.
                 StudioLaunch.watchdog?.reached("hiding and showing the sidebar")

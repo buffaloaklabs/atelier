@@ -73,7 +73,7 @@
             #expect(elapsed < .seconds(calls / 2))
         }
 
-        @Test func systemSubprocessTerminatesTheChildWhenCancelled() async throws {
+        @Test func systemSubprocessTerminatesTheChildWhenCanceled() async throws {
             let directory = FileManager.default.temporaryDirectory.appending(path: "atelier-cancel-\(UUID())")
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: directory) }

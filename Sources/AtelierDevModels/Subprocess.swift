@@ -102,7 +102,7 @@
                     call.start(continuation)
                 }
             } onCancel: {
-                call.stop(.cancelled)
+                call.stop(.canceled)
             }
         }
     }
@@ -113,7 +113,7 @@
     /// pipes are configured once in `start` before the child launches and afterwards only signaled or read here.
     private final class RunningProcess: @unchecked Sendable {
         enum StopReason {
-            case cancelled
+            case canceled
             case timedOut
         }
 
@@ -157,12 +157,12 @@
             // Counted before the check for an early stop, so `ProcessGroups.terminateAll` either waits for this launch
             // to register its group or runs after the call was stopped, when nothing will launch.
             ProcessGroups.beginLaunch(in: scope)
-            let cancelledEarly = state.withLock { state in
+            let canceledEarly = state.withLock { state in
                 state.continuation = continuation
                 return state.stopReason != nil
             }
             // Canceled before anything launched: nothing to terminate.
-            guard !cancelledEarly else {
+            guard !canceledEarly else {
                 ProcessGroups.endLaunch(in: scope)
                 return finish()
             }
@@ -277,7 +277,7 @@
                 let outcome: Result<SubprocessOutput, any Error>
                 if let reason = state.stopReason {
                     guard state.status != nil || !state.launched else { return nil }
-                    outcome = .failure(reason == .cancelled ? CancellationError() : CLIModelError.timedOut(timeout))
+                    outcome = .failure(reason == .canceled ? CancellationError() : CLIModelError.timedOut(timeout))
                 } else {
                     guard let status = state.status, state.stdoutClosed, state.stderrClosed else { return nil }
                     outcome = .success(SubprocessOutput(stdout: state.stdout, stderr: state.stderr, status: status))

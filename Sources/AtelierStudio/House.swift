@@ -5,14 +5,18 @@ import Foundation
 /// house's name and its rooms in order) and one `<slug>.atelier` project package per room beside it (decision 252).
 ///
 /// `house.json` is written whole with `ContractCoding.encoder` through an atomic replace, and read again for every
-/// question, so nothing here caches it. The studio app is its only writer in M4, so there is no lock around a
-/// read-modify-write of it; each room's package keeps its own locks (`ProjectStore`). A `house.json` with a newer
-/// `schemaVersion` than this build reads is refused, never guessed at.
+/// question, so nothing here caches it. Every read-modify-write of it (`openOrCreate`'s first write, `addRoom`, `rename`,
+/// `moveRoom`) holds an exclusive `flock` on `<house>/.lock`, so two writers, in one process or two, never lose each
+/// other's change (decision 472); a plain read takes no lock, since the replace is atomic. Each room's package keeps its
+/// own locks (`ProjectStore`). A `house.json` with a newer `schemaVersion` than this build reads is refused, never
+/// guessed at.
 public struct House: Sendable {
     /// The house directory.
     public let url: URL
 
     static let manifestFile = "house.json"
+    /// The file every writer of `house.json` locks (decision 472).
+    static let lockFile = ".lock"
     static let packageExtension = "atelier"
     /// The longest room slug, as `HouseManifest.slugPattern` allows.
     static let maximumSlugLength = 80
@@ -45,8 +49,13 @@ public struct House: Sendable {
         } catch {
             throw .unwritable(path: url.path, reason: error.localizedDescription)
         }
-        try house.write(HouseManifest(name: name, rooms: []))
-        return house
+        // Another writer may have created it since the check above; under the lock, the first one's name stands.
+        try house.withManifestLock { () throws(HouseError) in
+            if !FileManager.default.fileExists(atPath: house.manifestURL.path) {
+                try house.write(HouseManifest(name: name, rooms: []))
+            }
+        }
+        return try open(at: url)
     }
 
     /// `house.json`, read and validated.
@@ -102,6 +111,10 @@ public struct House: Sendable {
     /// manifest lists, which the next slug steps past.
     @discardableResult
     public func addRoom(_ room: Room, name: String) throws(HouseError) -> HouseRoom {
+        try withManifestLock { () throws(HouseError) in try addRoomLocked(room, name: name) }
+    }
+
+    private func addRoomLocked(_ room: Room, name: String) throws(HouseError) -> HouseRoom {
         var manifest = try manifest()
         let slug = uniqueSlug(for: name, in: manifest)
         let packageURL = packageURL(slug)
@@ -122,24 +135,28 @@ public struct House: Sendable {
     public func rename(to name: String) throws(HouseError) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw .emptyName }
-        var manifest = try manifest()
-        manifest.name = trimmed
-        do {
-            manifest = try manifest.validated()
-        } catch {
-            throw .invalid(file: House.manifestFile, reason: error.description)
+        return try withManifestLock { () throws(HouseError) in
+            var manifest = try manifest()
+            manifest.name = trimmed
+            do throws(ValidationError) {
+                manifest = try manifest.validated()
+            } catch {
+                throw .invalid(file: House.manifestFile, reason: error.description)
+            }
+            try write(manifest)
+            return trimmed
         }
-        try write(manifest)
-        return trimmed
     }
 
     /// Moves the room `slug` so it stands at `index` in the new order; an index past either end is taken as that end.
     public func moveRoom(_ slug: String, to index: Int) throws(HouseError) {
-        var manifest = try manifest()
-        guard let current = manifest.rooms.firstIndex(of: slug) else { throw .unknownRoom(slug: slug) }
-        manifest.rooms.remove(at: current)
-        manifest.rooms.insert(slug, at: min(max(index, 0), manifest.rooms.count))
-        try write(manifest)
+        try withManifestLock { () throws(HouseError) in
+            var manifest = try manifest()
+            guard let current = manifest.rooms.firstIndex(of: slug) else { throw .unknownRoom(slug: slug) }
+            manifest.rooms.remove(at: current)
+            manifest.rooms.insert(slug, at: min(max(index, 0), manifest.rooms.count))
+            try write(manifest)
+        }
     }
 
     // MARK: Slugs
@@ -158,6 +175,24 @@ public struct House: Sendable {
     // MARK: Files
 
     var manifestURL: URL { url.appending(path: House.manifestFile) }
+
+    var lockURL: URL { url.appending(path: House.lockFile) }
+
+    /// Runs `body` holding an exclusive `flock` on `<house>/.lock`, as `ProjectStore` locks its manifest: every
+    /// read-modify-write of `house.json` goes through it (decision 472). `flock` locks an open file description, so two
+    /// writers in one process exclude each other as two processes do.
+    func withManifestLock<Result>(_ body: () throws(HouseError) -> Result) throws(HouseError) -> Result {
+        let lockPath = lockURL.path
+        let descriptor = Darwin.open(lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else { throw .unwritable(path: lockPath, reason: String(cString: strerror(errno))) }
+        defer { close(descriptor) }
+        while flock(descriptor, LOCK_EX) != 0 {
+            let code = errno
+            guard code == EINTR else { throw .unwritable(path: lockPath, reason: String(cString: strerror(code))) }
+        }
+        defer { flock(descriptor, LOCK_UN) }
+        return try body()
+    }
 
     func packageURL(_ slug: String) -> URL {
         url.appending(path: "\(slug).\(House.packageExtension)")

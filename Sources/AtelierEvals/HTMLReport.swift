@@ -162,7 +162,7 @@ public enum HTMLReport {
         case .stoppedAtBudget: "stopped at the budget cap"
         case .stoppedAtLimit: "stopped by a model's usage limit"
         case .completedWithErrors: "completed with errors"
-        case .cancelled: "cancelled"
+        case .canceled: "canceled"
         }
     }
 

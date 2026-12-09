@@ -120,8 +120,8 @@
             #expect(try await entries().isEmpty)
         }
 
-        /// Cancelling the task that asked stops the call: the model's reply is never waited out (the review's I3).
-        @Test func cancellingStopsTheCall() async throws {
+        /// Canceling the task that asked stops the call: the model's reply is never waited out (the review's I3).
+        @Test func cancelingStopsTheCall() async throws {
             let sawCancel = Locked(false)
             let model = ScriptedLanguageModel { _ in
                 for _ in 0..<500 {

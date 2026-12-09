@@ -16,11 +16,11 @@ struct DesignProfileTests {
 
     @Test func theSchemaRefusesAnUnknownKey() throws {
         var object = try jsonObject(ContractCoding.encoder.encode(ProfileTestSupport.sample()))
-        object["colour"] = "red"
+        object["color"] = "red"
         let data = try JSONSerialization.data(withJSONObject: object)
         let issues = JSONSchemaValidator.validate(
             data, against: DesignProfile.jsonSchema, definitions: ContractSchemas.definitions)
-        #expect(issues.map(\.path) == ["/colour"])
+        #expect(issues.map(\.path) == ["/color"])
     }
 
     @Test func targetFindsTheTendencyForAMeasure() {
@@ -479,7 +479,7 @@ struct DesignProfileTests {
     }
 
     @Test func anUnknownKeyOrAGuidanceKeyInTheFrontMatterIsRefused() throws {
-        for (extra, pointer) in [("colour: red\n", "/colour"), ("avoid: []\n", "/avoid")] {
+        for (extra, pointer) in [("color: red\n", "/color"), ("avoid: []\n", "/avoid")] {
             let text = ProfileTestSupport.file(frontMatter: ProfileTestSupport.sampleFrontMatter + extra)
             let error = try #require(throws: PlaybookError.self) { try DesignProfile.parse(text, path: "p.md") }
             guard case .invalidProfile(let path, let issues) = error else {

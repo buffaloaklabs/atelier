@@ -157,7 +157,7 @@ public actor BudgetLedger {
         }
     }
 
-    /// Removes a reservation whose call never started, such as one made just as the run was cancelled, so it is not
+    /// Removes a reservation whose call never started, such as one made just as the run was canceled, so it is not
     /// counted. A call that started must be settled instead.
     public func release(_ reservation: Reservation) {
         try? update { file in
