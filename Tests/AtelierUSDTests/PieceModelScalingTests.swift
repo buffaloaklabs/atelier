@@ -64,8 +64,8 @@ struct PieceModelScalingTests {
                 Issue.record("expected a distortion, got \(error)")
                 return
             }
-            #expect(stretch.width > PieceModelNormalizer.maximumStretch)
-            #expect(error.description.contains("as wide"))
+            #expect(stretch.ratio > PieceModelNormalizer.maximumStretch)
+            #expect(error.description.contains("as wide against its"))
         }
         #expect(!FileManager.default.fileExists(atPath: output.path))
         // Ten times the size on every axis keeps the proportions: written.
@@ -74,12 +74,20 @@ struct PieceModelScalingTests {
         #expect(abs(try PieceModelCheck.measure(modelAt: output).bounds.width - 8.4) < 0.01)
     }
 
-    @Test func stretchIsBoundedAgainstTheUniformScale() {
+    /// The largest axis scale against the smallest is bounded at 2, the uniform part free (the re-review's R2).
+    @Test func stretchIsBoundedLargestAgainstSmallest() {
         #expect(PieceModelNormalizer.stretch(of: SIMD3(1, 1, 1)) == nil)
         #expect(PieceModelNormalizer.stretch(of: SIMD3(100, 100, 100)) == nil)
+        #expect(PieceModelNormalizer.stretch(of: SIMD3(1.03, 1, 0.98)) == nil)
         #expect(PieceModelNormalizer.stretch(of: SIMD3(1.9, 1, 1)) == nil)
+        // A width and depth swapped on a long sofa: 4.9.
         #expect(PieceModelNormalizer.stretch(of: SIMD3(0.375, 1, 2.67)) != nil)
-        #expect(PieceModelNormalizer.stretch(of: SIMD3(5, 1, 1)) != nil)
+        // The bench's 60″ × 16″ given to an 84″ × 38″ × 34″ sofa at the sofa's height: depth squashed 2.4 times
+        // against height, which a bound against the geometric mean let through. With a bench's 18″ height as well,
+        // every axis shrinks and the worst pair is 1.7, within the bound.
+        let sofa = SIMD3(84.0, 34, 38)
+        #expect(PieceModelNormalizer.stretch(of: SIMD3(60, 34, 16) / sofa)?.ratio ?? 0 > 2.3)
+        #expect(PieceModelNormalizer.stretch(of: SIMD3(60, 18, 16) / sofa) == nil)
     }
 
     @Test func withoutASizeNothingChanges() throws {

@@ -111,8 +111,8 @@ public enum PieceModelNormalizer {
             let wanted = SIMD3(size.width, size.height, size.depth)
             for axis in 0..<3 where extent[axis] > 1e-9 && wanted[axis] > 0 { fit[axis] = wanted[axis] / extent[axis] }
             // Measured against the model's own proportions, the unscaled source turned: the uniform part of the fit
-            // (units, or a model made a little large) is free, and only the stretch of one axis against the others
-            // is bounded (decision 454).
+            // (units, or a model made a little large) is free, and only the stretch of one axis against another is
+            // bounded (decision 454).
             if let stretch = Self.stretch(of: fit) { throw .distorted(stretch) }
         }
         // Applied right to left: Z up to Y up, units to meters, the turn, the fit to `size`, then the move.
@@ -187,44 +187,41 @@ public enum PieceModelNormalizeError: Error, Sendable, Equatable, CustomStringCo
         case .writeFailed(let path, let reason): "Could not write \(path): \(reason)"
         case .distorted(let stretch):
             "The size is far from the model's own proportions: fitting it would make the model "
-                + stretch.words + ". Check the width, depth and height, and the front's turn."
+                + stretch.words + " as it was made. Check the width, depth and height, and the front's turn."
         }
     }
 }
 
 extension PieceModelNormalizer {
-    /// How far each axis's scale may differ from the uniform scale, the geometric mean of the three: up to twice
-    /// it, or down to half (decision 454).
+    /// How much more one axis may be scaled than another: the largest axis scale over the smallest, at most 2
+    /// (decision 454, as the re-review's R2 corrected it).
     public static let maximumStretch = 2.0
 
-    /// Each axis's scale against the uniform scale, when one passes `maximumStretch`.
+    /// The per-axis scales of a fit that one axis stretches past `maximumStretch` against another.
     public struct Stretch: Sendable, Equatable {
-        /// Width, height and depth, each its scale over the uniform one.
+        /// Width, height and depth: each axis's scale.
         public var width: Double
         public var height: Double
         public var depth: Double
 
-        /// "2.7× as deep and 0.4× as wide for its height", the axes past the bound.
+        /// The largest scale over the smallest.
+        public var ratio: Double { max(width, height, depth) / min(width, height, depth) }
+
+        /// "2.4× as deep against its height", from the axes scaled most and least.
         public var words: String {
-            var parts: [String] = []
-            for (ratio, name) in [(width, "wide"), (depth, "deep"), (height, "tall")]
-            where ratio > PieceModelNormalizer.maximumStretch || ratio < 1 / PieceModelNormalizer.maximumStretch {
-                parts.append("\(ratio.formatted(.number.precision(.fractionLength(1))))× as \(name)")
-            }
-            return parts.joined(separator: " and ") + " as its other sides allow"
+            let axes = [(width, "wide", "width"), (height, "tall", "height"), (depth, "deep", "depth")]
+            let most = axes.max { $0.0 < $1.0 }!
+            let least = axes.min { $0.0 < $1.0 }!
+            return "\(ratio.formatted(.number.precision(.fractionLength(1))))× as \(most.1) against its \(least.2)"
         }
     }
 
-    /// The stretch of `fit` (x, y, z scales) when an axis's scale is more than `maximumStretch` times the uniform
-    /// scale, or less than its inverse; `nil` within the bound.
+    /// The stretch of `fit` (x, y, z scales) when its largest axis scale is more than `maximumStretch` times its
+    /// smallest; `nil` within the bound, so a uniform scale, whatever its size, always passes.
     static func stretch(of fit: SIMD3<Double>) -> Stretch? {
-        let uniform = Foundation.cbrt(fit.x * fit.y * fit.z)
-        guard uniform > 0, uniform.isFinite else { return nil }
-        let ratios = fit / uniform
-        let bound = maximumStretch
-        guard (0..<3).contains(where: { ratios[$0] > bound + 1e-9 || ratios[$0] < 1 / bound - 1e-9 }) else {
-            return nil
-        }
-        return Stretch(width: ratios.x, height: ratios.y, depth: ratios.z)
+        let smallest = fit.min()
+        guard smallest > 0, smallest.isFinite, fit.max().isFinite else { return nil }
+        guard fit.max() / smallest > maximumStretch + 1e-9 else { return nil }
+        return Stretch(width: fit.x, height: fit.y, depth: fit.z)
     }
 }
