@@ -1,0 +1,126 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// `ListingParser` over the made-up pages' `ProductPage`s, written by hand from `Fixtures/listings/*.html` as the
+/// loader's script reads them, so the parser is tested without WebKit (decision 434).
+struct ListingParserTests {
+    static func page(_ name: String) throws -> ProductPage {
+        let url = fixtureCatalog.root.appending(path: "listings/pages/\(name).page.json")
+        return try JSONDecoder().decode(ProductPage.self, from: Data(contentsOf: url))
+    }
+
+    @Test func jsonLDProductAnd3DModel() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("jsonld-product-3dmodel"))
+        #expect(listing.name == "Made-Up Lounge Chair")
+        #expect(listing.maker == "Harbor & Pine")
+        #expect(listing.identifiers.map(\.key).contains("mpn:harborpine:HP1234A"))
+        #expect(listing.identifiers.last?.key == "url:https://shop.example.com/p/made-up-lounge-chair")
+        let width = try #require(listing.dimensions.width)
+        #expect(abs(width.value - 0.460375) < 1e-6)
+        #expect(width.quote == "18 1/8\"")
+        #expect(listing.dimensions.size != nil)
+        #expect(listing.price?.value == Money(amount: 80, currency: "USD"))
+        #expect(listing.price?.value.words == "$80.00")
+        #expect(listing.pageModels.count == 3)
+        #expect(listing.pageModels.allSatisfy { $0.format == .glb && $0.source == .jsonLD3DModel })
+        #expect(listing.pageModels.first?.url == "https://models.example.com/made-up-chair/lod1.glb")
+        #expect(
+            listing.photos.prefix(4).map(\.absoluteString)
+                == (1...4).map { "https://images.example.com/made-up-lounge-chair/\($0).jpg" })
+        #expect(listing.photos.count == 5)
+        #expect(listing.productURL == "https://shop.example.com/p/made-up-lounge-chair/")
+    }
+
+    @Test func visibleTextDimensionsAreReadByLetter() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("visible-text-only"))
+        #expect(listing.name == nil)
+        let width = try #require(listing.dimensions.width)
+        let depth = try #require(listing.dimensions.depth)
+        let height = try #require(listing.dimensions.height)
+        #expect(abs(width.value - 1.67132) < 1e-6)
+        #expect(abs(depth.value - 0.82042) < 1e-6)
+        #expect(abs(height.value - 0.82042) < 1e-6)
+        #expect(width.quote.contains("32.3'' H X 65.8'' W X 32.3'' D"))
+        #expect(
+            listing.photos.map(\.absoluteString) == [
+                "https://img.example.com/sofa/a-640.jpg", "https://img.example.com/sofa/b-640.jpg",
+            ])
+        #expect(listing.pageModels.isEmpty)
+        #expect(listing.notes.contains("The page has no 3D model."))
+        #expect(
+            listing.identifiers.map(\.key)
+                == ["url:https://www.example.com/furniture/pdp/northwind-home-made-up-sleeper-sofa-nwh1001.html"])
+    }
+
+    @Test func asinFromURLAndTable() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("asin-detail-table"))
+        let keys = listing.identifiers.map(\.key)
+        #expect(keys.contains("asin:B0TESTASIN"))
+        #expect(!keys.contains { $0.hasPrefix("gtin:") })
+        #expect(listing.dimensions.width.map { abs($0.value - 0.508) < 1e-6 } == true)
+        #expect(listing.dimensions.height.map { abs($0.value - 0.4572) < 1e-6 } == true)
+    }
+
+    @Test func arLinksPreferUSDZ() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("ar-links"))
+        #expect(
+            listing.pageModels == [
+                PageModelLink(
+                    url: "https://models.example.com/made-up-daybed/sofa.usdz", format: .usdz, source: .arLink),
+                PageModelLink(
+                    url: "https://models.example.com/made-up-daybed/sofa-viewer.usdz", format: .usdz,
+                    source: .modelViewer),
+                PageModelLink(
+                    url: "https://models.example.com/made-up-daybed/sofa.glb", format: .glb, source: .modelViewer),
+            ])
+    }
+
+    @Test func microdataGTIN() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("microdata-gtin"))
+        #expect(listing.name == "Made-Up Side Table")
+        #expect(listing.maker == "Larkspur Supply")
+        #expect(listing.identifiers.first?.key == "gtin:04006381333931")
+        #expect(listing.price?.value == Money(amount: 149, currency: "USD"))
+        #expect(listing.dimensions.size.map { abs($0.height - 0.6096) < 1e-6 } == true)
+    }
+
+    @Test func picksThePagesOwnProduct() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("several-products"))
+        #expect(listing.name == "Made-Up Dining Chair")
+        #expect(listing.maker == "Northwind Home")
+        #expect(listing.price?.value == Money(amount: 220, currency: "USD"))
+        #expect(listing.dimensions.width?.quote == "19\"")
+        #expect(listing.dimensions.height?.quote == "33\"")
+        let keys = listing.identifiers.map(\.key)
+        #expect(keys.contains("mpn:northwindhome:NWH2002"))
+        #expect(!keys.contains { $0.hasPrefix("gtin:") || $0.contains("OM9") })
+        #expect(listing.photos.map(\.absoluteString) == ["https://images.example.com/made-up-dining-chair/1.jpg"])
+    }
+
+    @Test func malformedBlockIsNotedAndSkipped() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("malformed-jsonld"))
+        #expect(listing.notes.contains("A JSON-LD block on the page did not parse and was skipped."))
+        #expect(listing.name == "Made-Up Bookcase")
+        #expect(listing.dimensions.width?.value == 0.9)
+        #expect(listing.dimensions.height?.value == 1.8)
+        #expect(listing.dimensions.width?.quote == "90 CMT")
+        #expect(listing.price?.value == Money(amount: 249, currency: "EUR"))
+    }
+
+    @Test func scriptRenderedRecordIsRead() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("script-rendered"))
+        #expect(listing.name == "Made-Up Floor Lamp")
+        #expect(listing.dimensions.height?.quote == "64\"")
+        #expect(listing.dimensions.width.map { abs($0.value - 0.3556) < 1e-6 } == true)
+    }
+
+    @Test func blockedPageYieldsNoProduct() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("blocked"))
+        #expect(listing.name == nil)
+        #expect(listing.notes.contains("No product record was found on the page."))
+        #expect(listing.photos.isEmpty)
+    }
+}

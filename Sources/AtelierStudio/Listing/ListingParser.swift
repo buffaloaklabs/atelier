@@ -1,0 +1,285 @@
+import AtelierCore
+import Foundation
+
+/// Reads a loaded `ProductPage` into a `ProductListing`: the page's own product record (JSON-LD or microdata), its
+/// identifiers, its dimensions and price read by Core, its model links and its photos (decision 434). No model is
+/// asked; anything the page does not say plainly is left for the extraction call to propose (decision 435).
+public enum ListingParser {
+    /// The smallest short side, in pixels, of a page image kept as a photo: 600.
+    public static let minimumPhotoSide = 600
+
+    public static func parse(_ page: ProductPage) -> ProductListing {
+        var notes: [String] = []
+        var nodes: [[String: Any]] = []
+        for text in page.jsonLD {
+            guard let data = text.data(using: .utf8),
+                let object = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+            else {
+                notes.append("A JSON-LD block on the page did not parse and was skipped.")
+                continue
+            }
+            nodes.append(contentsOf: flatten(object))
+        }
+        let canonical = page.canonicalURL.flatMap(ProductIdentifier.canonicalURL)
+        let productNodes = nodes.filter { types(of: $0).contains("Product") }
+        let product = chooseProduct(productNodes, canonical: canonical)
+        if productNodes.count > 1 {
+            notes.append("The page has \(productNodes.count) product records; Drawing Room read the page's own.")
+        }
+        let microdata = page.microdata.first { $0.type.hasSuffix("/Product") || $0.type == "Product" }
+        if product == nil && microdata == nil {
+            notes.append("No product record was found on the page.")
+        }
+
+        var name: String?
+        var maker: String?
+        var gtinTexts: [String] = []
+        var mpn: String?
+        var dimensions = StructuredDimensions()
+        var price: ReadValue<Money>?
+        var productPhotos: [String] = []
+        if let product {
+            name = text(product["name"])
+            maker = brandName(product["brand"]) ?? brandName(product["manufacturer"])
+            gtinTexts = ["gtin14", "gtin13", "gtin12", "gtin8", "gtin"].compactMap { text(product[$0]) }
+            mpn = text(product["mpn"])
+            dimensions.width = length(product["width"])
+            dimensions.depth = length(product["depth"])
+            dimensions.height = length(product["height"])
+            price = offerPrice(product["offers"])
+            productPhotos = imageURLs(product["image"])
+        } else if let microdata {
+            let properties = microdata.properties
+            name = properties["name"]?.first
+            maker = properties["brand"]?.first ?? properties["manufacturer"]?.first
+            gtinTexts = ["gtin14", "gtin13", "gtin12", "gtin8", "gtin"].compactMap { properties[$0]?.first }
+            mpn = properties["mpn"]?.first
+            for (key, path) in [("width", \StructuredDimensions.width), ("depth", \.depth), ("height", \.height)] {
+                if let quote = properties[key]?.first, let meters = ProductDimensions.length(quote) {
+                    dimensions[keyPath: path] = ReadValue(value: meters, quote: quote)
+                }
+            }
+            if let amount = properties["price"]?.first {
+                let currency = properties["priceCurrency"]?.first
+                if let money = ProductPrice.read(amount, defaultCurrency: currency) {
+                    price = ReadValue(value: money, quote: [amount, currency].compactMap { $0 }.joined(separator: " "))
+                }
+            }
+            productPhotos = properties["image"] ?? []
+        }
+        name = name.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+        maker = maker.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+
+        if dimensions.width == nil || dimensions.depth == nil || dimensions.height == nil,
+            let found = visibleDimensions(page.visibleText)
+        {
+            dimensions.width = dimensions.width ?? found.width
+            dimensions.depth = dimensions.depth ?? found.depth
+            dimensions.height = dimensions.height ?? found.height
+        }
+
+        var identifiers: Set<ProductIdentifier> = []
+        for text in gtinTexts {
+            if let gtin = ProductIdentifier.gtin(text) {
+                identifiers.insert(gtin)
+            } else {
+                notes.append("The GTIN '\(text)' is not a valid one and was skipped.")
+            }
+        }
+        if let maker, let mpn, let identifier = ProductIdentifier.makerPart(maker: maker, mpn: mpn) {
+            identifiers.insert(identifier)
+        }
+        if let url = URL(string: page.finalURL), let asin = ProductIdentifier.amazonASIN(from: url) {
+            identifiers.insert(asin)
+        }
+        let productURL = page.canonicalURL.flatMap { Piece.isWebAddress($0) ? $0 : nil } ?? page.finalURL
+        if let canonical {
+            identifiers.insert(canonical)
+        } else if let final = ProductIdentifier.canonicalURL(page.finalURL) {
+            identifiers.insert(final)
+        }
+
+        let models = pageModels(page: page, nodes: nodes, product: product)
+        if models.isEmpty { notes.append("The page has no 3D model.") }
+        let photos = collectPhotos(
+            product: productPhotos, openGraph: page.openGraphImages, images: page.images, base: page.finalURL)
+
+        return ProductListing(
+            name: name, maker: maker, identifiers: identifiers.sorted(), dimensions: dimensions, price: price,
+            pageModels: models, photos: photos, productURL: productURL, visibleText: page.visibleText, notes: notes)
+    }
+
+    // MARK: JSON-LD
+
+    /// The nodes of a JSON-LD document: an object, an array of them, or an object with `@graph`.
+    static func flatten(_ object: Any) -> [[String: Any]] {
+        if let array = object as? [Any] { return array.flatMap(flatten) }
+        guard let dictionary = object as? [String: Any] else { return [] }
+        if let graph = dictionary["@graph"] { return flatten(graph) }
+        return [dictionary]
+    }
+
+    static func types(of node: [String: Any]) -> [String] {
+        if let type = node["@type"] as? String { return [type] }
+        return (node["@type"] as? [Any])?.compactMap { $0 as? String } ?? []
+    }
+
+    /// The page's own product: the one whose `url` or `@id` is the canonical URL, else the first with offers, else the
+    /// first.
+    static func chooseProduct(_ products: [[String: Any]], canonical: ProductIdentifier?) -> [String: Any]? {
+        if let canonical,
+            let own = products.first(where: { node in
+                [node["url"], node["@id"]].contains { value in
+                    (value as? String).flatMap(ProductIdentifier.canonicalURL) == canonical
+                }
+            })
+        {
+            return own
+        }
+        return products.first { $0["offers"] != nil } ?? products.first
+    }
+
+    static func text(_ value: Any?) -> String? {
+        switch value {
+        case let string as String: string
+        case let number as NSNumber: number.stringValue
+        case let array as [Any]: array.lazy.compactMap { text($0) }.first
+        default: nil
+        }
+    }
+
+    static func brandName(_ value: Any?) -> String? {
+        if let dictionary = value as? [String: Any] { return text(dictionary["name"]) }
+        if let array = value as? [Any] { return array.lazy.compactMap { brandName($0) }.first }
+        return text(value)
+    }
+
+    static func length(_ value: Any?) -> ReadValue<Double>? {
+        if let quote = text(value), let meters = ProductDimensions.length(quote) {
+            return ReadValue(value: meters, quote: quote)
+        }
+        guard let quantity = value as? [String: Any], let unit = quantity["unitCode"] as? String else { return nil }
+        let number: Double? =
+            (quantity["value"] as? NSNumber)?.doubleValue ?? (quantity["value"] as? String).flatMap(Double.init)
+        guard let number, let meters = ProductDimensions.length(value: number, unitCode: unit) else { return nil }
+        return ReadValue(value: meters, quote: "\(text(quantity["value"]) ?? String(number)) \(unit)")
+    }
+
+    static func offerPrice(_ value: Any?) -> ReadValue<Money>? {
+        let offers: [[String: Any]] =
+            (value as? [[String: Any]]) ?? (value as? [String: Any]).map { [$0] } ?? []
+        for offer in offers {
+            let currency = text(offer["priceCurrency"])
+            if let amount = text(offer["price"]) ?? text(offer["lowPrice"]),
+                let money = ProductPrice.read(amount, defaultCurrency: currency)
+            {
+                return ReadValue(value: money, quote: [amount, currency].compactMap { $0 }.joined(separator: " "))
+            }
+            if let specification = offer["priceSpecification"], let nested = offerPrice(specification) {
+                return nested
+            }
+        }
+        return nil
+    }
+
+    static func imageURLs(_ value: Any?) -> [String] {
+        switch value {
+        case let string as String: [string]
+        case let array as [Any]: array.flatMap(imageURLs)
+        case let object as [String: Any]: [text(object["url"]) ?? text(object["contentUrl"])].compactMap { $0 }
+        default: []
+        }
+    }
+
+    // MARK: Visible text
+
+    /// The first line of the visible text holding at least two lengths named by letter or word, as Core reads an
+    /// overall dimensions run (`ProductDimensions.overall`).
+    static func visibleDimensions(_ text: String) -> StructuredDimensions? {
+        let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        var best: StructuredDimensions?
+        var bestCount = 0
+        for line in lines where line.count <= 300 && line.contains(where: \.isNumber) {
+            let run = ProductDimensions.overall(line)
+            let count = [run.width, run.depth, run.height].compactMap { $0 }.count
+            guard count >= 2, count > bestCount else { continue }
+            let quote = String(line.prefix(200))
+            best = StructuredDimensions(
+                width: run.width.map { ReadValue(value: $0, quote: quote) },
+                depth: run.depth.map { ReadValue(value: $0, quote: quote) },
+                height: run.height.map { ReadValue(value: $0, quote: quote) })
+            bestCount = count
+            if count == 3 { break }
+        }
+        return best
+    }
+
+    // MARK: Models and photos
+
+    static func pageModels(page: ProductPage, nodes: [[String: Any]], product: [String: Any]?) -> [PageModelLink] {
+        var links: [PageModelLink] = []
+        func add(_ raw: String?, _ format: PageModelLink.Format?, _ source: PageModelLink.Source) {
+            guard let raw, let url = absolute(raw, base: page.finalURL), let format,
+                !links.contains(where: { $0.url == url })
+            else { return }
+            links.append(PageModelLink(url: url, format: format, source: source))
+        }
+        for link in page.arLinks { add(link, format(of: link) ?? .usdz, .arLink) }
+        for viewer in page.modelViewers { add(viewer.iosSrc, .usdz, .modelViewer) }
+        var models = nodes.filter { types(of: $0).contains("3DModel") }
+        if let subject = product?["subjectOf"] {
+            models += flatten(subject).filter { types(of: $0).contains("3DModel") }
+        }
+        for model in models {
+            let encodings = flatten(model["encoding"] ?? [Any]())
+            for encoding in encodings {
+                let url = text(encoding["contentUrl"]) ?? text(encoding["url"])
+                let declared = text(encoding["encodingFormat"])?.lowercased() ?? ""
+                let kind: PageModelLink.Format? =
+                    declared.contains("usdz")
+                    ? .usdz : declared.contains("gltf-binary") ? .glb : url.flatMap(format(of:))
+                add(url, kind, .jsonLD3DModel)
+            }
+        }
+        for viewer in page.modelViewers { add(viewer.src, viewer.src.flatMap(format(of:)) ?? .glb, .modelViewer) }
+        return links
+    }
+
+    static func format(of url: String) -> PageModelLink.Format? {
+        let path = URLComponents(string: url)?.path.lowercased() ?? url.lowercased()
+        if path.hasSuffix(".usdz") { return .usdz }
+        if path.hasSuffix(".glb") { return .glb }
+        return nil
+    }
+
+    static func collectPhotos(product: [String], openGraph: [String], images: [ProductPage.PageImage], base: String)
+        -> [URL]
+    {
+        let large = images.filter { min($0.width, $0.height) >= minimumPhotoSide }.map(\.url)
+        var seen: Set<String> = []
+        var photos: [URL] = []
+        for raw in product + openGraph + large {
+            guard let absolute = absolute(raw, base: base), let url = URL(string: absolute) else { continue }
+            var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+            components?.query = nil
+            components?.fragment = nil
+            let key = components?.string ?? absolute
+            guard seen.insert(key).inserted else { continue }
+            photos.append(url)
+            if photos.count == ProductListing.maximumPhotos { break }
+        }
+        return photos
+    }
+
+    /// `raw` resolved against `base` when relative; `nil` unless the result is an `http` or `https` address.
+    static func absolute(_ raw: String, base: String) -> String? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed, relativeTo: URL(string: base)) else { return nil }
+        let absolute = url.absoluteString
+        return Piece.isWebAddress(absolute) ? absolute : nil
+    }
+
+    static func clean(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+}

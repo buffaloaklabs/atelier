@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- Made up for Drawing Room's tests: no text, markup, URL, name or image comes from a real retailer. It models a page
+     whose product record and dimensions are inserted by a script after the document loads. It also tries a request to a
+     made-up tracker and marks the page only when that request succeeds, so a test can see requests are blocked. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Made-Up Floor Lamp</title>
+<link rel="canonical" href="https://shop.example.com/p/made-up-floor-lamp">
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  var record = document.createElement("script");
+  record.type = "application/ld+json";
+  record.textContent = JSON.stringify({
+    "@context": "https://schema.org", "@type": "Product", "name": "Made-Up Floor Lamp",
+    "brand": {"@type": "Brand", "name": "Northwind Home"}, "sku": "NWH-L1",
+    "height": "64\"", "offers": {"@type": "Offer", "price": "189.00", "priceCurrency": "USD"}
+  });
+  document.head.appendChild(record);
+  var text = document.createElement("p");
+  text.textContent = "Overall: 14\" W x 14\" D x 64\" H";
+  document.body.appendChild(text);
+  fetch("https://tracker.example.com/beacon").then(function () { window.__madeUpBeacon = "sent"; }, function () {});
+});
+</script>
+</head>
+<body><h1>Made-Up Floor Lamp</h1></body>
+</html>
