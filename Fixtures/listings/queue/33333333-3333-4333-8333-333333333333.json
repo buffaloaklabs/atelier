@@ -1,0 +1,23 @@
+{
+  "id": "33333333-3333-4333-8333-333333333333",
+  "page": {
+    "arLinks": [],
+    "finalURL": "https://shop.example.com/p/refusal",
+    "images": [
+      {
+        "alt": "",
+        "height": 0,
+        "url": "https://shop.example.com/p/wall-logo.svg",
+        "width": 0
+      }
+    ],
+    "jsonLD": [],
+    "microdata": [],
+    "modelViewers": [],
+    "openGraphImages": [],
+    "title": "",
+    "visibleText": ""
+  },
+  "schemaVersion": 1,
+  "sentAt": "2026-10-20T15:00:00.000Z"
+}

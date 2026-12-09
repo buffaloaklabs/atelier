@@ -4,7 +4,8 @@ import Foundation
 /// The local model catalog: `ATELIER_DATA_DIR/catalog/`, shared across houses (decision 430).
 ///
 /// `<id>/entry.json` (`CatalogEntry`), `<id>/model.usdz`, `<id>/model.full.usdz` when there is one, and
-/// `<id>/photos/<n>.<ext>`; `pending/<taskID>.json` holds paid generations not yet downloaded. A new entry is written
+/// `<id>/photos/<n>.<ext>`; `pending/<taskID>.json` holds paid generations not yet downloaded, and `queue/` the pages
+/// Send to Drawing Room captured (decision 501). A new entry is written
 /// whole into a hidden temporary folder in `catalog/` and renamed into place; a changed `entry.json` is written through
 /// a temporary file and a rename. `catalog/` and each entry folder must be real folders, not links, and `entry.json`
 /// at most 1 MiB. A model is copied in under `PieceCatalog`'s rules for a dropped model (a regular `.usdz` file
@@ -15,6 +16,10 @@ public struct LocalProductCatalog: ProductCatalogStoring {
     public static let maximumEntryBytes: Int64 = 1024 * 1024
     static let entryFile = "entry.json"
     static let pendingFolder = "pending"
+    /// Send to Drawing Room's waiting products (`ListingQueue`; decision 501): never an entry.
+    static let queueFolder = "queue"
+    /// The folders in `catalog/` that are not entries, whose names no entry takes.
+    static let reservedNames: Set<String> = [pendingFolder, queueFolder]
 
     /// The `catalog/` folder.
     public let url: URL
@@ -48,7 +53,7 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         var entries: [CatalogEntry] = []
         var problems: [String] = []
         for name in names.sorted()
-        where !name.hasPrefix(".") && name != LocalProductCatalog.pendingFolder {
+        where !name.hasPrefix(".") && !LocalProductCatalog.reservedNames.contains(name) {
             do {
                 entries.append(try readEntry(id: name))
             } catch {
@@ -146,14 +151,7 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         guard let first = identifiers.first else { throw .invalid("a new entry needs a product identifier") }
         let stem = CatalogEntry.makeID(name: draft.name, maker: draft.maker, firstIdentifier: first)
         try prepareFolder()
-        // Two variants of one page with no stronger identifier make the same ID; the later one is numbered.
-        var id = stem
-        var number = 2
-        while FileKind.of(url.appending(path: id)) != .missing {
-            guard number <= 99 else { throw .invalid("an entry named '\(stem)' is already in the catalog") }
-            id = "\(stem)-\(number)"
-            number += 1
-        }
+        let id = try freeID(for: stem)
         let destination = url.appending(path: id)
         for model in [workingModel] + (fullModel.map { [$0] } ?? []) {
             do {
@@ -358,6 +356,19 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         } catch {
             throw .writeFailed(path: file.path, reason: error.localizedDescription)
         }
+    }
+
+    /// `stem`, else `stem-2` and up: two variants of one page with no stronger identifier make the same ID, and the
+    /// later one is numbered; a reserved folder's name (`pending`, `queue`) is never taken.
+    func freeID(for stem: String) throws(CatalogError) -> String {
+        var id = stem
+        var number = 2
+        while LocalProductCatalog.reservedNames.contains(id) || FileKind.of(url.appending(path: id)) != .missing {
+            guard number <= 99 else { throw .invalid("an entry named '\(stem)' is already in the catalog") }
+            id = "\(stem)-\(number)"
+            number += 1
+        }
+        return id
     }
 
     // MARK: Files

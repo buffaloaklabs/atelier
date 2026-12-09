@@ -237,4 +237,21 @@ struct LocalProductCatalogTests {
         #expect(read.planOutline == outline)
         #expect(read.outlineBounds == bounds)
     }
+
+    /// `catalog/queue/` holds Send to Drawing Room's waiting products, never an entry (decision 501).
+    @Test func theQueueFolderIsNotAnEntry() throws {
+        let catalog = LocalProductCatalog(url: try temporaryDirectory())
+        try FileManager.default.createDirectory(
+            at: catalog.url.appending(path: "queue"), withIntermediateDirectories: true)
+        let scan = catalog.scan()
+        #expect(scan.entries.isEmpty && scan.problems.isEmpty)
+    }
+
+    /// `CatalogEntry.makeID` always ends in a hash, so no product makes `queue`; the reservation is checked directly.
+    @Test func aNewEntryNeverTakesTheQueuesName() throws {
+        let catalog = LocalProductCatalog(url: try temporaryDirectory())
+        #expect(try catalog.freeID(for: "queue") == "queue-2")
+        #expect(try catalog.freeID(for: "pending") == "pending-2")
+        #expect(try catalog.freeID(for: "made-up-chair-0123456789") == "made-up-chair-0123456789")
+    }
 }
