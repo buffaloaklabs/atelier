@@ -52,4 +52,28 @@ struct StudioServicesImportTests {
         }
         #expect(found.isEmpty, "\(found)")
     }
+
+    /// Nor may a test run Object Capture, which takes minutes of the Mac's processor and graphics: no file under
+    /// `Tests/` names the live processor or the session, and every test that runs `atelier pieces capture` binds
+    /// `PiecesCommand.processor` to a stand-in (decision 428).
+    @Test func noTestRunsPhotogrammetry() throws {
+        let forbidden = [
+            "PhotogrammetryCaptureProcessor" + "(", "Photogrammetry" + "Session", "AtelierObject" + "Capture",
+        ]
+        var found: [String] = []
+        let files = FileManager.default.enumerator(at: Self.testsRoot, includingPropertiesForKeys: nil)
+        while let url = files?.nextObject() as? URL {
+            guard url.pathExtension == "swift", url.lastPathComponent != "StudioServicesImportTests.swift" else {
+                continue
+            }
+            let text = try String(contentsOf: url, encoding: .utf8)
+            for name in forbidden where text.contains(name) {
+                found.append("\(url.lastPathComponent): \(name)")
+            }
+            if text.contains("\"pieces\", \"capture\""), !text.contains("$processor" + ".withValue") {
+                found.append("\(url.lastPathComponent): runs pieces capture without a stand-in")
+            }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
 }
