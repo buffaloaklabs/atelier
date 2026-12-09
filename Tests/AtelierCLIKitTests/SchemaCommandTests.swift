@@ -18,7 +18,8 @@ struct SchemaCommandTests {
         let written = try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
         #expect(
             written == [
-                "DesignBrief.schema.json", "DesignIntent.schema.json", "DesignProfile.schema.json",
+                "CatalogEntry.schema.json", "DesignBrief.schema.json", "DesignIntent.schema.json",
+                "DesignProfile.schema.json",
                 "EditOperation.schema.json", "GroundTruth.schema.json", "HistoryEntry.schema.json",
                 "HouseManifest.schema.json", "Layout.schema.json", "PieceList.schema.json",
                 "ProjectManifest.schema.json",
