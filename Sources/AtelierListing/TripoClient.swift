@@ -182,7 +182,8 @@
 
         /// Sends `request` with the key, waiting once for a 429's reset; a non-zero `code` or a status other than 2xx
         /// is `.rejected` with Tripo's message, the key removed from it. With `answerMayBeLost`, a transport failure,
-        /// timeout or cancel once the request may have left is `.outcomeUnknown`, since the service may have acted on it.
+        /// timeout or cancel once the request may have left, or a status outside 2xx and 4xx without Tripo's own non-zero
+        /// `code`, is `.outcomeUnknown`, since the service may have acted on it.
         private func send(_ request: HTTPRequest, key: String, answerMayBeLost: Bool = false)
             async throws(GenerationError) -> [String: Any]
         {
@@ -214,7 +215,16 @@
                     continue
                 }
                 let object = (try? JSONSerialization.jsonObject(with: response.body)) as? [String: Any] ?? [:]
-                let code = (object["code"] as? NSNumber)?.intValue ?? (response.status == 200 ? 0 : -1)
+                let tripoCode = (object["code"] as? NSNumber)?.intValue
+                // On the create call only Tripo's own refusal, a 4xx (a 429 included) or a non-zero `code` in its
+                // body, is certain; any other status, such as a gateway's 502 or 504 after the task was accepted, may
+                // hide a charge (decision 453).
+                if answerMayBeLost, !(200..<300).contains(response.status), !(400..<500).contains(response.status),
+                    tripoCode == nil || tripoCode == 0
+                {
+                    throw .outcomeUnknown("the service answered with status \(response.status)")
+                }
+                let code = tripoCode ?? (response.status == 200 ? 0 : -1)
                 guard (200..<300).contains(response.status), code == 0 else {
                     let message =
                         object["message"] as? String ?? object["msg"] as? String ?? "status \(response.status)"

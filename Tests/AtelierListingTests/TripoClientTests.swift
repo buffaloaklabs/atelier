@@ -125,6 +125,32 @@
             }
         }
 
+        /// A gateway's 5xx on the create call, without Tripo's own code, may hide an accepted task: held as charged.
+        /// A 5xx carrying Tripo's non-zero code, and a 4xx, are refusals (the re-review's R1).
+        @Test func aGatewayErrorOnCreateIsCountedAsCharged() async throws {
+            let photo = try photo()
+            let gateway = StandInTransport([
+                Self.files: Self.response("upload"),
+                Self.create: .body(Data("<html>Bad Gateway</html>".utf8), status: 502),
+            ])
+            await #expect(throws: GenerationError.outcomeUnknown("the service answered with status 502")) {
+                _ = try await client(gateway).submit(photo: photo, options: GenerationOptions())
+            }
+            let tripo = StandInTransport([
+                Self.files: Self.response("upload"),
+                Self.create: .body(Data(#"{"code": 1000, "message": "Made-up server error"}"#.utf8), status: 500),
+            ])
+            await #expect(throws: GenerationError.rejected(code: 1000, message: "Made-up server error")) {
+                _ = try await client(tripo).submit(photo: photo, options: GenerationOptions())
+            }
+            let client400 = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: .body(Data("bad request".utf8), status: 400),
+            ])
+            await #expect(throws: GenerationError.rejected(code: 400, message: "status 400")) {
+                _ = try await client(client400).submit(photo: photo, options: GenerationOptions())
+            }
+        }
+
         @Test func aFailedUploadOrARefusedCreateIsNotCharged() async throws {
             let photo = try photo()
             let upload = StandInTransport([Self.files: .failure(.unreachable("made-up reset"))])
