@@ -74,8 +74,8 @@
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    Button("Turn Left 90°", systemImage: "rotate.left") { model.turnCapture(by: 90) }
-                    Button("Turn Right 90°", systemImage: "rotate.right") { model.turnCapture(by: -90) }
+                    Button("90° Left", systemImage: "rotate.left") { model.turnCapture(by: 90) }
+                    Button("90° Right", systemImage: "rotate.right") { model.turnCapture(by: -90) }
                     Button("1° Left") { model.turnCapture(by: 1) }
                         .help("Turn left by one degree")
                     Button("1° Right") { model.turnCapture(by: -1) }
