@@ -82,4 +82,21 @@ struct ListingGuardTests {
         }
         #expect(found.isEmpty, "\(found)")
     }
+
+    /// `atelier listing read` looks a product up in the data directory's dataset index unless a lookup is bound, so
+    /// every test that runs it binds one, and no test logs to the owner's data directory (decision 452).
+    @Test func noTestLooksUpTheOwnersDatasets() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() {
+            let runsRead =
+                text.contains("\"listing\", " + "\"read\"") || text.contains("ListingCommand.Read" + ".parse(")
+            if runsRead, !text.contains("$datasets" + ".withValue") {
+                found.append("\(name): runs listing read without binding the dataset lookup")
+            }
+            if text.contains("LocalDatasetLookup(dataDirectory: DataDirectory" + ".url") {
+                found.append("\(name): looks up the data directory's datasets")
+            }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
 }

@@ -33,7 +33,8 @@
                 preparer: ListingModelPreparer(transport: transport),
                 generator: TripoClient.live(),
                 spending: LedgerGenerationSpending.live(environment: environment), photos: PhotoSampler(),
-                extractor: StudioPieceExtractor(budget: .shared))
+                extractor: StudioPieceExtractor(budget: .shared),
+                datasets: LocalDatasetLookup(dataDirectory: DataDirectory.url(environment: environment)))
         }
 
         /// Ends every CLI of every scope and waits until none is left: SIGTERM, up to 2 s, then SIGKILL. The quit path

@@ -45,6 +45,7 @@ final class ListingJobTests {
         var transport: StandInTransport
         var generator: StandInGenerator
         var spending: StandInSpending
+        var datasets: RecordingDatasetLookup
     }
 
     /// Services over `page` (or a failure), its photos served as made-up files (the second the clean one).
@@ -61,13 +62,16 @@ final class ListingJobTests {
                 stats[photo.lastPathComponent] = index == 1 ? Self.clean : Self.room
             }
         }
+        let datasets = RecordingDatasetLookup()
         let generated = try fakeModel("generated.glb")
         let generator = StandInGenerator(mode ?? .done(model: generated))
         let services = ListingServices(
             pageLoader: StandInPageLoader(result: page), transport: transport, catalog: catalog,
             preparer: StandInPreparer(working: try fakeModel("working.usdz"), full: try fakeModel("full.usdz")),
-            generator: generator, spending: spending, photos: StandInPhotoSampler(stats), extractor: nil)
-        return Setup(services: services, transport: transport, generator: generator, spending: spending)
+            generator: generator, spending: spending, photos: StandInPhotoSampler(stats), extractor: nil,
+            datasets: datasets)
+        return Setup(
+            services: services, transport: transport, generator: generator, spending: spending, datasets: datasets)
     }
 
     private func job(_ setup: Setup, url: String = "https://shop.example.com/p/made-up") -> ListingJob {
@@ -230,6 +234,14 @@ final class ListingJobTests {
         await #expect(throws: ListingFailure.pageUnreadable("The page did not load: made-up reason")) {
             _ = try await self.job(setup).read(extractionModel: nil)
         }
+        #expect(setup.datasets.listings.isEmpty)
+    }
+
+    /// Each product read is looked up in the datasets once, measurement only (decision 452).
+    @Test func aReadProductIsLookedUpInTheDatasets() async throws {
+        let setup = try setup(page: .success(try Self.page("jsonld-product-3dmodel")))
+        _ = try await job(setup).read(extractionModel: nil)
+        #expect(setup.datasets.names == ["Made-Up Lounge Chair"])
     }
 
     @Test func blockedPageFallsBack() async throws {

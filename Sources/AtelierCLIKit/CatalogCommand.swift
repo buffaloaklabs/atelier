@@ -9,7 +9,7 @@ public struct CatalogCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "catalog",
         abstract: "List and show the local model catalog's entries, and set paid generation's cap and keys.",
-        subcommands: [List.self, Show.self, Settings.self]
+        subcommands: [List.self, Show.self, Settings.self, Datasets.self]
     )
 
     public init() {}

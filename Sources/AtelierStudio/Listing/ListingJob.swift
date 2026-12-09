@@ -155,6 +155,7 @@ public actor ListingJob {
         guard listing.name != nil || !listing.identifiers.isEmpty else {
             throw .noProduct("The page shows no product Drawing Room can read.")
         }
+        await services.datasets?.lookUp(listing, at: Date())
         var notes = listing.notes
         var extracted: PieceFormProposal?
         if let extractionModel, let extractor = services.extractor {

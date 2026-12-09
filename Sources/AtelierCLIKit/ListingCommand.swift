@@ -44,6 +44,10 @@ public struct ListingCommand: AsyncParsableCommand {
     /// (`noTestReachesTheKeychain`).
     @TaskLocal public static var secrets: (any SecretStore)? = nil
 
+    /// The dataset lookup a read product goes through, measurement only (decision 452): the index in the data
+    /// directory when unbound, which does nothing when no dataset is indexed.
+    @TaskLocal public static var datasets: (any DatasetLooking)? = nil
+
     /// What caps generation in dollars: the budget ledger in the data directory when unbound.
     @TaskLocal public static var spending: (any GenerationSpending)? = nil
 
@@ -120,6 +124,13 @@ public struct ListingCommand: AsyncParsableCommand {
                 throw ExitCode(1)
             }
             let listing = ListingParser.parse(page)
+            if listing.name != nil || !listing.identifiers.isEmpty {
+                let datasets =
+                    ListingCommand.datasets
+                    ?? LocalDatasetLookup(
+                        dataDirectory: DataDirectory.url(environment: CommandEnvironment.current.variables))
+                await datasets.lookUp(listing, at: Date())
+            }
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
             try (encoder.encode(page) + Data("\n".utf8)).write(to: folder.appending(path: "page.json"))

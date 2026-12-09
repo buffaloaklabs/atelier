@@ -84,3 +84,57 @@ struct CatalogCommandTests {
         #expect(!FileManager.default.fileExists(atPath: GenerationSettings.url(dataDirectory: data).path))
     }
 }
+
+/// `atelier catalog datasets`, over made-up metadata in a temporary data directory (decision 452).
+struct CatalogDatasetsCommandTests {
+    private func environment(data: URL) -> CommandEnvironment {
+        CommandEnvironment(
+            variables: ["ATELIER_DATA_DIR": data.path], knownModels: [],
+            resolveModel: { name in throw ArgumentParser.ValidationError("No model may be made here: \(name)") })
+    }
+
+    #if os(macOS)
+        @Test func indexesMadeUpListingsAndReportsLookups() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let folder = data.appending(path: "datasets/abo/unpacked/listings/metadata")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let plain = folder.appending(path: "listings_0.json")
+            let line =
+                #"{"item_id": "B0MADEUP01", "brand": [{"language_tag": "en_US", "value": "Northwind Home"}], "#
+                + #""item_name": [{"language_tag": "en_US", "value": "Northwind Home Made-Up Ottoman"}]}"#
+            try Data((line + "\n").utf8).write(to: plain)
+            let gzip = Process()
+            gzip.executableURL = URL(fileURLWithPath: "/usr/bin/gzip")
+            gzip.arguments = ["--force", plain.path]
+            try gzip.run()
+            gzip.waitUntilExit()
+            let indexed = CapturedConsole()
+            try await CommandEnvironment.$current.withValue(environment(data: data)) {
+                try await CatalogCommand.Datasets.Index.parse([]).execute(console: indexed.console)
+            }
+            #expect(indexed.outputText.contains("1 files, 1 listings, 1 products indexed"))
+            await LocalDatasetLookup(dataDirectory: data).lookUp(
+                ProductListing(
+                    name: "Made-Up Ottoman", maker: "Northwind Home", productURL: "https://shop.example.com/p/o"),
+                at: Date(timeIntervalSince1970: 1_796_000_000))
+            let reported = CapturedConsole()
+            try await CommandEnvironment.$current.withValue(environment(data: data)) {
+                try await CatalogCommand.Datasets.Report.parse([]).execute(console: reported.console)
+            }
+            #expect(reported.outputText.contains("abo: 1 of 1 imports matched (100.0%)"))
+        }
+
+        @Test func indexWithNoMetadataExitsTwo() async throws {
+            let data = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let captured = CapturedConsole()
+            await #expect(throws: ExitCode(2)) {
+                try await CommandEnvironment.$current.withValue(environment(data: data)) {
+                    try await CatalogCommand.Datasets.Index.parse([]).execute(console: captured.console)
+                }
+            }
+            #expect(captured.errorText.contains("No listings_*.json.gz files"))
+        }
+    #endif
+}

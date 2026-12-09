@@ -20,10 +20,14 @@ struct ListingCommandTests {
         let html = fixturesRoot.appending(path: "listings/jsonld-product-3dmodel.html")
         let loader = StandInPageLoader(result: .success(try Self.page("jsonld-product-3dmodel")))
         let captured = CapturedConsole()
+        let datasets = RecordingDatasetLookup()
         try await ListingCommand.$pageLoader.withValue(loader) {
-            try await ListingCommand.Read.parse([html.path, "--output", folder.path])
-                .execute(console: captured.console)
+            try await ListingCommand.$datasets.withValue(datasets) {
+                try await ListingCommand.Read.parse([html.path, "--output", folder.path])
+                    .execute(console: captured.console)
+            }
         }
+        #expect(datasets.names == ["Made-Up Lounge Chair"])
         let data = try Data(contentsOf: folder.appending(path: "listing.json"))
         let listing = try JSONDecoder().decode(ProductListing.self, from: data)
         #expect(listing.name == "Made-Up Lounge Chair")
@@ -40,8 +44,10 @@ struct ListingCommandTests {
         let captured = CapturedConsole()
         await #expect(throws: ExitCode(1)) {
             try await ListingCommand.$pageLoader.withValue(loader) {
-                try await ListingCommand.Read.parse([html.path, "--output", folder.path])
-                    .execute(console: captured.console)
+                try await ListingCommand.$datasets.withValue(RecordingDatasetLookup()) {
+                    try await ListingCommand.Read.parse([html.path, "--output", folder.path])
+                        .execute(console: captured.console)
+                }
             }
         }
         #expect(captured.errorText.contains("HTTP 403"))
