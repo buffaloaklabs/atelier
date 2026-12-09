@@ -18,9 +18,17 @@ public enum PublicAddress {
         }
         if let octets = ipv4(host) { return isPublic(ipv4: octets) }
         if host.contains(":") { return isPublic(ipv6: host) }
-        // A name made only of digits and dots that is not a dotted quad (`2130706433`, `127.1`) is refused.
-        if host.allSatisfy({ $0.isNumber || $0 == "." }) { return false }
+        // A name whose labels are all numbers, decimal or `0x` hex, that is not a plain dotted quad (`2130706433`,
+        // `127.1`, `0x7f.0.0.1`) is refused: the resolver reads it as an address (the re-review's R4).
+        if host.split(separator: ".").allSatisfy(Self.isNumericLabel) { return false }
         return true
+    }
+
+    /// A label the resolver reads as a number: decimal digits, or `0x` and hex digits.
+    private static func isNumericLabel(_ label: Substring) -> Bool {
+        let lower = label.lowercased()
+        if lower.hasPrefix("0x") { return lower.dropFirst(2).allSatisfy(\.isHexDigit) }
+        return !lower.isEmpty && lower.allSatisfy(\.isNumber)
     }
 
     private static func ipv4(_ host: String) -> [Int]? {
