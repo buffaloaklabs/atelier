@@ -46,4 +46,15 @@ struct ListingGuardTests {
         }
         #expect(found.isEmpty, "\(found)")
     }
+
+    @Test func noTestReachesOnePassword() throws {
+        var found: [String] = []
+        let reference = try Regex("op://(?!Made-Up)")
+        for (name, text) in try Self.testFiles() {
+            if text.contains("OnePasswordSecretReader" + ".live") { found.append("\(name): the live reader") }
+            if text.contains("\"op\", " + "\"read\"") { found.append("\(name): runs op read") }
+            if text.contains(reference) { found.append("\(name): a reference to a real vault") }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
 }
