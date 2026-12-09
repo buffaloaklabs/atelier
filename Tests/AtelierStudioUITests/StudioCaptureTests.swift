@@ -85,6 +85,89 @@
             #expect(Piece.outlineProblems(outline, size: piece.size).isEmpty)
             #expect(model.pieceOutlines["made-up-captured-chair"]?.vertices == outline)
             #expect(!FileManager.default.fileExists(atPath: pending.workFolder.path))
+            // The house's copy stands alone once the work folder is gone.
+            let stored = try PieceCatalog(house: house).modelURL(for: piece).get()
+            let measured = try PieceModelCheck.measurement(modelAt: stored).bounds
+            #expect(abs(measured.width - 0.6) < 0.005 && abs(measured.depth - 0.65) < 0.005)
+            let full = try PieceCatalog(house: house).fullModelURL(for: piece).get()
+            #expect(abs(try PieceModelCheck.measurement(modelAt: full).bounds.height - 0.8) < 0.005)
+        }
+
+        @Test func reimportingForAPieceReplacesItsOutlineAndAddsTheFullModel() async throws {
+            let (model, _) = model(.done)
+            let before = try #require(model.pieces.first { $0.id == "harbor-sofa" }?.planOutline)
+            model.openPiece("harbor-sofa")
+            model.importCapture(from: try objectCapture())
+            await model.waitForCapture()
+            await model.finishCapture()
+            #expect(model.pieceSheet?.pendingModel?.outline != nil)
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            #expect(piece.fullModelFile == "harbor-sofa.full.usdz")
+            let outline = try #require(piece.planOutline)
+            #expect(outline != before)
+            #expect(Piece.outlineProblems(outline, size: piece.size).isEmpty)
+        }
+
+        @Test func aReimportWhoseTraceFailedLeavesNoEarlierOutline() async throws {
+            let (model, _) = model(.done)
+            #expect(model.pieces.first { $0.id == "harbor-sofa" }?.planOutline != nil)
+            let file = directory.appending(path: "made-up.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: file)
+            model.openPiece("harbor-sofa")
+            model.importCapture(from: file)
+            await model.waitForCapture()
+            await model.finishCapture()
+            // As when no outline could be traced from the new model.
+            model.pieceSheet?.pendingModel?.outline = nil
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            let piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            #expect(piece.modelFile == "harbor-sofa.usdz")
+            #expect(piece.planOutline == nil)
+            #expect(model.pieceOutlines["harbor-sofa"] == nil)
+        }
+
+        @Test func closingThePieceSheetRemovesThePendingModel() async throws {
+            let (model, _) = model(.done)
+            model.importCapture(from: try objectCapture())
+            await model.waitForCapture()
+            await model.finishCapture()
+            let folder = try #require(model.pieceSheet?.pendingModel?.workFolder)
+            #expect(FileManager.default.fileExists(atPath: folder.path))
+            model.dismissPieceSheet()
+            #expect(!FileManager.default.fileExists(atPath: folder.path))
+        }
+
+        @Test func noTurnReturnsToTheTurnAsCaptured() async throws {
+            let (model, _) = model(.done)
+            let file = directory.appending(path: "made-up.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, turnedBy: 0, to: file)
+            model.importCapture(from: file)
+            await model.waitForCapture()
+            #expect(placing(model)?.yawDegrees == 0)
+            model.turnCapture(by: 37)
+            model.resetCaptureTurn()
+            await model.waitForCapture()
+            #expect(placing(model)?.yawDegrees == 0)
+        }
+
+        @Test func oldWorkFoldersAreSweptAndNewOnesKept() throws {
+            let old = directory.appending(path: StudioModel.captureFolderPrefix + "old", directoryHint: .isDirectory)
+            let new = directory.appending(path: StudioModel.captureFolderPrefix + "new", directoryHint: .isDirectory)
+            let other = directory.appending(path: "keep-me", directoryHint: .isDirectory)
+            for folder in [old, new, other] {
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            }
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSinceNow: -7 * 3600)], ofItemAtPath: old.path)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSinceNow: -7 * 3600)], ofItemAtPath: other.path)
+            StudioModel.sweepCaptureFolders(in: directory)
+            #expect(!FileManager.default.fileExists(atPath: old.path))
+            #expect(FileManager.default.fileExists(atPath: new.path))
+            #expect(FileManager.default.fileExists(atPath: other.path))
         }
 
         @Test func aFailureOffersThePhonesModel() async throws {

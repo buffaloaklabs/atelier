@@ -80,6 +80,8 @@
                         .help("Turn left by one degree")
                     Button("1° Right") { model.turnCapture(by: -1) }
                         .help("Turn right by one degree")
+                    Button("No Turn") { model.resetCaptureTurn() }
+                        .help("Turn the model back to how it was captured")
                     Button("Square Up") { model.squareUpCapture() }
                         .help("Turn to the nearest angle at which the model fits its box most tightly")
                 }

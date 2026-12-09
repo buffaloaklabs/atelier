@@ -64,4 +64,21 @@ public struct ModelFootprint: Sendable, Equatable {
         let quarters = ((yawDegrees - best) / 90).rounded()
         return Angle.normalized(best + quarters * 90)
     }
+
+    /// The footprint box's area must shrink by more than this share for `startingTurn` to square a model up.
+    public static let squareUpGain = 0.03
+
+    /// The turn a model is first shown at: `squaredUp(near: 0)` when that shrinks the footprint box by more than
+    /// `squareUpGain` against no turn, else 0, so a round or near-symmetric piece, whose least-area turn is noise,
+    /// starts where it was captured.
+    public func startingTurn() -> Double {
+        let squared = squaredUp(near: 0)
+        let plain = size(turnedBy: 0)
+        let turned = size(turnedBy: squared)
+        let plainArea = plain.width * plain.depth
+        guard plainArea > 0, plainArea - turned.width * turned.depth > ModelFootprint.squareUpGain * plainArea else {
+            return 0
+        }
+        return squared
+    }
 }

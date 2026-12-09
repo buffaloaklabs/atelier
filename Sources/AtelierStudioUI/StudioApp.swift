@@ -354,6 +354,8 @@
                 model.captureProcessor = StandInCaptureProcessor(mode)
             } else {
                 model.captureProcessor = services.captureProcessor
+                // Work folders an earlier launch left behind, a crash or a quit mid-run (decision 427).
+                Task.detached(priority: .background) { StudioModel.sweepCaptureFolders() }
             }
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {

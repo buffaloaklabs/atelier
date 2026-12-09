@@ -37,6 +37,8 @@
         /// Synchronous, so it can only kill: the last resort for a CLI the quit path missed.
         public func applicationWillTerminate(_ notification: Notification) {
             StudioLaunch.services.killChildProcesses()
+            // A capture's work folders, which can hold hundreds of megabytes (decision 427).
+            StudioLaunch.shared.model?.removeCaptureFolders()
         }
     }
 

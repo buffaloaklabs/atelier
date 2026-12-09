@@ -105,7 +105,7 @@
             let returnTo = pieceSheet
             if pieceSheet != nil { closePieceSheetForCapture() }
             let folder = FileManager.default.temporaryDirectory
-                .appending(path: "DrawingRoom-capture-\(UUID().uuidString)", directoryHint: .isDirectory)
+                .appending(path: StudioModel.captureFolderPrefix + UUID().uuidString, directoryHint: .isDirectory)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             switch source {
             case .model(let model):
@@ -135,6 +135,7 @@
                 return
             }
             let id = sheet.id
+            let folder = sheet.workFolder
             let outputs: [CaptureDetail: URL] = [
                 .medium: sheet.workFolder.appending(path: "medium.usdz"),
                 .full: sheet.workFolder.appending(path: "full.usdz"),
@@ -159,7 +160,12 @@
             captureWatcher = Task {
                 let result = await task.value
                 if captureTask == task { captureTask = nil }
-                guard captureSheet?.id == id else { return }
+                // A sheet closed while the session ran leaves its folder to be removed here, once the session can no
+                // longer write to it.
+                guard captureSheet?.id == id else {
+                    try? FileManager.default.removeItem(at: folder)
+                    return
+                }
                 switch result {
                 case .success(let made):
                     guard let medium = made.models[.medium] else { return }
@@ -197,7 +203,8 @@
             beginPlacing(working: fallback, full: nil, isPhoneModel: true, skippedPhotos: 0)
         }
 
-        /// Measures the working model off the main actor and shows it for turning, squared up near no turn.
+        /// Measures the working model off the main actor and shows it for turning, at its starting turn
+        /// (`ModelFootprint.startingTurn`).
         func beginPlacing(working: URL, full: URL?, isPhoneModel: Bool, skippedPhotos: Int) {
             guard let id = captureSheet?.id else { return }
             captureSheet?.phase = .finishing
@@ -216,9 +223,19 @@
                     var placing = CaptureSheetState.Placing(
                         working: working, full: full, footprint: shape.footprint, isPhoneModel: isPhoneModel,
                         skippedPhotos: skippedPhotos)
-                    placing.yawDegrees = shape.footprint.squaredUp(near: 0)
+                    placing.yawDegrees = shape.footprint.startingTurn()
                     captureSheet?.phase = .placing(placing)
-                    let preview = await Task.detached(priority: .userInitiated) { ModelPreview(modelAt: working) }.value
+                    // The preview shows the model as the normalizer will stand it, Z up turned to Y up and in meters,
+                    // not as SceneKit reads the source's axis; at no turn, so the sheet's turn is the only one.
+                    let folder = captureSheet?.workFolder ?? FileManager.default.temporaryDirectory
+                    let preview = await Task.detached(priority: .userInitiated) { () -> ModelPreview? in
+                        let upright = folder.appending(path: "preview-\(UUID().uuidString).usdz")
+                        guard (try? PieceModelNormalizer.write(modelAt: working, turnedBy: 0, to: upright)) != nil
+                        else {
+                            return ModelPreview(modelAt: working)
+                        }
+                        return ModelPreview(modelAt: upright)
+                    }.value
                     guard captureSheet?.id == id else { return }
                     capturePreview = preview
                     redrawCapturePreview()
@@ -233,6 +250,14 @@
         func turnCapture(by degrees: Double) {
             guard case .placing(var placing)? = captureSheet?.phase else { return }
             placing.yawDegrees = Angle.normalized(placing.yawDegrees + degrees)
+            captureSheet?.phase = .placing(placing)
+            redrawCapturePreview()
+        }
+
+        /// Turns the model back to how it was captured.
+        func resetCaptureTurn() {
+            guard case .placing(var placing)? = captureSheet?.phase else { return }
+            placing.yawDegrees = 0
             captureSheet?.phase = .placing(placing)
             redrawCapturePreview()
         }
@@ -324,12 +349,43 @@
         /// Closes the capture sheet: stops the processing, removes its files, and goes back to the piece sheet it
         /// came from, if any.
         func cancelCapture() {
-            captureTask?.cancel()
+            let processing = captureTask
+            processing?.cancel()
             guard let sheet = captureSheet else { return }
             captureSheet = nil
             capturePreview = nil
-            try? FileManager.default.removeItem(at: sheet.workFolder)
+            // While the session winds down the watcher removes the folder; otherwise it goes now.
+            if processing == nil { try? FileManager.default.removeItem(at: sheet.workFolder) }
             if let returnTo = sheet.returnTo { pieceSheet = returnTo }
+        }
+
+        /// Removes the work folders of the capture sheet and of a piece sheet's pending model, for the quit (decision
+        /// 427); a folder being written by a session still running is left to the next launch's sweep.
+        func removeCaptureFolders() {
+            if captureTask == nil, let folder = captureSheet?.workFolder {
+                try? FileManager.default.removeItem(at: folder)
+            }
+            if let folder = pieceSheet?.pendingModel?.workFolder { try? FileManager.default.removeItem(at: folder) }
+        }
+
+        /// The prefix of every capture's work folder in the temporary directory.
+        nonisolated static let captureFolderPrefix = "DrawingRoom-capture-"
+
+        /// Removes work folders an earlier launch left (a crash, a quit during processing) once they are older than
+        /// `age`, so another running copy's folder is never taken (decision 427).
+        nonisolated static func sweepCaptureFolders(
+            in directory: URL = FileManager.default.temporaryDirectory, olderThan age: TimeInterval = 6 * 3600,
+            now: Date = Date()
+        ) {
+            let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
+            for name in names where name.hasPrefix(captureFolderPrefix) {
+                let url = directory.appending(path: name, directoryHint: .isDirectory)
+                guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                    attributes[.type] as? FileAttributeType == .typeDirectory,
+                    let modified = attributes[.modificationDate] as? Date, now.timeIntervalSince(modified) > age
+                else { continue }
+                try? FileManager.default.removeItem(at: url)
+            }
         }
 
         /// Attaches a pending model to the piece just saved: the working model, the full one, and the outline fitted to
@@ -337,24 +393,46 @@
         func attachPending(_ pending: PendingModel, to piece: Piece) async {
             let catalog = pieceCatalog
             let outcome = await Task.detached(priority: .userInitiated) { () -> String? in
-                do throws(PieceCatalogError) {
-                    let attached = try catalog.attachModel(from: pending.working, to: piece.id)
-                    if let full = pending.full { try catalog.attachFullModel(from: full, to: piece.id) }
-                    if let outline = pending.outline, let bounds = pending.outlineBounds {
-                        let fitted = PlanOutline.fitted(outline, from: (bounds.min, bounds.max), to: attached.size)
-                        if Piece.outlineProblems(fitted, size: attached.size).isEmpty {
-                            try catalog.setPlanOutline(fitted, of: piece.id)
-                        }
-                    }
-                    try? FileManager.default.removeItem(at: pending.workFolder)
-                    return nil
-                } catch {
-                    return error.description
-                }
+                // The work folder goes whatever happens: what failed to attach is said, and the capture can be
+                // imported again.
+                defer { try? FileManager.default.removeItem(at: pending.workFolder) }
+                return StudioModel.attach(pending, to: piece.id, in: catalog)
             }.value
             if let outcome { notice = Notice(message: outcome) }
             reloadPieces(readingPlacements: false)
             await waitForModelChecks()
+        }
+
+        /// Attaches the working model, then the outline fitted to the piece's size (cheap, and traced from that
+        /// model), then the full model; `nil` when all went in, else a sentence saying what did and did not. The
+        /// working model replacing an earlier one clears the earlier outline and full model (decision 421), so a
+        /// trace that failed leaves the box drawn, never an earlier model's outline.
+        nonisolated static func attach(_ pending: PendingModel, to id: String, in catalog: PieceCatalog) -> String? {
+            let attached: Piece
+            do {
+                attached = try catalog.attachModel(from: pending.working, to: id)
+            } catch {
+                return "The model was not attached to \(id): \(error.description)"
+            }
+            var missing: [String] = []
+            if let outline = pending.outline, let bounds = pending.outlineBounds {
+                let fitted = PlanOutline.fitted(outline, from: (bounds.min, bounds.max), to: attached.size)
+                do {
+                    try catalog.setPlanOutline(fitted, of: id)
+                } catch {
+                    missing.append("its plan outline (\(error.description))")
+                }
+            }
+            if let full = pending.full {
+                do {
+                    try catalog.attachFullModel(from: full, to: id)
+                } catch {
+                    missing.append("its full-detail model (\(error.description))")
+                }
+            }
+            guard !missing.isEmpty else { return nil }
+            return "The model was attached to \(id), but not "
+                + missing.joined(separator: " or ") + ". Import the capture again to add them."
         }
     }
 #endif

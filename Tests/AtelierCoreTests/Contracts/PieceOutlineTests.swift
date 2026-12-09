@@ -148,6 +148,38 @@ struct PieceOutlineTests {
         #expect(!polygon.contains(Vec2(x: 0, z: -0.275)))
     }
 
+    @Test func aNoisyMeshWithAStrayFragmentKeepsTheShape() throws {
+        // An L of 2.4 by 1.6 m in cells of 2 cm, each split into two triangles with every corner jittered up to 3 mm,
+        // as a photogrammetry mesh's are, and a stray patch of floor 0.4 m off its open corner.
+        var generator = SeededGenerator(seed: 7)
+        func jitter(_ point: Vec2) -> Vec2 {
+            Vec2(
+                x: point.x + Double.random(in: -0.003...0.003, using: &generator),
+                z: point.z + Double.random(in: -0.003...0.003, using: &generator))
+        }
+        var triangles: [(Vec2, Vec2, Vec2)] = []
+        let cell = 0.02
+        for column in 0..<120 {
+            for row in 0..<80 {
+                let x = Double(column) * cell
+                let z = Double(row) * cell
+                guard z < 0.9 || x < 0.9 else { continue }
+                let a = jitter(Vec2(x: x, z: z))
+                let b = jitter(Vec2(x: x + cell, z: z))
+                let c = jitter(Vec2(x: x + cell, z: z + cell))
+                let d = jitter(Vec2(x: x, z: z + cell))
+                triangles += [(a, b, c), (a, c, d)]
+            }
+        }
+        triangles += Self.rectangle(2.0, 1.3, 2.3, 1.55)
+        #expect(triangles.count > 10_000)
+        let polygon = try Self.check(PlanOutline.trace(triangles: triangles))
+        #expect(abs(polygon.area - (2.4 * 0.9 + 0.9 * 0.7)) < 0.05)
+        #expect(!polygon.contains(Vec2(x: 2.15, z: 1.4)))
+        #expect(!polygon.contains(Vec2(x: 1.6, z: 1.2)))
+        #expect(polygon.contains(Vec2(x: 0.45, z: 1.4)))
+    }
+
     @Test func legsAloneAreJoinedOnlyWhenClose() throws {
         // Four legs 0.5 m apart and nothing between: the largest part alone is kept, so the outline is one leg.
         var triangles: [(Vec2, Vec2, Vec2)] = []
@@ -214,5 +246,17 @@ struct PieceOutlineTests {
         let quarter = footprint.size(turnedBy: squared + 90)
         #expect(abs(quarter.width - 0.4) < 0.01 && abs(quarter.depth - 1.0) < 0.01)
         #expect(abs(footprint.squaredUp(near: 90) - 78) < 0.6)
+    }
+
+    @Test func aSymmetricPieceStartsUnturned() {
+        // A round table of 64 sides, off its least-area turn: the turn is noise, so it starts as captured.
+        let circle = (0..<64).map { Vec2(x: 0.5, z: 0).rotated(byDegrees: 2 + Double($0) * 5.625) }
+        let round = ModelFootprint(points: circle, bottom: 0, top: 0.7)
+        #expect(round.squaredUp(near: 0) != 0)
+        #expect(round.startingTurn() == 0)
+        // A box 12° off square starts squared up.
+        let box = OrientedBox(center: .zero, width: 1.0, depth: 0.4, yawDegrees: 12)
+        let turned = ModelFootprint(points: box.corners, bottom: 0, top: 0.8)
+        #expect(abs(turned.startingTurn() - 348) < 0.6)
     }
 }

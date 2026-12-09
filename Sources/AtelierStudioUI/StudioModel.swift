@@ -278,7 +278,8 @@
         /// The layouts Compare All's table was built from, by variant.
         @ObservationIgnored private(set) var comparisonLayouts: [String: Layout] = [:]
         /// The pinned plans, by variant, with the rule each was drawn for.
-        @ObservationIgnored private var pinnedScenes: [String: (rule: RuleID?, scene: PlanScene)] = [:]
+        @ObservationIgnored private var pinnedScenes:
+            [String: (rule: RuleID?, outlines: [String: PieceOutline], scene: PlanScene)] = [:]
         /// Bumped by each `enterCompareAll`, so a table built for an earlier entry is dropped.
         @ObservationIgnored private var comparisonGeneration = 0
         /// The table being built, canceled when the person leaves Compare All or chooses another room.
@@ -1660,7 +1661,9 @@
             guard let comparison, let layout = comparisonLayouts[variant], let room = openRoom?.room.room else {
                 return nil
             }
-            if let cached = pinnedScenes[variant], cached.rule == selectedRule { return cached.scene }
+            if let cached = pinnedScenes[variant], cached.rule == selectedRule, cached.outlines == pieceOutlines {
+                return cached.scene
+            }
             var options = StudioModel.compareOptions
             options.pieceOutlines = pieceOutlines
             let report: RuleReport?
@@ -1671,7 +1674,7 @@
                 report = comparisonColumn(variant)?.report
             }
             let scene = PlanSceneBuilder.build(room: room, layout: layout, report: report, options: options)
-            pinnedScenes[variant] = (selectedRule, scene)
+            pinnedScenes[variant] = (selectedRule, pieceOutlines, scene)
             return scene
         }
 
