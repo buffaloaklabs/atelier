@@ -105,10 +105,108 @@
             #expect(!model.isFindingRoom)
         }
 
-        @Test func theDragTextNamesOnlyAPiece() {
-            #expect(StudioModel.pieceID(fromDragText: "atelier-piece:harbor-sofa") == "harbor-sofa")
-            #expect(StudioModel.pieceID(fromDragText: "harbor-sofa") == nil)
-            #expect(StudioModel.pieceID(fromDragText: "atelier-piece:Not An ID") == nil)
+        @Test func theDragDataNamesOnlyAPiece() {
+            #expect(StudioModel.pieceID(fromDragData: Data("harbor-sofa".utf8)) == "harbor-sofa")
+            #expect(StudioModel.pieceID(fromDragData: Data("Not An ID".utf8)) == nil)
+            #expect(StudioModel.pieceID(fromDragData: Data([0xFF, 0xFE])) == nil)
+            #expect(PieceDrag.type.identifier == "com.buffaloak.atelier.piece-id")
+        }
+
+        @Test func aDropOnAnItemOfTheKindIsUndoneInOneStep() async throws {
+            let model = try await openGood()
+            let original = try #require(model.session?.layout)
+            await model.dropPiece("harbor-sofa", at: Vec2(x: 1.8, z: 4.4))
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout.item("sofa-1")?.pieceID == "harbor-sofa")
+            await model.undo()
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout == original)
+        }
+
+        @Test func aDropOnAnItemCarryingALockedItemIsRefused() async throws {
+            let model = try await openGood()
+            model.pieces.append(
+                Piece(
+                    id: "made-up-side-table", name: "Made-up Side Table", kind: .sideTable,
+                    size: ItemSize(width: 0.5, depth: 0.5, height: 0.6), status: .considering))
+            model.selectedItemID = "table-lamp-1"
+            await model.setSelectedLocked(true)
+            await model.waitForQueuedCommits()
+            let before = try #require(model.session?.layout)
+            await model.dropPiece("made-up-side-table", at: Vec2(x: 3.2, z: 4.58))
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout == before)
+            #expect(
+                model.notice?.message == "side-table-1 is locked. Unlock it in the inspector to put a piece on it.")
+        }
+
+        @Test func nothingIsPlacedWhileImproveSearches() async throws {
+            let model = try await openGood()
+            let improving = Task { await model.proposeImprovement() }
+            while !model.isImproving { await Task.yield() }
+            #expect(!model.canPlacePiece)
+            let before = model.session?.layout
+            await model.dropPiece("reading-lounge-chair", at: Vec2(x: 3.4, z: 1.4))
+            #expect(model.session?.layout == before)
+            model.cancelImprovement()
+            await improving.value
+        }
+
+        @Test func repairAndImproveWaitForAddToRoom() async throws {
+            let model = try await openGood()
+            #expect(model.canRepair)
+            let target = try #require(model.activeTarget)
+            model.findingRoom = StudioModel.FindingRoom(pieceID: "harbor-sofa", pieceName: "Harbor", target: target)
+            #expect(!model.canRepair && !model.canImprove && !model.canPlacePiece)
+            model.cancelFindingRoom()
+            #expect(model.canRepair && model.findingRoom == nil)
+        }
+
+        /// The review's I1: a nudge still landing when the search returns is waited for, so the place is judged against
+        /// the layout after it, and nothing is added over the moved item.
+        @Test func anEditThatLandsDuringTheSearchStopsTheAdd() async throws {
+            let model = try await openGood()
+            let before = try #require(model.session?.layout)
+            var nudge: Task<Void, Never>?
+            model.afterRoomFound = {
+                nudge = Task { _ = await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.3, z: 3.4))) }
+                while model.queuedCommitCount == 0 { await Task.yield() }
+            }
+            await model.addPieceToRoom("reading-lounge-chair")
+            await nudge?.value
+            await model.waitForQueuedCommits()
+            let layout = try #require(model.session?.layout)
+            #expect(layout.items.count == before.items.count)
+            #expect(layout.item("armchair-1")?.position == Vec2(x: 3.3, z: 3.4))
+            #expect(
+                model.notice?.message
+                    == "The layout changed while a place for Reading Lounge Chair was found, so it was not added; "
+                    + "choose Add to Room again.")
+            #expect(!model.isFindingRoom)
+        }
+
+        @Test func choosingAnotherRoomDuringTheSearchDropsItWithoutANotice() async throws {
+            let model = try await openGood()
+            let before = try #require(model.session?.layout)
+            model.afterRoomFound = { model.selectRoom("bedroom-rect") }
+            await model.addPieceToRoom("reading-lounge-chair")
+            await model.waitForQueuedCommits()
+            #expect(model.selectedRoom == "bedroom-rect")
+            #expect(model.notice == nil && model.findingRoom == nil)
+            #expect(model.sessions[StudioModel.key("living-rect", "good")]?.layout == before)
+        }
+
+        @Test func cancelDropsTheSearchWithoutANotice() async throws {
+            let model = try await openGood()
+            let before = try #require(model.session?.layout)
+            model.afterRoomFound = {
+                #expect(model.findingRoom?.pieceName == "Reading Lounge Chair")
+                model.cancelFindingRoom()
+            }
+            await model.addPieceToRoom("reading-lounge-chair")
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout == before)
+            #expect(model.notice == nil && model.findingRoom == nil && model.canPlacePiece)
         }
 
         @Test func theLaunchOptionsParse() throws {

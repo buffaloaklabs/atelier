@@ -14,22 +14,27 @@
             var preview: PiecePlacing.Preview
         }
 
-        /// What a piece row's drag carries: `atelier-piece:<id>`, so text from elsewhere dropped on the plan does
-        /// nothing.
-        static let pieceDragPrefix = "atelier-piece:"
+        /// Add to Room's search: the piece and the room and layout searched.
+        struct FindingRoom: Equatable, Sendable {
+            var pieceID: String
+            var pieceName: String
+            var target: CommitTarget
+        }
 
-        /// The piece ID a drag's text names, or `nil` for any other text.
-        static func pieceID(fromDragText text: String) -> String? {
-            guard text.hasPrefix(pieceDragPrefix) else { return nil }
-            let id = String(text.dropFirst(pieceDragPrefix.count))
-            return Piece.isValidID(id) ? id : nil
+        /// Whether Add to Room is looking for a place.
+        var isFindingRoom: Bool { findingRoom != nil }
+
+        /// The piece ID a drag's data names: the ID as UTF-8, or `nil` for anything that is not one.
+        static func pieceID(fromDragData data: Data) -> String? {
+            guard let text = String(data: data, encoding: .utf8), Piece.isValidID(text) else { return nil }
+            return text
         }
 
         /// Whether a piece may be put into the layout now: a layout is edited (not Compare All or the import mode),
-        /// no item is dragged, no repair, improvement or send is shown, and no piece sheet, picker, style gallery or
-        /// Add to Room is under way.
+        /// nothing `sheetBlock` names holds the window (a drag, a repair or improvement under way or shown, a sheet up,
+        /// an answer being written), and Add to Room is not under way (decision 497).
         var canPlacePiece: Bool {
-            canChangeStyle && pieceSheet == nil && piecePicker == nil && !showsStyleGallery && !isFindingRoom
+            canChangeStyle && sheetBlock(besides: nil) == nil && !isFindingRoom
         }
 
         /// A drag of `pieceID` began in the sidebar.
@@ -37,6 +42,12 @@
             draggedPieceID = pieceID
             pieceDropHover = nil
             cancelAdding()
+        }
+
+        /// A piece's drag ended without a drop of a piece: nothing is dragged any more.
+        func endPieceDrag() {
+            draggedPieceID = nil
+            pieceDropHover = nil
         }
 
         /// The dragged piece is over the plan at `point` (room meters), or has left it (`nil`): works out what a drop
@@ -79,43 +90,59 @@
         }
 
         /// Add to Room: a new item of `pieceID` where the solver's pose proposer finds a place that fails no new hard
-        /// rule (`PiecePlacing.findRoom`), looked for off the main actor and added as one step ("Add <id>") and
-        /// selected; when there is none, or the layout changed during the search, nothing is added and the notice
-        /// says so.
+        /// rule (`PiecePlacing.findRoom`), looked for off the main actor while the canvas shows it with Cancel, and added
+        /// as one step ("Add <id>") and selected. The result is judged once every commit queued meanwhile has landed:
+        /// when the layout changed during the search, nothing is added and the notice says so. Choosing another room
+        /// or layout, Compare All or Cancel stops the search, and nothing is said about it (decision 496).
         func addPieceToRoom(_ pieceID: String) async {
-            guard canPlacePiece, let piece = pieces.first(where: { $0.id == pieceID }) else { return }
-            isFindingRoom = true
-            defer { isFindingRoom = false }
+            guard canPlacePiece, let piece = pieces.first(where: { $0.id == pieceID }), let target = activeTarget
+            else { return }
+            cancelAdding()
+            findRoomGeneration += 1
+            let generation = findRoomGeneration
+            findingRoom = FindingRoom(pieceID: piece.id, pieceName: piece.name, target: target)
             await waitForQueuedCommits()
-            guard let session, let target = activeTarget else { return }
+            guard findRoomGeneration == generation, activeTarget == target, let session else { return }
             let layout = session.layout
             let room = session.room
             let profile = session.profile
             let search = Task.detached(priority: .userInitiated) {
-                PiecePlacing.findRoom(for: piece, in: layout, room: room, profile: profile)
+                PiecePlacing.findRoom(
+                    for: piece, in: layout, room: room, profile: profile, shouldStop: { Task.isCancelled })
             }
-            findRoomTask = Task { _ = await search.value }
+            findRoomTask = search
             let found = await search.value
+            if let afterRoomFound { await afterRoomFound() }
+            // An edit made during the search may still be landing; the result is judged against the layout after it.
+            await waitForQueuedCommits()
+            guard findRoomGeneration == generation else { return }
             findRoomTask = nil
+            findingRoom = nil
+            guard activeTarget == target else { return }
             switch found {
+            case .stopped:
+                return
             case .noRoom(let reason):
                 notice = Notice(message: reason)
             case .placed(let item, _):
-                guard activeTarget == target, self.session?.layout == layout else {
+                guard self.session?.layout == layout else {
                     notice = Notice(
                         message: "The layout changed while a place for \(piece.name) was found, so it was not added; "
                             + "choose Add to Room again.")
                     return
                 }
-                isFindingRoom = false
                 if case .applied = await apply(.place(item: item), to: target) { selectedItemID = item.id }
                 refreshPlacements(ofRoom: target.room)
             }
         }
 
-        /// Waits until Add to Room's search ends, for tests and screenshots.
-        func waitForFindingRoom() async {
-            await findRoomTask?.value
+        /// Stops Add to Room's search: its result is dropped when it arrives, with no notice.
+        func cancelFindingRoom() {
+            guard findingRoom != nil || findRoomTask != nil else { return }
+            findRoomTask?.cancel()
+            findRoomTask = nil
+            findRoomGeneration += 1
+            findingRoom = nil
         }
     }
 #endif

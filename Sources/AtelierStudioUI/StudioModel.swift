@@ -191,7 +191,7 @@
         /// The last commit queued; the next waits for it.
         private var commits: Task<Void, Never>?
         /// The commits queued and not yet landed.
-        @ObservationIgnored private var queuedCommitCount = 0
+        @ObservationIgnored private(set) var queuedCommitCount = 0
         /// The undos and redos queued whose room-type plan waits for their turn (decision 330).
         @ObservationIgnored private var unplannedSteps = 0
         /// The drag in progress.
@@ -418,9 +418,14 @@
         var draggedPieceID: String?
         /// What the canvas shows for the piece dragged over it, at the room point under the pointer.
         var pieceDropHover: PieceDropHover?
-        /// True while Add to Room looks for a place.
-        var isFindingRoom = false
-        @ObservationIgnored var findRoomTask: Task<Void, Never>?
+        /// Add to Room's search under way, which the canvas shows with Cancel; `nil` when none is (decision 496).
+        var findingRoom: FindingRoom?
+        @ObservationIgnored var findRoomTask: Task<PiecePlacing.Found, Never>?
+        /// Raised by each search and each cancel, so a search's result lands only for the search still under way.
+        @ObservationIgnored var findRoomGeneration = 0
+        /// Runs after Add to Room's search returns and before its result is applied: tests make an edit or choose
+        /// another room here, to show the result is judged against what the window then holds.
+        @ObservationIgnored var afterRoomFound: (@MainActor () async -> Void)?
 
         // MARK: Capture import (`StudioModel+Capture`)
 
@@ -598,6 +603,7 @@
             dismissRepair()
             cancelImprovement()
             dismissImprovement()
+            cancelFindingRoom()
             // Compare All follows the room: its table is built again for the room selected.
             let comparing = mode == .compareAll
             if comparing { leaveCompareAll() }
@@ -627,6 +633,7 @@
             dismissRepair()
             cancelImprovement()
             dismissImprovement()
+            cancelFindingRoom()
             let key = StudioModel.key(openRoom.slug, name)
             if sessions[key] == nil {
                 do {
@@ -1284,7 +1291,7 @@
         /// never run together (decision 271).
         var canRepair: Bool {
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
-                && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil
+                && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil && !isFindingRoom
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.
@@ -1629,6 +1636,7 @@
             dismissRepair()
             cancelImprovement()
             dismissImprovement()
+            cancelFindingRoom()
             comparisonTask?.cancel()
             mode = .compareAll
             comparisonGeneration += 1

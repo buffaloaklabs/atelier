@@ -122,6 +122,22 @@
                                 hover: hover,
                                 mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
                         }
+                        if let finding = model.findingRoom {
+                            VStack {
+                                CanvasPill {
+                                    HStack(spacing: 8) {
+                                        ProgressView().controlSize(.small)
+                                        Text("Finding room for \(finding.pieceName)…").font(.callout)
+                                        // Escape cancels wherever the focus is, as the mounted add's hint does.
+                                        Button("Cancel") { model.cancelFindingRoom() }
+                                            .keyboardShortcut(.cancelAction)
+                                            .controlSize(.small)
+                                    }
+                                }
+                                .padding(.top, 14)
+                                Spacer()
+                            }
+                        }
                         if let kind = model.pendingMountedKind {
                             VStack {
                                 CanvasPill {
@@ -144,7 +160,7 @@
                     }
                     // A piece dragged from the sidebar (decision 490).
                     .onDrop(
-                        of: [.plainText],
+                        of: [PieceDrag.type],
                         delegate: PieceDropDelegate(
                             model: model,
                             mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
@@ -339,13 +355,14 @@
     }
 
     /// The plan's drop target for a piece dragged from the sidebar (decision 490): while the pointer moves it tells the
-    /// model where, which works out what a drop would do; the drop reads the piece from the drag's text.
+    /// model where, which works out what a drop would do; the drop reads the piece from the drag's data, of a private
+    /// type only a piece row's drag carries (decision 498).
     struct PieceDropDelegate: DropDelegate {
         let model: StudioModel
         let mapping: PlanMapping
 
         func validateDrop(info: DropInfo) -> Bool {
-            info.hasItemsConforming(to: [.plainText]) && model.draggedPieceID != nil && model.canPlacePiece
+            info.hasItemsConforming(to: [PieceDrag.type]) && model.draggedPieceID != nil && model.canPlacePiece
         }
 
         func dropEntered(info: DropInfo) {
@@ -364,16 +381,15 @@
         func performDrop(info: DropInfo) -> Bool {
             let model = model
             guard let point = mapping.roomPoint(info.location),
-                let provider = info.itemProviders(for: [.plainText]).first
+                let provider = info.itemProviders(for: [PieceDrag.type]).first
             else {
-                model.pieceHovered(at: nil)
+                model.endPieceDrag()
                 return false
             }
-            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
-                let text = (object as? NSString).map(String.init)
+            _ = provider.loadDataRepresentation(forTypeIdentifier: PieceDrag.type.identifier) { data, _ in
                 Task { @MainActor in
-                    guard let text, let pieceID = StudioModel.pieceID(fromDragText: text) else {
-                        model.pieceHovered(at: nil)
+                    guard let data, let pieceID = StudioModel.pieceID(fromDragData: data) else {
+                        model.endPieceDrag()
                         return
                     }
                     await model.dropPiece(pieceID, at: point)

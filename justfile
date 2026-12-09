@@ -203,8 +203,8 @@ mac-app-shots:
         shot living-rect-add-wall-art --fixture-house "$house" --room living-rect --layout good --add wallArt@1.8,4.8
         # A piece from the sidebar (decisions 490 to 494): dragged over open floor (its footprint at the pointer),
         # dropped there, dragged over the sofa (the sofa outlined), dropped on the sofa, and added by Add to Room.
-        shot living-rect-hover-piece --fixture-house "$house" --room living-rect --layout good --hover-piece reading-lounge-chair@3.4,1.4
-        shot living-rect-drop-piece --fixture-house "$house" --room living-rect --layout good --drop-piece reading-lounge-chair@3.4,1.4
+        shot living-rect-hover-piece --fixture-house "$house" --room living-rect --layout good --hover-piece reading-lounge-chair@3.6,2.2
+        shot living-rect-drop-piece --fixture-house "$house" --room living-rect --layout good --drop-piece reading-lounge-chair@3.6,2.2
         shot living-rect-hover-piece-on-item --fixture-house "$house" --room living-rect --layout good --hover-piece harbor-sofa@1.8,4.4
         shot living-rect-drop-piece-on-item --fixture-house "$house" --room living-rect --layout good --drop-piece harbor-sofa@1.8,4.4
         shot living-rect-add-to-room --fixture-house "$house" --room living-rect --layout no-lamps --add-to-room paper-shade-lamp

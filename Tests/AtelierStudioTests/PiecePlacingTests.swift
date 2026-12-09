@@ -211,6 +211,50 @@ struct PiecePlacingTests {
         #expect(Set(PiecePlacing.hardFailures(in: layout, room: room, profile: nil)).isSubset(of: before))
     }
 
+    @Test func aTVOverOpenFloorHangsOnTheNearestWall() throws {
+        let tv = madeUp(.tv, ItemSize(width: 1.4, depth: 0.06, height: 0.8))
+        let item = try PiecePlacing.item(for: tv, at: Vec2(x: 0.5, z: 2.2), in: good(), room: room()).get()
+        #expect(item.mount == .wall && item.size == tv.size && item.yawDegrees == 90)
+    }
+
+    /// The review's M2: two thin surface items can rest on each other, and the walk for a locked rider ends anyway.
+    @Test func aCycleOfSupportsDoesNotHangTheLockCheck() throws {
+        var layout = try good()
+        let tray = { (id: String, elevation: Double, locked: Bool) in
+            PlacedItem(
+                id: id, kind: .other, name: id, size: ItemSize(width: 0.3, depth: 0.3, height: 0.02),
+                position: Vec2(x: 1.8, z: 3.2), yawDegrees: 0, elevation: elevation, mount: .surface, locked: locked,
+                placedBy: .user)
+        }
+        layout.items += [tray("tray-a", 0.5, true), tray("tray-b", 0.52, false)]
+        let tolerance = try room().constants.restingTolerance
+        let supports = Resting.supports(of: layout.items, tolerance: tolerance)
+        #expect(supports["tray-a"] == "tray-b" && supports["tray-b"] == "tray-a")
+        #expect(!PiecePlacing.isLocked("sofa-1", in: layout, tolerance: tolerance))
+        #expect(PiecePlacing.isLocked("tray-b", in: layout, tolerance: tolerance))
+    }
+
+    @Test func aSearchAskedToStopStops() throws {
+        let found = PiecePlacing.findRoom(
+            for: try piece("reading-lounge-chair"), in: try good(), room: try room(), profile: nil,
+            shouldStop: { true })
+        #expect(found == .stopped)
+    }
+
+    /// The screenshots' drop point (decision 494) adds no hard failure and keeps the primary walkways passing.
+    @Test func theScreenshotsDropPointIsClearOfTheDoor() throws {
+        let room = try room()
+        let layout = try good()
+        let item = try PiecePlacing.item(
+            for: piece("reading-lounge-chair"), at: Vec2(x: 3.6, z: 2.2), in: layout, room: room
+        ).get()
+        let placed = try #require(EditApplier.apply([.place(item: item)], to: layout, in: room).layout)
+        let report = RuleCatalog.standard.evaluate(prepared: room, layout: placed)
+        #expect(report.isValid)
+        let walkways = report.findings.filter { $0.ruleID.rawValue == "primaryWalkway" }
+        #expect(walkways.allSatisfy { $0.status != .fail })
+    }
+
     @Test func mountsFollowTheKind() {
         #expect(PiecePlacing.mounts(for: .tv) == [.surface, .wall])
         #expect(PiecePlacing.mounts(for: .mirror) == [.wall])

@@ -118,6 +118,8 @@ public enum PiecePlacing {
         case placed(PlacedItem, layout: Layout)
         /// Nowhere was found; why, for a person.
         case noRoom(String)
+        /// `shouldStop` said to stop before the search ended.
+        case stopped
     }
 
     /// How far Add to Room looks.
@@ -157,10 +159,11 @@ public enum PiecePlacing {
     /// A place is accepted when the layout with the item fails no hard rule the layout did not already fail (the same
     /// rule naming the same items, openings and features), so a layout that already fails elsewhere still takes a
     /// piece; nothing else moves. Of the first `acceptedLimit` accepted places, the one with the highest soft score
-    /// (without deferrals) under `profile` is kept, the earlier on a tie.
+    /// (without deferrals) under `profile` is kept, the earlier on a tie. `shouldStop` is asked before each pose is
+    /// judged, and the search ends with `stopped` when it says so (decision 496).
     public static func findRoom(
         for piece: Piece, in layout: Layout, room: PreparedRoom, profile: DesignProfile?,
-        options: SearchOptions = .standard
+        options: SearchOptions = .standard, shouldStop: () -> Bool = { false }
     ) -> Found {
         guard hasUsableSize(piece) else { return .noRoom(Refusal.badSize(pieceID: piece.id).description) }
         let template = ItemFactory.item(kind: piece.kind, at: room.room.outlinePolygon.centroid, in: layout)
@@ -175,12 +178,14 @@ public enum PiecePlacing {
                 id: template.id, kind: piece.kind, zoneID: "", widthRange: range(size.width),
                 depthRange: range(size.depth), heightRange: range(size.height), required: false, isAnchor: false,
                 mount: mount)
+            if shouldStop() { return .stopped }
             var generator = SeededGenerator(seed: options.seed)
             let poses = PoseProposer.propose(
                 for: intent, size: size, relationships: [], placed: layout.items, in: room, directions: directions,
                 generator: &generator, limit: options.poseLimit, profile: profile
             ).poses
             for pose in poses {
+                if shouldStop() { return .stopped }
                 guard
                     let proposed = PoseProposer.placedItem(
                         intent, size: size, at: pose, placed: layout.items, in: room)
@@ -234,18 +239,11 @@ public enum PiecePlacing {
         [piece.size.width, piece.size.depth, piece.size.height].allSatisfy { $0.isFinite && $0 > 0 }
     }
 
-    /// Whether the item is locked, or carries a locked item (followed through stacks), which `EditApplier` refuses.
+    /// Whether the item is locked, or carries a locked item (`Resting.riders`, as `EditApplier` reads it), which
+    /// `EditApplier` refuses.
     static func isLocked(_ itemID: String, in layout: Layout, tolerance: Double) -> Bool {
         if layout.item(itemID)?.locked == true { return true }
-        let supports = Resting.supports(of: layout.items, tolerance: tolerance)
-        return layout.items.contains { item in
-            guard item.locked else { return false }
-            var current = supports[item.id]
-            while let support = current {
-                if support == itemID { return true }
-                current = supports[support]
-            }
-            return false
-        }
+        let riders = Set(Resting.riders(of: itemID, in: layout, tolerance: tolerance))
+        return layout.items.contains { riders.contains($0.id) && $0.locked }
     }
 }
