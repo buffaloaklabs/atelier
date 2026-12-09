@@ -314,6 +314,9 @@
         @ObservationIgnored var canvasTextScaleKeys: [String] = []
         /// How many text scales were adopted, for tests.
         @ObservationIgnored var canvasTextScaleAdoptions = 0
+        /// Set by a screenshot's wait (`waitForFirstCanvasTextScale`) when a resize waits on the launch's drag, which
+        /// never ends: the text scale is then chosen during the drag (decision 474). Never set by a person's drag.
+        @ObservationIgnored var choosesCanvasTextScaleDuringDrag = false
         /// For tests: awaited after a choice is computed and before it is adopted.
         @ObservationIgnored var beforeAdoptingCanvasTextScale: (@MainActor () async -> Void)?
 

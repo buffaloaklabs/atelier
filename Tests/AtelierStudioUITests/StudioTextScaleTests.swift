@@ -125,6 +125,40 @@
             await model.endDrag()
         }
 
+        /// `--drag` with `--window-size`: the first choice is made during the launch's drag at the window's default
+        /// size, and the resize then waits for the drag to end. A screenshot's wait chooses it during the drag at once,
+        /// rather than stalling to its limit and drawing the old scale (the text-size review's N1; decision 474).
+        @Test func aScreenshotsWaitChoosesAResizeDuringTheLaunchsDrag() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            model.beginDrag(itemID: "armchair-1", at: start)
+            model.drag(to: start + Vec2(x: 0.05, z: 0))
+            await model.waitForLiveCheck(generation: 1)
+            model.canvasFitted(viewportScale: 1)
+            await model.waitForCanvasTextScale()
+            #expect(model.canvasTextScale.fittedScale == 1)
+            model.canvasFitted(viewportScale: 2.4)
+            #expect(model.canvasTextScaleTask == nil)
+            let clock = ContinuousClock()
+            let started = clock.now
+            let problem = await model.waitForFirstCanvasTextScale(limit: .seconds(10))
+            #expect(problem == nil)
+            #expect(clock.now - started < .seconds(5))
+            let chosen = try #require(PlanTextScale.textScale(viewportScale: 2.4))
+            #expect(model.canvasTextScale.current == chosen)
+            #expect(model.isDragging)
+            #expect(model.displayedScene?.textScale == chosen)
+            await model.endDrag()
+        }
+
+        /// A wait that cannot be met says so when its limit passes, rather than returning silently (decision 474).
+        @Test func aScreenshotsWaitSaysWhenItsLimitPasses() async throws {
+            let model = try await openLivingRect()
+            // The canvas never reports a size, so no scale is ever chosen.
+            let problem = await model.waitForFirstCanvasTextScale(limit: .milliseconds(200))
+            #expect(problem?.contains("was not chosen") == true)
+        }
+
         @Test func anotherRoomGetsItsOwnChoice() async throws {
             let model = StudioModel(house: try fixtureHouse(), playbook: nil)
             model.selectRoom("living-rect")

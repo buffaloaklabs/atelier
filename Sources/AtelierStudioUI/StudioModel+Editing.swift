@@ -363,9 +363,10 @@
         }
 
         /// Whether the text scale may be chosen now: outside a drag, or during one before the first choice, which a
-        /// drag begun before the canvas was measured (`--drag`) would otherwise hold at 1 (decision 420).
+        /// drag begun before the canvas was measured (`--drag`) would otherwise hold at 1 (decision 420), or during a
+        /// screenshot launch's drag, which never ends (`choosesCanvasTextScaleDuringDrag`, decision 474).
         private var mayChooseCanvasTextScale: Bool {
-            drag == nil || canvasTextScale.fittedScale == nil
+            drag == nil || canvasTextScale.fittedScale == nil || choosesCanvasTextScaleDuringDrag
         }
 
         /// The canvas was fitted at `viewportScale` view points per scene unit: chooses the text scale its plans are
@@ -473,20 +474,47 @@
             }
         }
 
-        /// Returns once the canvas has a text scale chosen and no choice is waiting or under way, or after `limit`: a
-        /// screenshot awaits it, since the canvas may not have reported its size yet. Returns at once outside the edit
-        /// mode or with no layout shown, where there is no canvas to measure.
-        func waitForFirstCanvasTextScale(limit: Duration = .seconds(10)) async {
+        /// Returns once the canvas has a text scale chosen and no choice is waiting or under way: a screenshot awaits it,
+        /// since the canvas may not have reported its size yet. Returns at once outside the edit mode or with no layout
+        /// shown, where there is no canvas to measure. Returns `nil` when the scale was chosen, else why the shot is
+        /// drawn without it: `limit` passed, or a choice ended without a scale and nothing asked for another
+        /// (decision 474).
+        ///
+        /// A launch's drag (`--drag`) begins before the window is sized, so with `--window-size` the canvas's first
+        /// choice is made during the drag at the window's default size, and the resize then waits for a drag that never
+        /// ends. Here that waiting scale is chosen during the drag instead, and the drag's scene redrawn at it.
+        @discardableResult
+        func waitForFirstCanvasTextScale(limit: Duration = .seconds(10)) async -> String? {
             let clock = ContinuousClock()
             let deadline = clock.now + limit
-            while mode == .edit, activeVariant != nil, clock.now < deadline {
+            // When a choice last ended without adopting a scale.
+            var unchosenSince: ContinuousClock.Instant?
+            while mode == .edit, activeVariant != nil {
                 if let task = canvasTextScaleTask {
+                    let adoptions = canvasTextScaleAdoptions
                     await task.value
+                    unchosenSince = canvasTextScaleAdoptions == adoptions ? clock.now : nil
                     continue
                 }
-                if canvasTextScale.fittedScale != nil, pendingCanvasScale == nil { return }
+                if canvasTextScale.fittedScale != nil, pendingCanvasScale == nil { return nil }
+                if let pending = pendingCanvasScale, drag != nil, !choosesCanvasTextScaleDuringDrag {
+                    choosesCanvasTextScaleDuringDrag = true
+                    canvasFitted(viewportScale: pending)
+                    continue
+                }
+                // A choice can end without a scale when the plans shown changed under it; the canvas then asks again,
+                // so the wait gives it a moment before saying so.
+                if let since = unchosenSince, clock.now - since > .milliseconds(500) {
+                    return "The canvas's text scale could not be chosen, so the plans are drawn at text scale "
+                        + "\(canvasTextScale.current)."
+                }
+                guard clock.now < deadline else {
+                    return "The canvas's text scale was not chosen within \(limit), so the plans are drawn at text "
+                        + "scale \(canvasTextScale.current)."
+                }
                 try? await Task.sleep(for: .milliseconds(50))
             }
+            return nil
         }
 
         /// Builds the drag's scene from the newest live check: its layout with the hard report's overlays.
