@@ -80,15 +80,17 @@
 
         /// Hiding the sidebar narrows its pane to nothing and showing it gives back its own widths, so the split keeps
         /// one pane throughout rather than adding one back (decision 416).
-        @Test func theSidebarPaneStaysInTheSplit() {
+        @Test func theSidebarPaneStaysInTheSplit() throws {
             let shown = StudioWindow.sidebarWidth(showing: true)
             #expect(shown.minimum == 170 && shown.ideal == 236 && shown.maximum == 240)
             let hidden = StudioWindow.sidebarWidth(showing: false)
             #expect(hidden.minimum == 0 && hidden.ideal == 0 && hidden.maximum == 0)
-            let source =
-                (try? String(
-                    contentsOf: repoRoot.appending(path: "Sources/AtelierStudioUI/StudioWindow.swift"), encoding: .utf8))
-                ?? ""
+            // An unreadable source fails the test rather than passing it.
+            let source = try String(
+                contentsOf: repoRoot.appending(path: "Sources/AtelierStudioUI/StudioWindow.swift"), encoding: .utf8)
+            #expect(source.contains("StudioWindow.sidebarWidth(showing: model.showsSidebar)"))
+            #expect(source.contains(".allowsHitTesting(model.showsSidebar)"))
+            #expect(source.contains(".accessibilityHidden(!model.showsSidebar)"))
             #expect(!source.contains("if model.showsSidebar"))
         }
     }
