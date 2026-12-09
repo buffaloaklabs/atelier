@@ -1,14 +1,15 @@
 <!DOCTYPE html>
 <!-- Made up for Drawing Room's tests: no text, markup, URL, name or image comes from a real retailer. It models a page
      whose product record and dimensions are inserted by a script after the document loads. It also tries a request to a
-     made-up tracker and marks the page only when that request succeeds, so a test can see requests are blocked. -->
+     made-up tracker, a WebSocket and an HTTP one, marks the page "sent" when either succeeds and "blocked" when both fail,
+     and inserts the record only once both have answered, so a test reading the record sees the requests' outcome. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Made-Up Floor Lamp</title>
 <link rel="canonical" href="https://shop.example.com/p/made-up-floor-lamp">
 <script>
-document.addEventListener("DOMContentLoaded", function () {
+function insertRecord() {
   var record = document.createElement("script");
   record.type = "application/ld+json";
   record.textContent = JSON.stringify({
@@ -20,7 +21,23 @@ document.addEventListener("DOMContentLoaded", function () {
   var text = document.createElement("p");
   text.textContent = "Overall: 14\" W x 14\" D x 64\" H";
   document.body.appendChild(text);
-  fetch("https://tracker.example.com/beacon").then(function () { window.__madeUpBeacon = "sent"; }, function () {});
+}
+document.addEventListener("DOMContentLoaded", function () {
+  var http = fetch("https://tracker.example.com/beacon").then(function () { return "sent"; }, function () { return "blocked"; });
+  var socket = new Promise(function (resolve) {
+    try {
+      var ws = new WebSocket("wss://tracker.example.com/socket");
+      ws.onopen = function () { resolve("sent"); };
+      ws.onerror = function () { resolve("blocked"); };
+      ws.onclose = function () { resolve("blocked"); };
+    } catch (error) {
+      resolve("blocked");
+    }
+  });
+  Promise.all([http, socket]).then(function (outcomes) {
+    window.__madeUpBeacon = outcomes.indexOf("sent") >= 0 ? "sent" : "blocked";
+    insertRecord();
+  });
 });
 </script>
 </head>

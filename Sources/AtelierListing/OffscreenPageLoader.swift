@@ -9,8 +9,9 @@
     /// `file` under `.offline`). The page's scripts run; the reading script runs in its own content world. The
     /// navigation must finish within 30 s; then the page is read every second, after one scroll to the bottom and back,
     /// until it holds a JSON-LD `Product` or its text is unchanged across two reads, for at most 15 s; the whole load is
-    /// capped at 45 s. Under `.offline` a content rule blocks every `http` and `https` request, so a test reads a
-    /// made-up page from disk and reaches nothing.
+    /// capped at 45 s, raced so that a page whose script never yields still ends on time (decision 456). Under
+    /// `.offline` a content rule blocks every `http`, `https`, `ws` and `wss` request, so a test reads a made-up page
+    /// from disk and reaches no server.
     public final class OffscreenPageLoader: ProductPageLoading, Sendable {
         public enum Policy: Sendable {
             /// The app's and the CLI's: web addresses only.
@@ -61,27 +62,30 @@
             let policy = policy
             let timing = timing
             let onDebugBeacon = onDebugBeacon
-            // The session runs on the main actor; the total limit and this task's cancellation both cancel it, which
-            // ends its navigation and reads and tears the view down.
-            let session = Task { @MainActor in
-                await PageSession(policy: policy, timing: timing)
-                    .run(url, progress: progress, onDebugBeacon: onDebugBeacon)
+            // The session runs on the main actor and is raced against the total limit and this task's cancellation:
+            // whichever ends first answers, and the session is never awaited after the limit, since a page whose
+            // script never yields holds a WebKit call open. Abandoning it ends every call it waits on and drops the
+            // view, which ends the page's process (decision 456).
+            let session = await PageSession(policy: policy, timing: timing)
+            let race = FirstResult<Result<ProductPage, PageLoadError>>()
+            let running = Task { @MainActor in
+                race.finish(with: await session.run(url, progress: progress, onDebugBeacon: onDebugBeacon))
             }
-            let timedOut = Mutex(false)
             let limit = Task {
                 try? await Task.sleep(for: timing.total)
                 guard !Task.isCancelled else { return }
-                timedOut.withLock { $0 = true }
-                session.cancel()
+                race.finish(with: .failure(.timedOut))
             }
             let result = await withTaskCancellationHandler {
-                await session.value
+                await race.value()
             } onCancel: {
-                session.cancel()
+                race.finish(with: .failure(.canceled))
             }
             limit.cancel()
-            if timedOut.withLock({ $0 }) { throw .timedOut }
-            if Task.isCancelled { throw .canceled }
+            running.cancel()
+            if case .failure(let error) = result, error == .timedOut || error == .canceled {
+                await session.abandon(error)
+            }
             let page = try result.get()
             // A bot wall that answers 200 and shows its own page in place of the product (decision 450).
             if let refusal = page.refusal { throw refusal }
@@ -89,8 +93,41 @@
         }
     }
 
+    /// The first of several answers, awaited once: later answers are dropped.
+    final class FirstResult<Value: Sendable>: Sendable {
+        private enum State {
+            case waiting(CheckedContinuation<Value, Never>?)
+            case done(Value)
+        }
+
+        private let state = Mutex<State>(.waiting(nil))
+
+        func finish(with value: Value) {
+            let continuation: CheckedContinuation<Value, Never>? = state.withLock { state in
+                guard case .waiting(let waiting) = state else { return nil }
+                state = .done(value)
+                return waiting
+            }
+            continuation?.resume(returning: value)
+        }
+
+        func value() async -> Value {
+            await withCheckedContinuation { continuation in
+                let ready: Value? = state.withLock { state in
+                    switch state {
+                    case .done(let value): return value
+                    case .waiting:
+                        state = .waiting(continuation)
+                        return nil
+                    }
+                }
+                if let ready { continuation.resume(returning: ready) }
+            }
+        }
+    }
+
     /// One load: the web view, its delegate and the reads, on the main actor; torn down when the load ends or is
-    /// canceled.
+    /// abandoned.
     @MainActor
     final class PageSession: NSObject, WKNavigationDelegate, WKUIDelegate {
         private let policy: OffscreenPageLoader.Policy
@@ -99,6 +136,11 @@
         private var navigation: CheckedContinuation<PageLoadError?, Never>?
         private var blockedStatus: Int?
         private var site = "The site"
+        /// Every WebKit call waited on, so abandoning the session ends them all.
+        private var calls: [UUID: CheckedContinuation<String?, Never>] = [:]
+        private var abandoned = false
+        /// The web views alive in every session: tests' proof that an abandoned session drops its view.
+        static var liveViews = 0
 
         init(policy: OffscreenPageLoader.Policy, timing: OffscreenPageLoader.Timing) {
             self.policy = policy
@@ -122,10 +164,12 @@
                 }
                 configuration.userContentController.add(rules)
             }
+            guard !abandoned else { return .failure(.canceled) }
             let view = WKWebView(frame: CGRect(x: 0, y: 0, width: 1280, height: 2000), configuration: configuration)
             view.navigationDelegate = self
             view.uiDelegate = self
             webView = view
+            Self.liveViews += 1
             progress(.loading)
             let navigationResult: PageLoadError? = await withTaskCancellationHandler {
                 await withCheckedContinuation { continuation in
@@ -143,17 +187,17 @@
                 Task { @MainActor [weak self] in self?.finishNavigation(.canceled) }
             }
             if let navigationResult { return .failure(navigationResult) }
-            if Task.isCancelled { return .failure(.canceled) }
+            if Task.isCancelled || abandoned { return .failure(.canceled) }
             progress(.settling)
-            _ = try? await view.evaluateJavaScript("window.scrollTo(0, document.body ? document.body.scrollHeight : 0)")
+            _ = await evaluate("window.scrollTo(0, document.body ? document.body.scrollHeight : 0)", in: .page)
             try? await Task.sleep(for: .milliseconds(200))
-            _ = try? await view.evaluateJavaScript("window.scrollTo(0, 0)")
+            _ = await evaluate("window.scrollTo(0, 0)", in: .page)
             let clock = ContinuousClock()
             let deadline = clock.now + timing.settle
             var last: ProductPage?
             var previousText: String?
-            while !Task.isCancelled {
-                if let page = await read(view) {
+            while !Task.isCancelled && !abandoned {
+                if let page = await read() {
                     last = page
                     let hasProduct = page.jsonLD.contains { $0.contains("\"Product\"") }
                     if hasProduct || page.visibleText == previousText { break }
@@ -162,18 +206,54 @@
                 if clock.now >= deadline { break }
                 try? await Task.sleep(for: timing.interval)
             }
-            if Task.isCancelled { return .failure(.canceled) }
+            if Task.isCancelled || abandoned { return .failure(.canceled) }
             progress(.reading)
             if let onDebugBeacon, let beacon = await pageDebugBeacon() { onDebugBeacon(beacon) }
             guard let last else { return .failure(.unreachable("the page could not be read")) }
             return .success(last)
         }
 
+        /// Ends the session where it stands: every WebKit call waited on answers `nil`, the navigation ends with
+        /// `error`, and the view is dropped, which ends the page's process (decision 456).
+        func abandon(_ error: PageLoadError) {
+            abandoned = true
+            finishNavigation(error)
+            let waiting = calls.values
+            calls = [:]
+            for call in waiting { call.resume(returning: nil) }
+            tearDown()
+        }
+
+        /// A WebKit call through its completion handler, so `abandon` can end the wait: its value as a string, `nil` on
+        /// an error, another kind of value, or once abandoned. The view is not held while the call runs.
+        private func call(_ start: (WKWebView, @escaping @MainActor (String?) -> Void) -> Void) async -> String? {
+            guard let view = webView, !abandoned else { return nil }
+            let id = UUID()
+            return await withCheckedContinuation { continuation in
+                calls[id] = continuation
+                start(view) { [weak self] value in
+                    guard let self, let waiting = self.calls.removeValue(forKey: id) else { return }
+                    waiting.resume(returning: value)
+                }
+            }
+        }
+
+        private func evaluate(_ script: String, in world: WKContentWorld) async -> String? {
+            await call { view, done in
+                view.evaluateJavaScript(script, in: nil, in: world) { result in
+                    MainActor.assumeIsolated { done((try? result.get()) as? String) }
+                }
+            }
+        }
+
         /// The page read once by `ExtractProductPage.js`, in its own content world.
-        private func read(_ view: WKWebView) async -> ProductPage? {
+        private func read() async -> ProductPage? {
             guard let script = OffscreenRules.extractionScript else { return nil }
-            let value = try? await view.callAsyncJavaScript(
-                script, arguments: [:], in: nil, contentWorld: .defaultClient)
+            let value = await call { view, done in
+                view.callAsyncJavaScript(script, arguments: [:], in: nil, in: .defaultClient) { result in
+                    MainActor.assumeIsolated { done((try? result.get()) as? String) }
+                }
+            }
             guard let json = value as? String, let data = json.data(using: .utf8),
                 let page = try? JSONDecoder().decode(ProductPage.self, from: data)
             else { return nil }
@@ -186,9 +266,8 @@
 
         /// The page's own `window.__madeUpBeacon`, read only under `.offline`: tests' proof that requests are blocked.
         func pageDebugBeacon() async -> String? {
-            guard policy == .offline, let webView else { return nil }
-            return try? await webView.evaluateJavaScript(
-                "String(window.__madeUpBeacon || '')", in: nil, contentWorld: .page) as? String
+            guard policy == .offline else { return nil }
+            return await evaluate("String(window.__madeUpBeacon || '')", in: .page)
         }
 
         private func finishNavigation(_ error: PageLoadError?) {
@@ -200,10 +279,12 @@
 
         private func tearDown() {
             finishNavigation(.canceled)
-            webView?.stopLoading()
-            webView?.navigationDelegate = nil
-            webView?.uiDelegate = nil
+            guard let view = webView else { return }
+            view.stopLoading()
+            view.navigationDelegate = nil
+            view.uiDelegate = nil
             webView = nil
+            Self.liveViews -= 1
         }
 
         // MARK: WKNavigationDelegate
@@ -291,7 +372,12 @@
 
         static func blockEveryRequest() async -> WKContentRuleList? {
             if let compiled { return compiled }
-            let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}}]"#
+            // Every network scheme a page can reach: HTTP and WebSockets (decision 456).
+            // WebKit's rule patterns have no alternation, so one rule per scheme.
+            let rules = #"""
+                [{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},
+                 {"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}]
+                """#
             let list = try? await WKContentRuleListStore.default().compileContentRuleList(
                 forIdentifier: "DrawingRoomOffline", encodedContentRuleList: rules)
             compiled = list

@@ -43,12 +43,12 @@ struct OffscreenPageLoaderTests {
         let page = try await load("microdata-gtin")
         let item = try #require(page.microdata.first)
         #expect(item.type == "https://schema.org/Product")
-        #expect(item.properties["gtin13"] == ["4006381333931"])
+        #expect(item.properties["gtin13"] == ["2001234567893"])
         #expect(item.properties["brand"] == ["Larkspur Supply"])
         #expect(item.properties["price"] == ["149.00"])
         #expect(item.properties["priceCurrency"] == ["USD"])
         let listing = ListingParser.parse(page)
-        #expect(listing.identifiers.first?.key == "gtin:04006381333931")
+        #expect(listing.identifiers.first?.key == "gtin:02001234567893")
     }
 
     /// A collapsed dimensions panel and a closed `details` are read into `detailsText`; `innerText` leaves them out
@@ -83,7 +83,9 @@ struct OffscreenPageLoaderTests {
         let beacon = Mutex<String?>(nil)
         let loader = OffscreenPageLoader(policy: .offline, onDebugBeacon: { value in beacon.withLock { $0 = value } })
         _ = try await load("script-rendered", loader: loader)
-        #expect(beacon.withLock { $0 } == "")
+        // The page inserts its record only once its HTTP and WebSocket requests have answered, so the read that
+        // finds the record sees their outcome: both blocked (decision 456).
+        #expect(beacon.withLock { $0 } == "blocked")
     }
 
     @Test func offlineRefusesAWebAddress() async {
@@ -114,6 +116,30 @@ struct OffscreenPageLoaderTests {
         let result = try await loader.load(page) { _ in }
         #expect(ContinuousClock.now - start < .seconds(5))
         #expect(result.title == "Restless")
+    }
+
+    /// A page whose script never yields after the load: the reads never answer, and the total limit still ends the
+    /// load on time and drops the view (decision 456).
+    @Test func aPageThatNeverYieldsStopsAtTheTotalLimit() async throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let page = folder.appending(path: "busy.html")
+        try Data(
+            """
+            <!DOCTYPE html><!-- Made up: once loaded, its script loops for good. -->
+            <html><head><title>Busy</title></head><body><p>Made-up busy page</p>
+            <script>window.addEventListener("load", function () { setTimeout(function () { for (;;) {} }, 0); });</script>
+            </body></html>
+            """.utf8
+        ).write(to: page)
+        let loader = OffscreenPageLoader(
+            policy: .offline,
+            timing: .init(
+                navigation: .seconds(10), settle: .seconds(30), total: .seconds(3), interval: .milliseconds(300)))
+        let start = ContinuousClock.now
+        await #expect(throws: PageLoadError.timedOut) { _ = try await loader.load(page) { _ in } }
+        #expect(ContinuousClock.now - start < .seconds(6))
+        #expect(await MainActor.run { PageSession.liveViews } == 0)
     }
 
     @Test func cancelStopsTheLoad() async throws {
