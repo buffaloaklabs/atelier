@@ -66,6 +66,11 @@ public struct PiecesCommand: AsyncParsableCommand {
                 throw ValidationError("\(path) does not end .usdz.")
             }
             guard turn.isFinite else { throw ValidationError("--turn must be a number of degrees.") }
+            if let fullOutput,
+                URL(fileURLWithPath: fullOutput).standardizedFileURL == URL(fileURLWithPath: output).standardizedFileURL
+            {
+                throw ValidationError("--output and --full-output name the same file.")
+            }
             let source: PieceCapture
             do {
                 source = try PieceCapture.read(URL(fileURLWithPath: input))

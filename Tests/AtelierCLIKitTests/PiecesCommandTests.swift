@@ -92,5 +92,11 @@ final class PiecesCommandTests {
         await #expect(throws: (any Error).self) {
             try await self.run(["pieces", "synthesize-capture", "--output", self.path("chair.folder")])
         }
+        await #expect(throws: (any Error).self) {
+            try await self.run([
+                "pieces", "capture", self.path("chair.objcap"), "--output", self.path("same.usdz"), "--full-output",
+                self.path("./same.usdz"),
+            ])
+        }
     }
 }
