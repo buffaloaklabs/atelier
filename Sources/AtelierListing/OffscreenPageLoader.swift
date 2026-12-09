@@ -246,11 +246,12 @@
             }
         }
 
-        /// The page read once by `ExtractProductPage.js`, in its own content world.
+        /// The page read once by `ExtractProductPage.js`, in its own content world: the script is one expression whose
+        /// value is the page's JSON, the same file the Safari extension injects (decision 500).
         private func read() async -> ProductPage? {
             guard let script = OffscreenRules.extractionScript else { return nil }
             let value = await call { view, done in
-                view.callAsyncJavaScript(script, arguments: [:], in: nil, in: .defaultClient) { result in
+                view.evaluateJavaScript(script, in: nil, in: .defaultClient) { result in
                     MainActor.assumeIsolated { done((try? result.get()) as? String) }
                 }
             }
@@ -365,7 +366,8 @@
         }
     }
 
-    /// The offline rule list and the reading script, loaded once.
+    /// The offline rule list and the reading script, loaded once. The script, `ExtractProductPage.js`, is shared with the
+    /// Safari extension, which references the same file in place (decision 500).
     @MainActor
     enum OffscreenRules {
         private static var compiled: WKContentRuleList?

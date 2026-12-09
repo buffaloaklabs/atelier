@@ -20,6 +20,17 @@ struct OffscreenPageLoaderTests {
         return try JSONDecoder().decode(ProductPage.self, from: Data(contentsOf: url))
     }
 
+    /// One file is the reader for the hidden view and the Safari extension (decision 500): a single expression whose
+    /// value is the page's JSON, with no top-level `return`, which a script injected by `scripting.executeScript` cannot
+    /// have.
+    @Test @MainActor func theReadingScriptIsOneExpression() throws {
+        let script = try #require(OffscreenRules.extractionScript)
+        let body = script.components(separatedBy: "\n").filter { !$0.hasPrefix("//") }.joined(separator: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        #expect(body.hasPrefix("(() => {"))
+        #expect(body.hasSuffix("})();"))
+    }
+
     @Test func readsJSONLDAndModels() async throws {
         for name in ["jsonld-product-3dmodel", "ar-links", "several-products", "malformed-jsonld", "visible-text-only"]
         {
