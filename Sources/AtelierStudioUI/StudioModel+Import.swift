@@ -96,7 +96,8 @@
 
         /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist.
         func addFoundRoom(_ index: Int, name: String, ceilingHeight: Double, roomType: RoomType) async {
-            guard let review = importReview, !isAnswering else { return }
+            // A rename's write to `house.json` finishes first (decision 418).
+            guard let review = importReview, !isAnswering, !isRenamingHouse else { return }
             isAnswering = true
             defer { isAnswering = false }
             let library = importLibrary

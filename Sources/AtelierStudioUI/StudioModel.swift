@@ -112,6 +112,8 @@
         internal(set) var houseName: String
         /// The rename sheet's starting name while it is up; `nil` otherwise (decision 417).
         var houseRename: String?
+        /// Whether a new name is being written to `house.json`; Add to House waits for it (decision 418).
+        var isRenamingHouse = false
         /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
         private(set) var lastDelta: ReportDelta?
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.
