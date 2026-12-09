@@ -1,0 +1,360 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import AtelierUSD
+    import CoreGraphics
+    import Foundation
+
+    extension StudioModel {
+        /// The capture sheet (decision 427): processing a capture into models, then turning the working model so its
+        /// front faces +z, then the piece sheet with the model pending.
+        struct CaptureSheetState: Equatable {
+            enum Phase: Equatable {
+                /// Building the models; Cancel stops it.
+                case processing(CaptureProgress)
+                /// Processing failed: why, and the phone's own model to fall back on, when the capture holds one.
+                case failed(String, fallback: URL?)
+                /// Turning the working model; the preview draws it.
+                case placing(Placing)
+                /// Writing the turned models and tracing the outline.
+                case finishing
+            }
+
+            struct Placing: Equatable {
+                /// The working model as made, before the turn, and the full one when processing made it.
+                var working: URL
+                var full: URL?
+                var footprint: ModelFootprint
+                /// The turn, counterclockwise from above, in [0, 360).
+                var yawDegrees: Double = 0
+                /// Set when the working model is the phone's own reduced-detail one.
+                var isPhoneModel = false
+                var skippedPhotos = 0
+                /// The preview at `yawDegrees`, once drawn.
+                var preview: CGImage?
+
+                /// The size after the turn: width along x, depth along z, height.
+                var size: ItemSize { footprint.size(turnedBy: yawDegrees) }
+
+                static func == (lhs: Placing, rhs: Placing) -> Bool {
+                    lhs.working == rhs.working && lhs.full == rhs.full && lhs.footprint == rhs.footprint
+                        && lhs.yawDegrees == rhs.yawDegrees && lhs.isPhoneModel == rhs.isPhoneModel
+                        && lhs.skippedPhotos == rhs.skippedPhotos && (lhs.preview === rhs.preview)
+                }
+            }
+
+            var id = UUID()
+            var source: PieceCapture
+            var phase: Phase
+            /// The piece sheet to return to with the model, or `nil` to open a new piece's.
+            var returnTo: PieceSheetState?
+            /// Where the job's files are written; removed when the sheet closes.
+            var workFolder: URL
+            var problem: String?
+        }
+
+        /// A model imported for the piece sheet, attached when the piece is saved (decision 427).
+        struct PendingModel: Equatable {
+            /// The working model, turned, centered and on the floor; and the full one, the same, when there is one.
+            var working: URL
+            var full: URL?
+            /// The working model's measured size after the turn.
+            var size: ItemSize
+            /// The plan outline in the model's own frame, before it is fitted to the piece's size; `nil` when none
+            /// could be traced.
+            var outline: [Vec2]?
+            var outlineBounds: BoundsBox?
+            var isPhoneModel: Bool
+            var workFolder: URL
+
+            struct BoundsBox: Equatable {
+                var min: Vec2
+                var max: Vec2
+            }
+
+            var workingBytes: Int64 { StudioModel.fileSize(working) }
+            var fullBytes: Int64? { full.map(StudioModel.fileSize) }
+        }
+
+        nonisolated static func fileSize(_ url: URL) -> Int64 {
+            ((try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int64) ?? 0
+        }
+
+        /// Whether Import Capture… may start: no capture sheet is up, nor another sheet that holds the window, and no
+        /// capture is being processed (one job at a time).
+        var canImportCapture: Bool {
+            captureSheet == nil && captureTask == nil && sendState == nil && piecePicker == nil && designerSheet == nil
+                && critiqueSheet == nil && !showsStyleGallery
+        }
+
+        /// Opens the capture sheet over `url`, from the piece sheet when one is up (whose form it returns to), else for
+        /// a new piece. A source that cannot be read says why in a notice, or in the piece sheet.
+        func importCapture(from url: URL) {
+            guard canImportCapture else { return }
+            let source: PieceCapture
+            do {
+                source = try PieceCapture.read(url)
+            } catch {
+                if pieceSheet != nil {
+                    pieceSheet?.modelProblem = error.description
+                } else {
+                    notice = Notice(message: error.description)
+                }
+                return
+            }
+            let returnTo = pieceSheet
+            if pieceSheet != nil { closePieceSheetForCapture() }
+            let folder = FileManager.default.temporaryDirectory
+                .appending(path: "DrawingRoom-capture-\(UUID().uuidString)", directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            switch source {
+            case .model(let model):
+                captureSheet = CaptureSheetState(
+                    source: source, phase: .finishing, returnTo: returnTo, workFolder: folder)
+                beginPlacing(working: model, full: nil, isPhoneModel: false, skippedPhotos: 0)
+            case .objectCapture, .photos:
+                captureSheet = CaptureSheetState(
+                    source: source, phase: .processing(CaptureProgress()), returnTo: returnTo, workFolder: folder)
+                startProcessing()
+            }
+        }
+
+        /// The piece sheet closed without stopping its extraction's bookkeeping, as the capture takes its place.
+        private func closePieceSheetForCapture() {
+            extractionTask?.cancel()
+            extractionTask = nil
+            pieceSheet = nil
+        }
+
+        /// Processes the sheet's photos off the main actor into a medium and a full model, in one session.
+        func startProcessing() {
+            guard let sheet = captureSheet, let images = sheet.source.images else { return }
+            guard let processor = captureProcessor else {
+                captureSheet?.phase = .failed(
+                    "Drawing Room was built without Object Capture.", fallback: sheet.source.phoneModel)
+                return
+            }
+            let id = sheet.id
+            let outputs: [CaptureDetail: URL] = [
+                .medium: sheet.workFolder.appending(path: "medium.usdz"),
+                .full: sheet.workFolder.appending(path: "full.usdz"),
+            ]
+            let progress: @Sendable (CaptureProgress) -> Void = { [weak self] update in
+                Task { @MainActor in
+                    guard let self, self.captureSheet?.id == id, case .processing = self.captureSheet?.phase else {
+                        return
+                    }
+                    self.captureSheet?.phase = .processing(update)
+                }
+            }
+            let task = Task.detached(priority: .userInitiated) {
+                () -> Result<CaptureOutputs, CaptureProcessingError> in
+                do throws(CaptureProcessingError) {
+                    return .success(try await processor.process(images: images, outputs: outputs, progress: progress))
+                } catch {
+                    return .failure(error)
+                }
+            }
+            captureTask = task
+            captureWatcher = Task {
+                let result = await task.value
+                if captureTask == task { captureTask = nil }
+                guard captureSheet?.id == id else { return }
+                switch result {
+                case .success(let made):
+                    guard let medium = made.models[.medium] else { return }
+                    beginPlacing(
+                        working: medium, full: made.models[.full], isPhoneModel: false,
+                        skippedPhotos: made.skippedPhotos)
+                case .failure(.canceled):
+                    break
+                case .failure(let error):
+                    let fallback = captureSheet?.source.phoneModel
+                    captureSheet?.phase = .failed(error.description, fallback: fallback)
+                }
+            }
+        }
+
+        /// Waits for the processing under way and what follows it (the measuring and the preview), for tests and
+        /// screenshots; while a capture is processing this waits until it ends or is canceled.
+        func waitForCapture() async {
+            await captureWatcher?.value
+            await capturePlacingTask?.value
+            await capturePreviewTask?.value
+        }
+
+        /// Waits until processing reports some progress, for a screenshot of the sheet mid-run; at most 5 s.
+        func waitForCaptureProgress() async {
+            for _ in 0..<500 {
+                if case .processing(let progress)? = captureSheet?.phase, progress.fraction > 0 { return }
+                try? await Task.sleep(for: .milliseconds(10))
+            }
+        }
+
+        /// Takes the phone's own model, after processing failed.
+        func useFallbackModel() {
+            guard let sheet = captureSheet, case .failed(_, let fallback?) = sheet.phase else { return }
+            beginPlacing(working: fallback, full: nil, isPhoneModel: true, skippedPhotos: 0)
+        }
+
+        /// Measures the working model off the main actor and shows it for turning, squared up near no turn.
+        func beginPlacing(working: URL, full: URL?, isPhoneModel: Bool, skippedPhotos: Int) {
+            guard let id = captureSheet?.id else { return }
+            captureSheet?.phase = .finishing
+            capturePlacingTask = Task {
+                let shape = await Task.detached(priority: .userInitiated) {
+                    () -> Result<PieceModelShape, PieceModelError> in
+                    do throws(PieceModelError) {
+                        return .success(try PieceModelCheck.shape(modelAt: working))
+                    } catch {
+                        return .failure(error)
+                    }
+                }.value
+                guard captureSheet?.id == id else { return }
+                switch shape {
+                case .success(let shape):
+                    var placing = CaptureSheetState.Placing(
+                        working: working, full: full, footprint: shape.footprint, isPhoneModel: isPhoneModel,
+                        skippedPhotos: skippedPhotos)
+                    placing.yawDegrees = shape.footprint.squaredUp(near: 0)
+                    captureSheet?.phase = .placing(placing)
+                    let preview = await Task.detached(priority: .userInitiated) { ModelPreview(modelAt: working) }.value
+                    guard captureSheet?.id == id else { return }
+                    capturePreview = preview
+                    redrawCapturePreview()
+                case .failure(let error):
+                    let fallback = isPhoneModel ? nil : captureSheet?.source.phoneModel
+                    captureSheet?.phase = .failed(error.description, fallback: fallback)
+                }
+            }
+        }
+
+        /// Turns the model by `degrees` more, counterclockwise from above.
+        func turnCapture(by degrees: Double) {
+            guard case .placing(var placing)? = captureSheet?.phase else { return }
+            placing.yawDegrees = Angle.normalized(placing.yawDegrees + degrees)
+            captureSheet?.phase = .placing(placing)
+            redrawCapturePreview()
+        }
+
+        /// Sets the turn to the nearest one that squares the model up with its box.
+        func squareUpCapture() {
+            guard case .placing(var placing)? = captureSheet?.phase else { return }
+            placing.yawDegrees = placing.footprint.squaredUp(near: placing.yawDegrees)
+            captureSheet?.phase = .placing(placing)
+            redrawCapturePreview()
+        }
+
+        /// Draws the preview at the turn shown, off the main actor; a newer turn's drawing replaces an older one's.
+        func redrawCapturePreview() {
+            guard let preview = capturePreview, case .placing(let placing)? = captureSheet?.phase else { return }
+            let yaw = placing.yawDegrees
+            let id = captureSheet?.id
+            let previous = capturePreviewTask
+            capturePreviewTask = Task {
+                await previous?.value
+                guard captureSheet?.id == id, case .placing(var current)? = captureSheet?.phase,
+                    current.yawDegrees == yaw
+                else { return }
+                let image = await preview.image(
+                    turnedBy: yaw, size: CGSize(width: 440, height: 300), scale: 2)
+                guard captureSheet?.id == id, case .placing(let latest)? = captureSheet?.phase,
+                    latest.yawDegrees == yaw
+                else { return }
+                current = latest
+                current.preview = image
+                captureSheet?.phase = .placing(current)
+            }
+        }
+
+        /// Writes the turned models and traces the outline off the main actor, then returns to the piece sheet with the
+        /// model pending: a new piece's sheet takes the measured size.
+        func finishCapture() async {
+            guard let sheet = captureSheet, case .placing(let placing) = sheet.phase else { return }
+            captureSheet?.phase = .finishing
+            let folder = sheet.workFolder
+            let outcome = await Task.detached(priority: .userInitiated) {
+                () -> Result<PendingModel, PieceModelNormalizeError> in
+                do throws(PieceModelNormalizeError) {
+                    let working = folder.appending(path: "piece.usdz")
+                    let measured = try PieceModelNormalizer.write(
+                        modelAt: placing.working, turnedBy: placing.yawDegrees, to: working)
+                    var full: URL?
+                    if let source = placing.full {
+                        let target = folder.appending(path: "piece-full.usdz")
+                        try PieceModelNormalizer.write(modelAt: source, turnedBy: placing.yawDegrees, to: target)
+                        full = target
+                    }
+                    let shape = try? PieceModelCheck.shape(modelAt: working)
+                    let outline = shape.flatMap { PlanOutline.trace(triangles: $0.triangles) }
+                    let bounds = shape.map { PendingModel.BoundsBox(min: $0.bounds.min, max: $0.bounds.max) }
+                    return .success(
+                        PendingModel(
+                            working: working, full: full, size: measured.bounds, outline: outline,
+                            outlineBounds: bounds, isPhoneModel: placing.isPhoneModel, workFolder: folder))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            guard captureSheet?.id == sheet.id else { return }
+            switch outcome {
+            case .failure(let error):
+                captureSheet?.phase = .placing(placing)
+                captureSheet?.problem = error.description
+            case .success(let pending):
+                captureSheet = nil
+                capturePreview = nil
+                var state = sheet.returnTo ?? PieceSheetState(pieceID: nil, form: PieceForm(unit: preferredPieceUnit))
+                if state.pieceID == nil {
+                    let unit = state.form.unit
+                    state.form.set(.width, to: PieceForm.format(pending.size.width, in: unit))
+                    state.form.set(.depth, to: PieceForm.format(pending.size.depth, in: unit))
+                    state.form.set(.height, to: PieceForm.format(pending.size.height, in: unit))
+                }
+                if let old = state.pendingModel, old.workFolder != pending.workFolder {
+                    try? FileManager.default.removeItem(at: old.workFolder)
+                }
+                state.pendingModel = pending
+                state.modelProblem = nil
+                state.id = UUID()
+                pieceSheet = state
+            }
+        }
+
+        /// Closes the capture sheet: stops the processing, removes its files, and goes back to the piece sheet it
+        /// came from, if any.
+        func cancelCapture() {
+            captureTask?.cancel()
+            guard let sheet = captureSheet else { return }
+            captureSheet = nil
+            capturePreview = nil
+            try? FileManager.default.removeItem(at: sheet.workFolder)
+            if let returnTo = sheet.returnTo { pieceSheet = returnTo }
+        }
+
+        /// Attaches a pending model to the piece just saved: the working model, the full one, and the outline fitted to
+        /// the piece's size; off the main actor, as `attachModel` copies.
+        func attachPending(_ pending: PendingModel, to piece: Piece) async {
+            let catalog = pieceCatalog
+            let outcome = await Task.detached(priority: .userInitiated) { () -> String? in
+                do throws(PieceCatalogError) {
+                    let attached = try catalog.attachModel(from: pending.working, to: piece.id)
+                    if let full = pending.full { try catalog.attachFullModel(from: full, to: piece.id) }
+                    if let outline = pending.outline, let bounds = pending.outlineBounds {
+                        let fitted = PlanOutline.fitted(outline, from: (bounds.min, bounds.max), to: attached.size)
+                        if Piece.outlineProblems(fitted, size: attached.size).isEmpty {
+                            try catalog.setPlanOutline(fitted, of: piece.id)
+                        }
+                    }
+                    try? FileManager.default.removeItem(at: pending.workFolder)
+                    return nil
+                } catch {
+                    return error.description
+                }
+            }.value
+            if let outcome { notice = Notice(message: outcome) }
+            reloadPieces(readingPlacements: false)
+            await waitForModelChecks()
+        }
+    }
+#endif

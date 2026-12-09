@@ -127,6 +127,10 @@ mac-app-shots:
     mkdir -p build/style-shot-empty
     swift run atelier capture synthesize-magicplan --room living-rect --room bedroom-rect --traps --output "$PWD/build/import-shot/magicplan" >&2
     swift run atelier capture synthesize --room living-l-shaped --source vision --noise standard --seed 1 --output "$PWD/build/import-shot/vision-capture.json" >&2
+    # A made-up object capture: placeholder files that are not photos and a made-up chair of boxes as the phone's model,
+    # turned and off center; a stand-in processor builds from it, so no launch runs photogrammetry (decision 428).
+    rm -rf build/capture-shot
+    swift run atelier pieces synthesize-capture --output "$PWD/build/capture-shot/Made-up Chair.objcap" --turn 90 >&2
     script="$PWD/Fixtures/studio/design-script.json"
     brief="A reading corner by the window, and movies at night."
     for appearance in light dark; do
@@ -160,6 +164,13 @@ mac-app-shots:
         # A piece chosen for sofa-1, and the picker over sofa-1 with every cell checked (decision 313).
         shot living-rect-piece-chosen --fixture-house "$house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa
         shot living-rect-piece-picker --fixture-house "$house" --room living-rect --layout good --piece-picker sofa-1
+        # Import Capture…: processing, the failure with the phone's model offered, turning to the front, and the piece
+        # sheet with the model pending (decision 427). `living-rect-piece-chosen` draws harbor-sofa's made-up outline.
+        capture="$PWD/build/capture-shot/Made-up Chair.objcap"
+        shot capture-processing --fixture-house "$house" --room living-rect --layout good --import-capture "$capture" --capture-processor processing
+        shot capture-failed --fixture-house "$house" --room living-rect --layout good --import-capture "$capture" --capture-processor failing
+        shot capture-placing --fixture-house "$house" --room living-rect --layout good --import-capture "$capture" --capture-processor done --capture-turn 270
+        shot capture-piece-sheet --fixture-house "$house" --room living-rect --layout good --import-capture "$capture" --capture-processor done --capture-turn 270 --capture-continue
         # Items added by a click: a lamp on the coffee table and art on the wall over the sofa (decision 314).
         shot living-rect-add-lamp --fixture-house "$house" --room living-rect --layout good --add tableLamp@1.4,3.2
         shot living-rect-add-wall-art --fixture-house "$house" --room living-rect --layout good --add wallArt@1.8,4.8

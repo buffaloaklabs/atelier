@@ -327,6 +327,8 @@
             var layout: Layout
             var report: RuleReport
             var scene: PlanScene
+            /// The piece outlines it was drawn with (decision 426).
+            var outlines: [String: PieceOutline]
         }
 
         /// The window's title (ruling 11, decision 413): the selected room's name, or the house's with no room or in the
@@ -394,6 +396,28 @@
         @ObservationIgnored var modelChecksTask: Task<Void, Never>?
         /// The Read Description call running for the piece sheet, which closing the sheet cancels.
         @ObservationIgnored var extractionTask: Task<Result<PieceFormProposal, PieceExtractionError>, Never>?
+        /// Each piece's plan outline, by piece ID, which the canvas, Compare All and the strip draw in the blueprint
+        /// look (decision 426); read with the catalog.
+        var pieceOutlines: [String: PieceOutline] = [:]
+
+        // MARK: Capture import (`StudioModel+Capture`)
+
+        /// The capture sheet; `nil` when it is down (decision 427).
+        var captureSheet: CaptureSheetState?
+        /// What builds models from photos: `nil` until the app's launch sets the live one or `--capture-processor`'s
+        /// stand-in, so no test runs photogrammetry by forgetting to set one (decision 428).
+        @ObservationIgnored var captureProcessor: (any CaptureProcessing)?
+        /// The processing under way, which Cancel, the window's close and the quit cancel; one at a time.
+        @ObservationIgnored var captureTask: Task<Result<CaptureOutputs, CaptureProcessingError>, Never>?
+        /// What takes the processing's result and moves the sheet on; `captureTask` is cleared when it ends.
+        @ObservationIgnored var captureWatcher: Task<Void, Never>?
+        @ObservationIgnored var capturePlacingTask: Task<Void, Never>?
+        @ObservationIgnored var capturePreviewTask: Task<Void, Never>?
+        /// The working model loaded for the preview.
+        @ObservationIgnored var capturePreview: ModelPreview?
+        /// A pending model being attached to the piece just saved.
+        @ObservationIgnored var pendingAttach: Task<Void, Never>?
+
         /// The piece picker; `nil` when it is down (`StudioModel+PiecePicker`).
         var piecePicker: PiecePickerState?
         /// The checks the picker runs: `PieceFit.check` with its standard options; tests pass a stand-in.
@@ -768,14 +792,15 @@
             guard let selectedRoom, let session = openedSession(variant) else { return nil }
             let key = StudioModel.key(selectedRoom, variant)
             if let cached = scenes[key], cached.layout == session.layout, cached.report == session.report,
-                cached.scene.textScale == canvasTextScale.current
+                cached.scene.textScale == canvasTextScale.current, cached.outlines == pieceOutlines
             {
                 return cached.scene
             }
             let scene = PlanSceneBuilder.build(
                 room: session.room.room, layout: session.layout, report: session.report,
                 options: canvasPlanOptions)
-            scenes[key] = CachedScene(layout: session.layout, report: session.report, scene: scene)
+            scenes[key] = CachedScene(
+                layout: session.layout, report: session.report, scene: scene, outlines: pieceOutlines)
             return scene
         }
 
@@ -825,8 +850,9 @@
             let store = openRoom.store
             let room = openRoom.room
             let playbook = playbook
+            let outlines = pieceOutlines
             let (entry, thumbnail) = await Task.detached(priority: .userInitiated) {
-                StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook)
+                StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook, outlines: outlines)
             }.value
             guard selectedRoom == slug, !variants.contains(where: { $0.id == name }) else { return }
             variants.append(entry)
@@ -888,13 +914,15 @@
         /// one selected.
         private func evaluateVariants(_ names: [String], store: ProjectStore, room: PreparedRoom, slug: String) {
             let playbook = playbook
+            let outlines = pieceOutlines
             variantsTask = Task { [weak self] in
                 let scoring = Task.detached(priority: .userInitiated) {
                     // Selecting another room cancels this task and, through the handler below, the scoring: the
                     // variants still queued are skipped.
                     names.compactMap { name -> (VariantEntry, PlanScene?)? in
                         guard !Task.isCancelled else { return nil }
-                        return StudioModel.evaluateVariant(name, store: store, room: room, playbook: playbook)
+                        return StudioModel.evaluateVariant(
+                            name, store: store, room: room, playbook: playbook, outlines: outlines)
                     }
                 }
                 let evaluated = await withTaskCancellationHandler {
@@ -915,7 +943,8 @@
         }
 
         nonisolated private static func evaluateVariant(
-            _ name: String, store: ProjectStore, room: PreparedRoom, playbook: Playbook?
+            _ name: String, store: ProjectStore, room: PreparedRoom, playbook: Playbook?,
+            outlines: [String: PieceOutline] = [:]
         ) -> (VariantEntry, PlanScene?) {
             do {
                 let layout = try store.layout(variant: name)
@@ -926,7 +955,7 @@
                     id: name, softScore: report.softScore,
                     plainScore: report.softScoreWithoutDeferrals ?? report.softScore, isValid: report.isValid,
                     profileID: layout.provenance.profileID, problem: nil, counts: FindingCounts(report: report))
-                return (entry, thumbnail(room: room.room, layout: layout, report: report))
+                return (entry, thumbnail(room: room.room, layout: layout, report: report, outlines: outlines))
             } catch {
                 let entry = VariantEntry(
                     id: name, softScore: 0, plainScore: 0, isValid: false, profileID: nil, problem: error.description)
@@ -950,6 +979,7 @@
         var canvasPlanOptions: PlanOptions {
             var options = StudioModel.planOptions
             options.textScale = canvasTextScale.current
+            options.pieceOutlines = pieceOutlines
             return options
         }
 
@@ -967,8 +997,19 @@
             look: .blueprint, showTags: false)
 
         /// A variant's plan for the strip, whose hard failures are drawn in red.
-        nonisolated static func thumbnail(room: Room, layout: Layout, report: RuleReport) -> PlanScene {
-            PlanSceneBuilder.build(room: room, layout: layout, report: report, options: thumbnailOptions)
+        nonisolated static func thumbnail(
+            room: Room, layout: Layout, report: RuleReport, outlines: [String: PieceOutline] = [:]
+        ) -> PlanScene {
+            var options = thumbnailOptions
+            options.pieceOutlines = outlines
+            return PlanSceneBuilder.build(room: room, layout: layout, report: report, options: options)
+        }
+
+        /// Evaluates the selected room's variants again, so the strip's thumbnails draw the pieces' outlines as they now
+        /// are (decision 426); open sessions' thumbnails are drawn from their layouts.
+        func refreshThumbnails() {
+            guard let openRoom, openRoom.slug == selectedRoom, !variants.isEmpty else { return }
+            evaluateVariants(variants.map(\.id), store: openRoom.store, room: openRoom.room, slug: openRoom.slug)
         }
 
         /// Builds a variant's thumbnail again off the main actor after a commit, and keeps it when the variant's
@@ -978,9 +1019,10 @@
             let report = session.report
             let room = session.room.room
             let key = StudioModel.key(slug, session.variant)
+            let outlines = pieceOutlines
             Task { [weak self] in
                 let scene = await Task.detached(priority: .utility) {
-                    StudioModel.thumbnail(room: room, layout: layout, report: report)
+                    StudioModel.thumbnail(room: room, layout: layout, report: report, outlines: outlines)
                 }.value
                 guard let self, self.selectedRoom == slug, self.sessions[key]?.layout == layout else { return }
                 self.thumbnails[session.variant] = scene
@@ -1620,6 +1662,7 @@
             }
             if let cached = pinnedScenes[variant], cached.rule == selectedRule { return cached.scene }
             var options = StudioModel.compareOptions
+            options.pieceOutlines = pieceOutlines
             let report: RuleReport?
             if let selectedRule {
                 report = comparison.report(column: variant, onlyRule: selectedRule)

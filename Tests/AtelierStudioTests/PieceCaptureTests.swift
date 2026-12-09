@@ -6,7 +6,7 @@ import Testing
 @testable import AtelierStudio
 
 /// `PieceCapture` and the stand-in processor over made-up folders: placeholder photos of a few bytes and a made-up
-/// model starting with the zip signature, never a real capture (decision 426).
+/// model starting with the zip signature, never a real capture (decision 427).
 final class PieceCaptureTests {
     private let directory: URL
 

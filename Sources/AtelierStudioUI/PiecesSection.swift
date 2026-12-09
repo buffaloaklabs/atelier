@@ -10,15 +10,24 @@
     struct PiecesSection: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
+        @State private var isTargeted = false
 
         var body: some View {
             VStack(alignment: .leading, spacing: 1) {
                 SectionHeading("Pieces") {
-                    Button("New Piece", systemImage: "plus") { model.openNewPiece() }
-                        .labelStyle(.iconOnly)
-                        .buttonStyle(.borderless)
-                        .foregroundStyle(colors.accent)
-                        .help("New Piece (⇧⌘N)")
+                    Menu {
+                        Button("New Piece…") { model.openNewPiece() }
+                            .disabled(!model.canOpenNewPiece)
+                        Button("Import Capture…") { CapturePanel.run(model) }
+                            .disabled(!model.canImportCapture)
+                    } label: {
+                        Image(systemName: "plus")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .foregroundStyle(colors.accent)
+                    .help("New Piece (⇧⌘N) or Import Capture…")
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 14)
@@ -38,6 +47,12 @@
                         .foregroundStyle(.secondary)
                         .padding(.horizontal, 8)
                 }
+                if isTargeted {
+                    Text("Drop to make a piece from this capture or model.")
+                        .font(.caption)
+                        .foregroundStyle(colors.accent)
+                        .padding(.horizontal, 8)
+                }
                 ForEach(model.pieceGroups, id: \.status) { group in
                     HStack(spacing: 6) {
                         GroupDot(status: group.status)
@@ -52,6 +67,20 @@
                     }
                 }
             }
+            .contentShape(Rectangle())
+            .dropDestination(for: URL.self) { urls, _ in
+                PiecesSection.importDropped(urls, into: model)
+            } isTargeted: {
+                isTargeted = $0
+            }
+        }
+
+        /// A drop on the section, not on a piece's row: an object capture, a folder of photos or a `.usdz` becomes a new
+        /// piece's model (decision 427). A row takes a `.usdz` dropped on it for that piece, as before.
+        static func importDropped(_ urls: [URL], into model: StudioModel) -> Bool {
+            guard let url = urls.first, model.canImportCapture else { return false }
+            model.importCapture(from: url)
+            return true
         }
 
         static func title(_ status: Piece.Status) -> String {
@@ -151,6 +180,29 @@
                         .help("Has a 3D model")
                 }
             }
+        }
+    }
+
+    /// The open panel for Import Capture…: a Reality Composer object capture, a folder of photos or a `.usdz`,
+    /// starting in Reality Composer's iCloud Drive folder when it exists (decision 427).
+    enum CapturePanel {
+        @MainActor static func run(_ model: StudioModel) {
+            guard model.canImportCapture else { return }
+            let panel = NSOpenPanel()
+            panel.title = "Import Capture"
+            panel.message = "Choose an object capture (.objcap), a folder of photos, or a .usdz model."
+            panel.canChooseFiles = true
+            panel.canChooseDirectories = true
+            // An `.objcap` is a package; it is chosen as a whole, not opened.
+            panel.treatsFilePackagesAsDirectories = false
+            panel.allowsMultipleSelection = false
+            let folder = PieceCapture.realityComposerFolder()
+            var isDirectory: ObjCBool = false
+            if FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDirectory), isDirectory.boolValue {
+                panel.directoryURL = folder
+            }
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            model.importCapture(from: url)
         }
     }
 

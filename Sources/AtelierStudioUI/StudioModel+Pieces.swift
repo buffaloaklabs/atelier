@@ -27,6 +27,8 @@
             /// Why the last save failed.
             var saveProblem: String?
             var isAttaching = false
+            /// A model imported from a capture for this sheet, attached when the piece is saved (decision 427).
+            var pendingModel: PendingModel?
         }
 
         /// The sidebar's groups, owned first, then chosen, then considering, each by name, filtered by `piecesFilter`.
@@ -56,6 +58,11 @@
             } catch {
                 pieces = []
                 notice = Notice(message: error.description)
+            }
+            let outlines = StudioModel.outlines(of: pieces)
+            if outlines != pieceOutlines {
+                pieceOutlines = outlines
+                refreshThumbnails()
             }
             refreshModelChecks()
             if readingPlacements { readPlacements() }
@@ -189,11 +196,24 @@
             pieceSheet = state
         }
 
-        /// Closes the sheet and stops a Read Description call still running for it.
+        /// Closes the sheet and stops a Read Description call still running for it; a model imported for it and not
+        /// saved is removed.
         func dismissPieceSheet() {
             extractionTask?.cancel()
             extractionTask = nil
+            if let pending = pieceSheet?.pendingModel {
+                try? FileManager.default.removeItem(at: pending.workFolder)
+            }
             pieceSheet = nil
+        }
+
+        /// Each piece's outline with the size it is fitted to, by ID.
+        nonisolated static func outlines(of pieces: [Piece]) -> [String: PieceOutline] {
+            var outlines: [String: PieceOutline] = [:]
+            for piece in pieces {
+                if let outline = PieceOutline(piece: piece) { outlines[piece.id] = outline }
+            }
+            return outlines
         }
 
         /// The unit the form opens in: the last one the owner chose.
@@ -243,7 +263,7 @@
         /// Adds or updates the sheet's piece through `PieceCatalog`; throws, and says why in the sheet, when the form
         /// is not ready or the catalog refuses.
         func savePiece() throws {
-            guard var state = pieceSheet else { return }
+            guard var state = pieceSheet, !state.isAttaching else { return }
             let draft: PieceDraft
             switch state.form.validated() {
             case .success(let valid): draft = valid
@@ -252,6 +272,7 @@
                 pieceSheet = state
                 throw problems
             }
+            let saved: Piece
             do {
                 if let id = state.pieceID, let stored = pieces.first(where: { $0.id == id }) {
                     var piece = stored
@@ -268,8 +289,9 @@
                         piece.kind == stored.kind
                         ? [] : (PiecePlacements.read(house: house).byPiece[id] ?? [])
                     try pieceCatalog.update(piece, placements: placements)
+                    saved = piece
                 } else {
-                    try pieceCatalog.add(draft)
+                    saved = try pieceCatalog.add(draft)
                 }
             } catch {
                 state.saveProblem = error.description
@@ -280,6 +302,14 @@
             pieceSheet = nil
             closePiecePicker()
             reloadPieces(readingPlacements: false)
+            if let pending = state.pendingModel {
+                pendingAttach = Task { await attachPending(pending, to: saved) }
+            }
+        }
+
+        /// Waits for a pending model being attached after a save, for tests and screenshots.
+        func waitForPendingAttach() async {
+            await pendingAttach?.value
         }
 
         func setStatus(_ status: Piece.Status, of id: String) throws {

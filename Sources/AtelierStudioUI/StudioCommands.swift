@@ -25,6 +25,11 @@
                 Button("New Piece…") { launch.model?.openNewPiece() }
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                     .disabled(launch.model?.canOpenNewPiece != true)
+                // An object capture, a folder of photos or a model, made into a piece's model (decision 427).
+                Button("Import Capture…") {
+                    if let model = launch.model { CapturePanel.run(model) }
+                }
+                .disabled(launch.model?.canImportCapture != true)
                 // A MagicPlan plan.xml, its folder, or a capture file (decision 363).
                 Button("Import…") {
                     if let model = launch.model { ImportPanel.run(model) }

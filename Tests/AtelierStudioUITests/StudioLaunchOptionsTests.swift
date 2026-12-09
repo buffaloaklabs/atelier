@@ -1,5 +1,6 @@
 #if os(macOS)
     import AtelierCore
+    import AtelierStudio
     import Foundation
     import Testing
 
@@ -371,6 +372,46 @@
             }
             #expect(throws: StudioLaunchOptions.ParseError.missingHouse("--send-to-vision-pro")) {
                 try StudioLaunchOptions.parse(["app", "--send-to-vision-pro", "--spatial-preview", "none"])
+            }
+        }
+
+        @Test func launchOptionsParseTheCaptureFlags() throws {
+            let house = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            for mode in StandInCaptureProcessor.Mode.allCases {
+                let options = try StudioLaunchOptions.parse(
+                    house + ["--import-capture", "/tmp/c.objcap", "--capture-processor", mode.rawValue])
+                #expect(options.importCapture?.path == "/tmp/c.objcap")
+                #expect(options.captureProcessor == mode)
+            }
+            let turned = try StudioLaunchOptions.parse(
+                house + [
+                    "--import-capture", "/tmp/c.objcap", "--capture-processor", "done", "--capture-turn", "270",
+                    "--capture-continue",
+                ])
+            #expect(turned.captureTurn == 270 && turned.captureContinue)
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--capture-processor", "live")) {
+                try StudioLaunchOptions.parse(house + ["--import-capture", "/tmp/c", "--capture-processor", "live"])
+            }
+            // Each needs the other, so no launch from the command line runs photogrammetry (decision 428).
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--import-capture", "without --capture-processor")
+            ) {
+                try StudioLaunchOptions.parse(house + ["--import-capture", "/tmp/c.objcap"])
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--capture-processor", "without --import-capture")
+            ) {
+                try StudioLaunchOptions.parse(house + ["--capture-processor", "done"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--capture-turn", "without --import-capture")) {
+                try StudioLaunchOptions.parse(house + ["--capture-turn", "90"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import-capture", "--compare-all")) {
+                try StudioLaunchOptions.parse(
+                    house + ["--import-capture", "/tmp/c", "--capture-processor", "done", "--compare-all"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.missingHouse("--import-capture")) {
+                try StudioLaunchOptions.parse(["app", "--import-capture", "/tmp/c", "--capture-processor", "done"])
             }
         }
     }

@@ -36,6 +36,14 @@
                         }
                     }
                     .background {
+                        // The capture sheet's host, beside the piece sheet's, which it takes turns with (decision 427).
+                        Color.clear.sheet(isPresented: captureSheetPresented) {
+                            if let state = model.captureSheet {
+                                CaptureSheet(model: model, state: state)
+                            }
+                        }
+                    }
+                    .background {
                         // The piece sheet's host: the center pane is always there, so the sheet shows with the
                         // sidebar hidden too (the review's I4).
                         Color.clear.sheet(isPresented: pieceSheetPresented) {
@@ -137,6 +145,10 @@
 
         private var piecePickerPresented: Binding<Bool> {
             Binding(get: { model.piecePicker != nil }, set: { if !$0 { model.closePiecePicker() } })
+        }
+
+        private var captureSheetPresented: Binding<Bool> {
+            Binding(get: { model.captureSheet != nil }, set: { if !$0 { model.cancelCapture() } })
         }
 
         private var pieceSheetPresented: Binding<Bool> {

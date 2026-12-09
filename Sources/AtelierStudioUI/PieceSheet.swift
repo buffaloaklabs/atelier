@@ -42,7 +42,7 @@
                         .keyboardShortcut(.cancelAction)
                     Button("Save") { try? model.savePiece() }
                         .keyboardShortcut(.defaultAction)
-                        .disabled(!problems.isEmpty || state.isExtracting)
+                        .disabled(!problems.isEmpty || state.isExtracting || state.isAttaching)
                 }
             }
             .padding(20)
@@ -196,8 +196,15 @@
 
         private var modelArea: some View {
             VStack(alignment: .leading, spacing: 6) {
-                SectionHeading("3D MODEL")
-                if let id = state.pieceID {
+                SectionHeading("3D MODEL") {
+                    Button("Import Capture…") { CapturePanel.run(model) }
+                        .controlSize(.small)
+                        .disabled(!model.canImportCapture)
+                        .help("Make this piece's model from an object capture, a folder of photos or a .usdz")
+                }
+                if let pending = state.pendingModel {
+                    pendingModelView(pending)
+                } else if let id = state.pieceID {
                     let piece = model.pieces.first { $0.id == id }
                     VStack(spacing: 4) {
                         if state.isAttaching {
@@ -245,11 +252,45 @@
                             .controlSize(.small)
                     }
                 } else {
-                    Text("Save the piece, then drop a .usdz model on it.")
+                    Text("Import a capture, or save the piece and drop a .usdz model on it.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+
+        /// A model imported for this sheet, attached when the piece is saved (decision 427).
+        private func pendingModelView(_ pending: StudioModel.PendingModel) -> some View {
+            VStack(alignment: .leading, spacing: 4) {
+                Label(PieceSheetText.pendingLine(pending), systemImage: "cube")
+                    .font(.callout)
+                Text("Measures \(PieceText.size(pending.size))")
+                    .font(.caption)
+                if let full = pending.fullBytes {
+                    Text(
+                        "Full-detail model kept for Quick Look and AirDrop: "
+                            + ByteCountFormatter.string(fromByteCount: full, countStyle: .file)
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                }
+                if pending.isPhoneModel {
+                    Text("The iPhone's own lower-detail model.").font(.caption).foregroundStyle(.secondary)
+                }
+                if pending.outline == nil {
+                    Text("No outline could be traced, so the plan draws its box.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Text("Saved with the piece.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+    /// The piece sheet's words for a model imported from a capture (decision 427).
+    enum PieceSheetText {
+        static func pendingLine(_ pending: StudioModel.PendingModel) -> String {
+            let size = ByteCountFormatter.string(fromByteCount: pending.workingBytes, countStyle: .file)
+            return pending.isPhoneModel ? "The iPhone's model, \(size)" : "Model from the capture, \(size)"
         }
     }
 #endif

@@ -1,0 +1,191 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierUSD
+    import Foundation
+    import Testing
+
+    @testable import AtelierStudio
+    @testable import AtelierStudioUI
+
+    /// Import Capture… over made-up captures and the stand-in processor, so no test runs photogrammetry (decisions 427
+    /// and 428).
+    @MainActor
+    final class StudioCaptureTests {
+        private let house: House
+        private let directory: URL
+
+        init() throws {
+            house = try smallFixtureHouse()
+            directory = try temporaryDirectory()
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        /// A made-up `.objcap`: 12 placeholder photos and a made-up chair turned 90 and off center as the phone's model.
+        private func objectCapture(_ name: String = "Made-up Chair", withModel: Bool = true) throws -> URL {
+            let package = directory.appending(path: "\(name).objcap", directoryHint: .isDirectory)
+            let images = package.appending(path: "images", directoryHint: .isDirectory)
+            let models = package.appending(path: "models", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: images, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(at: models, withIntermediateDirectories: true)
+            for index in 0..<12 {
+                try Data("placeholder".utf8).write(to: images.appending(path: "IMG_\(index).HEIC"))
+            }
+            if withModel {
+                try SyntheticPieceModel.write(
+                    SyntheticPieceModel.chair, turnedBy: 90, movedBy: SIMD3(0.35, 0.04, -0.2),
+                    to: models.appending(path: "\(name).usdz"))
+            }
+            return package
+        }
+
+        private func model(_ mode: StandInCaptureProcessor.Mode) -> (StudioModel, StandInCaptureProcessor) {
+            let model = StudioModel(house: house, playbook: nil)
+            let processor = StandInCaptureProcessor(mode)
+            model.captureProcessor = processor
+            return (model, processor)
+        }
+
+        private func placing(_ model: StudioModel) -> StudioModel.CaptureSheetState.Placing? {
+            if case .placing(let placing)? = model.captureSheet?.phase { return placing }
+            return nil
+        }
+
+        @Test func aCaptureBecomesANewPieceWithBothModelsAndAnOutline() async throws {
+            let (model, processor) = model(.done)
+            model.importCapture(from: try objectCapture())
+            await model.waitForCapture()
+            #expect(processor.callCount == 1)
+            let shown = try #require(placing(model))
+            // Squared up near no turn; turned 90 in its file, so its 0.6 m width lies along z until turned back.
+            #expect(abs(shown.size.width - 0.65) < 0.005 && abs(shown.size.depth - 0.6) < 0.005)
+            model.turnCapture(by: 270)
+            await model.waitForCapture()
+            let turned = try #require(placing(model))
+            #expect(abs(turned.size.width - 0.6) < 0.005 && abs(turned.size.depth - 0.65) < 0.005)
+            #expect(turned.preview != nil)
+            await model.finishCapture()
+            #expect(model.captureSheet == nil)
+            let sheet = try #require(model.pieceSheet)
+            let pending = try #require(sheet.pendingModel)
+            #expect(pending.full != nil && pending.outline != nil && !pending.isPhoneModel)
+            #expect(sheet.form.text(.width) == PieceForm.format(pending.size.width, in: sheet.form.unit))
+            model.updateForm { form in
+                form.set(.name, to: "Made-up Captured Chair")
+                form.setKind(.armchair)
+            }
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            let piece = try #require(model.pieces.first { $0.id == "made-up-captured-chair" })
+            #expect(piece.modelFile == "made-up-captured-chair.usdz")
+            #expect(piece.fullModelFile == "made-up-captured-chair.full.usdz")
+            let outline = try #require(piece.planOutline)
+            #expect(Piece.outlineProblems(outline, size: piece.size).isEmpty)
+            #expect(model.pieceOutlines["made-up-captured-chair"]?.vertices == outline)
+            #expect(!FileManager.default.fileExists(atPath: pending.workFolder.path))
+        }
+
+        @Test func aFailureOffersThePhonesModel() async throws {
+            let (model, _) = model(.failing)
+            model.importCapture(from: try objectCapture())
+            await model.waitForCapture()
+            guard case .failed(_, let fallback)? = model.captureSheet?.phase else {
+                Issue.record("not failed: \(String(describing: model.captureSheet?.phase))")
+                return
+            }
+            #expect(fallback?.lastPathComponent == "Made-up Chair.usdz")
+            model.useFallbackModel()
+            await model.waitForCapture()
+            let shown = try #require(placing(model))
+            #expect(shown.isPhoneModel && shown.full == nil)
+            await model.finishCapture()
+            #expect(model.pieceSheet?.pendingModel?.full == nil)
+            #expect(model.pieceSheet?.pendingModel?.isPhoneModel == true)
+        }
+
+        @Test func aCaptureWithoutTheModelOffersNothing() async throws {
+            let (model, _) = model(.failing)
+            model.importCapture(from: try objectCapture("Bare", withModel: false))
+            await model.waitForCapture()
+            guard case .failed(_, let fallback)? = model.captureSheet?.phase else {
+                Issue.record("not failed")
+                return
+            }
+            #expect(fallback == nil)
+        }
+
+        @Test func cancelStopsTheProcessingAndOneJobRunsAtATime() async throws {
+            let (model, _) = model(.processing)
+            model.importCapture(from: try objectCapture())
+            for _ in 0..<200 {
+                if case .processing(let progress)? = model.captureSheet?.phase, progress.fraction > 0 { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            guard case .processing(let progress)? = model.captureSheet?.phase else {
+                Issue.record("not processing")
+                return
+            }
+            #expect(progress.skippedPhotos == 3)
+            #expect(!model.canImportCapture)
+            #expect(model.quitQuestion != nil)
+            let folder = try #require(model.captureSheet?.workFolder)
+            model.cancelCapture()
+            await model.waitForCapture()
+            #expect(model.captureSheet == nil && model.captureTask == nil)
+            #expect(!FileManager.default.fileExists(atPath: folder.path))
+            #expect(model.canImportCapture)
+        }
+
+        @Test func aModelIsPlacedWithoutProcessingAndReturnsToTheSheetItCameFrom() async throws {
+            let (model, processor) = model(.done)
+            let file = directory.appending(path: "made-up.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: file)
+            model.openPiece("harbor-sofa")
+            model.importCapture(from: file)
+            #expect(model.pieceSheet == nil)
+            await model.waitForCapture()
+            #expect(processor.callCount == 0)
+            await model.finishCapture()
+            let sheet = try #require(model.pieceSheet)
+            #expect(sheet.pieceID == "harbor-sofa")
+            #expect(sheet.pendingModel?.full == nil)
+            // An existing piece's size is left as it is.
+            #expect(
+                sheet.form.text(.width)
+                    == PieceForm(piece: model.pieces.first { $0.id == "harbor-sofa" }!, unit: sheet.form.unit).text(
+                        .width))
+        }
+
+        @Test func aCanceledImportReturnsToThePieceSheet() async throws {
+            let (model, _) = model(.done)
+            let file = directory.appending(path: "made-up.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: file)
+            model.openPiece("harbor-sofa")
+            model.importCapture(from: file)
+            await model.waitForCapture()
+            model.cancelCapture()
+            #expect(model.pieceSheet?.pieceID == "harbor-sofa")
+        }
+
+        @Test func somethingElseIsRefusedWithASentence() async throws {
+            let (model, _) = model(.done)
+            let text = directory.appending(path: "notes.txt")
+            try Data("x".utf8).write(to: text)
+            model.importCapture(from: text)
+            #expect(model.captureSheet == nil)
+            #expect(model.notice != nil)
+        }
+
+        @Test func withoutAProcessorTheSheetSaysSo() async throws {
+            let model = StudioModel(house: house, playbook: nil)
+            model.importCapture(from: try objectCapture())
+            guard case .failed(_, let fallback)? = model.captureSheet?.phase else {
+                Issue.record("not failed")
+                return
+            }
+            #expect(fallback != nil)
+        }
+    }
+#endif

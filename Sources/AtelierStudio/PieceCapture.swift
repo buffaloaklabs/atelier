@@ -1,6 +1,6 @@
 import Foundation
 
-/// What the owner chose or dropped to make a piece's model from (decision 426): a Reality Composer object capture
+/// What the owner chose or dropped to make a piece's model from (decision 427): a Reality Composer object capture
 /// (`.objcap`), a plain folder of photos (from a phone without LiDAR), or a ready model (`.usdz`, a retailer's).
 public enum PieceCapture: Sendable, Equatable {
     /// A Reality Composer object capture package: its `images/` folder, and the phone's own reduced-detail model in
