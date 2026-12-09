@@ -114,6 +114,7 @@ struct CatalogDatasetsCommandTests {
                 try await CatalogCommand.Datasets.Index.parse([]).execute(console: indexed.console)
             }
             #expect(indexed.outputText.contains("1 files, 1 listings, 1 products indexed"))
+            #expect(indexed.outputText.contains("0 with a model"))
             await LocalDatasetLookup(dataDirectory: data).lookUp(
                 ProductListing(
                     name: "Made-Up Ottoman", maker: "Northwind Home", productURL: "https://shop.example.com/p/o"),
@@ -123,6 +124,7 @@ struct CatalogDatasetsCommandTests {
                 try await CatalogCommand.Datasets.Report.parse([]).execute(console: reported.console)
             }
             #expect(reported.outputText.contains("abo: 1 of 1 imports matched (100.0%)"))
+            #expect(reported.outputText.contains("0 matched a record with a model (0.0%)"))
         }
 
         @Test func indexWithNoMetadataExitsTwo() async throws {

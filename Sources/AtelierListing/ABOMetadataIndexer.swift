@@ -30,12 +30,18 @@
 
         public static func read(folder: URL) throws -> Result {
             var result = Result(files: 0, listings: 0, records: [])
-            var seen: Set<String> = []
+            var seen: [String: Int] = [:]
             for file in listingFiles(under: folder) {
                 result.files += 1
                 for line in try decompressedLines(file) {
                     result.listings += 1
-                    guard let record = record(fromLine: line), seen.insert(record.itemID).inserted else { continue }
+                    guard let record = record(fromLine: line) else { continue }
+                    if let earlier = seen[record.itemID] {
+                        // A later listing of the same item may carry the model ID the first lacked.
+                        if result.records[earlier].modelID == nil { result.records[earlier].modelID = record.modelID }
+                        continue
+                    }
+                    seen[record.itemID] = result.records.count
                     result.records.append(record)
                 }
             }
@@ -57,7 +63,9 @@
                 identifiers.append(part.key)
             }
             guard !identifiers.isEmpty || (maker != nil && name != nil) else { return nil }
-            return DatasetRecord(dataset: dataset, itemID: itemID, maker: maker, name: name, identifiers: identifiers)
+            let modelID = (object["3dmodel_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            return DatasetRecord(
+                dataset: dataset, itemID: itemID, maker: maker, name: name, identifiers: identifiers, modelID: modelID)
         }
 
         /// A language-tagged field's value: `en_US` first, then any English, then the first; ABO gives each as an

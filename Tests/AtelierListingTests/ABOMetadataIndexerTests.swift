@@ -11,6 +11,7 @@
         static let lines = [
             #"{"item_id": "B0MADEUP01", "brand": [{"language_tag": "de_DE", "value": "Nordwind"}, {"language_tag": "en_US", "value": "Northwind Home"}], "item_name": [{"language_tag": "en_US", "value": "Northwind Home Made-Up Harbor Sofa"}], "model_number": [{"value": "NH-100"}], "3dmodel_id": "made-up-model", "main_image_id": "made-up-image"}"#,
             #"{"item_id": "B0MADEUP02", "item_name": [{"language_tag": "en_GB", "value": "Made-Up Lamp"}]}"#,
+            #"{"item_id": "B0MADEUP02", "3dmodel_id": "made-up-lamp-model"}"#,
             #"{"item_id": "not-an-asin"}"#,
             #"{"item_id": "B0MADEUP01", "brand": [{"language_tag": "en_US", "value": "Northwind Home"}]}"#,
         ]
@@ -34,16 +35,16 @@
             defer { try? FileManager.default.removeItem(at: root) }
             let result = try ABOMetadataIndexer.read(folder: root)
             #expect(result.files == 1)
-            #expect(result.listings == 4)
+            #expect(result.listings == 5)
             #expect(
                 result.records == [
                     DatasetRecord(
                         dataset: "abo", itemID: "B0MADEUP01", maker: "Northwind Home",
                         name: "Northwind Home Made-Up Harbor Sofa",
-                        identifiers: ["asin:B0MADEUP01", "mpn:northwindhome:NH100"]),
+                        identifiers: ["asin:B0MADEUP01", "mpn:northwindhome:NH100"], modelID: "made-up-model"),
                     DatasetRecord(
                         dataset: "abo", itemID: "B0MADEUP02", maker: nil, name: "Made-Up Lamp",
-                        identifiers: ["asin:B0MADEUP02"]),
+                        identifiers: ["asin:B0MADEUP02"], modelID: "made-up-lamp-model"),
                 ])
         }
 

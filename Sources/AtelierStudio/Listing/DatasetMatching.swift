@@ -10,13 +10,19 @@ public struct DatasetRecord: Codable, Sendable, Equatable {
     public var maker: String?
     public var name: String?
     public var identifiers: [String]
+    /// The dataset's own ID for the item's 3D model, when it has one (ABO's `3dmodel_id`): recorded so a match tells
+    /// whether the dataset has a model for the product, and never used to fetch it.
+    public var modelID: String?
 
-    public init(dataset: String, itemID: String, maker: String?, name: String?, identifiers: [String]) {
+    public init(
+        dataset: String, itemID: String, maker: String?, name: String?, identifiers: [String], modelID: String? = nil
+    ) {
         self.dataset = dataset
         self.itemID = itemID
         self.maker = maker
         self.name = name
         self.identifiers = identifiers
+        self.modelID = modelID
     }
 }
 
@@ -36,12 +42,17 @@ public struct DatasetMatch: Codable, Sendable, Equatable {
     public var rule: DatasetMatchRule
     /// The identifier's key they share, for `.identifier`.
     public var identifier: String?
+    /// The record's model ID, when the dataset has a model for it.
+    public var modelID: String?
 
-    public init(dataset: String, itemID: String, rule: DatasetMatchRule, identifier: String? = nil) {
+    public init(
+        dataset: String, itemID: String, rule: DatasetMatchRule, identifier: String? = nil, modelID: String? = nil
+    ) {
         self.dataset = dataset
         self.itemID = itemID
         self.rule = rule
         self.identifier = identifier
+        self.modelID = modelID
     }
 }
 
@@ -113,7 +124,8 @@ public struct DatasetMatchIndex: Sendable {
             where seen.insert(record.dataset + "/" + record.itemID).inserted {
                 found.append(
                     DatasetMatch(
-                        dataset: record.dataset, itemID: record.itemID, rule: .identifier, identifier: identifier.key))
+                        dataset: record.dataset, itemID: record.itemID, rule: .identifier, identifier: identifier.key,
+                        modelID: record.modelID))
             }
         }
         if let maker, let name {
@@ -123,7 +135,9 @@ public struct DatasetMatchIndex: Sendable {
                 && seen.insert(entry.record.dataset + "/" + entry.record.itemID).inserted
             {
                 found.append(
-                    DatasetMatch(dataset: entry.record.dataset, itemID: entry.record.itemID, rule: .makerAndName))
+                    DatasetMatch(
+                        dataset: entry.record.dataset, itemID: entry.record.itemID, rule: .makerAndName,
+                        modelID: entry.record.modelID))
             }
         }
         return found
@@ -193,6 +207,8 @@ public struct DatasetLogLine: Codable, Sendable, Equatable {
     public var itemID: String?
     public var rule: DatasetMatchRule?
     public var identifier: String?
+    /// For a match: the record's model ID, when the dataset has a model for it.
+    public var modelID: String?
 }
 
 /// The match index under a data directory, loaded once when first needed, and the logs under its `catalog/`.
@@ -238,8 +254,7 @@ public final class LocalDatasetLookup: DatasetLooking {
             matches.map {
                 DatasetLogLine(
                     lookup: lookup, date: date, product: product, datasets: [$0.dataset], itemID: $0.itemID,
-                    rule: $0.rule,
-                    identifier: $0.identifier)
+                    rule: $0.rule, identifier: $0.identifier, modelID: $0.modelID)
             }, to: folder.appending(path: Self.matchesFileName))
     }
 
@@ -286,13 +301,21 @@ public final class LocalDatasetLookup: DatasetLooking {
             for dataset in lookup.datasets { perDataset[dataset, default: .init()].lookups += 1 }
         }
         var matchedProducts: [String: Set<String>] = [:]
+        var matchedWithModel: [String: Set<String>] = [:]
         for match in matches {
             guard let dataset = match.datasets.first else { continue }
             perDataset[dataset, default: .init()].matches += 1
             matchedProducts[dataset, default: []].insert(match.lookup)
+            if match.modelID != nil {
+                perDataset[dataset, default: .init()].matchesWithModel += 1
+                matchedWithModel[dataset, default: []].insert(match.lookup)
+            }
         }
         for (dataset, products) in matchedProducts {
             perDataset[dataset, default: .init()].importsMatched = products.count
+        }
+        for (dataset, products) in matchedWithModel {
+            perDataset[dataset, default: .init()].importsMatchedWithModel = products.count
         }
         return DatasetReport(lookups: lookups.count, perDataset: perDataset)
     }
@@ -304,6 +327,9 @@ public struct DatasetReport: Sendable, Equatable {
         public var lookups = 0
         public var importsMatched = 0
         public var matches = 0
+        /// Imports with a match whose record has a model, and those matching records.
+        public var importsMatchedWithModel = 0
+        public var matchesWithModel = 0
     }
 
     public var lookups: Int
@@ -315,8 +341,12 @@ public struct DatasetReport: Sendable, Equatable {
             + perDataset.keys.sorted().map { dataset in
                 let count = perDataset[dataset]!
                 let rate = count.lookups == 0 ? 0 : Double(count.importsMatched) / Double(count.lookups) * 100
+                let withModel =
+                    count.lookups == 0 ? 0 : Double(count.importsMatchedWithModel) / Double(count.lookups) * 100
                 return "\(dataset): \(count.importsMatched) of \(count.lookups) imports matched "
-                    + "(\(String(format: "%.1f", rate))%), \(count.matches) matching records"
+                    + "(\(String(format: "%.1f", rate))%), \(count.matches) matching records; "
+                    + "\(count.importsMatchedWithModel) matched a record with a model "
+                    + "(\(String(format: "%.1f", withModel))%), \(count.matchesWithModel) such records"
             }
     }
 }

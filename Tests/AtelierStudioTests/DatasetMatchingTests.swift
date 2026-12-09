@@ -10,7 +10,8 @@ struct DatasetMatchingTests {
     static let records = [
         DatasetRecord(
             dataset: "abo", itemID: "B0MADEUP01", maker: "Northwind Home",
-            name: "Northwind Home Made-Up Harbor Sofa, 80\" W, Oat", identifiers: ["asin:B0MADEUP01"]),
+            name: "Northwind Home Made-Up Harbor Sofa, 80\" W, Oat", identifiers: ["asin:B0MADEUP01"],
+            modelID: "made-up-sofa-model"),
         DatasetRecord(
             dataset: "abo", itemID: "B0MADEUP02", maker: "Larkspur Supply", name: "Larkspur Supply Pöang-Style Chair",
             identifiers: ["asin:B0MADEUP02", "mpn:larkspursupply:LS200"]),
@@ -25,7 +26,9 @@ struct DatasetMatchingTests {
             maker: nil, name: nil, identifiers: [try #require(ProductIdentifier(key: "asin:B0MADEUP01"))])
         #expect(
             found == [
-                DatasetMatch(dataset: "abo", itemID: "B0MADEUP01", rule: .identifier, identifier: "asin:B0MADEUP01")
+                DatasetMatch(
+                    dataset: "abo", itemID: "B0MADEUP01", rule: .identifier, identifier: "asin:B0MADEUP01",
+                    modelID: "made-up-sofa-model")
             ])
     }
 
@@ -73,9 +76,15 @@ struct DatasetMatchingTests {
         #expect(matches.split(separator: "\n").count == 1)
         #expect(matches.contains("\"itemID\":\"B0MADEUP01\""))
         #expect(matches.contains("\"rule\":\"makerAndName\""))
+        #expect(matches.contains("\"modelID\":\"made-up-sofa-model\""))
         let report = try LocalDatasetLookup.report(dataDirectory: data)
         #expect(report.lookups == 2)
-        #expect(report.lines == ["Imports looked up: 2", "abo: 1 of 2 imports matched (50.0%), 1 matching records"])
+        #expect(
+            report.lines == [
+                "Imports looked up: 2",
+                "abo: 1 of 2 imports matched (50.0%), 1 matching records; "
+                    + "1 matched a record with a model (50.0%), 1 such records",
+            ])
     }
 
     @Test func withNoIndexNothingIsLogged() async throws {
