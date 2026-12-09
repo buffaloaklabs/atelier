@@ -283,6 +283,8 @@
                     piece.size = draft.size
                     piece.notes = draft.notes
                     piece.status = draft.status
+                    piece.price = draft.price
+                    if let entryID = draft.catalogEntryID { piece.catalogEntryID = entryID }
                     // A kind change is checked against the house as it is now, read here rather than from
                     // placements still being read off the main actor (the review's M6).
                     let placements =

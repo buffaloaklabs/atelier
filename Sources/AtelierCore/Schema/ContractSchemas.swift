@@ -588,8 +588,12 @@ extension Piece: SchemaDescribed {
                 "planOutline": .array(items: Vec2.reference, minItems: 3, maxItems: Piece.maximumOutlineVertices),
                 "notes": .text,
                 "status": .cases(of: Status.self),
+                "catalogEntryID": .string(enum: nil, pattern: CatalogEntry.idPattern, description: nil),
+                "price": Money.reference,
             ],
-            optional: ["maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes"],
+            optional: [
+                "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
+            ],
             description: "A real product the owner may put in the house.")
     }
 }

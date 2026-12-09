@@ -73,6 +73,7 @@
                 row(.width, "Width") { textField(.width, unitHint) }
                 row(.depth, "Depth") { textField(.depth, unitHint) }
                 row(.height, "Height") { textField(.height, unitHint) }
+                row(.price, "Price") { textField(.price, "$1,899") }
                 row(.productURL, "Product page") { textField(.productURL, "https://…") }
                 row(.notes, "Notes") { textField(.notes, "Notes") }
                 GridRow {
