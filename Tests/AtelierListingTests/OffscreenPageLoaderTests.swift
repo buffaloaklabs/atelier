@@ -82,10 +82,23 @@ struct OffscreenPageLoaderTests {
     @Test func offlinePolicyBlocksEveryRequest() async throws {
         let beacon = Mutex<String?>(nil)
         let loader = OffscreenPageLoader(policy: .offline, onDebugBeacon: { value in beacon.withLock { $0 = value } })
-        _ = try await load("script-rendered", loader: loader)
+        // The made-up page, its tracker pointed at a listener on this Mac that answers every request, so a request
+        // that was not blocked would arrive and mark the page "sent" (the re-review's R3).
+        let listener = try LocalListener()
+        defer { listener.stop() }
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let html = try String(contentsOf: listingsFolder.appending(path: "script-rendered.html"), encoding: .utf8)
+            .replacingOccurrences(of: "https://tracker.example.com", with: "http://127.0.0.1:\(listener.port)")
+            .replacingOccurrences(of: "wss://tracker.example.com", with: "ws://127.0.0.1:\(listener.port)")
+        #expect(html.contains("127.0.0.1"))
+        let page = folder.appending(path: "script-rendered.html")
+        try html.write(to: page, atomically: true, encoding: .utf8)
+        _ = try await loader.load(page) { _ in }
         // The page inserts its record only once its HTTP and WebSocket requests have answered, so the read that
-        // finds the record sees their outcome: both blocked (decision 456).
+        // finds the record sees their outcome: both blocked, and nothing reached the listener (decision 456).
         #expect(beacon.withLock { $0 } == "blocked")
+        #expect(listener.connections == 0)
     }
 
     @Test func offlineRefusesAWebAddress() async {
@@ -155,5 +168,61 @@ struct OffscreenPageLoaderTests {
 
     static func squeezed(_ text: String) -> String {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+}
+
+/// A listener on 127.0.0.1 at a port the system picks, answering every connection with a 200 that any origin may read,
+/// and counting the connections: what an unblocked request would reach.
+final class LocalListener: Sendable {
+    let port: UInt16
+    private let socket: Int32
+    private let count = Mutex(0)
+    private let running = Mutex(true)
+
+    var connections: Int { count.withLock { $0 } }
+
+    init() throws {
+        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard fd >= 0 else { throw POSIXError(.EIO) }
+        var address = sockaddr_in()
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        address.sin_port = 0
+        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let bound = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(fd, $0, length) }
+        }
+        guard bound == 0, Darwin.listen(fd, 8) == 0 else {
+            close(fd)
+            throw POSIXError(.EADDRINUSE)
+        }
+        _ = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &length) }
+        }
+        port = UInt16(bigEndian: address.sin_port)
+        socket = fd
+        let thread = Thread { [self] in serve() }
+        thread.start()
+    }
+
+    private func serve() {
+        while running.withLock({ $0 }) {
+            var poller = pollfd(fd: socket, events: Int16(POLLIN), revents: 0)
+            guard poll(&poller, 1, 100) > 0 else { continue }
+            let client = accept(socket, nil, nil)
+            guard client >= 0 else { continue }
+            count.withLock { $0 += 1 }
+            var buffer = [UInt8](repeating: 0, count: 4096)
+            _ = read(client, &buffer, buffer.count)
+            let answer =
+                "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+            _ = answer.withCString { write(client, $0, strlen($0)) }
+            close(client)
+        }
+    }
+
+    func stop() {
+        running.withLock { $0 = false }
+        close(socket)
     }
 }
