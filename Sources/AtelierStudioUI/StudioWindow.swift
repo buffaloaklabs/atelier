@@ -91,6 +91,14 @@
                 }
             }
             .quickLookPreview($model.quickLookURL)
+            // Rename House (decision 417).
+            .background {
+                Color.clear.sheet(isPresented: renameHousePresented) {
+                    if let name = model.houseRename {
+                        RenameHouseSheet(model: model, name: name)
+                    }
+                }
+            }
             .background {
                 Color.clear.sheet(isPresented: critiqueResultPresented) {
                     if let run = model.designRun, let summary = run.critique {
@@ -103,6 +111,10 @@
         /// The sidebar pane's widths: 170 to 240 points, 236 ideally, while it shows, and nothing while it is collapsed.
         static func sidebarWidth(showing: Bool) -> (minimum: CGFloat, ideal: CGFloat, maximum: CGFloat) {
             showing ? (170, 236, 240) : (0, 0, 0)
+        }
+
+        private var renameHousePresented: Binding<Bool> {
+            Binding(get: { model.houseRename != nil }, set: { if !$0 { model.dismissRenameHouse() } })
         }
 
         private var sendPresented: Binding<Bool> {

@@ -108,8 +108,10 @@
         var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
         var isEditingText = false
-        /// The house's name, for the window's title.
-        let houseName: String
+        /// The house's name, for the window's title; Rename House changes it (decision 417).
+        internal(set) var houseName: String
+        /// The rename sheet's starting name while it is up; `nil` otherwise (decision 417).
+        var houseRename: String?
         /// The last edit's change, for the inspector's "0.81 → 0.77" and findings sorted by change.
         private(set) var lastDelta: ReportDelta?
         /// A message for the person: a refusal, a store error, a changed-on-disk offer.

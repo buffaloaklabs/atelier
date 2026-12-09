@@ -341,6 +341,7 @@
             if let layout = options.layout { model.selectVariant(layout) }
             if let reference = options.reference { model.referenceVariant = reference }
             if options.hidesSidebar { model.showsSidebar = false }
+            if options.renameHouse { model.openRenameHouse() }
 
             switch loaded {
             case nil:

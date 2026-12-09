@@ -1,0 +1,50 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+    import Testing
+
+    @testable import AtelierStudioUI
+
+    /// Rename House: the sheet's state, the write and the window's title (decision 417).
+    @MainActor
+    struct StudioRenameHouseTests {
+        @Test func renamingWritesTheHouseAndRetitlesTheWindow() async throws {
+            let house = try smallFixtureHouse()
+            let model = StudioModel(house: house, playbook: nil)
+            let before = model.houseName
+            model.openRenameHouse()
+            #expect(model.houseRename == before)
+            #expect(!model.canRenameHouse)
+            #expect(await model.renameHouse(to: "  Elm Street  "))
+            #expect(model.houseRename == nil)
+            #expect(model.houseName == "Elm Street")
+            #expect(try house.manifest().name == "Elm Street")
+            #expect(model.windowTitle == "Elm Street")
+        }
+
+        @Test func anEmptyNameKeepsTheSheetUp() async throws {
+            let house = try smallFixtureHouse()
+            let model = StudioModel(house: house, playbook: nil)
+            let before = model.houseName
+            model.openRenameHouse()
+            #expect(!RenameHouseSheet.canRename("   "))
+            #expect(await !model.renameHouse(to: "   "))
+            #expect(model.houseRename == before)
+            #expect(model.houseName == before)
+            #expect(model.notice?.message == HouseError.emptyName.description)
+            #expect(try house.manifest().name == before)
+            model.dismissRenameHouse()
+            #expect(model.houseRename == nil)
+        }
+
+        @Test func renameWaitsForOtherSheets() throws {
+            let model = StudioModel(house: try smallFixtureHouse(), playbook: nil)
+            #expect(model.canRenameHouse)
+            model.showsModelCalls = true
+            #expect(!model.canRenameHouse)
+            model.openRenameHouse()
+            #expect(model.houseRename == nil)
+        }
+    }
+#endif

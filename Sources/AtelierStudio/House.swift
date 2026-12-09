@@ -115,6 +115,24 @@ public struct House: Sendable {
         return HouseRoom(slug: slug, name: name, url: packageURL, problem: nil)
     }
 
+    /// Names the house `name`, trimmed of whitespace and newlines, and returns the name written: a read-modify-write of
+    /// `house.json` that keeps its rooms and schema version, validated and written through the same atomic replace.
+    /// A name that is empty once trimmed is refused (decision 417).
+    @discardableResult
+    public func rename(to name: String) throws(HouseError) -> String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw .emptyName }
+        var manifest = try manifest()
+        manifest.name = trimmed
+        do {
+            manifest = try manifest.validated()
+        } catch {
+            throw .invalid(file: House.manifestFile, reason: error.description)
+        }
+        try write(manifest)
+        return trimmed
+    }
+
     /// Moves the room `slug` so it stands at `index` in the new order; an index past either end is taken as that end.
     public func moveRoom(_ slug: String, to index: Int) throws(HouseError) {
         var manifest = try manifest()
@@ -187,11 +205,15 @@ public enum HouseError: Error, Sendable, Equatable, CustomStringConvertible {
     case unknownRoom(slug: String)
     /// A room's project package refused.
     case store(ProjectStoreError)
+    /// A house's new name is empty once trimmed of whitespace.
+    case emptyName
 
     public var description: String {
         switch self {
         case .notAHouse(let path):
             "\(path) is not a house: it has no \(House.manifestFile)."
+        case .emptyName:
+            "A house needs a name."
         case .unreadable(let file, let reason):
             "\(file) could not be read: \(reason)"
         case .unwritable(let path, let reason):

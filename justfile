@@ -138,6 +138,8 @@ mac-app-shots:
         shot living-rect-no-sidebar --fixture-house "$house" --room living-rect --layout good --reference no-lamps --hide-sidebar
         # The sidebar hidden and shown again once the window has drawn (decision 416).
         shot living-rect-reshown --fixture-house "$house" --room living-rect --layout good --reference no-lamps --reshow-sidebar
+        # Rename House over the fixture house (decision 417).
+        shot living-rect-rename-house --fixture-house "$house" --room living-rect --layout good --reference no-lamps --rename-house
         shot living-rect-edited --fixture-house "$house" --room living-rect --layout good --reference no-lamps --move armchair-1@3.35,0.75
         shot living-rect-invalid --fixture-house "$house" --room living-rect --layout chair-in-door-swing
         shot living-rect-dragging --fixture-house "$house" --room living-rect --layout good --reference no-lamps --drag armchair-1@3.35,0.75

@@ -41,6 +41,28 @@ struct HouseTests {
         #expect(try house.addRoom(room, name: String(repeating: "a", count: 100)).slug.count == 80)
     }
 
+    @Test func renameTrimsTheNameAndKeepsTheRooms() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "My House")
+        let room = try fixtureCatalog.room("living-rect")
+        for name in ["A", "B"] { try house.addRoom(room, name: name) }
+        #expect(try house.rename(to: "  Elm Street\n") == "Elm Street")
+        #expect(try house.manifest() == HouseManifest(name: "Elm Street", rooms: ["a", "b"]))
+        #expect(try House.open(at: house.url).manifest().name == "Elm Street")
+    }
+
+    @Test func renameRefusesAnEmptyName() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "My House")
+        let before = try Data(contentsOf: house.manifestURL)
+        for name in ["", "   ", "\n\t "] {
+            #expect(throws: HouseError.emptyName) { try house.rename(to: name) }
+        }
+        #expect(try Data(contentsOf: house.manifestURL) == before)
+    }
+
     @Test func moveRoomReorders() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
