@@ -54,7 +54,9 @@
             return PieceFormProposal(
                 name: proposal.name, maker: proposal.maker, kind: proposal.kind, width: dimension(proposal.width),
                 depth: dimension(proposal.depth), height: dimension(proposal.height), productURL: proposal.productURL,
-                notes: proposal.notes, dropped: proposal.dropped)
+                notes: proposal.notes,
+                price: proposal.price.map { PieceFormProposal.Price(money: $0.money, quote: $0.quote) },
+                dropped: proposal.dropped)
         }
     }
 #endif

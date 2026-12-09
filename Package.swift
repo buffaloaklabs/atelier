@@ -56,6 +56,8 @@ let package = Package(
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
                 // `atelier pieces capture`'s Object Capture; macOS only (decision 424).
                 .target(name: "AtelierObjectCapture", condition: .when(platforms: [.macOS])),
+                // `atelier listing`'s page loader and, later, its preparer and generator; macOS only (decision 433).
+                .target(name: "AtelierListing", condition: .when(platforms: [.macOS])),
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
