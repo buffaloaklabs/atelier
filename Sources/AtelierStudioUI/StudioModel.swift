@@ -411,6 +411,17 @@
         /// look (decision 426); read with the catalog.
         var pieceOutlines: [String: PieceOutline] = [:]
 
+        // MARK: Placing pieces (`StudioModel+PlacePieces`, decisions 490 to 494)
+
+        /// The piece a drag from the sidebar carries, set when the drag begins; the canvas reads it while the pointer
+        /// is over the plan, since a drag's data cannot be read until the drop.
+        var draggedPieceID: String?
+        /// What the canvas shows for the piece dragged over it, at the room point under the pointer.
+        var pieceDropHover: PieceDropHover?
+        /// True while Add to Room looks for a place.
+        var isFindingRoom = false
+        @ObservationIgnored var findRoomTask: Task<Void, Never>?
+
         // MARK: Capture import (`StudioModel+Capture`)
 
         /// The capture sheet; `nil` when it is down (decision 427).

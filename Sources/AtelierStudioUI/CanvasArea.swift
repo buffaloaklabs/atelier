@@ -117,6 +117,11 @@
                             region: model.canvasRegion, selectedItemID: model.selectedItemID)
                         ScaleNote(scene: scene, region: model.canvasRegion, size: geometry.size)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        if let hover = model.pieceDropHover {
+                            PieceDropOverlay(
+                                hover: hover,
+                                mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
+                        }
                         if let kind = model.pendingMountedKind {
                             VStack {
                                 CanvasPill {
@@ -137,6 +142,13 @@
                             }
                         }
                     }
+                    // A piece dragged from the sidebar (decision 490).
+                    .onDrop(
+                        of: [.plainText],
+                        delegate: PieceDropDelegate(
+                            model: model,
+                            mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
+                    )
                     .onContinuousHover { phase in
                         if case .active = phase, model.pendingMountedKind != nil { NSCursor.crosshair.set() }
                     }
@@ -323,6 +335,93 @@
             let view = painter.viewport(size: size, zoom: PlanMapping.zoom, pan: PlanMapping.pan).viewPoint(
                 PlanScene.Point(x: scenePoint.x - region.minX, y: scenePoint.y - region.minY))
             return CGPoint(x: view.x, y: view.y)
+        }
+    }
+
+    /// The plan's drop target for a piece dragged from the sidebar (decision 490): while the pointer moves it tells the
+    /// model where, which works out what a drop would do; the drop reads the piece from the drag's text.
+    struct PieceDropDelegate: DropDelegate {
+        let model: StudioModel
+        let mapping: PlanMapping
+
+        func validateDrop(info: DropInfo) -> Bool {
+            info.hasItemsConforming(to: [.plainText]) && model.draggedPieceID != nil && model.canPlacePiece
+        }
+
+        func dropEntered(info: DropInfo) {
+            model.pieceHovered(at: mapping.roomPoint(info.location))
+        }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? {
+            model.pieceHovered(at: mapping.roomPoint(info.location))
+            return DropProposal(operation: .copy)
+        }
+
+        func dropExited(info: DropInfo) {
+            model.pieceHovered(at: nil)
+        }
+
+        func performDrop(info: DropInfo) -> Bool {
+            let model = model
+            guard let point = mapping.roomPoint(info.location),
+                let provider = info.itemProviders(for: [.plainText]).first
+            else {
+                model.pieceHovered(at: nil)
+                return false
+            }
+            _ = provider.loadObject(ofClass: NSString.self) { object, _ in
+                let text = (object as? NSString).map(String.init)
+                Task { @MainActor in
+                    guard let text, let pieceID = StudioModel.pieceID(fromDragText: text) else {
+                        model.pieceHovered(at: nil)
+                        return
+                    }
+                    await model.dropPiece(pieceID, at: point)
+                }
+            }
+            return true
+        }
+    }
+
+    /// What a dragged piece would do, drawn over the plan: the item of its kind it would go on, outlined in the
+    /// accent; the new item's footprint at the drop, filled faintly and dashed; or why a drop there does nothing, in a
+    /// pill at the top.
+    struct PieceDropOverlay: View {
+        let hover: StudioModel.PieceDropHover
+        let mapping: PlanMapping
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            switch hover.preview {
+            case .target(_, let footprint):
+                outline(footprint)
+                    .fill(colors.accent.opacity(0.18))
+                    .overlay(outline(footprint).stroke(colors.accent, lineWidth: 3))
+                    .allowsHitTesting(false)
+            case .newItem(let footprint):
+                outline(footprint)
+                    .fill(colors.accent.opacity(0.14))
+                    .overlay(outline(footprint).stroke(colors.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
+                    .allowsHitTesting(false)
+            case .refused(let message):
+                VStack {
+                    CanvasPill {
+                        Text(message).font(.callout)
+                    }
+                    .padding(.top, 14)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+            }
+        }
+
+        private func outline(_ corners: [Vec2]) -> Path {
+            var path = Path()
+            let points = corners.compactMap(mapping.viewPoint)
+            guard points.count >= 3 else { return path }
+            path.addLines(points)
+            path.closeSubpath()
+            return path
         }
     }
 #endif

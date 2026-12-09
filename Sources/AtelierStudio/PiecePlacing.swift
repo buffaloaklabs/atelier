@@ -1,0 +1,251 @@
+import AtelierCore
+import Foundation
+
+/// A catalog piece put into a layout straight from the sidebar (decisions 490 to 493): dropped on the plan, where it
+/// goes on the item of its kind under the drop or stands as a new item at the drop, or added where the rules find room
+/// for it.
+public enum PiecePlacing {
+    /// What a drop does.
+    public enum Drop: Sendable, Equatable {
+        /// Put the piece on this item of its kind, as the inspector's Piece row does (`setPiece`).
+        case setPiece(itemID: String)
+        /// Add this new item, sized to the piece and naming it (`place`).
+        case place(PlacedItem)
+    }
+
+    /// Why a drop does nothing.
+    public enum Refusal: Error, Sendable, Equatable, CustomStringConvertible {
+        /// The item of the piece's kind under the drop is locked, or carries a locked item.
+        case locked(itemID: String)
+        /// The drop is outside the room's outline.
+        case outsideRoom
+        /// A lamp or TV dropped where nothing meant as a surface stands.
+        case noSupport(FurnitureKind)
+        /// The piece's size is not a finite, positive size.
+        case badSize(pieceID: String)
+
+        public var description: String {
+            switch self {
+            case .locked(let itemID):
+                "\(itemID) is locked. Unlock it in the inspector to put a piece on it."
+            case .outsideRoom:
+                "Drop the piece inside the room."
+            case .noSupport(let kind):
+                ItemFactory.MountedRefusal.noSupport(kind).description.replacingOccurrences(
+                    of: "Click on", with: "Drop it on")
+            case .badSize(let pieceID):
+                "\(pieceID) has no usable size. Open the piece and give it one."
+            }
+        }
+    }
+
+    /// What the canvas shows while a piece is dragged over it: the item it would go on, or the new item's footprint
+    /// at the drop, or why the drop would do nothing.
+    public enum Preview: Sendable, Equatable {
+        case target(itemID: String, footprint: [Vec2])
+        case newItem(footprint: [Vec2])
+        case refused(String)
+    }
+
+    /// The topmost item of the piece's kind whose footprint holds `point` (`ItemHitTest` among those items alone), so
+    /// a lamp dropped on another lamp's table finds that lamp, and a sofa dropped over a rug under a sofa finds the
+    /// sofa. Compatible means of the piece's kind, as the piece picker reads it (`PieceFit.target`).
+    public static func target(for piece: Piece, at point: Vec2, in layout: Layout) -> String? {
+        var same = layout
+        same.items = layout.items.filter { $0.kind == piece.kind }
+        return ItemHitTest.item(at: point, in: same)
+    }
+
+    /// What dropping `piece` at `point` does: put it on the item of its kind under the point, refused when that item
+    /// is locked or carries a locked item; else add a new item there (`item(for:at:in:room:)`).
+    public static func drop(_ piece: Piece, at point: Vec2, in layout: Layout, room: PreparedRoom)
+        -> Result<Drop, Refusal>
+    {
+        guard hasUsableSize(piece) else { return .failure(.badSize(pieceID: piece.id)) }
+        if let itemID = target(for: piece, at: point, in: layout) {
+            if isLocked(itemID, in: layout, tolerance: room.constants.restingTolerance) {
+                return .failure(.locked(itemID: itemID))
+            }
+            return .success(.setPiece(itemID: itemID))
+        }
+        return item(for: piece, at: point, in: layout, room: room).map { .place($0) }
+    }
+
+    /// The new item a drop of `piece` at `point` adds, sized to the piece and naming it, with the ID, name, lock and
+    /// `placedBy` Add Item gives (`ItemFactory.item(kind:at:in:)`). A floor item is centered at the point and turned
+    /// with its back to the nearest wall (`MountedPlacement.nearestWall`, `RoomDirections.yaw(backTo:)`), so it faces
+    /// into the room, then to the room's allowed yaw nearest that; a wall, surface or ceiling kind goes where a click
+    /// of Add Item puts it (`ItemFactory.mountedItem`, decision 314), at the piece's size.
+    public static func item(for piece: Piece, at point: Vec2, in layout: Layout, room: PreparedRoom)
+        -> Result<PlacedItem, Refusal>
+    {
+        guard hasUsableSize(piece) else { return .failure(.badSize(pieceID: piece.id)) }
+        guard room.room.outlinePolygon.contains(point) else { return .failure(.outsideRoom) }
+        var item: PlacedItem
+        if ItemFactory.mountedKinds.contains(piece.kind) {
+            switch ItemFactory.mountedItem(kind: piece.kind, at: point, in: layout, room: room, size: piece.size) {
+            case .failure(.noSupport(let kind)): return .failure(.noSupport(kind))
+            case .success(let mounted): item = mounted
+            }
+        } else {
+            item = ItemFactory.item(kind: piece.kind, at: point, in: layout)
+            item.size = piece.size
+            let wall = MountedPlacement.nearestWall(to: point, in: room.room)
+            item.yawDegrees = RoomDirections(room.room).nearest(to: RoomDirections.yaw(backTo: wall)).yaw
+        }
+        item.pieceID = piece.id
+        return .success(item)
+    }
+
+    /// What the canvas draws for a drop of `piece` at `point`: cheap, with no rule run, so it can follow the pointer.
+    public static func preview(_ piece: Piece, at point: Vec2, in layout: Layout, room: PreparedRoom) -> Preview {
+        switch drop(piece, at: point, in: layout, room: room) {
+        case .failure(let refusal):
+            return .refused(refusal.description)
+        case .success(.setPiece(let itemID)):
+            return .target(itemID: itemID, footprint: layout.item(itemID)?.footprint.corners ?? [])
+        case .success(.place(let item)):
+            return .newItem(footprint: item.footprint.corners)
+        }
+    }
+
+    // MARK: Add to Room
+
+    /// What Add to Room found.
+    public enum Found: Sendable, Equatable {
+        /// The new item, standing where the layout with it fails no hard rule the layout did not fail before, and
+        /// scores best of the places checked; the layout with it.
+        case placed(PlacedItem, layout: Layout)
+        /// Nowhere was found; why, for a person.
+        case noRoom(String)
+    }
+
+    /// How far Add to Room looks.
+    public struct SearchOptions: Sendable, Equatable {
+        /// The most poses the solver's proposer offers for each way the item may be mounted.
+        public var poseLimit: Int
+        /// The search stops after this many places that fail no new hard rule, and keeps the best scored of them.
+        public var acceptedLimit: Int
+        /// The proposer's seed, so the same layout and piece always land in the same place.
+        public var seed: UInt64
+
+        public init(poseLimit: Int, acceptedLimit: Int, seed: UInt64) {
+            self.poseLimit = poseLimit
+            self.acceptedLimit = acceptedLimit
+            self.seed = seed
+        }
+
+        public static let standard = SearchOptions(poseLimit: 24, acceptedLimit: 8, seed: 1)
+    }
+
+    /// The ways a kind is mounted when Add to Room places it, tried in order: art and mirrors on a wall; a TV on a
+    /// piece, then on a wall; a table lamp on a piece; a ceiling light under the ceiling; every other kind on the
+    /// floor.
+    public static func mounts(for kind: FurnitureKind) -> [Mount] {
+        switch kind {
+        case .wallArt, .mirror: [.wall]
+        case .tv: [.surface, .wall]
+        case .tableLamp, .ceilingLight: [.surface]
+        default: [.floor]
+        }
+    }
+
+    /// Finds a place for a new item of `piece` in `layout` with the solver's own pose proposer
+    /// (`PoseProposer.propose`, for an item with no relations: free wall runs, then a seeded sample of open floor;
+    /// for a lamp or TV, the tops of the pieces that hold things; for a ceiling light, the middle of the room), each
+    /// pose built as the proposer builds it (`PoseProposer.placedItem`) and put in through `EditApplier`'s `place`.
+    /// A place is accepted when the layout with the item fails no hard rule the layout did not already fail (the same
+    /// rule naming the same items, openings and features), so a layout that already fails elsewhere still takes a
+    /// piece; nothing else moves. Of the first `acceptedLimit` accepted places, the one with the highest soft score
+    /// (without deferrals) under `profile` is kept, the earlier on a tie.
+    public static func findRoom(
+        for piece: Piece, in layout: Layout, room: PreparedRoom, profile: DesignProfile?,
+        options: SearchOptions = .standard
+    ) -> Found {
+        guard hasUsableSize(piece) else { return .noRoom(Refusal.badSize(pieceID: piece.id).description) }
+        let template = ItemFactory.item(kind: piece.kind, at: room.room.outlinePolygon.centroid, in: layout)
+        let before = Set(hardFailures(in: layout, room: room, profile: profile))
+        let directions = RoomDirections(room.room)
+        let size = piece.size
+        let range = { (value: Double) in LengthRange(min: value, max: value) }
+        var best: (item: PlacedItem, layout: Layout, score: Double)?
+        var accepted = 0
+        search: for mount in mounts(for: piece.kind) {
+            let intent = ItemIntent(
+                id: template.id, kind: piece.kind, zoneID: "", widthRange: range(size.width),
+                depthRange: range(size.depth), heightRange: range(size.height), required: false, isAnchor: false,
+                mount: mount)
+            var generator = SeededGenerator(seed: options.seed)
+            let poses = PoseProposer.propose(
+                for: intent, size: size, relationships: [], placed: layout.items, in: room, directions: directions,
+                generator: &generator, limit: options.poseLimit, profile: profile
+            ).poses
+            for pose in poses {
+                guard
+                    let proposed = PoseProposer.placedItem(
+                        intent, size: size, at: pose, placed: layout.items, in: room)
+                else { continue }
+                var item = template
+                item.size = size
+                item.position = proposed.position
+                item.yawDegrees = proposed.yawDegrees
+                item.elevation = proposed.elevation
+                item.mount = proposed.mount
+                item.pieceID = piece.id
+                let applied = EditApplier.apply([.place(item: item)], to: layout, in: room, profile: profile)
+                guard applied.refused.isEmpty, let placed = applied.layout, let landed = placed.item(item.id) else {
+                    continue
+                }
+                guard Set(hardFailures(in: placed, room: room, profile: profile)).isSubset(of: before) else {
+                    continue
+                }
+                let report = RuleCatalog.standard.evaluate(
+                    prepared: room, layout: placed, mode: .scores, profile: profile)
+                let score = PieceFit.plainScore(report)
+                if best == nil || score > best!.score + 1e-9 { best = (landed, placed, score) }
+                accepted += 1
+                if accepted >= options.acceptedLimit { break search }
+            }
+        }
+        guard let best else {
+            return .noRoom(
+                "Nowhere in this layout takes \(piece.name) without failing a rule. Drag it onto the plan to place it "
+                    + "by hand, or make room first.")
+        }
+        return .placed(best.item, layout: best.layout)
+    }
+
+    // MARK: Helpers
+
+    /// Each failing hard finding as one string: its rule and the items, openings and features it names.
+    static func hardFailures(in layout: Layout, room: PreparedRoom, profile: DesignProfile?) -> [String] {
+        RuleCatalog.standard.evaluate(prepared: room, layout: layout, mode: .hardOnly, profile: profile).findings
+            .filter { $0.severity == .hard && $0.status == .fail }
+            .map { finding in
+                [
+                    finding.ruleID.rawValue, finding.itemIDs.sorted().joined(separator: ","),
+                    finding.openingIDs.sorted().joined(separator: ","),
+                    finding.featureIDs.sorted().joined(separator: ","),
+                ].joined(separator: "|")
+            }
+    }
+
+    static func hasUsableSize(_ piece: Piece) -> Bool {
+        [piece.size.width, piece.size.depth, piece.size.height].allSatisfy { $0.isFinite && $0 > 0 }
+    }
+
+    /// Whether the item is locked, or carries a locked item (followed through stacks), which `EditApplier` refuses.
+    static func isLocked(_ itemID: String, in layout: Layout, tolerance: Double) -> Bool {
+        if layout.item(itemID)?.locked == true { return true }
+        let supports = Resting.supports(of: layout.items, tolerance: tolerance)
+        return layout.items.contains { item in
+            guard item.locked else { return false }
+            var current = supports[item.id]
+            while let support = current {
+                if support == itemID { return true }
+                current = supports[support]
+            }
+            return false
+        }
+    }
+}

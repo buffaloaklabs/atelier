@@ -201,6 +201,13 @@ mac-app-shots:
         # Items added by a click: a lamp on the coffee table and art on the wall over the sofa (decision 314).
         shot living-rect-add-lamp --fixture-house "$house" --room living-rect --layout good --add tableLamp@1.4,3.2
         shot living-rect-add-wall-art --fixture-house "$house" --room living-rect --layout good --add wallArt@1.8,4.8
+        # A piece from the sidebar (decisions 490 to 494): dragged over open floor (its footprint at the pointer),
+        # dropped there, dragged over the sofa (the sofa outlined), dropped on the sofa, and added by Add to Room.
+        shot living-rect-hover-piece --fixture-house "$house" --room living-rect --layout good --hover-piece reading-lounge-chair@3.4,1.4
+        shot living-rect-drop-piece --fixture-house "$house" --room living-rect --layout good --drop-piece reading-lounge-chair@3.4,1.4
+        shot living-rect-hover-piece-on-item --fixture-house "$house" --room living-rect --layout good --hover-piece harbor-sofa@1.8,4.4
+        shot living-rect-drop-piece-on-item --fixture-house "$house" --room living-rect --layout good --drop-piece harbor-sofa@1.8,4.4
+        shot living-rect-add-to-room --fixture-house "$house" --room living-rect --layout no-lamps --add-to-room paper-shade-lamp
         ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-style-gallery --fixture-house "$house" --room living-rect --layout style-japandi --style-gallery
         ATELIER_DATA_DIR="$PWD/build/style-shot-data" shot living-rect-style-gallery-other --fixture-house "$house" --room living-rect --layout style-japandi --room-type other --style-gallery
         ATELIER_DATA_DIR="$PWD/build/style-shot-empty" shot living-rect-style-gallery-empty --fixture-house "$house" --room living-rect --layout style-japandi --style-gallery

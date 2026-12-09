@@ -55,6 +55,15 @@
         var piecePicker: String?
         /// `--add <kind>@<x>,<z>`: add an item of the kind at that room point at launch, as Add Item and a click would.
         var add: Add?
+        /// `--drop-piece <piece-id>@<x>,<z>`: drop a catalog piece on the plan at that room point at launch, as a drag
+        /// from the sidebar would (decision 494).
+        var dropPiece: PiecePoint?
+        /// `--hover-piece <piece-id>@<x>,<z>`: show the plan as it is while a piece is dragged over that room point,
+        /// without dropping it, so a screenshot shows the drag's highlight (decision 494).
+        var hoverPiece: PiecePoint?
+        /// `--add-to-room <piece-id>`: put a catalog piece where the rules find room at launch, as a piece row's Add to
+        /// Room would (decision 494).
+        var addToRoom: String?
         /// `--edit-piece <piece-id>`: open the piece sheet for a piece of the catalog.
         var editPiece: String?
         /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if
@@ -162,6 +171,18 @@
             var pieceID: String
         }
 
+        /// `harbor-sofa@1.8,4.4`.
+        struct PiecePoint: Sendable, Equatable {
+            var pieceID: String
+            var position: Vec2
+
+            init?(_ text: String) {
+                guard let move = Move(text), Piece.isValidID(move.itemID) else { return nil }
+                pieceID = move.itemID
+                position = move.position
+            }
+        }
+
         struct Add: Sendable, Equatable {
             var kind: FurnitureKind
             var position: Vec2
@@ -222,7 +243,8 @@
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (roomType != nil, "--room-type"),
-                    (selectItem != nil, "--select-item"),
+                    (selectItem != nil, "--select-item"), (dropPiece != nil, "--drop-piece"),
+                    (hoverPiece != nil, "--hover-piece"), (addToRoom != nil, "--add-to-room"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
             }
@@ -422,6 +444,14 @@
                     guard let add = Add(text) else { throw .invalidValue(argument, text) }
                     options.add = add
                 case "--piece-picker": options.piecePicker = try value(for: argument)
+                case "--drop-piece", "--hover-piece":
+                    let text = try value(for: argument)
+                    guard let choice = PiecePoint(text) else { throw .invalidValue(argument, text) }
+                    if argument == "--drop-piece" { options.dropPiece = choice } else { options.hoverPiece = choice }
+                case "--add-to-room":
+                    let text = try value(for: argument)
+                    guard Piece.isValidID(text) else { throw .invalidValue(argument, text) }
+                    options.addToRoom = text
                 case "--set-piece":
                     let text = try value(for: argument)
                     let parts = text.split(separator: "=", maxSplits: 1).map(String.init)

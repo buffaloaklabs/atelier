@@ -195,6 +195,30 @@
                         await model.placePending(at: add.position)
                     }
                 }
+                if let drop = options.dropPiece {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.dropPiece(drop.pieceID, at: drop.position)
+                        await model.waitForPlacements()
+                    }
+                }
+                if let hover = options.hoverPiece {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        model.beginPieceDrag(hover.pieceID)
+                        model.pieceHovered(at: hover.position)
+                    }
+                }
+                if let pieceID = options.addToRoom {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.addPieceToRoom(pieceID)
+                        await model.waitForPlacements()
+                    }
+                }
                 if let roomType = options.roomType {
                     let previous = pendingEdit
                     pendingEdit = Task {
