@@ -104,6 +104,16 @@
         var reduceTransparency = false
         /// `--select-item <item-id>`: select an item of the layout after it opens, as a click would.
         var selectItem: String?
+        /// `--import-capture <path>`: open the capture sheet over an object capture, a folder of photos or a `.usdz`, as
+        /// Import Capture… would (decision 428).
+        var importCapture: URL?
+        /// `--capture-processor <done|processing|failing|unsupported>`: a made-up processor in place of Object
+        /// Capture, which `--import-capture` needs, so no launch from the command line runs photogrammetry.
+        var captureProcessor: StandInCaptureProcessor.Mode?
+        /// `--capture-turn <degrees>`: with `--import-capture`, turn the model by this much more once it is shown.
+        var captureTurn: Double?
+        /// `--capture-continue`: with `--import-capture`, go on to the piece sheet with the model pending.
+        var captureContinue = false
 
         enum Appearance: String, Sendable, Equatable {
             case light
@@ -261,6 +271,33 @@
             if house == nil && fixtureHouse == nil { throw .missingHouse("--send-to-vision-pro") }
         }
 
+        /// The capture's options (decision 428): `--import-capture` and `--capture-processor` need each other, so a
+        /// launch from the command line never runs photogrammetry; `--capture-turn` and `--capture-continue` need
+        /// `--import-capture`; the import excludes every other mode or sheet, and needs a house.
+        func checkCaptureOptions() throws(ParseError) {
+            if captureProcessor != nil && importCapture == nil {
+                throw .conflicting("--capture-processor", "without --import-capture")
+            }
+            if captureTurn != nil && importCapture == nil {
+                throw .conflicting("--capture-turn", "without --import-capture")
+            }
+            if captureContinue && importCapture == nil {
+                throw .conflicting("--capture-continue", "without --import-capture")
+            }
+            guard importCapture != nil else { return }
+            if captureProcessor == nil { throw .conflicting("--import-capture", "without --capture-processor") }
+            let others: [(Bool, String)] = [
+                (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
+                (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (pieceProposal != nil, "--piece-proposal"),
+                (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
+                (annotate != nil, "--annotate"),
+                (designerSheet, "--designer-sheet"), (design, "--design"), (critique != nil, "--critique"),
+                (sendToVisionPro, "--send-to-vision-pro"), (renameHouse, "--rename-house"),
+            ]
+            if let other = others.first(where: \.0) { throw .conflicting("--import-capture", other.1) }
+            if house == nil && fixtureHouse == nil { throw .missingHouse("--import-capture") }
+        }
+
         /// The house a launch opens: `--fixture-house`'s, built; else `--house`'s; else the owner's,
         /// `House.standardURL(environment:)`, made on the first launch (decision 403).
         enum HouseSource: Sendable, Equatable {
@@ -397,6 +434,18 @@
                 case "--increase-contrast": options.increaseContrast = true
                 case "--reduce-transparency": options.reduceTransparency = true
                 case "--select-item": options.selectItem = try value(for: argument)
+                case "--import-capture": options.importCapture = try fileURL(for: argument)
+                case "--capture-processor":
+                    let text = try value(for: argument)
+                    guard let mode = StandInCaptureProcessor.Mode(rawValue: text) else {
+                        throw .invalidValue(argument, text)
+                    }
+                    options.captureProcessor = mode
+                case "--capture-turn":
+                    let text = try value(for: argument)
+                    guard let degrees = Double(text), degrees.isFinite else { throw .invalidValue(argument, text) }
+                    options.captureTurn = degrees
+                case "--capture-continue": options.captureContinue = true
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--window-size":
                     let text = try value(for: argument)
@@ -433,6 +482,7 @@
             }
             try options.checkDesignerOptions()
             try options.checkSendOptions()
+            try options.checkCaptureOptions()
             return options
         }
     }

@@ -6,6 +6,48 @@
       "maker" : "Made-up Maker",
       "name" : "Harbor Sofa",
       "notes" : "A made-up fixture piece; no such product exists.",
+      "planOutline" : [
+        {
+          "x" : -1.067,
+          "z" : 0.42
+        },
+        {
+          "x" : -1.04,
+          "z" : 0.47
+        },
+        {
+          "x" : -0.877,
+          "z" : 0.47
+        },
+        {
+          "x" : -0.85,
+          "z" : 0.44
+        },
+        {
+          "x" : 0.85,
+          "z" : 0.44
+        },
+        {
+          "x" : 0.877,
+          "z" : 0.47
+        },
+        {
+          "x" : 1.04,
+          "z" : 0.47
+        },
+        {
+          "x" : 1.067,
+          "z" : 0.42
+        },
+        {
+          "x" : 1.067,
+          "z" : -0.47
+        },
+        {
+          "x" : -1.067,
+          "z" : -0.47
+        }
+      ],
       "productURL" : "https://example.com/pieces/harbor-sofa",
       "size" : {
         "depth" : 0.94,

@@ -1,0 +1,101 @@
+#if os(macOS)
+    import AppKit
+    import Foundation
+    import SceneKit
+
+    /// A model drawn off screen by SceneKit, turned as the capture sheet turns it, standing on a floor with an arrow at
+    /// its front (+z), seen from in front, a little to the right and above (decision 427). Drawn to an image rather than
+    /// in a live view: the window's snapshot renders layers, not Metal, so `--screenshot` could not show a live view,
+    /// and a still image costs nothing between turns. One actor holds the scene, so a model is loaded once and drawn
+    /// again for each turn off the main actor.
+    actor ModelPreview {
+        private let scene = SCNScene()
+        private let turn = SCNNode()
+        private let center = SCNNode()
+        private let camera = SCNNode()
+        private let floor = SCNNode()
+        private let arrow = SCNNode()
+        private let renderer: SCNRenderer
+
+        /// Loads the model at `url`; `nil` when SceneKit cannot read it or no Metal device exists.
+        init?(modelAt url: URL) {
+            guard let device = MTLCreateSystemDefaultDevice(), let loaded = try? SCNScene(url: url, options: nil) else {
+                return nil
+            }
+            renderer = SCNRenderer(device: device, options: nil)
+            renderer.scene = scene
+            renderer.autoenablesDefaultLighting = false
+            scene.background.contents = NSColor(calibratedWhite: 0.93, alpha: 1)
+            for child in loaded.rootNode.childNodes { turn.addChildNode(child) }
+            center.addChildNode(turn)
+            scene.rootNode.addChildNode(center)
+
+            let ambient = SCNNode()
+            ambient.light = SCNLight()
+            ambient.light?.type = .ambient
+            ambient.light?.intensity = 450
+            scene.rootNode.addChildNode(ambient)
+            let key = SCNNode()
+            key.light = SCNLight()
+            key.light?.type = .directional
+            key.light?.intensity = 900
+            key.eulerAngles = SCNVector3(-0.9, 0.5, 0)
+            scene.rootNode.addChildNode(key)
+
+            camera.camera = SCNCamera()
+            camera.camera?.zNear = 0.01
+            camera.camera?.zFar = 100
+            camera.camera?.fieldOfView = 30
+            scene.rootNode.addChildNode(camera)
+            renderer.pointOfView = camera
+            scene.rootNode.addChildNode(floor)
+            scene.rootNode.addChildNode(arrow)
+        }
+
+        /// The model turned by `yawDegrees` about +Y, as `PieceModelNormalizer` will turn it, drawn `size` points at
+        /// `scale` pixels a point.
+        func image(turnedBy yawDegrees: Double, size: CGSize, scale: CGFloat) -> CGImage? {
+            turn.eulerAngles = SCNVector3(0, CGFloat(yawDegrees * .pi / 180), 0)
+            center.position = SCNVector3Zero
+            let (low, high) = center.boundingBox
+            let middle = SCNVector3((low.x + high.x) / 2, low.y, (low.z + high.z) / 2)
+            center.position = SCNVector3(-middle.x, -middle.y, -middle.z)
+            let width = Double(high.x - low.x)
+            let depth = Double(high.z - low.z)
+            let height = Double(high.y - low.y)
+            let reach = max(width, depth, height, 0.1)
+
+            // The floor, a little beyond the model, and the front arrow on it, before the model's front edge.
+            let plane = SCNPlane(width: CGFloat(width + reach), height: CGFloat(depth + reach * 1.2))
+            plane.firstMaterial?.diffuse.contents = NSColor(calibratedWhite: 0.82, alpha: 1)
+            plane.firstMaterial?.isDoubleSided = true
+            floor.geometry = plane
+            floor.eulerAngles = SCNVector3(-CGFloat.pi / 2, 0, 0)
+            floor.position = SCNVector3(0, -0.001, CGFloat(reach * 0.1))
+            let head = reach * 0.12
+            let path = NSBezierPath()
+            path.move(to: CGPoint(x: 0, y: head))
+            path.line(to: CGPoint(x: head * 0.8, y: 0))
+            path.line(to: CGPoint(x: head * 0.25, y: 0))
+            path.line(to: CGPoint(x: head * 0.25, y: -head * 0.8))
+            path.line(to: CGPoint(x: -head * 0.25, y: -head * 0.8))
+            path.line(to: CGPoint(x: -head * 0.25, y: 0))
+            path.line(to: CGPoint(x: -head * 0.8, y: 0))
+            path.close()
+            let shape = SCNShape(path: path, extrusionDepth: 0.002)
+            shape.firstMaterial?.diffuse.contents = NSColor(calibratedRed: 0.85, green: 0.35, blue: 0.15, alpha: 1)
+            arrow.geometry = shape
+            // The shape's +y points along +z once laid flat, so the arrow points toward the front.
+            arrow.eulerAngles = SCNVector3(CGFloat.pi / 2, 0, 0)
+            arrow.position = SCNVector3(0, 0.002, CGFloat(depth / 2 + head * 1.1))
+
+            let distance = reach * 2.6
+            camera.position = SCNVector3(
+                CGFloat(distance * 0.45), CGFloat(height * 0.5 + distance * 0.5), CGFloat(distance * 0.85))
+            camera.look(at: SCNVector3(0, CGFloat(height * 0.35), 0))
+            let pixels = CGSize(width: size.width * scale, height: size.height * scale)
+            let image = renderer.snapshot(atTime: 0, with: pixels, antialiasingMode: .multisampling4X)
+            return image.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        }
+    }
+#endif

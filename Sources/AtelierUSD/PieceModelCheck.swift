@@ -80,19 +80,10 @@ public struct PieceModelCheck: Sendable, Equatable {
         }
         let (root, usedFirstRoot) = try referencedPrim(in: stage)
         let zUp = stage.upAxis.description.uppercased() == "Z"
-        let scale = stage.metersPerUnit > 0 && stage.metersPerUnit.isFinite ? stage.metersPerUnit : 1
         var low = SIMD3<Double>(repeating: .infinity)
         var high = SIMD3<Double>(repeating: -.infinity)
-        var meshes = 0
-        for prim in stage.allDescendants where prim.path.hasPrefix(root) && prim.isSchema(USDToken("Mesh")) {
-            guard let points: USDArray<USDValue.Vec3f> = prim.attribute(named: USDToken("points")).value(),
-                !points.isEmpty
-            else { continue }
-            let matrix = try worldMatrix(of: prim)
-            meshes += 1
-            for point in points {
-                var world = transform(SIMD3(Double(point.x), Double(point.y), Double(point.z)), matrix) * scale
-                if zUp { world = SIMD3(world.x, world.z, -world.y) }
+        let meshes = try eachMesh(in: stage, under: root) { points, _, _ in
+            for world in points {
                 low = pointwiseMin(low, world)
                 high = pointwiseMax(high, world)
             }
@@ -100,6 +91,35 @@ public struct PieceModelCheck: Sendable, Equatable {
         guard meshes > 0 else { throw .noMeshes }
         let extent = high - low
         return (low, high, ItemSize(width: extent.x, depth: extent.z, height: extent.y), zUp, root, usedFirstRoot)
+    }
+
+    /// Calls `body` with each mesh under `root`: its points in meters with Y up, through every ancestor's transform,
+    /// and its face counts and indices; returns how many meshes had points.
+    static func eachMesh(
+        in stage: USDStage, under root: USDLayer.Path,
+        _ body: ([SIMD3<Double>], [Int32], [Int32]) -> Void
+    ) throws(PieceModelError) -> Int {
+        let zUp = stage.upAxis.description.uppercased() == "Z"
+        let scale = stage.metersPerUnit > 0 && stage.metersPerUnit.isFinite ? stage.metersPerUnit : 1
+        var meshes = 0
+        for prim in stage.allDescendants where prim.path.hasPrefix(root) && prim.isSchema(USDToken("Mesh")) {
+            guard let points: USDArray<USDValue.Vec3f> = prim.attribute(named: USDToken("points")).value(),
+                !points.isEmpty
+            else { continue }
+            let matrix = try worldMatrix(of: prim)
+            meshes += 1
+            var world: [SIMD3<Double>] = []
+            world.reserveCapacity(points.count)
+            for point in points {
+                var placed = transform(SIMD3(Double(point.x), Double(point.y), Double(point.z)), matrix) * scale
+                if zUp { placed = SIMD3(placed.x, placed.z, -placed.y) }
+                world.append(placed)
+            }
+            let counts: USDArray<Int32>? = prim.attribute(named: USDToken("faceVertexCounts")).value()
+            let indices: USDArray<Int32>? = prim.attribute(named: USDToken("faceVertexIndices")).value()
+            body(world, counts.map { Array($0) } ?? [], indices.map { Array($0) } ?? [])
+        }
+        return meshes
     }
 
     /// The prim a model is referenced through: its `defaultPrim`, else its first root prim (`true`).

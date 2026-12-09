@@ -18,13 +18,17 @@
         public var endChildProcesses: @Sendable () async -> Void
         /// Kills every CLI the services started, without waiting: the last resort as the app exits.
         public var killChildProcesses: @Sendable () -> Void
+        /// What builds a piece's models from photos: Object Capture, from `AtelierObjectCapture` (decision 424).
+        public var captureProcessor: (any CaptureProcessing)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
             critic: (any CritiqueCalling)? = nil, calls: (any CallLedgerReading)? = nil,
             endChildProcesses: @escaping @Sendable () async -> Void = {},
-            killChildProcesses: @escaping @Sendable () -> Void = {}
+            killChildProcesses: @escaping @Sendable () -> Void = {},
+            captureProcessor: (any CaptureProcessing)? = nil
         ) {
+            self.captureProcessor = captureProcessor
             self.pieceExtractor = pieceExtractor
             self.designer = designer
             self.critic = critic
@@ -251,6 +255,23 @@
                         await model.sendToVisionPro()
                     }
                 }
+                if let path = options.importCapture {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        model.importCapture(from: path)
+                        if options.captureProcessor == .processing {
+                            await model.waitForCaptureProgress()
+                            return
+                        }
+                        await model.waitForCapture()
+                        if let turn = options.captureTurn {
+                            model.turnCapture(by: turn)
+                            await model.waitForCapture()
+                        }
+                        if options.captureContinue { await model.finishCapture() }
+                    }
+                }
                 if options.compareAll {
                     let rule = options.rule.map(RuleID.init(rawValue:))
                     let previous = pendingEdit
@@ -328,6 +349,14 @@
                 model.rememberedVisionPro = remembered
             }
             model.sendOptions = StudioLaunch.sendOptionMemory(for: options)
+            // A made-up processor under `--capture-processor`, so the launch runs no photogrammetry (decision 428).
+            if let mode = options.captureProcessor {
+                model.captureProcessor = StandInCaptureProcessor(mode)
+            } else {
+                model.captureProcessor = services.captureProcessor
+                // Work folders an earlier launch left behind, a crash or a quit mid-run (decision 427).
+                Task.detached(priority: .background) { StudioModel.sweepCaptureFolders() }
+            }
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {
                 do {

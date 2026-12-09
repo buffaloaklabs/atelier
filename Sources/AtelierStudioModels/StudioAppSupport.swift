@@ -1,5 +1,6 @@
 #if os(macOS)
     import AtelierDevModels
+    import AtelierObjectCapture
     import AtelierStudio
     import AtelierStudioUI
     import Foundation
@@ -12,7 +13,8 @@
             StudioServices(
                 pieceExtractor: StudioPieceExtractor(budget: .shared), designer: StudioDesigner(),
                 critic: StudioCritic(), calls: StudioCallBudget.shared, endChildProcesses: endChildProcesses,
-                killChildProcesses: { ProcessGroups.killEveryGroup() })
+                killChildProcesses: { ProcessGroups.killEveryGroup() },
+                captureProcessor: PhotogrammetryCaptureProcessor())
         }
 
         /// Ends every CLI of every scope and waits until none is left: SIGTERM, up to 2 s, then SIGKILL. The quit path

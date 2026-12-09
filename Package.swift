@@ -19,6 +19,7 @@ let package = Package(
         .library(name: "AtelierStudio", targets: ["AtelierStudio"]),
         .library(name: "AtelierStudioUI", targets: ["AtelierStudioUI"]),
         .library(name: "AtelierStudioModels", targets: ["AtelierStudioModels"]),
+        .library(name: "AtelierObjectCapture", targets: ["AtelierObjectCapture"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
     dependencies: [
@@ -52,10 +53,15 @@ let package = Package(
                 "AtelierStudio",
                 // The CLI-backed models and the registry; macOS only.
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
+                // `atelier pieces capture`'s Object Capture; macOS only (decision 424).
+                .target(name: "AtelierObjectCapture", condition: .when(platforms: [.macOS])),
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
         .executableTarget(name: "atelier", dependencies: ["AtelierCLIKit"]),
+        // macOS only, its sources inside `#if os(macOS)`: the one target that imports RealityKit, for Object Capture's
+        // `PhotogrammetrySession` behind `AtelierStudio`'s `CaptureProcessing` (decision 424). No test names it.
+        .target(name: "AtelierObjectCapture", dependencies: ["AtelierStudio"]),
         // Foundation and AtelierCore only: what the studio does that can be tested without SwiftUI.
         .target(name: "AtelierStudio", dependencies: ["AtelierCore"]),
         // macOS only: the studio's SwiftUI views and model, over AtelierStudio; its sources sit inside `#if os(macOS)`.
@@ -70,6 +76,8 @@ let package = Package(
                 // `StudioServices`, which `StudioAppSupport` fills for the app; the views still link no model.
                 "AtelierStudioUI",
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
+                // The live `CaptureProcessing` the app is handed (decision 424).
+                .target(name: "AtelierObjectCapture", condition: .when(platforms: [.macOS])),
             ]
         ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),

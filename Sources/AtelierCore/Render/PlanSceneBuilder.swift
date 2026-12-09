@@ -56,6 +56,10 @@ public struct PlanOptions: Sendable, Equatable {
     /// studio does not draw on its canvas, keep their sizes, though the back ends widen every text's halo by it,
     /// theirs included. Spacing measured in meters does not scale.
     public var textScale: Double
+    /// The plan outlines of the catalog's pieces, by piece ID: in the blueprint look an item naming one of them is drawn
+    /// as that outline, stretched to the item's size and placed by its pose, in place of its rectangle (decision 426).
+    /// Empty by default, and read by no other look, so every other plan is unchanged.
+    public var pieceOutlines: [String: PieceOutline]
 
     public init(
         showClearances: ClearanceDisplay = .failing,
@@ -69,7 +73,8 @@ public struct PlanOptions: Sendable, Equatable {
         showLegend: Bool = true,
         look: Look = .classic,
         showTags: Bool = true,
-        textScale: Double = 1
+        textScale: Double = 1,
+        pieceOutlines: [String: PieceOutline] = [:]
     ) {
         self.showClearances = showClearances
         self.showDimensions = showDimensions
@@ -83,6 +88,7 @@ public struct PlanOptions: Sendable, Equatable {
         self.look = look
         self.showTags = showTags
         self.textScale = textScale
+        self.pieceOutlines = pieceOutlines
     }
 
     /// The label sizes the builder tries in `look`, largest first, at a text scale of 1 (decision 407).
@@ -803,6 +809,8 @@ struct SceneBuilder {
             var front: [PlanScene.Element] = []
             if item.kind == .ceilingLight {
                 elements = ceilingLightSymbol(item)
+            } else if let outline = drawnOutline(of: item) {
+                elements = [PlanScene.Element(.polygon(outline.map(scenePoint)), style: style, subject: item.id)]
             } else {
                 elements = [PlanScene.Element(.polygon(corners.map(point)), style: style, subject: item.id)]
             }
@@ -826,6 +834,16 @@ struct SceneBuilder {
                     LabelPlacer.Obstacle(shape: ConvexShape(vertices: corners), owner: item.id, weight: 100))
             }
         }
+    }
+
+    /// In the blueprint look, the plan outline of the item's piece placed on the item, in room meters; `nil` for a
+    /// wall-mounted item or a ceiling light, an item naming no piece with an outline, and in every other look
+    /// (decision 426). Rules, label places and hits still read the item's box.
+    func drawnOutline(of item: PlacedItem) -> [Vec2]? {
+        guard isBlueprint, item.mount != .wall, item.kind != .ceilingLight, let pieceID = item.pieceID,
+            let outline = options.pieceOutlines[pieceID]
+        else { return nil }
+        return PlanOutline.placed(outline.vertices, pieceSize: outline.size, on: item)
     }
 
     /// A ceiling light: the lighting-plan symbol, a circle as wide as the fixture with a cross through it.

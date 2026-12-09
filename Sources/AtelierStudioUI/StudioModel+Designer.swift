@@ -568,6 +568,7 @@
                 return "A designer or critique run is in progress. Stop it and quit?"
             }
             if extractionTask != nil { return "A piece description is being read. Stop it and quit?" }
+            if captureTask != nil { return "A capture is being processed into a model. Stop it and quit?" }
             return nil
         }
 
@@ -578,12 +579,15 @@
             let run = runTask
             let extraction = extractionTask
             extraction?.cancel()
+            let capture = captureTask
+            capture?.cancel()
             // Whichever comes first: the tasks end, or the bound passes. Not a task group, which would wait for the
             // tasks however long they take (decision 381).
             let (ended, signal) = AsyncStream.makeStream(of: Void.self)
             Task {
                 await run?.value
                 _ = await extraction?.value
+                _ = await capture?.value
                 signal.yield()
             }
             let deadline = Task {
