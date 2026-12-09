@@ -3,8 +3,10 @@
     import AtelierStudio
     import AtelierUSD
     import Foundation
+    import ImageIO
     import Synchronization
     import Testing
+    import UniformTypeIdentifiers
 
     @testable import AtelierListing
 
@@ -228,10 +230,34 @@
             let text = folder.appending(path: "photo.jpg")
             try Data("made-up text".utf8).write(to: text)
             let transport = StandInTransport()
-            await #expect(throws: GenerationError.unsuitablePhoto("it is not a JPEG or PNG")) {
+            await #expect(
+                throws: GenerationError.unsuitablePhoto("it is not an image that can be read as a JPEG or PNG")
+            ) {
                 _ = try await client(transport).submit(photo: text, options: GenerationOptions())
             }
             #expect(transport.requests.isEmpty)
+        }
+
+        /// A photo in another format, here a made-up TIFF standing in for the WebP and AVIF image servers send, is
+        /// converted to a JPEG before upload (decision 458).
+        @Test func convertsAnotherImageFormatToJPEG() async throws {
+            let png = SyntheticGLB.png(red: 240, green: 240, blue: 240)
+            let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let tiff = NSMutableData()
+            let destination = try #require(
+                CGImageDestinationCreateWithData(tiff as CFMutableData, UTType.tiff.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, image, nil)
+            #expect(CGImageDestinationFinalize(destination))
+            let url = folder.appending(path: "photo.jpg")
+            try (tiff as Data).write(to: url)
+            let transport = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: Self.response("create"),
+            ])
+            _ = try await client(transport).submit(photo: url, options: GenerationOptions())
+            let upload = String(decoding: transport.requests[0].body ?? Data(), as: UTF8.self)
+            #expect(upload.contains("Content-Type: image/jpeg"))
+            #expect(upload.contains("filename=\"photo.jpg\""))
         }
     }
 #endif

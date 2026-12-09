@@ -2,6 +2,8 @@
     import AtelierCore
     import AtelierStudio
     import Foundation
+    import ImageIO
+    import UniformTypeIdentifiers
 
     /// Tripo's image-to-model API (decision 443): the photo uploaded (P7), the model H3.1 with texture and PBR at full
     /// resolution, the task polled until it ends, and its model downloaded at once, since Tripo deletes outputs after
@@ -227,7 +229,9 @@
             key.count >= 4 ? text.replacingOccurrences(of: key, with: "[redacted]") : text
         }
 
-        /// The photo's bytes, kind and extension: a JPEG or PNG of at most 20 MB, told by its first bytes.
+        /// The photo's bytes, kind and extension: a JPEG or PNG of at most 20 MB, told by its first bytes. Any other
+        /// image macOS can read (WebP, AVIF and HEIC, which image servers often send in place of a JPEG) is converted
+        /// to a JPEG here, before upload (decision 458).
         static func photo(at url: URL) throws(GenerationError) -> (data: Data, mime: String, ext: String) {
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size > 0 else { throw .unsuitablePhoto("it could not be read") }
@@ -235,7 +239,27 @@
             guard let data = try? Data(contentsOf: url) else { throw .unsuitablePhoto("it could not be read") }
             if data.starts(with: [0xFF, 0xD8, 0xFF]) { return (data, "image/jpeg", "jpg") }
             if data.starts(with: [0x89, 0x50, 0x4E, 0x47]) { return (data, "image/png", "png") }
-            throw .unsuitablePhoto("it is not a JPEG or PNG")
+            guard let converted = jpeg(from: data) else {
+                throw .unsuitablePhoto("it is not an image that can be read as a JPEG or PNG")
+            }
+            guard converted.count <= maximumPhotoBytes else { throw .unsuitablePhoto("it is larger than 20 MB") }
+            return (converted, "image/jpeg", "jpg")
+        }
+
+        /// The first image in `data` as a JPEG, through ImageIO; `nil` when it is not an image macOS reads.
+        static func jpeg(from data: Data) -> Data? {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+                let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
+            else { return nil }
+            let output = NSMutableData()
+            guard
+                let destination = CGImageDestinationCreateWithData(
+                    output as CFMutableData, UTType.jpeg.identifier as CFString, 1, nil)
+            else { return nil }
+            CGImageDestinationAddImage(
+                destination, image, [kCGImageDestinationLossyCompressionQuality: 0.92] as CFDictionary)
+            guard CGImageDestinationFinalize(destination) else { return nil }
+            return output as Data
         }
     }
 #endif
