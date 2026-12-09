@@ -181,9 +181,13 @@
 
         /// The studio reads Mac Virtual Display's endpoint, a main-actor getter, through `bounded`; the work must reach
         /// the main actor when it calls a main-actor function, or `SpatialPreview` stops the app.
-        @Test func boundedWorkReachesTheMainActorThroughAMainActorCall() async throws {
+        /// How `LiveSpatialPreview.mirroredEndpoint` reads the observer: a task made from a main-actor closure, which
+        /// `bounded` waits for. The crash it prevents appeared only in an optimized build, so this test shows the
+        /// pattern works, not that the release build keeps it.
+        @Test func boundedWaitsForWorkStartedOnTheMainActor() async throws {
+            let reading = Task { @MainActor in Self.mainActorOnly() }
             let onMain = try await USDVisionPreview.bounded(.seconds(30), onTimeout: ScriptedRefusal()) {
-                await Self.mainActorOnly()
+                await reading.value
             }
             #expect(onMain)
         }

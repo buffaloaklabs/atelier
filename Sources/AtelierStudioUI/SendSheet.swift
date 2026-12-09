@@ -47,15 +47,11 @@
             }
             .padding(20)
             .frame(width: 520, alignment: .leading)
-            .background {
-                // Only with the live sender, so tests and screenshots never host the system's picker (decision 393).
-                if model.usesSystemPicker {
-                    SpatialPreviewDevicePicker(isPresented: $model.showsDevicePicker) { endpoint in
-                        Task {
-                            await model.send(to: PickedDevice(description: endpoint.description, endpoint: endpoint))
-                        }
-                    }
-                }
+            // Only with the live sender, so tests and screenshots never host the system's picker (decision 393). The
+            // picker draws its device list where it is placed, with no background of its own, so it gets a sheet of its
+            // own rather than being laid over this one.
+            .sheet(isPresented: model.usesSystemPicker ? $model.showsDevicePicker : .constant(false)) {
+                DevicePickerSheet(model: model)
             }
         }
 
@@ -162,6 +158,30 @@
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+
+    /// Choose Vision Pro…: the system's device picker in a sheet over the Send sheet, with Cancel, since the picker
+    /// itself offers none (decision 393).
+    struct DevicePickerSheet: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Choose Vision Pro").font(.title3.weight(.semibold))
+                SpatialPreviewDevicePicker(isPresented: $model.showsDevicePicker) { endpoint in
+                    Task {
+                        await model.send(to: PickedDevice(description: endpoint.description, endpoint: endpoint))
+                    }
+                }
+                .frame(minWidth: 360, minHeight: 240)
+                HStack {
+                    Spacer()
+                    Button("Cancel", role: .cancel) { model.showsDevicePicker = false }
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+            .padding(20)
         }
     }
 

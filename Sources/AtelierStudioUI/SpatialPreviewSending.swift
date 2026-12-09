@@ -245,19 +245,16 @@
                 try? await Task.sleep(for: .milliseconds(100))
             }
             guard observer.isEndpointAvailable else { return nil }
+            // The getter checks that it runs on the main actor. Handing `bounded` a `{ @MainActor in … }` closure, and
+            // then a call to a main-actor static function, both ran it on the cooperative pool in the release build and
+            // stopped the app (the second only after optimization, so the debug tests passed). A task made from a
+            // main-actor closure starts on the main actor whatever the optimizer does, and `bounded` only waits for it.
             let observer = self.observer
+            let reading = Task { @MainActor in try await observer.endpoint }
+            defer { reading.cancel() }
             return try? await USDVisionPreview.bounded(
                 USDVisionPreview.connectionTimeout, onTimeout: CancellationError()
-            ) { try await Self.endpoint(of: observer) }
-        }
-
-        /// The observer's endpoint, read on the main actor as `SpatialPreview` requires. A `{ @MainActor in … }` closure
-        /// handed to `USDVisionPreview.bounded` ran on the cooperative pool, and the getter's isolation check stopped the
-        /// app on the first real send; a call to a main-actor function always hops.
-        private static func endpoint(of observer: ConnectedSpatialEndpointObserver) async throws
-            -> SpatialPreviewEndpoint
-        {
-            try await observer.endpoint
+            ) { try await reading.value }
         }
 
         /// Starts a preview at `endpoint`, each route bounded at `timeout` (decision 396).
