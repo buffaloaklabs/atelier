@@ -66,4 +66,16 @@ struct ListingGuardTests {
         }
         #expect(found.isEmpty, "\(found)")
     }
+
+    @Test func noTestGeneratesForReal() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() {
+            let runsGenerate =
+                text.contains("\"listing\", " + "\"generate\"") || text.contains("ListingCommand.Generate" + ".parse(")
+            if runsGenerate, !text.contains("$generator" + ".withValue") {
+                found.append("\(name): runs listing generate without binding the generator")
+            }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
 }

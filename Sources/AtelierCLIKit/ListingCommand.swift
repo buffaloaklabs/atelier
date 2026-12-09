@@ -10,12 +10,12 @@ import Foundation
     import AtelierListing
 #endif
 
-/// `atelier listing`: the steps of adding a piece from a product page, one at a time (decisions 433 to 435 and 440).
+/// `atelier listing`: the steps of adding a piece from a product page, one at a time (decisions 433 to 435, 440 and 443).
 public struct ListingCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "listing",
         abstract: "Read a product page, and fetch or generate its model.",
-        subcommands: [Read.self, Model.self]
+        subcommands: [Read.self, Model.self, Generate.self]
     )
 
     public init() {}
@@ -34,6 +34,23 @@ public struct ListingCommand: AsyncParsableCommand {
         #else
             nil
         #endif
+    }
+
+    /// What generates models: Tripo on macOS, through the settings' key reference. Tests bind a `StandInGenerator`
+    /// (`noTestCallsTripo`).
+    @TaskLocal public static var generator: (any ModelGenerating)? = nil
+
+    /// What caps generation in dollars: the budget ledger in the data directory when unbound.
+    @TaskLocal public static var spending: (any GenerationSpending)? = nil
+
+    /// Asks a person a yes-or-no question on the terminal; `nil` when there is no terminal to ask on.
+    @TaskLocal public static var confirm: @Sendable (String) -> Bool? = ListingCommand.askOnTerminal
+
+    @Sendable static func askOnTerminal(_ question: String) -> Bool? {
+        guard isatty(STDIN_FILENO) != 0 else { return nil }
+        FileHandle.standardError.write(Data("\(question) ".utf8))
+        guard let answer = readLine() else { return false }
+        return ["y", "yes"].contains(answer.trimmingCharacters(in: .whitespaces).lowercased())
     }
 
     static var livePageLoader: (any ProductPageLoading)? {
@@ -150,6 +167,155 @@ public struct ListingCommand: AsyncParsableCommand {
                 height: proposal.height.map { .init(meters: $0.meters, quote: $0.quote) },
                 productURL: proposal.productURL, notes: proposal.notes,
                 price: proposal.price.map { .init(money: $0.money, quote: $0.quote) }, dropped: proposal.dropped)
+        }
+    }
+
+    /// `atelier listing generate`.
+    public struct Generate: AsyncParsableCommand {
+        public static let configuration = CommandConfiguration(
+            commandName: "generate",
+            abstract: "Generate a model from one product photo, confirmed and capped.",
+            discussion: """
+                Prints the generation's price and this month's spend against the cap in generation.json, asks to go \
+                on (or takes --yes; without a terminal, --yes is required), reserves the price in the budget ledger, \
+                uploads the photo to Tripo, records the task as pending in the catalog, waits for the model, \
+                downloads it to tripo.glb and prepares working.usdz, and full.usdz when it has more detail. The key \
+                is read from 1Password by its reference when the call is made. Exit 0; 1 when the generation fails; \
+                2 without consent or on a usage error; 3 when the month's cap would be passed.
+                """
+        )
+
+        @Argument(help: "A JPEG or PNG photo of the product alone.")
+        var photo: String
+
+        @Option(help: "The folder to write tripo.glb, working.usdz and full.usdz into.")
+        var output: String
+
+        @Flag(help: "Detailed texture ($0.40 rather than $0.30).")
+        var detailed = false
+
+        @Flag(help: "Remove lighting baked into the photo.")
+        var delight = false
+
+        @Flag(help: "Generate without asking.")
+        var yes = false
+
+        public init() {}
+
+        public func run() async throws {
+            try await execute(console: .standard)
+        }
+
+        func execute(console: Console) async throws {
+            #if os(macOS)
+                let photoURL = URL(fileURLWithPath: photo)
+                guard FileManager.default.fileExists(atPath: photoURL.path) else {
+                    console.error("\(photo) does not exist.")
+                    throw ExitCode(2)
+                }
+                let variables = CommandEnvironment.current.variables
+                let data = DataDirectory.url(environment: variables)
+                let generator: any ModelGenerating
+                if let bound = ListingCommand.generator {
+                    generator = bound
+                } else {
+                    generator = TripoClient.live(settings: try GenerationSettings.read(dataDirectory: data))
+                }
+                let spending = ListingCommand.spending ?? LedgerGenerationSpending.live(environment: variables)
+                let options = GenerationOptions(textureQuality: detailed ? .detailed : .standard, delight: delight)
+                let estimate = generator.estimate(options)
+                let spent: Money
+                let cap: Money
+                do {
+                    spent = try await spending.monthToDate()
+                    cap = try await spending.cap()
+                } catch {
+                    console.error(error.description)
+                    throw ExitCode(1)
+                }
+                console.output(
+                    "This generation costs \(estimate.words); this month's come to \(spent.words) of the \(cap.words) cap."
+                )
+                if !yes {
+                    guard let answer = ListingCommand.confirm("Generate for \(estimate.words)? [y/N]") else {
+                        console.error("Nothing was generated: without a terminal to ask on, pass --yes.")
+                        throw ExitCode(2)
+                    }
+                    guard answer else {
+                        console.output("Nothing was generated.")
+                        throw ExitCode(2)
+                    }
+                }
+                let reservation: SpendingReservation
+                do {
+                    reservation = try await spending.reserve(estimate: estimate, service: generator.service)
+                } catch {
+                    console.error(error.description)
+                    throw ExitCode(3)
+                }
+                let submitted: SubmittedGeneration
+                do {
+                    submitted = try await generator.submit(photo: photoURL, options: options)
+                } catch {
+                    await spending.release(reservation)
+                    console.error(error.description)
+                    throw ExitCode(1)
+                }
+                let catalog = LocalProductCatalog(url: LocalProductCatalog.standardURL(environment: variables))
+                let pending = PendingGeneration(
+                    taskID: submitted.taskID, service: generator.service, identifiers: [],
+                    name: photoURL.deletingPathExtension().lastPathComponent, maker: nil, productURL: "",
+                    photoURL: photoURL.lastPathComponent, estimate: estimate, ledgerReservationID: reservation.id,
+                    submittedAt: submitted.submittedAt)
+                do {
+                    try catalog.addPending(pending)
+                } catch {
+                    console.error("The pending generation could not be recorded: \(error.description)")
+                }
+                console.output("Submitted task \(submitted.taskID).")
+                let folder = URL(fileURLWithPath: output)
+                let generated: GeneratedModel
+                do {
+                    generated = try await generator.wait(for: submitted, into: folder) { progress in
+                        console.output("\(progress.status) \(Int((progress.fraction * 100).rounded()))%")
+                    }
+                } catch {
+                    if error.wasCharged {
+                        await spending.settle(reservation, cost: estimate)
+                    } else if case .ended = error {
+                        await spending.release(reservation)
+                        try? catalog.removePending(taskID: submitted.taskID)
+                    }
+                    console.error(error.description)
+                    throw ExitCode(1)
+                }
+                await spending.settle(reservation, cost: generated.cost)
+                try? catalog.removePending(taskID: submitted.taskID)
+                console.output("Downloaded \(generated.file.path); it cost \(generated.cost.words).")
+                let work = FileManager.default.temporaryDirectory.appending(
+                    path: "DrawingRoom-generate-\(UUID().uuidString)")
+                defer { try? FileManager.default.removeItem(at: work) }
+                let prepared: LevelsOfDetail.PreparedModels
+                do {
+                    prepared = try LevelsOfDetail.prepare(candidates: [generated.file], workFolder: work)
+                } catch {
+                    console.error("The model could not be prepared: \(error.description)")
+                    throw ExitCode(1)
+                }
+                let working = folder.appending(path: "working.usdz")
+                try? FileManager.default.removeItem(at: working)
+                try FileManager.default.copyItem(at: prepared.working, to: working)
+                console.output("Working model: \(prepared.workingTriangles.formatted()) triangles, \(working.path)")
+                let full = folder.appending(path: "full.usdz")
+                try? FileManager.default.removeItem(at: full)
+                if let source = prepared.full, let triangles = prepared.fullTriangles {
+                    try FileManager.default.copyItem(at: source, to: full)
+                    console.output("Full model: \(triangles.formatted()) triangles, \(full.path)")
+                }
+                console.output("The model faces +x; turn it by \(Int(generated.frontTurnDegrees))° to face front.")
+            #else
+                throw ValidationError("Generating models needs macOS.")
+            #endif
         }
     }
 

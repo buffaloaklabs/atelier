@@ -83,4 +83,116 @@ struct ListingCommandTests {
             #expect(captured.errorText.contains("chair.usdz"))
         }
     #endif
+
+    #if os(macOS)
+        /// A data directory, a made-up photo and a made-up GLB for the generate tests.
+        private struct GenerateSetup {
+            let folder: URL
+            let photo: URL
+            let model: URL
+            let environment: CommandEnvironment
+
+            init() throws {
+                folder = try temporaryDirectory()
+                photo = folder.appending(path: "photo.png")
+                try SyntheticGLB.png(red: 250, green: 250, blue: 250).write(to: photo)
+                model = folder.appending(path: "made-up.glb")
+                try SyntheticGLB.write(SyntheticPieceModel.chair, frontAlongX: true, to: model)
+                environment = CommandEnvironment(
+                    variables: ["ATELIER_DATA_DIR": folder.appending(path: "data").path], knownModels: [],
+                    resolveModel: { name in throw ArgumentParser.ValidationError("No model here: \(name)") })
+            }
+        }
+
+        @Test func refusesWithoutConsent() async throws {
+            let setup = try GenerateSetup()
+            defer { try? FileManager.default.removeItem(at: setup.folder) }
+            let generator = StandInGenerator(.done(model: setup.model))
+            let spending = StandInSpending()
+            let captured = CapturedConsole()
+            await #expect(throws: ExitCode(2)) {
+                try await CommandEnvironment.$current.withValue(setup.environment) {
+                    try await ListingCommand.$generator.withValue(generator) {
+                        try await ListingCommand.$spending.withValue(spending) {
+                            try await ListingCommand.$confirm.withValue({ _ in nil }) {
+                                try await ListingCommand.Generate.parse([
+                                    setup.photo.path, "--output", setup.folder.appending(path: "out").path,
+                                ]).execute(console: captured.console)
+                            }
+                        }
+                    }
+                }
+            }
+            #expect(generator.callCount == 0)
+            #expect(spending.reservations == 0)
+            #expect(captured.errorText.contains("--yes"))
+        }
+
+        @Test func capRefusesBeforeUpload() async throws {
+            let setup = try GenerateSetup()
+            defer { try? FileManager.default.removeItem(at: setup.folder) }
+            let generator = StandInGenerator(.done(model: setup.model))
+            let spending = StandInSpending(capUSD: 10, spentUSD: Decimal(string: "9.80")!)
+            let captured = CapturedConsole()
+            await #expect(throws: ExitCode(3)) {
+                try await CommandEnvironment.$current.withValue(setup.environment) {
+                    try await ListingCommand.$generator.withValue(generator) {
+                        try await ListingCommand.$spending.withValue(spending) {
+                            try await ListingCommand.Generate.parse([
+                                setup.photo.path, "--output", setup.folder.appending(path: "out").path, "--yes",
+                            ]).execute(console: captured.console)
+                        }
+                    }
+                }
+            }
+            #expect(generator.callCount == 0)
+            #expect(captured.errorText.contains("$9.80 of the $10.00 cap"))
+        }
+
+        @Test func generatesWithYes() async throws {
+            let setup = try GenerateSetup()
+            defer { try? FileManager.default.removeItem(at: setup.folder) }
+            let generator = StandInGenerator(.done(model: setup.model))
+            let spending = StandInSpending()
+            let output = setup.folder.appending(path: "out")
+            let captured = CapturedConsole()
+            try await CommandEnvironment.$current.withValue(setup.environment) {
+                try await ListingCommand.$generator.withValue(generator) {
+                    try await ListingCommand.$spending.withValue(spending) {
+                        try await ListingCommand.Generate.parse([setup.photo.path, "--output", output.path, "--yes"])
+                            .execute(console: captured.console)
+                    }
+                }
+            }
+            #expect(generator.submitCount == 1 && generator.waitCount == 1)
+            #expect(spending.settled.map(\.words) == ["$0.30"])
+            for name in ["tripo.glb", "working.usdz"] {
+                #expect(FileManager.default.fileExists(atPath: output.appending(path: name).path), "\(name)")
+            }
+            let catalog = LocalProductCatalog(url: setup.folder.appending(path: "data/catalog"))
+            #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+            #expect(captured.outputText.contains("This generation costs $0.30"))
+        }
+
+        @Test func aFailedGenerationIsReleased() async throws {
+            let setup = try GenerateSetup()
+            defer { try? FileManager.default.removeItem(at: setup.folder) }
+            let generator = StandInGenerator(.failing)
+            let spending = StandInSpending()
+            await #expect(throws: ExitCode(1)) {
+                try await CommandEnvironment.$current.withValue(setup.environment) {
+                    try await ListingCommand.$generator.withValue(generator) {
+                        try await ListingCommand.$spending.withValue(spending) {
+                            try await ListingCommand.Generate.parse([
+                                setup.photo.path, "--output", setup.folder.appending(path: "out").path, "--yes",
+                            ]).execute(console: CapturedConsole().console)
+                        }
+                    }
+                }
+            }
+            #expect(spending.released == 1 && spending.settled.isEmpty)
+            let catalog = LocalProductCatalog(url: setup.folder.appending(path: "data/catalog"))
+            #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+        }
+    #endif
 }
