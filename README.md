@@ -89,4 +89,10 @@ Private Cloud Compute (`pcc`) needs the entitlement only a signed app carries: `
 
 ## License
 
-The owner has not chosen a license yet.
+Drawing Room is free software: you can redistribute it and modify it under the terms of the GNU Affero General Public License, version 3, as published by the Free Software Foundation. The full text is in `LICENSE`. The AGPL applies to network use too: anyone who offers a modified Drawing Room to others over a network must offer those users its source.
+
+Drawing Room is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more details.
+
+Copyright (C) 2026 Buffaloak LLC.
+
+The packages Drawing Room builds on keep their own licenses, listed in `THIRD_PARTY_LICENSES.md`.
