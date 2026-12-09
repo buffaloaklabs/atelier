@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<!-- Made up for Drawing Room's tests: no text, markup, URL, name or image comes from a real retailer. It models a page
+     with a JSON-LD Product (dimensions as text with fractions, a part number) and a JSON-LD 3DModel listing GLB files at
+     several levels of detail. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Made-Up Lounge Chair | Harbor &amp; Pine</title>
+<link rel="canonical" href="https://shop.example.com/p/made-up-lounge-chair/">
+<meta property="og:image" content="https://images.example.com/made-up-lounge-chair/og.jpg">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Product",
+  "name": "Made-Up Lounge Chair",
+  "url": "https://shop.example.com/p/made-up-lounge-chair",
+  "brand": {"@type": "Brand", "name": "Harbor & Pine"},
+  "mpn": "HP-1234.A",
+  "sku": "40012345",
+  "width": "18 1/8\"",
+  "depth": "30 3/4\"",
+  "height": "31 1/2\"",
+  "image": [
+    {"@type": "ImageObject", "url": "https://images.example.com/made-up-lounge-chair/1.jpg"},
+    {"@type": "ImageObject", "url": "https://images.example.com/made-up-lounge-chair/2.jpg"},
+    {"@type": "ImageObject", "url": "https://images.example.com/made-up-lounge-chair/3.jpg"},
+    {"@type": "ImageObject", "url": "https://images.example.com/made-up-lounge-chair/4.jpg"}
+  ],
+  "offers": {"@type": "Offer", "price": "80.00", "priceCurrency": "USD", "availability": "https://schema.org/InStock"}
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "BreadcrumbList",
+  "itemListElement": [
+    {"@type": "ListItem", "position": 1, "name": "Chairs", "item": "https://shop.example.com/c/chairs"}
+  ]
+}
+</script>
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "3DModel",
+  "name": "Made-Up Lounge Chair model",
+  "encoding": [
+    {"@type": "MediaObject", "contentUrl": "https://models.example.com/made-up-chair/lod1.glb", "encodingFormat": "model/gltf-binary"},
+    {"@type": "MediaObject", "contentUrl": "https://models.example.com/made-up-chair/lod2.glb", "encodingFormat": "model/gltf-binary"},
+    {"@type": "MediaObject", "contentUrl": "https://models.example.com/made-up-chair/lod3.glb", "encodingFormat": "model/gltf-binary"}
+  ]
+}
+</script>
+</head>
+<body>
+<h1>Made-Up Lounge Chair</h1>
+<p class="maker">Harbor &amp; Pine</p>
+<p class="price">$80.00</p>
+<p>A made-up chair for tests: a low seat, a slatted back and an invented finish.</p>
+<img src="https://images.example.com/made-up-lounge-chair/1.jpg" width="800" height="800" alt="Made-Up Lounge Chair">
+</body>
+</html>

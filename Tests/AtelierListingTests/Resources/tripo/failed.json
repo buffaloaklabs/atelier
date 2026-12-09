@@ -1,0 +1,1 @@
+{"code": 0, "status": "success", "data": {"type": "image_to_model", "status": "failed", "progress": 0, "task_id": "made-up-task-0001", "error_code": 3001, "error_message": "made-up failure", "cost_amount": "0.00"}}

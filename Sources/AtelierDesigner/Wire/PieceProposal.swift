@@ -26,6 +26,19 @@ struct PieceProposalWire: Sendable, Equatable, Codable {
     var productURL: String?
     @Guide(description: "One or two short sentences of anything else the description states that matters for fit")
     var notes: String?
+    @Guide(description: "The product's current price; omit when the description does not state one")
+    var price: PriceWire?
+}
+
+/// A price as the description writes it.
+@Generable(description: "The product's price, copied from the description")
+struct PriceWire: Sendable, Equatable, Codable {
+    @Guide(description: "The price's text exactly as the description writes it, such as $1,899.00")
+    var quote: String
+    @Guide(description: "The amount in the quote")
+    var amount: Double
+    @Guide(description: "The ISO 4217 currency code, such as USD")
+    var currency: String
 }
 
 /// One dimension as the description writes it.
@@ -60,13 +73,26 @@ public struct PieceProposal: Sendable, Equatable {
     public var height: Dimension?
     public var productURL: String?
     public var notes: String?
+    /// A price Core read from its quote, and the quote (decision 435).
+    public var price: Price?
     /// What the conversion dropped and why, one sentence each.
     public var dropped: [String]
+
+    /// A price Core read from the description, and the text it read it from.
+    public struct Price: Sendable, Equatable {
+        public var money: Money
+        public var quote: String
+
+        public init(money: Money, quote: String) {
+            self.money = money
+            self.quote = quote
+        }
+    }
 
     public init(
         name: String? = nil, maker: String? = nil, kind: FurnitureKind? = nil, width: Dimension? = nil,
         depth: Dimension? = nil, height: Dimension? = nil, productURL: String? = nil, notes: String? = nil,
-        dropped: [String] = []
+        price: Price? = nil, dropped: [String] = []
     ) {
         self.name = name
         self.maker = maker
@@ -76,6 +102,7 @@ public struct PieceProposal: Sendable, Equatable {
         self.height = height
         self.productURL = productURL
         self.notes = notes
+        self.price = price
         self.dropped = dropped
     }
 }
@@ -112,6 +139,25 @@ extension PieceProposalWire {
                 }
             case .failure(let reason):
                 proposal.dropped.append("The \(field.rawValue) it gave, \(wire.quote), \(reason.sentence)")
+            }
+        }
+        if let price {
+            let currency = price.currency.uppercased()
+            if text.contains(QuoteMatcher.normalized(price.quote)),
+                let money = ProductPrice.read(
+                    price.quote, defaultCurrency: Money.isCurrencyCode(currency) ? currency : nil)
+            {
+                let claimed = price.amount
+                let read = NSDecimalNumber(decimal: money.amount).doubleValue
+                if claimed.isFinite, abs(claimed - read) <= read * 0.005 {
+                    proposal.price = PieceProposal.Price(money: money, quote: price.quote)
+                } else {
+                    proposal.dropped.append("The price it gave, \(price.quote), does not hold the amount it gave.")
+                }
+            } else if !text.contains(QuoteMatcher.normalized(price.quote)) {
+                proposal.dropped.append("The price it gave, \(price.quote), is not in the description.")
+            } else {
+                proposal.dropped.append("The price it gave, \(price.quote), does not read as one price.")
             }
         }
         if let url = PieceProposalWire.cleaned(productURL) {
@@ -167,6 +213,11 @@ struct QuoteMatcher {
 
     init(_ description: String) {
         text = Array(QuoteMatcher.normalized(description))
+    }
+
+    /// Whether `quote`, already normalized, stands in the description at a token boundary.
+    func contains(_ quote: String) -> Bool {
+        !occurrences(of: Array(quote)).isEmpty
     }
 
     /// `wire`'s length in meters, read from its quote; the reason it is dropped otherwise.

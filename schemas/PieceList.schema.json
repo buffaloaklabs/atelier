@@ -26,10 +26,34 @@
       ],
       "type" : "object"
     },
+    "Money" : {
+      "additionalProperties" : false,
+      "description" : "An amount of money in one currency.",
+      "properties" : {
+        "amount" : {
+          "description" : "The amount in the currency's units.",
+          "type" : "number"
+        },
+        "currency" : {
+          "description" : "An ISO 4217 code.",
+          "pattern" : "^[A-Z]{3}$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "amount",
+        "currency"
+      ],
+      "type" : "object"
+    },
     "Piece" : {
       "additionalProperties" : false,
       "description" : "A real product the owner may put in the house.",
       "properties" : {
+        "catalogEntryID" : {
+          "pattern" : "^[a-z0-9-]{1,80}$",
+          "type" : "string"
+        },
         "fullModelFile" : {
           "description" : "`<id>.full.usdz` under `pieces/models/`, when a full-detail model is kept.",
           "pattern" : "^[a-z0-9-]{1,80}\\.full\\.usdz$",
@@ -95,6 +119,9 @@
           "maxItems" : 48,
           "minItems" : 3,
           "type" : "array"
+        },
+        "price" : {
+          "$ref" : "#/$defs/Money"
         },
         "productURL" : {
           "pattern" : "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+",

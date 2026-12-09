@@ -30,6 +30,10 @@
                     if let model = launch.model { CapturePanel.run(model) }
                 }
                 .disabled(launch.model?.canImportCapture != true)
+                // A product page's model found or made, then placed (decision 448).
+                Button("Add from Product Page…") { launch.model?.openListing() }
+                    .keyboardShortcut("n", modifiers: [.option, .command])
+                    .disabled(launch.model?.canAddFromProductPage != true)
                 // A MagicPlan plan.xml, its folder, or a capture file (decision 363).
                 Button("Import…") {
                     if let model = launch.model { ImportPanel.run(model) }

@@ -20,6 +20,7 @@ let package = Package(
         .library(name: "AtelierStudioUI", targets: ["AtelierStudioUI"]),
         .library(name: "AtelierStudioModels", targets: ["AtelierStudioModels"]),
         .library(name: "AtelierObjectCapture", targets: ["AtelierObjectCapture"]),
+        .library(name: "AtelierListing", targets: ["AtelierListing"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
     dependencies: [
@@ -33,8 +34,11 @@ let package = Package(
         .target(name: "AtelierDesigner", dependencies: ["AtelierCore"]),
         .target(name: "AtelierDesignerTestSupport", dependencies: ["AtelierDesigner"]),
         .target(name: "AtelierEvals", dependencies: ["AtelierCore", "AtelierDesigner"]),
-        // The only target that imports USDKit: a room and a layout as a USDZ file for Quick Look.
-        .target(name: "AtelierUSD", dependencies: ["AtelierCore"]),
+        // The only target that imports USDKit: a room and a layout as a USDZ file for Quick Look; and a piece's models
+        // converted and simplified (decisions 437 and 438).
+        .target(name: "AtelierUSD", dependencies: ["AtelierCore", "CMeshOptimizer"]),
+        // meshoptimizer v1.3, vendored unmodified with its MIT license (decision 436): `VERSION` names the commit.
+        .target(name: "CMeshOptimizer", exclude: ["LICENSE.md", "VERSION"]),
         // macOS only: SwiftPM cannot limit a target's platforms, so its sources sit inside `#if os(macOS)`.
         .target(
             name: "AtelierDevModels",
@@ -55,6 +59,8 @@ let package = Package(
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
                 // `atelier pieces capture`'s Object Capture; macOS only (decision 424).
                 .target(name: "AtelierObjectCapture", condition: .when(platforms: [.macOS])),
+                // `atelier listing`'s page loader and, later, its preparer and generator; macOS only (decision 433).
+                .target(name: "AtelierListing", condition: .when(platforms: [.macOS])),
                 .product(name: "ArgumentParser", package: "swift-argument-parser"),
             ]
         ),
@@ -62,6 +68,17 @@ let package = Package(
         // macOS only, its sources inside `#if os(macOS)`: the one target that imports RealityKit, for Object Capture's
         // `PhotogrammetrySession` behind `AtelierStudio`'s `CaptureProcessing` (decision 424). No test names it.
         .target(name: "AtelierObjectCapture", dependencies: ["AtelierStudio"]),
+        // macOS only, its sources inside `#if os(macOS)`: every live part of adding a piece from a product page, behind
+        // `AtelierStudio`'s protocols: the offscreen WebKit loader, the network, the model preparer, Tripo, 1Password
+        // and the ledger's spending (decision 433). Unit tests use the stand-ins; `ListingGuardTests` keeps them there.
+        .target(
+            name: "AtelierListing",
+            dependencies: [
+                "AtelierStudio", "AtelierUSD", "AtelierEvals", "AtelierDesigner",
+                .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
+            ],
+            resources: [.copy("ExtractProductPage.js")]
+        ),
         // Foundation and AtelierCore only: what the studio does that can be tested without SwiftUI.
         .target(name: "AtelierStudio", dependencies: ["AtelierCore"]),
         // macOS only: the studio's SwiftUI views and model, over AtelierStudio; its sources sit inside `#if os(macOS)`.
@@ -78,12 +95,20 @@ let package = Package(
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
                 // The live `CaptureProcessing` the app is handed (decision 424).
                 .target(name: "AtelierObjectCapture", condition: .when(platforms: [.macOS])),
+                // Add from Product Page's live services (decision 448).
+                .target(name: "AtelierListing", condition: .when(platforms: [.macOS])),
             ]
         ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
         .testTarget(
-            name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"], resources: [.copy("Resources")]),
+            name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore", "CMeshOptimizer"],
+            resources: [.copy("Resources")]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
+        .testTarget(
+            name: "AtelierListingTests",
+            dependencies: ["AtelierListing", "AtelierStudio", "AtelierUSD", "AtelierEvals"],
+            resources: [.copy("Resources")]
+        ),
         // Also makes `swift test` compile every view, so `just check` catches a broken app without `xcodebuild`.
         .testTarget(name: "AtelierStudioUITests", dependencies: ["AtelierStudioUI", "AtelierStudio"]),
         .testTarget(

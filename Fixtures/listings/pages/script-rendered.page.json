@@ -1,0 +1,14 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/p/made-up-floor-lamp",
+  "finalURL": "https://shop.example.com/p/made-up-floor-lamp",
+  "images": [],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org\", \"@type\": \"Product\", \"name\": \"Made-Up Floor Lamp\", \"brand\": {\"@type\": \"Brand\", \"name\": \"Northwind Home\"}, \"sku\": \"NWH-L1\", \"height\": \"64\\\"\", \"offers\": {\"@type\": \"Offer\", \"price\": \"189.00\", \"priceCurrency\": \"USD\"}}"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "title": "Made-Up Floor Lamp",
+  "visibleText": "Made-Up Floor Lamp\nOverall: 14\" W x 14\" D x 64\" H"
+}

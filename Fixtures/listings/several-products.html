@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<!-- Made up for Drawing Room's tests: no text, markup, URL, name or image comes from a real retailer. It models a page
+     whose JSON-LD @graph holds a ProductGroup, the page's own Product and two related Products, each with offers. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Made-Up Dining Chair</title>
+<link rel="canonical" href="https://shop.example.com/p/made-up-dining-chair">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {"@type": "ProductGroup", "@id": "https://shop.example.com/p/made-up-dining-chair#group", "name": "Made-Up Dining Chairs", "productGroupID": "G-77"},
+    {"@type": "Product", "name": "Related Made-Up Bench", "url": "https://shop.example.com/p/related-made-up-bench",
+     "brand": {"@type": "Brand", "name": "Other Maker"}, "mpn": "OM-9", "width": "48\"",
+     "image": "https://images.example.com/related-bench/1.jpg",
+     "offers": {"@type": "Offer", "price": "300.00", "priceCurrency": "USD"}},
+    {"@type": "Product", "name": "Made-Up Dining Chair", "url": "https://shop.example.com/p/made-up-dining-chair",
+     "brand": {"@type": "Brand", "name": "Northwind Home"}, "mpn": "NWH-2002",
+     "width": "19\"", "depth": "22\"", "height": "33\"",
+     "image": ["https://images.example.com/made-up-dining-chair/1.jpg"],
+     "offers": {"@type": "Offer", "price": "220.00", "priceCurrency": "USD"}},
+    {"@type": "Product", "name": "Related Made-Up Table", "url": "https://shop.example.com/p/related-made-up-table",
+     "brand": "Other Maker", "gtin13": "2001234567893", "height": "30\"",
+     "offers": {"@type": "Offer", "price": "900.00", "priceCurrency": "USD"}}
+  ]
+}
+</script>
+</head>
+<body><h1>Made-Up Dining Chair</h1></body>
+</html>

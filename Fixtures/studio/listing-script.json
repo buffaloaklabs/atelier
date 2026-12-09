@@ -1,0 +1,15 @@
+{
+  "capUSD" : 10,
+  "generator" : "done",
+  "page" : "listings/pages/jsonld-product-3dmodel.page.json",
+  "photoStats" : [
+    {
+      "borderWhiteness" : 0.99,
+      "coverage" : 0.5,
+      "pixelHeight" : 1200,
+      "pixelWidth" : 1200
+    }
+  ],
+  "spentUSD" : 1.2,
+  "withoutPageModels" : false
+}

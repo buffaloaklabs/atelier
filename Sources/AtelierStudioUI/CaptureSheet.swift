@@ -13,8 +13,13 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Import Capture").font(.title2.weight(.semibold))
-                Text(CaptureSheetText.sourceLine(state.source)).foregroundStyle(.secondary)
+                Text(state.listing == nil ? "Import Capture" : "Turn the model to face front")
+                    .font(.title2.weight(.semibold))
+                if state.listing == nil {
+                    Text(CaptureSheetText.sourceLine(state.source)).foregroundStyle(.secondary)
+                } else {
+                    Text("Add from Product Page").foregroundStyle(.secondary)
+                }
                 switch state.phase {
                 case .processing(let progress): processing(progress)
                 case .failed(let reason, let fallback): failed(reason, fallback: fallback)

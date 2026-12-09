@@ -1,0 +1,433 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// `ListingJob` over stand-ins, one test per path (decision 446): no page, download or generation is real.
+@Suite(.serialized)
+final class ListingJobTests {
+    private let folder: URL
+    private let catalog: LocalProductCatalog
+
+    init() throws {
+        folder = try temporaryDirectory()
+        catalog = LocalProductCatalog(url: folder.appending(path: "catalog"))
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private static func page(_ name: String) throws -> ProductPage {
+        let url = fixtureCatalog.root.appending(path: "listings/pages/\(name).page.json")
+        return try JSONDecoder().decode(ProductPage.self, from: Data(contentsOf: url))
+    }
+
+    /// A made-up file that begins as a zip does, which the catalog takes as a USDZ.
+    private func fakeModel(_ name: String) throws -> URL {
+        let url = folder.appending(path: name)
+        try (Data([0x50, 0x4B, 0x03, 0x04]) + Data(repeating: 7, count: 60)).write(to: url)
+        return url
+    }
+
+    private func photoFile(_ name: String) throws -> URL {
+        let url = folder.appending(path: name)
+        try (Data([0x89, 0x50, 0x4E, 0x47]) + Data(repeating: 1, count: 60)).write(to: url)
+        return url
+    }
+
+    private static let clean = PhotoStats(pixelWidth: 1600, pixelHeight: 1600, borderWhiteness: 0.99, coverage: 0.45)
+    private static let room = PhotoStats(pixelWidth: 1600, pixelHeight: 1000, borderWhiteness: 0.2, coverage: 0.95)
+
+    private struct Setup {
+        var services: ListingServices
+        var transport: StandInTransport
+        var generator: StandInGenerator
+        var spending: StandInSpending
+        var datasets: RecordingDatasetLookup
+    }
+
+    /// Services over `page` (or a failure), its photos served as made-up files (the second the clean one).
+    private func setup(
+        page: Result<ProductPage, PageLoadError>, generator mode: StandInGenerator.Mode? = nil,
+        spending: StandInSpending = StandInSpending()
+    ) throws -> Setup {
+        let transport = StandInTransport()
+        var stats: [String: PhotoStats] = [:]
+        if case .success(let page) = page {
+            for (index, photo) in ListingParser.parse(page).photos.enumerated() {
+                let file = try photoFile("photo-\(index).png")
+                transport.stub(photo.absoluteString, .file(file))
+                stats[photo.lastPathComponent] = index == 1 ? Self.clean : Self.room
+            }
+        }
+        let datasets = RecordingDatasetLookup()
+        let generated = try fakeModel("generated.glb")
+        let generator = StandInGenerator(mode ?? .done(model: generated))
+        let services = ListingServices(
+            pageLoader: StandInPageLoader(result: page), transport: transport, catalog: catalog,
+            preparer: StandInPreparer(working: try fakeModel("working.usdz"), full: try fakeModel("full.usdz")),
+            generator: generator, spending: spending, photos: StandInPhotoSampler(stats), extractor: nil,
+            datasets: datasets)
+        return Setup(
+            services: services, transport: transport, generator: generator, spending: spending, datasets: datasets)
+    }
+
+    private func job(_ setup: Setup, url: String = "https://shop.example.com/p/made-up") -> ListingJob {
+        ListingJob(
+            url: URL(string: url)!, services: setup.services,
+            workFolder: folder.appending(path: "work-\(UUID().uuidString)"))
+    }
+
+    /// A page with no model of its own and three photos.
+    private func pageWithoutModel() throws -> ProductPage {
+        let page = try Self.page("visible-text-only")
+        #expect(ListingParser.parse(page).pageModels.isEmpty)
+        #expect(ListingParser.parse(page).photos.count >= 2)
+        return page
+    }
+
+    @Test func catalogHitStopsTheSearch() async throws {
+        let page = try Self.page("jsonld-product-3dmodel")
+        let first = try setup(page: .success(page))
+        let firstJob = job(first)
+        _ = try await firstJob.read(extractionModel: nil)
+        let found = await firstJob.findModel()
+        let entry = try #require(found.entry)
+        let second = try setup(page: .success(page))
+        let job = job(second)
+        _ = try await job.read(extractionModel: nil)
+        let search = await job.findModel()
+        #expect(search.result == .inCatalog(try catalog.entry(id: entry.id)))
+        #expect(second.transport.requests.isEmpty)
+        #expect(second.generator.callCount == 0)
+    }
+
+    @Test func pageModelIsCataloged() async throws {
+        let page = try Self.page("jsonld-product-3dmodel")
+        let setup = try setup(page: .success(page))
+        let job = job(setup)
+        let review = try await job.read(extractionModel: nil)
+        let search = await job.findModel()
+        guard case .fromPage(let entry) = search.result else {
+            Issue.record("expected the page's model, got \(search.result)")
+            return
+        }
+        #expect(entry.provenance == .pageModel(url: review.listing.pageModels[0].url))
+        #expect(Set(entry.productIdentifiers) == Set(review.listing.identifiers))
+        #expect(catalog.modelURL(for: entry).map { FileManager.default.fileExists(atPath: $0.path) } == true)
+        #expect(catalog.fullModelURL(for: entry) != nil)
+        #expect(setup.generator.callCount == 0)
+    }
+
+    @Test func noPageModelOffersGeneration() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        let search = await job.findModel()
+        guard case .offerGeneration(let offer) = search.result else {
+            Issue.record("expected an offer, got \(search.result)")
+            return
+        }
+        #expect(search.notes.contains("The page has no 3D model."))
+        #expect(offer.preselected == 1)
+        #expect(offer.estimate.words == "$0.30")
+        #expect(offer.monthToDate.words == "$0.00" && offer.cap.words == "$10.00")
+        #expect(setup.generator.callCount == 0)
+    }
+
+    @Test func generationRequiresConsent() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        guard case .offerGeneration = await job.findModel().result else {
+            Issue.record("expected an offer")
+            return
+        }
+        #expect(await job.confirm(photo: 99) == nil)
+        let consent = try #require(await job.confirm(photo: 1))
+        let entry = try await job.generate(consent)
+        #expect(setup.generator.submitCount == 1 && setup.generator.waitCount == 1)
+        guard case .generated(let service, _, _, let cost, _) = entry.provenance else {
+            Issue.record("expected a generated entry")
+            return
+        }
+        #expect(service == "tripo" && cost.words == "$0.30")
+        #expect(entry.frontTurnDegrees == 270)
+        #expect(setup.spending.settled.map(\.words) == ["$0.30"])
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
+    @Test func capReachedRefusesBeforeUpload() async throws {
+        let setup = try setup(
+            page: .success(try pageWithoutModel()),
+            spending: StandInSpending(capUSD: 10, spentUSD: Decimal(string: "9.90")!))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        await #expect(
+            throws: ListingFailure.capReached(
+                "This month's generations come to $9.90 of the $10.00 cap; this one would cost $0.30.")
+        ) {
+            _ = try await job.generate(consent)
+        }
+        #expect(setup.generator.callCount == 0)
+    }
+
+    @Test func cancelAfterSubmitKeepsPending() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()), generator: .running)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        let running = Task { try await job.generate(consent) }
+        while setup.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        running.cancel()
+        await #expect(throws: ListingFailure.canceledAfterCharge) { _ = try await running.value }
+        #expect(catalog.pendingGenerations(now: Date()).count == 1)
+        #expect(setup.spending.released == 0 && setup.spending.settled.isEmpty)
+        #expect(try await setup.spending.monthToDate().words == "$0.30")
+    }
+
+    @Test func pendingIsFinishedNotPaidAgain() async throws {
+        let page = try pageWithoutModel()
+        let first = try setup(page: .success(page), generator: .running)
+        let firstJob = job(first)
+        _ = try await firstJob.read(extractionModel: nil)
+        _ = await firstJob.findModel()
+        let consent = try #require(await firstJob.confirm(photo: 1))
+        let running = Task { try await firstJob.generate(consent) }
+        while first.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        running.cancel()
+        _ = try? await running.value
+        let second = try setup(page: .success(page))
+        let job = job(second)
+        _ = try await job.read(extractionModel: nil)
+        let search = await job.findModel()
+        guard case .generatedEarlier(let entry) = search.result else {
+            Issue.record("expected the earlier generation, got \(search.result)")
+            return
+        }
+        #expect(second.generator.submitCount == 0 && second.generator.waitCount == 1)
+        #expect(entry.frontTurnDegrees == 270)
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
+    // MARK: The charge kept (decision 453)
+
+    @Test func aLostAnswerKeepsTheReservationAndAPendingRecord() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()), generator: .losingAnswer)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        await #expect(throws: ListingFailure.generation(.outcomeUnknown("made-up dropped connection"))) {
+            _ = try await job.generate(consent)
+        }
+        #expect(setup.spending.released == 0 && setup.spending.settled.isEmpty)
+        let pending = try #require(catalog.pendingGenerations(now: Date()).first)
+        #expect(!pending.isConfirmed && !pending.canRetry)
+        #expect(pending.ledgerReservationID != nil)
+        #expect(catalog.pendingGenerations(now: Date()).count == 1)
+    }
+
+    @Test func aRefusalReleasesTheReservationAndLeavesNoRecord() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()), generator: .rejecting)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        await #expect(throws: ListingFailure.generation(.rejected(code: 2010, message: "made-up refusal"))) {
+            _ = try await job.generate(consent)
+        }
+        #expect(setup.spending.released == 1)
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
+    @Test func nothingIsSubmittedWhenThePendingRecordCannotBeWritten() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        // `catalog/pending` as a file: no record can be written there.
+        try FileManager.default.createDirectory(
+            at: folder.appending(path: "catalog"), withIntermediateDirectories: true)
+        try Data().write(to: folder.appending(path: "catalog/pending"))
+        do {
+            _ = try await job.generate(consent)
+            Issue.record("expected a refusal")
+        } catch {
+            guard case .catalog = error else {
+                Issue.record("expected a catalog failure, got \(error)")
+                return
+            }
+        }
+        #expect(setup.generator.submitCount == 0)
+        #expect(setup.spending.released == 1)
+    }
+
+    @Test func aLostAnswerIsNeverOfferedAgainUntilDiscarded() async throws {
+        let page = try pageWithoutModel()
+        let first = try setup(page: .success(page), generator: .losingAnswer)
+        let firstJob = job(first)
+        _ = try await firstJob.read(extractionModel: nil)
+        _ = await firstJob.findModel()
+        let consent = try #require(await firstJob.confirm(photo: 1))
+        _ = try? await firstJob.generate(consent)
+        let spending = StandInSpending()
+        let second = try setup(page: .success(page), spending: spending)
+        let job = job(second)
+        _ = try await job.read(extractionModel: nil)
+        let search = await job.findModel()
+        guard case .pendingGeneration(let pending, let reason) = search.result else {
+            Issue.record("expected the pending generation, got \(search.result)")
+            return
+        }
+        // The page gives only its address, so the pending generation may be another variant's (the re-review's R5).
+        #expect(reason.hasPrefix("It may be another size or color's"))
+        #expect(second.generator.callCount == 0)
+        await #expect(throws: ListingFailure.self) { _ = try await job.retryPending(pending) }
+        await job.discardPending(pending)
+        #expect(spending.settled == [pending.estimate])
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+        guard case .offerGeneration = await job.findModel().result else {
+            Issue.record("expected an offer once the pending generation is discarded")
+            return
+        }
+    }
+
+    /// A pending generation sharing a strong identifier with the product is this product's: no variant sentence.
+    @Test func aPendingGenerationOfTheSameProductIsNotCalledAVariant() async throws {
+        let page = try Self.page("jsonld-product-3dmodel")
+        let identifiers = ListingParser.parse(page).identifiers
+        #expect(identifiers.contains { $0.isStrong })
+        try catalog.addPending(
+            PendingGeneration(
+                taskID: "made-up-task-strong", service: "tripo", identifiers: identifiers, name: "Made-up",
+                maker: nil, productURL: "https://shop.example.com/p/made-up", photoURL: "photo.png",
+                estimate: Money(amount: Decimal(string: "0.30")!, currency: "USD"), ledgerReservationID: nil,
+                submittedAt: Date()))
+        let setup = try setup(page: .success(page), generator: .timingOut)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        guard case .pendingGeneration(_, let reason) = await job.findModel().result else {
+            Issue.record("expected the pending generation")
+            return
+        }
+        #expect(!reason.contains("another size or color"))
+    }
+
+    @Test func aTimedOutGenerationStopsTheSearchAndIsRetried() async throws {
+        let page = try pageWithoutModel()
+        let first = try setup(page: .success(page), generator: .timingOut)
+        let firstJob = job(first)
+        _ = try await firstJob.read(extractionModel: nil)
+        _ = await firstJob.findModel()
+        let consent = try #require(await firstJob.confirm(photo: 1))
+        await #expect(throws: ListingFailure.generation(.timedOut)) { _ = try await firstJob.generate(consent) }
+        #expect(first.spending.released == 0 && first.spending.settled.isEmpty)
+        // Still timing out: the search stops at it, with no new offer.
+        let second = try setup(page: .success(page), generator: .timingOut)
+        let secondJob = job(second)
+        _ = try await secondJob.read(extractionModel: nil)
+        guard case .pendingGeneration(let pending, _) = await secondJob.findModel().result else {
+            Issue.record("expected the pending generation")
+            return
+        }
+        #expect(pending.canRetry && second.generator.submitCount == 0)
+        // Retried once the service answers: downloaded without paying again.
+        let third = try setup(page: .success(page))
+        let thirdJob = job(third)
+        _ = try await thirdJob.read(extractionModel: nil)
+        let entry = try await thirdJob.retryPending(pending)
+        #expect(entry.frontTurnDegrees == 270)
+        #expect(third.generator.submitCount == 0)
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
+    @Test func failedGenerationIsFree() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()), generator: .failing)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        await #expect(throws: ListingFailure.generation(.ended(status: "failed"))) {
+            _ = try await job.generate(consent)
+        }
+        #expect(setup.spending.settled.map(\.words) == ["$0.00"])
+        #expect(try catalog.entries().isEmpty)
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
+    @Test func unreadablePageSaysWhy() async throws {
+        let setup = try setup(page: .failure(.unreachable("made-up reason")))
+        await #expect(throws: ListingFailure.pageUnreadable("The page did not load: made-up reason")) {
+            _ = try await self.job(setup).read(extractionModel: nil)
+        }
+        #expect(setup.datasets.listings.isEmpty)
+    }
+
+    /// Each product read is looked up in the datasets once, measurement only (decision 452).
+    @Test func aReadProductIsLookedUpInTheDatasets() async throws {
+        let setup = try setup(page: .success(try Self.page("jsonld-product-3dmodel")))
+        _ = try await job(setup).read(extractionModel: nil)
+        #expect(setup.datasets.names == ["Made-Up Lounge Chair"])
+    }
+
+    @Test func blockedPageFallsBack() async throws {
+        let setup = try setup(page: .failure(.blocked(site: "shop.example.com", status: 403)))
+        do {
+            _ = try await job(setup).read(extractionModel: nil)
+            Issue.record("a blocked page was read")
+        } catch {
+            guard case .noProduct = error else { throw error }
+            #expect(error.description.contains("Paste the product's description"))
+            #expect(error.description.contains("drop its photos"))
+        }
+    }
+
+    /// A refusal page that loads with 200 is told apart from a page without a product, naming the site (decision 450).
+    @Test func aRefusalPageNamesTheSiteAndFallsBack() async throws {
+        let setup = try setup(page: .success(try Self.page("refusal-page")))
+        await #expect(
+            throws: ListingFailure.noProduct("shop.example.com refused to show the page to Drawing Room.")
+        ) {
+            _ = try await self.job(setup).read(extractionModel: nil)
+        }
+    }
+
+    @Test func newPriceOnCatalogHitIsRecorded() async throws {
+        var page = try Self.page("jsonld-product-3dmodel")
+        let first = try setup(page: .success(page))
+        let firstJob = job(first)
+        _ = try await firstJob.read(extractionModel: nil)
+        let entry = try #require(await firstJob.findModel().entry)
+        let before = entry.prices.count
+        // The same product at a new made-up price.
+        page.jsonLD = page.jsonLD.map { $0.replacingOccurrences(of: "\"80.00\"", with: "\"95.00\"") }
+        let second = try setup(page: .success(page))
+        let job = job(second)
+        _ = try await job.read(extractionModel: nil)
+        guard case .inCatalog(let updated) = await job.findModel().result else {
+            Issue.record("expected a catalog hit")
+            return
+        }
+        #expect(updated.prices.count == before + 1)
+        #expect(updated.latestPrice?.price.words == "$95.00")
+    }
+
+    @Test func droppedPhotosCanBeGenerated() async throws {
+        let setup = try setup(page: .failure(.blocked(site: "shop.example.com", status: 403)))
+        let job = job(setup, url: "https://shop.example.com/p/made-up-blocked-chair?ref=made-up")
+        _ = try? await job.read(extractionModel: nil)
+        let photos = [try photoFile("dropped-a.png"), try photoFile("dropped-b.png")]
+        let offer = try #require(await job.offer(droppedPhotos: photos))
+        #expect(offer.photos.count == 2)
+        let consent = try #require(await job.confirm(photo: 0))
+        let entry = try await job.generate(consent)
+        #expect(entry.identifiers == ["url:https://shop.example.com/p/made-up-blocked-chair"])
+    }
+}

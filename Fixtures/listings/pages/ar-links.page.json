@@ -1,0 +1,26 @@
+{
+  "arLinks": [
+    "https://models.example.com/made-up-daybed/sofa.usdz"
+  ],
+  "canonicalURL": "https://shop.example.com/p/made-up-daybed",
+  "finalURL": "https://shop.example.com/p/made-up-daybed",
+  "images": [
+    {
+      "alt": "Made-Up Daybed",
+      "height": 900,
+      "url": "https://images.example.com/made-up-daybed/1.jpg",
+      "width": 1200
+    }
+  ],
+  "jsonLD": [],
+  "microdata": [],
+  "modelViewers": [
+    {
+      "iosSrc": "https://models.example.com/made-up-daybed/sofa-viewer.usdz",
+      "src": "https://models.example.com/made-up-daybed/sofa.glb"
+    }
+  ],
+  "openGraphImages": [],
+  "title": "Made-Up Daybed",
+  "visibleText": "Made-Up Daybed\nWidth 80\", Depth 36\", Height 30\""
+}

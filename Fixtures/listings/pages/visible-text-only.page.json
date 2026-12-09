@@ -1,0 +1,31 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://www.example.com/furniture/pdp/northwind-home-made-up-sleeper-sofa-nwh1001.html",
+  "finalURL": "https://www.example.com/furniture/pdp/northwind-home-made-up-sleeper-sofa-nwh1001.html?piid=2",
+  "images": [
+    {
+      "alt": "Sofa, front",
+      "height": 1600,
+      "url": "https://img.example.com/sofa/a-1600.jpg",
+      "width": 1600
+    },
+    {
+      "alt": "Sofa in a room",
+      "height": 1200,
+      "url": "https://img.example.com/sofa/b-1600.jpg",
+      "width": 1600
+    },
+    {
+      "alt": "",
+      "height": 24,
+      "url": "https://img.example.com/icons/truck.png",
+      "width": 24
+    }
+  ],
+  "jsonLD": [],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "title": "Made-Up Sleeper Sofa by Northwind Home",
+  "visibleText": "Made-Up Sleeper Sofa\nBy Northwind Home\n$649.99\nSpecifications\nOverall Dimensions\t32.3'' H X 65.8'' W X 32.3'' D\nSeat Height\t18''\nOverall Product Weight\t98 lb."
+}

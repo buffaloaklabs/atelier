@@ -1,0 +1,97 @@
+import AtelierCore
+import Foundation
+
+/// A value Core read from a page, with the text it read it from.
+public struct ReadValue<Value: Codable & Sendable & Equatable>: Codable, Sendable, Equatable {
+    public var value: Value
+    public var quote: String
+
+    public init(value: Value, quote: String) {
+        self.value = value
+        self.quote = quote
+    }
+}
+
+/// A product's dimensions as Core read them from the page: meters, each with its quote.
+public struct StructuredDimensions: Codable, Sendable, Equatable {
+    public var width: ReadValue<Double>?
+    public var depth: ReadValue<Double>?
+    public var height: ReadValue<Double>?
+
+    public init(width: ReadValue<Double>? = nil, depth: ReadValue<Double>? = nil, height: ReadValue<Double>? = nil) {
+        self.width = width
+        self.depth = depth
+        self.height = height
+    }
+
+    /// All three, when the page gave all three.
+    public var size: ItemSize? {
+        guard let width, let depth, let height else { return nil }
+        return ItemSize(width: width.value, depth: depth.value, height: height.value)
+    }
+}
+
+/// A 3D model a product page links to.
+public struct PageModelLink: Codable, Sendable, Equatable, Hashable {
+    public enum Format: String, Codable, Sendable {
+        case usdz, glb
+    }
+
+    public enum Source: String, Codable, Sendable {
+        /// `<a rel="ar" href="….usdz">`, AR Quick Look's link.
+        case arLink
+        /// A `<model-viewer>` element's `ios-src` (USDZ) or `src` (GLB).
+        case modelViewer
+        /// A JSON-LD `3DModel`'s `encoding`.
+        case jsonLD3DModel
+    }
+
+    public var url: String
+    public var format: Format
+    public var source: Source
+
+    public init(url: String, format: Format, source: Source) {
+        self.url = url
+        self.format = format
+        self.source = source
+    }
+}
+
+/// A product page read: what Core found in its record, its links and its text (decision 434).
+public struct ProductListing: Codable, Sendable, Equatable {
+    public var name: String?
+    public var maker: String?
+    /// Strongest first.
+    public var identifiers: [ProductIdentifier]
+    public var dimensions: StructuredDimensions
+    public var price: ReadValue<Money>?
+    public var pageModels: [PageModelLink]
+    /// Product photos first, then the page's Open Graph images, then its large images; at most `maximumPhotos`.
+    public var photos: [URL]
+    /// The canonical URL, else the page's final URL.
+    public var productURL: String
+    public var visibleText: String
+    /// What was skipped and why, as sentences.
+    public var notes: [String]
+
+    /// The most photos kept: 24.
+    public static let maximumPhotos = 24
+
+    public init(
+        name: String? = nil, maker: String? = nil, identifiers: [ProductIdentifier] = [],
+        dimensions: StructuredDimensions = StructuredDimensions(), price: ReadValue<Money>? = nil,
+        pageModels: [PageModelLink] = [], photos: [URL] = [], productURL: String, visibleText: String = "",
+        notes: [String] = []
+    ) {
+        self.name = name
+        self.maker = maker
+        self.identifiers = identifiers
+        self.dimensions = dimensions
+        self.price = price
+        self.pageModels = pageModels
+        self.photos = photos
+        self.productURL = productURL
+        self.visibleText = visibleText
+        self.notes = notes
+    }
+}

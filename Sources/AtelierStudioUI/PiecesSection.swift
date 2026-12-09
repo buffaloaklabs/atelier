@@ -20,6 +20,9 @@
                             .disabled(!model.canOpenNewPiece)
                         Button("Import Capture…") { CapturePanel.run(model) }
                             .disabled(!model.canImportCapture)
+                        Button("Add from Product Page…") { model.openListing() }
+                            .disabled(!model.canAddFromProductPage)
+                            .help(model.listingServices == nil ? "Not available in this build" : "")
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -27,7 +30,7 @@
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .foregroundStyle(colors.accent)
-                    .help("New Piece (⇧⌘N) or Import Capture…")
+                    .help("New Piece (⇧⌘N), Import Capture… or Add from Product Page (⌥⌘N)")
                 }
                 .padding(.horizontal, 8)
                 .padding(.top, 14)
