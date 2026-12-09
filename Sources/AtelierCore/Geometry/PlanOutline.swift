@@ -372,3 +372,21 @@ public enum PlanOutline {
         }
     }
 }
+
+/// A piece's plan outline with the size it is fitted to, which the blueprint plan stretches to an item's size and
+/// places by its pose (decision 426).
+public struct PieceOutline: Sendable, Equatable {
+    public var vertices: [Vec2]
+    public var size: ItemSize
+
+    public init(vertices: [Vec2], size: ItemSize) {
+        self.vertices = vertices
+        self.size = size
+    }
+
+    /// The piece's outline; `nil` when it has none.
+    public init?(piece: Piece) {
+        guard let outline = piece.planOutline else { return nil }
+        self.init(vertices: outline, size: piece.size)
+    }
+}

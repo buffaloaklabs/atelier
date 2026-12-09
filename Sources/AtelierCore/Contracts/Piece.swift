@@ -63,7 +63,7 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     /// The piece's silhouette seen from above, in its own frame: meters, centered on the footprint box, front toward
     /// +z, counterclockwise as seen from above, 3 to `maximumOutlineVertices` vertices, a simple polygon inside the box
     /// `size.width` by `size.depth`. Drawn in the blueprint look in place of the item's rectangle; rules still read the
-    /// box (decisions 421, 422 and 427).
+    /// box (decisions 421, 422 and 426).
     public var planOutline: [Vec2]?
     public var notes: String?
     public var status: Status
