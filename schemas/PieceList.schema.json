@@ -30,6 +30,11 @@
       "additionalProperties" : false,
       "description" : "A real product the owner may put in the house.",
       "properties" : {
+        "fullModelFile" : {
+          "description" : "`<id>.full.usdz` under `pieces/models/`, when a full-detail model is kept.",
+          "pattern" : "^[a-z0-9-]{1,80}\\.full\\.usdz$",
+          "type" : "string"
+        },
         "id" : {
           "description" : "Lowercase letters, digits and hyphens.",
           "pattern" : "^[a-z0-9-]{1,80}$",
@@ -83,6 +88,14 @@
         "notes" : {
           "type" : "string"
         },
+        "planOutline" : {
+          "items" : {
+            "$ref" : "#/$defs/Vec2"
+          },
+          "maxItems" : 48,
+          "minItems" : 3,
+          "type" : "array"
+        },
         "productURL" : {
           "pattern" : "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+",
           "type" : "string"
@@ -105,6 +118,25 @@
         "name",
         "size",
         "status"
+      ],
+      "type" : "object"
+    },
+    "Vec2" : {
+      "additionalProperties" : false,
+      "description" : "A point on the floor plane in meters: +x points right and +z points down the page.",
+      "properties" : {
+        "x" : {
+          "description" : "Meters.",
+          "type" : "number"
+        },
+        "z" : {
+          "description" : "Meters.",
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "x",
+        "z"
       ],
       "type" : "object"
     }

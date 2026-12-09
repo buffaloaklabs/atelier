@@ -580,10 +580,14 @@ extension Piece: SchemaDescribed {
                 "modelFile": .string(
                     enum: nil, pattern: "^[a-z0-9-]{1,80}\\.usdz$",
                     description: "`<id>.usdz` under `pieces/models/`, when a model is attached."),
+                "fullModelFile": .string(
+                    enum: nil, pattern: "^[a-z0-9-]{1,80}\\.full\\.usdz$",
+                    description: "`<id>.full.usdz` under `pieces/models/`, when a full-detail model is kept."),
+                "planOutline": .array(items: Vec2.reference, minItems: 3, maxItems: Piece.maximumOutlineVertices),
                 "notes": .text,
                 "status": .cases(of: Status.self),
             ],
-            optional: ["maker", "productURL", "modelFile", "notes"],
+            optional: ["maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes"],
             description: "A real product the owner may put in the house.")
     }
 }

@@ -25,6 +25,18 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         "\(id).usdz"
     }
 
+    /// `<id>.full.usdz`, the only name a piece's full-detail model may have (decision 421). The dot cannot appear in an
+    /// ID, so no piece's full model can share a name with another piece's working model, as `<id>-full.usdz` could
+    /// with a piece whose ID ends `-full`.
+    public static func fullModelFileName(for id: String) -> String {
+        "\(id).full.usdz"
+    }
+
+    /// The most vertices a `planOutline` may have (decision 422).
+    public static let maximumOutlineVertices = 48
+    /// How far, in meters, a `planOutline` vertex may lie outside the piece's footprint box (decision 421).
+    public static let outlineTolerance = 0.005
+
     /// Whether `url` is an `http` or `https` URL with a host.
     public static func isWebAddress(_ url: String) -> Bool {
         guard let components = URLComponents(string: url),
@@ -42,8 +54,17 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     public var kind: FurnitureKind
     /// Meters: width along local x, depth along local z, height along y, as `PlacedItem.size`.
     public var size: ItemSize
-    /// `modelFileName(for: id)` when a model is attached, else absent.
+    /// `modelFileName(for: id)` when a model is attached, else absent: the working model, which the export, the send
+    /// and the model check read.
     public var modelFile: String?
+    /// `fullModelFileName(for: id)` when a full-detail model is kept beside the working one, for Quick Look and
+    /// AirDrop; absent otherwise, and always absent without `modelFile` (decision 421).
+    public var fullModelFile: String?
+    /// The piece's silhouette seen from above, in its own frame: meters, centered on the footprint box, front toward
+    /// +z, counterclockwise as seen from above, 3 to `maximumOutlineVertices` vertices, a simple polygon inside the box
+    /// `size.width` by `size.depth`. Drawn in the blueprint look in place of the item's rectangle; rules still read the
+    /// box (decisions 421, 422 and 427).
+    public var planOutline: [Vec2]?
     public var notes: String?
     public var status: Status
 
@@ -55,6 +76,8 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         kind: FurnitureKind,
         size: ItemSize,
         modelFile: String? = nil,
+        fullModelFile: String? = nil,
+        planOutline: [Vec2]? = nil,
         notes: String? = nil,
         status: Status
     ) {
@@ -65,8 +88,34 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         self.kind = kind
         self.size = size
         self.modelFile = modelFile
+        self.fullModelFile = fullModelFile
+        self.planOutline = planOutline
         self.notes = notes
         self.status = status
+    }
+}
+
+extension Piece {
+    /// What is wrong with `outline` as a plan outline of a piece of `size`: too few or too many vertices, a vertex not
+    /// finite or outside the footprint box by more than `outlineTolerance`, edges that cross, or a clockwise turn.
+    public static func outlineProblems(_ outline: [Vec2], size: ItemSize) -> [String] {
+        guard (3...maximumOutlineVertices).contains(outline.count) else {
+            return ["has \(outline.count) vertices; it must have 3 to \(maximumOutlineVertices)"]
+        }
+        guard outline.allSatisfy(\.isFinite) else { return ["has a vertex that is not a finite number"] }
+        var problems: [String] = []
+        let halfWidth = size.width / 2 + outlineTolerance
+        let halfDepth = size.depth / 2 + outlineTolerance
+        if outline.contains(where: { abs($0.x) > halfWidth || abs($0.z) > halfDepth }) {
+            problems.append("has a vertex outside the piece's footprint, \(size.width) m by \(size.depth) m")
+        }
+        let polygon = Polygon(vertices: outline)
+        if !polygon.isSimple {
+            problems.append("is not a simple polygon: its edges cross or fold back")
+        } else if !polygon.isCounterclockwiseFromAbove {
+            problems.append("runs clockwise as seen from above; it must run counterclockwise")
+        }
+        return problems
     }
 }
 
@@ -108,6 +157,20 @@ public struct PieceList: Codable, Sendable, Equatable {
             }
             if let url = piece.productURL, !Piece.isWebAddress(url) {
                 issues.add("\(path)/productURL", "is '\(url)', not an http or https address with a host")
+            }
+            if let fullModelFile = piece.fullModelFile {
+                if fullModelFile != Piece.fullModelFileName(for: piece.id) {
+                    issues.add(
+                        "\(path)/fullModelFile",
+                        "is '\(fullModelFile)'; a piece's full-detail model must be named '\(piece.id).full.usdz'")
+                } else if piece.modelFile == nil {
+                    issues.add("\(path)/fullModelFile", "is set, but the piece has no model")
+                }
+            }
+            if let outline = piece.planOutline {
+                for problem in Piece.outlineProblems(outline, size: piece.size) {
+                    issues.add("\(path)/planOutline", problem)
+                }
             }
         }
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
