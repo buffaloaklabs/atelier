@@ -83,7 +83,25 @@ public enum RunStatus: String, Codable, Sendable {
     case stoppedAtLimit
     /// The run's task was canceled: the calls in flight were stopped (their CLIs terminated), counted, and left without
     /// an outcome, and no other call started. A resume runs every case that has no outcome.
-    case cancelled
+    case canceled
+
+    /// The raw value that runs written before decision 471 stored for `canceled`; read, never written.
+    static let legacyCanceledRawValue = "cancelled"
+
+    /// Decodes the raw value, reading the old spelling `cancelled` as `canceled`; encoding writes the raw value, so a
+    /// file rewritten after it is read carries only the new spelling (decision 471).
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        if raw == Self.legacyCanceledRawValue {
+            self = .canceled
+        } else if let status = RunStatus(rawValue: raw) {
+            self = status
+        } else {
+            throw DecodingError.dataCorruptedError(
+                in: container, debugDescription: "Unknown run status '\(raw)'.")
+        }
+    }
 }
 
 /// Runs every case against every model on one path, scores each layout, and stores the outcomes (spec section 9).
@@ -198,7 +216,7 @@ public struct EvalRunner: Sendable {
     /// Canceling the calling task stops the run promptly: no new call is reserved or started, and the calls in flight
     /// are canceled too, which terminates their CLIs. A call stopped that way stays counted in the ledger (the model
     /// may have done work) but gets no outcome, like a case that never started, so a resume runs it again as the same
-    /// attempt; a call that had already produced its layout is stored. The status is `cancelled`. A reservation made
+    /// attempt; a call that had already produced its layout is stored. The status is `canceled`. A reservation made
     /// just as the task was canceled is released, not counted. Layouts are scored inside the child tasks, off the
     /// caller's actor, once each. At the end, `report.html` is written from every outcome the store holds.
     ///
@@ -423,7 +441,7 @@ public struct EvalRunner: Sendable {
         }
         let status: RunStatus =
             if canceled {
-                .cancelled
+                .canceled
             } else if stoppedAtBudget {
                 .stoppedAtBudget
             } else if !limited.isEmpty {

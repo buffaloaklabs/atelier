@@ -110,7 +110,7 @@ public struct CritiqueCommand: AsyncParsableCommand, Sendable {
     }
 
     public func run() async throws {
-        try await Interrupt.cancellingOnSignal { try await run(console: .standard) }
+        try await Interrupt.cancelingOnSignal { try await run(console: .standard) }
     }
 
     func run(console: Console) async throws {

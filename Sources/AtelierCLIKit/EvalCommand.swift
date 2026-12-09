@@ -169,7 +169,7 @@ public struct EvalCommand: AsyncParsableCommand {
         /// `execute`, canceled on `signalNumber` and ended at once by a second one. Throws the exit status of a
         /// canceled run, so tests reach the same path as Ctrl-C with no process exit.
         func runInterruptibly(console: Console, signalNumber: Int32) async throws -> RunStatus {
-            let status = try await Interrupt.cancellingOnSignal(
+            let status = try await Interrupt.cancelingOnSignal(
                 signalNumber,
                 onSignal: {
                     console.error(
@@ -181,7 +181,7 @@ public struct EvalCommand: AsyncParsableCommand {
                     Interrupt.quit(status: 130)
                 },
                 { try await execute(console: console) })
-            if status == .cancelled { throw Self.exitCode(for: status) }
+            if status == .canceled { throw Self.exitCode(for: status) }
             return status
         }
 
@@ -198,7 +198,7 @@ public struct EvalCommand: AsyncParsableCommand {
             case .stoppedAtBudget: ExitCode(3)
             case .completedWithErrors: ExitCode(4)
             case .stoppedAtLimit: ExitCode(5)
-            case .cancelled: ExitCode(130)
+            case .canceled: ExitCode(130)
             }
         }
 
@@ -623,7 +623,7 @@ public struct EvalCommand: AsyncParsableCommand {
         }
 
         public func run() async throws {
-            let status = try await Interrupt.cancellingOnSignal { try await execute(console: .standard) }
+            let status = try await Interrupt.cancelingOnSignal { try await execute(console: .standard) }
             let code = Run.exitCode(for: status)
             if code != .success { throw code }
         }
@@ -725,7 +725,7 @@ public struct EvalCommand: AsyncParsableCommand {
         public init() {}
 
         public func run() async throws {
-            let status = try await Interrupt.cancellingOnSignal { try await execute(console: .standard) }
+            let status = try await Interrupt.cancelingOnSignal { try await execute(console: .standard) }
             let code = Run.exitCode(for: status)
             if code != .success { throw code }
         }

@@ -119,7 +119,7 @@ public struct CommandEnvironment: Sendable {
     }
 }
 
-/// What `Interrupt.cancellingOnSignal` shares with its signal handler.
+/// What `Interrupt.cancelingOnSignal` shares with its signal handler.
 private struct InterruptState {
     /// Cancels the work, once it has started.
     var cancelWork: (@Sendable () -> Void)?
@@ -139,7 +139,7 @@ public enum Interrupt {
     /// when canceled (`SystemSubprocess`). The terminal's Ctrl-C does not reach those CLIs itself: each leads its own
     /// process group. Before this returns, every process group the work started is gone: SIGTERM, up to five seconds,
     /// then SIGKILL (`ProcessGroups.terminateAll`). A second signal kills them all at once and exits.
-    public static func cancellingOnSignal<Value: Sendable>(
+    public static func cancelingOnSignal<Value: Sendable>(
         _ signalNumber: Int32 = SIGINT,
         onSignal: @escaping @Sendable () -> Void = {},
         onRepeat: (@Sendable () -> Void)? = nil,

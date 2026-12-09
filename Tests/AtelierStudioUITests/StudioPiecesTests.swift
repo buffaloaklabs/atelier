@@ -27,11 +27,11 @@
         }
     }
 
-    /// A stand-in extraction that holds its answer until released or cancelled, and says whether it saw the cancel.
+    /// A stand-in extraction that holds its answer until released or canceled, and says whether it saw the cancel.
     final class HeldExtractor: PieceExtracting {
         let proposal: PieceFormProposal
-        private let state = Mutex((released: false, cancelled: false, started: false))
-        var sawCancel: Bool { state.withLock { $0.cancelled } }
+        private let state = Mutex((released: false, canceled: false, started: false))
+        var sawCancel: Bool { state.withLock { $0.canceled } }
         var started: Bool { state.withLock { $0.started } }
         var modelNames: [String] { ["held"] }
 
@@ -47,8 +47,8 @@
             state.withLock { $0.started = true }
             for _ in 0..<500 where !state.withLock({ $0.released }) {
                 if Task.isCancelled {
-                    state.withLock { $0.cancelled = true }
-                    throw .failed("cancelled")
+                    state.withLock { $0.canceled = true }
+                    throw .failed("canceled")
                 }
                 try? await Task.sleep(for: .milliseconds(10))
             }
@@ -188,7 +188,7 @@
             #expect(!sheet.isExtracting)
         }
 
-        /// An answer that lands for a sheet replaced in the meantime, not cancelled, is dropped by the sheet's
+        /// An answer that lands for a sheet replaced in the meantime, not canceled, is dropped by the sheet's
         /// identity.
         @Test func anAnswerForAReplacedSheetIsDropped() async throws {
             let extractor = HeldExtractor(proposal: loveseat)

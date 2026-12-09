@@ -587,7 +587,7 @@ struct EvalRunnerTests {
     }
 
     @Test(arguments: [1, 3])
-    func cancellingARunSpendsOnlyTheCallsThatStarted(concurrency: Int) async throws {
+    func cancelingARunSpendsOnlyTheCallsThatStarted(concurrency: Int) async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = try EvalRunStore.newRun(in: directory, name: "cancel")
@@ -610,7 +610,7 @@ struct EvalRunnerTests {
                 withUnsafeCurrentTask { $0?.cancel() }
             }
         }
-        #expect(status == .cancelled)
+        #expect(status == .canceled)
         let started = model.requests.count
         #expect(started >= 2 && started <= 1 + concurrency, "\(started) calls started")
         #expect(try await ledger.subscriptionCallsUsed == started)
@@ -620,7 +620,7 @@ struct EvalRunnerTests {
         #expect(outcomes.count >= 2 && outcomes.count <= started)
         #expect(outcomes.allSatisfy { $0.generated })
         #expect(try await ledger.entries.filter { $0.outcome == .succeeded }.count == outcomes.count)
-        #expect(try store.runInfo().status == .cancelled)
+        #expect(try store.runInfo().status == .canceled)
     }
 
     /// A failure that says no model call was made, as a CLI that cannot be launched does.
