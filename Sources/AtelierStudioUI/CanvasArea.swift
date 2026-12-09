@@ -384,8 +384,8 @@
     }
 
     /// What a dragged piece would do, drawn over the plan: the item of its kind it would go on, outlined in the
-    /// accent; the new item's footprint at the drop, filled faintly and dashed; or why a drop there does nothing, in a
-    /// pill at the top.
+    /// accent; the new item's footprint at the drop, filled faintly and dashed, its front edge solid; or why a drop
+    /// there does nothing, in a pill at the top.
     struct PieceDropOverlay: View {
         let hover: StudioModel.PieceDropHover
         let mapping: PlanMapping
@@ -402,6 +402,8 @@
                 outline(footprint)
                     .fill(colors.accent.opacity(0.14))
                     .overlay(outline(footprint).stroke(colors.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
+                    // The front edge solid and heavier, so the way the new item faces reads.
+                    .overlay(front(footprint).stroke(colors.accent, lineWidth: 4))
                     .allowsHitTesting(false)
             case .refused(let message):
                 VStack {
@@ -413,6 +415,15 @@
                 }
                 .allowsHitTesting(false)
             }
+        }
+
+        /// The footprint's front edge: its first two corners (`OrientedBox.corners`).
+        private func front(_ corners: [Vec2]) -> Path {
+            var path = Path()
+            let points = corners.prefix(2).compactMap(mapping.viewPoint)
+            guard points.count == 2 else { return path }
+            path.addLines(points)
+            return path
         }
 
         private func outline(_ corners: [Vec2]) -> Path {
