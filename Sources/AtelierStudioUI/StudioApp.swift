@@ -20,15 +20,19 @@
         public var killChildProcesses: @Sendable () -> Void
         /// What builds a piece's models from photos: Object Capture, from `AtelierObjectCapture` (decision 424).
         public var captureProcessor: (any CaptureProcessing)?
+        /// What Add from Product Page uses: the live page loader, network, catalog, preparer, Tripo and ledger, from
+        /// `AtelierListing` (decision 448); `nil` hides the command.
+        public var listing: ListingServices?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
             critic: (any CritiqueCalling)? = nil, calls: (any CallLedgerReading)? = nil,
             endChildProcesses: @escaping @Sendable () async -> Void = {},
             killChildProcesses: @escaping @Sendable () -> Void = {},
-            captureProcessor: (any CaptureProcessing)? = nil
+            captureProcessor: (any CaptureProcessing)? = nil, listing: ListingServices? = nil
         ) {
             self.captureProcessor = captureProcessor
+            self.listing = listing
             self.pieceExtractor = pieceExtractor
             self.designer = designer
             self.critic = critic
@@ -357,6 +361,7 @@
                 // Work folders an earlier launch left behind, a crash or a quit mid-run (decision 427).
                 Task.detached(priority: .background) { StudioModel.sweepCaptureFolders() }
             }
+            model.listingServices = services.listing
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {
                 do {

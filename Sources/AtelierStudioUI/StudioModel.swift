@@ -419,6 +419,17 @@
         /// A pending model being attached to the piece just saved.
         @ObservationIgnored var pendingAttach: Task<Void, Never>?
 
+        // MARK: Add from Product Page (`StudioModel+Listing`)
+
+        /// The listing sheet; `nil` when it is down (decision 448).
+        var listingSheet: ListingSheetState?
+        /// The services a listing uses: `nil` until the app's launch sets the live ones or `--listing-script`'s
+        /// scripted ones, so no test reaches a real page, download or generation by forgetting to set them.
+        @ObservationIgnored var listingServices: ListingServices?
+        @ObservationIgnored var listingJob: ListingJob?
+        /// The listing's step under way, which Cancel, the window's close and the quit cancel.
+        @ObservationIgnored var listingTask: Task<Void, Never>?
+
         /// The piece picker; `nil` when it is down (`StudioModel+PiecePicker`).
         var piecePicker: PiecePickerState?
         /// The checks the picker runs: `PieceFit.check` with its standard options; tests pass a stand-in.

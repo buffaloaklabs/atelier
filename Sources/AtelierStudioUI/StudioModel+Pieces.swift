@@ -264,7 +264,7 @@
         /// is not ready or the catalog refuses.
         func savePiece() throws {
             guard var state = pieceSheet, !state.isAttaching else { return }
-            let draft: PieceDraft
+            var draft: PieceDraft
             switch state.form.validated() {
             case .success(let valid): draft = valid
             case .failure(let problems):
@@ -272,6 +272,8 @@
                 pieceSheet = state
                 throw problems
             }
+            // A piece made from a product page keeps its catalog entry (decision 431).
+            if let entryID = state.pendingModel?.listing?.entryID { draft.catalogEntryID = entryID }
             let saved: Piece
             do {
                 if let id = state.pieceID, let stored = pieces.first(where: { $0.id == id }) {

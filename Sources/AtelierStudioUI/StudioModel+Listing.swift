@@ -1,0 +1,317 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import AtelierUSD
+    import Foundation
+
+    extension StudioModel {
+        /// Add from Product Page… (decision 448): the page read, its model found or made, then the capture sheet's
+        /// placing step and the piece sheet with the page's proposal.
+        struct ListingSheetState: Equatable {
+            enum Phase: Equatable {
+                /// Waiting for the product page's address.
+                case entering
+                case reading
+                /// The page read, and the model search's result once it is done.
+                case review(ListingReview, ModelSearch?)
+                case findingModel(String)
+                /// A paid generation offered: the photo chosen, `nil` when none is.
+                case offer(GenerationOffer, selected: Int?)
+                case generating(GenerationProgress, canCancel: Bool)
+                case failed(String)
+            }
+
+            var id = UUID()
+            var url: URL
+            var phase: Phase
+            /// The page's review, kept through the later phases.
+            var review: ListingReview?
+            /// The entry whose model the piece takes.
+            var entry: CatalogEntry?
+            /// The search's notes and the generation's, shown under the model line.
+            var notes: [String] = []
+            var workFolder: URL
+            var problem: String?
+        }
+
+        /// What a piece made from a listing keeps of it: the catalog entry, its models and the owner's turn; the house
+        /// copies are written from these, scaled to the piece's size, when the piece is saved (decision 439).
+        struct ListingAttachment: Equatable {
+            var entryID: String
+            var sourceWorking: URL
+            var sourceFull: URL?
+            var yawDegrees: Double
+        }
+
+        /// The prefix of every listing's work folder in the temporary directory, removed and swept as a capture's are.
+        nonisolated static let listingFolderPrefix = "DrawingRoom-listing-"
+
+        /// Whether Add from Product Page… may start: services are set and no other sheet holds the window.
+        var canAddFromProductPage: Bool {
+            listingServices != nil && listingSheet == nil && canImportCapture && pieceSheet == nil
+        }
+
+        /// Opens the listing sheet, asking for the product page's address.
+        func openListing() {
+            guard canAddFromProductPage else { return }
+            let folder = FileManager.default.temporaryDirectory
+                .appending(path: StudioModel.listingFolderPrefix + UUID().uuidString, directoryHint: .isDirectory)
+            listingSheet = ListingSheetState(
+                url: URL(string: "https://example.com")!, phase: .entering, workFolder: folder)
+        }
+
+        /// Reads the address typed into the sheet; one that is not a web address says so.
+        func readListing(address: String) {
+            let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let url = URL(string: trimmed), url.scheme == "https" || url.scheme == "http", url.host() != nil
+            else {
+                listingSheet?.problem = PageLoadError.notAWebAddress.description
+                return
+            }
+            if case .entering? = listingSheet?.phase { listingSheet = nil }
+            startListing(url: url)
+        }
+
+        /// The piece sheet's Read Page: closes the sheet and reads the page, whose proposal fills a new one.
+        func readListingFromPieceSheet(address: String) {
+            guard listingServices != nil, pieceSheet?.pieceID == nil else { return }
+            readListing(address: address)
+        }
+
+        /// Opens the listing sheet over `url` and reads the page.
+        func startListing(url: URL) {
+            guard let services = listingServices, listingSheet == nil, captureSheet == nil else { return }
+            guard url.scheme == "https" || url.scheme == "http", url.host() != nil else {
+                notice = Notice(message: PageLoadError.notAWebAddress.description)
+                return
+            }
+            if pieceSheet != nil { dismissPieceSheet() }
+            let folder = FileManager.default.temporaryDirectory
+                .appending(path: StudioModel.listingFolderPrefix + UUID().uuidString, directoryHint: .isDirectory)
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let state = ListingSheetState(url: url, phase: .reading, workFolder: folder)
+            listingSheet = state
+            let job = ListingJob(url: url, services: services, workFolder: folder)
+            listingJob = job
+            let id = state.id
+            let model = pieceExtractor?.modelNames.first
+            listingTask = Task {
+                do throws(ListingFailure) {
+                    let review = try await job.read(extractionModel: model)
+                    guard listingSheet?.id == id else { return }
+                    listingSheet?.review = review
+                    listingSheet?.phase = .findingModel("Looking for a model…")
+                    let search = await job.findModel { [weak self] step in
+                        Task { @MainActor in
+                            guard let self, self.listingSheet?.id == id, case .findingModel = self.listingSheet?.phase
+                            else { return }
+                            self.listingSheet?.phase = .findingModel(step)
+                        }
+                    }
+                    guard listingSheet?.id == id else { return }
+                    show(search, review: review)
+                } catch {
+                    guard listingSheet?.id == id else { return }
+                    listingSheet?.phase = .failed(error.description)
+                }
+                if listingSheet?.id == id { listingTask = nil }
+            }
+        }
+
+        private func show(_ search: ModelSearch, review: ListingReview) {
+            listingSheet?.notes = review.notes + search.notes
+            listingSheet?.entry = search.entry
+            if case .offerGeneration(let offer) = search.result {
+                listingSheet?.phase = .offer(offer, selected: offer.preselected)
+            } else {
+                listingSheet?.phase = .review(review, search)
+            }
+        }
+
+        /// Chooses photo `index` of the offer to generate from.
+        func selectListingPhoto(_ index: Int) {
+            guard case .offer(let offer, _)? = listingSheet?.phase, offer.photos.indices.contains(index) else { return }
+            listingSheet?.phase = .offer(offer, selected: index)
+        }
+
+        /// The owner's own photos, dropped on the sheet when the page gave none or could not be read: offered for a
+        /// generation.
+        func dropListingPhotos(_ urls: [URL]) {
+            guard let job = listingJob, let id = listingSheet?.id else { return }
+            listingTask = Task {
+                let offer = await job.offer(droppedPhotos: urls)
+                guard listingSheet?.id == id else { return }
+                if let offer {
+                    listingSheet?.problem = nil
+                    listingSheet?.phase = .offer(offer, selected: offer.preselected ?? 0)
+                } else {
+                    listingSheet?.problem = "None of the dropped files could be used to generate a model."
+                }
+                listingTask = nil
+            }
+        }
+
+        /// Generates from the chosen photo at the offer's price: the owner's consent.
+        func confirmGeneration() {
+            guard let job = listingJob, let sheet = listingSheet, case .offer(_, let selected?) = sheet.phase else {
+                return
+            }
+            let id = sheet.id
+            listingSheet?.phase = .generating(GenerationProgress(fraction: 0, status: "Submitting"), canCancel: true)
+            listingTask = Task {
+                guard let consent = await job.confirm(photo: selected) else { return }
+                do throws(ListingFailure) {
+                    let entry = try await job.generate(consent) { [weak self] progress in
+                        Task { @MainActor in
+                            guard let self, self.listingSheet?.id == id, case .generating = self.listingSheet?.phase
+                            else { return }
+                            self.listingSheet?.phase = .generating(progress, canCancel: true)
+                        }
+                    }
+                    guard listingSheet?.id == id else { return }
+                    listingSheet?.entry = entry
+                    if let review = listingSheet?.review {
+                        listingSheet?.phase = .review(review, ModelSearch(result: .generated(entry), notes: []))
+                    } else {
+                        listingSheet?.phase = .review(
+                            ListingReview(
+                                listing: ProductListing(productURL: sheet.url.absoluteString),
+                                proposal: PieceFormProposal(productURL: sheet.url.absoluteString), notes: []),
+                            ModelSearch(result: .generated(entry), notes: []))
+                    }
+                } catch {
+                    guard listingSheet?.id == id else { return }
+                    if error == .canceledAfterCharge {
+                        closeListingSheet()
+                        notice = Notice(message: error.description)
+                    } else if error == .canceled {
+                        closeListingSheet()
+                    } else {
+                        listingSheet?.phase = .failed(error.description)
+                    }
+                }
+                if listingSheet?.id == id { listingTask = nil }
+            }
+        }
+
+        /// Downloads the library's model the owner accepted.
+        func acceptLibraryOffer() {
+            guard let job = listingJob, let sheet = listingSheet,
+                case .review(let review, let search?) = sheet.phase, case .libraryMatch(let offer) = search.result
+            else { return }
+            let id = sheet.id
+            listingSheet?.phase = .findingModel("Downloading the library's model…")
+            listingTask = Task {
+                do throws(ListingFailure) {
+                    let entry = try await job.acceptLibrary(offer)
+                    guard listingSheet?.id == id else { return }
+                    listingSheet?.entry = entry
+                    listingSheet?.phase = .review(review, ModelSearch(result: .fromPage(entry), notes: search.notes))
+                } catch {
+                    guard listingSheet?.id == id else { return }
+                    listingSheet?.phase = .failed(error.description)
+                }
+                if listingSheet?.id == id { listingTask = nil }
+            }
+        }
+
+        /// Cancel: stops what runs (a generation already submitted stays pending and is charged, P8) and closes the
+        /// sheet, removing its files.
+        func cancelListing() {
+            let task = listingTask
+            task?.cancel()
+            if let sheet = listingSheet, case .generating = sheet.phase {
+                // The generation's own task says what was kept, once the cancel reaches it.
+                return
+            }
+            closeListingSheet()
+        }
+
+        func closeListingSheet() {
+            guard let sheet = listingSheet else { return }
+            listingSheet = nil
+            listingJob = nil
+            listingTask = nil
+            if FileManager.default.fileExists(atPath: sheet.workFolder.path) {
+                try? FileManager.default.removeItem(at: sheet.workFolder)
+            }
+        }
+
+        /// Waits for the listing's work under way, for tests and screenshots.
+        func waitForListing() async {
+            while let task = listingTask {
+                await task.value
+                if listingTask == task { break }
+            }
+        }
+
+        /// The piece sheet with the page's proposal applied, and the product page.
+        private func pieceSheetProposing(_ review: ListingReview?, url: URL) -> PieceSheetState {
+            var form = PieceForm(unit: preferredPieceUnit)
+            if let review { form.apply(review.proposal) }
+            if form.text(.productURL).isEmpty {
+                form.set(.productURL, to: review?.listing.productURL ?? url.absoluteString)
+            }
+            return PieceSheetState(pieceID: nil, form: form, extractionNotes: review?.proposal.dropped ?? [])
+        }
+
+        /// Confirm Fields…: with a model, the capture sheet's placing step over the entry's models at its turn; without
+        /// one, the piece sheet with the proposal.
+        func continueToPlacing() {
+            guard let sheet = listingSheet else { return }
+            let returnTo = pieceSheetProposing(sheet.review, url: sheet.url)
+            guard let entry = sheet.entry, let services = listingServices,
+                let working = services.catalog.modelURL(for: entry)
+            else {
+                closeListingSheet()
+                pieceSheet = returnTo
+                return
+            }
+            let full = services.catalog.fullModelURL(for: entry)
+            let folder = sheet.workFolder
+            listingSheet = nil
+            listingJob = nil
+            listingTask = nil
+            let attachment = ListingAttachment(
+                entryID: entry.id, sourceWorking: working, sourceFull: full, yawDegrees: entry.frontTurnDegrees)
+            captureSheet = CaptureSheetState(
+                source: .model(working), phase: .finishing, returnTo: returnTo, workFolder: folder, listing: attachment)
+            beginPlacing(
+                working: working, full: full, isPhoneModel: false, skippedPhotos: 0, startingYaw: entry.frontTurnDegrees
+            )
+        }
+
+        /// Saves the owner's turn and the outline traced in the turned frame back to the listing's entry.
+        nonisolated static func saveFront(
+            _ attachment: ListingAttachment, yaw: Double, outline: [Vec2]?, bounds: (min: Vec2, max: Vec2)?,
+            catalog: any ProductCatalogStoring
+        ) {
+            try? catalog.setFront(
+                turn: yaw, outline: outline,
+                bounds: bounds.map { OutlineBounds(min: $0.min, max: $0.max) }, of: attachment.entryID)
+        }
+
+        /// The house copies of a listing's models, written from the entry's models turned by the owner's turn and
+        /// scaled to `size`, into `folder` (decision 439).
+        nonisolated static func scaledCopies(
+            of attachment: ListingAttachment, size: ItemSize, into folder: URL
+        ) -> (working: URL, full: URL?)? {
+            let working = folder.appending(path: "listing-piece.usdz")
+            guard
+                (try? PieceModelNormalizer.write(
+                    modelAt: attachment.sourceWorking, turnedBy: attachment.yawDegrees, scaledTo: size, to: working))
+                    != nil
+            else { return nil }
+            var full: URL?
+            if let source = attachment.sourceFull {
+                let target = folder.appending(path: "listing-piece-full.usdz")
+                if (try? PieceModelNormalizer.write(
+                    modelAt: source, turnedBy: attachment.yawDegrees, scaledTo: size, to: target)) != nil
+                {
+                    full = target
+                }
+            }
+            return (working, full)
+        }
+    }
+#endif

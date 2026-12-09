@@ -1,5 +1,7 @@
 #if os(macOS)
+    import AtelierCore
     import AtelierDevModels
+    import AtelierListing
     import AtelierObjectCapture
     import AtelierStudio
     import AtelierStudioUI
@@ -14,7 +16,23 @@
                 pieceExtractor: StudioPieceExtractor(budget: .shared), designer: StudioDesigner(),
                 critic: StudioCritic(), calls: StudioCallBudget.shared, endChildProcesses: endChildProcesses,
                 killChildProcesses: { ProcessGroups.killEveryGroup() },
-                captureProcessor: PhotogrammetryCaptureProcessor())
+                captureProcessor: PhotogrammetryCaptureProcessor(), listing: listingServices())
+        }
+
+        /// Add from Product Page's live services (decision 448): the offscreen page loader, the network, the catalog
+        /// under the data directory, the model preparer, Tripo with the key read from the Keychain at each call
+        /// (decision 447), the ledger's spending and the photo sampler, with the piece extraction over the launch budget.
+        public static func listingServices(
+            environment: [String: String] = ProcessInfo.processInfo.environment
+        ) -> ListingServices {
+            let transport = URLSessionTransport()
+            return ListingServices(
+                pageLoader: OffscreenPageLoader.live, transport: transport,
+                catalog: LocalProductCatalog(url: LocalProductCatalog.standardURL(environment: environment)),
+                preparer: ListingModelPreparer(transport: transport),
+                generator: TripoClient.live(),
+                spending: LedgerGenerationSpending.live(environment: environment), photos: PhotoSampler(),
+                extractor: StudioPieceExtractor(budget: .shared))
         }
 
         /// Ends every CLI of every scope and waits until none is left: SIGTERM, up to 2 s, then SIGKILL. The quit path

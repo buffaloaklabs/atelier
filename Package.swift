@@ -95,6 +95,8 @@ let package = Package(
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
                 // The live `CaptureProcessing` the app is handed (decision 424).
                 .target(name: "AtelierObjectCapture", condition: .when(platforms: [.macOS])),
+                // Add from Product Page's live services (decision 448).
+                .target(name: "AtelierListing", condition: .when(platforms: [.macOS])),
             ]
         ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),

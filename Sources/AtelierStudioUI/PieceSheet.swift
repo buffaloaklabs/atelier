@@ -14,6 +14,7 @@
         @State private var description = ""
         @AppStorage("pieceExtractionModel") private var extractionModel = ""
         @State private var isTargeted = false
+        @State private var pageAddress = ""
 
         private var form: PieceForm { state.form }
         private var problems: [PieceForm.Field: String] {
@@ -174,6 +175,17 @@
                     .disabled(state.isExtracting || description.trimmingCharacters(in: .whitespaces).isEmpty)
                     .help("One counted model call; every value it proposes stays marked until you confirm it")
                     if state.isExtracting { ProgressView().controlSize(.small) }
+                }
+                if model.listingServices != nil {
+                    HStack {
+                        TextField("Product page", text: $pageAddress, prompt: Text("https://"))
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.small)
+                        Button("Read Page") { model.readListingFromPieceSheet(address: pageAddress) }
+                            .controlSize(.small)
+                            .disabled(pageAddress.trimmingCharacters(in: .whitespaces).isEmpty)
+                            .help("Reads the page for its fields and its model (Add from Product Page)")
+                    }
                 }
                 ForEach(state.extractionNotes, id: \.self) { note in
                     Label(note, systemImage: "info.circle")

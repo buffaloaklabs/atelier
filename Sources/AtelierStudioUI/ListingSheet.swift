@@ -1,0 +1,210 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import SwiftUI
+    import UniformTypeIdentifiers
+
+    /// Add from Product Page (decision 448): the address, the page read, where the model comes from, the photo and
+    /// price for a generation the owner confirms, its progress, and what failed with the ways on (paste the description,
+    /// drop photos).
+    struct ListingSheet: View {
+        @Environment(\.studioColors) private var colors
+        @Bindable var model: StudioModel
+        let state: StudioModel.ListingSheetState
+        @State private var address = ""
+        @State private var isTargeted = false
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Add from Product Page").font(.title2.weight(.semibold))
+                if case .entering = state.phase {
+                } else {
+                    Text(state.url.absoluteString).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                content
+                ForEach(state.notes, id: \.self) { note in
+                    Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let problem = state.problem {
+                    Text(problem).font(.callout).foregroundStyle(colors.hard).fixedSize(
+                        horizontal: false, vertical: true)
+                }
+                buttons
+            }
+            .padding(20)
+            .frame(width: 560, alignment: .leading)
+            .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
+                ListingSheet.loadFiles(providers) { urls in model.dropListingPhotos(urls) }
+                return true
+            }
+        }
+
+        @ViewBuilder private var content: some View {
+            switch state.phase {
+            case .entering:
+                TextField("Product page", text: $address, prompt: Text("https://"))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { model.readListing(address: address) }
+            case .reading:
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Reading the page…").foregroundStyle(.secondary)
+                }
+            case .findingModel(let step):
+                if let review = state.review { reviewLines(review) }
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(step).foregroundStyle(.secondary)
+                }
+            case .review(let review, let search):
+                reviewLines(review)
+                if let search { modelLine(search) }
+            case .offer(let offer, let selected):
+                if let review = state.review { reviewLines(review) }
+                ListingPhotoPicker(offer: offer, selected: selected) { model.selectListingPhoto($0) }
+                if selected == nil {
+                    Text("None of the photos shows the product alone on white. Choose one, or drop your own.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                Text(ListingSheetText.footer(offer)).font(.caption).foregroundStyle(.secondary)
+            case .generating(let progress, _):
+                ProgressView(value: progress.fraction) {
+                    Text(ListingSheetText.generating(progress))
+                }
+            case .failed(let reason):
+                Label(reason, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(colors.hard)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(isTargeted ? "Drop to generate from these photos." : ListingSheetText.dropHint)
+                    .font(.callout).foregroundStyle(isTargeted ? colors.accent : .secondary)
+            }
+        }
+
+        private func reviewLines(_ review: ListingReview) -> some View {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(review.proposal.name ?? review.listing.name ?? "No name found").font(.headline)
+                if let maker = review.proposal.maker ?? review.listing.maker { Text(maker).foregroundStyle(.secondary) }
+                Text(ListingSheetText.sizeAndPrice(review.proposal)).font(.callout)
+            }
+        }
+
+        private func modelLine(_ search: ModelSearch) -> some View {
+            Label(
+                ListingSheetText.modelLine(search), systemImage: search.entry == nil ? "cube.transparent" : "cube.fill"
+            )
+            .foregroundStyle(search.entry == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(colors.accent))
+        }
+
+        @ViewBuilder private var buttons: some View {
+            HStack {
+                Spacer()
+                switch state.phase {
+                case .entering:
+                    Button("Cancel", role: .cancel) { model.cancelListing() }.keyboardShortcut(.cancelAction)
+                    Button("Read Page") { model.readListing(address: address) }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+                case .reading, .findingModel:
+                    Button("Cancel", role: .cancel) { model.cancelListing() }.keyboardShortcut(.cancelAction)
+                case .review(_, let search):
+                    Button("Cancel", role: .cancel) { model.cancelListing() }.keyboardShortcut(.cancelAction)
+                    if case .libraryMatch? = search?.result {
+                        Button("Use This Model") { model.acceptLibraryOffer() }
+                    }
+                    Button(state.entry == nil ? "Add Piece" : "Confirm Fields…") { model.continueToPlacing() }
+                        .keyboardShortcut(.defaultAction)
+                case .offer(let offer, let selected):
+                    Button("Cancel", role: .cancel) { model.cancelListing() }.keyboardShortcut(.cancelAction)
+                    Button("Add Piece Without a Model") { model.continueToPlacing() }
+                    Button("Generate for \(offer.estimate.words)") { model.confirmGeneration() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(selected == nil)
+                case .generating:
+                    Button("Cancel", role: .cancel) { model.cancelListing() }
+                        .keyboardShortcut(.cancelAction)
+                        .help(ListingFailure.canceledAfterCharge.description)
+                case .failed:
+                    Button("Cancel", role: .cancel) { model.cancelListing() }.keyboardShortcut(.cancelAction)
+                    Button("Paste a Description…") { model.continueToPlacing() }
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }
+
+        /// The file URLs of dropped items.
+        static func loadFiles(_ providers: [NSItemProvider], then deliver: @escaping @MainActor ([URL]) -> Void) {
+            let group = DispatchGroup()
+            let collected = LockedURLs()
+            for provider in providers {
+                group.enter()
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    if let url, url.isFileURL { collected.append(url) }
+                    group.leave()
+                }
+            }
+            group.notify(queue: .main) {
+                let urls = collected.values
+                MainActor.assumeIsolated { deliver(urls) }
+            }
+        }
+    }
+
+    /// URLs gathered from several callbacks.
+    private final class LockedURLs: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored: [URL] = []
+
+        func append(_ url: URL) {
+            lock.lock()
+            stored.append(url)
+            lock.unlock()
+        }
+
+        var values: [URL] {
+            lock.lock()
+            defer { lock.unlock() }
+            return stored
+        }
+    }
+
+    /// The listing sheet's words.
+    enum ListingSheetText {
+        static let dropHint =
+            "Paste the product's description into the piece sheet, or drop its photos here to generate a model."
+
+        static func modelLine(_ search: ModelSearch) -> String {
+            switch search.result {
+            case .inCatalog: "In your catalog"
+            case .generatedEarlier: "Generated earlier, downloaded now"
+            case .generated: "Generated"
+            case .fromPage: "From the page"
+            case .libraryMatch(let offer): "Library match: \(offer.name) (\(offer.license))"
+            case .offerGeneration(let offer): "Generate from this photo (\(offer.estimate.words))"
+            case .none(let reason): "No model: \(reason)"
+            }
+        }
+
+        static func footer(_ offer: GenerationOffer) -> String {
+            "This month: \(offer.monthToDate.words) of \(offer.cap.words)"
+        }
+
+        static func generating(_ progress: GenerationProgress) -> String {
+            "Generating… \(Int((progress.fraction * 100).rounded()))%"
+        }
+
+        static func sizeAndPrice(_ proposal: PieceFormProposal) -> String {
+            var parts: [String] = []
+            if let width = proposal.width?.meters, let depth = proposal.depth?.meters,
+                let height = proposal.height?.meters
+            {
+                parts.append(PieceText.size(ItemSize(width: width, depth: depth, height: height)))
+            } else {
+                parts.append("Size not found")
+            }
+            parts.append(proposal.price?.money.words ?? "no price")
+            return parts.joined(separator: " · ")
+        }
+    }
+#endif

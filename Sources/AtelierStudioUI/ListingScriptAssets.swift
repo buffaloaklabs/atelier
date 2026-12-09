@@ -1,0 +1,58 @@
+#if os(macOS)
+    import AppKit
+    import AtelierStudio
+    import AtelierUSD
+    import Foundation
+
+    /// The made-up files `--listing-script` hands out (decision 449): the made-up chair as a USDZ, a photo of a
+    /// product alone on white and a room scene, drawn at launch so none is in the repo.
+    enum ListingScriptAssets {
+        static func write(into folder: URL) throws -> ScriptedListingServices.Assets {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let model = folder.appending(path: "made-up-chair.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, to: model)
+            // A generation's model faces +x, as Tripo's do.
+            let generated = folder.appending(path: "made-up-generated-chair.usdz")
+            try SyntheticPieceModel.write(SyntheticPieceModel.chair, turnedBy: 90, to: generated)
+            let product = folder.appending(path: "product.png")
+            try png(width: 900, height: 900, to: product) { size in
+                NSColor.white.setFill()
+                NSRect(origin: .zero, size: size).fill()
+                NSColor(srgbRed: 0.55, green: 0.42, blue: 0.3, alpha: 1).setFill()
+                NSBezierPath(roundedRect: NSRect(x: 250, y: 260, width: 400, height: 170), xRadius: 18, yRadius: 18)
+                    .fill()
+                NSBezierPath(roundedRect: NSRect(x: 270, y: 430, width: 360, height: 230), xRadius: 18, yRadius: 18)
+                    .fill()
+                NSColor(srgbRed: 0.3, green: 0.22, blue: 0.16, alpha: 1).setFill()
+                for x in [275.0, 605.0] { NSRect(x: x, y: 150, width: 20, height: 115).fill() }
+            }
+            let room = folder.appending(path: "room.png")
+            try png(width: 1200, height: 800, to: room) { size in
+                let bands: [(CGFloat, CGFloat, CGFloat)] = [(0.85, 0.8, 0.72), (0.62, 0.5, 0.4), (0.4, 0.45, 0.42)]
+                for (index, band) in bands.enumerated() {
+                    NSColor(srgbRed: band.0, green: band.1, blue: band.2, alpha: 1).setFill()
+                    NSRect(x: 0, y: CGFloat(index) * size.height / 3, width: size.width, height: size.height / 3).fill()
+                }
+            }
+            return ScriptedListingServices.Assets(
+                model: model, generatedModel: generated, productPhoto: product, roomPhoto: room)
+        }
+
+        private static func png(width: Int, height: Int, to url: URL, draw: (NSSize) -> Void) throws {
+            guard
+                let bitmap = NSBitmapImageRep(
+                    bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 4,
+                    hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0),
+                let context = NSGraphicsContext(bitmapImageRep: bitmap)
+            else { throw CocoaError(.fileWriteUnknown) }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = context
+            draw(NSSize(width: width, height: height))
+            NSGraphicsContext.restoreGraphicsState()
+            guard let data = bitmap.representation(using: .png, properties: [:]) else {
+                throw CocoaError(.fileWriteUnknown)
+            }
+            try data.write(to: url)
+        }
+    }
+#endif

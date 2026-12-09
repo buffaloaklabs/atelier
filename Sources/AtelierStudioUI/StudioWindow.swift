@@ -44,6 +44,14 @@
                         }
                     }
                     .background {
+                        // The listing sheet's host, which hands over to the capture sheet's placing step (decision 448).
+                        Color.clear.sheet(isPresented: listingSheetPresented) {
+                            if let state = model.listingSheet {
+                                ListingSheet(model: model, state: state)
+                            }
+                        }
+                    }
+                    .background {
                         // The piece sheet's host: the center pane is always there, so the sheet shows with the
                         // sidebar hidden too (the review's I4).
                         Color.clear.sheet(isPresented: pieceSheetPresented) {
@@ -145,6 +153,10 @@
 
         private var piecePickerPresented: Binding<Bool> {
             Binding(get: { model.piecePicker != nil }, set: { if !$0 { model.closePiecePicker() } })
+        }
+
+        private var listingSheetPresented: Binding<Bool> {
+            Binding(get: { model.listingSheet != nil }, set: { if !$0 { model.cancelListing() } })
         }
 
         private var captureSheetPresented: Binding<Bool> {

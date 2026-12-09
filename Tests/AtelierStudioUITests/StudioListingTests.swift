@@ -1,0 +1,206 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierUSD
+    import Foundation
+    import Testing
+
+    @testable import AtelierStudio
+    @testable import AtelierStudioUI
+
+    /// Add from Product Page… over scripted services: a fixture page, made-up models and photos, the stand-in
+    /// generator and spending, and a catalog in a temporary folder, so no test loads a page or generates (decision 448).
+    @MainActor
+    final class StudioListingTests {
+        private let house: House
+        private let directory: URL
+        private let assets: ScriptedListingServices.Assets
+
+        init() throws {
+            house = try smallFixtureHouse()
+            directory = try temporaryDirectory()
+            assets = try ListingScriptAssets.write(into: directory.appending(path: "assets"))
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: directory)
+        }
+
+        private func model(_ script: ListingScript) throws -> (StudioModel, ScriptedListingServices) {
+            let scripted = try ScriptedListingServices(
+                script: script, fixtures: try FixtureCatalog(), assets: assets,
+                catalogURL: directory.appending(path: "catalog"))
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = scripted.services
+            return (model, scripted)
+        }
+
+        private static let page = "listings/pages/jsonld-product-3dmodel.page.json"
+        private static let url = URL(string: "https://shop.example.com/p/made-up-lounge-chair/")!
+
+        @Test func noServicesHidesTheMenuItem() {
+            let model = StudioModel(house: house, playbook: nil)
+            #expect(!model.canAddFromProductPage)
+            model.startListing(url: StudioListingTests.url)
+            #expect(model.listingSheet == nil)
+        }
+
+        @Test func pageModelFlowSavesAPiece() async throws {
+            let (model, scripted) = try model(ListingScript(page: StudioListingTests.page))
+            #expect(model.canAddFromProductPage)
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            let sheet = try #require(model.listingSheet)
+            guard case .review(let review, let search?) = sheet.phase, case .fromPage(let entry) = search.result else {
+                Issue.record("expected the page's model, got \(sheet.phase)")
+                return
+            }
+            #expect(review.proposal.maker == "Harbor & Pine")
+            model.continueToPlacing()
+            #expect(model.listingSheet == nil)
+            #expect(model.captureSheet?.listing?.entryID == entry.id)
+            await model.waitForCapture()
+            guard case .placing(let placing)? = model.captureSheet?.phase else {
+                Issue.record("expected the placing step")
+                return
+            }
+            #expect(placing.yawDegrees == entry.frontTurnDegrees)
+            model.turnCapture(by: 90)
+            await model.waitForCapture()
+            await model.finishCapture()
+            // The turn is saved back to the entry.
+            let saved = try #require(try scripted.services.catalog.entries().first { $0.id == entry.id })
+            #expect(saved.frontTurnDegrees == Angle.normalized(entry.frontTurnDegrees + 90))
+            let pieceSheet = try #require(model.pieceSheet)
+            #expect(pieceSheet.pendingModel?.listing?.entryID == entry.id)
+            // The page's dimensions stand; the model's measure does not overwrite them.
+            let width = try #require(review.proposal.width?.meters)
+            #expect(pieceSheet.form.text(.width) == PieceForm.format(width, in: pieceSheet.form.unit))
+            #expect(!pieceSheet.form.proposed.isEmpty)
+            model.updateForm { form in
+                form.set(.name, to: "Made-Up Lounge Chair")
+                form.setKind(.armchair)
+                for field in form.proposed { form.confirm(field) }
+            }
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            let piece = try #require(model.pieces.first { $0.catalogEntryID == entry.id })
+            let stored = try PieceCatalog(house: house).modelURL(for: piece).get()
+            let measured = try PieceModelCheck.measurement(modelAt: stored).bounds
+            #expect(abs(measured.width - piece.size.width) < 0.005)
+            #expect(abs(measured.depth - piece.size.depth) < 0.005)
+            #expect(abs(measured.height - piece.size.height) < 0.005)
+        }
+
+        @Test func generationFlowConfirmsThePrice() async throws {
+            let clean = PhotoStats(pixelWidth: 1200, pixelHeight: 1200, borderWhiteness: 0.99, coverage: 0.5)
+            let (model, scripted) = try model(
+                ListingScript(page: StudioListingTests.page, withoutPageModels: true, photoStats: [clean]))
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            guard case .offer(let offer, let selected)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer, got \(String(describing: model.listingSheet?.phase))")
+                return
+            }
+            #expect(selected == 0)
+            #expect(offer.estimate.amount > 0)
+            // Nothing is submitted until the owner confirms.
+            #expect(scripted.generator?.submitCount == 0)
+            model.confirmGeneration()
+            await model.waitForListing()
+            #expect(scripted.generator?.submitCount == 1)
+            guard case .review(_, let search?)? = model.listingSheet?.phase, case .generated = search.result else {
+                Issue.record("expected the generated model, got \(String(describing: model.listingSheet?.phase))")
+                return
+            }
+            #expect(model.listingSheet?.entry != nil)
+        }
+
+        @Test func failedPageOffersPasteAndPhotoDrop() async throws {
+            let (model, _) = try model(ListingScript(page: nil, pageFailure: .blocked))
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            guard case .failed(let reason)? = model.listingSheet?.phase else {
+                Issue.record("expected a failure")
+                return
+            }
+            #expect(reason.contains("Paste the product's description"))
+            // Photos dropped on the sheet make an offer.
+            model.dropListingPhotos([assets.productPhoto])
+            await model.waitForListing()
+            guard case .offer(let offer, let selected)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer from the dropped photo")
+                return
+            }
+            #expect(offer.photos.count == 1 && selected == 0)
+            model.cancelListing()
+            // The paste area is the way on without photos.
+            let (other, _) = try self.model(ListingScript(page: nil, pageFailure: .blocked))
+            other.startListing(url: StudioListingTests.url)
+            await other.waitForListing()
+            other.continueToPlacing()
+            #expect(other.listingSheet == nil)
+            #expect(other.pieceSheet?.form.text(.productURL) == StudioListingTests.url.absoluteString)
+        }
+
+        @Test func photoPickerChangesTheChoice() async throws {
+            // No photo reads as clean, so none is chosen until the owner picks one.
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            guard case .offer(let offer, nil)? = model.listingSheet?.phase else {
+                Issue.record("expected an offer with no photo chosen")
+                return
+            }
+            model.confirmGeneration()
+            #expect(model.listingTask == nil)
+            model.selectListingPhoto(offer.photos.count)
+            if case .offer(_, nil)? = model.listingSheet?.phase {} else { Issue.record("an index past the photos") }
+            model.selectListingPhoto(0)
+            if case .offer(_, 0)? = model.listingSheet?.phase {} else { Issue.record("expected photo 0 chosen") }
+        }
+
+        @Test func quitAsksWhileGenerating() async throws {
+            let clean = PhotoStats(pixelWidth: 1200, pixelHeight: 1200, borderWhiteness: 0.99, coverage: 0.5)
+            let (model, _) = try model(
+                ListingScript(
+                    page: StudioListingTests.page, withoutPageModels: true, generator: .running, photoStats: [clean]))
+            #expect(model.quitQuestion == nil)
+            model.startListing(url: StudioListingTests.url)
+            #expect(model.quitQuestion == "A product page is being read. Stop it and quit?")
+            await model.waitForListing()
+            model.confirmGeneration()
+            #expect(model.quitQuestion?.hasPrefix("A model is being generated.") == true)
+            model.cancelListing()
+            await model.waitForListing()
+        }
+
+        @Test func cancelWhileGeneratingKeepsPending() async throws {
+            let clean = PhotoStats(pixelWidth: 1200, pixelHeight: 1200, borderWhiteness: 0.99, coverage: 0.5)
+            let (model, scripted) = try model(
+                ListingScript(
+                    page: StudioListingTests.page, withoutPageModels: true, generator: .running, photoStats: [clean]))
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            model.confirmGeneration()
+            #expect(model.quitQuestion?.contains("charges for it") == true)
+            for _ in 0..<500 where scripted.generator?.submitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(scripted.generator?.submitCount == 1)
+            let folder = try #require(model.listingSheet?.workFolder)
+            model.listingTask?.cancel()
+            await model.waitForListing()
+            #expect(model.listingSheet == nil)
+            #expect(model.notice?.message.contains("within 7 days") == true)
+            #expect(!FileManager.default.fileExists(atPath: folder.path))
+        }
+
+        @Test func anAddressThatIsNotAWebPageIsRefusedInTheSheet() throws {
+            let (model, _) = try model(ListingScript(page: StudioListingTests.page))
+            model.openListing()
+            model.readListing(address: "file:///etc/hosts")
+            #expect(model.listingSheet?.problem != nil)
+            if case .entering? = model.listingSheet?.phase {} else { Issue.record("expected the address step") }
+            model.cancelListing()
+            #expect(model.listingSheet == nil)
+        }
+    }
+#endif
