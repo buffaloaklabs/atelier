@@ -114,6 +114,24 @@
         var captureTurn: Double?
         /// `--capture-continue`: with `--import-capture`, go on to the piece sheet with the model pending.
         var captureContinue = false
+        /// `--listing-script <file.json>`: scripted listing services in place of the live ones, so no launch from the
+        /// command line reaches a real page, download or generation (decision 451).
+        var listingScript: URL?
+        /// `--listing-url <url>`: open Add from Product Page over this address, read by the script's services.
+        var listingURL: URL?
+        /// `--listing-stop <step>`: the step the listing goes to before the screenshot; `review` by default.
+        var listingStop: ListingStop?
+        /// `--listing-photo <n>`: with an offer, choose photo `n`.
+        var listingPhoto: Int?
+
+        enum ListingStop: String, Sendable, Equatable, CaseIterable {
+            case reading
+            case review
+            case offer
+            case generating
+            case placing
+            case failed
+        }
 
         enum Appearance: String, Sendable, Equatable {
             case light
@@ -298,6 +316,31 @@
             if house == nil && fixtureHouse == nil { throw .missingHouse("--import-capture") }
         }
 
+        /// The listing's options (decision 451): `--listing-script` needs `--fixture-house`, never `--house`, as
+        /// `--design-script` does; `--listing-url` needs `--listing-script`; `--listing-stop` and `--listing-photo`
+        /// need `--listing-url`; the listing excludes every other mode or sheet.
+        func checkListingOptions() throws(ParseError) {
+            if listingScript != nil && (house != nil || fixtureHouse == nil) { throw .listingScriptNeedsFixtureHouse }
+            if listingURL != nil && listingScript == nil {
+                throw .conflicting("--listing-url", "without --listing-script")
+            }
+            if listingStop != nil && listingURL == nil { throw .conflicting("--listing-stop", "without --listing-url") }
+            if listingPhoto != nil && listingURL == nil {
+                throw .conflicting("--listing-photo", "without --listing-url")
+            }
+            guard listingURL != nil else { return }
+            let others: [(Bool, String)] = [
+                (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
+                (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (pieceProposal != nil, "--piece-proposal"),
+                (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
+                (annotate != nil, "--annotate"),
+                (designerSheet, "--designer-sheet"), (design, "--design"), (critique != nil, "--critique"),
+                (sendToVisionPro, "--send-to-vision-pro"), (renameHouse, "--rename-house"),
+                (importCapture != nil, "--import-capture"),
+            ]
+            if let other = others.first(where: \.0) { throw .conflicting("--listing-url", other.1) }
+        }
+
         /// The house a launch opens: `--fixture-house`'s, built; else `--house`'s; else the owner's,
         /// `House.standardURL(environment:)`, made on the first launch (decision 403).
         enum HouseSource: Sendable, Equatable {
@@ -320,6 +363,7 @@
             case invalidValue(String, String)
             case conflicting(String, String)
             case designScriptNeedsFixtureHouse
+            case listingScriptNeedsFixtureHouse
 
             var description: String {
                 switch self {
@@ -328,6 +372,9 @@
                 case .missingHouse(let option): "'\(option)' needs '--house' or '--fixture-house'."
                 case .invalidValue(let option, let value): "'\(value)' is not a value '\(option)' takes."
                 case .conflicting(let first, let second): "'\(first)' and '\(second)' cannot be used together."
+                case .listingScriptNeedsFixtureHouse:
+                    "'--listing-script' adds made-up pieces to the house it opens, so it needs '--fixture-house' and "
+                        + "cannot be used with '--house'."
                 case .designScriptNeedsFixtureHouse:
                     "'--design-script' saves made-up layouts in the house it opens, so it needs '--fixture-house' and "
                         + "cannot be used with '--house' or the owner's house."
@@ -446,6 +493,20 @@
                     guard let degrees = Double(text), degrees.isFinite else { throw .invalidValue(argument, text) }
                     options.captureTurn = degrees
                 case "--capture-continue": options.captureContinue = true
+                case "--listing-script": options.listingScript = try fileURL(for: argument)
+                case "--listing-url":
+                    let text = try value(for: argument)
+                    guard let url = URL(string: text), url.scheme == "https" || url.scheme == "http", url.host() != nil
+                    else { throw .invalidValue(argument, text) }
+                    options.listingURL = url
+                case "--listing-stop":
+                    let text = try value(for: argument)
+                    guard let stop = ListingStop(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.listingStop = stop
+                case "--listing-photo":
+                    let text = try value(for: argument)
+                    guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
+                    options.listingPhoto = index
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--window-size":
                     let text = try value(for: argument)
@@ -483,6 +544,7 @@
             try options.checkDesignerOptions()
             try options.checkSendOptions()
             try options.checkCaptureOptions()
+            try options.checkListingOptions()
             return options
         }
     }

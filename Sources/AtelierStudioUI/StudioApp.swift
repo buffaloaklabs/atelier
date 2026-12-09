@@ -23,14 +23,19 @@
         /// What Add from Product Page uses: the live page loader, network, catalog, preparer, Tripo and ledger, from
         /// `AtelierListing` (decision 448); `nil` hides the command.
         public var listing: ListingServices?
+        /// Where Settings saves the services' keys: the Keychain, from `AtelierListing` (decision 447); `nil` keeps
+        /// them in memory for the launch.
+        public var secrets: (any SecretStore)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
             critic: (any CritiqueCalling)? = nil, calls: (any CallLedgerReading)? = nil,
             endChildProcesses: @escaping @Sendable () async -> Void = {},
             killChildProcesses: @escaping @Sendable () -> Void = {},
-            captureProcessor: (any CaptureProcessing)? = nil, listing: ListingServices? = nil
+            captureProcessor: (any CaptureProcessing)? = nil, listing: ListingServices? = nil,
+            secrets: (any SecretStore)? = nil
         ) {
+            self.secrets = secrets
             self.captureProcessor = captureProcessor
             self.listing = listing
             self.pieceExtractor = pieceExtractor
@@ -96,6 +101,11 @@
             }
             .defaultSize(width: 1440, height: 900)
             .commands { StudioCommands(launch: StudioLaunch.shared) }
+            Settings {
+                GenerationSettingsView(
+                    dataDirectory: DataDirectory.url(), spending: StudioLaunch.services.listing?.spending,
+                    secrets: StudioLaunch.secrets)
+            }
         }
     }
 
@@ -106,6 +116,8 @@
         static let shared = StudioLaunch(arguments: CommandLine.arguments)
         /// What `StudioApp.init(services:)` was given, set before `shared` is first read.
         static var services = StudioServices()
+        /// The services' secret store, made once: the given one, else one in memory for the launch.
+        static let secrets: any SecretStore = services.secrets ?? InMemorySecretStore()
         /// The bound on a `--screenshot` launch (decision 378), started by `StudioApp.init(services:)` (decision 380).
         static var watchdog: ScreenshotWatchdog?
 
@@ -276,6 +288,13 @@
                         if options.captureContinue { await model.finishCapture() }
                     }
                 }
+                if let url = options.listingURL {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await StudioLaunch.runListing(url, options: options, model: model)
+                    }
+                }
                 if options.compareAll {
                     let rule = options.rule.map(RuleID.init(rawValue:))
                     let previous = pendingEdit
@@ -287,6 +306,28 @@
                 }
             } catch {
                 failure = "The house could not be opened: \(error)"
+            }
+        }
+
+        /// `--listing-url` taken to `--listing-stop` over the script's services (decision 451).
+        @MainActor private static func runListing(_ url: URL, options: StudioLaunchOptions, model: StudioModel) async {
+            let stop = options.listingStop ?? .review
+            model.startListing(url: url)
+            // The script's page that never loads (`"pageFailure": "hangs"`) holds the sheet on "Reading the page…".
+            if stop == .reading { return }
+            await model.waitForListing()
+            if let photo = options.listingPhoto { model.selectListingPhoto(photo) }
+            switch stop {
+            case .generating:
+                model.confirmGeneration()
+                for _ in 0..<200 {
+                    if case .generating(let progress, _)? = model.listingSheet?.phase, progress.fraction > 0 { break }
+                    try? await Task.sleep(for: .milliseconds(10))
+                }
+            case .placing:
+                model.continueToPlacing()
+                await model.waitForCapture()
+            case .reading, .review, .offer, .failed: break
             }
         }
 
@@ -361,7 +402,26 @@
                 // Work folders an earlier launch left behind, a crash or a quit mid-run (decision 427).
                 Task.detached(priority: .background) { StudioModel.sweepCaptureFolders() }
             }
-            model.listingServices = services.listing
+            // Scripted listing services under `--listing-script`, so the launch reaches no page or service (decision 451).
+            if let script = options.listingScript {
+                do {
+                    // The made-up files and catalog sit in a work folder, never the owner's catalog.
+                    let folder = FileManager.default.temporaryDirectory.appending(
+                        path: StudioModel.listingFolderPrefix + "script-" + UUID().uuidString)
+                    let assets = try ListingScriptAssets.write(into: folder.appending(path: "assets"))
+                    let scripted = try ScriptedListingServices(
+                        scriptAt: script, assets: assets, catalogURL: folder.appending(path: "catalog")
+                    ).services
+                    model.listingServices = scripted
+                    // Settings reads the script's spending and a made-up key held in memory, never the Keychain.
+                    StudioLaunch.services.listing = scripted
+                    StudioLaunch.services.secrets = InMemorySecretStore.withMadeUpKey()
+                } catch {
+                    model.notice = .init(message: "The listing script could not be read: \(error.localizedDescription)")
+                }
+            } else {
+                model.listingServices = services.listing
+            }
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {
                 do {

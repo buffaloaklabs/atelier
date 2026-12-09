@@ -16,7 +16,8 @@
                 pieceExtractor: StudioPieceExtractor(budget: .shared), designer: StudioDesigner(),
                 critic: StudioCritic(), calls: StudioCallBudget.shared, endChildProcesses: endChildProcesses,
                 killChildProcesses: { ProcessGroups.killEveryGroup() },
-                captureProcessor: PhotogrammetryCaptureProcessor(), listing: listingServices())
+                captureProcessor: PhotogrammetryCaptureProcessor(), listing: listingServices(),
+                secrets: KeychainSecretStore())
         }
 
         /// Add from Product Page's live services (decision 448): the offscreen page loader, the network, the catalog
