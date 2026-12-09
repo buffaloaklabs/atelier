@@ -123,6 +123,11 @@ public struct PieceCatalog: Sendable {
         }
         var updated = piece
         updated.modelFile = stored.modelFile
+        updated.fullModelFile = stored.fullModelFile
+        // The outline stretches with the piece, as the export stretches its model (decision 421).
+        updated.planOutline = stored.planOutline.map {
+            PlanOutline.rescaled($0, from: stored.size, to: piece.size)
+        }
         list.pieces[index] = updated
         try write(list)
     }
@@ -135,14 +140,38 @@ public struct PieceCatalog: Sendable {
         try write(list)
     }
 
-    /// Copies a dropped USDZ in as `models/<id>.usdz` and sets `modelFile`; replaces an earlier model.
+    /// Copies a dropped USDZ in as `models/<id>.usdz` and sets `modelFile`; replaces an earlier model. A full-detail
+    /// model kept beside an earlier one is removed, since it no longer matches (decision 421).
     @discardableResult
     public func attachModel(from source: URL, to id: String) throws(PieceCatalogError) -> Piece {
+        try copyModel(from: source, to: id, full: false)
+    }
+
+    /// Copies a full-detail USDZ in as `models/<id>.full.usdz` beside the piece's working model and sets
+    /// `fullModelFile`; refused when the piece has no working model (decision 421).
+    @discardableResult
+    public func attachFullModel(from source: URL, to id: String) throws(PieceCatalogError) -> Piece {
+        guard let piece = try piece(id) else { throw .unknownPiece(id) }
+        guard piece.modelFile != nil else {
+            throw .notAModel(path: source.path, reason: "the piece has no working model to keep it beside")
+        }
+        return try copyModel(from: source, to: id, full: true)
+    }
+
+    /// Sets the piece's plan outline, validated against its size, or clears it with `nil` (decision 421).
+    public func setPlanOutline(_ outline: [Vec2]?, of id: String) throws(PieceCatalogError) {
+        var list = try list()
+        guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+        list.pieces[index].planOutline = outline
+        try write(list)
+    }
+
+    private func copyModel(from source: URL, to id: String, full: Bool) throws(PieceCatalogError) -> Piece {
         guard try piece(id) != nil else { throw .unknownPiece(id) }
         try PieceCatalog.checkModelSource(source)
         let resolved = source.resolvingSymlinksInPath()
         try prepareModelsFolder()
-        let name = Piece.modelFileName(for: id)
+        let name = full ? Piece.fullModelFileName(for: id) : Piece.modelFileName(for: id)
         let target = modelsURL.appending(path: name)
         let temporary = modelsURL.appending(path: ".\(name).\(UUID().uuidString).tmp")
         do {
@@ -159,12 +188,29 @@ public struct PieceCatalog: Sendable {
         // Read again after the copy, which can take seconds, so a piece saved meanwhile is kept (the review's M2).
         var list = try list()
         guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
-        list.pieces[index].modelFile = name
+        if full {
+            list.pieces[index].fullModelFile = name
+        } else {
+            list.pieces[index].modelFile = name
+            if list.pieces[index].fullModelFile != nil {
+                removeModelFile(Piece.fullModelFileName(for: id))
+                list.pieces[index].fullModelFile = nil
+            }
+        }
         try write(list)
         return list.pieces[index]
     }
 
-    /// Removes `models/<id>.usdz` and clears `modelFile`.
+    /// Removes `models/<name>` when it is a file or a link, never a folder put there.
+    private func removeModelFile(_ name: String) {
+        let target = modelsURL.appending(path: name)
+        if FileKind.of(modelsURL) == .directory, [.regular, .other].contains(FileKind.of(target)) {
+            try? FileManager.default.removeItem(at: target)
+        }
+    }
+
+    /// Removes `models/<id>.usdz`, and `models/<id>.full.usdz` with it, and clears `modelFile`, `fullModelFile` and
+    /// `planOutline`, which was traced from the model.
     public func detachModel(from id: String) throws(PieceCatalogError) {
         var list = try list()
         guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
@@ -177,7 +223,10 @@ public struct PieceCatalog: Sendable {
                 throw .unwritable(path: target.path, reason: error.localizedDescription)
             }
         }
+        removeModelFile(Piece.fullModelFileName(for: id))
         list.pieces[index].modelFile = nil
+        list.pieces[index].fullModelFile = nil
+        list.pieces[index].planOutline = nil
         try write(list)
     }
 
@@ -185,6 +234,17 @@ public struct PieceCatalog: Sendable {
     public func modelURL(for piece: Piece) -> Result<URL, PieceModelProblem> {
         guard let name = piece.modelFile else { return .failure(.noModel) }
         guard name == Piece.modelFileName(for: piece.id) else { return .failure(.outsideFolder(name)) }
+        return checkedModelFile(name)
+    }
+
+    /// The full-detail model's file, checked as `modelURL(for:)` checks the working one (decision 421).
+    public func fullModelURL(for piece: Piece) -> Result<URL, PieceModelProblem> {
+        guard let name = piece.fullModelFile else { return .failure(.noModel) }
+        guard name == Piece.fullModelFileName(for: piece.id) else { return .failure(.outsideFolder(name)) }
+        return checkedModelFile(name)
+    }
+
+    private func checkedModelFile(_ name: String) -> Result<URL, PieceModelProblem> {
         switch FileKind.of(modelsURL) {
         case .missing: return .failure(.missing(name))
         case .directory: break
