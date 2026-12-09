@@ -32,10 +32,11 @@
             #expect(await !model.renameHouse(to: "   "))
             #expect(model.houseRename == before)
             #expect(model.houseName == before)
-            #expect(model.notice?.message == HouseError.emptyName.description)
+            #expect(model.houseRenameError == HouseError.emptyName.description)
             #expect(try house.manifest().name == before)
             model.dismissRenameHouse()
             #expect(model.houseRename == nil)
+            #expect(model.houseRenameError == nil)
         }
 
         /// `house.json` has no lock, so a rename never overlaps another write that reaches it (decision 418).

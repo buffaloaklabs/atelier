@@ -22,19 +22,24 @@
 
         func openRenameHouse() {
             guard canRenameHouse else { return }
+            houseRenameError = nil
             houseRename = houseName
         }
 
         func dismissRenameHouse() {
+            houseRenameError = nil
             houseRename = nil
         }
 
         /// Writes `name` to the house off the main actor and closes the sheet with the window's title updated, or
-        /// leaves the sheet up with a notice when the house refuses it. Returns whether the name was written.
+        /// leaves the sheet up with the reason in it when the house refuses it. Returns whether the name was written.
         @discardableResult
         func renameHouse(to name: String) async -> Bool {
             // One write at a time: a second Return, or an Add to House under way, waits (decision 418).
-            guard !isWritingHouse else { return false }
+            guard !isWritingHouse else {
+                houseRenameError = "The house is being written; rename it again in a moment."
+                return false
+            }
             isRenamingHouse = true
             defer { isRenamingHouse = false }
             let house = house
@@ -44,10 +49,12 @@
             switch result {
             case .success(let written):
                 houseName = written
+                houseRenameError = nil
                 houseRename = nil
                 return true
             case .failure(let error):
-                notice = Notice(message: error.description)
+                // In the sheet, which covers the inspector's notices (the review's M2).
+                houseRenameError = error.description
                 return false
             }
         }

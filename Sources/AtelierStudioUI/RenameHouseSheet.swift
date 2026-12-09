@@ -28,6 +28,13 @@
                     .focused($isFocused)
                     .frame(width: 300)
                     .onSubmit(rename)
+                if let error = model.houseRenameError {
+                    Text(error)
+                        .font(.callout)
+                        .foregroundStyle(colors.hard)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(width: 300, alignment: .leading)
+                }
                 HStack {
                     Spacer()
                     Button("Cancel", role: .cancel) { model.dismissRenameHouse() }
