@@ -417,6 +417,10 @@
                 if options.compareAll { throw .conflicting("--select-item", "--compare-all") }
             }
             try options.checkImportOptions()
+            // `--reshow-sidebar` acts only before a screenshot is written (decision 416).
+            if options.reshowsSidebar && options.screenshot == nil {
+                throw .conflicting("--reshow-sidebar", "without --screenshot")
+            }
             try options.checkDesignerOptions()
             try options.checkSendOptions()
             return options

@@ -111,7 +111,12 @@
         @Test func parsesHideSidebar() throws {
             #expect(try StudioLaunchOptions.parse(["app", "--hide-sidebar"]).hidesSidebar)
             #expect(try !StudioLaunchOptions.parse(["app"]).hidesSidebar)
-            #expect(try StudioLaunchOptions.parse(["app", "--reshow-sidebar"]).reshowsSidebar)
+            #expect(
+                try StudioLaunchOptions.parse(["app", "--reshow-sidebar", "--screenshot", "/tmp/shot.png"])
+                    .reshowsSidebar)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--reshow-sidebar", "without --screenshot")) {
+                try StudioLaunchOptions.parse(["app", "--reshow-sidebar"])
+            }
             #expect(try StudioLaunchOptions.parse(["app", "--rename-house"]).renameHouse)
             #expect(try !StudioLaunchOptions.parse(["app"]).renameHouse)
             #expect(try StudioLaunchOptions.parse(["app", "--improve"]).improve)
