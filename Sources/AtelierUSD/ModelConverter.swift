@@ -70,7 +70,11 @@
             let layers = ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? [])
                 .filter { ["usdc", "usda", "usd"].contains(($0 as NSString).pathExtension.lowercased()) }
                 .sorted()
-            guard let name = layers.first(where: { ($0 as NSString).deletingPathExtension == stem }) ?? layers.first
+            // A USDZ's root layer is its first entry, which `usdextract` keeps by name (the review's M9).
+            let first = kind == .usdz ? firstZipEntryName(of: input).flatMap { layers.contains($0) ? $0 : nil } : nil
+            guard
+                let name = first ?? layers.first(where: { ($0 as NSString).deletingPathExtension == stem })
+                    ?? layers.first
             else {
                 throw .toolFailed(tool: "usdextract", reason: "it wrote no USD layer")
             }
@@ -87,7 +91,9 @@
             let folder = root.deletingLastPathComponent()
             let names = [folder, usdz.deletingLastPathComponent()]
             do throws(ModelConversionError) {
-                _ = try run("usdzip", [usdz.path, "--arkitAsset", root.lastPathComponent], in: folder, names: names)
+                // `./`, so a layer named like an option (`-h.usda`) is read as a file (the review's M9).
+                _ = try run(
+                    "usdzip", [usdz.path, "--arkitAsset", "./" + root.lastPathComponent], in: folder, names: names)
                 let checked = try run(
                     "usdchecker", ["--arkit", usdz.path], in: folder, names: names, allowFailure: true)
                 if checked.status != 0 {
@@ -101,6 +107,18 @@
                 try? FileManager.default.removeItem(at: usdz)
                 throw error
             }
+        }
+
+        /// The name of a zip archive's first entry, from its first local file header; `nil` when it has none.
+        static func firstZipEntryName(of url: URL) -> String? {
+            guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+            defer { try? handle.close() }
+            guard let header = try? handle.read(upToCount: 30), header.count == 30,
+                header.starts(with: [0x50, 0x4B, 0x03, 0x04])
+            else { return nil }
+            let length = Int(header[26]) | Int(header[27]) << 8
+            guard length > 0, let name = try? handle.read(upToCount: length), name.count == length else { return nil }
+            return String(data: name, encoding: .utf8)
         }
 
         /// `source` converted to a checked USDZ at `usdz`, through a work folder made and removed here.

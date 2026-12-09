@@ -85,6 +85,19 @@ struct ModelConverterTests {
             try ModelStatistics.triangles(modelAt: denseUSDZ) == SyntheticGLB.triangleCount(boxes: 1, subdivisions: 10))
     }
 
+    /// A USDZ's root layer is its first zip entry, read from the first local file header (the review's M9).
+    @Test func readsTheFirstZipEntrysName() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let header = folder.appending(path: "made-up.usdz")
+        var bytes: [UInt8] = [0x50, 0x4B, 0x03, 0x04] + [UInt8](repeating: 0, count: 22) + [6, 0, 0, 0]
+        bytes += Array("z.usda".utf8)
+        try Data(bytes).write(to: header)
+        #expect(ModelConverter.firstZipEntryName(of: header) == "z.usda")
+        try Data("not a zip".utf8).write(to: header)
+        #expect(ModelConverter.firstZipEntryName(of: header) == nil)
+    }
+
     @Test func pathsAreShortenedInErrors() {
         let home = FileManager.default.homeDirectoryForCurrentUser
         let folder = home.appending(path: "Made-Up/work")
