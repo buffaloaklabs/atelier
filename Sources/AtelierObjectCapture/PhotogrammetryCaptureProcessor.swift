@@ -5,7 +5,7 @@
 
     /// The live `CaptureProcessing` (decision 424): one `PhotogrammetrySession` over a folder of photos with object
     /// masking on, asked for every level of detail in one `process(requests:)` call, so the photos are aligned and the
-    /// point cloud built once (decision 425). Cancelling the task cancels the session. No test makes one
+    /// point cloud built once (decision 425). Canceling the task cancels the session. No test makes one
     /// (`noTestRunsPhotogrammetry`).
     public struct PhotogrammetryCaptureProcessor: CaptureProcessing {
         public init() {}

@@ -40,7 +40,7 @@ public struct CaptureOutputs: Sendable, Equatable {
 }
 
 /// Builds models from a folder of photos (decision 424). The app passes the live one, over `PhotogrammetrySession`
-/// (`AtelierObjectCapture`); tests and screenshots pass `StandInCaptureProcessor`. A cancelled task stops the work and
+/// (`AtelierObjectCapture`); tests and screenshots pass `StandInCaptureProcessor`. A canceled task stops the work and
 /// throws `canceled`.
 public protocol CaptureProcessing: Sendable {
     /// Whether this Mac can process captures at all.
@@ -74,7 +74,7 @@ public final class StandInCaptureProcessor: CaptureProcessing {
     public enum Mode: String, Sendable, CaseIterable {
         /// Reports progress, then copies the model it was given (else the capture's own `models/*.usdz`) to each output.
         case done
-        /// Reports `fraction` 0.42 with three photos skipped, then waits until cancelled.
+        /// Reports `fraction` 0.42 with three photos skipped, then waits until canceled.
         case processing
         /// Reports some progress, then fails.
         case failing
