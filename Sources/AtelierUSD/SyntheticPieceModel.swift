@@ -47,9 +47,11 @@ public enum SyntheticPieceModel {
 
     /// Writes `boxes` as a USDZ at `url`, under a root prim `/Capture` turned by `yawDegrees` about +Y and moved by
     /// `offset`, so a test or a made-up capture has something to turn back and center. One mesh per box, each bound to
-    /// a matte material of its color.
+    /// a matte material of its color, or with `texture` (an image file, which the package carries), of that image read
+    /// through the box's `st` coordinates, as a photogrammetry model's materials are.
     public static func write(
-        _ boxes: [Box], turnedBy yawDegrees: Double = 0, movedBy offset: SIMD3<Double> = .zero, to url: URL
+        _ boxes: [Box], turnedBy yawDegrees: Double = 0, movedBy offset: SIMD3<Double> = .zero, texture: URL? = nil,
+        to url: URL
     ) throws {
         let stage = USDStage()
         stage.upAxis = USDToken("Y")
@@ -67,8 +69,27 @@ public enum SyntheticPieceModel {
             let shader = stage.definePrim(at: USDLayer.Path("\(look)/Surface"), type: USDToken("Shader"))
             shader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
                 .setValue(USDToken("UsdPreviewSurface"))
-            shader.makeAttribute(named: USDToken("inputs:diffuseColor"), as: .color3f, custom: false)
-                .setValue(USDValue.Vec3f(Float(box.color.x), Float(box.color.y), Float(box.color.z)))
+            let diffuse = shader.makeAttribute(named: USDToken("inputs:diffuseColor"), as: .color3f, custom: false)
+            if let texture {
+                let reader = stage.definePrim(at: USDLayer.Path("\(look)/Coordinates"), type: USDToken("Shader"))
+                reader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
+                    .setValue(USDToken("UsdPrimvarReader_float2"))
+                reader.makeAttribute(named: USDToken("inputs:varname"), as: .token, custom: false)
+                    .setValue(USDToken("st"))
+                reader.makeAttribute(named: USDToken("outputs:result"), as: .float2, custom: false)
+                let image = stage.definePrim(at: USDLayer.Path("\(look)/Image"), type: USDToken("Shader"))
+                image.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
+                    .setValue(USDToken("UsdUVTexture"))
+                image.makeAttribute(named: USDToken("inputs:file"), as: .asset, custom: false)
+                    .setValue(USDLayer.AssetPath(texture.path))
+                image.makeAttribute(named: USDToken("inputs:st"), as: .float2, custom: false).connections = [
+                    USDLayer.Path("\(look)/Coordinates.outputs:result")
+                ]
+                image.makeAttribute(named: USDToken("outputs:rgb"), as: .float3, custom: false)
+                diffuse.connections = [USDLayer.Path("\(look)/Image.outputs:rgb")]
+            } else {
+                diffuse.setValue(USDValue.Vec3f(Float(box.color.x), Float(box.color.y), Float(box.color.z)))
+            }
             shader.makeAttribute(named: USDToken("inputs:roughness"), as: .float, custom: false).setValue(Float(0.8))
             shader.makeAttribute(named: USDToken("outputs:surface"), as: .token, custom: false)
             material.makeAttribute(named: USDToken("outputs:surface"), as: .token, custom: false).connections = [
@@ -93,6 +114,14 @@ public enum SyntheticPieceModel {
                 .setValue(USDArray(mesh.faceVertexIndices))
             prim.makeAttribute(named: USDToken("subdivisionScheme"), as: .token, custom: false, variability: .uniform)
                 .setValue(USDToken("none"))
+            if texture != nil {
+                // Each face's corners at the image's corners.
+                let corners = [USDValue.Vec2f(0, 0), USDValue.Vec2f(1, 0), USDValue.Vec2f(1, 1), USDValue.Vec2f(0, 1)]
+                let coordinates = prim.makeAttribute(
+                    named: USDToken("primvars:st"), as: .float2.array, custom: false)
+                coordinates.setValue(USDArray(mesh.faceVertexIndices.indices.map { corners[$0 % 4] }))
+                try coordinates.setMetadata(USDToken("interpolation"), value: USDToken("faceVarying"))
+            }
             try prim.applyAPISchema(USDToken("MaterialBindingAPI"))
             prim.makeRelationship(named: USDToken("material:binding"), custom: false).targets = [USDLayer.Path(look)]
         }
