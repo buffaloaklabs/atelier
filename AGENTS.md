@@ -236,7 +236,8 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 | `just lint` | `swift format lint --strict` over `Sources`, `Tests` and the capture apps' sources. |
 | `just format` | Format the same sources in place. |
 | `just test` | `swift test`, running at most two thirds of the cores' worth of tests at once (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`; `ATELIER_TEST_WIDTH` sets another number). |
-| `just check` | Everything that must pass before a commit: lint, tests, schema currency, fixtures. |
+| `just check` | Everything that must pass at the end of each phase of a plan and before a branch is merged: lint, tests, schema currency, fixtures (decision 470). |
+| `just quick-check <filter>` | What must pass before each commit: `just lint`, `just schema-check` and `swift test --filter <filter>` within the `just test` width (decision 470). |
 | `just schema` | Regenerate `schemas/` (`swift run atelier schema --output schemas`). |
 | `just schema-check` | Fail if `schemas/` is stale (`swift run atelier schema --check schemas`). |
 | `just fixtures` | Load, schema-check, validate and evaluate every fixture and the made-up piece catalog, check that every eval case loads and its reference layout passes it, and load and lint the shipped playbook alone (`swift run atelier fixtures`). |
@@ -303,7 +304,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 ## Testing
 
 - Swift Testing (`import Testing`, `@Test`, `#expect`), not XCTest.
-- `swift test --filter <name>` while iterating; `just check` before every commit.
+- `swift test --filter <name>` while iterating. Before each commit, run `just lint`, `just schema-check` and the tests for the area touched (`swift test --filter`); `just quick-check <filter>` runs the three. Run the full `just check` at the end of each phase of a plan and before a branch is merged (decision 470).
 - The solver's property tests over the fixture intents (`SolverIntentTests`) solve three intents with small options in a debug build and all sixteen with the default options in a release build; after changing the solver, the proposer, the rules or an intent, run `just solver-targets` as well.
 - Keep the test process inside the width `just test` gives it, so the machine keeps free cores: with every core busy, the rest of the desktop queues behind the tests and the load average passed 170 on a 12-core Mac. A test's own parallel work (a task group, `concurrentPerform`, `RepairOptions.parallel`) is for testing that parallel path only; to spread heavy work, split it into test cases (`@Test(arguments:)`), which run within the width. A bare `swift test` has no width limit; for a full run, prefer `just test`.
 - Fixture rooms under `Fixtures/rooms/` and layouts under `Fixtures/layouts/` are made up and hand-authored, with coordinates to a few decimals and furniture sizes inside `FurnitureKind.typicalSize`. A broken variant breaks one thing on purpose; its `rationale` says what. The `style-*` samples are the exception: the solver's best layout for a case's intent under each shipped profile and none, seed 1, positions rounded to the millimeter, each hard-valid and naming its profile in `provenance.profileID` (decision 284).
