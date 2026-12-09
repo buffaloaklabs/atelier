@@ -287,7 +287,7 @@
                 let color = style.text ?? style.stroke ?? theme.background
                 let halo = halo(of: element)
                 let monospaced = scene.look == .blueprint
-                let haloWidth = theme.textHalo
+                let haloWidth = theme.textHalo * scene.textScale
                 context.withCGContext { cg in
                     PlanPainter.drawText(
                         lines, at: position, anchor: anchor, fontSize: fontSize, bold: bold, color: color, halo: halo,
@@ -297,7 +297,7 @@
                 let color = style.text ?? style.stroke ?? theme.background
                 let halo = halo(of: element)
                 let monospaced = scene.look == .blueprint
-                let haloWidth = theme.textHalo
+                let haloWidth = theme.textHalo * scene.textScale
                 context.withCGContext { cg in
                     // Turned a quarter turn counterclockwise on the page about its position (decision 408).
                     cg.translateBy(x: position.x, y: position.y)

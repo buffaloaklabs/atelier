@@ -49,6 +49,12 @@ public struct PlanOptions: Sendable, Equatable {
     /// The failure tags and a walkway's width at its narrowest point, in either look; `false` leaves them out and keeps
     /// the failing areas and outlines (decision 410).
     public var showTags: Bool
+    /// How large the text placed on the plan is drawn, as a multiple of its usual size: item, wall, opening and feature
+    /// labels, failure tags and widths, with the gaps and boxes measured from them. The studio sets it from its canvas's
+    /// fitted scale so that text keeps about one size on screen (decision 420); everything else draws at 1, the
+    /// default, which leaves every scene as it was. The title, scale bar, axis marker, rulers and legend, which the
+    /// studio does not draw on its canvas, keep their sizes.
+    public var textScale: Double
 
     public init(
         showClearances: ClearanceDisplay = .failing,
@@ -61,7 +67,8 @@ public struct PlanOptions: Sendable, Equatable {
         showTitle: Bool = true,
         showLegend: Bool = true,
         look: Look = .classic,
-        showTags: Bool = true
+        showTags: Bool = true,
+        textScale: Double = 1
     ) {
         self.showClearances = showClearances
         self.showDimensions = showDimensions
@@ -74,6 +81,12 @@ public struct PlanOptions: Sendable, Equatable {
         self.showLegend = showLegend
         self.look = look
         self.showTags = showTags
+        self.textScale = textScale
+    }
+
+    /// The label sizes the builder tries in `look`, largest first, at a text scale of 1 (decision 407).
+    public static func labelSizes(for look: Look) -> [Double] {
+        look == .blueprint ? SceneBuilder.blueprintLabelSizes : SceneBuilder.labelSizes
     }
 }
 
@@ -128,7 +141,9 @@ struct SceneBuilder {
     /// look, 10.5, 9.5 and 8.5 in the blueprint one's monospaced text (decision 407).
     static let labelSizes = [10.0, 9.0, 8.0]
     static let blueprintLabelSizes = [10.5, 9.5, 8.5]
-    var labelSizes: [Double] { isBlueprint ? SceneBuilder.blueprintLabelSizes : SceneBuilder.labelSizes }
+    var labelSizes: [Double] { PlanOptions.labelSizes(for: options.look).map { $0 * textScale } }
+    /// `PlanOptions.textScale` (decision 420).
+    var textScale: Double { options.textScale }
     var isBlueprint: Bool { options.look == .blueprint }
 
     /// A text block's box as this look measures it.
@@ -235,7 +250,7 @@ struct SceneBuilder {
         for annotation in annotationLabels {
             placeLeader(
                 annotation.lines, subject: annotation.subject, box: annotation.box, style: annotation.style,
-                sizes: [9, 8], bold: true)
+                sizes: [9 * textScale, 8 * textScale], bold: true)
         }
         // Hard tags before soft ones, each kind in the order found (decision 410).
         for tag in tags.filter(\.hard) + tags.filter({ !$0.hard }) {
@@ -244,7 +259,7 @@ struct SceneBuilder {
         if isBlueprint { setHalos() }
         return PlanScene(
             bounds: bounds, elements: layers.all, theme: options.theme, unplacedLabels: orderedUnique(unplacedLabels),
-            frame: frame, look: options.look)
+            frame: frame, look: options.look, textScale: options.textScale)
     }
 
     // MARK: Title, scale bar, axis marker
@@ -1111,7 +1126,7 @@ struct SceneBuilder {
                     let candidate = LabelPlacer.Candidate(
                         lines: lines, position: point(center), anchor: .middle, fontSize: size, cost: 0,
                         monospaced: isBlueprint)
-                    let padded = candidate.box.expanded(by: 1.5)
+                    let padded = candidate.box.expanded(by: 1.5 * textScale)
                     let paddedShape = padded.shape
                     guard padded.corners.allSatisfy({ shape.contains(Vec2(x: $0.x, z: $0.y)) }) else { continue }
                     guard !marker.contains(where: { $0.overlaps(paddedShape) }) else { continue }

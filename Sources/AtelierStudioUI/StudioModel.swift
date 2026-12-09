@@ -299,6 +299,19 @@
         /// The variant and layout the repair proposal was made for.
         @ObservationIgnored private var repairBasis: (key: String, layout: Layout)?
 
+        /// The text scale the canvas's plans, edited and reference, are built at, from the canvas's fitted scale, so
+        /// their text keeps about one size on screen (decision 420); 1 until the canvas is first measured.
+        var canvasTextScale = PlanTextScale()
+        /// The canvas's newest fitted scale while a choice for it waits: on the resize's debounce, under way, or for a
+        /// drag to end.
+        @ObservationIgnored var pendingCanvasScale: Double?
+        /// The choice of text scale for `pendingCanvasScale`, debounced after the first.
+        @ObservationIgnored var canvasTextScaleTask: Task<Void, Never>?
+        /// Counts the choices started, so a choice clears `canvasTextScaleTask` only while it is still the newest.
+        @ObservationIgnored var canvasTextScaleGeneration = 0
+        /// The variants shown, edited and reference, when the text scale was chosen; it is chosen again for others.
+        @ObservationIgnored var canvasTextScaleVariants: [String] = []
+
         /// The plans drawn on the canvas, by `slug/variant`, with the layout and report each was built from.
         @ObservationIgnored private var scenes: [String: CachedScene] = [:]
         /// The open room's own fitted regions, by room and options, and the regions grown for the layouts shown, by
@@ -632,12 +645,35 @@
         /// failure of the edited and reference layouts as saved, with `fitMargin` around it. Measured once per room and
         /// layouts, so a commit that moves only a tag or label never rescales the panes, and a drag's preview does not
         /// count; `nil` with no room open.
+        ///
+        /// Measured at the canvas's text scale (decision 420), so the room's wall and opening labels, drawn larger than
+        /// usual beside a small room, stay in the panes.
         var canvasRegion: PlanScene.Rect? {
             let shown = [activeVariant, referenceVariant].compactMap { $0 }
             return fittedRegion(
-                options: StudioModel.planOptions, key: "canvas|" + shown.joined(separator: "|"),
+                options: canvasPlanOptions,
+                key: "canvas|\(canvasTextScale.current)|" + shown.joined(separator: "|"),
                 layouts: shown.compactMap { openedSession($0)?.layout },
                 scenes: { shown.compactMap(self.planScene(for:)) })
+        }
+
+        /// `canvasRegion` at a text scale of 1: the region the canvas's fitted scale is measured over when it chooses
+        /// its text scale (decision 420). Measuring over `canvasRegion` itself would feed back: larger text, a larger
+        /// region, a smaller scale, larger text again.
+        var baseCanvasRegion: PlanScene.Rect? {
+            guard canvasTextScale.current != 1 else { return canvasRegion }
+            let shown = [activeVariant, referenceVariant].compactMap { $0 }
+            let sessions = shown.compactMap(openedSession)
+            return fittedRegion(
+                options: StudioModel.planOptions, key: "canvas|base|" + shown.joined(separator: "|"),
+                layouts: sessions.map(\.layout),
+                scenes: {
+                    sessions.map { session in
+                        PlanSceneBuilder.build(
+                            room: session.room.room, layout: session.layout, report: session.report,
+                            options: StudioModel.planOptions)
+                    }
+                })
         }
 
         /// The styles a fitted region holds besides the room's drawing: the items, and the hard failures with their
@@ -669,24 +705,34 @@
             return region
         }
 
-        /// The open room's own fitted region with `options`, from its plan with no layout, and that plan's canvas.
+        /// The open room's own fitted region with `options`, from its plan with no layout, and that plan's canvas. Text
+        /// larger than usual (`PlanOptions.textScale` above 1) can reach past the canvas's margin, so then the region is
+        /// not kept on the canvas, and the canvas returned holds it with room to grow (decision 420).
         private func roomRegion(options: PlanOptions) -> (region: PlanScene.Rect, canvas: PlanScene.Rect)? {
             guard let openRoom else { return nil }
-            let key = "\(openRoom.slug)|\(options.pixelsPerMeter)|\(options.margin)"
+            let key = "\(openRoom.slug)|\(options.pixelsPerMeter)|\(options.margin)|\(options.textScale)"
             if let cached = roomRegions[key] { return cached }
             let scene = PlanSceneBuilder.build(room: openRoom.room.room, layout: nil, report: nil, options: options)
-            let canvas = PlanScene.Rect(minX: 0, minY: 0, maxX: scene.bounds.width, maxY: scene.bounds.height)
-            guard let region = StudioModel.fittedRegion(of: [scene], pixelsPerMeter: options.pixelsPerMeter) else {
+            var canvas = PlanScene.Rect(minX: 0, minY: 0, maxX: scene.bounds.width, maxY: scene.bounds.height)
+            let kept = options.textScale <= 1
+            guard
+                let region = StudioModel.fittedRegion(
+                    of: [scene], pixelsPerMeter: options.pixelsPerMeter, keptOnCanvas: kept)
+            else {
                 return nil
+            }
+            if !kept {
+                // Room for any item or tag beyond the room's labels; `fittedRegion` keeps the grown region inside it.
+                canvas = canvas.union(region).expanded(by: canvas.maxX + canvas.maxY)
             }
             roomRegions[key] = (region, canvas)
             return (region, canvas)
         }
 
         /// The union of the scenes' drawings, the scale bar and axis marker in the canvas's corners left out, grown by
-        /// `fitMargin` and kept on the canvas; `nil` for none.
+        /// `fitMargin` and, unless `keptOnCanvas` is false, kept on the canvas; `nil` for none.
         nonisolated static func fittedRegion(
-            of scenes: [PlanScene], pixelsPerMeter: Double = planOptions.pixelsPerMeter
+            of scenes: [PlanScene], pixelsPerMeter: Double = planOptions.pixelsPerMeter, keptOnCanvas: Bool = true
         ) -> PlanScene.Rect? {
             guard let first = scenes.first else { return nil }
             let canvas = PlanScene.Rect(minX: 0, minY: 0, maxX: first.bounds.width, maxY: first.bounds.height)
@@ -694,6 +740,7 @@
                 .reduce(nil as PlanScene.Rect?) { $0?.union($1) ?? $1 }
             guard let union else { return nil }
             let grown = union.expanded(by: fitMargin * pixelsPerMeter)
+            guard keptOnCanvas else { return grown }
             return PlanScene.Rect(
                 minX: max(grown.minX, canvas.minX), minY: max(grown.minY, canvas.minY),
                 maxX: min(grown.maxX, canvas.maxX), maxY: min(grown.maxY, canvas.maxY))
@@ -708,12 +755,14 @@
         func planScene(for variant: String) -> PlanScene? {
             guard let selectedRoom, let session = openedSession(variant) else { return nil }
             let key = StudioModel.key(selectedRoom, variant)
-            if let cached = scenes[key], cached.layout == session.layout, cached.report == session.report {
+            if let cached = scenes[key], cached.layout == session.layout, cached.report == session.report,
+                cached.scene.textScale == canvasTextScale.current
+            {
                 return cached.scene
             }
             let scene = PlanSceneBuilder.build(
                 room: session.room.room, layout: session.layout, report: session.report,
-                options: StudioModel.planOptions)
+                options: canvasPlanOptions)
             scenes[key] = CachedScene(layout: session.layout, report: session.report, scene: scene)
             return scene
         }
@@ -873,14 +922,24 @@
             }
         }
 
-        /// The options of the canvas's plans (decision 260): no title or status line and no legend, which the inspector
+        /// The options of the canvas's plans (decision 260), at a text scale of 1; the canvas builds its plans at its own
+        /// (`canvasPlanOptions`, decision 420): no title or status line and no legend, which the inspector
         /// covers; no rulers; a 1.7 m margin, wide enough at this scale for an opening label such as "WINDOW window-2"
         /// beside its wall, and for the wall and opening labels, the dimensions, the scale bar and the axis marker;
-        /// and 65 scene units per meter, so the plan's fixed-size text is drawn larger against the room and item
-        /// labels read at about 8 to 10 points at the default window size with a reference beside it.
+        /// and 65 scene units per meter, chosen when the text was drawn at a fixed size in scene units. The canvas's text
+        /// scale now sets the text's size on screen (decision 420), so this scale sets only the lines' weights against
+        /// the room.
         nonisolated static let planOptions = PlanOptions(
             showCoordinateTicks: false, pixelsPerMeter: 65, margin: 1.7, showTitle: false, showLegend: false,
             look: .blueprint)
+
+        /// `planOptions` at the canvas's text scale (decision 420): what every plan the canvas draws is built with, and
+        /// what `canvasRegion` is measured at; the text scale itself is chosen over `baseCanvasRegion`.
+        var canvasPlanOptions: PlanOptions {
+            var options = StudioModel.planOptions
+            options.textScale = canvasTextScale.current
+            return options
+        }
 
         /// The options of Compare All's pinned plans, three to a row: the canvas's, less the wall IDs and dimensions,
         /// which the editing canvas shows, at 45 scene units per meter, so the fixed-size labels read about a third

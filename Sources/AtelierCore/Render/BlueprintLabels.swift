@@ -115,8 +115,8 @@ extension SceneBuilder {
         for size in labelSizes {
             let idWidth = PlanScene.estimatedWidth(wall.id, fontSize: size, monospaced: true)
             let lengthWidth = PlanScene.estimatedWidth(length, fontSize: size, monospaced: true)
-            let total = idWidth + SceneBuilder.pairGap + lengthWidth
-            guard line.length >= total + 12 else { continue }
+            let total = idWidth + SceneBuilder.pairGap * textScale + lengthWidth
+            guard line.length >= total + 12 * textScale else { continue }
             for slide in [0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9] {
                 let center = line.midpoint + along * (slide * scale)
                 let fromStart = (center - line.a).dot(along)
@@ -127,8 +127,8 @@ extension SceneBuilder {
                 let box = pair.0.box.union(pair.1.box)
                 guard placer.isFree(box) else { continue }
                 // The break, the board's size: the pair's box widened by 8 each way along the line, 16 across.
-                let half = (total / 2 + SceneBuilder.breakMargin)
-                let across = SceneBuilder.breakHeight / 2
+                let half = (total / 2 + SceneBuilder.breakMargin * textScale)
+                let across = SceneBuilder.breakHeight * textScale / 2
                 let normal = Vec2(x: -along.z, z: along.x)
                 let corners = [
                     center - along * half - normal * across, center + along * half - normal * across,
@@ -165,10 +165,10 @@ extension SceneBuilder {
         if vertical {
             // Read bottom to top: the text runs toward -z on the page.
             idStart = Vec2(x: center.x, z: center.z + total / 2)
-            lengthStart = Vec2(x: center.x, z: center.z + total / 2 - idWidth - SceneBuilder.pairGap)
+            lengthStart = Vec2(x: center.x, z: center.z + total / 2 - idWidth - SceneBuilder.pairGap * textScale)
         } else {
             idStart = Vec2(x: center.x - total / 2, z: center.z)
-            lengthStart = Vec2(x: center.x - total / 2 + idWidth + SceneBuilder.pairGap, z: center.z)
+            lengthStart = Vec2(x: center.x - total / 2 + idWidth + SceneBuilder.pairGap * textScale, z: center.z)
         }
         return (
             LabelPlacer.Candidate(
@@ -194,7 +194,7 @@ extension SceneBuilder {
         let maxX = corners.map(\.x).max() ?? 0
         let minZ = corners.map(\.z).min() ?? 0
         let maxZ = corners.map(\.z).max() ?? 0
-        let gap = SceneBuilder.besideGap
+        let gap = SceneBuilder.besideGap * textScale
         let lines = [item.id]
         for size in labelSizes {
             let height = PlanScene.lineHeight * size
@@ -258,7 +258,8 @@ extension SceneBuilder {
         for size in labelSizes {
             let (candidates, unfiltered) = leaderCandidates(
                 [tag.text], subject: tag.subject, box: tag.box, size: size, from: center, avoiding: nil,
-                padding: SceneBuilder.tagPadding)
+                padding: PlanScene.Point(
+                    x: SceneBuilder.tagPadding.x * textScale, y: SceneBuilder.tagPadding.y * textScale))
             fallback = fallback ?? candidates.min { $0.cost < $1.cost } ?? unfiltered.first
             if let free = placer.choose(candidates, owner: tag.subject) {
                 chosen = free

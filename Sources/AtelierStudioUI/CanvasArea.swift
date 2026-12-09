@@ -141,6 +141,22 @@
                         if case .active = phase, model.pendingMountedKind != nil { NSCursor.crosshair.set() }
                     }
                     .contentShape(Rectangle())
+                    // The plans' text keeps one size on screen: the model rebuilds them at a new text scale when this
+                    // pane's fitted scale, over the region at a text scale of 1, moves far enough (decision 420).
+                    .onChange(
+                        of: PlanMapping(scene: scene, size: geometry.size, region: model.baseCanvasRegion)
+                            .viewportScale,
+                        initial: true
+                    ) { _, scale in
+                        model.canvasFitted(viewportScale: scale)
+                    }
+                    // Other layouts shown can crowd the plan differently, so the text scale is chosen again for them.
+                    .onChange(of: model.shownVariantKeys) {
+                        model.canvasFitted(
+                            viewportScale: PlanMapping(
+                                scene: scene, size: geometry.size, region: model.baseCanvasRegion
+                            ).viewportScale)
+                    }
                     .gesture(dragGesture(scene: scene, size: geometry.size))
                     .simultaneousGesture(
                         SpatialTapGesture().onEnded { tap in
@@ -291,6 +307,11 @@
             let point = painter.scenePoint(
                 viewX: location.x, viewY: location.y, size: size, zoom: PlanMapping.zoom, pan: PlanMapping.pan)
             return frame.roomPoint(point)
+        }
+
+        /// View points per scene unit: the scale the canvas draws at, text included (decision 420).
+        var viewportScale: Double {
+            painter.viewport(size: size, zoom: PlanMapping.zoom, pan: PlanMapping.pan).scale
         }
 
         /// A room point's view point.

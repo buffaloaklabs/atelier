@@ -58,8 +58,10 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           layout to another), `ReportDelta` (a report's change, findings sorted by what changed),
                           `EditSession` (edits, saving, history, undo and redo), `LiveChecker` and `LivePolicy` (rule
                           checks during a drag), `SceneRebuildSchedule` (when a drag rebuilds the plan),
-                          `CanvasGestureState` (the canvas's drag gesture, which Escape cancels), `KeyPressEdge` (a
-                          key's presses from samples of its state, for Escape during a drag), `ItemHitTest` (the
+                          `PlanTextScale` (the text scale a plan pane builds its scenes at, so their text keeps one
+                          size on screen), `CanvasGestureState` (the canvas's drag gesture, which Escape cancels),
+                          `KeyPressEdge` (a key's
+                          presses from samples of its state, for Escape during a drag), `ItemHitTest` (the
                           item under a click), `RotationStep` (the next yaw a turn takes), `ItemFactory` (items added
                           by hand), `PlanViewport` (a scene fitted into a view), `Comparison` (Compare All's table),
                           `FindingText` (a finding's telling measurement in feet and inches), `StyleFitText` (a

@@ -134,7 +134,7 @@
                     releaseReport = release.report
                 } else {
                     var scene = PlanSceneBuilder.build(
-                        room: session.room.room, layout: base, report: nil, options: StudioModel.planOptions)
+                        room: session.room.room, layout: base, report: nil, options: canvasPlanOptions)
                     if let bounds { scene.bounds = bounds }
                     dragScene = scene
                 }
@@ -210,7 +210,7 @@
                 ?? RuleCatalog.standard.evaluate(
                     prepared: session.room, layout: preview, mode: .hardOnly, profile: session.profile)
             var scene = PlanSceneBuilder.build(
-                room: session.room.room, layout: preview, report: report, options: StudioModel.planOptions)
+                room: session.room.room, layout: preview, report: report, options: canvasPlanOptions)
             if let dragBounds { scene.bounds = dragBounds }
             pendingReleases.append(
                 PendingRelease(
@@ -287,7 +287,7 @@
                 // drag's offset against a scene built before it moved.
                 dragPreview = base
                 var scene = PlanSceneBuilder.build(
-                    room: session.room.room, layout: base, report: nil, options: StudioModel.planOptions)
+                    room: session.room.room, layout: base, report: nil, options: canvasPlanOptions)
                 if let dragBounds { scene.bounds = dragBounds }
                 dragScene = scene
                 dragSceneLayout = base
@@ -302,7 +302,11 @@
 
         private func stopDrag(_ state: DragState) {
             drag = nil
-            defer { resumeWaiters() }
+            defer {
+                resumeWaiters()
+                // A resize during the drag waited for it to end (decision 420).
+                if let scale = pendingCanvasScale, canvasTextScaleTask == nil { canvasFitted(viewportScale: scale) }
+            }
             draggedItemID = nil
             state.checker.finish()
             state.listener.cancel()
@@ -347,11 +351,82 @@
             }
         }
 
+        // MARK: The canvas's text scale (decision 420)
+
+        /// How long the canvas waits after a resize before choosing its text scale again.
+        static let canvasTextScaleDebounce = Duration.milliseconds(150)
+
+        /// The variants the canvas shows, edited and reference, as `canvasTextScaleVariants` records them.
+        var shownVariantKeys: [String] {
+            [activeVariant, referenceVariant].map { $0 ?? "" }
+        }
+
+        /// The canvas was fitted at `viewportScale` view points per scene unit: chooses the text scale its plans are
+        /// built at again when the scale moved by more than `PlanTextScale.tolerance` from the one it chose for, or
+        /// the canvas shows other variants. The first choice is made at once; a later one after
+        /// `canvasTextScaleDebounce`, the newest winning, and never during a drag, whose end makes it instead.
+        func canvasFitted(viewportScale: Double) {
+            let changed = canvasTextScaleVariants != shownVariantKeys && viewportScale > 0 && viewportScale.isFinite
+            guard changed || canvasTextScale.needsChoosing(viewportScale: viewportScale) else {
+                canvasTextScaleTask?.cancel()
+                canvasTextScaleTask = nil
+                pendingCanvasScale = nil
+                return
+            }
+            pendingCanvasScale = viewportScale
+            canvasTextScaleTask?.cancel()
+            canvasTextScaleTask = nil
+            guard drag == nil else { return }
+            let delay = canvasTextScale.fittedScale == nil ? nil : StudioModel.canvasTextScaleDebounce
+            canvasTextScaleGeneration += 1
+            let generation = canvasTextScaleGeneration
+            canvasTextScaleTask = Task { [weak self] in
+                if let delay { try? await Task.sleep(for: delay) }
+                guard let self else { return }
+                if !Task.isCancelled { await self.chooseCanvasTextScale() }
+                if self.canvasTextScaleGeneration == generation { self.canvasTextScaleTask = nil }
+            }
+        }
+
+        /// Chooses the text scale for the waiting fitted scale off the main actor: the largest of
+        /// `PlanTextScale.candidates` at which the plans shown leave no more labels unplaced than any candidate does
+        /// (`PlanTextScale.choose`), so a room drawn too small for its labels at the target size takes smaller text.
+        private func chooseCanvasTextScale() async {
+            guard drag == nil, let scale = pendingCanvasScale else { return }
+            let variants = shownVariantKeys
+            let plans = [activeVariant, referenceVariant].compactMap { $0 }.compactMap(openedSession)
+                .map { (room: $0.room.room, layout: $0.layout, report: $0.report) }
+            let candidates = PlanTextScale.candidates(viewportScale: scale)
+            let chosen = await Task.detached(priority: .userInitiated) {
+                PlanTextScale.choose(from: candidates) { textScale in
+                    var options = StudioModel.planOptions
+                    options.textScale = textScale
+                    return plans.reduce(0) { count, plan in
+                        let scene = PlanSceneBuilder.build(
+                            room: plan.room, layout: plan.layout, report: plan.report, options: options)
+                        return count + scene.unplacedLabels.count
+                    }
+                }
+            }.value
+            guard !Task.isCancelled, drag == nil, pendingCanvasScale == scale, let chosen else { return }
+            pendingCanvasScale = nil
+            canvasTextScaleVariants = variants
+            canvasTextScale.adopt(chosen, fittedScale: scale)
+        }
+
+        /// Returns once no choice of the canvas's text scale is waiting or under way: a screenshot awaits it.
+        func waitForCanvasTextScale() async {
+            while let task = canvasTextScaleTask {
+                await task.value
+                if canvasTextScaleTask == nil || task == canvasTextScaleTask { break }
+            }
+        }
+
         /// Builds the drag's scene from the newest live check: its layout with the hard report's overlays.
         private func rebuildDragScene() {
             guard let check = liveCheck, let session else { return }
             var scene = PlanSceneBuilder.build(
-                room: session.room.room, layout: check.layout, report: check.hard, options: StudioModel.planOptions)
+                room: session.room.room, layout: check.layout, report: check.hard, options: canvasPlanOptions)
             if let dragBounds { scene.bounds = dragBounds }
             dragScene = scene
             dragSceneLayout = check.layout

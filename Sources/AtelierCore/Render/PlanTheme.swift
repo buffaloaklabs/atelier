@@ -72,6 +72,14 @@ public struct PlanTheme: Sendable {
         self.textHalo = textHalo
     }
 
+    /// This theme with its text halo `textScale` times as wide, for a scene built at that `PlanOptions.textScale`, so
+    /// the halo keeps its width against the text (decision 420).
+    public func scalingTextHalo(by textScale: Double) -> PlanTheme {
+        var theme = self
+        theme.textHalo *= textScale
+        return theme
+    }
+
     /// A classic theme with entries for the classes only the blueprint look draws, so every class has a style in
     /// every theme (decision 405); a classic scene never draws them.
     static func classic(background: Color, styles: [PlanScene.StyleClass: Style], selection: Style) -> PlanTheme {

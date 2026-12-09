@@ -22,7 +22,8 @@
                     bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             else { return nil }
 
-            let theme = scene.look == .classic ? PlanTheme.light : PlanTheme.theme(for: scene.look, dark: dark)
+            let theme = (scene.look == .classic ? PlanTheme.light : PlanTheme.theme(for: scene.look, dark: dark))
+                .scalingTextHalo(by: scene.textScale)
             context.setFillColor(cgColor(theme.background))
             context.fill(CGRect(x: 0, y: 0, width: width, height: height))
             // Scene y points down the page; CoreGraphics' points up.
