@@ -1,0 +1,158 @@
+import AtelierCore
+import Foundation
+
+/// A made-up listing, replayed for tests and `--listing-script` (decision 448): the page (a fixture page, or a
+/// failure), whether the page's model is used, the generator's behavior, the photos' statistics and the month's spend.
+/// No page, download, key or generation is real.
+public struct ListingScript: Codable, Sendable, Equatable {
+    public enum PageFailure: String, Codable, Sendable {
+        case blocked
+        case unreachable
+        /// The page never loads, until the listing is canceled: the sheet stays on "Reading the page…".
+        case hangs
+    }
+
+    public enum Generator: String, Codable, Sendable {
+        case done
+        case running
+        case failing
+        case none
+    }
+
+    /// A fixture page, relative to `Fixtures/`; ignored when `pageFailure` is set.
+    public var page: String?
+    public var pageFailure: PageFailure?
+    /// Leave the page's own models out, so the search goes on to a generation.
+    public var withoutPageModels: Bool
+    public var generator: Generator
+    /// Each photo's statistics, in the page's order; a photo past the list reads as a room scene.
+    public var photoStats: [PhotoStats]
+    public var spentUSD: Decimal
+    public var capUSD: Decimal
+
+    public init(
+        page: String?, pageFailure: PageFailure? = nil, withoutPageModels: Bool = false, generator: Generator = .done,
+        photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10
+    ) {
+        self.page = page
+        self.pageFailure = pageFailure
+        self.withoutPageModels = withoutPageModels
+        self.generator = generator
+        self.photoStats = photoStats
+        self.spentUSD = spentUSD
+        self.capUSD = capUSD
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD
+    }
+
+    /// Every key but `page` or `pageFailure` may be left out, for its default.
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        page = try container.decodeIfPresent(String.self, forKey: .page)
+        pageFailure = try container.decodeIfPresent(PageFailure.self, forKey: .pageFailure)
+        withoutPageModels = try container.decodeIfPresent(Bool.self, forKey: .withoutPageModels) ?? false
+        generator = try container.decodeIfPresent(Generator.self, forKey: .generator) ?? .done
+        photoStats = try container.decodeIfPresent([PhotoStats].self, forKey: .photoStats) ?? []
+        spentUSD = try container.decodeIfPresent(Decimal.self, forKey: .spentUSD) ?? 0
+        capUSD = try container.decodeIfPresent(Decimal.self, forKey: .capUSD) ?? 10
+    }
+}
+
+/// Listing services over a `ListingScript`: the stand-in loader, network, preparer, generator, spending and photo
+/// statistics, and a real `LocalProductCatalog` at `catalogURL`.
+public struct ScriptedListingServices: Sendable {
+    /// The files the script's services hand out: a made-up USDZ model facing +z (the page's), the same facing +x
+    /// (a generation's, as Tripo's face), a photo of the product alone on white and a room scene. The app writes them
+    /// (`ListingScriptAssets`); tests write their own.
+    public struct Assets: Sendable {
+        public var model: URL
+        public var generatedModel: URL
+        public var productPhoto: URL
+        public var roomPhoto: URL
+
+        public init(model: URL, generatedModel: URL, productPhoto: URL, roomPhoto: URL) {
+            self.model = model
+            self.generatedModel = generatedModel
+            self.productPhoto = productPhoto
+            self.roomPhoto = roomPhoto
+        }
+    }
+
+    public let script: ListingScript
+    public let services: ListingServices
+    public let generator: StandInGenerator?
+    public let spending: StandInSpending
+
+    public init(script: ListingScript, fixtures: FixtureCatalog, assets: Assets, catalogURL: URL) throws {
+        self.script = script
+        var page: Result<ProductPage, PageLoadError>
+        switch script.pageFailure {
+        case .blocked: page = .failure(.blocked(status: 403))
+        case .unreachable: page = .failure(.unreachable("the made-up site is down"))
+        case .hangs: page = .failure(.timedOut)
+        case nil:
+            guard let name = script.page else { throw ListingScriptError.noPage }
+            var decoded = try JSONDecoder().decode(
+                ProductPage.self, from: Data(contentsOf: fixtures.root.appending(path: name)))
+            if script.withoutPageModels {
+                decoded.arLinks = []
+                decoded.modelViewers = []
+                decoded.jsonLD = decoded.jsonLD.map { $0.replacingOccurrences(of: "3DModel", with: "MadeUpNothing") }
+            }
+            page = .success(decoded)
+        }
+        let transport = StandInTransport()
+        var stats: [String: PhotoStats] = [:]
+        if case .success(let loaded) = page {
+            for (index, photo) in ListingParser.parse(loaded).photos.enumerated() {
+                let value =
+                    index < script.photoStats.count
+                    ? script.photoStats[index]
+                    : PhotoStats(pixelWidth: 1600, pixelHeight: 1000, borderWhiteness: 0.2, coverage: 0.95)
+                let clean = ProductPhotoRanking.isClean(value)
+                transport.stub(photo.absoluteString, .file(clean ? assets.productPhoto : assets.roomPhoto))
+                stats[photo.lastPathComponent] = value
+            }
+        }
+        let generator: StandInGenerator? =
+            switch script.generator {
+            case .done: StandInGenerator(.done(model: assets.generatedModel))
+            case .running: StandInGenerator(.running)
+            case .failing: StandInGenerator(.failing)
+            case .none: nil
+            }
+        self.generator = generator
+        spending = StandInSpending(capUSD: script.capUSD, spentUSD: script.spentUSD)
+        services = ListingServices(
+            pageLoader: script.pageFailure == .hangs ? HangingPageLoader() : StandInPageLoader(result: page),
+            transport: transport,
+            catalog: LocalProductCatalog(url: catalogURL),
+            preparer: StandInPreparer(working: assets.model, workingTriangles: 12_000), generator: generator,
+            spending: generator == nil ? nil : spending, photos: StandInPhotoSampler(stats), extractor: nil)
+    }
+
+    /// The script at `url`, read with the fixtures found from the current directory.
+    public init(scriptAt url: URL, assets: Assets, catalogURL: URL) throws {
+        let script = try ContractCoding.decoder.decode(ListingScript.self, from: Data(contentsOf: url))
+        try self.init(script: script, fixtures: try FixtureCatalog(), assets: assets, catalogURL: catalogURL)
+    }
+}
+
+public enum ListingScriptError: Error, Sendable, Equatable, CustomStringConvertible {
+    case noPage
+
+    public var description: String { "The listing script names no page and no page failure." }
+}
+
+/// A page loader that never returns a page: it waits until its task is canceled.
+struct HangingPageLoader: ProductPageLoading {
+    func load(_ url: URL, progress: @escaping @Sendable (PageLoadProgress) -> Void) async throws(PageLoadError)
+        -> ProductPage
+    {
+        progress(.loading)
+        while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(50)) }
+        throw .timedOut
+    }
+}

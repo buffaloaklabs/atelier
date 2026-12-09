@@ -1,0 +1,476 @@
+import AtelierCore
+import Foundation
+
+/// A product page read: the listing, the piece form's proposal from it, and what was noticed on the way.
+public struct ListingReview: Sendable, Equatable {
+    public var listing: ProductListing
+    public var proposal: PieceFormProposal
+    public var notes: [String]
+
+    public init(listing: ProductListing, proposal: PieceFormProposal, notes: [String]) {
+        self.listing = listing
+        self.proposal = proposal
+        self.notes = notes
+    }
+}
+
+/// A paid generation offered to the owner: the photos to choose from, the one preselected, and the price against the
+/// month's cap.
+public struct GenerationOffer: Sendable, Equatable {
+    /// Downloaded photos, at most `ListingJob.maximumPhotos`.
+    public var photos: [URL]
+    public var stats: [PhotoStats?]
+    public var preselected: Int?
+    public var estimate: Money
+    public var monthToDate: Money
+    public var cap: Money
+
+    public init(
+        photos: [URL], stats: [PhotoStats?], preselected: Int?, estimate: Money, monthToDate: Money, cap: Money
+    ) {
+        self.photos = photos
+        self.stats = stats
+        self.preselected = preselected
+        self.estimate = estimate
+        self.monthToDate = monthToDate
+        self.cap = cap
+    }
+}
+
+/// The owner's consent to one paid generation from one photo at one price. Only `ListingJob.confirm(photo:)` makes
+/// one, so nothing generates without the owner's choice (decision 446).
+public struct GenerationConsent: Sendable, Equatable {
+    public let photo: URL
+    public let estimate: Money
+    public let options: GenerationOptions
+
+    fileprivate init(photo: URL, estimate: Money, options: GenerationOptions) {
+        self.photo = photo
+        self.estimate = estimate
+        self.options = options
+    }
+}
+
+/// Where a product's model came from, or why none was found, with a sentence for each step passed over.
+public struct ModelSearch: Sendable, Equatable {
+    public enum Result: Sendable, Equatable {
+        case inCatalog(CatalogEntry)
+        case generatedEarlier(CatalogEntry)
+        /// Generated just now, after the owner confirmed the offer.
+        case generated(CatalogEntry)
+        case fromPage(CatalogEntry)
+        case libraryMatch(LibraryOffer)
+        case offerGeneration(GenerationOffer)
+        case none(reason: String)
+    }
+
+    public var result: Result
+    public var notes: [String]
+
+    public init(result: Result, notes: [String]) {
+        self.result = result
+        self.notes = notes
+    }
+
+    /// The entry found, when one was.
+    public var entry: CatalogEntry? {
+        switch result {
+        case .inCatalog(let entry), .generatedEarlier(let entry), .generated(let entry), .fromPage(let entry): entry
+        default: nil
+        }
+    }
+}
+
+/// Why a listing job stopped, in the words the sheet shows.
+public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible {
+    case pageUnreadable(String)
+    /// The page showed no product, or refused to show itself: the owner can paste the description and drop photos.
+    case noProduct(String)
+    case capReached(String)
+    case generation(GenerationError)
+    /// Canceled after the service accepted the task, which it will charge for.
+    case canceledAfterCharge
+    case canceled
+    case catalog(String)
+    case modelUnusable(String)
+
+    public var description: String {
+        switch self {
+        case .pageUnreadable(let reason): reason
+        case .noProduct(let reason):
+            "\(reason) Paste the product's description into the piece sheet, and drop its photos here to generate a model."
+        case .capReached(let sentence): sentence
+        case .generation(let error): error.description
+        case .canceledAfterCharge:
+            "Tripo finishes this model and charges for it; Drawing Room downloads it the next time you add this product, "
+                + "within 7 days."
+        case .canceled: "Canceled."
+        case .catalog(let reason): reason
+        case .modelUnusable(let reason): reason
+        }
+    }
+}
+
+/// Adding a piece from a product page, one step at a time (decision 446): read the page, find or make its model in
+/// order (the catalog, a generation paid for earlier, the page's own model, a library, then a generation the owner
+/// confirms), and catalog what was found. Each step returns what the sheet shows.
+public actor ListingJob {
+    /// The most photos downloaded for the picker: 12, each at most 20 MB.
+    public static let maximumPhotos = 12
+    public static let maximumPhotoBytes: Int64 = 20 * 1024 * 1024
+
+    public let url: URL
+    private let services: ListingServices
+    private let workFolder: URL
+    private let now: @Sendable () -> Date
+    private var review: ListingReview?
+    private var droppedIdentifiers: [ProductIdentifier]?
+    /// The last generation offered, which `confirm(photo:)` reads.
+    private var lastOffer: GenerationOffer?
+
+    public init(url: URL, services: ListingServices, workFolder: URL, now: @escaping @Sendable () -> Date = { Date() })
+    {
+        self.url = url
+        self.services = services
+        self.workFolder = workFolder
+        self.now = now
+    }
+
+    // MARK: Reading
+
+    /// Loads and reads the page, and with a model and an extractor makes the one counted extraction call.
+    public func read(extractionModel: String?) async throws(ListingFailure) -> ListingReview {
+        let page: ProductPage
+        do {
+            page = try await services.pageLoader.load(url) { _ in }
+        } catch {
+            switch error {
+            case .canceled: throw .canceled
+            case .blocked: throw .noProduct(error.description)
+            default: throw .pageUnreadable(error.description)
+            }
+        }
+        let listing = ListingParser.parse(page)
+        guard listing.name != nil || !listing.identifiers.isEmpty else {
+            throw .noProduct("The page shows no product Drawing Room can read.")
+        }
+        var notes = listing.notes
+        var extracted: PieceFormProposal?
+        if let extractionModel, let extractor = services.extractor {
+            do {
+                extracted = try await extractor.propose(
+                    from: ListingProposal.description(for: listing), modelName: extractionModel)
+            } catch {
+                notes.append("The model's reading was skipped: \(error.description)")
+            }
+        }
+        let review = ListingReview(
+            listing: listing, proposal: ListingProposal.merged(listing: listing, extracted: extracted), notes: notes)
+        self.review = review
+        return review
+    }
+
+    /// The product's identifiers: the page's, else the pasted address's canonical form.
+    private var identifiers: [ProductIdentifier] {
+        if let found = review?.listing.identifiers, !found.isEmpty { return found }
+        if let droppedIdentifiers { return droppedIdentifiers }
+        return ProductIdentifier.canonicalURL(url.absoluteString).map { [$0] } ?? []
+    }
+
+    private var productName: String {
+        review?.proposal.name ?? review?.listing.name ?? url.host() ?? "Product"
+    }
+
+    // MARK: Finding a model
+
+    /// Finds the product's model in order; `progress` says what it is doing.
+    public func findModel(progress: @escaping @Sendable (String) -> Void = { _ in }) async -> ModelSearch {
+        var notes: [String] = []
+        let identifiers = identifiers
+        // 1. The catalog.
+        if !identifiers.isEmpty {
+            do {
+                if let entry = try services.catalog.entry(matching: identifiers) {
+                    let updated =
+                        (try? services.catalog.record(identifiers: identifiers, price: priceSighting, in: entry.id))
+                    return ModelSearch(result: .inCatalog(updated ?? entry), notes: notes)
+                }
+            } catch {
+                notes.append(error.description)
+            }
+        }
+        // 2. A generation paid for earlier and not yet downloaded.
+        if let generator = services.generator, !identifiers.isEmpty,
+            let pending = try? services.catalog.pending(matching: identifiers, now: now())
+        {
+            progress("Downloading the model generated earlier…")
+            do {
+                let entry = try await finish(pending: pending, generator: generator)
+                return ModelSearch(result: .generatedEarlier(entry), notes: notes)
+            } catch {
+                notes.append("The model generated earlier could not be downloaded: \(error.description)")
+            }
+        }
+        // 3. The page's own model.
+        if let links = review?.listing.pageModels, !links.isEmpty {
+            progress("Fetching the page's model…")
+            do {
+                let prepared = try await services.preparer.prepare(
+                    links, workFolder: workFolder.appending(path: "page-model"), progress: progress)
+                notes += prepared.notes
+                let entry = try catalog(
+                    provenance: .pageModel(url: prepared.source.url), working: prepared.working, full: prepared.full,
+                    frontTurn: 0)
+                return ModelSearch(result: .fromPage(entry), notes: notes)
+            } catch let error as ModelPreparationError {
+                if case .noUsableModel(let sentences) = error {
+                    notes += sentences
+                } else {
+                    notes.append(error.description)
+                }
+            } catch let error as ListingFailure {
+                notes.append(error.description)
+            } catch {
+                notes.append(String(describing: error))
+            }
+        } else if review != nil {
+            notes.append("The page has no 3D model.")
+        }
+        // 4. A library's exact match.
+        if let library = services.library {
+            progress("Searching the model library…")
+            if let offer = await library.search(
+                identifiers: identifiers, name: productName, maker: review?.listing.maker)
+            {
+                return ModelSearch(result: .libraryMatch(offer), notes: notes)
+            }
+            notes.append(
+                "No library match for \([review?.listing.maker, productName].compactMap { $0 }.joined(separator: " "))."
+            )
+        }
+        // 5. A generation the owner confirms.
+        guard services.generator != nil, services.spending != nil else {
+            return ModelSearch(result: .none(reason: "Generating a model is not available."), notes: notes)
+        }
+        let photos = review?.listing.photos ?? []
+        guard !photos.isEmpty else {
+            return ModelSearch(
+                result: .none(
+                    reason: "The page has no photos to generate a model from. Drop the product's photos here."),
+                notes: notes)
+        }
+        progress("Downloading the photos…")
+        let downloaded = await download(photos: photos)
+        guard !downloaded.isEmpty else {
+            return ModelSearch(result: .none(reason: "None of the page's photos could be downloaded."), notes: notes)
+        }
+        guard let offer = await makeOffer(downloaded) else {
+            return ModelSearch(result: .none(reason: "This month's spend could not be read."), notes: notes)
+        }
+        return ModelSearch(result: .offerGeneration(offer), notes: notes)
+    }
+
+    /// The owner's own photos, dropped on the sheet when the page gave none or could not be read: copied into the work
+    /// folder and offered for generation, the product keyed by the pasted address when the page gave no identifier.
+    public func offer(droppedPhotos: [URL]) async -> GenerationOffer? {
+        if review?.listing.identifiers.isEmpty ?? true {
+            droppedIdentifiers = ProductIdentifier.canonicalURL(url.absoluteString).map { [$0] } ?? []
+        }
+        let folder = workFolder.appending(path: "dropped-photos")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var copies: [URL] = []
+        for (index, photo) in droppedPhotos.prefix(Self.maximumPhotos).enumerated() {
+            let size = (try? photo.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            guard size > 0, Int64(size) <= Self.maximumPhotoBytes else { continue }
+            let copy = folder.appending(path: "\(index)-\(photo.lastPathComponent)")
+            try? FileManager.default.removeItem(at: copy)
+            if (try? FileManager.default.copyItem(at: photo, to: copy)) != nil { copies.append(copy) }
+        }
+        guard !copies.isEmpty else { return nil }
+        return await makeOffer(copies)
+    }
+
+    private func makeOffer(_ photos: [URL]) async -> GenerationOffer? {
+        guard let generator = services.generator, let spending = services.spending else { return nil }
+        var stats: [PhotoStats?] = []
+        for photo in photos { stats.append(await services.photos.stats(of: photo)) }
+        let known = stats.enumerated().compactMap { index, value in value.map { (index, $0) } }
+        let preselected = ProductPhotoRanking.preselected(known.map(\.1)).map { known[$0].0 }
+        guard let spent = try? await spending.monthToDate(), let cap = try? await spending.cap() else { return nil }
+        let offer = GenerationOffer(
+            photos: photos, stats: stats, preselected: preselected, estimate: generator.estimate(GenerationOptions()),
+            monthToDate: spent, cap: cap)
+        lastOffer = offer
+        return offer
+    }
+
+    private func download(photos: [URL]) async -> [URL] {
+        let folder = workFolder.appending(path: "photos")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var files: [URL] = []
+        for (index, photo) in photos.prefix(Self.maximumPhotos).enumerated() {
+            guard photo.scheme == "https" || photo.scheme == "http" else { continue }
+            let name = photo.lastPathComponent.isEmpty ? "photo" : photo.lastPathComponent
+            let file = folder.appending(path: "\(index)-\(name)")
+            do {
+                try await services.transport.download(photo, to: file, maximumBytes: Self.maximumPhotoBytes) { _ in }
+                files.append(file)
+            } catch {
+                continue
+            }
+        }
+        return files
+    }
+
+    // MARK: Generating
+
+    /// The owner's consent to generate from photo `index` of the last offer at its price; `nil` when there is no such
+    /// photo.
+    public func confirm(photo index: Int, options: GenerationOptions = GenerationOptions()) -> GenerationConsent? {
+        guard let offer = lastOffer, offer.photos.indices.contains(index), let generator = services.generator else {
+            return nil
+        }
+        return GenerationConsent(photo: offer.photos[index], estimate: generator.estimate(options), options: options)
+    }
+
+    /// Generates the model the owner consented to: reserved against the cap, submitted (released when refused), recorded
+    /// as pending, waited for, prepared, cataloged as generated, its cost settled and the pending record removed.
+    /// Canceled after submission, the pending record and the reservation stay (P8) and `.canceledAfterCharge` is thrown.
+    public func generate(
+        _ consent: GenerationConsent, progress: @escaping @Sendable (GenerationProgress) -> Void = { _ in }
+    ) async throws(ListingFailure) -> CatalogEntry {
+        guard let generator = services.generator, let spending = services.spending else {
+            throw .generation(.noKey(.noReference))
+        }
+        let reservation: SpendingReservation
+        do {
+            reservation = try await spending.reserve(estimate: consent.estimate, service: generator.service)
+        } catch {
+            if case .capReached(let sentence) = error { throw .capReached(sentence) }
+            throw .catalog(error.description)
+        }
+        let submitted: SubmittedGeneration
+        do {
+            submitted = try await generator.submit(photo: consent.photo, options: consent.options)
+        } catch {
+            await spending.release(reservation)
+            if error == .canceled { throw .canceled }
+            throw .generation(error)
+        }
+        let pending = PendingGeneration(
+            taskID: submitted.taskID, service: generator.service, identifiers: identifiers, name: productName,
+            maker: review?.listing.maker, productURL: review?.listing.productURL ?? url.absoluteString,
+            photoURL: consent.photo.lastPathComponent, estimate: consent.estimate, ledgerReservationID: reservation.id,
+            submittedAt: submitted.submittedAt)
+        try? services.catalog.addPending(pending)
+        return try await finish(pending: pending, generator: generator, progress: progress)
+    }
+
+    /// Waits for a submitted generation and catalogs its model, settling its cost by the pending record's reservation.
+    private func finish(
+        pending: PendingGeneration, generator: any ModelGenerating,
+        progress: @escaping @Sendable (GenerationProgress) -> Void = { _ in }
+    ) async throws(ListingFailure) -> CatalogEntry {
+        let reservation = pending.ledgerReservationID.map {
+            SpendingReservation(id: $0, service: pending.service, estimate: pending.estimate)
+        }
+        let generated: GeneratedModel
+        do {
+            generated = try await generator.wait(
+                for: SubmittedGeneration(taskID: pending.taskID, submittedAt: pending.submittedAt),
+                into: workFolder.appending(path: "generated-\(pending.taskID)"), progress: progress)
+        } catch {
+            switch error {
+            case .canceled: throw .canceledAfterCharge
+            case .ended:
+                if let reservation, let spending = services.spending {
+                    await spending.settle(reservation, cost: Money(amount: 0, currency: "USD"))
+                }
+                try? services.catalog.removePending(taskID: pending.taskID)
+            case .expired:
+                if let reservation, let spending = services.spending {
+                    await spending.settle(reservation, cost: pending.estimate)
+                }
+                try? services.catalog.removePending(taskID: pending.taskID)
+            default: break
+            }
+            throw .generation(error)
+        }
+        if let reservation, let spending = services.spending {
+            await spending.settle(reservation, cost: generated.cost)
+        }
+        let prepared: PreparedModelFile
+        do {
+            prepared = try await services.preparer.prepare(
+                file: generated.file, workFolder: workFolder.appending(path: "generated-levels-\(pending.taskID)"))
+        } catch {
+            throw .modelUnusable(error.description)
+        }
+        let entry = try catalog(
+            provenance: .generated(
+                service: generator.service, model: "v3.1-20260211", requestID: pending.taskID, cost: generated.cost,
+                at: now()),
+            working: prepared.working, full: prepared.full, frontTurn: generated.frontTurnDegrees,
+            identifiers: pending.identifiers.compactMap(ProductIdentifier.init(key:)), name: pending.name,
+            maker: pending.maker, productURL: pending.productURL)
+        try? services.catalog.removePending(taskID: pending.taskID)
+        return entry
+    }
+
+    /// Downloads a library's model the owner accepted and catalogs it.
+    public func acceptLibrary(_ offer: LibraryOffer, progress: @escaping @Sendable (String) -> Void = { _ in })
+        async throws(ListingFailure) -> CatalogEntry
+    {
+        guard let library = services.library else { throw .modelUnusable("No model library is available.") }
+        progress("Downloading the library's model…")
+        let file: URL
+        do {
+            file = try await library.download(offer, into: workFolder.appending(path: "library"))
+        } catch {
+            throw .modelUnusable(error.description)
+        }
+        let prepared: PreparedModelFile
+        do {
+            prepared = try await services.preparer.prepare(
+                file: file, workFolder: workFolder.appending(path: "library-levels"))
+        } catch {
+            throw .modelUnusable(error.description)
+        }
+        return try catalog(
+            provenance: .libraryModel(
+                library: offer.library, itemID: offer.itemID, license: offer.license, url: offer.url),
+            working: prepared.working, full: prepared.full, frontTurn: 0)
+    }
+
+    // MARK: Cataloging
+
+    private var priceSighting: PriceSighting? {
+        guard let price = review?.proposal.price?.money ?? review?.listing.price?.value else { return nil }
+        return PriceSighting(price: price, seenAt: now(), pageURL: review?.listing.productURL ?? url.absoluteString)
+    }
+
+    private func catalog(
+        provenance: CatalogProvenance, working: URL, full: URL?, frontTurn: Double,
+        identifiers givenIdentifiers: [ProductIdentifier]? = nil, name givenName: String? = nil,
+        maker givenMaker: String? = nil, productURL givenURL: String? = nil
+    ) throws(ListingFailure) -> CatalogEntry {
+        let proposal = review?.proposal
+        var dimensions: ItemSize?
+        if let width = proposal?.width?.meters, let depth = proposal?.depth?.meters,
+            let height = proposal?.height?.meters
+        {
+            dimensions = ItemSize(width: width, depth: depth, height: height)
+        }
+        let draft = CatalogEntryDraft(
+            identifiers: givenIdentifiers ?? identifiers, name: givenName ?? productName,
+            maker: givenMaker ?? proposal?.maker ?? review?.listing.maker, dimensions: dimensions, price: priceSighting,
+            productURL: givenURL ?? review?.listing.productURL ?? url.absoluteString,
+            photoURLs: (review?.listing.photos ?? []).map(\.absoluteString), provenance: provenance,
+            frontTurnDegrees: frontTurn)
+        do {
+            return try services.catalog.add(draft, workingModel: working, fullModel: full, photos: [])
+        } catch {
+            throw .catalog(error.description)
+        }
+    }
+}
