@@ -309,8 +309,12 @@
         @ObservationIgnored var canvasTextScaleTask: Task<Void, Never>?
         /// Counts the choices started, so a choice clears `canvasTextScaleTask` only while it is still the newest.
         @ObservationIgnored var canvasTextScaleGeneration = 0
-        /// The variants shown, edited and reference, when the text scale was chosen; it is chosen again for others.
-        @ObservationIgnored var canvasTextScaleVariants: [String] = []
+        /// The room and variants shown when the text scale was chosen (`shownPlanKeys`); it is chosen again for others.
+        @ObservationIgnored var canvasTextScaleKeys: [String] = []
+        /// How many text scales were adopted, for tests.
+        @ObservationIgnored var canvasTextScaleAdoptions = 0
+        /// For tests: awaited after a choice is computed and before it is adopted.
+        @ObservationIgnored var beforeAdoptingCanvasTextScale: (@MainActor () async -> Void)?
 
         /// The plans drawn on the canvas, by `slug/variant`, with the layout and report each was built from.
         @ObservationIgnored private var scenes: [String: CachedScene] = [:]
@@ -655,6 +659,14 @@
                 key: "canvas|\(canvasTextScale.current)|" + shown.joined(separator: "|"),
                 layouts: shown.compactMap { openedSession($0)?.layout },
                 scenes: { shown.compactMap(self.planScene(for:)) })
+        }
+
+        /// Forgets the fitted regions measured at `textScale`, once the canvas no longer draws at it, so the caches hold
+        /// the regions at a text scale of 1 and at the current one only (decision 420).
+        func dropRegions(atTextScale textScale: Double) {
+            guard textScale != 1, textScale != canvasTextScale.current else { return }
+            layoutRegions = layoutRegions.filter { !$0.key.hasPrefix("canvas|\(textScale)|") }
+            roomRegions = roomRegions.filter { !$0.key.hasSuffix("|\(textScale)") }
         }
 
         /// `canvasRegion` at a text scale of 1: the region the canvas's fitted scale is measured over when it chooses

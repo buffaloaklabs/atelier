@@ -104,6 +104,84 @@
             #expect(model.canvasTextScale.current == first)
             await model.waitForCanvasTextScale()
             #expect(model.canvasTextScale.current == PlanTextScale.textScale(viewportScale: 1))
+            // The first choice and the settled one; the two sizes passed through were never adopted.
+            #expect(model.canvasTextScaleAdoptions == 2)
+        }
+
+        @Test func theFirstChoiceIsMadeDuringADragAndRedrawsIt() async throws {
+            // A drag begun before the canvas is measured, as `--drag` does, still gets its text scale.
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            model.beginDrag(itemID: "armchair-1", at: start)
+            model.drag(to: start + Vec2(x: 0.05, z: 0))
+            await model.waitForLiveCheck(generation: 1)
+            #expect(model.dragScene?.textScale == 1)
+            model.canvasFitted(viewportScale: 2.4)
+            await model.waitForCanvasTextScale()
+            let chosen = try #require(PlanTextScale.textScale(viewportScale: 2.4))
+            #expect(model.canvasTextScale.current == chosen)
+            #expect(model.isDragging)
+            #expect(model.displayedScene?.textScale == chosen)
+            await model.endDrag()
+        }
+
+        @Test func anotherRoomGetsItsOwnChoice() async throws {
+            let model = StudioModel(house: try fixtureHouse(), playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.canvasFitted(viewportScale: 2)
+            await model.waitForCanvasTextScale()
+            #expect(model.canvasTextScaleAdoptions == 1)
+            // `office-small` has a `good` layout too: the same variant name at the same scale is still another plan.
+            model.selectRoom("office-small")
+            await model.waitForVariants()
+            #expect(model.activeVariant == "good")
+            model.canvasFitted(viewportScale: 2)
+            await model.waitForCanvasTextScale()
+            #expect(model.canvasTextScaleAdoptions == 2)
+            #expect(model.canvasTextScaleKeys.first == "office-small")
+        }
+
+        @Test func aChoiceForOneRoomIsNotAdoptedInAnother() async throws {
+            let model = StudioModel(house: try fixtureHouse(), playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            // The room changes after the choice for `living-rect` is computed and before it is adopted.
+            model.beforeAdoptingCanvasTextScale = { [model] in
+                model.beforeAdoptingCanvasTextScale = nil
+                model.selectRoom("office-small")
+            }
+            model.canvasFitted(viewportScale: 2)
+            await model.waitForCanvasTextScale()
+            #expect(model.canvasTextScaleAdoptions == 0)
+            #expect(model.canvasTextScale.fittedScale == nil)
+            #expect(model.canvasTextScale.current == 1)
+        }
+
+        @Test func anOutdatedChoiceIsThrownAway() async throws {
+            let model = try await openLivingRect()
+            // A new size arrives while the first choice is computed: only the newer one is adopted.
+            model.beforeAdoptingCanvasTextScale = { [model] in
+                model.beforeAdoptingCanvasTextScale = nil
+                model.canvasFitted(viewportScale: 1)
+            }
+            model.canvasFitted(viewportScale: 2.4)
+            await model.waitForCanvasTextScale()
+            #expect(model.canvasTextScaleAdoptions == 1)
+            #expect(model.canvasTextScale.fittedScale == 1)
+            #expect(model.canvasTextScale.current == PlanTextScale.textScale(viewportScale: 1))
+        }
+
+        @Test func theFittedScaleIsMeasuredOverTheRegionAtATextScaleOfOne() async throws {
+            // The scale the canvas reports does not depend on the text scale chosen, so a choice cannot feed back.
+            let model = try await openLivingRect()
+            model.referenceVariant = "no-lamps"
+            let atOne = try #require(model.canvasRegion)
+            model.canvasFitted(viewportScale: 2.4)
+            await model.waitForCanvasTextScale()
+            #expect(model.canvasTextScale.current != 1)
+            #expect(model.baseCanvasRegion == atOne)
+            #expect(model.canvasRegion != atOne)
         }
 
         @Test func aDragHoldsTheTextScaleUntilItEnds() async throws {

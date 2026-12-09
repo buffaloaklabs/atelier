@@ -29,7 +29,21 @@ struct PlanTextScaleTests {
         let largest = try #require(PlanOptions.labelSizes(for: .blueprint).first)
         #expect(abs(try #require(candidates.first) * largest - PlanTextScale.targetPoints) < 1e-9)
         #expect(abs(try #require(candidates.last) * largest - PlanTextScale.floorPoints) < 1e-9)
-        #expect(zip(candidates, candidates.dropFirst()).allSatisfy { $0 > $1 })
+        // No two neighbors within `nearFloor` of each other: none builds nearly the plan of the next.
+        #expect(zip(candidates, candidates.dropFirst()).allSatisfy { $0 > $1 * (1 + PlanTextScale.nearFloor) })
+    }
+
+    @Test func aStoppedChoiceChoosesNothing() {
+        var tried = 0
+        let chosen = PlanTextScale.choose(
+            from: [2.0, 1.8, 1.6],
+            shouldStop: { tried == 1 },
+            unplaced: { _ in
+                tried += 1
+                return 1
+            })
+        #expect(chosen == nil)
+        #expect(tried == 1)
     }
 
     @Test func theLargestScaleWithTheFewestUnplacedLabelsIsChosen() {

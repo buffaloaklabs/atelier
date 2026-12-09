@@ -356,17 +356,26 @@
         /// How long the canvas waits after a resize before choosing its text scale again.
         static let canvasTextScaleDebounce = Duration.milliseconds(150)
 
-        /// The variants the canvas shows, edited and reference, as `canvasTextScaleVariants` records them.
-        var shownVariantKeys: [String] {
-            [activeVariant, referenceVariant].map { $0 ?? "" }
+        /// What the canvas shows, as `canvasTextScaleKeys` records it: the room, the variant edited and the reference.
+        /// A room's variants often share names (`good`), so the room is part of it.
+        var shownPlanKeys: [String] {
+            [selectedRoom, activeVariant, referenceVariant].map { $0 ?? "" }
+        }
+
+        /// Whether the text scale may be chosen now: outside a drag, or during one before the first choice, which a
+        /// drag begun before the canvas was measured (`--drag`) would otherwise hold at 1 (decision 420).
+        private var mayChooseCanvasTextScale: Bool {
+            drag == nil || canvasTextScale.fittedScale == nil
         }
 
         /// The canvas was fitted at `viewportScale` view points per scene unit: chooses the text scale its plans are
         /// built at again when the scale moved by more than `PlanTextScale.tolerance` from the one it chose for, or
-        /// the canvas shows other variants. The first choice is made at once; a later one after
-        /// `canvasTextScaleDebounce`, the newest winning, and never during a drag, whose end makes it instead.
+        /// the canvas shows another room or other variants. The first choice is made at once, even during a drag; a
+        /// later one after `canvasTextScaleDebounce`, the newest winning, and never during a drag, whose end makes it
+        /// instead.
         func canvasFitted(viewportScale: Double) {
-            let changed = canvasTextScaleVariants != shownVariantKeys && viewportScale > 0 && viewportScale.isFinite
+            let changed =
+                canvasTextScaleKeys != shownPlanKeys && viewportScale > 0 && viewportScale.isFinite
             guard changed || canvasTextScale.needsChoosing(viewportScale: viewportScale) else {
                 canvasTextScaleTask?.cancel()
                 canvasTextScaleTask = nil
@@ -376,7 +385,7 @@
             pendingCanvasScale = viewportScale
             canvasTextScaleTask?.cancel()
             canvasTextScaleTask = nil
-            guard drag == nil else { return }
+            guard mayChooseCanvasTextScale else { return }
             let delay = canvasTextScale.fittedScale == nil ? nil : StudioModel.canvasTextScaleDebounce
             canvasTextScaleGeneration += 1
             let generation = canvasTextScaleGeneration
@@ -391,14 +400,16 @@
         /// Chooses the text scale for the waiting fitted scale off the main actor: the largest of
         /// `PlanTextScale.candidates` at which the plans shown leave no more labels unplaced than any candidate does
         /// (`PlanTextScale.choose`), so a room drawn too small for its labels at the target size takes smaller text.
+        /// The work stops when the choice is canceled, and its result is thrown away unless the fitted scale, the room
+        /// and the variants shown are still those it was made for.
         private func chooseCanvasTextScale() async {
-            guard drag == nil, let scale = pendingCanvasScale else { return }
-            let variants = shownVariantKeys
+            guard mayChooseCanvasTextScale, let scale = pendingCanvasScale else { return }
+            let keys = shownPlanKeys
             let plans = [activeVariant, referenceVariant].compactMap { $0 }.compactMap(openedSession)
                 .map { (room: $0.room.room, layout: $0.layout, report: $0.report) }
             let candidates = PlanTextScale.candidates(viewportScale: scale)
-            let chosen = await Task.detached(priority: .userInitiated) {
-                PlanTextScale.choose(from: candidates) { textScale in
+            let work = Task.detached(priority: .userInitiated) {
+                PlanTextScale.choose(from: candidates, shouldStop: { Task.isCancelled }) { textScale in
                     var options = StudioModel.planOptions
                     options.textScale = textScale
                     return plans.reduce(0) { count, plan in
@@ -407,18 +418,74 @@
                         return count + scene.unplacedLabels.count
                     }
                 }
-            }.value
-            guard !Task.isCancelled, drag == nil, pendingCanvasScale == scale, let chosen else { return }
+            }
+            let chosen = await withTaskCancellationHandler {
+                await work.value
+            } onCancel: {
+                work.cancel()
+            }
+            if let beforeAdopting = beforeAdoptingCanvasTextScale { await beforeAdopting() }
+            guard !Task.isCancelled, mayChooseCanvasTextScale, pendingCanvasScale == scale, shownPlanKeys == keys,
+                let chosen
+            else { return }
+            let previous = canvasTextScale.current
             pendingCanvasScale = nil
-            canvasTextScaleVariants = variants
+            canvasTextScaleKeys = keys
             canvasTextScale.adopt(chosen, fittedScale: scale)
+            canvasTextScaleAdoptions += 1
+            if previous != chosen {
+                dropRegions(atTextScale: previous)
+                redrawAtNewTextScale()
+            }
         }
 
-        /// Returns once no choice of the canvas's text scale is waiting or under way: a screenshot awaits it.
+        /// The scenes the model holds rather than builds on demand, built again at the new text scale: the releases
+        /// still landing, and during a drag the drag's scene, so nothing is drawn at the old scale over the new region.
+        private func redrawAtNewTextScale() {
+            let options = canvasPlanOptions
+            for index in pendingReleases.indices {
+                let release = pendingReleases[index]
+                guard let session = sessions[release.key] else { continue }
+                var scene = PlanSceneBuilder.build(
+                    room: session.room.room, layout: release.layout, report: release.report, options: options)
+                scene.bounds = release.scene.bounds
+                pendingReleases[index].scene = scene
+            }
+            if drag != nil {
+                if liveCheck != nil {
+                    rebuildDragScene()
+                } else if dragScene != nil, let layout = dragSceneLayout, let session {
+                    var scene = PlanSceneBuilder.build(
+                        room: session.room.room, layout: layout, report: releaseReport, options: options)
+                    if let dragBounds { scene.bounds = dragBounds }
+                    dragScene = scene
+                }
+            } else if !pendingReleases.isEmpty {
+                showLatestRelease()
+            }
+        }
+
+        /// Returns once no choice of the canvas's text scale is waiting or under way: a test awaits it.
         func waitForCanvasTextScale() async {
             while let task = canvasTextScaleTask {
                 await task.value
                 if canvasTextScaleTask == nil || task == canvasTextScaleTask { break }
+            }
+        }
+
+        /// Returns once the canvas has a text scale chosen and no choice is waiting or under way, or after `limit`: a
+        /// screenshot awaits it, since the canvas may not have reported its size yet. Returns at once outside the edit
+        /// mode or with no layout shown, where there is no canvas to measure.
+        func waitForFirstCanvasTextScale(limit: Duration = .seconds(10)) async {
+            let clock = ContinuousClock()
+            let deadline = clock.now + limit
+            while mode == .edit, activeVariant != nil, clock.now < deadline {
+                if let task = canvasTextScaleTask {
+                    await task.value
+                    continue
+                }
+                if canvasTextScale.fittedScale != nil, pendingCanvasScale == nil { return }
+                try? await Task.sleep(for: .milliseconds(50))
             }
         }
 

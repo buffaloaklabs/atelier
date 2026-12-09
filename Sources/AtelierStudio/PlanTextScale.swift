@@ -18,6 +18,8 @@ public struct PlanTextScale: Sendable, Equatable {
     public static let floorPoints = 8.0
     /// Each smaller size tried is this fraction of the one before.
     public static let step = 0.9
+    /// How close above the floor a step may come before the floor takes its place, as a fraction of the floor.
+    public static let nearFloor = 0.03
     /// The text scales allowed: past these the text would be larger than the room or smaller than a few points.
     public static let range = 0.2...5.0
     /// A pane whose fitted scale is within this fraction of the one the text scale was chosen for keeps it.
@@ -49,7 +51,8 @@ public struct PlanTextScale: Sendable, Equatable {
     public static func candidates(viewportScale: Double, look: PlanOptions.Look = .blueprint) -> [Double] {
         var scales: [Double] = []
         var points = targetPoints
-        while points > floorPoints + 1e-9 {
+        // A step within `nearFloor` of the floor would build nearly the same plan as the floor's: the floor stands in.
+        while points > floorPoints * (1 + nearFloor) {
             if let scale = textScale(viewportScale: viewportScale, points: points, look: look) { scales.append(scale) }
             points *= step
         }
@@ -62,9 +65,13 @@ public struct PlanTextScale: Sendable, Equatable {
     /// The largest of `candidates` whose plans leave no more labels unplaced than the fewest any candidate leaves:
     /// `unplaced` counts the labels without a clean spot in the pane's plans built at a text scale. The first
     /// candidate that leaves none is taken without trying the rest.
-    public static func choose(from candidates: [Double], unplaced: (Double) -> Int) -> Double? {
+    /// `shouldStop`, asked before each candidate, abandons the choice (`nil`).
+    public static func choose(
+        from candidates: [Double], shouldStop: () -> Bool = { false }, unplaced: (Double) -> Int
+    ) -> Double? {
         var counts: [(scale: Double, count: Int)] = []
         for scale in candidates {
+            if shouldStop() { return nil }
             let count = unplaced(scale)
             if count == 0 { return scale }
             counts.append((scale, count))

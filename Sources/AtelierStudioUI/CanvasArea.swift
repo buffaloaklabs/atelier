@@ -150,8 +150,8 @@
                     ) { _, scale in
                         model.canvasFitted(viewportScale: scale)
                     }
-                    // Other layouts shown can crowd the plan differently, so the text scale is chosen again for them.
-                    .onChange(of: model.shownVariantKeys) {
+                    // Another room or other layouts can crowd the plan differently, so the text scale is chosen again.
+                    .onChange(of: model.shownPlanKeys) {
                         model.canvasFitted(
                             viewportScale: PlanMapping(
                                 scene: scene, size: geometry.size, region: model.baseCanvasRegion
