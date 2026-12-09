@@ -34,8 +34,11 @@ let package = Package(
         .target(name: "AtelierDesigner", dependencies: ["AtelierCore"]),
         .target(name: "AtelierDesignerTestSupport", dependencies: ["AtelierDesigner"]),
         .target(name: "AtelierEvals", dependencies: ["AtelierCore", "AtelierDesigner"]),
-        // The only target that imports USDKit: a room and a layout as a USDZ file for Quick Look.
-        .target(name: "AtelierUSD", dependencies: ["AtelierCore"]),
+        // The only target that imports USDKit: a room and a layout as a USDZ file for Quick Look; and a piece's models
+        // converted and simplified (decisions 437 and 438).
+        .target(name: "AtelierUSD", dependencies: ["AtelierCore", "CMeshOptimizer"]),
+        // meshoptimizer v1.3, vendored unmodified with its MIT license (decision 436): `VERSION` names the commit.
+        .target(name: "CMeshOptimizer", exclude: ["LICENSE.md", "VERSION"]),
         // macOS only: SwiftPM cannot limit a target's platforms, so its sources sit inside `#if os(macOS)`.
         .target(
             name: "AtelierDevModels",
@@ -96,7 +99,8 @@ let package = Package(
         ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
         .testTarget(
-            name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"], resources: [.copy("Resources")]),
+            name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore", "CMeshOptimizer"],
+            resources: [.copy("Resources")]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
         .testTarget(
             name: "AtelierListingTests",
