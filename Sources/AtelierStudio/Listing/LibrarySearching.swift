@@ -2,7 +2,7 @@ import AtelierCore
 import Foundation
 
 /// A model library's exact match for a product, for the owner to confirm (decision 446). No library is built yet: the
-/// Sketchfab step is deferred (decision 449), so `ListingServices.library` is `nil` everywhere.
+/// Sketchfab step is deferred (decision 450), so `ListingServices.library` is `nil` everywhere.
 public struct LibraryOffer: Sendable, Equatable {
     public var library: String
     public var itemID: String

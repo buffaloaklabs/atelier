@@ -1,8 +1,8 @@
 import Foundation
 import Testing
 
-/// No test loads a real page, downloads from the web, reaches 1Password or calls Tripo (decisions 433, 440, 442 and 443):
-/// no file under `Tests/` names the live loader, transport, secret reader or generator, and every test that runs an
+/// No test loads a real page, downloads from the web, reaches the Keychain or calls Tripo (decisions 433, 440, 443 and
+/// 447): no file under `Tests/` names the live loader, transport, secret store or generator, and every test that runs an
 /// `atelier listing` command binds its stand-in.
 struct ListingGuardTests {
     private static let testsRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
@@ -47,13 +47,14 @@ struct ListingGuardTests {
         #expect(found.isEmpty, "\(found)")
     }
 
-    @Test func noTestReachesOnePassword() throws {
+    @Test func noTestReachesTheKeychain() throws {
         var found: [String] = []
-        let reference = try Regex("op://(?!Made-Up)")
         for (name, text) in try Self.testFiles() {
-            if text.contains("OnePasswordSecretReader" + ".live") { found.append("\(name): the live reader") }
-            if text.contains("\"op\", " + "\"read\"") { found.append("\(name): runs op read") }
-            if text.contains(reference) { found.append("\(name): a reference to a real vault") }
+            if text.contains("KeychainSecret" + "Store") { found.append("\(name): the live store") }
+            for call in ["SecItem" + "Add", "SecItem" + "CopyMatching", "SecItem" + "Update", "SecItem" + "Delete"]
+            where text.contains(call) {
+                found.append("\(name): \(call)")
+            }
         }
         #expect(found.isEmpty, "\(found)")
     }
@@ -72,7 +73,10 @@ struct ListingGuardTests {
         for (name, text) in try Self.testFiles() {
             let runsGenerate =
                 text.contains("\"listing\", " + "\"generate\"") || text.contains("ListingCommand.Generate" + ".parse(")
-            if runsGenerate, !text.contains("$generator" + ".withValue") {
+            let bindsAStandIn =
+                text.contains("$generator" + ".withValue")
+                || text.contains("$secrets" + ".withValue(InMemorySecretStore())")
+            if runsGenerate, !bindsAStandIn {
                 found.append("\(name): runs listing generate without binding the generator")
             }
         }

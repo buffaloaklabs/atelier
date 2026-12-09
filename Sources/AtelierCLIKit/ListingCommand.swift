@@ -36,9 +36,13 @@ public struct ListingCommand: AsyncParsableCommand {
         #endif
     }
 
-    /// What generates models: Tripo on macOS, through the settings' key reference. Tests bind a `StandInGenerator`
+    /// What generates models: Tripo on macOS, with the key in `secrets`. Tests bind a `StandInGenerator`
     /// (`noTestCallsTripo`).
     @TaskLocal public static var generator: (any ModelGenerating)? = nil
+
+    /// Where the Tripo key is kept: the Keychain when unbound (decision 447). Tests bind an `InMemorySecretStore`
+    /// (`noTestReachesTheKeychain`).
+    @TaskLocal public static var secrets: (any SecretStore)? = nil
 
     /// What caps generation in dollars: the budget ledger in the data directory when unbound.
     @TaskLocal public static var spending: (any GenerationSpending)? = nil
@@ -180,8 +184,9 @@ public struct ListingCommand: AsyncParsableCommand {
                 on (or takes --yes; without a terminal, --yes is required), reserves the price in the budget ledger, \
                 uploads the photo to Tripo, records the task as pending in the catalog, waits for the model, \
                 downloads it to tripo.glb and prepares working.usdz, and full.usdz when it has more detail. The key \
-                is read from 1Password by its reference when the call is made. Exit 0; 1 when the generation fails; \
-                2 without consent or on a usage error; 3 when the month's cap would be passed.
+                is the one entered in Drawing Room's Settings, read from the Keychain when the call is made; macOS \
+                may ask to allow it. Exit 0; 1 when the generation fails; 2 with no key saved, without consent or on \
+                a usage error; 3 when the month's cap would be passed.
                 """
         )
 
@@ -219,7 +224,13 @@ public struct ListingCommand: AsyncParsableCommand {
                 if let bound = ListingCommand.generator {
                     generator = bound
                 } else {
-                    generator = TripoClient.live(settings: try GenerationSettings.read(dataDirectory: data))
+                    // Refused before the price is shown, so nothing is asked or reserved without a key to use.
+                    let secrets = ListingCommand.secrets ?? KeychainSecretStore()
+                    guard secrets.hasSecret(for: .tripo) else {
+                        console.error(SecretError.missing(.tripo).description)
+                        throw ExitCode(2)
+                    }
+                    generator = TripoClient.live(secrets: secrets)
                 }
                 let spending = ListingCommand.spending ?? LedgerGenerationSpending.live(environment: variables)
                 let options = GenerationOptions(textureQuality: detailed ? .detailed : .standard, delight: delight)

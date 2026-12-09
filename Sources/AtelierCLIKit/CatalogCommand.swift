@@ -96,22 +96,16 @@ public struct CatalogCommand: AsyncParsableCommand {
     public struct Settings: AsyncParsableCommand {
         public static let configuration = CommandConfiguration(
             commandName: "settings",
-            abstract: "Show or set paid generation's monthly cap and the keys' 1Password references.",
+            abstract: "Show or set paid generation's monthly cap.",
             discussion: """
                 Writes the options given to generation.json in the data directory, then prints the settings and this \
-                month's spend on generations from the budget ledger. A reference names a 1Password item \
-                (op://vault/item/field); the secret itself is never read here. Exit 0; 2 on a usage error.
+                month's spend on generations from the budget ledger. The services' keys are entered in Drawing Room's \
+                Settings and kept in the Keychain, never here. Exit 0; 2 on a usage error.
                 """
         )
 
         @Option(help: "The most paid generation may spend in a calendar month, in US dollars.")
         var monthlyCap: String?
-
-        @Option(help: "The Tripo API key's 1Password reference, op://vault/item/field.")
-        var tripoReference: String?
-
-        @Option(help: "The Sketchfab token's 1Password reference, op://vault/item/field.")
-        var sketchfabReference: String?
 
         public init() {}
 
@@ -122,19 +116,12 @@ public struct CatalogCommand: AsyncParsableCommand {
         func execute(console: Console) async throws {
             let data = DataDirectory.url(environment: CommandEnvironment.current.variables)
             var settings = try GenerationSettings.read(dataDirectory: data)
-            if monthlyCap != nil || tripoReference != nil || sketchfabReference != nil {
-                if let monthlyCap {
-                    let text = monthlyCap.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "$", with: "")
-                    guard let amount = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), amount >= 0
-                    else {
-                        throw ValidationError("\(monthlyCap) is not an amount in dollars.")
-                    }
-                    settings.monthlyCapUSD = amount
+            if let monthlyCap {
+                let text = monthlyCap.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: "$", with: "")
+                guard let amount = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX")), amount >= 0 else {
+                    throw ValidationError("\(monthlyCap) is not an amount in dollars.")
                 }
-                if let tripoReference { settings.tripoKeyReference = tripoReference.isEmpty ? nil : tripoReference }
-                if let sketchfabReference {
-                    settings.sketchfabTokenReference = sketchfabReference.isEmpty ? nil : sketchfabReference
-                }
+                settings.monthlyCapUSD = amount
                 do {
                     try settings.write(to: data)
                 } catch {
@@ -145,8 +132,6 @@ public struct CatalogCommand: AsyncParsableCommand {
             let spent = try await ledger.monthSpending(calendar: .current)
             console.output("Monthly cap: \(Money(amount: settings.monthlyCapUSD, currency: "USD").words)")
             console.output("Spent this month: \(Money(amount: spent, currency: "USD").words)")
-            console.output("Tripo key: \(settings.tripoKeyReference ?? "not set")")
-            console.output("Sketchfab token: \(settings.sketchfabTokenReference ?? "not set")")
         }
     }
 }

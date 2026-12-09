@@ -1,7 +1,7 @@
 import AtelierCore
 import Foundation
 
-/// A made-up listing, replayed for tests and `--listing-script` (decision 448): the page (a fixture page, or a
+/// A made-up listing, replayed for tests and `--listing-script` (decision 449): the page (a fixture page, or a
 /// failure), whether the page's model is used, the generator's behavior, the photos' statistics and the month's spend.
 /// No page, download, key or generation is real.
 public struct ListingScript: Codable, Sendable, Equatable {

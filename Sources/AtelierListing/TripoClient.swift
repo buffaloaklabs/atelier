@@ -5,7 +5,7 @@
 
     /// Tripo's image-to-model API (decision 443): the photo uploaded (P7), the model H3.1 with texture and PBR at full
     /// resolution, the task polled until it ends, and its model downloaded at once, since Tripo deletes outputs after
-    /// seven days. Tripo has no cancel (P8). The key is read from 1Password for each submit and wait, sent only in the
+    /// seven days. Tripo has no cancel (P8). The key is read from the Keychain for each submit and wait, sent only in the
     /// `Authorization` header, and appears in no error, log or file.
     public struct TripoClient: ModelGenerating {
         public static let baseURL = URL(string: "https://openapi.tripo3d.ai/v3")!
@@ -15,30 +15,26 @@
 
         public let service = "tripo"
         private let transport: any HTTPTransport
-        private let secrets: any SecretReading
-        private let keyReference: String?
+        private let secrets: any SecretStore
         private let pollInterval: Duration
         private let timeout: Duration
         private let clock: @Sendable () -> Date
 
         public init(
-            transport: any HTTPTransport, secrets: any SecretReading, keyReference: String?,
+            transport: any HTTPTransport, secrets: any SecretStore,
             pollInterval: Duration = .seconds(5), timeout: Duration = .seconds(1200),
             clock: @escaping @Sendable () -> Date = { Date() }
         ) {
             self.transport = transport
             self.secrets = secrets
-            self.keyReference = keyReference
             self.pollInterval = pollInterval
             self.timeout = timeout
             self.clock = clock
         }
 
-        /// Over the live network and 1Password, with the reference from `settings`.
-        public static func live(settings: GenerationSettings) -> TripoClient {
-            TripoClient(
-                transport: URLSessionTransport(), secrets: OnePasswordSecretReader.live(),
-                keyReference: settings.tripoKeyReference)
+        /// Over the live network, with the key in `secrets`: the Keychain unless given (decision 447).
+        public static func live(secrets: any SecretStore = KeychainSecretStore()) -> TripoClient {
+            TripoClient(transport: URLSessionTransport(), secrets: secrets)
         }
 
         public func estimate(_ options: GenerationOptions) -> Money {
@@ -171,9 +167,8 @@
         // MARK: Requests
 
         private func key() async throws(GenerationError) -> String {
-            guard let keyReference, !keyReference.isEmpty else { throw .noKey(.noReference) }
             do {
-                return try await secrets.secret(at: keyReference)
+                return try secrets.secret(for: .tripo)
             } catch {
                 throw .noKey(error)
             }

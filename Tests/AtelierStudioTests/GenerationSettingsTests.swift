@@ -3,7 +3,7 @@ import AtelierStudio
 import Foundation
 import Testing
 
-/// `generation.json`: the cap and the keys' references, never a key (decision 441).
+/// `generation.json`: the cap, never a key (decisions 441 and 447).
 struct GenerationSettingsTests {
     private func folder() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -17,30 +17,33 @@ struct GenerationSettingsTests {
         let settings = try GenerationSettings.read(dataDirectory: data)
         #expect(settings == GenerationSettings())
         #expect(settings.monthlyCapUSD == 10)
-        #expect(settings.tripoKeyReference == nil)
     }
 
     @Test func roundTrips() throws {
         let data = try folder()
         defer { try? FileManager.default.removeItem(at: data) }
-        let settings = GenerationSettings(
-            monthlyCapUSD: Decimal(string: "7.25")!, tripoKeyReference: "op://Made-Up/Tripo/credential")
+        let settings = GenerationSettings(monthlyCapUSD: Decimal(string: "7.25")!)
         try settings.write(to: data)
         #expect(try GenerationSettings.read(dataDirectory: data) == settings)
     }
 
-    @Test(arguments: [
-        "tsk_made-up-key", "op:/Made-Up/Tripo/credential", "op://Made-Up", "op://Made-Up/Tripo",
-        "op://Made-Up//credential",
-        "op://Made-Up/Tripo /credential",
-    ])
-    func refusesANonOpReference(_ reference: String) throws {
+    @Test func refusesACapOutOfRange() throws {
         let data = try folder()
         defer { try? FileManager.default.removeItem(at: data) }
-        let settings = GenerationSettings(tripoKeyReference: reference)
+        let settings = GenerationSettings(monthlyCapUSD: 1001)
         #expect(!settings.problems.isEmpty)
         #expect(throws: GenerationSettingsError.self) { try settings.write(to: data) }
         #expect(!FileManager.default.fileExists(atPath: GenerationSettings.url(dataDirectory: data).path))
+    }
+
+    /// A file written before decision 447, with a 1Password reference, still reads, and the reference is dropped.
+    @Test func anOldReferenceIsIgnored() throws {
+        let data = try folder()
+        defer { try? FileManager.default.removeItem(at: data) }
+        try Data(
+            #"{"monthlyCapUSD": 4, "schemaVersion": 1, "tripoKeyReference": "op://Made-Up/Tripo/credential"}"#.utf8
+        ).write(to: GenerationSettings.url(dataDirectory: data))
+        #expect(try GenerationSettings.read(dataDirectory: data) == GenerationSettings(monthlyCapUSD: 4))
     }
 
     @Test func standInSpendingCapsAndSettles() async throws {

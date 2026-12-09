@@ -8,7 +8,8 @@
 
     @testable import AtelierListing
 
-    /// `TripoClient` over `StandInTransport` and `StandInSecrets`: made-up responses, no call to Tripo (decision 443).
+    /// `TripoClient` over `StandInTransport` and `InMemorySecretStore`: made-up responses, no call to Tripo or the
+    /// Keychain (decisions 443 and 447).
     @Suite(.serialized)
     struct TripoClientTests {
         private static let responses = repoRoot.appending(path: "Tests/AtelierListingTests/Resources/tripo")
@@ -33,10 +34,10 @@
             return url
         }
 
-        private func client(_ transport: StandInTransport, secrets: StandInSecrets = StandInSecrets()) -> TripoClient {
-            TripoClient(
-                transport: transport, secrets: secrets, keyReference: "op://Made-Up/Tripo/credential",
-                pollInterval: .milliseconds(10), timeout: .seconds(5))
+        private func client(
+            _ transport: StandInTransport, secrets: InMemorySecretStore = .withMadeUpKey()
+        ) -> TripoClient {
+            TripoClient(transport: transport, secrets: secrets, pollInterval: .milliseconds(10), timeout: .seconds(5))
         }
 
         private func glb() throws -> URL {
@@ -139,8 +140,8 @@
             }
             #expect(descriptions.count == 2)
             #expect(descriptions.allSatisfy { !$0.contains("made-up-key") }, "\(descriptions)")
-            let noKey = TripoClient(transport: transport, secrets: StandInSecrets(), keyReference: nil)
-            await #expect(throws: GenerationError.noKey(.noReference)) {
+            let noKey = TripoClient(transport: transport, secrets: InMemorySecretStore())
+            await #expect(throws: GenerationError.noKey(.missing(.tripo))) {
                 _ = try await noKey.submit(photo: try photo(), options: GenerationOptions())
             }
         }

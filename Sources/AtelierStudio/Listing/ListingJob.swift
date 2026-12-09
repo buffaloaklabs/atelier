@@ -340,7 +340,7 @@ public actor ListingJob {
         _ consent: GenerationConsent, progress: @escaping @Sendable (GenerationProgress) -> Void = { _ in }
     ) async throws(ListingFailure) -> CatalogEntry {
         guard let generator = services.generator, let spending = services.spending else {
-            throw .generation(.noKey(.noReference))
+            throw .generation(.noKey(.missing(.tripo)))
         }
         let reservation: SpendingReservation
         do {
