@@ -37,6 +37,15 @@
             return item
         }
 
+        /// The attributes an update writes over an existing item: the secret, when it is readable, and the label.
+        public func update(holding secret: String) -> [String: Any] {
+            [
+                kSecValueData as String: Data(secret.utf8),
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
+                kSecAttrLabel as String: "Drawing Room: \(account.displayName)",
+            ]
+        }
+
         /// A search for the item's secret.
         public var secretQuery: [String: Any] {
             var query = identity
@@ -84,11 +93,13 @@
                 throw .failed("An empty \(account.displayName) is not saved.")
             }
             let item = KeychainItem(account: account)
-            // Replacing removes the old item first, so the new one carries this build's attributes.
-            let removed = SecItemDelete(item.identity as CFDictionary)
-            guard removed == errSecSuccess || removed == errSecItemNotFound else {
-                throw removed == errSecAuthFailed || removed == errSecUserCanceled
-                    ? .denied(account) : .failed(Self.message(removed))
+            // An existing item is updated in place, so a failure leaves the old key rather than none; a new one is
+            // added (decision 460).
+            let updated = SecItemUpdate(item.identity as CFDictionary, item.update(holding: secret) as CFDictionary)
+            if updated == errSecSuccess { return }
+            guard updated == errSecItemNotFound else {
+                throw updated == errSecAuthFailed || updated == errSecUserCanceled
+                    ? .denied(account) : .failed(Self.message(updated))
             }
             let status = SecItemAdd(item.newItem(holding: secret) as CFDictionary, nil)
             guard status == errSecSuccess else { throw .failed(Self.message(status)) }

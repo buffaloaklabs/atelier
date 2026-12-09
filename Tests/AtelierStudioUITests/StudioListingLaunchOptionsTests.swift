@@ -33,6 +33,10 @@
             #expect(scripted.secrets?.hasSecret(for: .tripo) == true)
             let plain = StudioApp.servicesForLaunch(services, arguments: ["app"] + house)
             #expect((plain.secrets as? InMemorySecretStore) === given)
+            // A screenshot launch reads no Keychain either, and shows no key (the review's M11).
+            let shot = StudioApp.servicesForLaunch(services, arguments: ["app"] + house + ["--screenshot", "x.png"])
+            #expect((shot.secrets as? InMemorySecretStore) !== given)
+            #expect(shot.secrets?.hasSecret(for: .tripo) == false)
         }
 
         /// Every made-up listing script the screenshots use reads.

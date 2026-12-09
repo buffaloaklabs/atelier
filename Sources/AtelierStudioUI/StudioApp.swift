@@ -69,10 +69,12 @@
         /// The services a launch keeps: under `--listing-script`, secrets in memory with a made-up key in place of the
         /// given store, set before any scene reads them, so a scripted launch never reaches the Keychain (decision 451).
         static func servicesForLaunch(_ services: StudioServices, arguments: [String]) -> StudioServices {
-            guard arguments.contains("--listing-script") else { return services }
-            var scripted = services
-            scripted.secrets = InMemorySecretStore.withMadeUpKey()
-            return scripted
+            // A screenshot launch never reads the owner's Keychain either: Settings shows no key (the review's M11).
+            let scripted = arguments.contains("--listing-script")
+            guard scripted || arguments.contains("--screenshot") else { return services }
+            var replaced = services
+            replaced.secrets = scripted ? InMemorySecretStore.withMadeUpKey() : InMemorySecretStore()
+            return replaced
         }
 
         /// The name of AppKit's default that makes a launch neither read the saved window state nor write over it: the
