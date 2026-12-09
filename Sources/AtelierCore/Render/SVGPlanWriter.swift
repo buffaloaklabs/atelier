@@ -39,14 +39,22 @@ public enum SVGPlanWriter {
         lines += structureRules()
         switch scene.theme {
         case .automatic:
-            lines += colorRules(PlanTheme.theme(for: scene.look, dark: false), classes, textClasses, halos)
+            lines += colorRules(
+                PlanTheme.theme(for: scene.look, dark: false).scalingTextHalo(by: scene.textScale), classes,
+                textClasses, halos)
             lines.append("@media (prefers-color-scheme: dark) {")
-            lines += colorRules(PlanTheme.theme(for: scene.look, dark: true), classes, textClasses, halos)
+            lines += colorRules(
+                PlanTheme.theme(for: scene.look, dark: true).scalingTextHalo(by: scene.textScale), classes, textClasses,
+                halos)
             lines.append("}")
         case .light:
-            lines += colorRules(PlanTheme.theme(for: scene.look, dark: false), classes, textClasses, halos)
+            lines += colorRules(
+                PlanTheme.theme(for: scene.look, dark: false).scalingTextHalo(by: scene.textScale), classes,
+                textClasses, halos)
         case .dark:
-            lines += colorRules(PlanTheme.theme(for: scene.look, dark: true), classes, textClasses, halos)
+            lines += colorRules(
+                PlanTheme.theme(for: scene.look, dark: true).scalingTextHalo(by: scene.textScale), classes, textClasses,
+                halos)
         }
         lines.append("</style>")
         lines.append("<rect class=\"background\" x=\"0\" y=\"0\" width=\"\(width)\" height=\"\(height)\"/>")

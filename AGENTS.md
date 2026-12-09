@@ -57,29 +57,30 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           house library), `FixtureHouse` (a house of the fixtures), `LayoutDiff` (the edits from one
                           layout to another), `ReportDelta` (a report's change, findings sorted by what changed),
                           `EditSession` (edits, saving, history, undo and redo), `LiveChecker` and `LivePolicy` (rule
-                          checks during a drag), `SceneRebuildSchedule` (when a drag rebuilds the plan),
+                          checks during a drag), `SceneRebuildSchedule` (when a drag rebuilds the plan), `PlanTextScale`
+                          (the text scale a plan pane builds its scenes at, so their text keeps one size on screen),
                           `CanvasGestureState` (the canvas's drag gesture, which Escape cancels), `KeyPressEdge` (a
-                          key's presses from samples of its state, for Escape during a drag), `ItemHitTest` (the
-                          item under a click), `RotationStep` (the next yaw a turn takes), `ItemFactory` (items added
-                          by hand), `PlanViewport` (a scene fitted into a view), `Comparison` (Compare All's table),
-                          `FindingText` (a finding's telling measurement in feet and inches), `StyleFitText` (a
-                          profile fit's targets and a report's deferrals in the CLI's words), `RoomTypeText` (a room's
-                          type in words), `PieceCatalog` (`<house>/pieces/`: the catalog and its models), `PieceForm`
-                          (the piece sheet's fields, units and proposed marks; `PieceExtracting`), `PieceFit` and
-                          `PieceFitText` (a piece checked in a layout, and its verdict), `PiecePlacements` (where each
-                          piece stands in the house), `StylePhotoLibrary` (the owner's style photos in
-                          `ATELIER_DATA_DIR/style-photos/`, read from `index.json`), `MagicPlan/` (`MagicPlanPlanFile`,
-                          MagicPlan's `plan.xml` read; `MagicPlanDefaults`; `MagicPlanImporter`, its rooms found with
-                          proposals and unconfirmed values; `SyntheticMagicPlanExport`, made-up plans for tests and
-                          screenshots), `RoomImport` (a plan or capture file to `FoundRoom`s), `ImportLibrary`
-                          (`<house>/imports/`, `ImportRecord`), `AnnotationChecklist` and `AnnotationMarks` (a room's
-                          questions and the plan's marks), `DoorText` (a hinge in words, from inside the room),
-                          `LengthEntry` (a typed length kept exact until edited), `SourceFile` (a file read for
-                          import: regular, links resolved, capped), `VisionExport` (what Send to Vision Pro writes:
-                          `<house>/exports/<room>/<variant>.usdz`, a ceiling, the pieces' models, the invalid summary),
-                          and the blueprint redesign's logic: `StudioPalette` (the chrome's and the ring's colors,
-                          light, dark and Increase Contrast), `BlueprintGrid` (the canvas's grid at a scale),
-                          `FindingCounts` and `ScoreRingGeometry` (the score ring) and `WindowSubtitle`
+                          key's presses from samples of its state, for Escape during a drag), `ItemHitTest` (the item
+                          under a click), `RotationStep` (the next yaw a turn takes), `ItemFactory` (items added by
+                          hand), `PlanViewport` (a scene fitted into a view), `Comparison` (Compare All's table),
+                          `FindingText` (a finding's telling measurement in feet and inches), `StyleFitText` (a profile
+                          fit's targets and a report's deferrals in the CLI's words), `RoomTypeText` (a room's type in
+                          words), `PieceCatalog` (`<house>/pieces/`: the catalog and its models), `PieceForm` (the piece
+                          sheet's fields, units and proposed marks; `PieceExtracting`), `PieceFit` and `PieceFitText` (a
+                          piece checked in a layout, and its verdict), `PiecePlacements` (where each piece stands in the
+                          house), `StylePhotoLibrary` (the owner's style photos in `ATELIER_DATA_DIR/style-photos/`,
+                          read from `index.json`), `MagicPlan/` (`MagicPlanPlanFile`, MagicPlan's `plan.xml` read;
+                          `MagicPlanDefaults`; `MagicPlanImporter`, its rooms found with proposals and unconfirmed
+                          values; `SyntheticMagicPlanExport`, made-up plans for tests and screenshots), `RoomImport` (a
+                          plan or capture file to `FoundRoom`s), `ImportLibrary` (`<house>/imports/`, `ImportRecord`),
+                          `AnnotationChecklist` and `AnnotationMarks` (a room's questions and the plan's marks),
+                          `DoorText` (a hinge in words, from inside the room), `LengthEntry` (a typed length kept exact
+                          until edited), `SourceFile` (a file read for import: regular, links resolved, capped),
+                          `VisionExport` (what Send to Vision Pro writes: `<house>/exports/<room>/<variant>.usdz`, a
+                          ceiling, the pieces' models, the invalid summary), and the blueprint redesign's logic:
+                          `StudioPalette` (the chrome's and the ring's colors, light, dark and Increase Contrast),
+                          `BlueprintGrid` (the canvas's grid at a scale), `FindingCounts` and `ScoreRingGeometry` (the
+                          score ring) and `WindowSubtitle`
   Designer/               Designer and critique runs: `DesignCalling` and `CritiqueCalling` (the seams to one designer
                           or critic call, which `AtelierStudioModels` fills), `DesignJob` and `CritiqueJob` (a run's
                           calls, rescoring, repair and saving, each result a new layout), `DesignVariantName` (a

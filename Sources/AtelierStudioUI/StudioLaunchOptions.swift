@@ -37,6 +37,9 @@
         var reshowsSidebar = false
         /// `--screenshot <file.png>`: write the window to the file and quit.
         var screenshot: URL?
+        /// `--window-size <width>x<height>`: with `--screenshot`, size the window's content to this many points before
+        /// it is written, so a shot can show the plans at another size than the default 1440 by 900 (decision 419).
+        var windowSize: WindowSize?
         /// `--move <item>@<x>,<z>`: move an item of the layout to a room point in meters, as a drag would, and select
         /// it, so a screenshot shows the inspector after an edit.
         var move: Move?
@@ -395,6 +398,10 @@
                 case "--reduce-transparency": options.reduceTransparency = true
                 case "--select-item": options.selectItem = try value(for: argument)
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
+                case "--window-size":
+                    let text = try value(for: argument)
+                    guard let size = WindowSize(text) else { throw .invalidValue(argument, text) }
+                    options.windowSize = size
                 case "--move":
                     let text = try value(for: argument)
                     guard let move = Move(text) else { throw .invalidValue(argument, text) }
@@ -421,9 +428,31 @@
             if options.reshowsSidebar && options.screenshot == nil {
                 throw .conflicting("--reshow-sidebar", "without --screenshot")
             }
+            if options.windowSize != nil && options.screenshot == nil {
+                throw .conflicting("--window-size", "without --screenshot")
+            }
             try options.checkDesignerOptions()
             try options.checkSendOptions()
             return options
+        }
+    }
+
+    /// A window's content size in points, from `<width>x<height>`; each at least the window's minimum, 900 by 600.
+    struct WindowSize: Sendable, Equatable {
+        var width: Double
+        var height: Double
+
+        init(width: Double, height: Double) {
+            self.width = width
+            self.height = height
+        }
+
+        init?(_ text: String) {
+            let parts = text.split(separator: "x", omittingEmptySubsequences: false)
+            guard parts.count == 2, let width = Double(parts[0]), let height = Double(parts[1]), width >= 900,
+                height >= 600, width <= 10_000, height <= 10_000
+            else { return nil }
+            self.init(width: width, height: height)
         }
     }
 #endif

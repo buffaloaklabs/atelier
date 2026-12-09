@@ -360,12 +360,27 @@
         /// and quits, with status 1 when it cannot.
         func takeScreenshotIfAsked() async {
             guard let url = options.screenshot else { return }
+            if let size = options.windowSize {
+                StudioLaunch.watchdog?.reached("sizing the window")
+                // One turn of the run loop first, so the window exists.
+                await withCheckedContinuation { continuation in
+                    RunLoop.main.perform { continuation.resume() }
+                }
+                guard let window = NSApp.windows.first(where: { $0.isVisible && $0.contentView != nil }) else {
+                    FileHandle.standardError.write(Data("No window to size for --window-size.\n".utf8))
+                    exit(1)
+                }
+                window.setContentSize(NSSize(width: size.width, height: size.height))
+            }
             StudioLaunch.watchdog?.reached("waiting for the layouts' evaluations")
             await model?.waitForVariants()
             await model?.waitForPlacements()
             await model?.waitForModelChecks()
             StudioLaunch.watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
+            // The window draws its plans once more, at the text scale its canvas was fitted at (decision 420).
+            StudioLaunch.watchdog?.reached("choosing the canvas's text scale")
+            await model?.waitForFirstCanvasTextScale()
             if options.reshowsSidebar, let model {
                 // The window draws with the sidebar, loses it and gets it back, each after a drawn frame or two.
                 StudioLaunch.watchdog?.reached("hiding and showing the sidebar")

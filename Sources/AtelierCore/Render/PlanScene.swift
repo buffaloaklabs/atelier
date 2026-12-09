@@ -179,6 +179,9 @@ public struct PlanScene: Sendable, Equatable {
     /// Where the room sits on the canvas, for hit-testing in room meters; `nil` only for a scene built by hand, since
     /// `PlanSceneBuilder` always sets it.
     public var frame: PlanFrame?
+    /// The `PlanOptions.textScale` the scene was built at; the back ends draw every text's halo this much wider, the
+    /// fixed-size corner annotations' too (decision 420).
+    public var textScale: Double
 
     public init(
         bounds: Size,
@@ -186,7 +189,8 @@ public struct PlanScene: Sendable, Equatable {
         theme: PlanOptions.Theme = .automatic,
         unplacedLabels: [String] = [],
         frame: PlanFrame? = nil,
-        look: PlanOptions.Look = .classic
+        look: PlanOptions.Look = .classic,
+        textScale: Double = 1
     ) {
         self.bounds = bounds
         self.elements = elements
@@ -194,6 +198,7 @@ public struct PlanScene: Sendable, Equatable {
         self.look = look
         self.unplacedLabels = unplacedLabels
         self.frame = frame
+        self.textScale = textScale
     }
 
     /// How thick walls are drawn, in scene units.
