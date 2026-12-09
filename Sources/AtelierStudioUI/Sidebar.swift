@@ -21,7 +21,7 @@
                         .contentShape(Rectangle())
                         // A double click renames the house, as File > Rename House… does (decision 417).
                         .onTapGesture(count: 2) { model.openRenameHouse() }
-                        .help("Double-click to rename the house")
+                        .help(model.renameHouseUnavailableReason ?? "Double-click to rename the house")
                     ForEach(model.rooms) { room in
                         RoomRow(
                             room: room,

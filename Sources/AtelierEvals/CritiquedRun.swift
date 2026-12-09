@@ -41,7 +41,7 @@ public enum CritiquedRun {
     /// When the choice fails or names no candidate, the outcome has no layout and the choice's failure. The outcome's
     /// `profileID` is `nil`, so its key is the case's and model's alone; the chosen profile is in its report and fit.
     ///
-    /// The status, written in `run.json`, is that of `EvalRunner.run`: `cancelled` when the task was canceled (the
+    /// The status, written in `run.json`, is that of `EvalRunner.run`: `canceled` when the task was canceled (the
     /// case in progress and the rest get no outcome); `stoppedAtBudget` when the ledger refused a call (likewise);
     /// `stoppedAtLimit` when the critic's usage limit was reached (that case is recorded with the limit's failure,
     /// and every later one as not run); `completedWithErrors` when a case ended in a `transport` or `setup` failure
@@ -125,7 +125,7 @@ public enum CritiquedRun {
         for group in groups {
             guard let evalCase = byID[group.caseID] else { continue }
             if Task.isCancelled {
-                status = .cancelled
+                status = .canceled
                 break
             }
             let prepared = try room(evalCase.room)
@@ -159,7 +159,7 @@ public enum CritiquedRun {
             let critique = await loop.run(
                 room: prepared, brief: evalCase.brief, candidates: candidates, playbook: playbook)
             if Task.isCancelled || critique.stopReason == .interrupted {
-                status = .cancelled
+                status = .canceled
                 break
             }
             if critique.stopReason == .accountingRefused {

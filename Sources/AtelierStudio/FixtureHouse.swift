@@ -46,8 +46,13 @@ public enum FixtureHouse {
     private static func clear(_ url: URL, name: String) throws {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) else { return }
+        // A folder holding only the house's lock counts as empty: a first write of `house.json` that failed leaves it
+        // (decision 476).
         let isEmptyDirectory =
-            isDirectory.boolValue && (try? FileManager.default.contentsOfDirectory(atPath: url.path))?.isEmpty == true
+            isDirectory.boolValue
+            && (try? FileManager.default.contentsOfDirectory(atPath: url.path)).map {
+                Set($0).isSubset(of: [House.lockFile])
+            } == true
         if !isEmptyDirectory {
             let existing: HouseManifest
             do {

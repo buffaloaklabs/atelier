@@ -3,7 +3,7 @@ import Foundation
 
 /// The house's catalog of pieces: `<house>/pieces/catalog.json` (`PieceList`) and `<house>/pieces/models/<id>.usdz`
 /// (decision 307). Read again for every question; written whole through a temporary file and a rename. The studio is
-/// its only writer, as of `house.json`, so nothing locks it.
+/// its only writer, so nothing locks it (`house.json`, unlike it, is locked: decision 472).
 ///
 /// A model is only ever read from `models/<id>.usdz`, and only when `models/` is a real directory (not a symbolic
 /// link) and the file itself, not followed through a link, is a regular file whose resolved folder is `models/`; a

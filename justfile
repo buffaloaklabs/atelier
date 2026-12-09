@@ -32,8 +32,20 @@ solver-targets:
     ATELIER_SOLVER_TARGETS=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter solvesEveryFixtureIntent
     ATELIER_FIELD_REFERENCE_ALL=1 swift test --configuration release -Xswiftc -enable-testing --skip-build --filter 'SolverIntentTests|SolverProfileTests|SolverProfilePinTests|LookaheadTests|FasterFieldTests|LayoutImproverReleaseTests|GridCostTests' --skip solvesEveryFixtureIntent
 
-# Everything that must pass before a commit.
+# Everything that must pass at the end of each phase of a plan and before a branch is merged (decision 470).
 check: lint test schema-check fixtures
+
+# The tests matching the filter (a `swift test --filter` pattern for the area touched) run within the width `test` uses.
+# Before each commit: lint, the schema check, and the tests for the area touched (decision 470).
+[positional-arguments]
+quick-check filter:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    just lint
+    just schema-check
+    width="${ATELIER_TEST_WIDTH:-$(( $(getconf _NPROCESSORS_ONLN) * 2 / 3 ))}"
+    if [ "$width" -lt 1 ]; then width=1; fi
+    SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH="$width" swift test --filter "$1"
 
 # Regenerate the checked-in JSON Schemas under `schemas/`.
 schema:

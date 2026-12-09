@@ -17,10 +17,19 @@
         }
 
         /// Whether a write that reaches the house is under way: an import being read, a found room being added or an
-        /// answer written, or a rename. `house.json` has no lock, so its writers in the app never overlap (decision 418).
+        /// answer written, or a rename. Its writers in the app never overlap (decision 418), so a second write is
+        /// refused rather than queued; `house.json`'s lock (decision 472) keeps writers in other processes apart.
         var isWritingHouse: Bool {
             isAnswering || isReadingImport || isRenamingHouse
         }
+
+        /// Why Rename House is off, for its tooltip, when the reason is not plain from the window: the import mode,
+        /// whose Add sheet the import view keeps to itself (the blueprint review's N2; decision 473). `nil` otherwise.
+        var renameHouseUnavailableReason: String? {
+            mode == .importing ? StudioModel.renameHouseInImportReason : nil
+        }
+
+        static let renameHouseInImportReason = "Leave the import to rename the house."
 
         func openRenameHouse() {
             guard canRenameHouse else { return }
@@ -37,7 +46,9 @@
         /// leaves the sheet up with the reason in it when the house refuses it. Returns whether the name was written.
         @discardableResult
         func renameHouse(to name: String) async -> Bool {
-            // One write at a time: a second Return, or an Add to House under way, waits (decision 418).
+            // One write at a time: an Add to House or an answer under way waits (decision 418). A second Return while
+            // this rename writes returns quietly, so the sheet does not flash a refusal before it closes (decision 473).
+            if isRenamingHouse { return false }
             guard !isWritingHouse else {
                 houseRenameError = "The house is being written; rename it again in a moment."
                 return false

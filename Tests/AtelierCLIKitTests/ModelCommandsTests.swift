@@ -242,7 +242,7 @@ struct ModelCommandsTests {
         let clock = ContinuousClock()
         let start = clock.now
         do {
-            try await Interrupt.cancellingOnSignal(SIGUSR1) {
+            try await Interrupt.cancelingOnSignal(SIGUSR1) {
                 Task.detached {
                     try? await Task.sleep(for: .milliseconds(200))
                     kill(getpid(), SIGUSR1)
@@ -270,7 +270,7 @@ struct ModelCommandsTests {
             }
             return await withCheckedContinuation { continuation in waiting.withLock { $0 = continuation } }
         }
-        let value = try await Interrupt.cancellingOnSignal(
+        let value = try await Interrupt.cancelingOnSignal(
             SIGUSR2, onSignal: { signals.withLock { $0 += 1 } },
             onRepeat: {
                 waiting.withLock { waiting in
@@ -284,7 +284,7 @@ struct ModelCommandsTests {
 
     #if os(macOS)
         /// An interruptible command ends only the process groups its own work started. Every test in this target
-        /// shares one test process, so when `cancellingOnSignal` ended every tracked group, the interrupt tests above
+        /// shares one test process, so when `cancelingOnSignal` ended every tracked group, the interrupt tests above
         /// terminated whatever stand-in CLI another test had in flight (`critiqueCommandPrintsTheRoundsAndChoice` lost a
         /// call under load). Here a call outside the command is in flight while the command finishes. The command listens
         /// for SIGURG, which no other test raises and whose default action is to discard it, so a signal meant for
@@ -307,7 +307,7 @@ struct ModelCommandsTests {
                 Issue.record("the call outside the command never started")
                 return
             }
-            try await Interrupt.cancellingOnSignal(SIGURG) {}
+            try await Interrupt.cancelingOnSignal(SIGURG) {}
             let output = try await call.value
             #expect(output.status == 0, "the call outside the command ended with status \(output.status)")
             #expect(String(decoding: output.stdout, as: UTF8.self) == "finished\n")

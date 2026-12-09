@@ -125,6 +125,64 @@
             await model.endDrag()
         }
 
+        /// `--drag` with `--window-size`: the first choice is made during the launch's drag at the window's default
+        /// size, and the resize then waits for the drag to end. A screenshot's wait chooses it during the drag at once,
+        /// rather than stalling to its limit and drawing the old scale (the text-size review's N1; decision 474).
+        @Test func aScreenshotsWaitChoosesAResizeDuringTheLaunchsDrag() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            model.beginDrag(itemID: "armchair-1", at: start)
+            model.drag(to: start + Vec2(x: 0.05, z: 0))
+            await model.waitForLiveCheck(generation: 1)
+            model.canvasFitted(viewportScale: 1)
+            await model.waitForCanvasTextScale()
+            #expect(model.canvasTextScale.fittedScale == 1)
+            model.canvasFitted(viewportScale: 2.4)
+            #expect(model.canvasTextScaleTask == nil)
+            let clock = ContinuousClock()
+            let started = clock.now
+            let problem = await model.waitForFirstCanvasTextScale(limit: .seconds(10))
+            #expect(problem == nil)
+            #expect(clock.now - started < .seconds(5))
+            let chosen = try #require(PlanTextScale.textScale(viewportScale: 2.4))
+            #expect(model.canvasTextScale.current == chosen)
+            #expect(model.isDragging)
+            #expect(model.displayedScene?.textScale == chosen)
+            await model.endDrag()
+        }
+
+        /// A wait that cannot be met says so when its limit passes, rather than returning silently (decision 474).
+        @Test func aScreenshotsWaitSaysWhenItsLimitPasses() async throws {
+            let model = try await openLivingRect()
+            // The canvas never reports a size, so no scale is ever chosen.
+            let problem = await model.waitForFirstCanvasTextScale(limit: .milliseconds(200))
+            #expect(problem?.contains("was not chosen") == true)
+        }
+
+        /// Choices that keep arriving, a fitted scale moving back and forth, do not hold a screenshot's wait past its
+        /// limit; it says why it gave up (the follow-ups review's M2; decision 476).
+        @Test func aScreenshotsWaitKeepsItsLimitWhileChoicesKeepArriving() async throws {
+            let model = try await openLivingRect()
+            model.canvasFitted(viewportScale: 1)
+            await model.waitForCanvasTextScale()
+            // Both far from the scale chosen, and sooner apart than the debounce, so a choice is always waiting.
+            let flicker = Task { @MainActor in
+                var scale = 2.4
+                while !Task.isCancelled {
+                    model.canvasFitted(viewportScale: scale)
+                    scale = scale == 2.4 ? 1.6 : 2.4
+                    try? await Task.sleep(for: .milliseconds(50))
+                }
+            }
+            defer { flicker.cancel() }
+            model.canvasFitted(viewportScale: 1.6)
+            let clock = ContinuousClock()
+            let started = clock.now
+            let problem = await model.waitForFirstCanvasTextScale(limit: .milliseconds(500))
+            #expect(clock.now - started < .seconds(5))
+            #expect(problem?.contains("was not chosen") == true, "\(String(describing: problem))")
+        }
+
         @Test func anotherRoomGetsItsOwnChoice() async throws {
             let model = StudioModel(house: try fixtureHouse(), playbook: nil)
             model.selectRoom("living-rect")
@@ -182,6 +240,28 @@
             #expect(model.canvasTextScale.current != 1)
             #expect(model.baseCanvasRegion == atOne)
             #expect(model.canvasRegion != atOne)
+        }
+
+        /// After a commit, the base region is measured off the main actor: the canvas reads the region last measured
+        /// at once, and the new one when it lands, once per layout (the text-size review's M2; decision 475).
+        @Test func theBaseRegionIsMeasuredOffTheMainActorAfterACommit() async throws {
+            let model = try await openLivingRect()
+            let atOne = try #require(model.canvasRegion)
+            model.canvasFitted(viewportScale: 2.4)
+            await model.waitForCanvasTextScale()
+            #expect(model.canvasTextScale.current != 1)
+            #expect(model.baseCanvasRegion == atOne)
+            let version = model.baseCanvasRegionVersion
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            #expect(model.baseCanvasRegion == atOne)
+            await model.waitForBaseCanvasRegion()
+            #expect(model.baseCanvasRegionVersion == version + 1)
+            let measured = try #require(model.baseCanvasRegion)
+            #expect(model.baseCanvasRegionVersion == version + 1)
+            // The same region a text scale of 1 measures for the edited layout.
+            let again = try await openLivingRect()
+            await again.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            #expect(again.canvasRegion == measured)
         }
 
         @Test func aDragHoldsTheTextScaleUntilItEnds() async throws {

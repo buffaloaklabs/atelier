@@ -36,8 +36,15 @@
                 }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
                 .disabled(launch.model?.canImport != true)
-                Button("Rename House…") { launch.model?.openRenameHouse() }
-                    .disabled(launch.model?.canRenameHouse != true)
+                // Off in the import mode, which says why (decision 473); no tooltip otherwise (decision 476).
+                if let reason = launch.model?.renameHouseUnavailableReason {
+                    Button("Rename House…") {}
+                        .disabled(true)
+                        .help(reason)
+                } else {
+                    Button("Rename House…") { launch.model?.openRenameHouse() }
+                        .disabled(launch.model?.canRenameHouse != true)
+                }
                 // The layout as it stands, written as USDZ wherever the save panel says (decision 392).
                 Button("Export USDZ…") {
                     if let model = launch.model { ExportPanel.run(model) }

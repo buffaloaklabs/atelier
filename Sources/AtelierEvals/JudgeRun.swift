@@ -43,7 +43,7 @@ public enum JudgeRun {
     /// takes every one.
     ///
     /// Each call is counted in `ledger` (`CallAccounting.counted(in:)`). An answer that is not a permutation is an
-    /// `answer` failure and counts zero correct. The status is that of `EvalRunner.run`: `cancelled` when the task was
+    /// `answer` failure and counts zero correct. The status is that of `EvalRunner.run`: `canceled` when the task was
     /// canceled (the case in progress and the rest get no new result); `stoppedAtBudget` when the ledger refused a call
     /// (likewise); `stoppedAtLimit` when the judge's usage limit was reached (that case is recorded with the limit's
     /// failure, and every later one as not run); `completedWithErrors` when a case ended in a `transport` or `setup`
@@ -129,7 +129,7 @@ public enum JudgeRun {
         cases: for (caseIndex, evalCase) in selected {
             for model in models {
                 if Task.isCancelled {
-                    status = .cancelled
+                    status = .canceled
                     break cases
                 }
                 var result = JudgeCaseResult(caseID: evalCase.id, model: model, caseIndex: caseIndex)
@@ -192,7 +192,7 @@ public enum JudgeRun {
                     break cases
                 }
                 if Task.isCancelled {
-                    status = .cancelled
+                    status = .canceled
                     break cases
                 }
                 // The prompt as sent, recorded only for a case that was asked.

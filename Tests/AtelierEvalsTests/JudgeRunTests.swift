@@ -185,7 +185,7 @@ struct JudgeRunTests {
         #expect(markdown.contains("- case-b by planner: Skipped:"))
     }
 
-    @Test func aCanceledJudgeRunEndsCancelledWithNoCall() async throws {
+    @Test func aCanceledJudgeRunEndsCanceledWithNoCall() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let run = try run(in: directory)
@@ -199,7 +199,7 @@ struct JudgeRunTests {
                 from: store, fixtures: fixtures, playbook: playbook, judge: descriptor("judge", model: model),
                 ledger: ledger, seed: 5, cases: nil, planImages: nil)
         }.value
-        #expect(result.status == .cancelled && result.cases.isEmpty)
+        #expect(result.status == .canceled && result.cases.isEmpty)
         #expect(model.requests.isEmpty)
         #expect(try await ledger.entries.isEmpty)
     }

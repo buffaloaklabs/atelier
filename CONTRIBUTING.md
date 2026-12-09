@@ -21,8 +21,11 @@ Conventional commits with gitmoji: write `feat(core): add …` and the `commit-m
 just lint     # swift format lint --strict
 just format   # swift format in place
 just test     # swift test
-just check    # everything that must pass before a commit
+just quick-check <filter>  # before each commit: lint, the schema check and the tests matching the filter
+just check    # at the end of each phase of a plan and before a branch is merged
 ```
+
+Before each commit, run `just lint`, `just schema-check` and the tests for the area touched (`swift test --filter`); run the full `just check` at the end of each phase of a plan and before a branch is merged (decision 470).
 
 Rule reports for the fixture layouts are checked against goldens in `Fixtures/expected/`. When a change to a rule or a fixture is intended, rewrite them and review the diff:
 

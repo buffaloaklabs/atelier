@@ -180,7 +180,7 @@ struct CritiquedRunTests {
         #expect(try await ledger.entries.isEmpty)
     }
 
-    @Test func aCanceledRunEndsCancelledWithNoOutcome() async throws {
+    @Test func aCanceledRunEndsCanceledWithNoOutcome() async throws {
         let harness = try await source(profiles: .ids(["japandi", nil]))
         defer { try? FileManager.default.removeItem(at: harness.directory) }
         let model = critic()
@@ -197,7 +197,7 @@ struct CritiquedRunTests {
         }.value
         #expect(outcomes.isEmpty)
         #expect(model.requests.isEmpty)
-        #expect(try destination.runInfo().status == .cancelled)
+        #expect(try destination.runInfo().status == .canceled)
         #expect(try await ledger.entries.isEmpty)
     }
 }
