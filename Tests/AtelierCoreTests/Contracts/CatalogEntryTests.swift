@@ -10,7 +10,7 @@ struct CatalogEntryTests {
     static func sample() -> CatalogEntry {
         CatalogEntry(
             id: "harbor-pine-made-up-lounge-chair-0123456789",
-            identifiers: ["gtin:04006381333931", "url:https://shop.example.com/p/made-up-lounge-chair"],
+            identifiers: ["gtin:02001234567893", "url:https://shop.example.com/p/made-up-lounge-chair"],
             name: "Made-Up Lounge Chair", maker: "Harbor & Pine",
             dimensions: ItemSize(width: 0.84, depth: 0.97, height: 0.82),
             prices: [
@@ -91,7 +91,7 @@ struct CatalogEntryTests {
     }
 
     @Test func idIsSlugPlusHash() throws {
-        let gtin = try #require(ProductIdentifier.gtin("4006381333931"))
+        let gtin = try #require(ProductIdentifier.gtin("2001234567893"))
         let id = CatalogEntry.makeID(name: "Made-Up Lounge Chair", maker: "Harbor & Pine", firstIdentifier: gtin)
         #expect(id.wholeMatch(of: /harbor-pine-made-up-lounge-chair-[0-9a-f]{10}/) != nil)
         #expect(id == CatalogEntry.makeID(name: "Made-Up Lounge Chair", maker: "Harbor & Pine", firstIdentifier: gtin))

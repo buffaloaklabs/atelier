@@ -7,11 +7,11 @@ import Testing
 struct ProductIdentifierTests {
     @Test func gtinNormalizesToFourteenDigits() {
         #expect(ProductIdentifier.gtin("0 12345 67890 5")?.key == "gtin:00012345678905")
-        #expect(ProductIdentifier.gtin("4006381333931")?.key == "gtin:04006381333931")
-        #expect(ProductIdentifier.gtin("4006381333932") == nil)
+        #expect(ProductIdentifier.gtin("2001234567893")?.key == "gtin:02001234567893")
+        #expect(ProductIdentifier.gtin("2001234567894") == nil)
         #expect(ProductIdentifier.gtin("12345") == nil)
         #expect(ProductIdentifier.gtin("96385074")?.key == "gtin:00000096385074")
-        #expect(ProductIdentifier.gtin("4006-381-333931")?.key == "gtin:04006381333931")
+        #expect(ProductIdentifier.gtin("2001-234-567893")?.key == "gtin:02001234567893")
     }
 
     @Test func makerPartIgnoresCaseSpacesAndPunctuation() {
@@ -47,7 +47,7 @@ struct ProductIdentifierTests {
     }
 
     @Test func identifiersSortStrongestFirst() throws {
-        let gtin = try #require(ProductIdentifier.gtin("4006381333931"))
+        let gtin = try #require(ProductIdentifier.gtin("2001234567893"))
         let mpn = try #require(ProductIdentifier.makerPart(maker: "Harbor & Pine", mpn: "HP1"))
         let asin = ProductIdentifier.retailerID(retailer: "amazon", id: "B0TESTASIN")
         let url = try #require(ProductIdentifier.canonicalURL("https://shop.example.com/p/a"))
@@ -56,7 +56,7 @@ struct ProductIdentifierTests {
 
     @Test func keysRoundTrip() throws {
         let identifiers: [ProductIdentifier] = [
-            try #require(ProductIdentifier.gtin("4006381333931")),
+            try #require(ProductIdentifier.gtin("2001234567893")),
             try #require(ProductIdentifier.makerPart(maker: "Harbor & Pine", mpn: "HP1")),
             .retailerID(retailer: "amazon", id: "B0TESTASIN"),
             try #require(ProductIdentifier.canonicalURL("https://shop.example.com:8443/p/a")),
@@ -66,7 +66,7 @@ struct ProductIdentifierTests {
             let data = try JSONEncoder().encode(identifier)
             #expect(try JSONDecoder().decode(ProductIdentifier.self, from: data) == identifier)
         }
-        #expect(ProductIdentifier(key: "gtin:4006381333931") == nil)
+        #expect(ProductIdentifier(key: "gtin:2001234567893") == nil)
         #expect(ProductIdentifier(key: "mpn:Harbor:hp1") == nil)
         #expect(ProductIdentifier(key: "isbn:123") == nil)
     }

@@ -82,7 +82,7 @@ struct ListingParserTests {
         let listing = ListingParser.parse(try ListingParserTests.page("microdata-gtin"))
         #expect(listing.name == "Made-Up Side Table")
         #expect(listing.maker == "Larkspur Supply")
-        #expect(listing.identifiers.first?.key == "gtin:04006381333931")
+        #expect(listing.identifiers.first?.key == "gtin:02001234567893")
         #expect(listing.price?.value == Money(amount: 149, currency: "USD"))
         #expect(listing.dimensions.size.map { abs($0.height - 0.6096) < 1e-6 } == true)
     }
