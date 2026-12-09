@@ -194,19 +194,29 @@ public struct ListingCommand: AsyncParsableCommand {
             discussion: """
                 Prints the generation's price and this month's spend against the cap in generation.json, asks to go \
                 on (or takes --yes; without a terminal, --yes is required), reserves the price in the budget ledger, \
-                uploads the photo to Tripo, records the task as pending in the catalog, waits for the model, \
-                downloads it to tripo.glb and prepares working.usdz, and full.usdz when it has more detail. The key \
-                is the one entered in Drawing Room's Settings, read from the Keychain when the call is made; macOS \
-                may ask to allow it. Exit 0; 1 when the generation fails; 2 with no key saved, without consent or on \
-                a usage error; 3 when the month's cap would be passed.
+                records the generation as pending in the catalog before asking Tripo to create it, uploads the photo, \
+                waits for the model, downloads it to tripo.glb and prepares working.usdz, and full.usdz when it has \
+                more detail. With --product-url, the record names the product, so the studio finds it when the \
+                product is added. A generation interrupted, timed out or not downloaded stays pending and is \
+                finished with --resume <task-id>, without paying again. When Tripo's answer to the request is lost, \
+                the generation is counted as charged and kept as pending. The key is the one entered in Drawing \
+                Room's Settings, read from the Keychain when the call is made; macOS may ask to allow it. Exit 0; 1 \
+                when the generation fails or is left pending; 2 with no key saved, without consent or on a usage \
+                error; 3 when the month's cap would be passed.
                 """
         )
 
-        @Argument(help: "A JPEG or PNG photo of the product alone.")
-        var photo: String
+        @Argument(help: "A JPEG or PNG photo of the product alone; not with --resume.")
+        var photo: String?
 
         @Option(help: "The folder to write tripo.glb, working.usdz and full.usdz into.")
         var output: String
+
+        @Option(help: "The product page the photo came from, recorded with the pending generation.")
+        var productURL: String?
+
+        @Option(help: "Finish a pending generation by its task ID, without paying again.")
+        var resume: String?
 
         @Flag(help: "Detailed texture ($0.40 rather than $0.30).")
         var detailed = false
@@ -219,19 +229,21 @@ public struct ListingCommand: AsyncParsableCommand {
 
         public init() {}
 
+        public func validate() throws {
+            if resume != nil && photo != nil { throw ValidationError("--resume takes no photo.") }
+            if resume == nil && photo == nil { throw ValidationError("Give a photo, or --resume <task-id>.") }
+            if let productURL, !Piece.isWebAddress(productURL) {
+                throw ValidationError("\(productURL) is not a web address.")
+            }
+        }
+
         public func run() async throws {
             try await execute(console: .standard)
         }
 
         func execute(console: Console) async throws {
             #if os(macOS)
-                let photoURL = URL(fileURLWithPath: photo)
-                guard FileManager.default.fileExists(atPath: photoURL.path) else {
-                    console.error("\(photo) does not exist.")
-                    throw ExitCode(2)
-                }
                 let variables = CommandEnvironment.current.variables
-                let data = DataDirectory.url(environment: variables)
                 let generator: any ModelGenerating
                 if let bound = ListingCommand.generator {
                     generator = bound
@@ -245,6 +257,43 @@ public struct ListingCommand: AsyncParsableCommand {
                     generator = TripoClient.live(secrets: secrets)
                 }
                 let spending = ListingCommand.spending ?? LedgerGenerationSpending.live(environment: variables)
+                let catalog = LocalProductCatalog(url: LocalProductCatalog.standardURL(environment: variables))
+                let pending: PendingGeneration
+                if let resume {
+                    guard let found = catalog.pendingGenerations(now: Date()).first(where: { $0.taskID == resume })
+                    else {
+                        console.error("No pending generation has the task ID \(resume).")
+                        throw ExitCode(2)
+                    }
+                    guard found.isConfirmed else {
+                        console.error(
+                            "Tripo's answer to that request was lost, so its task cannot be found; it is counted as "
+                                + "charged.")
+                        throw ExitCode(1)
+                    }
+                    pending = found
+                } else {
+                    pending = try await submit(
+                        generator: generator, spending: spending, catalog: catalog, console: console)
+                }
+                try await finish(
+                    pending, generator: generator, spending: spending, catalog: catalog, console: console)
+            #else
+                throw ValidationError("Generating models needs macOS.")
+            #endif
+        }
+
+        #if os(macOS)
+            /// Asks, reserves, records and submits; the pending generation it leaves.
+            private func submit(
+                generator: any ModelGenerating, spending: any GenerationSpending, catalog: LocalProductCatalog,
+                console: Console
+            ) async throws -> PendingGeneration {
+                let photoURL = URL(fileURLWithPath: photo ?? "")
+                guard FileManager.default.fileExists(atPath: photoURL.path) else {
+                    console.error("\(photo ?? "") does not exist.")
+                    throw ExitCode(2)
+                }
                 let options = GenerationOptions(textureQuality: detailed ? .detailed : .standard, delight: delight)
                 let estimate = generator.estimate(options)
                 let spent: Money
@@ -269,51 +318,59 @@ public struct ListingCommand: AsyncParsableCommand {
                         throw ExitCode(2)
                     }
                 }
-                let reservation: SpendingReservation
+                let identifiers = productURL.flatMap(ProductIdentifier.fromWebAddress) ?? []
                 do {
-                    reservation = try await spending.reserve(estimate: estimate, service: generator.service)
+                    let submitted = try await RecordedSubmission.submit(
+                        photo: photoURL, options: options, estimate: estimate,
+                        product: RecordedSubmission.Product(
+                            identifiers: identifiers, name: photoURL.deletingPathExtension().lastPathComponent,
+                            maker: nil, productURL: productURL ?? ""),
+                        generator: generator, spending: spending, catalog: catalog)
+                    console.output("Submitted task \(submitted.pending.taskID).")
+                    return submitted.pending
                 } catch {
                     console.error(error.description)
-                    throw ExitCode(3)
-                }
-                let submitted: SubmittedGeneration
-                do {
-                    submitted = try await generator.submit(photo: photoURL, options: options)
-                } catch {
-                    await spending.release(reservation)
-                    console.error(error.description)
+                    if case .capReached = error { throw ExitCode(3) }
                     throw ExitCode(1)
                 }
-                let catalog = LocalProductCatalog(url: LocalProductCatalog.standardURL(environment: variables))
-                let pending = PendingGeneration(
-                    taskID: submitted.taskID, service: generator.service, identifiers: [],
-                    name: photoURL.deletingPathExtension().lastPathComponent, maker: nil, productURL: "",
-                    photoURL: photoURL.lastPathComponent, estimate: estimate, ledgerReservationID: reservation.id,
-                    submittedAt: submitted.submittedAt)
-                do {
-                    try catalog.addPending(pending)
-                } catch {
-                    console.error("The pending generation could not be recorded: \(error.description)")
+            }
+
+            /// Waits for the task, downloads and prepares its model, settles its cost and removes its record; a
+            /// generation interrupted, timed out or not downloaded stays pending for `--resume`.
+            private func finish(
+                _ pending: PendingGeneration, generator: any ModelGenerating, spending: any GenerationSpending,
+                catalog: LocalProductCatalog, console: Console
+            ) async throws {
+                let reservation = pending.ledgerReservationID.map {
+                    SpendingReservation(id: $0, service: pending.service, estimate: pending.estimate)
                 }
-                console.output("Submitted task \(submitted.taskID).")
                 let folder = URL(fileURLWithPath: output)
                 let generated: GeneratedModel
                 do {
-                    generated = try await generator.wait(for: submitted, into: folder) { progress in
+                    generated = try await generator.wait(
+                        for: SubmittedGeneration(taskID: pending.taskID, submittedAt: pending.submittedAt),
+                        into: folder
+                    ) { progress in
                         console.output("\(progress.status) \(Int((progress.fraction * 100).rounded()))%")
                     }
                 } catch {
-                    if error.wasCharged {
-                        await spending.settle(reservation, cost: estimate)
-                    } else if case .ended = error {
-                        await spending.release(reservation)
-                        try? catalog.removePending(taskID: submitted.taskID)
+                    switch error {
+                    case .ended:
+                        if let reservation { await spending.release(reservation) }
+                        try? catalog.removePending(taskID: pending.taskID)
+                    case .expired:
+                        if let reservation { await spending.settle(reservation, cost: pending.estimate) }
+                        try? catalog.removePending(taskID: pending.taskID)
+                    default:
+                        console.error(
+                            "The generation stays pending; finish it with --resume \(pending.taskID) within seven days."
+                        )
                     }
                     console.error(error.description)
                     throw ExitCode(1)
                 }
-                await spending.settle(reservation, cost: generated.cost)
-                try? catalog.removePending(taskID: submitted.taskID)
+                if let reservation { await spending.settle(reservation, cost: generated.cost) }
+                try? catalog.removePending(taskID: pending.taskID)
                 console.output("Downloaded \(generated.file.path); it cost \(generated.cost.words).")
                 let work = FileManager.default.temporaryDirectory.appending(
                     path: "DrawingRoom-generate-\(UUID().uuidString)")
@@ -336,10 +393,8 @@ public struct ListingCommand: AsyncParsableCommand {
                     console.output("Full model: \(triangles.formatted()) triangles, \(full.path)")
                 }
                 console.output("The model faces +x; turn it by \(Int(generated.frontTurnDegrees))° to face front.")
-            #else
-                throw ValidationError("Generating models needs macOS.")
-            #endif
-        }
+            }
+        #endif
     }
 
     /// `atelier listing model`.

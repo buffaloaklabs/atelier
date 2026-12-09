@@ -130,6 +130,86 @@
             }
         }
 
+        /// Takes the catalog's entry from the same page as this product's model, as the owner judged it the same; its
+        /// identifiers are not merged (decision 453).
+        func useSamePageEntry() {
+            guard let sheet = listingSheet, let review = sheet.review, case .review(_, let search?) = sheet.phase,
+                case .samePageEntry(let entry) = search.result
+            else { return }
+            listingSheet?.entry = entry
+            listingSheet?.phase = .review(review, ModelSearch(result: .inCatalog(entry), notes: search.notes))
+        }
+
+        /// Passes over the catalog's entry from the same page and goes on looking.
+        func lookPastSamePageEntry() {
+            guard let job = listingJob, let sheet = listingSheet, let review = sheet.review,
+                case .review(_, let search?) = sheet.phase, case .samePageEntry = search.result
+            else { return }
+            let id = sheet.id
+            listingSheet?.phase = .findingModel("Looking for a model…")
+            listingTask = Task {
+                let search = await job.findModel(pastSamePage: true)
+                guard listingSheet?.id == id else { return }
+                show(search, review: review)
+                if listingSheet?.id == id { listingTask = nil }
+            }
+        }
+
+        /// Downloads the pending generation the search stopped at again (decision 453).
+        func retryPendingGeneration() {
+            guard let job = listingJob, let sheet = listingSheet, let review = sheet.review,
+                case .review(_, let search?) = sheet.phase, case .pendingGeneration(let pending, _) = search.result,
+                pending.canRetry
+            else { return }
+            let id = sheet.id
+            listingSheet?.phase = .generating(GenerationProgress(fraction: 0, status: "Downloading"), canCancel: true)
+            listingTask = Task {
+                do throws(ListingFailure) {
+                    let entry = try await job.retryPending(pending) { [weak self] progress in
+                        Task { @MainActor in
+                            guard let self, self.listingSheet?.id == id, case .generating = self.listingSheet?.phase
+                            else { return }
+                            self.listingSheet?.phase = .generating(progress, canCancel: true)
+                        }
+                    }
+                    guard listingSheet?.id == id else { return }
+                    listingSheet?.entry = entry
+                    listingSheet?.phase = .review(review, ModelSearch(result: .generatedEarlier(entry), notes: []))
+                } catch {
+                    guard listingSheet?.id == id else { return }
+                    if error == .canceledAfterCharge || error == .canceled {
+                        closeListingSheet()
+                        return
+                    }
+                    var still = pending
+                    if case .modelUnusable = error { still.settled = true }
+                    listingSheet?.phase = .review(
+                        review,
+                        ModelSearch(
+                            result: .pendingGeneration(still, reason: "It could not be finished: \(error.description)"),
+                            notes: []))
+                }
+                if listingSheet?.id == id { listingTask = nil }
+            }
+        }
+
+        /// Discards the pending generation the search stopped at, counted as charged unless already settled, and
+        /// looks for a model again (decision 453).
+        func discardPendingGeneration() {
+            guard let job = listingJob, let sheet = listingSheet, let review = sheet.review,
+                case .review(_, let search?) = sheet.phase, case .pendingGeneration(let pending, _) = search.result
+            else { return }
+            let id = sheet.id
+            listingSheet?.phase = .findingModel("Looking for a model…")
+            listingTask = Task {
+                await job.discardPending(pending)
+                let search = await job.findModel()
+                guard listingSheet?.id == id else { return }
+                show(search, review: review)
+                if listingSheet?.id == id { listingTask = nil }
+            }
+        }
+
         /// Chooses photo `index` of the offer to generate from.
         func selectListingPhoto(_ index: Int) {
             guard case .offer(let offer, _)? = listingSheet?.phase, offer.photos.indices.contains(index) else { return }
@@ -161,7 +241,12 @@
             let id = sheet.id
             listingSheet?.phase = .generating(GenerationProgress(fraction: 0, status: "Submitting"), canCancel: true)
             listingTask = Task {
-                guard let consent = await job.confirm(photo: selected) else { return }
+                guard let consent = await job.confirm(photo: selected) else {
+                    // The offer no longer holds the photo: back to the offer, so the sheet is never left submitting.
+                    if listingSheet?.id == id { listingSheet?.phase = sheet.phase }
+                    if listingSheet?.id == id { listingTask = nil }
+                    return
+                }
                 do throws(ListingFailure) {
                     let entry = try await job.generate(consent) { [weak self] progress in
                         Task { @MainActor in
@@ -297,13 +382,10 @@
         /// scaled to `size`, into `folder` (decision 439).
         nonisolated static func scaledCopies(
             of attachment: ListingAttachment, size: ItemSize, into folder: URL
-        ) -> (working: URL, full: URL?)? {
+        ) throws(PieceModelNormalizeError) -> (working: URL, full: URL?) {
             let working = folder.appending(path: "listing-piece.usdz")
-            guard
-                (try? PieceModelNormalizer.write(
-                    modelAt: attachment.sourceWorking, turnedBy: attachment.yawDegrees, scaledTo: size, to: working))
-                    != nil
-            else { return nil }
+            _ = try PieceModelNormalizer.write(
+                modelAt: attachment.sourceWorking, turnedBy: attachment.yawDegrees, scaledTo: size, to: working)
             var full: URL?
             if let source = attachment.sourceFull {
                 let target = folder.appending(path: "listing-piece-full.usdz")

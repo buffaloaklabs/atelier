@@ -116,6 +116,16 @@
                     if case .libraryMatch? = search?.result {
                         Button("Use This Model") { model.acceptLibraryOffer() }
                     }
+                    if case .samePageEntry? = search?.result {
+                        Button("Look Further") { model.lookPastSamePageEntry() }
+                        Button("Use This Model") { model.useSamePageEntry() }
+                    }
+                    if case .pendingGeneration(let pending, _)? = search?.result {
+                        Button("Discard", role: .destructive) { model.discardPendingGeneration() }
+                            .help("Counted as charged; the search goes on, and may offer a new generation.")
+                        Button("Retry Download") { model.retryPendingGeneration() }
+                            .disabled(!pending.canRetry)
+                    }
                     Button(state.entry == nil ? "Add Piece" : "Confirm Fields…") { model.continueToPlacing() }
                         .keyboardShortcut(.defaultAction)
                 case .offer(let offer, let selected):
@@ -180,10 +190,15 @@
         static func modelLine(_ search: ModelSearch) -> String {
             switch search.result {
             case .inCatalog: "In your catalog"
+            case .samePageEntry(let entry):
+                "Your catalog has a model from the same page, \(entry.name), perhaps another size or color. Use it only "
+                    + "if it is this product."
             case .generatedEarlier: "Generated earlier, downloaded now"
             case .generated: "Generated"
             case .fromPage: "From the page"
             case .libraryMatch(let offer): "Library match: \(offer.name) (\(offer.license))"
+            case .pendingGeneration(let pending, let reason):
+                "A generation paid for earlier (\(pending.name), \(pending.estimate.words)) is pending. \(reason)"
             case .offerGeneration(let offer): "Generate from this photo (\(offer.estimate.words))"
             case .none(let reason): "No model: \(reason)"
             }

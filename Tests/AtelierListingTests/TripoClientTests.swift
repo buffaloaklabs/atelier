@@ -100,6 +100,50 @@
             #expect(!GenerationError.ended(status: "failed").wasCharged)
         }
 
+        @Test func aLostCreateAnswerIsCountedAsCharged() async throws {
+            let photo = try photo()
+            for failure: TransportError in [.unreachable("made-up reset"), .timedOut, .canceled] {
+                let transport = StandInTransport([Self.files: Self.response("upload"), Self.create: .failure(failure)])
+                do throws(GenerationError) {
+                    _ = try await client(transport).submit(photo: photo, options: GenerationOptions())
+                    Issue.record("expected an unknown outcome for \(failure)")
+                } catch {
+                    guard case .outcomeUnknown = error else {
+                        Issue.record("expected an unknown outcome for \(failure), got \(error)")
+                        continue
+                    }
+                    #expect(error.wasCharged)
+                }
+            }
+            let silent = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: .body(Data(#"{"code": 0, "data": {}}"#.utf8)),
+            ])
+            await #expect(throws: GenerationError.outcomeUnknown("Tripo accepted the request but named no task")) {
+                _ = try await client(silent).submit(photo: photo, options: GenerationOptions())
+            }
+        }
+
+        @Test func aFailedUploadOrARefusedCreateIsNotCharged() async throws {
+            let photo = try photo()
+            let upload = StandInTransport([Self.files: .failure(.unreachable("made-up reset"))])
+            do throws(GenerationError) {
+                _ = try await client(upload).submit(photo: photo, options: GenerationOptions())
+                Issue.record("expected a refusal")
+            } catch {
+                #expect(!error.wasCharged)
+            }
+            let refused = StandInTransport([
+                Self.files: Self.response("upload"),
+                Self.create: .body(Data(#"{"code": 2010, "message": "Made-up refusal"}"#.utf8), status: 403),
+            ])
+            do throws(GenerationError) {
+                _ = try await client(refused).submit(photo: photo, options: GenerationOptions())
+                Issue.record("expected a refusal")
+            } catch {
+                #expect(!error.wasCharged)
+            }
+        }
+
         @Test func rejectedRequestIsNotCharged() async throws {
             let transport = StandInTransport([Self.files: .file(Self.responses.appending(path: "rejected.json"))])
             await #expect(

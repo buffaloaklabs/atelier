@@ -72,6 +72,9 @@ public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible
     case canceled
     /// The photo cannot be sent: not a JPEG or PNG, or over 20 MB.
     case unsuitablePhoto(String)
+    /// The request to create the task was sent and its answer was lost (a dropped connection, a timeout or a cancel),
+    /// so the service may have accepted and charged for it; it is counted as charged (decision 453).
+    case outcomeUnknown(String)
 
     public var description: String {
         switch self {
@@ -83,13 +86,16 @@ public enum GenerationError: Error, Sendable, Equatable, CustomStringConvertible
         case .downloadFailed(let reason): "The generated model could not be downloaded: \(reason)"
         case .canceled: "The generation was canceled."
         case .unsuitablePhoto(let reason): "The photo cannot be sent: \(reason)"
+        case .outcomeUnknown(let reason):
+            "Tripo may have accepted the generation, but its answer was lost (\(reason)). It is counted as charged "
+                + "and kept as pending."
         }
     }
 
     /// Whether the service charged for the generation that failed this way.
     public var wasCharged: Bool {
         switch self {
-        case .downloadFailed, .expired: true
+        case .downloadFailed, .expired, .outcomeUnknown: true
         default: false
         }
     }

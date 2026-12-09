@@ -22,6 +22,12 @@ public struct PendingGeneration: Codable, Sendable, Equatable {
     public var ledgerReservationID: UUID?
     public var submittedAt: Date
     public var expiresAt: Date
+    /// Written before the task was created, and kept when the service's answer was lost: the task's ID is unknown,
+    /// so it cannot be waited for, and its reservation stays counted as charged (decision 453). Absent otherwise.
+    public var unconfirmed: Bool?
+    /// The reservation was settled with what the task cost, though the model could not be prepared, so discarding
+    /// the record charges nothing more. Absent otherwise.
+    public var settled: Bool?
 
     public init(
         taskID: String, service: String, identifiers: [ProductIdentifier], name: String, maker: String?,
@@ -40,6 +46,25 @@ public struct PendingGeneration: Codable, Sendable, Equatable {
         self.submittedAt = submittedAt
         expiresAt = submittedAt.addingTimeInterval(PendingGeneration.lifetime)
     }
+
+    /// The record written before a task is created, named for its reservation, since the task has no ID yet.
+    public static func unconfirmed(
+        reservation: UUID, service: String, identifiers: [ProductIdentifier], name: String, maker: String?,
+        productURL: String, photoURL: String, estimate: Money, at date: Date
+    ) -> PendingGeneration {
+        var record = PendingGeneration(
+            taskID: "unconfirmed-\(reservation.uuidString.lowercased())", service: service, identifiers: identifiers,
+            name: name, maker: maker, productURL: productURL, photoURL: photoURL, estimate: estimate,
+            ledgerReservationID: reservation, submittedAt: date)
+        record.unconfirmed = true
+        return record
+    }
+
+    /// Whether the task can be waited for: its ID is known.
+    public var isConfirmed: Bool { unconfirmed != true }
+
+    /// Whether downloading it again may help: its task is known and its model was not already found unusable.
+    public var canRetry: Bool { isConfirmed && settled != true }
 
     /// Whether `taskID` can name a file: 1 to 128 letters, digits, `-` and `_`.
     public static func isValidTaskID(_ taskID: String) -> Bool {

@@ -222,5 +222,59 @@ struct ListingCommandTests {
             let catalog = LocalProductCatalog(url: setup.folder.appending(path: "data/catalog"))
             #expect(catalog.pendingGenerations(now: Date()).isEmpty)
         }
+
+        private func generate(
+            _ arguments: [String], setup: GenerateSetup, generator: StandInGenerator, spending: StandInSpending,
+            console: CapturedConsole = CapturedConsole()
+        ) async throws {
+            try await CommandEnvironment.$current.withValue(setup.environment) {
+                try await ListingCommand.$generator.withValue(generator) {
+                    try await ListingCommand.$spending.withValue(spending) {
+                        try await ListingCommand.Generate.parse(
+                            arguments + ["--output", setup.folder.appending(path: "out").path, "--yes"]
+                        ).execute(console: console.console)
+                    }
+                }
+            }
+        }
+
+        /// A lost answer to the create request keeps the reservation and an unconfirmed record (decision 453).
+        @Test func aLostAnswerIsKeptAsCharged() async throws {
+            let setup = try GenerateSetup()
+            defer { try? FileManager.default.removeItem(at: setup.folder) }
+            let spending = StandInSpending()
+            await #expect(throws: ExitCode(1)) {
+                try await generate(
+                    [setup.photo.path, "--product-url", "https://shop.example.com/p/made-up-chair"], setup: setup,
+                    generator: StandInGenerator(.losingAnswer), spending: spending)
+            }
+            #expect(spending.released == 0 && spending.settled.isEmpty)
+            let catalog = LocalProductCatalog(url: setup.folder.appending(path: "data/catalog"))
+            let pending = try #require(catalog.pendingGenerations(now: Date()).first)
+            #expect(!pending.isConfirmed)
+            #expect(pending.identifiers == ["url:https://shop.example.com/p/made-up-chair"])
+        }
+
+        /// A timed-out generation stays pending and `--resume` finishes it without paying again (decision 453).
+        @Test func aTimedOutGenerationIsResumed() async throws {
+            let setup = try GenerateSetup()
+            defer { try? FileManager.default.removeItem(at: setup.folder) }
+            let spending = StandInSpending()
+            let console = CapturedConsole()
+            await #expect(throws: ExitCode(1)) {
+                try await generate(
+                    [setup.photo.path], setup: setup, generator: StandInGenerator(.timingOut), spending: spending,
+                    console: console)
+            }
+            #expect(spending.released == 0 && spending.settled.isEmpty)
+            let catalog = LocalProductCatalog(url: setup.folder.appending(path: "data/catalog"))
+            let pending = try #require(catalog.pendingGenerations(now: Date()).first)
+            #expect(console.errorText.contains("--resume \(pending.taskID)"))
+            let generator = StandInGenerator(.done(model: setup.model))
+            try await generate(["--resume", pending.taskID], setup: setup, generator: generator, spending: spending)
+            #expect(generator.submitCount == 0 && generator.waitCount == 1)
+            #expect(spending.settled.map(\.words) == ["$0.30"])
+            #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+        }
     #endif
 }

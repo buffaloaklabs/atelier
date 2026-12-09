@@ -6,6 +6,8 @@ import Foundation
 public protocol ProductCatalogStoring: Sendable {
     /// The entry holding any of `identifiers`; `nil` when none does.
     func entry(matching identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry?
+    /// An entry from the same page that is not known to be the same product, for the owner to use or pass.
+    func entry(fromSamePageAs identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry?
     /// Every entry that reads, in ID order.
     func entries() throws(CatalogError) -> [CatalogEntry]
     /// A new entry with its models and photos copied in.

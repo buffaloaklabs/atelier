@@ -65,10 +65,20 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         return scan().entries
     }
 
+    /// The entry for the same product: one sharing a strong identifier and holding no conflicting one; a canonical
+    /// URL alone never matches (`ProductIdentifier.sameProduct`; decision 453).
     public func entry(matching identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
-        let keys = Set(identifiers.map(\.key))
-        guard !keys.isEmpty else { return nil }
-        return try entries().first { !keys.isDisjoint(with: $0.identifiers) }
+        guard identifiers.contains(where: \.isStrong) else { return nil }
+        return try entries().first { ProductIdentifier.sameProduct(identifiers, $0.productIdentifiers) }
+    }
+
+    /// An entry from the same page that is not known to be the same product: shown to the owner to use or pass, and
+    /// never merged into (decision 453).
+    public func entry(fromSamePageAs identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
+        try entries().first {
+            ProductIdentifier.samePage(identifiers, $0.productIdentifiers)
+                && !ProductIdentifier.sameProduct(identifiers, $0.productIdentifiers)
+        }
     }
 
     /// Entry `id`, read and validated.
@@ -134,12 +144,17 @@ public struct LocalProductCatalog: ProductCatalogStoring {
     {
         let identifiers = Array(Set(draft.identifiers)).sorted()
         guard let first = identifiers.first else { throw .invalid("a new entry needs a product identifier") }
-        let id = CatalogEntry.makeID(name: draft.name, maker: draft.maker, firstIdentifier: first)
+        let stem = CatalogEntry.makeID(name: draft.name, maker: draft.maker, firstIdentifier: first)
         try prepareFolder()
-        let destination = url.appending(path: id)
-        guard FileKind.of(destination) == .missing else {
-            throw .invalid("an entry named '\(id)' is already in the catalog")
+        // Two variants of one page with no stronger identifier make the same ID; the later one is numbered.
+        var id = stem
+        var number = 2
+        while FileKind.of(url.appending(path: id)) != .missing {
+            guard number <= 99 else { throw .invalid("an entry named '\(stem)' is already in the catalog") }
+            id = "\(stem)-\(number)"
+            number += 1
         }
+        let destination = url.appending(path: id)
         for model in [workingModel] + (fullModel.map { [$0] } ?? []) {
             do {
                 try PieceCatalog.checkModelSource(model)
@@ -197,10 +212,13 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         return entry
     }
 
+    /// Records a price, and merges `identifiers` into entry `id` only when they name its product
+    /// (`ProductIdentifier.sameProduct`), so a variant's identifiers never join another's entry (decision 453).
     public func record(identifiers: [ProductIdentifier], price: PriceSighting?, in id: String) throws(CatalogError)
         -> CatalogEntry
     {
         var entry = try entry(id: id)
+        let identifiers = ProductIdentifier.sameProduct(identifiers, entry.productIdentifiers) ? identifiers : []
         let merged = Set(entry.productIdentifiers).union(identifiers).sorted()
         var changed = merged.map(\.key) != entry.identifiers
         entry.identifiers = merged.map(\.key)
@@ -293,7 +311,6 @@ public struct LocalProductCatalog: ProductCatalogStoring {
         -> PendingGeneration?
     {
         guard FileKind.of(pendingURL) == .directory else { return nil }
-        let keys = Set(identifiers.map(\.key))
         let names = (try? FileManager.default.contentsOfDirectory(atPath: pendingURL.path)) ?? []
         var found: PendingGeneration?
         for name in names.sorted() where name.hasSuffix(".json") && !name.hasPrefix(".") {
@@ -306,7 +323,14 @@ public struct LocalProductCatalog: ProductCatalogStoring {
                 try? FileManager.default.removeItem(at: file)
                 continue
             }
-            if found == nil, !keys.isDisjoint(with: pending.identifiers) { found = pending }
+            // A pending generation is the same product's, or one from the same page without conflicting identifiers:
+            // surfacing it costs the owner a look, and missing it could cost a second payment (decision 453).
+            let theirs = pending.identifiers.compactMap(ProductIdentifier.init(key:))
+            if found == nil,
+                ProductIdentifier.sameProduct(identifiers, theirs) || ProductIdentifier.samePage(identifiers, theirs)
+            {
+                found = pending
+            }
         }
         return found
     }

@@ -28,10 +28,12 @@ struct LocalProductCatalogTests {
             provenance: .pageModel(url: "https://models.example.com/chair.usdz"))
     }
 
-    private let gtin = ProductIdentifier.gtin("4006381333931")!
+    private let gtin = ProductIdentifier.gtin("2001234567893")!
+    /// Another made-up GTIN, with a valid check digit: another size of the same chair.
+    static let otherGTIN = "2009876543213"
     private let url = ProductIdentifier.canonicalURL("https://shop.example.com/p/made-up-lounge-chair")!
 
-    @Test func addedEntryIsFoundByAnyIdentifier() throws {
+    @Test func addedEntryIsFoundByAStrongIdentifierOnly() throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let catalog = LocalProductCatalog(url: root.appending(path: "catalog"), now: { LocalProductCatalogTests.date })
@@ -43,7 +45,9 @@ struct LocalProductCatalogTests {
             photos: [photo])
         #expect(entry.identifiers == [gtin.key, url.key])
         #expect(entry.photoFiles == ["photos/1.jpg"])
-        #expect(try catalog.entry(matching: [url])?.id == entry.id)
+        // A canonical URL alone never matches: one page may show several variants (decision 453).
+        #expect(try catalog.entry(matching: [url]) == nil)
+        #expect(try catalog.entry(fromSamePageAs: [url])?.id == entry.id)
         #expect(try catalog.entry(matching: [gtin])?.id == entry.id)
         #expect(try catalog.entry(matching: [.retailerID(retailer: "amazon", id: "B0TESTASIN")]) == nil)
         #expect(catalog.modelURL(for: entry) != nil)
@@ -53,15 +57,52 @@ struct LocalProductCatalogTests {
         #expect(hidden.isEmpty)
     }
 
-    @Test func laterStrongerIdentifierIsMerged() throws {
+    @Test func identifiersMergeOnlyIntoTheSameProduct() throws {
         let root = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let catalog = LocalProductCatalog(url: root.appending(path: "catalog"))
-        let entry = try catalog.add(draft([url]), workingModel: try fakeModel(in: root), fullModel: nil, photos: [])
-        #expect(try catalog.entry(matching: [gtin]) == nil)
-        let recorded = try catalog.record(identifiers: [gtin, url], price: nil, in: entry.id)
-        #expect(recorded.identifiers == [gtin.key, url.key])
-        #expect(try catalog.entry(matching: [gtin])?.id == entry.id)
+        let entry = try catalog.add(
+            draft([gtin, url]), workingModel: try fakeModel(in: root), fullModel: nil, photos: [])
+        let part = ProductIdentifier.makerPart(maker: "Harbor & Pine", mpn: "HP-100")!
+        // The same GTIN: the maker's part number joins the entry.
+        #expect(try catalog.record(identifiers: [gtin, part], price: nil, in: entry.id).identifiers.count == 3)
+        #expect(try catalog.entry(matching: [part])?.id == entry.id)
+        // Matched by a weaker key (the URL) alone: nothing merges (decision 453).
+        let other = ProductIdentifier.gtin(Self.otherGTIN)!
+        #expect(try catalog.record(identifiers: [other, url], price: nil, in: entry.id).identifiers.count == 3)
+        #expect(try catalog.entry(matching: [other]) == nil)
+    }
+
+    @Test func variantsOfOnePageStaySeparate() throws {
+        let root = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let catalog = LocalProductCatalog(url: root.appending(path: "catalog"))
+        let other = ProductIdentifier.gtin(Self.otherGTIN)!
+        let first = try catalog.add(
+            draft([gtin, url]), workingModel: try fakeModel(in: root), fullModel: nil, photos: [])
+        // Another size on the same page, with its own GTIN: not this entry's product, nor from the same page as far
+        // as matching goes, since the GTINs conflict.
+        #expect(try catalog.entry(matching: [other, url]) == nil)
+        #expect(try catalog.entry(fromSamePageAs: [other, url]) == nil)
+        let second = try catalog.add(
+            draft([other, url]), workingModel: try fakeModel(in: root), fullModel: nil, photos: [])
+        #expect(first.id != second.id)
+        #expect(try catalog.entry(matching: [other])?.id == second.id)
+        #expect(try catalog.entry(matching: [gtin])?.id == first.id)
+        // Two URL-only variants: numbered apart.
+        let plain = try catalog.add(draft([url]), workingModel: try fakeModel(in: root), fullModel: nil, photos: [])
+        let again = try catalog.add(draft([url]), workingModel: try fakeModel(in: root), fullModel: nil, photos: [])
+        #expect(again.id == "\(plain.id)-2")
+    }
+
+    @Test func conflictingIdentifiersNeverMatch() {
+        let other = ProductIdentifier.gtin(Self.otherGTIN)!
+        let asin = ProductIdentifier.retailerID(retailer: "amazon", id: "B0MADEUP01")
+        #expect(ProductIdentifier.sameProduct([gtin, asin], [asin]))
+        #expect(!ProductIdentifier.sameProduct([gtin, asin], [other, asin]))
+        #expect(!ProductIdentifier.sameProduct([url], [url]))
+        #expect(ProductIdentifier.samePage([url], [url, gtin]))
+        #expect(!ProductIdentifier.samePage([url, other], [url, gtin]))
     }
 
     @Test func entryIDNeverChanges() throws {
@@ -69,7 +110,7 @@ struct LocalProductCatalogTests {
         defer { try? FileManager.default.removeItem(at: root) }
         let catalog = LocalProductCatalog(url: root.appending(path: "catalog"))
         let entry = try catalog.add(draft([url]), workingModel: try fakeModel(in: root), fullModel: nil, photos: [])
-        let recorded = try catalog.record(identifiers: [gtin], price: nil, in: entry.id)
+        let recorded = try catalog.record(identifiers: [], price: nil, in: entry.id)
         #expect(recorded.id == entry.id)
         #expect(try catalog.entries().map(\.id) == [entry.id])
     }
@@ -112,7 +153,7 @@ struct LocalProductCatalogTests {
         #expect(scan.entries.map(\.id) == [entry.id])
         #expect(scan.problems.count == 1)
         #expect(scan.problems.first?.contains("broken-entry") == true)
-        #expect(try catalog.entry(matching: [url])?.id == entry.id)
+        #expect(try catalog.entry(fromSamePageAs: [url])?.id == entry.id)
     }
 
     @Test func linkedEntryFolderIsRefused() throws {

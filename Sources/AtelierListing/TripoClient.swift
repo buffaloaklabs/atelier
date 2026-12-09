@@ -74,15 +74,19 @@
             } catch {
                 throw .rejected(code: -1, message: "The request could not be written.")
             }
+            // A cancel before the create request leaves charges nothing.
+            if Task.isCancelled { throw .canceled }
+            // Once the create request is sent, only Tripo's own refusal is certain: a lost answer may hide an accepted,
+            // charged task (decision 453).
             let created = try await send(
                 HTTPRequest(
                     url: Self.baseURL.appending(path: "generation/image-to-model"), method: "POST",
                     headers: ["Content-Type": "application/json"], body: encoded),
-                key: key)
+                key: key, answerMayBeLost: true)
             guard let taskID = (created["data"] as? [String: Any])?["task_id"] as? String,
                 PendingGeneration.isValidTaskID(taskID)
             else {
-                throw .rejected(code: -1, message: "The service gave no task.")
+                throw .outcomeUnknown("Tripo accepted the request but named no task")
             }
             return SubmittedGeneration(taskID: taskID, submittedAt: clock())
         }
@@ -175,8 +179,11 @@
         }
 
         /// Sends `request` with the key, waiting once for a 429's reset; a non-zero `code` or a status other than 2xx
-        /// is `.rejected` with Tripo's message, the key removed from it.
-        private func send(_ request: HTTPRequest, key: String) async throws(GenerationError) -> [String: Any] {
+        /// is `.rejected` with Tripo's message, the key removed from it. With `answerMayBeLost`, a transport failure,
+        /// timeout or cancel once the request may have left is `.outcomeUnknown`, since the service may have acted on it.
+        private func send(_ request: HTTPRequest, key: String, answerMayBeLost: Bool = false)
+            async throws(GenerationError) -> [String: Any]
+        {
             var request = request
             request.headers["Authorization"] = "Bearer \(key)"
             var waited = false
@@ -185,6 +192,9 @@
                 do {
                     response = try await transport.data(for: request)
                 } catch {
+                    if answerMayBeLost {
+                        throw .outcomeUnknown(Self.redacted(error.description, key: key))
+                    }
                     if error == .canceled { throw .canceled }
                     if error == .timedOut { throw .timedOut }
                     throw .rejected(code: -1, message: Self.redacted(error.description, key: key))

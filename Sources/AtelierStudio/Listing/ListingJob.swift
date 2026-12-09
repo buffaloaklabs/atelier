@@ -55,12 +55,18 @@ public struct GenerationConsent: Sendable, Equatable {
 public struct ModelSearch: Sendable, Equatable {
     public enum Result: Sendable, Equatable {
         case inCatalog(CatalogEntry)
+        /// An entry from the same page, perhaps another variant: the owner uses it or looks further (decision 453).
+        case samePageEntry(CatalogEntry)
         case generatedEarlier(CatalogEntry)
         /// Generated just now, after the owner confirmed the offer.
         case generated(CatalogEntry)
         case fromPage(CatalogEntry)
         case libraryMatch(LibraryOffer)
         case offerGeneration(GenerationOffer)
+        /// A generation paid for earlier that could not be finished: the search stops here, so the product is never
+        /// offered a second paid generation while one may still be charged (decision 453). The owner retries the
+        /// download, when `pending.canRetry`, or discards it.
+        case pendingGeneration(PendingGeneration, reason: String)
         case none(reason: String)
     }
 
@@ -188,8 +194,11 @@ public actor ListingJob {
 
     // MARK: Finding a model
 
-    /// Finds the product's model in order; `progress` says what it is doing.
-    public func findModel(progress: @escaping @Sendable (String) -> Void = { _ in }) async -> ModelSearch {
+    /// Finds the product's model in order; `progress` says what it is doing. With `pastSamePage`, an entry from the same
+    /// page the owner passed over is not offered again.
+    public func findModel(pastSamePage: Bool = false, progress: @escaping @Sendable (String) -> Void = { _ in }) async
+        -> ModelSearch
+    {
         var notes: [String] = []
         let identifiers = identifiers
         // 1. The catalog.
@@ -200,20 +209,34 @@ public actor ListingJob {
                         (try? services.catalog.record(identifiers: identifiers, price: priceSighting, in: entry.id))
                     return ModelSearch(result: .inCatalog(updated ?? entry), notes: notes)
                 }
+                if !pastSamePage, let entry = try services.catalog.entry(fromSamePageAs: identifiers) {
+                    return ModelSearch(result: .samePageEntry(entry), notes: notes)
+                }
             } catch {
                 notes.append(error.description)
             }
         }
-        // 2. A generation paid for earlier and not yet downloaded.
-        if let generator = services.generator, !identifiers.isEmpty,
-            let pending = try? services.catalog.pending(matching: identifiers, now: now())
-        {
+        // 2. A generation paid for earlier and not yet downloaded. One that cannot be finished stops the search
+        // (decision 453); one that ended without a model or whose files expired is gone, and the search goes on.
+        if !identifiers.isEmpty, let pending = try? services.catalog.pending(matching: identifiers, now: now()) {
+            guard pending.canRetry, let generator = services.generator else {
+                return ModelSearch(
+                    result: .pendingGeneration(pending, reason: Self.unfinishableReason(pending)), notes: notes)
+            }
             progress("Downloading the model generated earlier…")
             do {
                 let entry = try await finish(pending: pending, generator: generator)
                 return ModelSearch(result: .generatedEarlier(entry), notes: notes)
             } catch {
-                notes.append("The model generated earlier could not be downloaded: \(error.description)")
+                switch error {
+                case .generation(.ended), .generation(.expired):
+                    notes.append("The model generated earlier is gone: \(error.description)")
+                default:
+                    let still = (try? services.catalog.pending(matching: identifiers, now: now())) ?? pending
+                    return ModelSearch(
+                        result: .pendingGeneration(still, reason: "It could not be finished: \(error.description)"),
+                        notes: notes)
+                }
             }
         }
         // 3. The page's own model.
@@ -338,37 +361,67 @@ public actor ListingJob {
         return GenerationConsent(photo: offer.photos[index], estimate: generator.estimate(options), options: options)
     }
 
-    /// Generates the model the owner consented to: reserved against the cap, submitted (released when refused), recorded
-    /// as pending, waited for, prepared, cataloged as generated, its cost settled and the pending record removed.
-    /// Canceled after submission, the pending record and the reservation stay (P8) and `.canceledAfterCharge` is thrown.
+    /// Generates the model the owner consented to: reserved against the cap, recorded as pending before the task is
+    /// created, submitted, waited for, prepared, cataloged as generated, its cost settled and the pending record
+    /// removed (`RecordedSubmission`; decision 453). A definite refusal releases the reservation; a lost answer keeps it
+    /// and the record, counted as charged. Canceled after submission, the pending record and the reservation stay
+    /// (P8) and `.canceledAfterCharge` is thrown.
     public func generate(
         _ consent: GenerationConsent, progress: @escaping @Sendable (GenerationProgress) -> Void = { _ in }
     ) async throws(ListingFailure) -> CatalogEntry {
         guard let generator = services.generator, let spending = services.spending else {
             throw .generation(.noKey(.missing(.tripo)))
         }
-        let reservation: SpendingReservation
+        let pending: PendingGeneration
         do {
-            reservation = try await spending.reserve(estimate: consent.estimate, service: generator.service)
+            pending = try await RecordedSubmission.submit(
+                photo: consent.photo, options: consent.options, estimate: consent.estimate,
+                product: RecordedSubmission.Product(
+                    identifiers: identifiers, name: productName, maker: review?.listing.maker,
+                    productURL: review?.listing.productURL ?? url.absoluteString),
+                generator: generator, spending: spending, catalog: services.catalog, now: now()
+            ).pending
         } catch {
-            if case .capReached(let sentence) = error { throw .capReached(sentence) }
-            throw .catalog(error.description)
+            switch error {
+            case .capReached(let sentence): throw .capReached(sentence)
+            case .spending(let reason): throw .catalog(reason)
+            case .notRecorded: throw .catalog(error.description)
+            case .refused(.canceled): throw .canceled
+            case .refused(let refusal): throw .generation(refusal)
+            case .outcomeUnknown(let unknown, _): throw .generation(unknown)
+            }
         }
-        let submitted: SubmittedGeneration
-        do {
-            submitted = try await generator.submit(photo: consent.photo, options: consent.options)
-        } catch {
-            await spending.release(reservation)
-            if error == .canceled { throw .canceled }
-            throw .generation(error)
-        }
-        let pending = PendingGeneration(
-            taskID: submitted.taskID, service: generator.service, identifiers: identifiers, name: productName,
-            maker: review?.listing.maker, productURL: review?.listing.productURL ?? url.absoluteString,
-            photoURL: consent.photo.lastPathComponent, estimate: consent.estimate, ledgerReservationID: reservation.id,
-            submittedAt: submitted.submittedAt)
-        try? services.catalog.addPending(pending)
         return try await finish(pending: pending, generator: generator, progress: progress)
+    }
+
+    /// Downloads a pending generation the search stopped at (`ModelSearch.Result.pendingGeneration`) again.
+    public func retryPending(
+        _ pending: PendingGeneration, progress: @escaping @Sendable (GenerationProgress) -> Void = { _ in }
+    ) async throws(ListingFailure) -> CatalogEntry {
+        guard pending.canRetry, let generator = services.generator else {
+            throw .modelUnusable(Self.unfinishableReason(pending))
+        }
+        return try await finish(pending: pending, generator: generator, progress: progress)
+    }
+
+    /// Gives up a pending generation the owner discards: its reservation, unless already settled with the task's cost,
+    /// is settled at the estimate, since the service may have charged it, and its record is removed.
+    public func discardPending(_ pending: PendingGeneration) async {
+        if pending.settled != true, let id = pending.ledgerReservationID, let spending = services.spending {
+            await spending.settle(
+                SpendingReservation(id: id, service: pending.service, estimate: pending.estimate),
+                cost: pending.estimate)
+        }
+        try? services.catalog.removePending(taskID: pending.taskID)
+    }
+
+    /// Why a pending generation cannot be downloaded again.
+    static func unfinishableReason(_ pending: PendingGeneration) -> String {
+        if !pending.isConfirmed {
+            return "Tripo's answer to the request was lost, so the task cannot be found; it is counted as charged."
+        }
+        if pending.settled == true { return "Its model was downloaded but could not be used." }
+        return "Generating needs the Tripo key, entered in Settings."
     }
 
     /// Waits for a submitted generation and catalogs its model, settling its cost by the pending record's reservation.
@@ -409,6 +462,11 @@ public actor ListingJob {
             prepared = try await services.preparer.prepare(
                 file: generated.file, workFolder: workFolder.appending(path: "generated-levels-\(pending.taskID)"))
         } catch {
+            // Paid and downloaded but unusable: the record stays, marked settled, so the search stops at it rather
+            // than offering to pay again, and discarding it charges nothing more.
+            var settledRecord = pending
+            settledRecord.settled = true
+            try? services.catalog.addPending(settledRecord)
             throw .modelUnusable(error.description)
         }
         let entry = try catalog(
@@ -419,6 +477,9 @@ public actor ListingJob {
             identifiers: pending.identifiers.compactMap(ProductIdentifier.init(key:)), name: pending.name,
             maker: pending.maker, productURL: pending.productURL)
         try? services.catalog.removePending(taskID: pending.taskID)
+        if let id = pending.ledgerReservationID {
+            try? services.catalog.removePending(taskID: "unconfirmed-\(id.uuidString.lowercased())")
+        }
         return entry
     }
 

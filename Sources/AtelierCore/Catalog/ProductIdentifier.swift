@@ -169,3 +169,60 @@ extension ProductIdentifier {
         text.count == 10 && text.allSatisfy { $0.isASCII && ($0.isUppercase || $0.isNumber) }
     }
 }
+
+// MARK: Matching (decision 453)
+
+extension ProductIdentifier {
+    /// A GTIN, a maker's part number or a retailer's product ID: one product, not a page that may show several.
+    public var isStrong: Bool {
+        if case .canonicalURL = self { return false }
+        return true
+    }
+
+    /// The kind two identifiers must share to be compared: GTINs, one maker's part numbers, or one retailer's IDs.
+    private var comparableKind: String? {
+        switch self {
+        case .gtin: "gtin"
+        case .makerPart(let maker, _): "mpn:\(maker)"
+        case .retailerID(let retailer, _): "retailer:\(retailer)"
+        case .canonicalURL: nil
+        }
+    }
+
+    /// Whether `a` and `b` name different products: both hold an identifier of one kind (GTINs, one maker's part
+    /// numbers, one retailer's IDs) and share none of that kind, as two sizes of one sofa do.
+    public static func conflict(_ a: [ProductIdentifier], _ b: [ProductIdentifier]) -> Bool {
+        func kinds(_ identifiers: [ProductIdentifier]) -> [String: Set<String>] {
+            var result: [String: Set<String>] = [:]
+            for identifier in identifiers {
+                if let kind = identifier.comparableKind { result[kind, default: []].insert(identifier.key) }
+            }
+            return result
+        }
+        let left = kinds(a)
+        for (kind, right) in kinds(b) {
+            if let keys = left[kind], keys.isDisjoint(with: right) { return true }
+        }
+        return false
+    }
+
+    /// Whether `a` and `b` name one product: they share a strong identifier and hold no conflicting one. A canonical
+    /// URL alone is never enough, since one page may show several variants.
+    public static func sameProduct(_ a: [ProductIdentifier], _ b: [ProductIdentifier]) -> Bool {
+        let strong = Set(a.filter(\.isStrong))
+        return !strong.isDisjoint(with: b.filter(\.isStrong)) && !conflict(a, b)
+    }
+
+    /// Whether `a` and `b` share a page, a canonical URL, without conflicting identifiers: maybe the same product,
+    /// maybe a variant, for the owner to judge and never to match by.
+    public static func samePage(_ a: [ProductIdentifier], _ b: [ProductIdentifier]) -> Bool {
+        let pages = Set(a.filter { !$0.isStrong })
+        return !pages.isDisjoint(with: b.filter { !$0.isStrong }) && !conflict(a, b)
+    }
+
+    /// The identifiers a web address gives: its ASIN on Amazon, and its canonical URL.
+    public static func fromWebAddress(_ text: String) -> [ProductIdentifier] {
+        let asin = URL(string: text).flatMap(amazonASIN(from:))
+        return [asin, canonicalURL(text)].compactMap { $0 }
+    }
+}

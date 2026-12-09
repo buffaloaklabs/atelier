@@ -425,9 +425,11 @@
                     return StudioModel.attach(pending, to: piece.id, in: catalog)
                 }
                 // A listing's house copies are the entry's models turned and scaled to the piece's size (decision 439).
-                guard let copies = StudioModel.scaledCopies(of: listing, size: piece.size, into: pending.workFolder)
-                else {
-                    return "The model was not attached to \(piece.id): it could not be scaled to the piece's size."
+                let copies: (working: URL, full: URL?)
+                do throws(PieceModelNormalizeError) {
+                    copies = try StudioModel.scaledCopies(of: listing, size: piece.size, into: pending.workFolder)
+                } catch {
+                    return "The model was not attached to \(piece.id): \(error.description)"
                 }
                 var scaled = pending
                 scaled.working = copies.working

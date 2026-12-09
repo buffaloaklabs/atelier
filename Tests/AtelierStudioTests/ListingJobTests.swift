@@ -215,6 +215,116 @@ final class ListingJobTests {
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
     }
 
+    // MARK: The charge kept (decision 453)
+
+    @Test func aLostAnswerKeepsTheReservationAndAPendingRecord() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()), generator: .losingAnswer)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        await #expect(throws: ListingFailure.generation(.outcomeUnknown("made-up dropped connection"))) {
+            _ = try await job.generate(consent)
+        }
+        #expect(setup.spending.released == 0 && setup.spending.settled.isEmpty)
+        let pending = try #require(catalog.pendingGenerations(now: Date()).first)
+        #expect(!pending.isConfirmed && !pending.canRetry)
+        #expect(pending.ledgerReservationID != nil)
+        #expect(catalog.pendingGenerations(now: Date()).count == 1)
+    }
+
+    @Test func aRefusalReleasesTheReservationAndLeavesNoRecord() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()), generator: .rejecting)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        await #expect(throws: ListingFailure.generation(.rejected(code: 2010, message: "made-up refusal"))) {
+            _ = try await job.generate(consent)
+        }
+        #expect(setup.spending.released == 1)
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
+    @Test func nothingIsSubmittedWhenThePendingRecordCannotBeWritten() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        let consent = try #require(await job.confirm(photo: 1))
+        // `catalog/pending` as a file: no record can be written there.
+        try FileManager.default.createDirectory(
+            at: folder.appending(path: "catalog"), withIntermediateDirectories: true)
+        try Data().write(to: folder.appending(path: "catalog/pending"))
+        do {
+            _ = try await job.generate(consent)
+            Issue.record("expected a refusal")
+        } catch {
+            guard case .catalog = error else {
+                Issue.record("expected a catalog failure, got \(error)")
+                return
+            }
+        }
+        #expect(setup.generator.submitCount == 0)
+        #expect(setup.spending.released == 1)
+    }
+
+    @Test func aLostAnswerIsNeverOfferedAgainUntilDiscarded() async throws {
+        let page = try pageWithoutModel()
+        let first = try setup(page: .success(page), generator: .losingAnswer)
+        let firstJob = job(first)
+        _ = try await firstJob.read(extractionModel: nil)
+        _ = await firstJob.findModel()
+        let consent = try #require(await firstJob.confirm(photo: 1))
+        _ = try? await firstJob.generate(consent)
+        let spending = StandInSpending()
+        let second = try setup(page: .success(page), spending: spending)
+        let job = job(second)
+        _ = try await job.read(extractionModel: nil)
+        let search = await job.findModel()
+        guard case .pendingGeneration(let pending, _) = search.result else {
+            Issue.record("expected the pending generation, got \(search.result)")
+            return
+        }
+        #expect(second.generator.callCount == 0)
+        await #expect(throws: ListingFailure.self) { _ = try await job.retryPending(pending) }
+        await job.discardPending(pending)
+        #expect(spending.settled == [pending.estimate])
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+        guard case .offerGeneration = await job.findModel().result else {
+            Issue.record("expected an offer once the pending generation is discarded")
+            return
+        }
+    }
+
+    @Test func aTimedOutGenerationStopsTheSearchAndIsRetried() async throws {
+        let page = try pageWithoutModel()
+        let first = try setup(page: .success(page), generator: .timingOut)
+        let firstJob = job(first)
+        _ = try await firstJob.read(extractionModel: nil)
+        _ = await firstJob.findModel()
+        let consent = try #require(await firstJob.confirm(photo: 1))
+        await #expect(throws: ListingFailure.generation(.timedOut)) { _ = try await firstJob.generate(consent) }
+        #expect(first.spending.released == 0 && first.spending.settled.isEmpty)
+        // Still timing out: the search stops at it, with no new offer.
+        let second = try setup(page: .success(page), generator: .timingOut)
+        let secondJob = job(second)
+        _ = try await secondJob.read(extractionModel: nil)
+        guard case .pendingGeneration(let pending, _) = await secondJob.findModel().result else {
+            Issue.record("expected the pending generation")
+            return
+        }
+        #expect(pending.canRetry && second.generator.submitCount == 0)
+        // Retried once the service answers: downloaded without paying again.
+        let third = try setup(page: .success(page))
+        let thirdJob = job(third)
+        _ = try await thirdJob.read(extractionModel: nil)
+        let entry = try await thirdJob.retryPending(pending)
+        #expect(entry.frontTurnDegrees == 270)
+        #expect(third.generator.submitCount == 0)
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
     @Test func failedGenerationIsFree() async throws {
         let setup = try setup(page: .success(try pageWithoutModel()), generator: .failing)
         let job = job(setup)
