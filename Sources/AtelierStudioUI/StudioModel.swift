@@ -183,6 +183,8 @@
             didSet {
                 roomRegions.removeAll()
                 layoutRegions.removeAll()
+                baseRegionMeasure?.task.cancel()
+                baseRegionMeasure = nil
             }
         }
         private var variantsTask: Task<Void, Never>?
@@ -326,6 +328,11 @@
         /// pane and with the layouts they were measured for (`fittedRegion(options:key:layouts:scenes:)`).
         @ObservationIgnored private var roomRegions: [String: (region: PlanScene.Rect, canvas: PlanScene.Rect)] = [:]
         @ObservationIgnored private var layoutRegions: [String: (layouts: [Layout], region: PlanScene.Rect)] = [:]
+        /// The measure of `baseCanvasRegion` under way off the main actor, with the variants and layouts it is for.
+        @ObservationIgnored private var baseRegionMeasure: (key: String, layouts: [Layout], task: Task<Void, Never>)?
+        /// Counts the base regions measured off the main actor, so the canvas reads `baseCanvasRegion` again when one
+        /// lands (decision 475).
+        private(set) var baseCanvasRegionVersion = 0
 
         private struct CachedScene {
             var layout: Layout
@@ -700,20 +707,79 @@
         /// `canvasRegion` at a text scale of 1: the region the canvas's fitted scale is measured over when it chooses
         /// its text scale (decision 420). Measuring over `canvasRegion` itself would feed back: larger text, a larger
         /// region, a smaller scale, larger text again.
+        ///
+        /// While the text scale is not 1, the canvas reads this in its body after every commit, and measuring it builds
+        /// a plan per layout shown at a text scale of 1. Those builds run off the main actor (the text-size review's M2;
+        /// decision 475): until they land, this is the region last measured for the same variants, which the next
+        /// commit's builds replace, and `baseCanvasRegionVersion` then tells the canvas to read it again. Only when no
+        /// region was ever measured for them, once per room opened at a text scale other than 1, is it built here.
         var baseCanvasRegion: PlanScene.Rect? {
             guard canvasTextScale.current != 1 else { return canvasRegion }
+            _ = baseCanvasRegionVersion
             let shown = [activeVariant, referenceVariant].compactMap { $0 }
             let sessions = shown.compactMap(openedSession)
-            return fittedRegion(
-                options: StudioModel.planOptions, key: "canvas|base|" + shown.joined(separator: "|"),
-                layouts: sessions.map(\.layout),
-                scenes: {
-                    sessions.map { session in
+            let key = "canvas|base|" + shown.joined(separator: "|")
+            let layouts = sessions.map(\.layout)
+            guard let room = roomRegion(options: StudioModel.planOptions) else { return nil }
+            if let cached = layoutRegions[key] {
+                if cached.layouts != layouts { measureBaseCanvasRegion(key: key, layouts: layouts, room: room) }
+                return cached.region
+            }
+            let scenes = sessions.map { session in
+                PlanSceneBuilder.build(
+                    room: session.room.room, layout: session.layout, report: session.report,
+                    options: StudioModel.planOptions)
+            }
+            let region = StudioModel.grownRegion(
+                room: room, scenes: scenes, pixelsPerMeter: StudioModel.planOptions.pixelsPerMeter)
+            layoutRegions[key] = (layouts, region)
+            return region
+        }
+
+        /// Measures `baseCanvasRegion` for `layouts` off the main actor, unless that measure is under way, and keeps it
+        /// under `key` when it lands while those are still the layouts shown (decision 475).
+        private func measureBaseCanvasRegion(
+            key: String, layouts: [Layout], room: (region: PlanScene.Rect, canvas: PlanScene.Rect)
+        ) {
+            if let measuring = baseRegionMeasure, measuring.key == key, measuring.layouts == layouts { return }
+            baseRegionMeasure?.task.cancel()
+            let shown = [activeVariant, referenceVariant].compactMap { $0 }
+            let plans = shown.compactMap(openedSession).map {
+                (room: $0.room.room, layout: $0.layout, report: $0.report)
+            }
+            let work = Task.detached(priority: .userInitiated) { () -> PlanScene.Rect? in
+                var scenes: [PlanScene] = []
+                for plan in plans {
+                    if Task.isCancelled { return nil }
+                    scenes.append(
                         PlanSceneBuilder.build(
-                            room: session.room.room, layout: session.layout, report: session.report,
-                            options: StudioModel.planOptions)
-                    }
-                })
+                            room: plan.room, layout: plan.layout, report: plan.report, options: StudioModel.planOptions)
+                    )
+                }
+                return StudioModel.grownRegion(
+                    room: room, scenes: scenes, pixelsPerMeter: StudioModel.planOptions.pixelsPerMeter)
+            }
+            let task = Task { [weak self] in
+                let region = await withTaskCancellationHandler {
+                    await work.value
+                } onCancel: {
+                    work.cancel()
+                }
+                guard let self, !Task.isCancelled, let region else { return }
+                guard self.baseRegionMeasure?.key == key, self.baseRegionMeasure?.layouts == layouts else { return }
+                self.baseRegionMeasure = nil
+                self.layoutRegions[key] = (layouts, region)
+                self.baseCanvasRegionVersion += 1
+            }
+            baseRegionMeasure = (key, layouts, task)
+        }
+
+        /// Returns once no measure of `baseCanvasRegion` is under way: a test awaits it.
+        func waitForBaseCanvasRegion() async {
+            while let measuring = baseRegionMeasure {
+                await measuring.task.value
+                if let next = baseRegionMeasure, next.task == measuring.task { break }
+            }
         }
 
         /// The styles a fitted region holds besides the room's drawing: the items, and the hard failures with their
@@ -730,19 +796,27 @@
         ) -> PlanScene.Rect? {
             guard let room = roomRegion(options: options) else { return nil }
             if let cached = layoutRegions[key], cached.layouts == layouts { return cached.region }
+            let region = StudioModel.grownRegion(room: room, scenes: scenes(), pixelsPerMeter: options.pixelsPerMeter)
+            layoutRegions[key] = (layouts, region)
+            return region
+        }
+
+        /// The room's own region grown to hold the `regionStyles` of `scenes`, each with `fitMargin` around it, kept
+        /// inside the room's canvas.
+        nonisolated static func grownRegion(
+            room: (region: PlanScene.Rect, canvas: PlanScene.Rect), scenes: [PlanScene], pixelsPerMeter: Double
+        ) -> PlanScene.Rect {
             let leftOut = Set(PlanScene.StyleClass.allCases).subtracting(StudioModel.regionStyles)
-            let grow = StudioModel.fitMargin * options.pixelsPerMeter
+            let grow = StudioModel.fitMargin * pixelsPerMeter
             var region = room.region
-            for scene in scenes() {
+            for scene in scenes {
                 if let extent = scene.contentBounds(leavingOut: leftOut) {
                     region = region.union(extent.expanded(by: grow))
                 }
             }
-            region = PlanScene.Rect(
+            return PlanScene.Rect(
                 minX: max(region.minX, room.canvas.minX), minY: max(region.minY, room.canvas.minY),
                 maxX: min(region.maxX, room.canvas.maxX), maxY: min(region.maxY, room.canvas.maxY))
-            layoutRegions[key] = (layouts, region)
-            return region
         }
 
         /// The open room's own fitted region with `options`, from its plan with no layout, and that plan's canvas. Text

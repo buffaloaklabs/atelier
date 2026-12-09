@@ -218,6 +218,28 @@
             #expect(model.canvasRegion != atOne)
         }
 
+        /// After a commit, the base region is measured off the main actor: the canvas reads the region last measured
+        /// at once, and the new one when it lands, once per layout (the text-size review's M2; decision 475).
+        @Test func theBaseRegionIsMeasuredOffTheMainActorAfterACommit() async throws {
+            let model = try await openLivingRect()
+            let atOne = try #require(model.canvasRegion)
+            model.canvasFitted(viewportScale: 2.4)
+            await model.waitForCanvasTextScale()
+            #expect(model.canvasTextScale.current != 1)
+            #expect(model.baseCanvasRegion == atOne)
+            let version = model.baseCanvasRegionVersion
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            #expect(model.baseCanvasRegion == atOne)
+            await model.waitForBaseCanvasRegion()
+            #expect(model.baseCanvasRegionVersion == version + 1)
+            let measured = try #require(model.baseCanvasRegion)
+            #expect(model.baseCanvasRegionVersion == version + 1)
+            // The same region a text scale of 1 measures for the edited layout.
+            let again = try await openLivingRect()
+            await again.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            #expect(again.canvasRegion == measured)
+        }
+
         @Test func aDragHoldsTheTextScaleUntilItEnds() async throws {
             let model = try await openLivingRect()
             model.canvasFitted(viewportScale: 2)
