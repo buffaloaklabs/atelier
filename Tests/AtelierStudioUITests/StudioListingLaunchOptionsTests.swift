@@ -1,0 +1,85 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+    import Testing
+
+    @testable import AtelierStudioUI
+
+    /// `--listing-script`, `--listing-url`, `--listing-stop` and `--listing-photo` (decision 451).
+    struct StudioListingLaunchOptionsTests {
+        private let script = ["--listing-script", "Fixtures/studio/listing-script.json"]
+        private let house = ["--fixture-house", "build/studio-house"]
+        private let url = ["--listing-url", "https://shop.example.com/p/made-up-lounge-chair/"]
+
+        @Test func listingURLNeedsScript() {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-url", "without --listing-script")) {
+                try StudioLaunchOptions.parse(["app"] + house + url)
+            }
+        }
+
+        @Test func generationSettingsParses() throws {
+            #expect(try StudioLaunchOptions.parse(["app"] + house + ["--generation-settings"]).generationSettings)
+        }
+
+        /// A scripted launch keeps its secrets in memory, set before any scene reads them, whatever store the app
+        /// gives; any other launch keeps the given store.
+        @Test func aScriptedLaunchNeverReachesTheGivenStore() throws {
+            let given = InMemorySecretStore()
+            var services = StudioServices()
+            services.secrets = given
+            let scripted = StudioApp.servicesForLaunch(services, arguments: ["app"] + house + script)
+            #expect((scripted.secrets as? InMemorySecretStore) !== given)
+            #expect(scripted.secrets?.hasSecret(for: .tripo) == true)
+            let plain = StudioApp.servicesForLaunch(services, arguments: ["app"] + house)
+            #expect((plain.secrets as? InMemorySecretStore) === given)
+            // A screenshot launch reads no Keychain either, and shows no key (the review's M11).
+            let shot = StudioApp.servicesForLaunch(services, arguments: ["app"] + house + ["--screenshot", "x.png"])
+            #expect((shot.secrets as? InMemorySecretStore) !== given)
+            #expect(shot.secrets?.hasSecret(for: .tripo) == false)
+        }
+
+        /// Every made-up listing script the screenshots use reads.
+        @Test func everyListingScriptReads() throws {
+            let folder = try FixtureCatalog().root.appending(path: "studio")
+            let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+                .filter { $0.hasPrefix("listing-script") && $0.hasSuffix(".json") }
+            #expect(names.count >= 6)
+            for name in names {
+                _ = try ContractCoding.decoder.decode(
+                    ListingScript.self, from: Data(contentsOf: folder.appending(path: name)))
+            }
+        }
+
+        @Test func listingScriptNeedsFixtureHouse() {
+            #expect(throws: StudioLaunchOptions.ParseError.listingScriptNeedsFixtureHouse) {
+                try StudioLaunchOptions.parse(["app"] + script)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.listingScriptNeedsFixtureHouse) {
+                try StudioLaunchOptions.parse(["app", "--house", "build/house"] + script)
+            }
+        }
+
+        @Test func stopValuesParse() throws {
+            for stop in StudioLaunchOptions.ListingStop.allCases {
+                let options = try StudioLaunchOptions.parse(
+                    ["app"] + house + script + url + ["--listing-stop", stop.rawValue, "--listing-photo", "1"])
+                #expect(options.listingStop == stop)
+                #expect(options.listingPhoto == 1)
+                #expect(options.listingURL?.host() == "shop.example.com")
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--listing-stop", "paying")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + url + ["--listing-stop", "paying"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--listing-url", "file:///etc/hosts")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + ["--listing-url", "file:///etc/hosts"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-stop", "without --listing-url")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + ["--listing-stop", "offer"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-url", "--compare-all")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + url + ["--compare-all"])
+            }
+        }
+    }
+#endif

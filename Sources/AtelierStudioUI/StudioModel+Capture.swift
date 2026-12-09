@@ -51,6 +51,9 @@
             /// Where the job's files are written; removed when the sheet closes.
             var workFolder: URL
             var problem: String?
+            /// Set when the model came from a product page: the placing step's title asks for the front, and the turn
+            /// is saved back to the catalog entry (decision 448).
+            var listing: ListingAttachment?
         }
 
         /// A model imported for the piece sheet, attached when the piece is saved (decision 427).
@@ -66,6 +69,8 @@
             var outlineBounds: BoundsBox?
             var isPhoneModel: Bool
             var workFolder: URL
+            /// Set for a model from a product page, whose house copies are written scaled to the saved piece's size.
+            var listing: ListingAttachment? = nil
 
             struct BoundsBox: Equatable {
                 var min: Vec2
@@ -205,7 +210,9 @@
 
         /// Measures the working model off the main actor and shows it for turning, at its starting turn
         /// (`ModelFootprint.startingTurn`).
-        func beginPlacing(working: URL, full: URL?, isPhoneModel: Bool, skippedPhotos: Int) {
+        func beginPlacing(
+            working: URL, full: URL?, isPhoneModel: Bool, skippedPhotos: Int, startingYaw: Double? = nil
+        ) {
             guard let id = captureSheet?.id else { return }
             captureSheet?.phase = .finishing
             capturePlacingTask = Task {
@@ -223,7 +230,7 @@
                     var placing = CaptureSheetState.Placing(
                         working: working, full: full, footprint: shape.footprint, isPhoneModel: isPhoneModel,
                         skippedPhotos: skippedPhotos)
-                    placing.yawDegrees = shape.footprint.startingTurn()
+                    placing.yawDegrees = startingYaw.map(Angle.normalized) ?? shape.footprint.startingTurn()
                     captureSheet?.phase = .placing(placing)
                     // The preview shows the model as the normalizer will stand it, Z up turned to Y up and in meters,
                     // not as SceneKit reads the source's axis; at no turn, so the sheet's turn is the only one.
@@ -326,15 +333,30 @@
             case .failure(let error):
                 captureSheet?.phase = .placing(placing)
                 captureSheet?.problem = error.description
-            case .success(let pending):
+            case .success(var pending):
                 captureSheet = nil
                 capturePreview = nil
+                if var listing = sheet.listing {
+                    // The owner's turn and the outline in the turned frame go back to the catalog entry.
+                    listing.yawDegrees = placing.yawDegrees
+                    pending.listing = listing
+                    if let catalog = listingServices?.catalog {
+                        let bounds = pending.outlineBounds.map { (min: $0.min, max: $0.max) }
+                        StudioModel.saveFront(
+                            listing, yaw: placing.yawDegrees, outline: pending.outline, bounds: bounds, catalog: catalog
+                        )
+                    }
+                }
                 var state = sheet.returnTo ?? PieceSheetState(pieceID: nil, form: PieceForm(unit: preferredPieceUnit))
                 if state.pieceID == nil {
                     let unit = state.form.unit
-                    state.form.set(.width, to: PieceForm.format(pending.size.width, in: unit))
-                    state.form.set(.depth, to: PieceForm.format(pending.size.depth, in: unit))
-                    state.form.set(.height, to: PieceForm.format(pending.size.height, in: unit))
+                    // A page's dimensions stand over the model's measure, which the piece's size then scales.
+                    for (field, value) in [
+                        (PieceForm.Field.width, pending.size.width), (.depth, pending.size.depth),
+                        (.height, pending.size.height),
+                    ] where pending.listing == nil || state.form.text(field).isEmpty {
+                        state.form.set(field, to: PieceForm.format(value, in: unit))
+                    }
                 }
                 if let old = state.pendingModel, old.workFolder != pending.workFolder {
                     try? FileManager.default.removeItem(at: old.workFolder)
@@ -365,6 +387,9 @@
             if captureTask == nil, let folder = captureSheet?.workFolder {
                 try? FileManager.default.removeItem(at: folder)
             }
+            if listingTask == nil, let folder = listingSheet?.workFolder {
+                try? FileManager.default.removeItem(at: folder)
+            }
             if let folder = pieceSheet?.pendingModel?.workFolder { try? FileManager.default.removeItem(at: folder) }
         }
 
@@ -378,7 +403,7 @@
             now: Date = Date()
         ) {
             let names = (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? []
-            for name in names where name.hasPrefix(captureFolderPrefix) {
+            for name in names where name.hasPrefix(captureFolderPrefix) || name.hasPrefix(listingFolderPrefix) {
                 let url = directory.appending(path: name, directoryHint: .isDirectory)
                 guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
                     attributes[.type] as? FileAttributeType == .typeDirectory,
@@ -396,7 +421,23 @@
                 // The work folder goes whatever happens: what failed to attach is said, and the capture can be
                 // imported again.
                 defer { try? FileManager.default.removeItem(at: pending.workFolder) }
-                return StudioModel.attach(pending, to: piece.id, in: catalog)
+                guard let listing = pending.listing else {
+                    return StudioModel.attach(pending, to: piece.id, in: catalog)
+                }
+                // A listing's house copies are the entry's models turned and scaled to the piece's size (decision 439).
+                let copies: (working: URL, full: URL?)
+                do throws(PieceModelNormalizeError) {
+                    copies = try StudioModel.scaledCopies(of: listing, size: piece.size, into: pending.workFolder)
+                } catch {
+                    return "The model was not attached to \(piece.id): \(error.description)"
+                }
+                var scaled = pending
+                scaled.working = copies.working
+                scaled.full = copies.full
+                let shape = try? PieceModelCheck.shape(modelAt: copies.working)
+                scaled.outline = shape.flatMap { PlanOutline.trace(triangles: $0.triangles) }
+                scaled.outlineBounds = shape.map { PendingModel.BoundsBox(min: $0.bounds.min, max: $0.bounds.max) }
+                return StudioModel.attach(scaled, to: piece.id, in: catalog)
             }.value
             if let outcome { notice = Notice(message: outcome) }
             reloadPieces(readingPlacements: false)

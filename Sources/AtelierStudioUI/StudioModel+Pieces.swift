@@ -264,7 +264,7 @@
         /// is not ready or the catalog refuses.
         func savePiece() throws {
             guard var state = pieceSheet, !state.isAttaching else { return }
-            let draft: PieceDraft
+            var draft: PieceDraft
             switch state.form.validated() {
             case .success(let valid): draft = valid
             case .failure(let problems):
@@ -272,6 +272,8 @@
                 pieceSheet = state
                 throw problems
             }
+            // A piece made from a product page keeps its catalog entry (decision 431).
+            if let entryID = state.pendingModel?.listing?.entryID { draft.catalogEntryID = entryID }
             let saved: Piece
             do {
                 if let id = state.pieceID, let stored = pieces.first(where: { $0.id == id }) {
@@ -283,6 +285,8 @@
                     piece.size = draft.size
                     piece.notes = draft.notes
                     piece.status = draft.status
+                    piece.price = draft.price
+                    if let entryID = draft.catalogEntryID { piece.catalogEntryID = entryID }
                     // A kind change is checked against the house as it is now, read here rather than from
                     // placements still being read off the main actor (the review's M6).
                     let placements =

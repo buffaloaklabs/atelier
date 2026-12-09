@@ -1,0 +1,307 @@
+{
+  "$defs" : {
+    "CatalogProvenance" : {
+      "oneOf" : [
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "type" : {
+              "const" : "pageModel"
+            },
+            "url" : {
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "type",
+            "url"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "itemID" : {
+              "type" : "string"
+            },
+            "library" : {
+              "type" : "string"
+            },
+            "license" : {
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "libraryModel"
+            },
+            "url" : {
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "itemID",
+            "library",
+            "license",
+            "type",
+            "url"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "at" : {
+              "description" : "ISO 8601 date and time.",
+              "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+              "type" : "string"
+            },
+            "cost" : {
+              "$ref" : "#/$defs/Money"
+            },
+            "model" : {
+              "type" : "string"
+            },
+            "requestID" : {
+              "type" : "string"
+            },
+            "service" : {
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "generated"
+            }
+          },
+          "required" : [
+            "at",
+            "cost",
+            "model",
+            "requestID",
+            "service",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "type" : {
+              "const" : "ownerScan"
+            }
+          },
+          "required" : [
+            "type"
+          ],
+          "type" : "object"
+        }
+      ]
+    },
+    "ItemSize" : {
+      "additionalProperties" : false,
+      "properties" : {
+        "depth" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "height" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        },
+        "width" : {
+          "description" : "Meters, greater than zero.",
+          "exclusiveMinimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "depth",
+        "height",
+        "width"
+      ],
+      "type" : "object"
+    },
+    "Money" : {
+      "additionalProperties" : false,
+      "description" : "An amount of money in one currency.",
+      "properties" : {
+        "amount" : {
+          "description" : "The amount in the currency's units.",
+          "type" : "number"
+        },
+        "currency" : {
+          "description" : "An ISO 4217 code.",
+          "pattern" : "^[A-Z]{3}$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "amount",
+        "currency"
+      ],
+      "type" : "object"
+    },
+    "OutlineBounds" : {
+      "additionalProperties" : false,
+      "description" : "The box, seen from above, a catalog entry's outline was traced in.",
+      "properties" : {
+        "max" : {
+          "$ref" : "#/$defs/Vec2"
+        },
+        "min" : {
+          "$ref" : "#/$defs/Vec2"
+        }
+      },
+      "required" : [
+        "max",
+        "min"
+      ],
+      "type" : "object"
+    },
+    "PriceSighting" : {
+      "additionalProperties" : false,
+      "description" : "A price seen on a product page, and when.",
+      "properties" : {
+        "pageURL" : {
+          "type" : "string"
+        },
+        "price" : {
+          "$ref" : "#/$defs/Money"
+        },
+        "seenAt" : {
+          "description" : "ISO 8601 date and time.",
+          "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "pageURL",
+        "price",
+        "seenAt"
+      ],
+      "type" : "object"
+    },
+    "Vec2" : {
+      "additionalProperties" : false,
+      "description" : "A point on the floor plane in meters: +x points right and +z points down the page.",
+      "properties" : {
+        "x" : {
+          "description" : "Meters.",
+          "type" : "number"
+        },
+        "z" : {
+          "description" : "Meters.",
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "x",
+        "z"
+      ],
+      "type" : "object"
+    }
+  },
+  "$schema" : "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties" : false,
+  "description" : "catalog/<id>/entry.json in the data directory: one product in the local model catalog.",
+  "properties" : {
+    "createdAt" : {
+      "description" : "ISO 8601 date and time.",
+      "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "type" : "string"
+    },
+    "dimensions" : {
+      "$ref" : "#/$defs/ItemSize"
+    },
+    "frontTurnDegrees" : {
+      "description" : "Degrees counterclockwise as seen from above, in [0, 360).",
+      "exclusiveMaximum" : 360,
+      "minimum" : 0,
+      "type" : "number"
+    },
+    "fullModelFile" : {
+      "const" : "model.full.usdz"
+    },
+    "id" : {
+      "pattern" : "^[a-z0-9-]{1,80}$",
+      "type" : "string"
+    },
+    "identifiers" : {
+      "items" : {
+        "description" : "A product identifier's key.",
+        "pattern" : "^(gtin|mpn|asin|retailer|url):.+$",
+        "type" : "string"
+      },
+      "minItems" : 1,
+      "type" : "array"
+    },
+    "maker" : {
+      "type" : "string"
+    },
+    "modelFile" : {
+      "const" : "model.usdz"
+    },
+    "name" : {
+      "type" : "string"
+    },
+    "outlineBounds" : {
+      "$ref" : "#/$defs/OutlineBounds"
+    },
+    "photoFiles" : {
+      "items" : {
+        "pattern" : "^photos/[^/\\\\]+$",
+        "type" : "string"
+      },
+      "type" : "array"
+    },
+    "photoURLs" : {
+      "items" : {
+        "type" : "string"
+      },
+      "type" : "array"
+    },
+    "planOutline" : {
+      "items" : {
+        "$ref" : "#/$defs/Vec2"
+      },
+      "maxItems" : 48,
+      "minItems" : 3,
+      "type" : "array"
+    },
+    "prices" : {
+      "items" : {
+        "$ref" : "#/$defs/PriceSighting"
+      },
+      "type" : "array"
+    },
+    "productURL" : {
+      "pattern" : "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+",
+      "type" : "string"
+    },
+    "provenance" : {
+      "$ref" : "#/$defs/CatalogProvenance"
+    },
+    "schemaVersion" : {
+      "type" : "integer"
+    },
+    "updatedAt" : {
+      "description" : "ISO 8601 date and time.",
+      "pattern" : "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})$",
+      "type" : "string"
+    }
+  },
+  "required" : [
+    "createdAt",
+    "frontTurnDegrees",
+    "id",
+    "identifiers",
+    "name",
+    "photoFiles",
+    "photoURLs",
+    "prices",
+    "productURL",
+    "provenance",
+    "schemaVersion",
+    "updatedAt"
+  ],
+  "type" : "object"
+}

@@ -1,0 +1,289 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import AtelierUSD
+    import Foundation
+    import ImageIO
+    import Synchronization
+    import Testing
+    import UniformTypeIdentifiers
+
+    @testable import AtelierListing
+
+    /// `TripoClient` over `StandInTransport` and `InMemorySecretStore`: made-up responses, no call to Tripo or the
+    /// Keychain (decisions 443 and 447).
+    @Suite(.serialized)
+    struct TripoClientTests {
+        private static let responses = repoRoot.appending(path: "Tests/AtelierListingTests/Resources/tripo")
+        private static let files = TripoClient.baseURL.appending(path: "files").absoluteString
+        private static let create = TripoClient.baseURL.appending(path: "generation/image-to-model").absoluteString
+        private static let task = TripoClient.baseURL.appending(path: "tasks/made-up-task-0001").absoluteString
+        private static let model = "https://downloads.example.com/made-up-task-0001/model.glb"
+
+        private let folder: URL
+
+        init() throws {
+            folder = try temporaryDirectory()
+        }
+
+        private static func response(_ name: String) -> StandInTransport.Stub {
+            .file(responses.appending(path: "\(name).json"))
+        }
+
+        private func photo() throws -> URL {
+            let url = folder.appending(path: "photo.png")
+            try SyntheticGLB.png(red: 240, green: 240, blue: 240).write(to: url)
+            return url
+        }
+
+        private func client(
+            _ transport: StandInTransport, secrets: InMemorySecretStore = .withMadeUpKey()
+        ) -> TripoClient {
+            TripoClient(transport: transport, secrets: secrets, pollInterval: .milliseconds(10), timeout: .seconds(5))
+        }
+
+        private func glb() throws -> URL {
+            let url = folder.appending(path: "made-up.glb")
+            try SyntheticGLB.write(SyntheticPieceModel.chair, frontAlongX: true, to: url)
+            return url
+        }
+
+        @Test func submitUploadsThenCreates() async throws {
+            let transport = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: Self.response("create"),
+            ])
+            let submitted = try await client(transport)
+                .submit(photo: try photo(), options: GenerationOptions(textureQuality: .detailed, delight: true))
+            #expect(submitted.taskID == "made-up-task-0001")
+            let requests = transport.requests
+            #expect(requests.map(\.url.absoluteString) == [Self.files, Self.create])
+            #expect(requests.allSatisfy { $0.headers["Authorization"] == "Bearer made-up-key" })
+            #expect(requests.allSatisfy { $0.method == "POST" })
+            let upload = String(decoding: requests[0].body ?? Data(), as: UTF8.self)
+            #expect(upload.contains("name=\"file\"; filename=\"photo.png\""))
+            #expect(upload.contains("Content-Type: image/png"))
+            let body = try JSONSerialization.jsonObject(with: requests[1].body ?? Data()) as? [String: Any] ?? [:]
+            #expect(body.count == 6)
+            #expect(body["input"] as? String == "file_made-up-0001")
+            #expect(body["model"] as? String == "v3.1-20260211")
+            #expect(body["texture"] as? Bool == true)
+            #expect(body["pbr"] as? Bool == true)
+            #expect(body["texture_quality"] as? String == "detailed")
+            #expect(body["delight"] as? Bool == true)
+        }
+
+        @Test func waitPollsUntilSuccessAndDownloads() async throws {
+            let transport = StandInTransport(sequences: [
+                Self.task: [Self.response("queued"), Self.response("running"), Self.response("success")],
+                Self.model: [.file(try glb())],
+            ])
+            let seen = Mutex<[Double]>([])
+            let generated = try await client(transport).wait(
+                for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()),
+                into: folder.appending(path: "out")
+            ) { progress in seen.withLock { $0.append(progress.fraction) } }
+            #expect(seen.withLock { $0 } == [0, 0.4, 1])
+            #expect(FileManager.default.fileExists(atPath: generated.file.path))
+            #expect(ModelConverter.kind(of: generated.file) == .glb)
+            #expect(generated.cost.words == "$0.30")
+            #expect(generated.frontTurnDegrees == 270)
+            // The signed download carries no key.
+            let download = try #require(transport.requests.last)
+            #expect(download.url.absoluteString == Self.model && download.headers["Authorization"] == nil)
+        }
+
+        @Test func failedTaskIsFree() async throws {
+            let transport = StandInTransport([Self.task: Self.response("failed")])
+            await #expect(throws: GenerationError.ended(status: "failed")) {
+                _ = try await client(transport).wait(
+                    for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()), into: folder
+                ) { _ in }
+            }
+            #expect(!GenerationError.ended(status: "failed").wasCharged)
+        }
+
+        @Test func aLostCreateAnswerIsCountedAsCharged() async throws {
+            let photo = try photo()
+            for failure: TransportError in [.unreachable("made-up reset"), .timedOut, .canceled] {
+                let transport = StandInTransport([Self.files: Self.response("upload"), Self.create: .failure(failure)])
+                do throws(GenerationError) {
+                    _ = try await client(transport).submit(photo: photo, options: GenerationOptions())
+                    Issue.record("expected an unknown outcome for \(failure)")
+                } catch {
+                    guard case .outcomeUnknown = error else {
+                        Issue.record("expected an unknown outcome for \(failure), got \(error)")
+                        continue
+                    }
+                    #expect(error.wasCharged)
+                }
+            }
+            let silent = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: .body(Data(#"{"code": 0, "data": {}}"#.utf8)),
+            ])
+            await #expect(throws: GenerationError.outcomeUnknown("Tripo accepted the request but named no task")) {
+                _ = try await client(silent).submit(photo: photo, options: GenerationOptions())
+            }
+        }
+
+        /// A gateway's 5xx on the create call, without Tripo's own code, may hide an accepted task: held as charged.
+        /// A 5xx carrying Tripo's non-zero code, and a 4xx, are refusals (the re-review's R1).
+        @Test func aGatewayErrorOnCreateIsCountedAsCharged() async throws {
+            let photo = try photo()
+            let gateway = StandInTransport([
+                Self.files: Self.response("upload"),
+                Self.create: .body(Data("<html>Bad Gateway</html>".utf8), status: 502),
+            ])
+            await #expect(throws: GenerationError.outcomeUnknown("the service answered with status 502")) {
+                _ = try await client(gateway).submit(photo: photo, options: GenerationOptions())
+            }
+            let tripo = StandInTransport([
+                Self.files: Self.response("upload"),
+                Self.create: .body(Data(#"{"code": 1000, "message": "Made-up server error"}"#.utf8), status: 500),
+            ])
+            await #expect(throws: GenerationError.rejected(code: 1000, message: "Made-up server error")) {
+                _ = try await client(tripo).submit(photo: photo, options: GenerationOptions())
+            }
+            let client400 = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: .body(Data("bad request".utf8), status: 400),
+            ])
+            await #expect(throws: GenerationError.rejected(code: 400, message: "status 400")) {
+                _ = try await client(client400).submit(photo: photo, options: GenerationOptions())
+            }
+        }
+
+        @Test func aFailedUploadOrARefusedCreateIsNotCharged() async throws {
+            let photo = try photo()
+            let upload = StandInTransport([Self.files: .failure(.unreachable("made-up reset"))])
+            do throws(GenerationError) {
+                _ = try await client(upload).submit(photo: photo, options: GenerationOptions())
+                Issue.record("expected a refusal")
+            } catch {
+                #expect(!error.wasCharged)
+            }
+            let refused = StandInTransport([
+                Self.files: Self.response("upload"),
+                Self.create: .body(Data(#"{"code": 2010, "message": "Made-up refusal"}"#.utf8), status: 403),
+            ])
+            do throws(GenerationError) {
+                _ = try await client(refused).submit(photo: photo, options: GenerationOptions())
+                Issue.record("expected a refusal")
+            } catch {
+                #expect(!error.wasCharged)
+            }
+        }
+
+        @Test func rejectedRequestIsNotCharged() async throws {
+            let transport = StandInTransport([Self.files: .file(Self.responses.appending(path: "rejected.json"))])
+            await #expect(
+                throws: GenerationError.rejected(code: 2010, message: "Made-up refusal: the balance is too low.")
+            ) {
+                _ = try await client(transport).submit(photo: try photo(), options: GenerationOptions())
+            }
+            #expect(transport.requests.count == 1)
+        }
+
+        @Test func expiredFilesAreExpired() async throws {
+            let transport = StandInTransport([Self.task: Self.response("expired")])
+            await #expect(throws: GenerationError.expired) {
+                _ = try await client(transport).wait(
+                    for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()), into: folder
+                ) { _ in }
+            }
+        }
+
+        @Test func keyNeverAppearsInErrors() async throws {
+            let echo = Data(#"{"code": 1002, "message": "Invalid key made-up-key"}"#.utf8)
+            let transport = StandInTransport([
+                Self.files: .body(echo, status: 401), Self.task: .failure(.unreachable("made-up-key leaked")),
+            ])
+            var descriptions: [String] = []
+            let picture = try photo()
+            do throws(GenerationError) {
+                _ = try await client(transport).submit(photo: picture, options: GenerationOptions())
+            } catch {
+                descriptions.append(error.description)
+            }
+            do throws(GenerationError) {
+                _ = try await client(transport).wait(
+                    for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()), into: folder
+                ) { _ in }
+            } catch {
+                descriptions.append(error.description)
+            }
+            #expect(descriptions.count == 2)
+            #expect(descriptions.allSatisfy { !$0.contains("made-up-key") }, "\(descriptions)")
+            let noKey = TripoClient(transport: transport, secrets: InMemorySecretStore())
+            await #expect(throws: GenerationError.noKey(.missing(.tripo))) {
+                _ = try await noKey.submit(photo: try photo(), options: GenerationOptions())
+            }
+        }
+
+        @Test func rateLimitWaitsOnce() async throws {
+            let reset = String(Int(Date().timeIntervalSince1970))
+            let limited = StandInTransport.Stub.body(
+                Data(#"{"code": 1007, "message": "made-up limit"}"#.utf8), status: 429,
+                headers: ["X-RateLimit-Reset": reset])
+            let transport = StandInTransport(sequences: [
+                Self.files: [limited, Self.response("upload")], Self.create: [Self.response("create")],
+            ])
+            _ = try await client(transport).submit(photo: try photo(), options: GenerationOptions())
+            #expect(transport.requests.map(\.url.absoluteString) == [Self.files, Self.files, Self.create])
+            let twice = StandInTransport(sequences: [Self.files: [limited]])
+            await #expect(throws: GenerationError.rejected(code: 1007, message: "made-up limit")) {
+                _ = try await client(twice).submit(photo: try photo(), options: GenerationOptions())
+            }
+            #expect(twice.requests.count == 2)
+        }
+
+        @Test func cancelStopsPolling() async throws {
+            let transport = StandInTransport([Self.task: Self.response("running")])
+            let client = client(transport)
+            let folder = folder
+            let waiting = Task {
+                try await client.wait(
+                    for: SubmittedGeneration(taskID: "made-up-task-0001", submittedAt: Date()), into: folder
+                ) { _ in }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            waiting.cancel()
+            await #expect(throws: GenerationError.canceled) { _ = try await waiting.value }
+            let count = transport.requests.count
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(transport.requests.count == count)
+        }
+
+        @Test func refusesAnUnsuitablePhoto() async throws {
+            let text = folder.appending(path: "photo.jpg")
+            try Data("made-up text".utf8).write(to: text)
+            let transport = StandInTransport()
+            await #expect(
+                throws: GenerationError.unsuitablePhoto("it is not an image that can be read as a JPEG or PNG")
+            ) {
+                _ = try await client(transport).submit(photo: text, options: GenerationOptions())
+            }
+            #expect(transport.requests.isEmpty)
+        }
+
+        /// A photo in another format, here a made-up TIFF standing in for the WebP and AVIF image servers send, is
+        /// converted to a JPEG before upload (decision 458).
+        @Test func convertsAnotherImageFormatToJPEG() async throws {
+            let png = SyntheticGLB.png(red: 240, green: 240, blue: 240)
+            let source = try #require(CGImageSourceCreateWithData(png as CFData, nil))
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            let tiff = NSMutableData()
+            let destination = try #require(
+                CGImageDestinationCreateWithData(tiff as CFMutableData, UTType.tiff.identifier as CFString, 1, nil))
+            CGImageDestinationAddImage(destination, image, nil)
+            #expect(CGImageDestinationFinalize(destination))
+            let url = folder.appending(path: "photo.jpg")
+            try (tiff as Data).write(to: url)
+            let transport = StandInTransport([
+                Self.files: Self.response("upload"), Self.create: Self.response("create"),
+            ])
+            _ = try await client(transport).submit(photo: url, options: GenerationOptions())
+            let upload = String(decoding: transport.requests[0].body ?? Data(), as: UTF8.self)
+            #expect(upload.contains("Content-Type: image/jpeg"))
+            #expect(upload.contains("filename=\"photo.jpg\""))
+        }
+    }
+#endif

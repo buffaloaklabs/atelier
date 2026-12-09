@@ -1,0 +1,384 @@
+import AtelierCore
+import Foundation
+
+/// The local model catalog: `ATELIER_DATA_DIR/catalog/`, shared across houses (decision 430).
+///
+/// `<id>/entry.json` (`CatalogEntry`), `<id>/model.usdz`, `<id>/model.full.usdz` when there is one, and
+/// `<id>/photos/<n>.<ext>`; `pending/<taskID>.json` holds paid generations not yet downloaded. A new entry is written
+/// whole into a hidden temporary folder in `catalog/` and renamed into place; a changed `entry.json` is written through
+/// a temporary file and a rename. `catalog/` and each entry folder must be real folders, not links, and `entry.json`
+/// at most 1 MiB. A model is copied in under `PieceCatalog`'s rules for a dropped model (a regular `.usdz` file
+/// beginning with the zip signature, at most 512 MiB). An entry that does not read is skipped and reported by `scan()`;
+/// it never hides the others.
+public struct LocalProductCatalog: ProductCatalogStoring {
+    /// The largest `entry.json` read: 1 MiB.
+    public static let maximumEntryBytes: Int64 = 1024 * 1024
+    static let entryFile = "entry.json"
+    static let pendingFolder = "pending"
+
+    /// The `catalog/` folder.
+    public let url: URL
+    private let now: @Sendable () -> Date
+
+    public init(url: URL, now: @escaping @Sendable () -> Date = { Date() }) {
+        self.url = url
+        self.now = now
+    }
+
+    /// `catalog/` under the data directory (`DataDirectory`).
+    public static func standardURL(environment: [String: String] = ProcessInfo.processInfo.environment) -> URL {
+        DataDirectory.url(environment: environment).appending(path: "catalog")
+    }
+
+    // MARK: Reading
+
+    /// Every entry that reads, in ID order, and a sentence for each that does not.
+    public func scan() -> (entries: [CatalogEntry], problems: [String]) {
+        switch FileKind.of(url) {
+        case .missing: return ([], [])
+        case .directory: break
+        default: return ([], ["catalog/ is not a real folder."])
+        }
+        let names: [String]
+        do {
+            names = try FileManager.default.contentsOfDirectory(atPath: url.path)
+        } catch {
+            return ([], ["catalog/ could not be listed: \(error.localizedDescription)"])
+        }
+        var entries: [CatalogEntry] = []
+        var problems: [String] = []
+        for name in names.sorted()
+        where !name.hasPrefix(".") && name != LocalProductCatalog.pendingFolder {
+            do {
+                entries.append(try readEntry(id: name))
+            } catch {
+                problems.append("catalog/\(name) was skipped: \(error.description)")
+            }
+        }
+        return (entries, problems)
+    }
+
+    public func entries() throws(CatalogError) -> [CatalogEntry] {
+        if FileKind.of(url) == .other || FileKind.of(url) == .regular {
+            throw .unreadable(path: url.path, reason: "catalog/ is not a real folder")
+        }
+        return scan().entries
+    }
+
+    /// The entry for the same product: one sharing a strong identifier and holding no conflicting one; a canonical
+    /// URL alone never matches (`ProductIdentifier.sameProduct`; decision 453).
+    public func entry(matching identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
+        guard identifiers.contains(where: \.isStrong) else { return nil }
+        return try entries().first { ProductIdentifier.sameProduct(identifiers, $0.productIdentifiers) }
+    }
+
+    /// An entry from the same page that is not known to be the same product: shown to the owner to use or pass, and
+    /// never merged into (decision 453).
+    public func entry(fromSamePageAs identifiers: [ProductIdentifier]) throws(CatalogError) -> CatalogEntry? {
+        try entries().first {
+            ProductIdentifier.samePage(identifiers, $0.productIdentifiers)
+                && !ProductIdentifier.sameProduct(identifiers, $0.productIdentifiers)
+        }
+    }
+
+    /// Entry `id`, read and validated.
+    public func entry(id: String) throws(CatalogError) -> CatalogEntry {
+        guard CatalogEntry.isValidID(id) else { throw .invalid("'\(id)' is not an entry ID") }
+        return try readEntry(id: id)
+    }
+
+    public func modelURL(for entry: CatalogEntry) -> URL? {
+        entry.modelFile.flatMap { checkedFile($0, in: entry.id) }
+    }
+
+    public func fullModelURL(for entry: CatalogEntry) -> URL? {
+        entry.fullModelFile.flatMap { checkedFile($0, in: entry.id) }
+    }
+
+    /// The entry's photo files that are present, in order.
+    public func photoURLs(for entry: CatalogEntry) -> [URL] {
+        entry.photoFiles.compactMap { checkedFile($0, in: entry.id) }
+    }
+
+    private func readEntry(id: String) throws(CatalogError) -> CatalogEntry {
+        let folder = url.appending(path: id)
+        guard FileKind.of(folder) == .directory else {
+            throw .unreadable(path: folder.path, reason: "it is not a real folder")
+        }
+        let file = folder.appending(path: LocalProductCatalog.entryFile)
+        let data = try readSmallFile(file, limit: LocalProductCatalog.maximumEntryBytes)
+        if let version = try? JSONDecoder().decode(VersionProbe.self, from: data).schemaVersion,
+            version > CatalogEntry.currentSchemaVersion
+        {
+            throw .newerVersion(path: file.path)
+        }
+        let entry: CatalogEntry
+        do {
+            entry = try ContractCoding.decoder.decode(CatalogEntry.self, from: data).validated()
+        } catch let error as ValidationError {
+            throw .invalid(error.description)
+        } catch {
+            throw .unreadable(path: file.path, reason: String(describing: error))
+        }
+        guard entry.id == id else { throw .invalid("entry.json names '\(entry.id)', not its folder '\(id)'") }
+        return entry
+    }
+
+    private func checkedFile(_ relative: String, in id: String) -> URL? {
+        let folder = url.appending(path: id)
+        guard FileKind.of(url) == .directory, FileKind.of(folder) == .directory,
+            !relative.split(separator: "/").contains(where: { $0 == ".." || $0 == "." })
+        else { return nil }
+        let file = folder.appending(path: relative)
+        guard FileKind.of(file) == .regular,
+            file.deletingLastPathComponent().resolvingSymlinksInPath().path.hasPrefix(
+                folder.resolvingSymlinksInPath().path)
+        else { return nil }
+        return file
+    }
+
+    // MARK: Changing
+
+    public func add(_ draft: CatalogEntryDraft, workingModel: URL, fullModel: URL?, photos: [URL])
+        throws(CatalogError) -> CatalogEntry
+    {
+        let identifiers = Array(Set(draft.identifiers)).sorted()
+        guard let first = identifiers.first else { throw .invalid("a new entry needs a product identifier") }
+        let stem = CatalogEntry.makeID(name: draft.name, maker: draft.maker, firstIdentifier: first)
+        try prepareFolder()
+        // Two variants of one page with no stronger identifier make the same ID; the later one is numbered.
+        var id = stem
+        var number = 2
+        while FileKind.of(url.appending(path: id)) != .missing {
+            guard number <= 99 else { throw .invalid("an entry named '\(stem)' is already in the catalog") }
+            id = "\(stem)-\(number)"
+            number += 1
+        }
+        let destination = url.appending(path: id)
+        for model in [workingModel] + (fullModel.map { [$0] } ?? []) {
+            do {
+                try PieceCatalog.checkModelSource(model)
+            } catch {
+                if case .notAModel(let path, let reason) = error { throw .notAModel(path: path, reason: reason) }
+                throw .notAModel(path: model.path, reason: error.description)
+            }
+        }
+        let date = now()
+        let temporary = url.appending(path: ".adding-\(UUID().uuidString)")
+        do {
+            try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false)
+        } catch {
+            throw .writeFailed(path: temporary.path, reason: error.localizedDescription)
+        }
+        var finished = false
+        defer { if !finished { try? FileManager.default.removeItem(at: temporary) } }
+        var photoFiles: [String] = []
+        do {
+            try FileManager.default.copyItem(
+                at: workingModel.resolvingSymlinksInPath(), to: temporary.appending(path: CatalogEntry.modelFileName))
+            if let fullModel {
+                try FileManager.default.copyItem(
+                    at: fullModel.resolvingSymlinksInPath(),
+                    to: temporary.appending(path: CatalogEntry.fullModelFileName))
+            }
+            if !photos.isEmpty {
+                let folder = temporary.appending(path: CatalogEntry.photosFolder)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+                for (index, photo) in photos.enumerated() {
+                    let resolved = photo.resolvingSymlinksInPath()
+                    guard FileKind.of(resolved) == .regular else { continue }
+                    let ext = LocalProductCatalog.photoExtension(resolved.pathExtension)
+                    let name = "\(CatalogEntry.photosFolder)/\(index + 1).\(ext)"
+                    try FileManager.default.copyItem(at: resolved, to: temporary.appending(path: name))
+                    photoFiles.append(name)
+                }
+            }
+        } catch {
+            throw .writeFailed(path: temporary.path, reason: error.localizedDescription)
+        }
+        let entry = CatalogEntry(
+            id: id, identifiers: identifiers.map(\.key), name: draft.name, maker: draft.maker,
+            dimensions: draft.dimensions, prices: draft.price.map { [$0] } ?? [], productURL: draft.productURL,
+            photoURLs: draft.photoURLs, photoFiles: photoFiles, provenance: draft.provenance,
+            modelFile: CatalogEntry.modelFileName,
+            fullModelFile: fullModel == nil ? nil : CatalogEntry.fullModelFileName,
+            frontTurnDegrees: draft.frontTurnDegrees, planOutline: draft.planOutline,
+            outlineBounds: draft.outlineBounds, createdAt: date, updatedAt: date)
+        try writeEntry(entry, in: temporary)
+        guard rename(temporary.path, destination.path) == 0 else {
+            throw .writeFailed(path: destination.path, reason: String(cString: strerror(errno)))
+        }
+        finished = true
+        return entry
+    }
+
+    /// Records a price, and merges `identifiers` into entry `id` only when they name its product
+    /// (`ProductIdentifier.sameProduct`), so a variant's identifiers never join another's entry (decision 453).
+    public func record(identifiers: [ProductIdentifier], price: PriceSighting?, in id: String) throws(CatalogError)
+        -> CatalogEntry
+    {
+        var entry = try entry(id: id)
+        let identifiers = ProductIdentifier.sameProduct(identifiers, entry.productIdentifiers) ? identifiers : []
+        let merged = Set(entry.productIdentifiers).union(identifiers).sorted()
+        var changed = merged.map(\.key) != entry.identifiers
+        entry.identifiers = merged.map(\.key)
+        if let price, entry.prices.last?.price != price.price {
+            entry.prices.append(price)
+            changed = true
+        }
+        guard changed else { return entry }
+        entry.updatedAt = now()
+        try writeEntry(entry, in: url.appending(path: id))
+        return entry
+    }
+
+    public func setFront(turn: Double, outline: [Vec2]?, bounds: OutlineBounds?, of id: String) throws(CatalogError) {
+        var entry = try entry(id: id)
+        entry.frontTurnDegrees = Angle.normalized(turn)
+        entry.planOutline = outline
+        entry.outlineBounds = outline == nil ? nil : bounds
+        entry.updatedAt = now()
+        try writeEntry(entry, in: url.appending(path: id))
+    }
+
+    private func writeEntry(_ entry: CatalogEntry, in folder: URL) throws(CatalogError) {
+        let valid: CatalogEntry
+        do {
+            valid = try entry.validated()
+        } catch {
+            throw .invalid(error.description)
+        }
+        let file = folder.appending(path: LocalProductCatalog.entryFile)
+        guard FileKind.of(folder) == .directory else {
+            throw .writeFailed(path: folder.path, reason: "it is not a real folder")
+        }
+        do {
+            let data = try ContractCoding.encoder.encode(valid) + Data("\n".utf8)
+            try data.write(to: file, options: [.atomic])
+        } catch {
+            throw .writeFailed(path: file.path, reason: error.localizedDescription)
+        }
+    }
+
+    private func prepareFolder() throws(CatalogError) {
+        switch FileKind.of(url) {
+        case .directory: return
+        case .missing:
+            do {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            } catch {
+                throw .writeFailed(path: url.path, reason: error.localizedDescription)
+            }
+        default:
+            throw .writeFailed(path: url.path, reason: "catalog/ is not a real folder")
+        }
+    }
+
+    /// A photo's extension kept when it is a common image type, else `jpg`.
+    static func photoExtension(_ ext: String) -> String {
+        let lower = ext.lowercased()
+        return ["jpg", "jpeg", "png", "webp", "heic", "gif", "avif"].contains(lower) ? lower : "jpg"
+    }
+
+    // MARK: Pending generations
+
+    private var pendingURL: URL { url.appending(path: LocalProductCatalog.pendingFolder) }
+
+    public func addPending(_ pending: PendingGeneration) throws(CatalogError) {
+        guard PendingGeneration.isValidTaskID(pending.taskID) else {
+            throw .invalid("'\(pending.taskID)' cannot name a pending generation")
+        }
+        try prepareFolder()
+        switch FileKind.of(pendingURL) {
+        case .directory: break
+        case .missing:
+            do {
+                try FileManager.default.createDirectory(at: pendingURL, withIntermediateDirectories: false)
+            } catch {
+                throw .writeFailed(path: pendingURL.path, reason: error.localizedDescription)
+            }
+        default: throw .writeFailed(path: pendingURL.path, reason: "pending/ is not a real folder")
+        }
+        let file = pendingURL.appending(path: "\(pending.taskID).json")
+        do {
+            try (ContractCoding.encoder.encode(pending) + Data("\n".utf8)).write(to: file, options: [.atomic])
+        } catch {
+            throw .writeFailed(path: file.path, reason: error.localizedDescription)
+        }
+    }
+
+    public func pending(matching identifiers: [ProductIdentifier], now: Date) throws(CatalogError)
+        -> PendingGeneration?
+    {
+        guard FileKind.of(pendingURL) == .directory else { return nil }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: pendingURL.path)) ?? []
+        var found: PendingGeneration?
+        for name in names.sorted() where name.hasSuffix(".json") && !name.hasPrefix(".") {
+            let file = pendingURL.appending(path: name)
+            guard let data = try? readSmallFile(file, limit: LocalProductCatalog.maximumEntryBytes),
+                let pending = try? ContractCoding.decoder.decode(PendingGeneration.self, from: data),
+                pending.schemaVersion <= PendingGeneration.currentSchemaVersion
+            else { continue }
+            if pending.expiresAt <= now {
+                try? FileManager.default.removeItem(at: file)
+                continue
+            }
+            // A pending generation is the same product's, or one from the same page without conflicting identifiers:
+            // surfacing it costs the owner a look, and missing it could cost a second payment (decision 453).
+            let theirs = pending.identifiers.compactMap(ProductIdentifier.init(key:))
+            if found == nil,
+                ProductIdentifier.sameProduct(identifiers, theirs) || ProductIdentifier.samePage(identifiers, theirs)
+            {
+                found = pending
+            }
+        }
+        return found
+    }
+
+    /// Every pending generation not yet expired by `now`.
+    public func pendingGenerations(now: Date) -> [PendingGeneration] {
+        guard FileKind.of(pendingURL) == .directory else { return [] }
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: pendingURL.path)) ?? []
+        return names.sorted().compactMap { name in
+            guard name.hasSuffix(".json"),
+                let data = try? readSmallFile(pendingURL.appending(path: name), limit: Self.maximumEntryBytes),
+                let pending = try? ContractCoding.decoder.decode(PendingGeneration.self, from: data),
+                pending.expiresAt > now
+            else { return nil }
+            return pending
+        }
+    }
+
+    public func removePending(taskID: String) throws(CatalogError) {
+        guard PendingGeneration.isValidTaskID(taskID) else { return }
+        let file = pendingURL.appending(path: "\(taskID).json")
+        guard FileKind.of(file) == .regular else { return }
+        do {
+            try FileManager.default.removeItem(at: file)
+        } catch {
+            throw .writeFailed(path: file.path, reason: error.localizedDescription)
+        }
+    }
+
+    // MARK: Files
+
+    private func readSmallFile(_ file: URL, limit: Int64) throws(CatalogError) -> Data {
+        guard FileKind.of(file) == .regular else {
+            throw .unreadable(path: file.path, reason: "it is not a regular file")
+        }
+        if let size = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64, size > limit {
+            throw .unreadable(path: file.path, reason: "it is larger than \(limit / 1024) KiB")
+        }
+        do {
+            return try Data(contentsOf: file)
+        } catch {
+            throw .unreadable(path: file.path, reason: error.localizedDescription)
+        }
+    }
+
+    typealias FileKind = PieceCatalog.FileKind
+
+    private struct VersionProbe: Decodable {
+        var schemaVersion: Int
+    }
+}

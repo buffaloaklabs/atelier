@@ -67,6 +67,10 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     public var planOutline: [Vec2]?
     public var notes: String?
     public var status: Status
+    /// The local catalog entry the piece's model came from, when it was added from a product page (decision 431).
+    public var catalogEntryID: String?
+    /// The price the owner confirmed, when known (decision 431).
+    public var price: Money?
 
     public init(
         id: String,
@@ -79,7 +83,9 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         fullModelFile: String? = nil,
         planOutline: [Vec2]? = nil,
         notes: String? = nil,
-        status: Status
+        status: Status,
+        catalogEntryID: String? = nil,
+        price: Money? = nil
     ) {
         self.id = id
         self.name = name
@@ -92,6 +98,8 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         self.planOutline = planOutline
         self.notes = notes
         self.status = status
+        self.catalogEntryID = catalogEntryID
+        self.price = price
     }
 }
 
@@ -132,8 +140,9 @@ public struct PieceList: Codable, Sendable, Equatable {
     }
 
     /// Issues for a newer schema version or one below 1, an ID that is not valid or is listed twice, an empty name,
-    /// a size that is not finite or not above zero, a `modelFile` other than `<id>.usdz`, and a `productURL` that is
-    /// not `http` or `https` with a host.
+    /// a size that is not finite or not above zero, a `modelFile` other than `<id>.usdz`, a `productURL` that is not
+    /// `http` or `https` with a host, a `catalogEntryID` that is not an entry ID, and a price not above zero or not in
+    /// a three-letter currency.
     public func validated() throws(ValidationError) -> PieceList {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: PieceList.currentSchemaVersion)
@@ -165,6 +174,16 @@ public struct PieceList: Codable, Sendable, Equatable {
                         "is '\(fullModelFile)'; a piece's full-detail model must be named '\(piece.id).full.usdz'")
                 } else if piece.modelFile == nil {
                     issues.add("\(path)/fullModelFile", "is set, but the piece has no model")
+                }
+            }
+            if let entryID = piece.catalogEntryID, !CatalogEntry.isValidID(entryID) {
+                issues.add(
+                    "\(path)/catalogEntryID", "is '\(entryID)', not 1 to 80 characters of a to z, 0 to 9 and '-'")
+            }
+            if let price = piece.price {
+                if !(price.amount > 0) { issues.add("\(path)/price/amount", "is \(price.amount), not above zero") }
+                if !Money.isCurrencyCode(price.currency) {
+                    issues.add("\(path)/price/currency", "is '\(price.currency)', not three uppercase letters")
                 }
             }
             if let outline = piece.planOutline {

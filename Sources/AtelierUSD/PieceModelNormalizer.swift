@@ -72,11 +72,13 @@ extension PieceModelCheck {
 /// turned to Y up and a model in other units scaled to meters on the way, as the export does (decision 312).
 public enum PieceModelNormalizer {
     /// Writes `source` turned by `yawDegrees` (counterclockwise from above, so a front at +z faces +x after 90) to
-    /// `url`, which must end `.usdz`; written beside it and renamed into place. Returns the written model's measurement,
-    /// read back from the file.
+    /// `url`, which must end `.usdz`; written beside it and renamed into place. With `size`, the turned model is then
+    /// scaled along each axis so its bounds are that size, as a generated model's are to its listing's dimensions
+    /// (decision 439); `/Piece` then holds the move and that scale over `/Piece/Turned`, which holds the turn. Returns
+    /// the written model's measurement, read back from the file.
     @discardableResult
     public static func write(
-        modelAt source: URL, turnedBy yawDegrees: Double, to url: URL
+        modelAt source: URL, turnedBy yawDegrees: Double, scaledTo size: ItemSize? = nil, to url: URL
     ) throws(PieceModelNormalizeError) -> PieceModelMeasurement {
         guard url.pathExtension.lowercased() == "usdz" else { throw .writeFailed(url.path, "it does not end .usdz") }
         let measured:
@@ -101,20 +103,46 @@ public enum PieceModelNormalizer {
         stage.metersPerUnit = 1
         let piece = stage.definePrim(at: USDLayer.Path("/Piece"), type: USDToken("Xform"))
         stage.defaultPrim = piece
-        // Applied right to left: Z up to Y up, units to meters, the turn, then the move.
-        piece.addTransformOperation(type: .translate)
-        piece.addTransformOperation(type: .rotateY)
-        piece.addTransformOperation(type: .scale)
-        piece.attribute(named: USDToken("xformOp:translate"))
-            .setValue(USDValue.Vec3d(-center.x, -measured.min.y, -center.z))
-        piece.attribute(named: USDToken("xformOp:rotateY")).setValue(Angle.normalized(yawDegrees))
-        piece.attribute(named: USDToken("xformOp:scale"))
+        // The turned model's extent, and the scale along each axis that makes it `size`.
+        var fit = SIMD3<Double>(1, 1, 1)
+        if let size {
+            let extent = SIMD3(
+                turned.max.x - turned.min.x, measured.max.y - measured.min.y, turned.max.z - turned.min.z)
+            let wanted = SIMD3(size.width, size.height, size.depth)
+            for axis in 0..<3 where extent[axis] > 1e-9 && wanted[axis] > 0 { fit[axis] = wanted[axis] / extent[axis] }
+            // Measured against the model's own proportions, the unscaled source turned: the uniform part of the fit
+            // (units, or a model made a little large) is free, and only the stretch of one axis against another is
+            // bounded (decision 454).
+            if let stretch = Self.stretch(of: fit) { throw .distorted(stretch) }
+        }
+        // Applied right to left: Z up to Y up, units to meters, the turn, the fit to `size`, then the move.
+        let turning: USDPrim
+        if size != nil {
+            piece.addTransformOperation(type: .translate)
+            piece.addTransformOperation(type: .scale)
+            piece.attribute(named: USDToken("xformOp:translate"))
+                .setValue(USDValue.Vec3d(-center.x * fit.x, -measured.min.y * fit.y, -center.z * fit.z))
+            piece.attribute(named: USDToken("xformOp:scale")).setValue(USDValue.Vec3d(fit.x, fit.y, fit.z))
+            turning = stage.definePrim(at: USDLayer.Path("/Piece/Turned"), type: USDToken("Xform"))
+        } else {
+            piece.addTransformOperation(type: .translate)
+            turning = piece
+        }
+        turning.addTransformOperation(type: .rotateY)
+        turning.addTransformOperation(type: .scale)
+        if size == nil {
+            piece.attribute(named: USDToken("xformOp:translate"))
+                .setValue(USDValue.Vec3d(-center.x, -measured.min.y, -center.z))
+        }
+        turning.attribute(named: USDToken("xformOp:rotateY")).setValue(Angle.normalized(yawDegrees))
+        turning.attribute(named: USDToken("xformOp:scale"))
             .setValue(USDValue.Vec3d(metersPerUnit, metersPerUnit, metersPerUnit))
         if measured.zUp {
-            piece.addTransformOperation(type: .rotateX)
-            piece.attribute(named: USDToken("xformOp:rotateX")).setValue(-90.0)
+            turning.addTransformOperation(type: .rotateX)
+            turning.attribute(named: USDToken("xformOp:rotateX")).setValue(-90.0)
         }
-        let asset = stage.definePrim(at: USDLayer.Path("/Piece/Asset"), type: USDToken("Xform"))
+        let assetPath = size == nil ? "/Piece/Asset" : "/Piece/Turned/Asset"
+        let asset = stage.definePrim(at: USDLayer.Path(assetPath), type: USDToken("Xform"))
         do {
             try asset.references.add(USDPrim.Reference(assetPath: source.path, primPath: measured.root))
         } catch {
@@ -149,11 +177,51 @@ public enum PieceModelNormalizeError: Error, Sendable, Equatable, CustomStringCo
     /// The source could not be measured, or is not used (decision 315).
     case model(PieceModelError)
     case writeFailed(String, String)
+    /// Scaling to the size would stretch the model's proportions past `PieceModelNormalizer.maximumStretch` on an
+    /// axis (decision 454).
+    case distorted(PieceModelNormalizer.Stretch)
 
     public var description: String {
         switch self {
         case .model(let error): error.description
         case .writeFailed(let path, let reason): "Could not write \(path): \(reason)"
+        case .distorted(let stretch):
+            "The size is far from the model's own proportions: fitting it would make the model "
+                + stretch.words + " as it was made. Check the width, depth and height, and the front's turn."
         }
+    }
+}
+
+extension PieceModelNormalizer {
+    /// How much more one axis may be scaled than another: the largest axis scale over the smallest, at most 2
+    /// (decision 454, as the re-review's R2 corrected it).
+    public static let maximumStretch = 2.0
+
+    /// The per-axis scales of a fit that one axis stretches past `maximumStretch` against another.
+    public struct Stretch: Sendable, Equatable {
+        /// Width, height and depth: each axis's scale.
+        public var width: Double
+        public var height: Double
+        public var depth: Double
+
+        /// The largest scale over the smallest.
+        public var ratio: Double { max(width, height, depth) / min(width, height, depth) }
+
+        /// "2.4× as deep against its height", from the axes scaled most and least.
+        public var words: String {
+            let axes = [(width, "wide", "width"), (height, "tall", "height"), (depth, "deep", "depth")]
+            let most = axes.max { $0.0 < $1.0 }!
+            let least = axes.min { $0.0 < $1.0 }!
+            return "\(ratio.formatted(.number.precision(.fractionLength(1))))× as \(most.1) against its \(least.2)"
+        }
+    }
+
+    /// The stretch of `fit` (x, y, z scales) when its largest axis scale is more than `maximumStretch` times its
+    /// smallest; `nil` within the bound, so a uniform scale, whatever its size, always passes.
+    static func stretch(of fit: SIMD3<Double>) -> Stretch? {
+        let smallest = fit.min()
+        guard smallest > 0, smallest.isFinite, fit.max().isFinite else { return nil }
+        guard fit.max() / smallest > maximumStretch + 1e-9 else { return nil }
+        return Stretch(width: fit.x, height: fit.y, depth: fit.z)
     }
 }

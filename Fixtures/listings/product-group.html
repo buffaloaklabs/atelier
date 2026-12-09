@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!-- Made up for Drawing Room's tests: no text, markup, URL, name or image comes from a real retailer. It models a
+     retailer selling its own designs: a ProductGroup with no brand, a seller in each variant's offer, a collection
+     section showing another product's size, and dimensions in collapsed sections. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Made-Up Harbor Sofa (72"–90") | Northwind Home</title>
+<link rel="canonical" href="https://shop.example.com/products/made-up-harbor-sofa/">
+<script type="application/ld+json">
+[{"@context": "https://schema.org/", "@type": "Organization", "name": "Northwind Home", "url": "https://shop.example.com/"},
+ {"@context": "https://schema.org/", "@type": "ProductGroup", "name": "Made-Up Harbor Sofa (72\"–90\")",
+  "productID": "made-up-harbor-sofa", "url": "https://shop.example.com/products/made-up-harbor-sofa/",
+  "variesBy": ["color"], "image": ["https://img.example.com/harbor-sofa-1.jpg"],
+  "hasVariant": [
+   {"@type": "Product", "sku": "1001", "name": "Made-Up Harbor 90\" Sofa, Oat",
+    "offers": {"@type": "Offer", "priceCurrency": "USD", "price": 1899, "seller": {"@type": "Organization", "name": "Northwind Home"}}},
+   {"@type": "Product", "sku": "1002", "name": "Made-Up Harbor 72\" Sofa, Moss",
+    "offers": {"@type": "Offer", "priceCurrency": "USD", "price": 1499, "seller": {"@type": "Organization", "name": "Northwind Home"}}}
+  ]}]
+</script>
+</head>
+<body>
+<h1>Made-Up Harbor Sofa (72"–90")</h1>
+<p>From $1,499</p>
+<h2>Shop the Collection</h2>
+<div class="tile"><p>Made-Up Harbor Ottoman</p><p>Oat · 60"W x 16"D</p><p>$399</p></div>
+<h2>Product Details</h2>
+<p>A made-up sofa with deep seats.</p>
+<button aria-expanded="false" aria-controls="dimensions-panel">Dimensions</button>
+<div id="dimensions-panel" hidden>
+  <ul><li>Overall: 90" w x 38" d x 34" h</li><li>Seat height: 18"</li></ul>
+</div>
+<details><summary>Specifications</summary><table><tr><td>Frame</td><td>Made-up kiln-dried wood</td></tr></table></details>
+</body>
+</html>

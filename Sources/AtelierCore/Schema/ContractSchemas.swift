@@ -15,6 +15,7 @@ public enum ContractSchemas {
         (DesignBrief.schemaName, DesignBrief.jsonSchema),
         (DesignProfile.schemaName, DesignProfile.jsonSchema),
         (PieceList.schemaName, PieceList.jsonSchema),
+        (CatalogEntry.schemaName, CatalogEntry.jsonSchema),
     ]
 
     /// Every schema-described type by name, for resolving `ref`s.
@@ -29,6 +30,7 @@ public enum ContractSchemas {
             HistoryEntry.self, RoomTypeChange.self, RoomAnswer.self,
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
+            Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -586,8 +588,12 @@ extension Piece: SchemaDescribed {
                 "planOutline": .array(items: Vec2.reference, minItems: 3, maxItems: Piece.maximumOutlineVertices),
                 "notes": .text,
                 "status": .cases(of: Status.self),
+                "catalogEntryID": .string(enum: nil, pattern: CatalogEntry.idPattern, description: nil),
+                "price": Money.reference,
             ],
-            optional: ["maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes"],
+            optional: [
+                "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
+            ],
             description: "A real product the owner may put in the house.")
     }
 }
@@ -771,5 +777,88 @@ extension DesignProfile: SchemaDescribed {
             description: "A design direction: targets on how a layout is arranged, and guidance for the model that "
                 + "proposes one. A profile file writes every field but arrangement and avoid in its YAML front "
                 + "matter; those come from the body's ## Arrangement and ## Avoid sections.")
+    }
+}
+
+// MARK: - Catalog
+
+extension Money: SchemaDescribed {
+    public static let schemaName = "Money"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "amount": .number(minimum: nil, maximum: nil, description: "The amount in the currency's units."),
+                "currency": .string(enum: nil, pattern: "^[A-Z]{3}$", description: "An ISO 4217 code."),
+            ],
+            description: "An amount of money in one currency.")
+    }
+}
+
+extension PriceSighting: SchemaDescribed {
+    public static let schemaName = "PriceSighting"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["price": Money.reference, "seenAt": .date, "pageURL": .text],
+            description: "A price seen on a product page, and when.")
+    }
+}
+
+extension OutlineBounds: SchemaDescribed {
+    public static let schemaName = "OutlineBounds"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["min": Vec2.reference, "max": Vec2.reference],
+            description: "The box, seen from above, a catalog entry's outline was traced in.")
+    }
+}
+
+extension CatalogProvenance: SchemaDescribed {
+    public static let schemaName = "CatalogProvenance"
+    public static var jsonSchema: JSONSchema {
+        .oneOf([
+            .tagged(Tag.pageModel.rawValue, ["url": .text]),
+            .tagged(
+                Tag.libraryModel.rawValue, ["library": .text, "itemID": .text, "license": .text, "url": .text]),
+            .tagged(
+                Tag.generated.rawValue,
+                [
+                    "service": .text, "model": .text, "requestID": .text, "cost": Money.reference, "at": .date,
+                ]),
+            .tagged(Tag.ownerScan.rawValue),
+        ])
+    }
+}
+
+extension CatalogEntry: SchemaDescribed {
+    public static let schemaName = "CatalogEntry"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "schemaVersion": .schemaVersion,
+                "id": .string(enum: nil, pattern: CatalogEntry.idPattern, description: nil),
+                "identifiers": .array(
+                    items: .string(
+                        enum: nil, pattern: "^(gtin|mpn|asin|retailer|url):.+$",
+                        description: "A product identifier's key."),
+                    minItems: 1),
+                "name": .text,
+                "maker": .text,
+                "dimensions": ItemSize.reference,
+                "prices": .array(items: PriceSighting.reference, minItems: nil),
+                "productURL": .string(enum: nil, pattern: "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+", description: nil),
+                "photoURLs": .array(items: .text, minItems: nil),
+                "photoFiles": .array(
+                    items: .string(enum: nil, pattern: "^photos/[^/\\\\]+$", description: nil), minItems: nil),
+                "provenance": CatalogProvenance.reference,
+                "modelFile": .const(CatalogEntry.modelFileName),
+                "fullModelFile": .const(CatalogEntry.fullModelFileName),
+                "frontTurnDegrees": .yaw,
+                "planOutline": .array(items: Vec2.reference, minItems: 3, maxItems: Piece.maximumOutlineVertices),
+                "outlineBounds": OutlineBounds.reference,
+                "createdAt": .date,
+                "updatedAt": .date,
+            ],
+            optional: ["maker", "dimensions", "modelFile", "fullModelFile", "planOutline", "outlineBounds"],
+            description: "catalog/<id>/entry.json in the data directory: one product in the local model catalog.")
     }
 }

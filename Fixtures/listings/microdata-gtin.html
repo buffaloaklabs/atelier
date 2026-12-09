@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<!-- Made up for Drawing Room's tests: no text, markup, URL, name or image comes from a real retailer. It models a page
+     whose Product is schema.org microdata with a GTIN-13, a brand and a price. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Made-Up Side Table</title>
+<link rel="canonical" href="https://shop.example.com/p/made-up-side-table">
+</head>
+<body>
+<div itemscope itemtype="https://schema.org/Product">
+<h1 itemprop="name">Made-Up Side Table</h1>
+<div itemprop="brand" itemscope itemtype="https://schema.org/Brand"><span itemprop="name">Larkspur Supply</span></div>
+<meta itemprop="gtin13" content="2001234567893">
+<img itemprop="image" src="https://images.example.com/made-up-side-table/1.jpg" width="1000" height="1000" alt="Made-Up Side Table">
+<div itemprop="offers" itemscope itemtype="https://schema.org/Offer">
+<span itemprop="price" content="149.00">$149</span><meta itemprop="priceCurrency" content="USD">
+</div>
+<p>Dimensions: 20" W x 20" D x 24" H</p>
+</div>
+</body>
+</html>

@@ -1,0 +1,7 @@
+meshoptimizer v1.3
+https://github.com/zeux/meshoptimizer
+tag: v1.3
+commit: 9e1f07b159d3cb777f1c67ed31fc11fd117986f4
+copied: 2026-12-09
+The files under src/ and include/meshoptimizer.h are upstream's src/ at that commit, byte for byte (each file's git
+blob hash checked against upstream's); LICENSE.md is upstream's. Never edit them: replace them all from a new tag.

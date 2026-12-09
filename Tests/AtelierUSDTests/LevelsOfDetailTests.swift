@@ -1,0 +1,50 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierUSD
+
+/// `LevelsOfDetail`: which candidate is the working model and which the full one (decision 438).
+@Suite(.serialized)
+struct LevelsOfDetailTests {
+    /// A made-up GLB of one box with `subdivisions` quads a side: 12 × subdivisions² triangles.
+    private func box(_ subdivisions: Int, in folder: URL, named name: String) throws -> URL {
+        let url = folder.appending(path: name)
+        try SyntheticGLB.write([SyntheticPieceModel.chair[0]], subdivisions: subdivisions, to: url)
+        return url
+    }
+
+    @Test func smallModelIsWorkingAlone() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let prepared = try LevelsOfDetail.prepare(
+            candidates: [try box(1, in: folder, named: "a.glb")], workFolder: folder.appending(path: "work"))
+        #expect(prepared.full == nil)
+        #expect(prepared.workingTriangles == 12)
+        #expect(FileManager.default.fileExists(atPath: prepared.working.path))
+    }
+
+    @Test func largestIsFullAndLargestSmallIsWorking() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        // 12 × 20² = 4,800; 12 × 60² = 43,200; 12 × 80² = 76,800.
+        let candidates = [
+            try box(20, in: folder, named: "lod1.glb"), try box(60, in: folder, named: "lod2.glb"),
+            try box(80, in: folder, named: "lod3.glb"),
+        ]
+        let prepared = try LevelsOfDetail.prepare(candidates: candidates, workFolder: folder.appending(path: "work"))
+        #expect(prepared.workingTriangles == 43_200)
+        #expect(prepared.fullTriangles == 76_800)
+        #expect(try ModelStatistics.triangles(modelAt: prepared.working) == 43_200)
+        #expect(try prepared.full.map { try ModelStatistics.triangles(modelAt: $0) } == 76_800)
+    }
+
+    @Test func noneSmallSimplifiesTheSmallest() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let candidates = [try box(90, in: folder, named: "big.glb"), try box(75, in: folder, named: "smaller.glb")]
+        let prepared = try LevelsOfDetail.prepare(candidates: candidates, workFolder: folder.appending(path: "work"))
+        #expect(prepared.workingTriangles <= LevelsOfDetail.workingTriangles)
+        #expect(prepared.fullTriangles == 12 * 90 * 90)
+    }
+}

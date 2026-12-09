@@ -21,15 +21,27 @@ public struct PieceFormProposal: Codable, Sendable, Equatable {
     public var width: Dimension?
     public var depth: Dimension?
     public var height: Dimension?
+    /// A price the extractor read, and the text it read it from (decision 435).
+    public struct Price: Codable, Sendable, Equatable {
+        public var money: Money
+        public var quote: String
+
+        public init(money: Money, quote: String) {
+            self.money = money
+            self.quote = quote
+        }
+    }
+
     public var productURL: String?
     public var notes: String?
+    public var price: Price?
     /// What the extractor dropped and why, for the sheet ("The height it gave is not in the description.").
     public var dropped: [String]
 
     public init(
         name: String? = nil, maker: String? = nil, kind: FurnitureKind? = nil, width: Dimension? = nil,
         depth: Dimension? = nil, height: Dimension? = nil, productURL: String? = nil, notes: String? = nil,
-        dropped: [String] = []
+        price: Price? = nil, dropped: [String] = []
     ) {
         self.name = name
         self.maker = maker
@@ -39,6 +51,7 @@ public struct PieceFormProposal: Codable, Sendable, Equatable {
         self.height = height
         self.productURL = productURL
         self.notes = notes
+        self.price = price
         self.dropped = dropped
     }
 }
@@ -79,7 +92,7 @@ public enum PieceExtractionError: Error, Sendable, Equatable, CustomStringConver
 /// until the owner confirms them (decision 308).
 public struct PieceForm: Sendable, Equatable {
     public enum Field: String, Sendable, CaseIterable {
-        case name, maker, kind, width, depth, height, productURL, notes
+        case name, maker, kind, width, depth, height, price, productURL, notes
     }
 
     public enum Unit: String, Sendable, CaseIterable {
@@ -95,6 +108,8 @@ public struct PieceForm: Sendable, Equatable {
     public var maker = ""
     public var productURL = ""
     public var notes = ""
+    /// The price as written (`$1,899`), read with `ProductPrice.read` in US dollars when no currency is named.
+    public var price = ""
     public var kind: FurnitureKind = .other
     public var width = ""
     public var depth = ""
@@ -119,6 +134,7 @@ public struct PieceForm: Sendable, Equatable {
         width = PieceForm.format(piece.size.width, in: unit)
         depth = PieceForm.format(piece.size.depth, in: unit)
         height = PieceForm.format(piece.size.height, in: unit)
+        price = piece.price?.words ?? ""
         status = piece.status
     }
 
@@ -138,6 +154,7 @@ public struct PieceForm: Sendable, Equatable {
         propose(.width, proposal.width.map { PieceForm.format($0.meters, in: unit) })
         propose(.depth, proposal.depth.map { PieceForm.format($0.meters, in: unit) })
         propose(.height, proposal.height.map { PieceForm.format($0.meters, in: unit) })
+        propose(.price, proposal.price?.money.words)
         propose(.productURL, proposal.productURL)
         propose(.notes, proposal.notes)
     }
@@ -206,8 +223,8 @@ public struct PieceForm: Sendable, Equatable {
         return warnings
     }
 
-    /// The draft, or every problem by field: an empty name, a length that does not parse, a product URL that is not
-    /// `http` or `https` with a host, and each field still proposed ("Confirm the proposed value.").
+    /// The draft, or every problem by field: an empty name, a length that does not parse, a price that does not read
+    /// ("Not a price."), a product URL that is not `http` or `https` with a host, and each field still proposed ("Confirm the proposed value.").
     public func validated() -> Result<PieceDraft, PieceFormProblems> {
         var problems: [Field: String] = [:]
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -215,6 +232,9 @@ public struct PieceForm: Sendable, Equatable {
         for field in [Field.width, .depth, .height] where meters(field) == nil {
             problems[field] = "Enter a length up to 6 m, such as \(unit == .inches ? "84" : "213") or 7′ 0″."
         }
+        let priceText = price.trimmingCharacters(in: .whitespacesAndNewlines)
+        let money = priceText.isEmpty ? nil : ProductPrice.read(priceText, defaultCurrency: "USD")
+        if !priceText.isEmpty, money == nil { problems[.price] = "Not a price." }
         let url = productURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if !url.isEmpty, !Piece.isWebAddress(url) {
             problems[.productURL] = "Enter a web address starting http:// or https://."
@@ -231,7 +251,8 @@ public struct PieceForm: Sendable, Equatable {
         return .success(
             PieceDraft(
                 name: trimmedName, maker: optional(maker), productURL: optional(url), kind: kind,
-                size: ItemSize(width: width, depth: depth, height: height), notes: optional(notes), status: status))
+                size: ItemSize(width: width, depth: depth, height: height), notes: optional(notes), status: status,
+                price: money))
     }
 
     /// The text of `field`; the kind's raw value for `.kind`.
@@ -243,6 +264,7 @@ public struct PieceForm: Sendable, Equatable {
         case .width: width
         case .depth: depth
         case .height: height
+        case .price: price
         case .productURL: productURL
         case .notes: notes
         }
@@ -256,6 +278,7 @@ public struct PieceForm: Sendable, Equatable {
         case .width: width = text
         case .depth: depth = text
         case .height: height = text
+        case .price: price = text
         case .productURL: productURL = text
         case .notes: notes = text
         }

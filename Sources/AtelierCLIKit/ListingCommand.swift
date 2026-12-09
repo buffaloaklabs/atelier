@@ -1,0 +1,531 @@
+import ArgumentParser
+import AtelierCore
+import AtelierDesigner
+import AtelierEvals
+import AtelierStudio
+import AtelierUSD
+import Foundation
+
+#if os(macOS)
+    import AtelierListing
+#endif
+
+/// `atelier listing`: the steps of adding a piece from a product page, one at a time (decisions 433 to 435, 440 and 443).
+public struct ListingCommand: AsyncParsableCommand {
+    public static let configuration = CommandConfiguration(
+        commandName: "listing",
+        abstract: "Read a product page, and fetch or generate its model.",
+        subcommands: [Read.self, Model.self, Generate.self]
+    )
+
+    public init() {}
+
+    /// What loads pages: the offscreen web view on macOS. Tests bind a stand-in, so no test loads a real page
+    /// (`noTestLoadsARealPage`).
+    @TaskLocal public static var pageLoader: (any ProductPageLoading)? = ListingCommand.livePageLoader
+
+    /// What downloads models: `URLSessionTransport` on macOS. Tests bind a `StandInTransport`
+    /// (`noTestUsesTheLiveTransport`).
+    @TaskLocal public static var transport: (any HTTPTransport)? = ListingCommand.liveTransport
+
+    static var liveTransport: (any HTTPTransport)? {
+        #if os(macOS)
+            URLSessionTransport()
+        #else
+            nil
+        #endif
+    }
+
+    /// What generates models: Tripo on macOS, with the key in `secrets`. Tests bind a `StandInGenerator`
+    /// (`noTestCallsTripo`).
+    @TaskLocal public static var generator: (any ModelGenerating)? = nil
+
+    /// Where the Tripo key is kept: the Keychain when unbound (decision 447). Tests bind an `InMemorySecretStore`
+    /// (`noTestReachesTheKeychain`).
+    @TaskLocal public static var secrets: (any SecretStore)? = nil
+
+    /// The dataset lookup a read product goes through, measurement only (decision 452): the index in the data
+    /// directory when unbound, which does nothing when no dataset is indexed.
+    @TaskLocal public static var datasets: (any DatasetLooking)? = nil
+
+    /// What caps generation in dollars: the budget ledger in the data directory when unbound.
+    @TaskLocal public static var spending: (any GenerationSpending)? = nil
+
+    /// Asks a person a yes-or-no question on the terminal; `nil` when there is no terminal to ask on.
+    @TaskLocal public static var confirm: @Sendable (String) -> Bool? = ListingCommand.askOnTerminal
+
+    @Sendable static func askOnTerminal(_ question: String) -> Bool? {
+        guard isatty(STDIN_FILENO) != 0 else { return nil }
+        FileHandle.standardError.write(Data("\(question) ".utf8))
+        guard let answer = readLine() else { return false }
+        return ["y", "yes"].contains(answer.trimmingCharacters(in: .whitespaces).lowercased())
+    }
+
+    static var livePageLoader: (any ProductPageLoading)? {
+        #if os(macOS)
+            OffscreenPageLoader.live
+        #else
+            nil
+        #endif
+    }
+
+    /// `atelier listing read`.
+    public struct Read: AsyncParsableCommand {
+        public static let configuration = CommandConfiguration(
+            commandName: "read",
+            abstract: "Read a product page into a listing.",
+            discussion: """
+                Loads a web address in an offscreen web view, or a saved .html file with every request blocked, and \
+                writes page.json (what the page holds), listing.json (the product record, identifiers, dimensions and \
+                price Core read, the page's models and photos) and, with --model, proposal.json (the piece form's \
+                proposal after one counted model call). Exit 0; 1 when the page does not load; 2 on a usage error.
+                """
+        )
+
+        @Argument(help: "A web address, or a saved .html file.")
+        var source: String
+
+        @Option(help: "The folder to write page.json, listing.json and proposal.json into.")
+        var output: String
+
+        @Option(help: "Make one counted extraction call with this model.")
+        var model: String?
+
+        public init() {}
+
+        public func run() async throws {
+            try await execute(console: .standard)
+        }
+
+        func execute(console: Console) async throws {
+            let url: URL
+            if source.lowercased().hasPrefix("http://") || source.lowercased().hasPrefix("https://") {
+                guard let web = URL(string: source), Piece.isWebAddress(source) else {
+                    throw ValidationError("\(source) is not a web address.")
+                }
+                url = web
+            } else {
+                url = URL(fileURLWithPath: source)
+                guard FileManager.default.fileExists(atPath: url.path) else {
+                    throw ValidationError("\(source) does not exist.")
+                }
+            }
+            guard let loader = ListingCommand.pageLoader else {
+                throw ValidationError("Reading pages needs macOS.")
+            }
+            let folder = URL(fileURLWithPath: output)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let page: ProductPage
+            do throws(PageLoadError) {
+                page = try await loader.load(url) { _ in }
+                if let refusal = page.refusal { throw refusal }
+            } catch {
+                console.error(error.description)
+                throw ExitCode(1)
+            }
+            let listing = ListingParser.parse(page)
+            if listing.name != nil || !listing.identifiers.isEmpty {
+                let datasets =
+                    ListingCommand.datasets
+                    ?? LocalDatasetLookup(
+                        dataDirectory: DataDirectory.url(environment: CommandEnvironment.current.variables))
+                await datasets.lookUp(listing, at: Date())
+            }
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            try (encoder.encode(page) + Data("\n".utf8)).write(to: folder.appending(path: "page.json"))
+            try (encoder.encode(listing) + Data("\n".utf8)).write(to: folder.appending(path: "listing.json"))
+            console.output("Name: \(listing.name ?? "not in the page's record")")
+            console.output("Maker: \(listing.maker ?? "not in the page's record")")
+            console.output("Identifiers: \(listing.identifiers.map(\.key).joined(separator: ", "))")
+            for (word, value) in [
+                ("Width", listing.dimensions.width), ("Depth", listing.dimensions.depth),
+                ("Height", listing.dimensions.height),
+            ] {
+                console.output(
+                    "\(word): \(value.map { "\(Length.feetAndInches($0.value)) (\($0.quote))" } ?? "not found")")
+            }
+            console.output("Price: \(listing.price.map { "\($0.value.words) (\($0.quote))" } ?? "not found")")
+            console.output("Models: \(listing.pageModels.count), photos: \(listing.photos.count)")
+            for note in listing.notes { console.output("Note: \(note)") }
+            guard let model else { return }
+            let proposal = try await extract(listing: listing, modelName: model, console: console)
+            let merged = ListingProposal.merged(listing: listing, extracted: proposal)
+            try (encoder.encode(merged) + Data("\n".utf8)).write(to: folder.appending(path: "proposal.json"))
+            for dropped in merged.dropped { console.output("Dropped: \(dropped)") }
+        }
+
+        /// One counted extraction over the listing's description; `nil` when the call is refused or fails, which is
+        /// printed.
+        private func extract(listing: ProductListing, modelName: String, console: Console) async throws
+            -> PieceFormProposal?
+        {
+            let environment = CommandEnvironment.current
+            let descriptor = try environment.descriptor(modelName)
+            let ledger = try environment.ledger(cap: nil)
+            let languageModel = try descriptor.make()
+            let result = await PieceExtractor.extract(
+                description: ListingProposal.description(for: listing), model: languageModel,
+                modelName: descriptor.name, billing: descriptor.billing, accounting: .counted(in: ledger),
+                classifyFailure: descriptor.classifyFailure)
+            if let refusal = result.refusal {
+                console.error("No call was made: \(refusal)")
+                return nil
+            }
+            guard let proposal = result.proposal else {
+                console.error("The extraction failed: \(result.record.failure?.message ?? "no answer").")
+                return nil
+            }
+            return PieceFormProposal(
+                name: proposal.name, maker: proposal.maker, kind: proposal.kind,
+                width: proposal.width.map { .init(meters: $0.meters, quote: $0.quote) },
+                depth: proposal.depth.map { .init(meters: $0.meters, quote: $0.quote) },
+                height: proposal.height.map { .init(meters: $0.meters, quote: $0.quote) },
+                productURL: proposal.productURL, notes: proposal.notes,
+                price: proposal.price.map { .init(money: $0.money, quote: $0.quote) }, dropped: proposal.dropped)
+        }
+    }
+
+    /// `atelier listing generate`.
+    public struct Generate: AsyncParsableCommand {
+        public static let configuration = CommandConfiguration(
+            commandName: "generate",
+            abstract: "Generate a model from one product photo, confirmed and capped.",
+            discussion: """
+                Prints the generation's price and this month's spend against the cap in generation.json, asks to go \
+                on (or takes --yes; without a terminal, --yes is required), reserves the price in the budget ledger, \
+                records the generation as pending in the catalog before asking Tripo to create it, uploads the photo, \
+                waits for the model, downloads it to tripo.glb and prepares working.usdz, and full.usdz when it has \
+                more detail. With --product-url, the record names the product, so the studio finds it when the \
+                product is added. A generation interrupted, timed out or not downloaded stays pending and is \
+                finished with --resume <task-id>, without paying again. When Tripo's answer to the request is lost, \
+                the generation is counted as charged and kept as pending. The key is the one entered in Drawing \
+                Room's Settings, read from the Keychain when the call is made; macOS may ask to allow it. Exit 0; 1 \
+                when the generation fails or is left pending; 2 with no key saved, without consent or on a usage \
+                error; 3 when the month's cap would be passed.
+                """
+        )
+
+        @Argument(help: "A JPEG or PNG photo of the product alone; not with --resume.")
+        var photo: String?
+
+        @Option(help: "The folder to write tripo.glb, working.usdz and full.usdz into.")
+        var output: String
+
+        @Option(help: "The product page the photo came from, recorded with the pending generation.")
+        var productURL: String?
+
+        @Option(help: "Finish a pending generation by its task ID, without paying again.")
+        var resume: String?
+
+        @Flag(help: "Detailed texture ($0.40 rather than $0.30).")
+        var detailed = false
+
+        @Flag(help: "Remove lighting baked into the photo.")
+        var delight = false
+
+        @Flag(help: "Generate without asking.")
+        var yes = false
+
+        public init() {}
+
+        public func validate() throws {
+            if resume != nil && photo != nil { throw ValidationError("--resume takes no photo.") }
+            if resume == nil && photo == nil { throw ValidationError("Give a photo, or --resume <task-id>.") }
+            if let productURL, !Piece.isWebAddress(productURL) {
+                throw ValidationError("\(productURL) is not a web address.")
+            }
+        }
+
+        public func run() async throws {
+            try await execute(console: .standard)
+        }
+
+        func execute(console: Console) async throws {
+            #if os(macOS)
+                let variables = CommandEnvironment.current.variables
+                let generator: any ModelGenerating
+                if let bound = ListingCommand.generator {
+                    generator = bound
+                } else {
+                    // Refused before the price is shown, so nothing is asked or reserved without a key to use.
+                    let secrets = ListingCommand.secrets ?? KeychainSecretStore()
+                    guard secrets.hasSecret(for: .tripo) else {
+                        console.error(SecretError.missing(.tripo).description)
+                        throw ExitCode(2)
+                    }
+                    generator = TripoClient.live(secrets: secrets)
+                }
+                let spending = ListingCommand.spending ?? LedgerGenerationSpending.live(environment: variables)
+                let catalog = LocalProductCatalog(url: LocalProductCatalog.standardURL(environment: variables))
+                let pending: PendingGeneration
+                if let resume {
+                    guard let found = catalog.pendingGenerations(now: Date()).first(where: { $0.taskID == resume })
+                    else {
+                        console.error("No pending generation has the task ID \(resume).")
+                        throw ExitCode(2)
+                    }
+                    guard found.isConfirmed else {
+                        console.error(
+                            "Tripo's answer to that request was lost, so its task cannot be found; it is counted as "
+                                + "charged.")
+                        throw ExitCode(1)
+                    }
+                    pending = found
+                } else {
+                    pending = try await submit(
+                        generator: generator, spending: spending, catalog: catalog, console: console)
+                }
+                try await finish(
+                    pending, generator: generator, spending: spending, catalog: catalog, console: console)
+            #else
+                throw ValidationError("Generating models needs macOS.")
+            #endif
+        }
+
+        #if os(macOS)
+            /// Asks, reserves, records and submits; the pending generation it leaves.
+            private func submit(
+                generator: any ModelGenerating, spending: any GenerationSpending, catalog: LocalProductCatalog,
+                console: Console
+            ) async throws -> PendingGeneration {
+                let photoURL = URL(fileURLWithPath: photo ?? "")
+                guard FileManager.default.fileExists(atPath: photoURL.path) else {
+                    console.error("\(photo ?? "") does not exist.")
+                    throw ExitCode(2)
+                }
+                let options = GenerationOptions(textureQuality: detailed ? .detailed : .standard, delight: delight)
+                let estimate = generator.estimate(options)
+                let spent: Money
+                let cap: Money
+                do {
+                    spent = try await spending.monthToDate()
+                    cap = try await spending.cap()
+                } catch {
+                    console.error(error.description)
+                    throw ExitCode(1)
+                }
+                console.output(
+                    "This generation costs \(estimate.words); this month's come to \(spent.words) of the \(cap.words) cap."
+                )
+                if !yes {
+                    guard let answer = ListingCommand.confirm("Generate for \(estimate.words)? [y/N]") else {
+                        console.error("Nothing was generated: without a terminal to ask on, pass --yes.")
+                        throw ExitCode(2)
+                    }
+                    guard answer else {
+                        console.output("Nothing was generated.")
+                        throw ExitCode(2)
+                    }
+                }
+                let identifiers = productURL.flatMap(ProductIdentifier.fromWebAddress) ?? []
+                do {
+                    let submitted = try await RecordedSubmission.submit(
+                        photo: photoURL, options: options, estimate: estimate,
+                        product: RecordedSubmission.Product(
+                            identifiers: identifiers, name: photoURL.deletingPathExtension().lastPathComponent,
+                            maker: nil, productURL: productURL ?? ""),
+                        generator: generator, spending: spending, catalog: catalog)
+                    console.output("Submitted task \(submitted.pending.taskID).")
+                    return submitted.pending
+                } catch {
+                    console.error(error.description)
+                    if case .capReached = error { throw ExitCode(3) }
+                    throw ExitCode(1)
+                }
+            }
+
+            /// Waits for the task, downloads and prepares its model, settles its cost and removes its record; a
+            /// generation interrupted, timed out or not downloaded stays pending for `--resume`.
+            private func finish(
+                _ pending: PendingGeneration, generator: any ModelGenerating, spending: any GenerationSpending,
+                catalog: LocalProductCatalog, console: Console
+            ) async throws {
+                let reservation = pending.ledgerReservationID.map {
+                    SpendingReservation(id: $0, service: pending.service, estimate: pending.estimate)
+                }
+                let folder = URL(fileURLWithPath: output)
+                let generated: GeneratedModel
+                do {
+                    generated = try await generator.wait(
+                        for: SubmittedGeneration(taskID: pending.taskID, submittedAt: pending.submittedAt),
+                        into: folder
+                    ) { progress in
+                        console.output("\(progress.status) \(Int((progress.fraction * 100).rounded()))%")
+                    }
+                } catch {
+                    switch error {
+                    case .ended:
+                        if let reservation { await spending.release(reservation) }
+                        try? catalog.removePending(taskID: pending.taskID)
+                    case .expired:
+                        if let reservation { await spending.settle(reservation, cost: pending.estimate) }
+                        try? catalog.removePending(taskID: pending.taskID)
+                    default:
+                        console.error(
+                            "The generation stays pending; finish it with --resume \(pending.taskID) within seven days."
+                        )
+                    }
+                    console.error(error.description)
+                    throw ExitCode(1)
+                }
+                if let reservation { await spending.settle(reservation, cost: generated.cost) }
+                try? catalog.removePending(taskID: pending.taskID)
+                console.output("Downloaded \(generated.file.path); it cost \(generated.cost.words).")
+                let work = FileManager.default.temporaryDirectory.appending(
+                    path: "DrawingRoom-generate-\(UUID().uuidString)")
+                defer { try? FileManager.default.removeItem(at: work) }
+                let prepared: LevelsOfDetail.PreparedModels
+                do {
+                    prepared = try LevelsOfDetail.prepare(candidates: [generated.file], workFolder: work)
+                } catch {
+                    console.error("The model could not be prepared: \(error.description)")
+                    throw ExitCode(1)
+                }
+                let working = folder.appending(path: "working.usdz")
+                try? FileManager.default.removeItem(at: working)
+                try FileManager.default.copyItem(at: prepared.working, to: working)
+                console.output("Working model: \(prepared.workingTriangles.formatted()) triangles, \(working.path)")
+                let full = folder.appending(path: "full.usdz")
+                try? FileManager.default.removeItem(at: full)
+                if let source = prepared.full, let triangles = prepared.fullTriangles {
+                    try FileManager.default.copyItem(at: source, to: full)
+                    console.output("Full model: \(triangles.formatted()) triangles, \(full.path)")
+                }
+                console.output("The model faces +x; turn it by \(Int(generated.frontTurnDegrees))° to face front.")
+            }
+        #endif
+    }
+
+    /// `atelier listing model`.
+    public struct Model: AsyncParsableCommand {
+        public static let configuration = CommandConfiguration(
+            commandName: "model",
+            abstract: "Prepare a page's own model from files or web addresses.",
+            discussion: """
+                Takes GLB or USDZ models, as files or web addresses (downloaded, each at most 200 MB), tries them in \
+                the order a page's would be (USDZ first), converts and checks each with Apple's USD tools, and \
+                writes working.usdz, and full.usdz when a candidate has more detail than the working model's \
+                50,000 triangles. Prints each candidate refused and the triangle counts. Exit 0; 1 when none can be \
+                used; 2 on a usage error.
+                """
+        )
+
+        @Argument(help: "GLB or USDZ files or web addresses, the levels of one product.")
+        var sources: [String]
+
+        @Option(help: "The folder to write working.usdz and full.usdz into.")
+        var output: String
+
+        public init() {}
+
+        public func run() async throws {
+            try await execute(console: .standard)
+        }
+
+        func execute(console: Console) async throws {
+            #if os(macOS)
+                guard !sources.isEmpty else { throw ValidationError("Name at least one model.") }
+                let folder = URL(fileURLWithPath: output)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let work = FileManager.default.temporaryDirectory.appending(
+                    path: "DrawingRoom-model-\(UUID().uuidString)")
+                defer { try? FileManager.default.removeItem(at: work) }
+                var files: [String: URL] = [:]
+                var links: [PageModelLink] = []
+                var needsWeb = false
+                for (index, source) in sources.enumerated() {
+                    let lowered = source.lowercased()
+                    let isWeb = lowered.hasPrefix("http://") || lowered.hasPrefix("https://")
+                    let format: PageModelLink.Format
+                    if isWeb {
+                        guard URL(string: source) != nil, Piece.isWebAddress(source) else {
+                            throw ValidationError("\(source) is not a web address.")
+                        }
+                        needsWeb = true
+                        format = lowered.hasSuffix(".usdz") ? .usdz : .glb
+                        links.append(
+                            PageModelLink(
+                                url: source, format: format, source: format == .usdz ? .arLink : .jsonLD3DModel))
+                    } else {
+                        let url = URL(fileURLWithPath: source)
+                        guard FileManager.default.fileExists(atPath: url.path) else {
+                            throw ValidationError("\(source) does not exist.")
+                        }
+                        format = ModelConverter.kind(of: url) == .usdz ? .usdz : .glb
+                        // A file is served to the preparer under a made-up address, keeping its name.
+                        let address = "https://file.invalid/\(index)/\(url.lastPathComponent)"
+                        files[address] = url
+                        links.append(
+                            PageModelLink(
+                                url: address, format: format, source: format == .usdz ? .arLink : .jsonLD3DModel))
+                    }
+                }
+                var web: (any HTTPTransport)?
+                if needsWeb {
+                    guard let live = ListingCommand.transport else { throw ValidationError("Downloading needs macOS.") }
+                    web = live
+                }
+                let transport = FilesOrWeb(files: files, web: web)
+                let prepared: PreparedPageModel
+                do {
+                    prepared = try await ListingModelPreparer(transport: transport)
+                        .prepare(links, workFolder: work) { console.output($0) }
+                } catch {
+                    console.error(error.description)
+                    throw ExitCode(1)
+                }
+                for note in prepared.notes {
+                    console.output("Refused: \(note.replacingOccurrences(of: "https://file.invalid/", with: ""))")
+                }
+                let working = folder.appending(path: "working.usdz")
+                try? FileManager.default.removeItem(at: working)
+                try FileManager.default.copyItem(at: prepared.working, to: working)
+                console.output("Working model: \(prepared.workingTriangles.formatted()) triangles, \(working.path)")
+                let full = folder.appending(path: "full.usdz")
+                try? FileManager.default.removeItem(at: full)
+                if let source = prepared.full, let triangles = prepared.fullTriangles {
+                    try FileManager.default.copyItem(at: source, to: full)
+                    console.output("Full model: \(triangles.formatted()) triangles, \(full.path)")
+                } else {
+                    console.output("No full model: the working model has every triangle.")
+                }
+            #else
+                throw ValidationError("Preparing models needs macOS.")
+            #endif
+        }
+    }
+}
+
+#if os(macOS)
+    /// Files named on the command line under made-up `file.invalid` addresses, and web addresses through the live
+    /// transport.
+    private struct FilesOrWeb: HTTPTransport {
+        let files: [String: URL]
+        let web: (any HTTPTransport)?
+
+        func data(for request: HTTPRequest) async throws(TransportError) -> HTTPResponse {
+            guard let web else { throw .unreachable("no network") }
+            return try await web.data(for: request)
+        }
+
+        func download(
+            _ url: URL, to file: URL, maximumBytes: Int64, progress: @escaping @Sendable (Double) -> Void
+        ) async throws(TransportError) {
+            if let source = files[url.absoluteString] {
+                let size = (try? source.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? 0
+                guard size <= maximumBytes else { throw .tooLarge(limit: maximumBytes) }
+                do {
+                    try? FileManager.default.removeItem(at: file)
+                    try FileManager.default.copyItem(at: source, to: file)
+                } catch {
+                    throw .unreachable(error.localizedDescription)
+                }
+                progress(1)
+                return
+            }
+            guard let web else { throw .unreachable("no network") }
+            try await web.download(url, to: file, maximumBytes: maximumBytes, progress: progress)
+        }
+    }
+#endif

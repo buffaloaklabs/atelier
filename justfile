@@ -183,6 +183,21 @@ mac-app-shots:
         shot capture-failed --fixture-house "$house" --room living-rect --layout good --import-capture "$capture" --capture-processor failing
         shot capture-placing --fixture-house "$house" --room living-rect --layout good --import-capture "$capture" --capture-processor done --capture-turn 270
         shot capture-piece-sheet --fixture-house "$house" --room living-rect --layout good --import-capture "$capture" --capture-processor done --capture-turn 270 --capture-continue
+        # Add from Product Page… over made-up listing scripts: no page, download or generation is reached, the made-up
+        # photos and models are drawn at launch, and the data directory is under `build/` (decision 451). Settings'
+        # Generation pane is shown as a sheet, with a made-up key held in memory, never the Keychain.
+        rm -rf build/listing-shot
+        mkdir -p build/listing-shot
+        listing="$PWD/Fixtures/studio/listing-script"
+        product="https://shop.example.com/p/made-up-lounge-chair/"
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-reading --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-reading.json" --listing-url "$product" --listing-stop reading
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-page-model --fixture-house "$house" --room living-rect --layout good --listing-script "$listing.json" --listing-url "$product"
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-catalog-hit --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-cataloged.json" --listing-url "$product"
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-offer --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop offer
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-generating --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-offer.json" --listing-url "$product" --listing-stop generating
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-placing --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-generated.json" --listing-url "$product" --listing-stop placing
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-failed --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-blocked.json" --listing-url "$product" --listing-stop failed
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot settings-generation --fixture-house "$house" --room living-rect --layout good --listing-script "$listing.json" --generation-settings
         # Items added by a click: a lamp on the coffee table and art on the wall over the sofa (decision 314).
         shot living-rect-add-lamp --fixture-house "$house" --room living-rect --layout good --add tableLamp@1.4,3.2
         shot living-rect-add-wall-art --fixture-house "$house" --room living-rect --layout good --add wallArt@1.8,4.8

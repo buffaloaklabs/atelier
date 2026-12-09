@@ -104,13 +104,15 @@ public struct PieceCatalog: Sendable {
         ) { taken.contains($0) }
         let piece = Piece(
             id: id, name: draft.name, maker: draft.maker, productURL: draft.productURL, kind: draft.kind,
-            size: draft.size, modelFile: nil, notes: draft.notes, status: draft.status)
+            size: draft.size, modelFile: nil, notes: draft.notes, status: draft.status,
+            catalogEntryID: draft.catalogEntryID, price: draft.price)
         list.pieces.append(piece)
         try write(list)
         return piece
     }
 
-    /// Replaces the piece with the same ID; the ID and `modelFile` are kept as stored. A change of `kind` is refused
+    /// Replaces the piece with the same ID; the ID and `modelFile` are kept as stored, and `catalogEntryID` unless the
+    /// piece sets one. A change of `kind` is refused
     /// with `kindInUse` when `placements` (from `PiecePlacements`) lists the piece, naming those layouts.
     public func update(_ piece: Piece, placements: [PiecePlacement] = []) throws(PieceCatalogError) {
         var list = try list()
@@ -122,6 +124,7 @@ public struct PieceCatalog: Sendable {
             throw .kindInUse(pieceID: piece.id, layouts: placements.map { "\($0.roomName) · \($0.variant)" })
         }
         var updated = piece
+        updated.catalogEntryID = piece.catalogEntryID ?? stored.catalogEntryID
         updated.modelFile = stored.modelFile
         updated.fullModelFile = stored.fullModelFile
         // The outline stretches with the piece, as the export stretches its model (decision 421).
@@ -364,10 +367,13 @@ public struct PieceDraft: Sendable, Equatable {
     public var size: ItemSize
     public var notes: String?
     public var status: Piece.Status
+    public var price: Money?
+    /// The catalog entry the piece's model comes from, when added from a product page.
+    public var catalogEntryID: String?
 
     public init(
         name: String, maker: String? = nil, productURL: String? = nil, kind: FurnitureKind, size: ItemSize,
-        notes: String? = nil, status: Piece.Status = .considering
+        notes: String? = nil, status: Piece.Status = .considering, price: Money? = nil, catalogEntryID: String? = nil
     ) {
         self.name = name
         self.maker = maker
@@ -376,6 +382,8 @@ public struct PieceDraft: Sendable, Equatable {
         self.size = size
         self.notes = notes
         self.status = status
+        self.price = price
+        self.catalogEntryID = catalogEntryID
     }
 }
 

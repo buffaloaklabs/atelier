@@ -1,0 +1,15 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/p/made-up-bookcase",
+  "finalURL": "https://shop.example.com/p/made-up-bookcase",
+  "images": [],
+  "jsonLD": [
+    "\n{\"@context\": \"https://schema.org\", \"@type\": \"Organization\", \"name\": \"Made-Up Shop\",, }\n",
+    "\n{\"@context\": \"https://schema.org\", \"@type\": \"Product\", \"name\": \"Made-Up Bookcase\",\n \"brand\": \"Larkspur Supply\", \"mpn\": \"LS-BC5\", \"width\": {\"@type\": \"QuantitativeValue\", \"value\": 90, \"unitCode\": \"CMT\"},\n \"depth\": {\"@type\": \"QuantitativeValue\", \"value\": 35, \"unitCode\": \"CMT\"},\n \"height\": {\"@type\": \"QuantitativeValue\", \"value\": 180, \"unitCode\": \"CMT\"},\n \"offers\": [{\"@type\": \"Offer\", \"price\": 249, \"priceCurrency\": \"EUR\"}]}\n"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "title": "Made-Up Bookcase",
+  "visibleText": "Made-Up Bookcase"
+}

@@ -1,0 +1,15 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/products/made-up-harbor-sofa/",
+  "detailsText": "Overall: 90\" w x 38\" d x 34\" h\nSeat height: 18\"\nFrame Made-up kiln-dried wood",
+  "finalURL": "https://shop.example.com/products/made-up-harbor-sofa/",
+  "images": [],
+  "jsonLD": [
+    "[{\"@context\": \"https://schema.org/\", \"@type\": \"Organization\", \"name\": \"Northwind Home\", \"url\": \"https://shop.example.com/\"},\n {\"@context\": \"https://schema.org/\", \"@type\": \"ProductGroup\", \"name\": \"Made-Up Harbor Sofa (72\\\"–90\\\")\",\n  \"productID\": \"made-up-harbor-sofa\", \"url\": \"https://shop.example.com/products/made-up-harbor-sofa/\",\n  \"variesBy\": [\"color\"], \"image\": [\"https://img.example.com/harbor-sofa-1.jpg\"],\n  \"hasVariant\": [\n   {\"@type\": \"Product\", \"sku\": \"1001\", \"name\": \"Made-Up Harbor 90\\\" Sofa, Oat\",\n    \"offers\": {\"@type\": \"Offer\", \"priceCurrency\": \"USD\", \"price\": 1899, \"seller\": {\"@type\": \"Organization\", \"name\": \"Northwind Home\"}}},\n   {\"@type\": \"Product\", \"sku\": \"1002\", \"name\": \"Made-Up Harbor 72\\\" Sofa, Moss\",\n    \"offers\": {\"@type\": \"Offer\", \"priceCurrency\": \"USD\", \"price\": 1499, \"seller\": {\"@type\": \"Organization\", \"name\": \"Northwind Home\"}}}\n  ]}]"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "title": "Made-Up Harbor Sofa (72\"–90\") | Northwind Home",
+  "visibleText": "Made-Up Harbor Sofa (72\"–90\")\nFrom $1,499\nShop the Collection\nMade-Up Harbor Ottoman\nOat · 60\"W x 16\"D\n$399\nProduct Details\nA made-up sofa with deep seats.\nDimensions\nSpecifications"
+}

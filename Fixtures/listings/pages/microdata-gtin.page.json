@@ -1,0 +1,46 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/p/made-up-side-table",
+  "finalURL": "https://shop.example.com/p/made-up-side-table",
+  "images": [
+    {
+      "alt": "Made-Up Side Table",
+      "height": 1000,
+      "url": "https://images.example.com/made-up-side-table/1.jpg",
+      "width": 1000
+    }
+  ],
+  "jsonLD": [],
+  "microdata": [
+    {
+      "properties": {
+        "brand": [
+          "Larkspur Supply"
+        ],
+        "gtin13": [
+          "2001234567893"
+        ],
+        "image": [
+          "https://images.example.com/made-up-side-table/1.jpg"
+        ],
+        "name": [
+          "Made-Up Side Table"
+        ],
+        "offers": [
+          "$149"
+        ],
+        "price": [
+          "149.00"
+        ],
+        "priceCurrency": [
+          "USD"
+        ]
+      },
+      "type": "https://schema.org/Product"
+    }
+  ],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "title": "Made-Up Side Table",
+  "visibleText": "Made-Up Side Table\nLarkspur Supply\n$149\nDimensions: 20\" W x 20\" D x 24\" H"
+}

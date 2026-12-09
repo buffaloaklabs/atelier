@@ -1,0 +1,25 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/p/made-up-lounge-chair/",
+  "finalURL": "https://shop.example.com/p/made-up-lounge-chair/?color=oak",
+  "images": [
+    {
+      "alt": "Made-Up Lounge Chair",
+      "height": 800,
+      "url": "https://images.example.com/made-up-lounge-chair/1.jpg",
+      "width": 800
+    }
+  ],
+  "jsonLD": [
+    "\n{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"Product\",\n  \"name\": \"Made-Up Lounge Chair\",\n  \"url\": \"https://shop.example.com/p/made-up-lounge-chair\",\n  \"brand\": {\"@type\": \"Brand\", \"name\": \"Harbor & Pine\"},\n  \"mpn\": \"HP-1234.A\",\n  \"sku\": \"40012345\",\n  \"width\": \"18 1/8\\\"\",\n  \"depth\": \"30 3/4\\\"\",\n  \"height\": \"31 1/2\\\"\",\n  \"image\": [\n    {\"@type\": \"ImageObject\", \"url\": \"https://images.example.com/made-up-lounge-chair/1.jpg\"},\n    {\"@type\": \"ImageObject\", \"url\": \"https://images.example.com/made-up-lounge-chair/2.jpg\"},\n    {\"@type\": \"ImageObject\", \"url\": \"https://images.example.com/made-up-lounge-chair/3.jpg\"},\n    {\"@type\": \"ImageObject\", \"url\": \"https://images.example.com/made-up-lounge-chair/4.jpg\"}\n  ],\n  \"offers\": {\"@type\": \"Offer\", \"price\": \"80.00\", \"priceCurrency\": \"USD\", \"availability\": \"https://schema.org/InStock\"}\n}\n",
+    "\n{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"BreadcrumbList\",\n  \"itemListElement\": [\n    {\"@type\": \"ListItem\", \"position\": 1, \"name\": \"Chairs\", \"item\": \"https://shop.example.com/c/chairs\"}\n  ]\n}\n",
+    "\n{\n  \"@context\": \"https://schema.org\",\n  \"@type\": \"3DModel\",\n  \"name\": \"Made-Up Lounge Chair model\",\n  \"encoding\": [\n    {\"@type\": \"MediaObject\", \"contentUrl\": \"https://models.example.com/made-up-chair/lod1.glb\", \"encodingFormat\": \"model/gltf-binary\"},\n    {\"@type\": \"MediaObject\", \"contentUrl\": \"https://models.example.com/made-up-chair/lod2.glb\", \"encodingFormat\": \"model/gltf-binary\"},\n    {\"@type\": \"MediaObject\", \"contentUrl\": \"https://models.example.com/made-up-chair/lod3.glb\", \"encodingFormat\": \"model/gltf-binary\"}\n  ]\n}\n"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [
+    "https://images.example.com/made-up-lounge-chair/og.jpg"
+  ],
+  "title": "Made-Up Lounge Chair | Harbor & Pine",
+  "visibleText": "Made-Up Lounge Chair\nHarbor & Pine\n$80.00\nA made-up chair for tests: a low seat, a slatted back and an invented finish."
+}
