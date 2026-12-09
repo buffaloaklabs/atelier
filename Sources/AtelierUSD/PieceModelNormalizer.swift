@@ -72,11 +72,13 @@ extension PieceModelCheck {
 /// turned to Y up and a model in other units scaled to meters on the way, as the export does (decision 312).
 public enum PieceModelNormalizer {
     /// Writes `source` turned by `yawDegrees` (counterclockwise from above, so a front at +z faces +x after 90) to
-    /// `url`, which must end `.usdz`; written beside it and renamed into place. Returns the written model's measurement,
-    /// read back from the file.
+    /// `url`, which must end `.usdz`; written beside it and renamed into place. With `size`, the turned model is then
+    /// scaled along each axis so its bounds are that size, as a generated model's are to its listing's dimensions
+    /// (decision 439); `/Piece` then holds the move and that scale over `/Piece/Turned`, which holds the turn. Returns
+    /// the written model's measurement, read back from the file.
     @discardableResult
     public static func write(
-        modelAt source: URL, turnedBy yawDegrees: Double, to url: URL
+        modelAt source: URL, turnedBy yawDegrees: Double, scaledTo size: ItemSize? = nil, to url: URL
     ) throws(PieceModelNormalizeError) -> PieceModelMeasurement {
         guard url.pathExtension.lowercased() == "usdz" else { throw .writeFailed(url.path, "it does not end .usdz") }
         let measured:
@@ -101,20 +103,42 @@ public enum PieceModelNormalizer {
         stage.metersPerUnit = 1
         let piece = stage.definePrim(at: USDLayer.Path("/Piece"), type: USDToken("Xform"))
         stage.defaultPrim = piece
-        // Applied right to left: Z up to Y up, units to meters, the turn, then the move.
-        piece.addTransformOperation(type: .translate)
-        piece.addTransformOperation(type: .rotateY)
-        piece.addTransformOperation(type: .scale)
-        piece.attribute(named: USDToken("xformOp:translate"))
-            .setValue(USDValue.Vec3d(-center.x, -measured.min.y, -center.z))
-        piece.attribute(named: USDToken("xformOp:rotateY")).setValue(Angle.normalized(yawDegrees))
-        piece.attribute(named: USDToken("xformOp:scale"))
+        // The turned model's extent, and the scale along each axis that makes it `size`.
+        var fit = SIMD3<Double>(1, 1, 1)
+        if let size {
+            let extent = SIMD3(
+                turned.max.x - turned.min.x, measured.max.y - measured.min.y, turned.max.z - turned.min.z)
+            let wanted = SIMD3(size.width, size.height, size.depth)
+            for axis in 0..<3 where extent[axis] > 1e-9 && wanted[axis] > 0 { fit[axis] = wanted[axis] / extent[axis] }
+        }
+        // Applied right to left: Z up to Y up, units to meters, the turn, the fit to `size`, then the move.
+        let turning: USDPrim
+        if size != nil {
+            piece.addTransformOperation(type: .translate)
+            piece.addTransformOperation(type: .scale)
+            piece.attribute(named: USDToken("xformOp:translate"))
+                .setValue(USDValue.Vec3d(-center.x * fit.x, -measured.min.y * fit.y, -center.z * fit.z))
+            piece.attribute(named: USDToken("xformOp:scale")).setValue(USDValue.Vec3d(fit.x, fit.y, fit.z))
+            turning = stage.definePrim(at: USDLayer.Path("/Piece/Turned"), type: USDToken("Xform"))
+        } else {
+            piece.addTransformOperation(type: .translate)
+            turning = piece
+        }
+        turning.addTransformOperation(type: .rotateY)
+        turning.addTransformOperation(type: .scale)
+        if size == nil {
+            piece.attribute(named: USDToken("xformOp:translate"))
+                .setValue(USDValue.Vec3d(-center.x, -measured.min.y, -center.z))
+        }
+        turning.attribute(named: USDToken("xformOp:rotateY")).setValue(Angle.normalized(yawDegrees))
+        turning.attribute(named: USDToken("xformOp:scale"))
             .setValue(USDValue.Vec3d(metersPerUnit, metersPerUnit, metersPerUnit))
         if measured.zUp {
-            piece.addTransformOperation(type: .rotateX)
-            piece.attribute(named: USDToken("xformOp:rotateX")).setValue(-90.0)
+            turning.addTransformOperation(type: .rotateX)
+            turning.attribute(named: USDToken("xformOp:rotateX")).setValue(-90.0)
         }
-        let asset = stage.definePrim(at: USDLayer.Path("/Piece/Asset"), type: USDToken("Xform"))
+        let assetPath = size == nil ? "/Piece/Asset" : "/Piece/Turned/Asset"
+        let asset = stage.definePrim(at: USDLayer.Path(assetPath), type: USDToken("Xform"))
         do {
             try asset.references.add(USDPrim.Reference(assetPath: source.path, primPath: measured.root))
         } catch {
