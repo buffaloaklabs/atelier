@@ -20,6 +20,7 @@ let package = Package(
         .library(name: "AtelierStudioUI", targets: ["AtelierStudioUI"]),
         .library(name: "AtelierStudioModels", targets: ["AtelierStudioModels"]),
         .library(name: "AtelierObjectCapture", targets: ["AtelierObjectCapture"]),
+        .library(name: "AtelierListing", targets: ["AtelierListing"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
     dependencies: [
@@ -62,6 +63,17 @@ let package = Package(
         // macOS only, its sources inside `#if os(macOS)`: the one target that imports RealityKit, for Object Capture's
         // `PhotogrammetrySession` behind `AtelierStudio`'s `CaptureProcessing` (decision 424). No test names it.
         .target(name: "AtelierObjectCapture", dependencies: ["AtelierStudio"]),
+        // macOS only, its sources inside `#if os(macOS)`: every live part of adding a piece from a product page, behind
+        // `AtelierStudio`'s protocols: the offscreen WebKit loader, the network, the model preparer, Tripo, 1Password
+        // and the ledger's spending (decision 433). Unit tests use the stand-ins; `ListingGuardTests` keeps them there.
+        .target(
+            name: "AtelierListing",
+            dependencies: [
+                "AtelierStudio", "AtelierUSD", "AtelierEvals", "AtelierDesigner",
+                .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
+            ],
+            resources: [.copy("ExtractProductPage.js")]
+        ),
         // Foundation and AtelierCore only: what the studio does that can be tested without SwiftUI.
         .target(name: "AtelierStudio", dependencies: ["AtelierCore"]),
         // macOS only: the studio's SwiftUI views and model, over AtelierStudio; its sources sit inside `#if os(macOS)`.
@@ -84,6 +96,11 @@ let package = Package(
         .testTarget(
             name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore"], resources: [.copy("Resources")]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
+        .testTarget(
+            name: "AtelierListingTests",
+            dependencies: ["AtelierListing", "AtelierStudio", "AtelierUSD", "AtelierEvals"],
+            resources: [.copy("Resources")]
+        ),
         // Also makes `swift test` compile every view, so `just check` catches a broken app without `xcodebuild`.
         .testTarget(name: "AtelierStudioUITests", dependencies: ["AtelierStudioUI", "AtelierStudio"]),
         .testTarget(

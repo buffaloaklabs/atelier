@@ -46,7 +46,7 @@ struct ListingParserTests {
         #expect(width.quote.contains("32.3'' H X 65.8'' W X 32.3'' D"))
         #expect(
             listing.photos.map(\.absoluteString) == [
-                "https://img.example.com/sofa/a-640.jpg", "https://img.example.com/sofa/b-640.jpg",
+                "https://img.example.com/sofa/a-1600.jpg", "https://img.example.com/sofa/b-1600.jpg",
             ])
         #expect(listing.pageModels.isEmpty)
         #expect(listing.notes.contains("The page has no 3D model."))
