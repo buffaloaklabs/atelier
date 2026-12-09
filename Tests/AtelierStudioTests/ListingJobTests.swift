@@ -282,10 +282,12 @@ final class ListingJobTests {
         let job = job(second)
         _ = try await job.read(extractionModel: nil)
         let search = await job.findModel()
-        guard case .pendingGeneration(let pending, _) = search.result else {
+        guard case .pendingGeneration(let pending, let reason) = search.result else {
             Issue.record("expected the pending generation, got \(search.result)")
             return
         }
+        // The page gives only its address, so the pending generation may be another variant's (the re-review's R5).
+        #expect(reason.hasPrefix("It may be another size or color's"))
         #expect(second.generator.callCount == 0)
         await #expect(throws: ListingFailure.self) { _ = try await job.retryPending(pending) }
         await job.discardPending(pending)
@@ -295,6 +297,27 @@ final class ListingJobTests {
             Issue.record("expected an offer once the pending generation is discarded")
             return
         }
+    }
+
+    /// A pending generation sharing a strong identifier with the product is this product's: no variant sentence.
+    @Test func aPendingGenerationOfTheSameProductIsNotCalledAVariant() async throws {
+        let page = try Self.page("jsonld-product-3dmodel")
+        let identifiers = ListingParser.parse(page).identifiers
+        #expect(identifiers.contains { $0.isStrong })
+        try catalog.addPending(
+            PendingGeneration(
+                taskID: "made-up-task-strong", service: "tripo", identifiers: identifiers, name: "Made-up",
+                maker: nil, productURL: "https://shop.example.com/p/made-up", photoURL: "photo.png",
+                estimate: Money(amount: Decimal(string: "0.30")!, currency: "USD"), ledgerReservationID: nil,
+                submittedAt: Date()))
+        let setup = try setup(page: .success(page), generator: .timingOut)
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        guard case .pendingGeneration(_, let reason) = await job.findModel().result else {
+            Issue.record("expected the pending generation")
+            return
+        }
+        #expect(!reason.contains("another size or color"))
     }
 
     @Test func aTimedOutGenerationStopsTheSearchAndIsRetried() async throws {

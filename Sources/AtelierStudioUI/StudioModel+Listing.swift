@@ -183,10 +183,12 @@
                     }
                     var still = pending
                     if case .modelUnusable = error { still.settled = true }
+                    let reason = await job.pendingReason(still, "It could not be finished: \(error.description)")
+                    guard listingSheet?.id == id else { return }
                     listingSheet?.phase = .review(
                         review,
                         ModelSearch(
-                            result: .pendingGeneration(still, reason: "It could not be finished: \(error.description)"),
+                            result: .pendingGeneration(still, reason: reason),
                             notes: []))
                 }
                 if listingSheet?.id == id { listingTask = nil }

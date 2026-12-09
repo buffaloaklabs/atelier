@@ -221,7 +221,9 @@ public actor ListingJob {
         if !identifiers.isEmpty, let pending = try? services.catalog.pending(matching: identifiers, now: now()) {
             guard pending.canRetry, let generator = services.generator else {
                 return ModelSearch(
-                    result: .pendingGeneration(pending, reason: Self.unfinishableReason(pending)), notes: notes)
+                    result: .pendingGeneration(
+                        pending, reason: pendingReason(pending, Self.unfinishableReason(pending))),
+                    notes: notes)
             }
             progress("Downloading the model generated earlier…")
             do {
@@ -234,7 +236,8 @@ public actor ListingJob {
                 default:
                     let still = (try? services.catalog.pending(matching: identifiers, now: now())) ?? pending
                     return ModelSearch(
-                        result: .pendingGeneration(still, reason: "It could not be finished: \(error.description)"),
+                        result: .pendingGeneration(
+                            still, reason: pendingReason(still, "It could not be finished: \(error.description)")),
                         notes: notes)
                 }
             }
@@ -413,6 +416,14 @@ public actor ListingJob {
                 cost: pending.estimate)
         }
         try? services.catalog.removePending(taskID: pending.taskID)
+    }
+
+    /// `detail`, after a sentence saying the pending generation may be another variant's when it shares only this
+    /// page's address with the product, no strong identifier (the re-review's R5; decision 455).
+    public func pendingReason(_ pending: PendingGeneration, _ detail: String) -> String {
+        let theirs = pending.identifiers.compactMap(ProductIdentifier.init(key:))
+        guard !ProductIdentifier.sameProduct(identifiers, theirs) else { return detail }
+        return "It may be another size or color's, since it shares only this page's address. " + detail
     }
 
     /// Why a pending generation cannot be downloaded again.
