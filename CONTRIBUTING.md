@@ -11,6 +11,12 @@ swift build
 pre-commit install --hook-type commit-msg --hook-type pre-commit
 ```
 
+## Contributor License Agreement
+
+Contributions are accepted only from people who have signed the Contributor License Agreement in `CLA.md`. It is based on the Apache Software Foundation's Individual Contributor License Agreement. You keep the copyright in your work, and you grant the project's copyright holder a license to it that includes distributing it under other licenses, closed-source builds among them. It also carries a patent license and your statement that the work is yours to contribute.
+
+Signing goes through [CLA Assistant](https://github.com/cla-assistant/cla-assistant): when you open your first pull request, it comments with a link to the agreement and records your signature with your GitHub account. A pull request cannot be merged until its author has signed.
+
 ## Commit conventions
 
 Conventional commits with gitmoji: write `feat(core): add …` and the `commit-msg` hook prepends the emoji. The types are `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore` and `ci`, with an optional scope. Do not type the emoji yourself.

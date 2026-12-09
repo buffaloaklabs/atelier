@@ -12,6 +12,7 @@ Package.swift             One SwiftPM package: AtelierCore, AtelierDesigner, Ate
                           AtelierStudioModels, AtelierObjectCapture
 LICENSE, NOTICE           The GNU AGPL v3, verbatim, and the copyright notice (decision 480)
 THIRD_PARTY_LICENSES.md   Each dependency's license
+CLA.md                    The contributor license agreement, based on the Apache ICLA (decision 481)
 Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, schema, rules, renderer
   Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, clearance field,
                           `PlanOutline` (a piece's silhouette from above, traced from triangles; `PieceOutline`) and
@@ -294,7 +295,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 - No private data in git. The repo may become public: fixtures are made up, and real scans, camera frames, eval runs and ratings live under `ATELIER_DATA_DIR` (default `~/Library/Application Support/Atelier`).
 - Meters and degrees in every contract and computation. Feet and inches only in text shown to a person.
 - Dependencies: `swift-argument-parser`, `ClaudeForFoundationModels` (pinned exactly) and Yams (pinned exactly, a dependency of `AtelierCore` alone, for YAML front matter). Ask the owner before adding any dependency, vendored code included.
-- Licensing: Drawing Room is under the GNU AGPL v3 (`LICENSE`; decision 480). Never add a dependency or vendored code under a license incompatible with it: nothing GPLv2-only, and no proprietary SDK beyond Apple's system frameworks. A new dependency gets a row in `THIRD_PARTY_LICENSES.md`, checked against its own license file.
+- Licensing: Drawing Room is under the GNU AGPL v3 (`LICENSE`; decision 480). Never add a dependency or vendored code under a license incompatible with it: nothing GPLv2-only, and no proprietary SDK beyond Apple's system frameworks. A new dependency gets a row in `THIRD_PARTY_LICENSES.md`, checked against its own license file. Contributions come only from signers of `CLA.md` (decision 481).
 - Unit tests never call a real model: they use `ScriptedLanguageModel`, inject a `SubprocessRunning`, or point `ATELIER_CLAUDE_PATH` or `ATELIER_CODEX_PATH` at a stand-in CLI, a shell script the test writes. The CLI-backed models honor `ATELIER_CLAUDE_PATH` and `ATELIER_CODEX_PATH`, and never read a CLI's stored credentials.
 
 ## Code quality

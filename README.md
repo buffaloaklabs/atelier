@@ -95,4 +95,4 @@ Drawing Room is distributed in the hope that it will be useful, but WITHOUT ANY 
 
 Copyright (C) 2026 Buffaloak LLC.
 
-The packages Drawing Room builds on keep their own licenses, listed in `THIRD_PARTY_LICENSES.md`.
+The packages Drawing Room builds on keep their own licenses, listed in `THIRD_PARTY_LICENSES.md`. Contributions are accepted under the Contributor License Agreement in `CLA.md`; `CONTRIBUTING.md` says how to sign it.
