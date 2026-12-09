@@ -9,7 +9,9 @@ import USDKit
 /// a coordinate and a normal are welded into one vertex; `meshopt_simplifyWithAttributes` then collapses edges with
 /// the coordinates weighted 1 and the normals 0.5, the target split across meshes by their share of triangles, borders
 /// free to move. The mesh is written back with vertex-interpolated coordinates and normals; materials, bindings,
-/// textures and transforms are untouched, so the simplified model keeps the same textures and UVs.
+/// textures and transforms are untouched, so the simplified model keeps the same textures and UVs. A mesh with
+/// `GeomSubset` children (materials bound per face) is kept whole, since its subsets name faces by index, and the
+/// other meshes share what is left of the target (decision 457).
 public enum MeshSimplifier {
     /// What a simplification did.
     public typealias Result = SimplificationResult
@@ -25,17 +27,35 @@ public enum MeshSimplifier {
         } catch {
             throw .toolFailed(tool: "simplifier", reason: "the model could not be read: \(error)")
         }
+        let descendants = stage.allDescendants
+        let subsetOwners = descendants.filter { $0.isSchema(USDToken("GeomSubset")) }.compactMap { $0.parent?.path }
         var meshes: [(USDPrim, MeshInput)] = []
-        for prim in stage.allDescendants where prim.isSchema(USDToken("Mesh")) {
-            if let input = MeshInput(prim) { meshes.append((prim, input)) }
+        var keptTriangles = 0
+        var keptWhole = 0
+        for prim in descendants where prim.isSchema(USDToken("Mesh")) {
+            guard let input = MeshInput(prim) else { continue }
+            // meshoptimizer is handed only finite numbers (the review's M10).
+            guard input.positions.allSatisfy(\.isFinite), input.attributes.allSatisfy(\.isFinite) else {
+                throw .toolFailed(tool: "simplifier", reason: "a mesh has points or values that are not finite numbers")
+            }
+            if subsetOwners.contains(where: { $0 == prim.path }) {
+                keptTriangles += input.triangleCount
+                keptWhole += 1
+            } else {
+                meshes.append((prim, input))
+            }
         }
-        let before = meshes.reduce(0) { $0 + $1.1.triangleCount }
-        guard before > target, before > 0 else { return Result(before: before, after: before, relativeError: 0) }
-        var after = 0
+        let simplifiable = meshes.reduce(0) { $0 + $1.1.triangleCount }
+        let before = simplifiable + keptTriangles
+        guard before > target, simplifiable > 0 else {
+            return Result(before: before, after: before, relativeError: 0, keptWhole: keptWhole)
+        }
+        let budget = max(0, target - keptTriangles)
+        var after = keptTriangles
         var worst = 0.0
         for (prim, input) in meshes {
-            let share = Double(input.triangleCount) / Double(before)
-            let meshTarget = max(4, Int((Double(target) * share).rounded(.down)))
+            let share = Double(input.triangleCount) / Double(simplifiable)
+            let meshTarget = max(4, Int((Double(budget) * share).rounded(.down)))
             let output = input.simplified(toTriangles: meshTarget)
             worst = max(worst, output.error)
             after += output.indices.count / 3
@@ -50,7 +70,7 @@ public enum MeshSimplifier {
         } catch {
             throw .toolFailed(tool: "simplifier", reason: "the simplified model could not be saved: \(error)")
         }
-        return Result(before: before, after: after, relativeError: worst)
+        return Result(before: before, after: after, relativeError: worst, keptWhole: keptWhole)
     }
 }
 
@@ -60,6 +80,8 @@ public struct SimplificationResult: Sendable, Equatable {
     public var after: Int
     /// meshoptimizer's largest relative error over the meshes, as a fraction of each mesh's extent.
     public var relativeError: Double
+    /// Meshes left whole because they hold `GeomSubset`s (decision 457).
+    public var keptWhole: Int = 0
 }
 
 /// One mesh read for simplifying: welded vertices with their coordinates and normals, and triangles over them.

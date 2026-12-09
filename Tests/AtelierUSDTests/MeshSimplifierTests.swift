@@ -68,6 +68,53 @@ struct MeshSimplifierTests {
         #expect(materials.count == 2)
     }
 
+    /// The dense made-up chair extracted, for the tests that change a mesh before simplifying.
+    private func denseChair(in folder: URL) throws -> URL {
+        let glb = folder.appending(path: "dense.glb")
+        try SyntheticGLB.write(
+            SyntheticPieceModel.chair, subdivisions: 37, texture: SyntheticGLB.png(red: 120, green: 80, blue: 60),
+            to: glb)
+        return try ModelConverter.extract(glb, into: folder.appending(path: "extracted"))
+    }
+
+    /// A mesh with a `GeomSubset` is kept whole, its faces and subset untouched, and the others simplified within
+    /// what is left (decision 457).
+    @Test func aMeshWithSubsetsIsKeptWhole() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let root = try denseChair(in: folder)
+        let stage = try USDStage.open(root)
+        let mesh = try #require(stage.allDescendants.first { $0.isSchema(USDToken("Mesh")) })
+        let faces: USDArray<Int32> = try #require(mesh.attribute(named: USDToken("faceVertexIndices")).value())
+        let subset = stage.definePrim(
+            at: USDLayer.Path(mesh.path.description + "/madeUpSubset"), type: USDToken("GeomSubset"))
+        subset.attribute(named: USDToken("indices")).setValue(USDArray([Int32(0), 1, 2]))
+        try stage.save()
+        let result = try MeshSimplifier.simplify(extractedRoot: root, toTriangles: 50_000)
+        #expect(result.keptWhole == 1)
+        #expect(result.after <= 50_000)
+        let simplified = try USDStage.open(root)
+        let kept: USDArray<Int32>? = simplified.prim(at: mesh.path).attribute(named: USDToken("faceVertexIndices"))
+            .value()
+        #expect(kept.map(Array.init) == Array(faces))
+    }
+
+    /// A point that is not a finite number is refused before meshoptimizer sees it (the review's M10).
+    @Test func aNonFinitePointIsRefused() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let root = try denseChair(in: folder)
+        let stage = try USDStage.open(root)
+        let mesh = try #require(stage.allDescendants.first { $0.isSchema(USDToken("Mesh")) })
+        var points = Array(try #require(mesh.attribute(named: USDToken("points")).value() as USDArray<USDValue.Vec3f>?))
+        points[0] = USDValue.Vec3f(.nan, 0, 0)
+        mesh.attribute(named: USDToken("points")).setValue(USDArray(points))
+        try stage.save()
+        #expect(throws: ModelConversionError.self) {
+            _ = try MeshSimplifier.simplify(extractedRoot: root, toTriangles: 50_000)
+        }
+    }
+
     @Test func aSmallModelIsLeftAlone() throws {
         let folder = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
