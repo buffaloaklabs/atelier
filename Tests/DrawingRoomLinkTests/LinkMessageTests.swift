@@ -19,6 +19,9 @@ struct LinkMessageTests {
             .needModels(digests: []), .shown(sendID: id), .refused(sendID: id, reason: "The cache is full."),
             .refused(sendID: nil, reason: "Another Mac is connected."),
             .paired(peerID: id, peerName: "Made-up Mac"),
+            .pairingKey(
+                PairingRecord(peerID: id, peerName: "Made-up Vision Pro", keyID: id, key: Data(repeating: 7, count: 32))
+            ),
         ]
         for message in messages {
             #expect(try Self.roundTrip(message) == message)

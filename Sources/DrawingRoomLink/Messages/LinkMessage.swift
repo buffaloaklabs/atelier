@@ -14,15 +14,17 @@ public enum LinkMessage: Codable, Sendable, Equatable {
     case shown(sendID: UUID)
     /// Headset to Mac: a send, or the session, refused, in words.
     case refused(sendID: UUID?, reason: String)
+    /// Headset to Mac, on the pairing connection only: the headset's ID and name, and the key it made.
+    case pairingKey(PairingRecord)
     /// Mac to headset, on the pairing connection only: the Mac took the headset's key.
     case paired(peerID: UUID, peerName: String)
 
     private enum Kind: String, Codable {
-        case scene, stop, needModels, shown, refused, paired
+        case scene, stop, needModels, shown, refused, pairingKey, paired
     }
 
     private enum Keys: String, CodingKey {
-        case type, scene, digests, sendID, reason, peerID, peerName
+        case type, scene, digests, sendID, reason, record, peerID, peerName
     }
 
     public init(from decoder: any Decoder) throws {
@@ -40,6 +42,8 @@ public enum LinkMessage: Codable, Sendable, Equatable {
             self = .refused(
                 sendID: try container.decodeIfPresent(UUID.self, forKey: .sendID),
                 reason: try container.decode(String.self, forKey: .reason))
+        case .pairingKey:
+            self = .pairingKey(try container.decode(PairingRecord.self, forKey: .record))
         case .paired:
             self = .paired(
                 peerID: try container.decode(UUID.self, forKey: .peerID),
@@ -65,6 +69,9 @@ public enum LinkMessage: Codable, Sendable, Equatable {
             try container.encode(Kind.refused, forKey: .type)
             try container.encodeIfPresent(sendID, forKey: .sendID)
             try container.encode(reason, forKey: .reason)
+        case .pairingKey(let record):
+            try container.encode(Kind.pairingKey, forKey: .type)
+            try container.encode(record, forKey: .record)
         case .paired(let peerID, let peerName):
             try container.encode(Kind.paired, forKey: .type)
             try container.encode(peerID, forKey: .peerID)
