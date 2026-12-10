@@ -292,7 +292,7 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 | `just lint` | `swift format lint --strict` over `Sources`, `Tests` and the capture apps' sources. |
 | `just format` | Format the same sources in place. |
 | `just test` | `swift test`, running at most two thirds of the cores' worth of tests at once (`SWT_EXPERIMENTAL_MAXIMUM_PARALLELIZATION_WIDTH`; `ATELIER_TEST_WIDTH` sets another number). |
-| `just check` | Everything that must pass at the end of each phase of a plan and before a branch is merged: lint, tests, schema currency, fixtures (decision 470). |
+| `just check` | Everything that must pass at the end of each phase of a plan and before a branch is merged: lint, tests, schema currency, fixtures (decision 470). GitHub runs it on every push to `main` and every pull request (`.github/workflows/check.yml`, decision 518). |
 | `just quick-check <filter>` | What must pass before each commit: `just lint`, `just schema-check` and `swift test --filter <filter>` within the `just test` width (decision 470). |
 | `just schema` | Regenerate `schemas/` (`swift run atelier schema --output schemas`). |
 | `just schema-check` | Fail if `schemas/` is stale (`swift run atelier schema --check schemas`). |
