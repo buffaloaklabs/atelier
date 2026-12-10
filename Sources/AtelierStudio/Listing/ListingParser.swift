@@ -43,6 +43,7 @@ public enum ListingParser {
         var price: ReadValue<Money>?
         var productPhotos: [String] = []
         var makerIsBrand = true
+        var variantCount = 0
         if let product {
             name = text(product["name"])
             maker = brandName(product["brand"]) ?? brandName(product["manufacturer"])
@@ -54,11 +55,7 @@ public enum ListingParser {
             let variants = flatten(product["hasVariant"] ?? [Any]())
             price = offerPrice(product["offers"]) ?? lowestPrice(variants.map { $0["offers"] })
             productPhotos = imageURLs(product["image"])
-            if !variants.isEmpty {
-                notes.append(
-                    "The page offers \(variants.count) variants; Drawing Room read the product they share, and their "
-                        + "sizes may differ.")
-            }
+            variantCount = variants.count
             // A retailer selling its own designs often names no brand: the seller, else the site's organization.
             if maker == nil,
                 let seller = sellerName(product["offers"]) ?? variants.lazy.compactMap({ sellerName($0["offers"]) })
@@ -89,6 +86,26 @@ public enum ListingParser {
         }
         name = name.map(clean).flatMap { $0.isEmpty ? nil : $0 }
         maker = maker.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+
+        // The variant the person chose: its own price and sizes in place of the group's (decision 542).
+        let (selection, variant) = SelectionReader.read(page: page, product: product, name: name)
+        if let variant {
+            price = offerPrice(variant["offers"]) ?? price
+            dimensions.width = length(variant["width"]) ?? dimensions.width
+            dimensions.depth = length(variant["depth"]) ?? dimensions.depth
+            dimensions.height = length(variant["height"]) ?? dimensions.height
+        }
+        if variantCount > 0 {
+            if let selection, variant != nil || selection.sources.contains(.selectionLine) {
+                notes.append(
+                    "The page offers \(variantCount) variants; Drawing Room read the one selected, "
+                        + "\(selection.summary).")
+            } else {
+                notes.append(
+                    "The page offers \(variantCount) variants; Drawing Room read the product they share, and their "
+                        + "sizes may differ.")
+            }
+        }
         if let maker, !makerIsBrand {
             notes.append("The page names no brand; the maker proposed is its seller, \(maker).")
         }
@@ -115,6 +132,9 @@ public enum ListingParser {
         if makerIsBrand, let maker, let mpn, let identifier = ProductIdentifier.makerPart(maker: maker, mpn: mpn) {
             identifiers.insert(identifier)
         }
+        if let sku = selection?.variantSKU.map(clean), !sku.isEmpty {
+            identifiers.insert(.retailerID(retailer: ProductPage.site(of: page.finalURL), id: sku))
+        }
         if let url = URL(string: page.finalURL), let asin = ProductIdentifier.amazonASIN(from: url) {
             identifiers.insert(asin)
         }
@@ -132,7 +152,8 @@ public enum ListingParser {
 
         return ProductListing(
             name: name, maker: maker, identifiers: identifiers.sorted(), dimensions: dimensions, price: price,
-            pageModels: models, photos: photos, productURL: productURL, visibleText: page.visibleText, notes: notes)
+            pageModels: models, photos: photos, productURL: productURL, visibleText: page.visibleText, notes: notes,
+            selection: selection)
     }
 
     // MARK: JSON-LD

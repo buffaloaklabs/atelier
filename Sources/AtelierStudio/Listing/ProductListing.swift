@@ -73,6 +73,8 @@ public struct ProductListing: Codable, Sendable, Equatable {
     public var visibleText: String
     /// What was skipped and why, as sentences.
     public var notes: [String]
+    /// The variant the person chose on the page, when the page says (decision 542); `nil` in listings read before it.
+    public var selection: ProductSelection?
 
     /// The most photos kept: 24.
     public static let maximumPhotos = 24
@@ -81,7 +83,7 @@ public struct ProductListing: Codable, Sendable, Equatable {
         name: String? = nil, maker: String? = nil, identifiers: [ProductIdentifier] = [],
         dimensions: StructuredDimensions = StructuredDimensions(), price: ReadValue<Money>? = nil,
         pageModels: [PageModelLink] = [], photos: [URL] = [], productURL: String, visibleText: String = "",
-        notes: [String] = []
+        notes: [String] = [], selection: ProductSelection? = nil
     ) {
         self.name = name
         self.maker = maker
@@ -93,5 +95,6 @@ public struct ProductListing: Codable, Sendable, Equatable {
         self.productURL = productURL
         self.visibleText = visibleText
         self.notes = notes
+        self.selection = selection
     }
 }
