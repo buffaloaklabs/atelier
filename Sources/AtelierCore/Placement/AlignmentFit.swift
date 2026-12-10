@@ -147,6 +147,8 @@ extension RoomAlignment {
     /// At most this many hypotheses are scored.
     public static let hypothesisBudget = 5_000
     /// Hypotheses this close at the centroid (meters) and in yaw (degrees) are merged.
+    /// The best this many distinct hypotheses, by their unrefined scores, are refined and judged refined.
+    public static let refinedLeaders = 16
     static let mergeMeters = 0.01
     static let mergeDegrees = 0.1
 
@@ -155,9 +157,10 @@ extension RoomAlignment {
     /// For each of the longest detected segments (the anchors) and each plan wall, in both directions, the yaw turns
     /// the wall onto the segment and the wall's line onto its line; a second detected segment whose direction under
     /// that yaw lies along a plan wall at least `nonParallelDegrees` from the first fixes the slide. Hypotheses that
-    /// agree are merged, those built from longer segments are scored first, and the best is refined once: its yaw by
-    /// the length-weighted mean of the matched samples' angle differences, then its slide by least squares over their
-    /// lines' offsets. A wall pairing that finds no second line also yields a hypothesis with the two midpoints
+    /// agree are merged, and those built from longer segments are scored first. The `refinedLeaders` best distinct ones
+    /// are each refined once (its yaw by the length-weighted mean of the matched samples' angle differences, then its
+    /// slide by least squares over their lines' offsets) and scored again; the best of those is the fit, and its
+    /// refined rivals decide whether it is ambiguous, so the best and its rivals are judged alike. A wall pairing that finds no second line also yields a hypothesis with the two midpoints
     /// together, so one wall seen, or two parallel ones, still say how many matched.
     public static func fit(plan: AlignmentPlan, detected: [DetectedWall]) -> AlignmentFit {
         let usable = detected.map(\.segment).filter { $0.length >= secondMinimumLength && $0.length.isFinite }
@@ -177,12 +180,23 @@ extension RoomAlignment {
                 best: nil, matches: unmatched, matchedWallCount: 0, planWallCount: planWallCount, score: 0,
                 confidence: .tooFewWalls(matched: 0), hypothesesScored: 0)
         }
-        let scored = hypotheses.map { (transform: $0, score: scorer.score($0).score) }
-        var bestIndex = 0
-        for index in scored.indices where scored[index].score > scored[bestIndex].score {
-            bestIndex = index
+        // Refine the best few distinct hypotheses and judge them refined, like against like.
+        let ranked = hypotheses.enumerated()
+            .map { (order: $0.offset, transform: $0.element, score: scorer.score($0.element).score) }
+            .sorted { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
+        var leaders: [AlignmentTransform] = []
+        for hypothesis in ranked where leaders.count < refinedLeaders {
+            if isDistinct(hypothesis.transform, from: leaders, at: plan.centroid) {
+                leaders.append(hypothesis.transform)
+            }
         }
-        let best = scorer.refined(scored[bestIndex].transform)
+        let judged = leaders.enumerated()
+            .map { entry -> (order: Int, transform: AlignmentTransform, score: Double) in
+                let refined = scorer.refined(entry.element)
+                return (entry.offset, refined, scorer.score(refined).score)
+            }
+            .sorted { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
+        let best = judged[0].transform
         let evaluation = scorer.score(best)
         let matchedWalls = plan.walls.indices.filter {
             evaluation.matched[$0] >= matchedWallLength - 1e-9
@@ -200,27 +214,27 @@ extension RoomAlignment {
             confidence = .onlyParallelWalls
         } else {
             var alternatives = [best]
-            let rivals = scored.enumerated()
-                .filter { $0.element.score > evaluation.score - marginMeters }
-                .sorted {
-                    $0.element.score != $1.element.score ? $0.element.score > $1.element.score : $0.offset < $1.offset
-                }
-            func isDistinct(_ transform: AlignmentTransform) -> Bool {
-                alternatives.allSatisfy { kept in
-                    let apart = kept.distance(to: transform, at: plan.centroid)
-                    return apart.meters > distinctMeters || apart.degrees > distinctDegrees
-                }
-            }
-            for rival in rivals where alternatives.count < 4 && isDistinct(rival.element.transform) {
-                let refinedRival = scorer.refined(rival.element.transform)
-                guard scorer.score(refinedRival).score > evaluation.score - marginMeters else { continue }
-                if isDistinct(refinedRival) { alternatives.append(refinedRival) }
+            for rival in judged.dropFirst()
+            where alternatives.count < 4 && rival.score > evaluation.score - marginMeters
+                && isDistinct(rival.transform, from: alternatives, at: plan.centroid)
+            {
+                alternatives.append(rival.transform)
             }
             confidence = alternatives.count > 1 ? .ambiguous(alternatives: alternatives) : .confident
         }
         return AlignmentFit(
             best: best, matches: matches, matchedWallCount: matchedWalls.count, planWallCount: planWallCount,
             score: evaluation.score, confidence: confidence, hypothesesScored: hypotheses.count)
+    }
+
+    /// Whether `transform` is more than `distinctMeters` (at `centroid`) or `distinctDegrees` from each of `others`.
+    static func isDistinct(_ transform: AlignmentTransform, from others: [AlignmentTransform], at centroid: Vec2)
+        -> Bool
+    {
+        others.allSatisfy { other in
+            let apart = other.distance(to: transform, at: centroid)
+            return apart.meters > distinctMeters || apart.degrees > distinctDegrees
+        }
     }
 
     /// Whether two of the directions are at least `nonParallelDegrees` apart, as lines (a direction and its opposite are

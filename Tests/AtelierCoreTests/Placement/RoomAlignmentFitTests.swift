@@ -44,8 +44,10 @@ struct RoomAlignmentFitTests {
         #expect(turn <= degrees, "turned \(turn)° off", sourceLocation: sourceLocation)
     }
 
-    static func isNear(_ found: AlignmentTransform, _ expected: AlignmentTransform, in room: Room) -> Bool {
-        room.outline.allSatisfy { found.apply($0).distance(to: expected.apply($0)) <= 0.03 }
+    static func isNear(
+        _ found: AlignmentTransform, _ expected: AlignmentTransform, in room: Room, within meters: Double = 0.03
+    ) -> Bool {
+        room.outline.allSatisfy { found.apply($0).distance(to: expected.apply($0)) <= meters }
     }
 
     @Test(arguments: [
@@ -135,6 +137,26 @@ struct RoomAlignmentFitTests {
         #expect(alternatives.count <= 4)
         #expect(alternatives.contains { Self.isNear($0, Self.truth, in: room) })
         #expect(alternatives.contains { Self.isNear($0, turned, in: room) })
+    }
+
+    /// The same under noise, at the headset's ±0.5° (3 cm) and at ±1° (6 cm): the best is refined, so its rivals must
+    /// be too before the two are compared, or a noisy view of a symmetric room reads as confident.
+    @Test(arguments: [0.5, 1.0], 1...5 as ClosedRange<UInt64>)
+    func aNoisyRectangleWithoutGapsIsAmbiguous(_ degrees: Double, _ seed: UInt64) {
+        let room = Self.rectangleWithADoor
+        let seen = DetectedWalls.seen(
+            room, through: Self.truth, noise: .init(meters: 0.02, degrees: degrees), gapsAtDoors: false,
+            seed: seed)
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        guard case .ambiguous(let alternatives) = fit.confidence else {
+            Issue.record("\(fit.confidence)")
+            return
+        }
+        let meters = degrees > 0.5 ? 0.06 : 0.03
+        let centroid = Self.truth.apply(AlignmentPlan(room: room).centroid)
+        let turned = Self.truth.turned(byDegrees: 180, about: centroid)
+        #expect(alternatives.contains { Self.isNear($0, Self.truth, in: room, within: meters) })
+        #expect(alternatives.contains { Self.isNear($0, turned, in: room, within: meters) })
     }
 
     @Test func oneWallSeenIsNotConfident() throws {
