@@ -86,6 +86,163 @@ public struct ListingQueue: Sendable {
         return QueueReceipt(file: file, productName: queued.productName)
     }
 
+    // MARK: Collecting
+
+    /// What one collection did.
+    public struct Collection: Sendable, Equatable {
+        /// The waiting products newly copied into `queue/`.
+        public var moved: [UUID]
+        /// One sentence per file that could not be read, moved to `queue/unreadable/`.
+        public var problems: [String]
+
+        public init(moved: [UUID] = [], problems: [String] = []) {
+            self.moved = moved
+            self.problems = problems
+        }
+    }
+
+    /// Moves every `<name>.json` in the inbox (dot files, the extension's writes in progress, skipped) into `queue/`; a
+    /// no-op with no inbox. A file that reads is copied to `queue/<id>.json` through a temporary file and a rename,
+    /// then deleted from the inbox, never renamed across folders, since the data directory may be on another volume;
+    /// one already in `queue/` is only deleted from the inbox. A file that does not read is moved to
+    /// `queue/unreadable/` with a sentence saying why, and never stops the rest (decision 501).
+    public func collect() -> Collection {
+        guard let inbox, PieceCatalog.FileKind.of(inbox) == .directory,
+            let names = try? FileManager.default.contentsOfDirectory(atPath: inbox.path)
+        else { return Collection() }
+        let candidates = names.sorted().filter {
+            !$0.hasPrefix(".") && $0.hasSuffix(".json")
+                && PieceCatalog.FileKind.of(inbox.appending(path: $0)) == .regular
+        }
+        guard !candidates.isEmpty else { return Collection() }
+        do throws(ListingQueueError) {
+            try ListingQueue.ensureFolder(queue)
+        } catch {
+            return Collection(problems: ["catalog/queue/ could not be used: \(error.description)"])
+        }
+        var collection = Collection()
+        for name in candidates {
+            let file = inbox.appending(path: name)
+            switch ListingQueue.read(file) {
+            case .success(let queued):
+                let destination = queue.appending(path: queued.fileName)
+                if PieceCatalog.FileKind.of(destination) == .missing {
+                    do throws(ListingQueueError) {
+                        try ListingQueue.write(try ListingQueue.encode(queued), to: destination)
+                    } catch {
+                        collection.problems.append(
+                            "\(ListingQueue.inboxFolderName)/\(name) was left in place: \(error.description)")
+                        continue
+                    }
+                    collection.moved.append(queued.id)
+                }
+                try? FileManager.default.removeItem(at: file)
+            case .failure(let problem):
+                collection.problems.append(setAside(file, because: problem.reason))
+            }
+        }
+        return collection
+    }
+
+    /// Every waiting product in `queue/`, newest `sentAt` first, and a sentence for each file that does not read.
+    public func items() -> (items: [QueuedProductPage], problems: [String]) {
+        guard PieceCatalog.FileKind.of(queue) == .directory,
+            let names = try? FileManager.default.contentsOfDirectory(atPath: queue.path)
+        else { return ([], []) }
+        var items: [QueuedProductPage] = []
+        var problems: [String] = []
+        for name in names.sorted() where !name.hasPrefix(".") && name.hasSuffix(".json") {
+            switch ListingQueue.read(queue.appending(path: name)) {
+            case .success(let queued): items.append(queued)
+            case .failure(let problem): problems.append("catalog/queue/\(name) could not be read: \(problem.reason)")
+            }
+        }
+        items.sort { $0.sentAt != $1.sentAt ? $0.sentAt > $1.sentAt : $0.id.uuidString < $1.id.uuidString }
+        return (items, problems)
+    }
+
+    /// Deletes `queue/<id>.json`; a missing file is not an error.
+    public func remove(id: UUID) throws(ListingQueueError) {
+        let file = queue.appending(path: QueuedProductPage.fileName(for: id))
+        switch PieceCatalog.FileKind.of(file) {
+        case .missing: return
+        case .regular:
+            do {
+                try FileManager.default.removeItem(at: file)
+            } catch {
+                throw .writeFailed("\(file.lastPathComponent) could not be removed: \(error.localizedDescription)")
+            }
+        case .directory, .other: throw .writeFailed("\(file.lastPathComponent) is not a regular file")
+        }
+    }
+
+    /// A queue file read and checked: at most `maximumBytes`, a version this build reads, a web page's address.
+    static func read(_ file: URL) -> Result<QueuedProductPage, Unreadable> {
+        guard PieceCatalog.FileKind.of(file) == .regular else {
+            return .failure(Unreadable(reason: "it is not a regular file"))
+        }
+        if let size = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64,
+            size > QueuedProductPage.maximumBytes
+        {
+            return .failure(Unreadable(reason: "it is larger than \(QueuedProductPage.maximumBytes / 1_048_576) MiB"))
+        }
+        let data: Data
+        do {
+            data = try Data(contentsOf: file)
+        } catch {
+            return .failure(Unreadable(reason: error.localizedDescription))
+        }
+        guard data.count <= QueuedProductPage.maximumBytes else {
+            return .failure(Unreadable(reason: "it is larger than \(QueuedProductPage.maximumBytes / 1_048_576) MiB"))
+        }
+        if let version = try? JSONDecoder().decode(VersionProbe.self, from: data).schemaVersion,
+            version > QueuedProductPage.currentSchemaVersion
+        {
+            return .failure(Unreadable(reason: ListingQueueError.newerVersion(version).description))
+        }
+        var queued: QueuedProductPage
+        do {
+            queued = try ContractCoding.decoder.decode(QueuedProductPage.self, from: data)
+        } catch {
+            return .failure(Unreadable(reason: "it is not a waiting product's file: \(error)"))
+        }
+        guard queued.pageURL != nil else {
+            return .failure(Unreadable(reason: ListingQueueError.notAWebPage.description))
+        }
+        queued.page = queued.page.capped
+        return .success(queued)
+    }
+
+    /// Moves `file` to `queue/unreadable/`, numbered on a clash, and says so in one sentence.
+    private func setAside(_ file: URL, because reason: String) -> String {
+        let name = file.lastPathComponent
+        let unreadable = queue.appending(path: ListingQueue.unreadableFolderName)
+        do {
+            try ListingQueue.ensureFolder(unreadable)
+            let stem = file.deletingPathExtension().lastPathComponent
+            var destination = unreadable.appending(path: name)
+            var number = 2
+            while PieceCatalog.FileKind.of(destination) != .missing {
+                destination = unreadable.appending(path: "\(stem)-\(number).\(file.pathExtension)")
+                number += 1
+            }
+            try FileManager.default.moveItem(at: file, to: destination)
+        } catch {
+            return "\(ListingQueue.inboxFolderName)/\(name) could not be read, and was left in place: \(reason)"
+        }
+        return
+            "\(ListingQueue.inboxFolderName)/\(name) could not be read and was moved to catalog/queue/unreadable/: \(reason)"
+    }
+
+    /// Why a queue file does not read, in words.
+    struct Unreadable: Error {
+        var reason: String
+    }
+
+    private struct VersionProbe: Decodable {
+        var schemaVersion: Int
+    }
+
     // MARK: Files
 
     static func encode(_ queued: QueuedProductPage) throws(ListingQueueError) -> Data {

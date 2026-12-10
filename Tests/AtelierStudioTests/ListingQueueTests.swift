@@ -102,4 +102,119 @@ struct ListingQueueTests {
             #expect(file.lastPathComponent == queued.fileName)
         }
     }
+
+    // MARK: Collecting
+
+    @Test func collectMovesEachSnapshotIntoTheQueue() throws {
+        let (queue, inbox) = try Self.temporaryQueue()
+        try Self.copyFixtures(to: inbox)
+        let collection = queue.collect()
+        #expect(collection.moved.count == 3 && collection.problems.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: inbox.path).isEmpty)
+        let listed = queue.items()
+        #expect(listed.problems.isEmpty)
+        // Newest first: the product group, the chair with its 3D model, then the refusal.
+        #expect(
+            listed.items.map(\.id.uuidString) == [
+                "22222222-2222-4222-8222-222222222222", "11111111-1111-4111-8111-111111111111",
+                "33333333-3333-4333-8333-333333333333",
+            ])
+        let hidden = try FileManager.default.contentsOfDirectory(atPath: queue.queue.path).filter { $0.hasPrefix(".") }
+        #expect(hidden.isEmpty)
+    }
+
+    /// Nothing expires: a product sent 50 days ago is still waiting.
+    @Test func anOldSnapshotIsKept() throws {
+        let (queue, inbox) = try Self.temporaryQueue()
+        try Self.copyFixtures(to: inbox)
+        _ = queue.collect()
+        let old = try #require(queue.items().items.first { $0.id.uuidString.hasPrefix("33333333") })
+        #expect(old.sentAt < Self.fixedDate.addingTimeInterval(-30 * 86_400))
+    }
+
+    @Test func temporaryFilesAreLeftAlone() throws {
+        let (queue, inbox) = try Self.temporaryQueue()
+        let temporary = inbox.appending(path: ".abc.json.tmp")
+        try Data("{".utf8).write(to: temporary)
+        let hiddenJSON = inbox.appending(path: ".abc.json")
+        try Data("{".utf8).write(to: hiddenJSON)
+        #expect(queue.collect() == ListingQueue.Collection())
+        #expect(FileManager.default.fileExists(atPath: temporary.path))
+        #expect(FileManager.default.fileExists(atPath: hiddenJSON.path))
+    }
+
+    @Test func anUnreadableFileIsSetAsideAndTheRestCollected() throws {
+        let (queue, inbox) = try Self.temporaryQueue()
+        let good = try #require(try Self.fixtureQueueFiles().first)
+        try FileManager.default.copyItem(at: good, to: inbox.appending(path: good.lastPathComponent))
+        try Data("{".utf8).write(to: inbox.appending(path: "bad.json"))
+        let text = try String(contentsOf: good, encoding: .utf8)
+        try text.replacingOccurrences(of: "\"schemaVersion\": 1", with: "\"schemaVersion\": 2")
+            .write(to: inbox.appending(path: "newer.json"), atomically: true, encoding: .utf8)
+        try text.replacingOccurrences(of: "https://shop.example.com/", with: "file:///tmp/")
+            .write(to: inbox.appending(path: "file.json"), atomically: true, encoding: .utf8)
+        try Data(repeating: 0x20, count: 9 * 1_048_576).write(to: inbox.appending(path: "big.json"))
+        let collection = queue.collect()
+        #expect(collection.moved.map { $0.uuidString.lowercased() } == [good.deletingPathExtension().lastPathComponent])
+        #expect(collection.problems.count == 4)
+        #expect(collection.problems.allSatisfy { $0.contains("was moved to catalog/queue/unreadable/") })
+        #expect(collection.problems.contains { $0.contains("newer.json") && $0.contains("newer Drawing Room") })
+        let unreadable = queue.queue.appending(path: "unreadable")
+        #expect(
+            try Set(FileManager.default.contentsOfDirectory(atPath: unreadable.path))
+                == ["bad.json", "newer.json", "file.json", "big.json"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: inbox.path).isEmpty)
+        #expect(queue.items().items.count == 1)
+        // A second bad file with a name already set aside is numbered.
+        try Data("{".utf8).write(to: inbox.appending(path: "bad.json"))
+        _ = queue.collect()
+        #expect(FileManager.default.fileExists(atPath: unreadable.appending(path: "bad-2.json").path))
+    }
+
+    /// After a crash between the copy and the inbox delete, or with two Drawing Rooms open: one waiting product.
+    @Test func collectingTwiceKeepsOneCopy() throws {
+        let (queue, inbox) = try Self.temporaryQueue()
+        let file = try #require(try Self.fixtureQueueFiles().first)
+        try FileManager.default.copyItem(at: file, to: inbox.appending(path: file.lastPathComponent))
+        #expect(queue.collect().moved.count == 1)
+        try FileManager.default.copyItem(at: file, to: inbox.appending(path: file.lastPathComponent))
+        let again = queue.collect()
+        #expect(again.moved.isEmpty && again.problems.isEmpty)
+        #expect(queue.items().items.count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: inbox.path).isEmpty)
+    }
+
+    @Test func removeDeletesOneWaitingProduct() throws {
+        let (queue, inbox) = try Self.temporaryQueue()
+        try Self.copyFixtures(to: inbox)
+        _ = queue.collect()
+        let id = try #require(queue.items().items.first?.id)
+        try queue.remove(id: id)
+        #expect(queue.items().items.count == 2)
+        #expect(!queue.items().items.contains { $0.id == id })
+        try queue.remove(id: id)
+    }
+
+    @Test func noInboxCollectsNothing() throws {
+        let root = try temporaryDirectory()
+        let queue = ListingQueue(inbox: nil, queue: ListingQueue.queueURL(catalog: root.appending(path: "catalog")))
+        #expect(queue.collect() == ListingQueue.Collection(moved: [], problems: []))
+        #expect(queue.items().items.isEmpty)
+    }
+
+    /// A link in the queue folder's place is refused, and the inbox is left as it was.
+    @Test func aLinkInTheQueuesPlaceIsRefused() throws {
+        let root = try temporaryDirectory()
+        let inbox = root.appending(path: "inbox")
+        try FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let catalog = root.appending(path: "catalog")
+        try FileManager.default.createDirectory(at: catalog, withIntermediateDirectories: true)
+        let elsewhere = try temporaryDirectory()
+        try FileManager.default.createSymbolicLink(at: catalog.appending(path: "queue"), withDestinationURL: elsewhere)
+        try Self.copyFixtures(to: inbox)
+        let collection = ListingQueue(inbox: inbox, queue: ListingQueue.queueURL(catalog: catalog)).collect()
+        #expect(collection.moved.isEmpty && collection.problems.count == 1)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: inbox.path).count == 3)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: elsewhere.path).isEmpty)
+    }
 }
