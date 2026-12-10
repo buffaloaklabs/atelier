@@ -17,16 +17,22 @@
                         Button {
                             choose(index)
                         } label: {
-                            thumbnail(url)
-                                .frame(width: 96, height: 96)
-                                .clipShape(RoundedRectangle(cornerRadius: 6))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 6)
-                                        .stroke(
-                                            index == selected ? colors.accent : Color.secondary.opacity(0.3),
-                                            lineWidth: index == selected ? 3 : 1)
-                                )
-                                .opacity(isClean(index) ? 1 : 0.6)
+                            VStack(spacing: 2) {
+                                thumbnail(url)
+                                    .frame(width: 96, height: 96)
+                                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 6)
+                                            .stroke(
+                                                index == selected ? colors.accent : Color.secondary.opacity(0.3),
+                                                lineWidth: index == selected ? 3 : 1)
+                                    )
+                                    .opacity(isClean(index) ? 1 : 0.6)
+                                Text(offer.line(at: index) ?? " ")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                                    .lineLimit(2).multilineTextAlignment(.center)
+                                    .frame(width: 96, height: 26, alignment: .top)
+                            }
                         }
                         .buttonStyle(.plain)
                         .help(isClean(index) ? "The product alone on white" : "Not the product alone on white")
@@ -35,7 +41,7 @@
                 }
                 .padding(2)
             }
-            .frame(height: 104)
+            .frame(height: 134)
         }
 
         private func isClean(_ index: Int) -> Bool {

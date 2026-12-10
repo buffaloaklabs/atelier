@@ -1,4 +1,5 @@
 import AtelierCore
+import Foundation
 import Testing
 
 @testable import AtelierStudio
@@ -78,5 +79,44 @@ struct SelectionPhotoMatchTests {
         ]
         #expect(ProductPhotoRanking.rank(photos, matches: [nil, nil, nil]) == ProductPhotoRanking.rank(photos))
         #expect(ProductPhotoRanking.rank(photos) == [2, 1, 0])
+    }
+
+    // MARK: Busy photos (decision 544)
+
+    static let words = PhotoContent(textCharacters: 14, salientObjects: 1)
+    static let plain = PhotoContent(textCharacters: 0, salientObjects: 1)
+    static let several = PhotoContent(textCharacters: 3, salientObjects: 4)
+
+    @Test func aBusyPhotoRanksAfterAPlainOneOfTheSameHand() {
+        let stats = [Self.clean, Self.clean, Self.clean]
+        let matches = [Self.match(.same), Self.match(.same), Self.match(.other)]
+        let contents = [Self.words, Self.plain, Self.plain]
+        #expect(ProductPhotoRanking.rank(stats, matches: matches, contents: contents) == [1, 2, 0])
+        #expect(ProductPhotoRanking.preselected(stats, matches: matches, contents: contents) == 1)
+    }
+
+    @Test func aBusyPhotoStillBeatsNoPhoto() {
+        let stats = [Self.notClean, Self.clean]
+        let contents = [Self.words, Self.several]
+        #expect(ProductPhotoRanking.preselected(stats, matches: [], contents: contents) == 1)
+        let offer = GenerationOffer(
+            photos: [URL(filePath: "/a.jpg"), URL(filePath: "/b.jpg")], stats: stats, preselected: 1,
+            estimate: Money(amount: 0.3, currency: "USD"), monthToDate: Money(amount: 0, currency: "USD"),
+            cap: Money(amount: 10, currency: "USD"), contents: contents)
+        #expect(offer.line(at: 1) == "Shows several pieces, ranked lower")
+        #expect(offer.line(at: 0) == "Shows words, ranked lower")
+    }
+
+    @Test func busyMeansWordsOrSeveralPieces() {
+        #expect(PhotoContent(textCharacters: 8, salientObjects: 1).busyReason == nil)
+        #expect(PhotoContent(textCharacters: 9, salientObjects: 1).busyReason == "Shows words")
+        #expect(PhotoContent(textCharacters: 0, salientObjects: 2).busyReason == "Shows several pieces")
+        #expect(!Self.plain.isBusy)
+    }
+
+    @Test func noCheckerRanksAsBefore() {
+        let stats = [Self.notClean, Self.clean]
+        #expect(ProductPhotoRanking.rank(stats, matches: [], contents: []) == ProductPhotoRanking.rank(stats))
+        #expect(ProductPhotoRanking.rank(stats, matches: [], contents: [nil, nil]) == ProductPhotoRanking.rank(stats))
     }
 }

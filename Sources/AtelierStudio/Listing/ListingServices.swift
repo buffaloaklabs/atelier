@@ -14,12 +14,15 @@ public struct ListingServices: Sendable {
     public var extractor: (any PieceExtracting)?
     /// The dataset lookup each read product goes through, measurement only (decision 452); `nil` looks up nothing.
     public var datasets: (any DatasetLooking)?
+    /// What each downloaded photo shows besides the product, words or several pieces (decision 544); `nil` checks
+    /// nothing.
+    public var photoContent: (any PhotoContentChecking)?
 
     public init(
         pageLoader: any ProductPageLoading, transport: any HTTPTransport, catalog: any ProductCatalogStoring,
         preparer: any ModelPreparing, generator: (any ModelGenerating)?, spending: (any GenerationSpending)?,
         library: (any LibrarySearching)? = nil, photos: any PhotoSampling, extractor: (any PieceExtracting)?,
-        datasets: (any DatasetLooking)? = nil
+        datasets: (any DatasetLooking)? = nil, photoContent: (any PhotoContentChecking)? = nil
     ) {
         self.pageLoader = pageLoader
         self.transport = transport
@@ -31,6 +34,7 @@ public struct ListingServices: Sendable {
         self.photos = photos
         self.extractor = extractor
         self.datasets = datasets
+        self.photoContent = photoContent
     }
 }
 

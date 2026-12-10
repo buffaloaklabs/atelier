@@ -40,13 +40,17 @@ public enum ProductPhotoRanking {
     }
 
     /// The photos' indexes, best first; ties keep the page's order.
-    public static func rank(_ stats: [PhotoStats]) -> [Int] { rank(stats, matches: []) }
+    public static func rank(_ stats: [PhotoStats]) -> [Int] { rank(stats, matches: [], contents: []) }
 
     /// The photos' indexes, best first (decision 543): tiny photos last; then the selection's hand, an unknown hand,
     /// the other hand; then the selection's legs, legs not named, other legs; then the fabric likewise; then clean
     /// first, coverage nearest the ideal, the larger, and the page's order. `matches` is parallel to `stats`; a
-    /// missing or `nil` match is an unknown hand with nothing named.
-    public static func rank(_ stats: [PhotoStats], matches: [SelectionPhotoMatch?]) -> [Int] {
+    /// missing or `nil` match is an unknown hand with nothing named. With `contents` (decision 544), a busy photo
+    /// (words, or several pieces) ranks after every photo that is not, just above the tiny ones.
+    public static func rank(
+        _ stats: [PhotoStats], matches: [SelectionPhotoMatch?], contents: [PhotoContent?] = []
+    ) -> [Int] {
+        func busy(_ index: Int) -> Bool { contents.indices.contains(index) && contents[index]?.isBusy == true }
         func match(_ index: Int) -> SelectionPhotoMatch? { matches.indices.contains(index) ? matches[index] : nil }
         func handTier(_ index: Int) -> Int {
             switch match(index)?.hand {
@@ -60,6 +64,7 @@ public enum ProductPhotoRanking {
             let left = stats[a]
             let right = stats[b]
             if isTiny(left) != isTiny(right) { return !isTiny(left) }
+            if busy(a) != busy(b) { return !busy(a) }
             if handTier(a) != handTier(b) { return handTier(a) < handTier(b) }
             if tier(match(a)?.legs) != tier(match(b)?.legs) { return tier(match(a)?.legs) < tier(match(b)?.legs) }
             if tier(match(a)?.fabric) != tier(match(b)?.fabric) {
@@ -79,12 +84,15 @@ public enum ProductPhotoRanking {
     }
 
     /// The best clean photo that is not tiny, or `nil` when none is clean.
-    public static func preselected(_ stats: [PhotoStats]) -> Int? { preselected(stats, matches: []) }
+    public static func preselected(_ stats: [PhotoStats]) -> Int? { preselected(stats, matches: [], contents: []) }
 
     /// The first clean photo that is not tiny in `rank(_:matches:)`'s order: a clean photo of the other hand is
     /// preselected over an unclean one of the selection's hand only when no clean one of that hand exists, since
-    /// mirroring is exact and a cluttered photo is not (decision 543).
-    public static func preselected(_ stats: [PhotoStats], matches: [SelectionPhotoMatch?]) -> Int? {
-        rank(stats, matches: matches).first { isClean(stats[$0]) && !isTiny(stats[$0]) }
+    /// mirroring is exact and a cluttered photo is not (decision 543). A busy photo is preselected only when every
+    /// clean photo is busy (decision 544).
+    public static func preselected(
+        _ stats: [PhotoStats], matches: [SelectionPhotoMatch?], contents: [PhotoContent?] = []
+    ) -> Int? {
+        rank(stats, matches: matches, contents: contents).first { isClean(stats[$0]) && !isTiny(stats[$0]) }
     }
 }

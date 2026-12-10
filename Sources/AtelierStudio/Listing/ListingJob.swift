@@ -24,9 +24,12 @@ public struct GenerationOffer: Sendable, Equatable {
     public var estimate: Money
     public var monthToDate: Money
     public var cap: Money
+    /// What each photo shows besides the product, parallel to `photos`; empty when nothing checked (decision 544).
+    public var contents: [PhotoContent?]
 
     public init(
-        photos: [URL], stats: [PhotoStats?], preselected: Int?, estimate: Money, monthToDate: Money, cap: Money
+        photos: [URL], stats: [PhotoStats?], preselected: Int?, estimate: Money, monthToDate: Money, cap: Money,
+        contents: [PhotoContent?] = []
     ) {
         self.photos = photos
         self.stats = stats
@@ -34,6 +37,16 @@ public struct GenerationOffer: Sendable, Equatable {
         self.estimate = estimate
         self.monthToDate = monthToDate
         self.cap = cap
+        self.contents = contents
+    }
+
+    /// The words under photo `index` in the picker: a busy photo's reason, "ranked lower" (decision 544); `nil` for
+    /// a photo with nothing to say.
+    public func line(at index: Int) -> String? {
+        if contents.indices.contains(index), let reason = contents[index]?.busyReason {
+            return "\(reason), ranked lower"
+        }
+        return nil
     }
 }
 
@@ -325,12 +338,19 @@ public actor ListingJob {
         guard let generator = services.generator, let spending = services.spending else { return nil }
         var stats: [PhotoStats?] = []
         for photo in photos { stats.append(await services.photos.stats(of: photo)) }
+        var contents: [PhotoContent?] = []
+        if let checker = services.photoContent {
+            for photo in photos { contents.append(await checker.content(of: photo)) }
+        }
         let known = stats.enumerated().compactMap { index, value in value.map { (index, $0) } }
-        let preselected = ProductPhotoRanking.preselected(known.map(\.1)).map { known[$0].0 }
+        let preselected = ProductPhotoRanking.preselected(
+            known.map(\.1), matches: [],
+            contents: contents.isEmpty ? [] : known.map { contents[$0.0] }
+        ).map { known[$0].0 }
         guard let spent = try? await spending.monthToDate(), let cap = try? await spending.cap() else { return nil }
         let offer = GenerationOffer(
             photos: photos, stats: stats, preselected: preselected, estimate: generator.estimate(GenerationOptions()),
-            monthToDate: spent, cap: cap)
+            monthToDate: spent, cap: cap, contents: contents)
         lastOffer = offer
         return offer
     }
