@@ -241,5 +241,10 @@ struct RoomAlignmentFitTests {
         #expect(ends.contains { $0.distance(to: end) <= 0.02 })
         #expect(DetectedWall.fitted(toFloorPoints: [start]) == nil)
         #expect(DetectedWall.fitted(toFloorPoints: [start, start + Vec2(x: 0.2, z: 0)]) == nil)
+        // A blob 2 m long and 0.5 m across is not a wall (the Phase 1 review's M2).
+        let blob = (0..<200).map { _ in
+            Vec2(x: random.uniform(0...2), z: random.uniform(0...0.5))
+        }
+        #expect(DetectedWall.fitted(toFloorPoints: blob) == nil)
     }
 }

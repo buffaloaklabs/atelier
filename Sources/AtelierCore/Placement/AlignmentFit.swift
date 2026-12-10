@@ -42,8 +42,12 @@ public struct DetectedWall: Sendable, Equatable {
         self.segment = segment
     }
 
+    /// Points across a wall's line spread at most this much, as a standard deviation (meters).
+    public static let maximumSpreadAcross = 0.03
+
     /// The segment along the points' principal direction, between their extreme projections; nil for fewer than
-    /// two points or a spread under 0.3 m.
+    /// two points, a spread along it under 0.3 m, or a spread across it over `maximumSpreadAcross`, since the points
+    /// then do not lie along a wall.
     public static func fitted(toFloorPoints points: [Vec2]) -> DetectedWall? {
         guard points.count >= 2 else { return nil }
         let count = Double(points.count)
@@ -60,6 +64,9 @@ public struct DetectedWall: Sendable, Equatable {
         // The covariance's principal axis: the angle θ with tan 2θ = 2 xz / (xx − zz), measured from +x.
         let angle = 0.5 * atan2(2 * xz, xx - zz)
         let direction = Vec2(x: cos(angle), z: sin(angle))
+        let across = Vec2(x: -direction.z, z: direction.x)
+        let spreadAcross = (points.reduce(0) { $0 + pow(($1 - mean).dot(across), 2) } / count).squareRoot()
+        guard spreadAcross <= maximumSpreadAcross else { return nil }
         let projections = points.map { ($0 - mean).dot(direction) }
         guard let low = projections.min(), let high = projections.max(), high - low >= 0.3 else { return nil }
         return DetectedWall(segment: Segment(a: mean + direction * low, b: mean + direction * high))
