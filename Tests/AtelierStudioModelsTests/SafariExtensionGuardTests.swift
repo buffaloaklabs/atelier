@@ -113,7 +113,7 @@ struct SafariExtensionGuardTests {
         ] {
             #expect(manifest[key] == nil, "\(key)")
         }
-        for file in ["popup.js", "popup.html"] {
+        for file in ["popup.js", "popup.html", "popup.css"] {
             let text = try String(contentsOf: Self.extensionResources.appending(path: file), encoding: .utf8)
             for forbidden in [
                 "fetch" + "(", "XMLHttp" + "Request", "Web" + "Socket", "send" + "Beacon", "cook" + "ies",
@@ -147,5 +147,12 @@ struct SafariExtensionGuardTests {
         }
         #expect(copies.count == 1, "\(copies)")
         #expect(copies.first?.hasSuffix("Sources/AtelierListing/ExtractProductPage.js") == true)
+        // The popup injects that file, and the extension carries no script of its own but the popup (decision 505).
+        let popup = try String(contentsOf: Self.extensionResources.appending(path: "popup.js"), encoding: .utf8)
+        #expect(popup.contains("files: [\"ExtractProductPage.js\"]"))
+        #expect(popup.components(separatedBy: "executeScript(").count == 2)
+        let scripts = try FileManager.default.contentsOfDirectory(atPath: Self.extensionResources.path)
+            .filter { $0.lowercased().hasSuffix(".js") || $0.lowercased().hasSuffix(".mjs") }
+        #expect(scripts == ["popup.js"])
     }
 }
