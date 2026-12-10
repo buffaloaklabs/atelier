@@ -217,4 +217,26 @@ struct ListingQueueTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: inbox.path).count == 3)
         #expect(try FileManager.default.contentsOfDirectory(atPath: elsewhere.path).isEmpty)
     }
+
+    // MARK: The age text
+
+    private static func queued(sentAt text: String) throws -> QueuedProductPage {
+        let date = try #require(ISO8601DateFormatter().date(from: text))
+        return QueuedProductPage(sentAt: date, page: ProductPage(finalURL: "https://shop.example.com/p/1"))
+    }
+
+    @Test func sentTextCountsCalendarDays() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try #require(TimeZone(identifier: "America/Los_Angeles"))
+        let now = try #require(ISO8601DateFormatter().date(from: "2026-12-09T18:00:00Z"))
+        #expect(try Self.queued(sentAt: "2026-12-09T16:30:00Z").sentText(now: now, calendar: calendar) == "Sent today")
+        #expect(
+            try Self.queued(sentAt: "2026-12-08T17:00:00Z").sentText(now: now, calendar: calendar) == "Sent yesterday")
+        #expect(
+            try Self.queued(sentAt: "2026-10-20T15:00:00Z").sentText(now: now, calendar: calendar)
+                == "Sent 50 days ago")
+        // The day turns at midnight in the calendar's time zone, not after 24 hours.
+        #expect(
+            try Self.queued(sentAt: "2026-12-09T07:30:00Z").sentText(now: now, calendar: calendar) == "Sent yesterday")
+    }
 }

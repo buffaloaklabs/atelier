@@ -55,4 +55,16 @@ public struct QueuedProductPage: Codable, Sendable, Equatable, Identifiable {
         guard listing.name != nil || !listing.identifiers.isEmpty else { return nil }
         return displayName
     }
+
+    /// "Sent today", "Sent yesterday", "Sent 3 days ago": whole calendar days in `calendar` (decision 506).
+    public func sentText(now: Date, calendar: Calendar = .current) -> String {
+        let days =
+            calendar.dateComponents([.day], from: calendar.startOfDay(for: sentAt), to: calendar.startOfDay(for: now))
+            .day ?? 0
+        switch days {
+        case ...0: return "Sent today"
+        case 1: return "Sent yesterday"
+        default: return "Sent \(days) days ago"
+        }
+    }
 }

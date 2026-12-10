@@ -59,6 +59,7 @@
             #expect(model.waitingListings.map(\.id) == [Self.group, Self.chair, Self.refusal])
             #expect(try FileManager.default.contentsOfDirectory(atPath: queue.inbox!.path).isEmpty)
             #expect(model.notice == nil)
+            #expect(WaitingListingsSection.title(count: model.waitingListings.count) == "Waiting to import (3)")
         }
 
         @Test func openingAWaitingProductReadsItsSnapshot() async throws {
