@@ -68,9 +68,11 @@
         /// says why.
         func removeWaitingListing(_ id: UUID) {
             guard waitingStore != nil else { return }
+            waitingRemovals.insert(id)
             waitingListings.removeAll { $0.id == id }
             enqueueWaitingWork { model, store in
                 let (snapshot, failures) = await store.remove([id])
+                model.waitingRemovals.remove(id)
                 model.apply(snapshot)
                 if !failures.isEmpty {
                     model.notice = Notice(
@@ -92,9 +94,11 @@
             }
         }
 
-        /// Publishes a refresh, touching only what changed.
+        /// Publishes a refresh, touching only what changed; a product whose removal is pending stays out, so a refresh
+        /// queued before the removal does not bring its row back.
         private func apply(_ snapshot: WaitingListingStore.Snapshot) {
-            if waitingListings != snapshot.items { waitingListings = snapshot.items }
+            let items = snapshot.items.filter { !waitingRemovals.contains($0.id) }
+            if waitingListings != items { waitingListings = items }
             if unreadableWaitingCount != snapshot.unreadableCount { unreadableWaitingCount = snapshot.unreadableCount }
             if !snapshot.newProblems.isEmpty { notice = Notice(message: snapshot.newProblems.joined(separator: " ")) }
         }

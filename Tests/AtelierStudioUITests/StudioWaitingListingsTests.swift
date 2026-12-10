@@ -221,6 +221,18 @@
             #expect(model.inboxWatcher == nil)
         }
 
+        /// A refresh queued before a removal and published after it does not bring the removed row back.
+        @Test func aRemovedRowDoesNotComeBack() async throws {
+            let (model, _) = try await model()
+            model.refreshWaitingListings()
+            let refresh = model.waitingWork
+            model.removeWaitingListing(Self.group)
+            await refresh?.value
+            #expect(!model.waitingListings.contains { $0.id == Self.group })
+            await model.waitForWaitingListings()
+            #expect(model.waitingListings.map(\.id) == [Self.chair, Self.refusal])
+        }
+
         /// A row's tooltip holds the whole name, since the row cuts it at the end (decision 515).
         @Test func theTooltipHoldsTheWholeName() async throws {
             let (model, _) = try await model()

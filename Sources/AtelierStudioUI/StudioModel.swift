@@ -469,6 +469,8 @@
         @ObservationIgnored var waitingWork: Task<Void, Never>?
         /// Whether a refresh is queued and not yet started, so further requests join it.
         @ObservationIgnored var waitingRefreshQueued = false
+        /// Waiting products removed whose removal has not finished, kept out of any refresh published meanwhile.
+        @ObservationIgnored var waitingRemovals: Set<UUID> = []
         /// The watcher on the queue's inbox while the app runs (decision 502).
         @ObservationIgnored var inboxWatcher: ListingInboxWatcher?
         /// The clock the waiting list's "Sent …" reads: `--now`'s under a launch that gives it.
