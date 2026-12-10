@@ -17,6 +17,10 @@ function show(text, kind) {
 // owner's hand check).
 async function send() {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
+  if (!tab) {
+    show("There is no page to send. Open a product page, then click Send to Drawing Room.", "failed");
+    return;
+  }
   let results;
   try {
     results = await browser.scripting.executeScript({ target: { tabId: tab.id }, files: ["ExtractProductPage.js"] });
