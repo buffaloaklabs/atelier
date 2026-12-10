@@ -1,0 +1,38 @@
+# The full check on GitHub's Xcode 27 runner: lint, the tests, the schemas and the fixtures (`just check`, decision 518).
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: xcode-27
+    timeout-minutes: 120
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install just
+        run: brew install just
+      - name: Show the toolchain
+        run: |
+          sw_vers
+          xcodebuild -version
+          swift --version
+      - name: Check
+        env:
+          # A data directory of the run's own (`DataDirectory`).
+          ATELIER_DATA_DIR: ${{ runner.temp }}/atelier-data
+        run: ATELIER_TEST_WIDTH="$(getconf _NPROCESSORS_ONLN)" just check
