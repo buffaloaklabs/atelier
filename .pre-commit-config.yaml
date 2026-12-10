@@ -1,4 +1,22 @@
 repos:
+  # The owner's private-terms check, from the dotfiles (decision 482): staged added lines and the message, ahead of the
+  # commit-msg hooks below, by its absolute path, since an agent's shell may not have `~/.local/bin` on PATH. It skips
+  # with a warning when the script is not installed.
+  - repo: local
+    hooks:
+      - id: private-terms
+        name: private terms (staged lines)
+        entry: sh -c 'c="$HOME/.local/bin/private-terms-check"; [ -x "$c" ] || { echo "warning, $c is not installed; skipping the private-terms check"; exit 0; }; exec "$c" pre-commit'
+        language: system
+        pass_filenames: false
+        always_run: true
+        stages: [pre-commit]
+      - id: private-terms-msg
+        name: private terms (commit message)
+        entry: sh -c 'c="$HOME/.local/bin/private-terms-check"; [ -x "$c" ] || { echo "warning, $c is not installed; skipping the private-terms check"; exit 0; }; exec "$c" commit-msg "$1"' --
+        language: system
+        stages: [commit-msg]
+
   - repo: https://github.com/commitizen-tools/commitizen
     rev: v4.19.0
     hooks:

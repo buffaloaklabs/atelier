@@ -9,7 +9,7 @@ You need a tape measure, a pencil, the Vision Pro, the iPhone, the Mac with this
 All commands run in Terminal from the repo's root:
 
 ```sh
-cd ~/code/atelier
+cd path/to/atelier
 ```
 
 ## 0. Install the two apps

@@ -10,14 +10,14 @@ version: 1
 
 Principle: The seats of a living room should form a group close enough for easy talk, gathered around the room's focus.
 In a plan: Set the seats of the group {threshold:conversationDistance/distance} apart, center to center, turned toward each other and toward the focal point.
-Source: Panero and Zelnik, Human Dimension & Interior Space (1979), section C2.1, "Lounge Seating/Clearances" (PDF page 257 of the owner's ebook); Merrell et al., Interactive Furniture Layout Using Interior Design Guidelines (SIGGRAPH 2011); Hall, The Hidden Dimension (1966)
+Source: Panero and Zelnik, Human Dimension & Interior Space (1979), section C2.1, "Lounge Seating/Clearances"; Merrell et al., Interactive Furniture Layout Using Interior Design Guidelines (SIGGRAPH 2011); Hall, The Hidden Dimension (1966)
 Rules: `conversationDistance`, `seatingFacesFocal`
 
 ### The coffee table within reach
 
 Principle: A coffee table should be close enough to reach a cup from the sofa and far enough to leave room for knees and feet.
 In a plan: Set the coffee table {threshold:coffeeTableGap/gap} in front of the sofa, and never outside {threshold:coffeeTableGap/gap/acceptable}.
-Source: Panero and Zelnik, Human Dimension & Interior Space (1979), section C2.1, "Lounge Seating/Clearances" (PDF pages 257–258 of the owner's ebook); Merrell et al., Interactive Furniture Layout Using Interior Design Guidelines (SIGGRAPH 2011), table 1
+Source: Panero and Zelnik, Human Dimension & Interior Space (1979), section C2.1, "Lounge Seating/Clearances"; Merrell et al., Interactive Furniture Layout Using Interior Design Guidelines (SIGGRAPH 2011), table 1
 Rules: `coffeeTableGap`
 
 ### The TV at its distance
