@@ -1,5 +1,83 @@
 {
   "$defs" : {
+    "AppliedFinish" : {
+      "additionalProperties" : false,
+      "description" : "A finish applied to a piece's model on the Mac, and where its color came from.",
+      "properties" : {
+        "color" : {
+          "$ref" : "#/$defs/LabColor"
+        },
+        "optionValue" : {
+          "type" : "string"
+        },
+        "part" : {
+          "enum" : [
+            "upholstery",
+            "legs"
+          ],
+          "type" : "string"
+        },
+        "source" : {
+          "oneOf" : [
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "swatch"
+                },
+                "url" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "type",
+                "url"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "fabricPhoto"
+                },
+                "url" : {
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "type",
+                "url"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "name" : {
+                  "type" : "string"
+                },
+                "type" : {
+                  "const" : "builtIn"
+                }
+              },
+              "required" : [
+                "name",
+                "type"
+              ],
+              "type" : "object"
+            }
+          ]
+        }
+      },
+      "required" : [
+        "color",
+        "optionValue",
+        "part",
+        "source"
+      ],
+      "type" : "object"
+    },
     "ItemSize" : {
       "additionalProperties" : false,
       "properties" : {
@@ -23,6 +101,32 @@
         "depth",
         "height",
         "width"
+      ],
+      "type" : "object"
+    },
+    "LabColor" : {
+      "additionalProperties" : false,
+      "description" : "A color in CIE L*a*b* under the D65 white.",
+      "properties" : {
+        "a" : {
+          "description" : "Green to red.",
+          "type" : "number"
+        },
+        "b" : {
+          "description" : "Blue to yellow.",
+          "type" : "number"
+        },
+        "l" : {
+          "description" : "Lightness, 0 to 100.",
+          "maximum" : 100,
+          "minimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "a",
+        "b",
+        "l"
       ],
       "type" : "object"
     },
@@ -53,6 +157,12 @@
         "catalogEntryID" : {
           "pattern" : "^[a-z0-9-]{1,80}$",
           "type" : "string"
+        },
+        "finishes" : {
+          "items" : {
+            "$ref" : "#/$defs/AppliedFinish"
+          },
+          "type" : "array"
         },
         "fullModelFile" : {
           "description" : "`<id>.full.usdz` under `pieces/models/`, when a full-detail model is kept.",
@@ -101,6 +211,9 @@
         "maker" : {
           "type" : "string"
         },
+        "mirrored" : {
+          "type" : "boolean"
+        },
         "modelFile" : {
           "description" : "`<id>.usdz` under `pieces/models/`, when a model is attached.",
           "pattern" : "^[a-z0-9-]{1,80}\\.usdz$",
@@ -127,6 +240,9 @@
           "pattern" : "^[Hh][Tt][Tt][Pp][Ss]?://[^/?#\\s]+",
           "type" : "string"
         },
+        "selection" : {
+          "$ref" : "#/$defs/ProductSelection"
+        },
         "size" : {
           "$ref" : "#/$defs/ItemSize"
         },
@@ -145,6 +261,75 @@
         "name",
         "size",
         "status"
+      ],
+      "type" : "object"
+    },
+    "ProductSelection" : {
+      "additionalProperties" : false,
+      "description" : "The variant chosen on a product page: its options, its hand, and its SKU and address.",
+      "properties" : {
+        "handedness" : {
+          "enum" : [
+            "left",
+            "right"
+          ],
+          "type" : "string"
+        },
+        "options" : {
+          "items" : {
+            "$ref" : "#/$defs/SelectedOption"
+          },
+          "type" : "array"
+        },
+        "sources" : {
+          "items" : {
+            "enum" : [
+              "variant",
+              "selectionLine",
+              "controls",
+              "address"
+            ],
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "variantSKU" : {
+          "type" : "string"
+        },
+        "variantURL" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "options",
+        "sources"
+      ],
+      "type" : "object"
+    },
+    "SelectedOption" : {
+      "additionalProperties" : false,
+      "description" : "One option of the variant chosen on a product page, as the page wrote it.",
+      "properties" : {
+        "name" : {
+          "type" : "string"
+        },
+        "role" : {
+          "enum" : [
+            "configuration",
+            "fabric",
+            "legs",
+            "size",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "value" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "role",
+        "value"
       ],
       "type" : "object"
     },

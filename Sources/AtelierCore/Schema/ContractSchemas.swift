@@ -31,6 +31,7 @@ public enum ContractSchemas {
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
+            SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -590,9 +591,13 @@ extension Piece: SchemaDescribed {
                 "status": .cases(of: Status.self),
                 "catalogEntryID": .string(enum: nil, pattern: CatalogEntry.idPattern, description: nil),
                 "price": Money.reference,
+                "selection": ProductSelection.reference,
+                "finishes": .array(items: AppliedFinish.reference, minItems: nil),
+                "mirrored": .boolean,
             ],
             optional: [
                 "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
+                "selection", "finishes", "mirrored",
             ],
             description: "A real product the owner may put in the house.")
     }
@@ -855,10 +860,73 @@ extension CatalogEntry: SchemaDescribed {
                 "frontTurnDegrees": .yaw,
                 "planOutline": .array(items: Vec2.reference, minItems: 3, maxItems: Piece.maximumOutlineVertices),
                 "outlineBounds": OutlineBounds.reference,
+                "selection": ProductSelection.reference,
+                "modelHand": .cases(of: Handedness.self),
                 "createdAt": .date,
                 "updatedAt": .date,
             ],
-            optional: ["maker", "dimensions", "modelFile", "fullModelFile", "planOutline", "outlineBounds"],
+            optional: [
+                "maker", "dimensions", "modelFile", "fullModelFile", "planOutline", "outlineBounds", "selection",
+                "modelHand",
+            ],
             description: "catalog/<id>/entry.json in the data directory: one product in the local model catalog.")
+    }
+}
+
+// MARK: - Selections and finishes
+
+extension SelectedOption: SchemaDescribed {
+    public static let schemaName = "SelectedOption"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["name": .text, "value": .text, "role": .cases(of: OptionRole.self)], optional: ["name"],
+            description: "One option of the variant chosen on a product page, as the page wrote it.")
+    }
+}
+
+extension ProductSelection: SchemaDescribed {
+    public static let schemaName = "ProductSelection"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "options": .array(items: SelectedOption.reference, minItems: nil),
+                "handedness": .cases(of: Handedness.self),
+                "variantSKU": .text,
+                "variantURL": .text,
+                "sources": .array(items: .cases(of: SelectionSource.self), minItems: nil),
+            ],
+            optional: ["handedness", "variantSKU", "variantURL"],
+            description: "The variant chosen on a product page: its options, its hand, and its SKU and address.")
+    }
+}
+
+extension LabColor: SchemaDescribed {
+    public static let schemaName = "LabColor"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "l": .number(minimum: 0, maximum: 100, description: "Lightness, 0 to 100."),
+                "a": .number(minimum: nil, maximum: nil, description: "Green to red."),
+                "b": .number(minimum: nil, maximum: nil, description: "Blue to yellow."),
+            ],
+            description: "A color in CIE L*a*b* under the D65 white.")
+    }
+}
+
+extension AppliedFinish: SchemaDescribed {
+    public static let schemaName = "AppliedFinish"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "part": .cases(of: Part.self),
+                "optionValue": .text,
+                "color": LabColor.reference,
+                "source": .oneOf([
+                    .tagged(Source.Tag.swatch.rawValue, ["url": .text]),
+                    .tagged(Source.Tag.fabricPhoto.rawValue, ["url": .text]),
+                    .tagged(Source.Tag.builtIn.rawValue, ["name": .text]),
+                ]),
+            ],
+            description: "A finish applied to a piece's model on the Mac, and where its color came from.")
     }
 }

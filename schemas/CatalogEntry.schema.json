@@ -180,6 +180,75 @@
       ],
       "type" : "object"
     },
+    "ProductSelection" : {
+      "additionalProperties" : false,
+      "description" : "The variant chosen on a product page: its options, its hand, and its SKU and address.",
+      "properties" : {
+        "handedness" : {
+          "enum" : [
+            "left",
+            "right"
+          ],
+          "type" : "string"
+        },
+        "options" : {
+          "items" : {
+            "$ref" : "#/$defs/SelectedOption"
+          },
+          "type" : "array"
+        },
+        "sources" : {
+          "items" : {
+            "enum" : [
+              "variant",
+              "selectionLine",
+              "controls",
+              "address"
+            ],
+            "type" : "string"
+          },
+          "type" : "array"
+        },
+        "variantSKU" : {
+          "type" : "string"
+        },
+        "variantURL" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "options",
+        "sources"
+      ],
+      "type" : "object"
+    },
+    "SelectedOption" : {
+      "additionalProperties" : false,
+      "description" : "One option of the variant chosen on a product page, as the page wrote it.",
+      "properties" : {
+        "name" : {
+          "type" : "string"
+        },
+        "role" : {
+          "enum" : [
+            "configuration",
+            "fabric",
+            "legs",
+            "size",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "value" : {
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "role",
+        "value"
+      ],
+      "type" : "object"
+    },
     "Vec2" : {
       "additionalProperties" : false,
       "description" : "A point on the floor plane in meters: +x points right and +z points down the page.",
@@ -240,6 +309,13 @@
     "modelFile" : {
       "const" : "model.usdz"
     },
+    "modelHand" : {
+      "enum" : [
+        "left",
+        "right"
+      ],
+      "type" : "string"
+    },
     "name" : {
       "type" : "string"
     },
@@ -282,6 +358,9 @@
     },
     "schemaVersion" : {
       "type" : "integer"
+    },
+    "selection" : {
+      "$ref" : "#/$defs/ProductSelection"
     },
     "updatedAt" : {
       "description" : "ISO 8601 date and time.",

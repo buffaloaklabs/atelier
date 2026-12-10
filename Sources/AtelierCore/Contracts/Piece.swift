@@ -71,6 +71,12 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     public var catalogEntryID: String?
     /// The price the owner confirmed, when known (decision 431).
     public var price: Money?
+    /// The variant the owner chose on the product page, when the piece was added from one (decision 541).
+    public var selection: ProductSelection?
+    /// The finishes applied to the piece's model on the Mac, each with where its color came from (decision 541).
+    public var finishes: [AppliedFinish]?
+    /// Whether the piece's model was mirrored from the catalog's to its chosen hand (decision 541).
+    public var mirrored: Bool?
 
     public init(
         id: String,
@@ -85,7 +91,10 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         notes: String? = nil,
         status: Status,
         catalogEntryID: String? = nil,
-        price: Money? = nil
+        price: Money? = nil,
+        selection: ProductSelection? = nil,
+        finishes: [AppliedFinish]? = nil,
+        mirrored: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -100,6 +109,9 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         self.status = status
         self.catalogEntryID = catalogEntryID
         self.price = price
+        self.selection = selection
+        self.finishes = finishes
+        self.mirrored = mirrored
     }
 }
 
@@ -141,8 +153,9 @@ public struct PieceList: Codable, Sendable, Equatable {
 
     /// Issues for a newer schema version or one below 1, an ID that is not valid or is listed twice, an empty name,
     /// a size that is not finite or not above zero, a `modelFile` other than `<id>.usdz`, a `productURL` that is not
-    /// `http` or `https` with a host, a `catalogEntryID` that is not an entry ID, and a price not above zero or not in
-    /// a three-letter currency.
+    /// `http` or `https` with a host, a `catalogEntryID` that is not an entry ID, a price not above zero or not in a
+    /// three-letter currency, a selection's empty option, and a finish with no option value or a lightness outside
+    /// 0 to 100.
     public func validated() throws(ValidationError) -> PieceList {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: PieceList.currentSchemaVersion)
@@ -190,6 +203,10 @@ public struct PieceList: Codable, Sendable, Equatable {
                 for problem in Piece.outlineProblems(outline, size: piece.size) {
                     issues.add("\(path)/planOutline", problem)
                 }
+            }
+            piece.selection?.check(at: "\(path)/selection", into: &issues)
+            for (finishIndex, finish) in (piece.finishes ?? []).enumerated() {
+                finish.check(at: "\(path)/finishes/\(finishIndex)", into: &issues)
             }
         }
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
