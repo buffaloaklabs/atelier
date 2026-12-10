@@ -114,6 +114,21 @@ struct WaitingListingStoreTests {
         #expect(fixed.newProblems.isEmpty && fixed.items.count == 3)
     }
 
+    /// A queue file deleted by another Drawing Room between the listing and the read is skipped without a word.
+    @Test func aFileGoneMidRefreshIsSkippedSilently() async throws {
+        let (queue, inbox) = try ListingQueueTests.temporaryQueue()
+        try ListingQueueTests.copyFixtures(to: inbox)
+        _ = queue.collect()
+        let gone = queue.queue.appending(path: "22222222-2222-4222-8222-222222222222.json")
+        let store = WaitingListingStore(queue: queue) { file in
+            if file == gone { try? FileManager.default.removeItem(at: file) }
+            return ListingQueue.read(file)
+        }
+        let listed = await store.refresh()
+        #expect(listed.items.count == 2)
+        #expect(listed.newProblems.isEmpty && listed.unreadableCount == 0)
+    }
+
     @Test func pageReadsTheWaitingFile() async throws {
         let (queue, inbox) = try ListingQueueTests.temporaryQueue()
         try ListingQueueTests.copyFixtures(to: inbox)

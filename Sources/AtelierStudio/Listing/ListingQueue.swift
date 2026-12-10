@@ -153,6 +153,8 @@ public struct ListingQueue: Sendable {
                 }
                 try? FileManager.default.removeItem(at: file)
             case .failure(let problem):
+                // Gone since it was listed, collected by another Drawing Room: nothing to say.
+                guard PieceCatalog.FileKind.of(file) != .missing else { continue }
                 collection.problems.append(
                     setAside(file, from: ListingQueue.inboxFolderName + "/", because: problem.reason))
             }

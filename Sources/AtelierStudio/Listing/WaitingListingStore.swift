@@ -77,6 +77,8 @@ public actor WaitingListingStore {
                 listed.append(listing)
                 present.insert(name)
             case .failure(let problem):
+                // Gone since it was listed, deleted by another Drawing Room: nothing to say.
+                guard PieceCatalog.FileKind.of(file) != .missing else { continue }
                 problems.append(queue.setAside(file, from: "catalog/queue/", because: problem.reason))
             }
         }
