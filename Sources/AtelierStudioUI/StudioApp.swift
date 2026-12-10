@@ -26,6 +26,9 @@
         /// Where Settings saves the services' keys: the Keychain, from `AtelierListing` (decision 447); `nil` keeps
         /// them in memory for the launch.
         public var secrets: (any SecretStore)?
+        /// The app group's `listing-queue/`, where Send to Drawing Room writes the pages it captures (decision 502);
+        /// `nil` collects from no inbox.
+        public var listingInbox: URL?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -33,9 +36,10 @@
             endChildProcesses: @escaping @Sendable () async -> Void = {},
             killChildProcesses: @escaping @Sendable () -> Void = {},
             captureProcessor: (any CaptureProcessing)? = nil, listing: ListingServices? = nil,
-            secrets: (any SecretStore)? = nil
+            secrets: (any SecretStore)? = nil, listingInbox: URL? = nil
         ) {
             self.secrets = secrets
+            self.listingInbox = listingInbox
             self.captureProcessor = captureProcessor
             self.listing = listing
             self.pieceExtractor = pieceExtractor
@@ -68,12 +72,15 @@
 
         /// The services a launch keeps: under `--listing-script`, secrets in memory with a made-up key in place of the
         /// given store, set before any scene reads them, so a scripted launch never reaches the Keychain (decision 451).
+        /// Neither a scripted nor a screenshot launch collects Send to Drawing Room's live inbox, so neither moves the
+        /// owner's waiting products into a made-up data directory (decision 502).
         static func servicesForLaunch(_ services: StudioServices, arguments: [String]) -> StudioServices {
             // A screenshot launch never reads the owner's Keychain either: Settings shows no key (the review's M11).
             let scripted = arguments.contains("--listing-script")
             guard scripted || arguments.contains("--screenshot") else { return services }
             var replaced = services
             replaced.secrets = scripted ? InMemorySecretStore.withMadeUpKey() : InMemorySecretStore()
+            replaced.listingInbox = nil
             return replaced
         }
 

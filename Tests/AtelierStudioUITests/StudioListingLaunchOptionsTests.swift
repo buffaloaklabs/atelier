@@ -18,6 +18,18 @@
             }
         }
 
+        /// No screenshot or scripted launch collects the live inbox (decision 502).
+        @Test func screenshotLaunchesNeverCollectTheLiveInbox() {
+            let services = StudioServices(listingInbox: URL(fileURLWithPath: "/made-up/inbox"))
+            #expect(
+                StudioApp.servicesForLaunch(services, arguments: ["x", "--screenshot", "/tmp/a.png"]).listingInbox
+                    == nil)
+            #expect(
+                StudioApp.servicesForLaunch(services, arguments: ["x", "--listing-script", "/tmp/s.json"]).listingInbox
+                    == nil)
+            #expect(StudioApp.servicesForLaunch(services, arguments: ["x"]).listingInbox == services.listingInbox)
+        }
+
         @Test func generationSettingsParses() throws {
             #expect(try StudioLaunchOptions.parse(["app"] + house + ["--generation-settings"]).generationSettings)
         }
