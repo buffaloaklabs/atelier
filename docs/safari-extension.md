@@ -20,8 +20,8 @@ Apple's "Running your Safari web extension" says: "If you're not part of the App
    (`pluginkit` has no long-form flags.) It should list the extension inside the build you opened. Every worktree's build of Drawing Room registers the same identifier, so a stale one can be listed, or listed instead. If a path other than the current build's appears, delete that build's `Drawing Room.app` (or its whole `Apps/AtelierMac/build/` folder), then open the current one again and repeat this check.
 3. In Safari > Settings > Extensions, check **Send to Drawing Room**. With Safari profiles, turn it on per profile, under Settings > Profiles > (the profile) > Extensions.
 4. Optionally, put its button in the toolbar: View > Customize Toolbar.
-5. On a product page, click the button. The first time on each site, Safari asks whether to allow the extension on that site: for one use, for the day, for every website, or not at all. Choose one use or the day; the extension never needs every website. The popup says what was sent: "Sent: <product name> to Drawing Room", or "No product found on this page; sent it anyway".
-6. Drawing Room shows the product under PIECES > **Waiting to import (n)**. Double-click it (or choose Open from its menu) to import it; the button with an x, or Remove Without Importing, takes it off the list.
+5. On a product page, click the button. The first time on each site, Safari should ask whether to allow the extension on that site (the choices it offers are not yet confirmed; the hand check below records them). Allow it for as short a time as Safari offers; the extension never needs every website. If Safari refuses, the popup says "Drawing Room reads only web pages, and Safari did not let it read this one." (decision 511). The popup says what was sent: "Sent: <product name> to Drawing Room", or "No product found on this page; sent it anyway".
+6. Drawing Room shows the product under PIECES > **Waiting to import (n)**. Double-click it (or choose Open from its menu) to import it; the button with an x, or Remove Without Importing, takes it off the list. Sending the same page again replaces the earlier send (decision 512). A file that could not be read shows as "n files could not be read", and its Remove button deletes those files (decision 510).
 
 If Safari does not list the extension after steps 1 to 3, do not turn on "Allow unsigned extensions". Run this, and send the output to whoever is working on Drawing Room:
 
@@ -45,3 +45,4 @@ After turning it on, please report:
 2. On one IKEA, one Wayfair and one Crate & Barrel product page: what did the popup say, and did the product appear under Waiting to import?
 3. When you opened each one: did the review show the product's name and dimensions? For a product that reached a generation offer, how many photos did the offer show? (This confirms or reopens decision 503.)
 4. Did Remove, and saving a piece, each take the product off the list?
+5. On the first click on a site: did Safari ask for access, which choices did it offer, and did the popup send the page once you allowed it? (This confirms decision 511.)

@@ -111,10 +111,12 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `DatasetLooking`) and their stand-ins, `ListingParser` (a page to a `ProductListing`),
                           `ListingProposal`, `ProductPhotoRanking`, `GenerationSettings`, `DatasetMatchIndex` and
                           `ScriptedListingServices` (a made-up listing replayed for tests and screenshots); Send to
-                          Drawing Room's queue (decisions 501 to 506): `QueuedProductPage` (a captured page's file),
+                          Drawing Room's queue (decisions 501 to 515): `QueuedProductPage` (a captured page's file),
                           `ListingQueue` (the extension's write to the inbox, the app's collection into
-                          `catalog/queue/`), `ListingInboxWatcher` (a dispatch source on the inbox) and
-                          `SnapshotPageLoader` (a captured page read without loading it)
+                          `catalog/queue/`), `ListingInboxWatcher` (a dispatch source on the inbox),
+                          `WaitingListingStore` and `WaitingListing` (the waiting list read off the main actor, one
+                          summary per file; decision 509) and `SnapshotPageLoader` (a captured page read without
+                          loading it)
 Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the studio's SwiftUI views over
                           `AtelierStudio`. `StudioModel` (the window's state, one `EditSession` per variant;
                           `StudioModel+Editing`, the drag, keys and inspector edits; `StudioModel+Style`, the layout's
