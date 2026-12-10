@@ -98,6 +98,30 @@ struct PieceFitTests {
         #expect(PieceFitText.verdict(cell) == "sofa-1 is locked")
     }
 
+    /// Two thin surface items resting on each other, one locked: a cycle of supports (decision 517).
+    private func addTrayCycle(to layout: inout Layout) {
+        let tray = { (id: String, elevation: Double, locked: Bool) in
+            PlacedItem(
+                id: id, kind: .other, name: id, size: ItemSize(width: 0.3, depth: 0.3, height: 0.02),
+                position: Vec2(x: 1.8, z: 3.2), yawDegrees: 0, elevation: elevation, mount: .surface, locked: locked,
+                placedBy: .user)
+        }
+        layout.items += [tray("tray-a", 0.5, true), tray("tray-b", 0.52, false)]
+    }
+
+    @Test func aCycleOfSupportsDoesNotHangTheLockCheck() throws {
+        let cell = try check("harbor-sofa", variant: "good") { addTrayCycle(to: &$0) }
+        #expect(cell.verdict != .itemLocked("sofa-1"))
+    }
+
+    @Test func aCycleOfSupportsDoesNotHangTheMovedItems() throws {
+        var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+        addTrayCycle(to: &layout)
+        let tolerance = try PreparedRoom(fixtureCatalog.room("living-rect")).constants.restingTolerance
+        #expect(Resting.supports(of: layout.items, tolerance: tolerance)["tray-a"] == "tray-b")
+        #expect(PieceFit.movedItems([], in: layout, tolerance: tolerance).isEmpty)
+    }
+
     @Test func theSelectedItemIsPreferred() throws {
         #expect(
             try check("reading-lounge-chair", variant: "good", preferring: "reading-chair-1").itemID
