@@ -91,6 +91,53 @@
             #expect(abs(measured.height - piece.size.height) < 0.005)
         }
 
+        /// Mirror in the placing step finishes the catalog's models again with the mirror turned over, and the
+        /// piece saved says so; the turn and outline saved back to the entry are its own model's (decision 545).
+        @Test func mirrorTogglesThePlacingModel() async throws {
+            let (model, scripted) = try model(ListingScript(page: StudioListingTests.page))
+            let finisher = try #require(scripted.services.finisher as? StandInFinisher)
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            guard case .review(_, let search?)? = model.listingSheet?.phase, let entry = search.entry else {
+                Issue.record("expected the page's model")
+                return
+            }
+            model.continueToPlacing()
+            await model.waitForCapture()
+            let before = try #require(model.captureSheet?.listing)
+            #expect(!before.mirrored && finisher.requests.map(\.mirror) == [false])
+            #expect(before.sourceWorking != before.originalWorking)
+            model.mirrorPlacingModel()
+            await model.waitForCapture()
+            let mirrored = try #require(model.captureSheet?.listing)
+            #expect(mirrored.mirrored && finisher.requests.map(\.mirror) == [false, true])
+            #expect(mirrored.originalWorking == before.originalWorking)
+            guard case .placing(let placing)? = model.captureSheet?.phase else {
+                Issue.record("expected the placing step")
+                return
+            }
+            #expect(placing.working == mirrored.sourceWorking)
+            model.turnCapture(by: 90)
+            await model.finishCapture()
+            let pending = try #require(model.pieceSheet?.pendingModel)
+            #expect(pending.listing?.mirrored == true)
+            // The entry keeps its own model's turn, 2F − θ, and the outline mirrored back.
+            let saved = try #require(try scripted.services.catalog.entries().first { $0.id == entry.id })
+            let turn = Angle.normalized(entry.frontTurnDegrees + 90)
+            #expect(saved.frontTurnDegrees == Angle.normalized(2 * entry.frontTurnDegrees - turn))
+            if let outline = pending.outline {
+                #expect(saved.planOutline == outline.map { Vec2(x: -$0.x, z: $0.z) }.reversed())
+            }
+            model.updateForm { form in
+                form.set(.name, to: "Made-Up Lounge Chair")
+                form.setKind(.armchair)
+                for field in form.proposed { form.confirm(field) }
+            }
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            #expect(model.pieces.first { $0.catalogEntryID == entry.id }?.mirrored == true)
+        }
+
         /// The page's selection reaches the piece sheet and is saved with the piece (decision 542).
         @Test func theSavedPieceKeepsTheSelection() async throws {
             let url = URL(string: "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut")!

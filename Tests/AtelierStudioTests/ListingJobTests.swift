@@ -104,6 +104,43 @@ final class ListingJobTests {
         #expect(second.generator.callCount == 0)
     }
 
+    /// A found entry whose model shows the other hand is finished mirrored, the catalog's file untouched; with no
+    /// finisher the model is left as found (decision 545).
+    @Test func aFoundModelIsMirroredToTheHandChosen() async throws {
+        var setup = try setup(page: .success(try Self.page("jsonld-product-3dmodel")))
+        let finisher = StandInFinisher()
+        setup.services.finisher = finisher
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        var entry = try #require(await job.findModel().entry)
+        entry.modelHand = .left
+        let original = try #require(setup.services.catalog.modelURL(for: entry))
+        let bytes = try Data(contentsOf: original)
+        let work = folder.appending(path: "finish")
+        let (finished, notes) = await ListingJob.finish(
+            entry, selection: SelectionPhotoMatchTests.rightSnowWalnut, kind: .sectional, mirror: nil,
+            services: setup.services, workFolder: work)
+        #expect(finisher.requests == [FinishRequest(mirror: true, frontTurnDegrees: entry.frontTurnDegrees)])
+        #expect(finished?.mirrored == true && notes.isEmpty)
+        #expect(finished?.working.path.hasPrefix(work.path) == true)
+        #expect(try Data(contentsOf: original) == bytes)
+        // Mirror turned over by hand asks for the opposite, and an unknown hand says so.
+        entry.modelHand = nil
+        let (unknown, said) = await ListingJob.finish(
+            entry, selection: SelectionPhotoMatchTests.rightSnowWalnut, kind: .sectional, mirror: nil,
+            services: setup.services, workFolder: work)
+        #expect(unknown?.mirrored == false)
+        #expect(said == ["Drawing Room does not know which hand the model shows; use Mirror if it is wrong."])
+        _ = await ListingJob.finish(
+            entry, selection: nil, kind: .sectional, mirror: true, services: setup.services, workFolder: work)
+        #expect(finisher.requests.last?.mirror == true)
+        setup.services.finisher = nil
+        let (none, _) = await ListingJob.finish(
+            entry, selection: SelectionPhotoMatchTests.rightSnowWalnut, kind: .sectional, mirror: nil,
+            services: setup.services, workFolder: work)
+        #expect(none == nil)
+    }
+
     @Test func pageModelIsCataloged() async throws {
         let page = try Self.page("jsonld-product-3dmodel")
         let setup = try setup(page: .success(page))

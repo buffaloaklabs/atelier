@@ -51,6 +51,8 @@
             /// Where the job's files are written; removed when the sheet closes.
             var workFolder: URL
             var problem: String?
+            /// What finishing a listing's model said (decision 545), shown under the hand line.
+            var notes: [String] = []
             /// Set when the model came from a product page: the placing step's title asks for the front, and the turn
             /// is saved back to the catalog entry (decision 448).
             var listing: ListingAttachment?
@@ -190,7 +192,11 @@
         /// screenshots; while a capture is processing this waits until it ends or is canceled.
         func waitForCapture() async {
             await captureWatcher?.value
-            await capturePlacingTask?.value
+            // A listing's finishing task starts the placing task in its place, so wait until the task stays the same.
+            while let task = capturePlacingTask {
+                await task.value
+                if capturePlacingTask == task { break }
+            }
             await capturePreviewTask?.value
         }
 

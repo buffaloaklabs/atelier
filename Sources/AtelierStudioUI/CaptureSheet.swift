@@ -98,6 +98,29 @@
                 } else if placing.skippedPhotos > 0 {
                     Text(CaptureSheetText.skippedLine(placing.skippedPhotos)).font(.caption).foregroundStyle(.secondary)
                 }
+                if let listing = state.listing {
+                    HStack(spacing: 8) {
+                        if let line = SelectionText.handLine(
+                            selection: listing.selection, modelHand: listing.modelHand, mirrored: listing.mirrored,
+                            kind: listing.kind)
+                        {
+                            Text(line).font(.callout)
+                        }
+                        Spacer()
+                        if model.listingServices?.finisher != nil {
+                            Button(
+                                listing.mirrored ? "Undo Mirror" : "Mirror",
+                                systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right"
+                            ) { model.mirrorPlacingModel() }
+                            .controlSize(.small)
+                            .help("Mirror the model across its own left and right, for the other hand")
+                        }
+                    }
+                    ForEach(Array(state.notes.enumerated()), id: \.offset) { _, note in
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
             }
         }
 

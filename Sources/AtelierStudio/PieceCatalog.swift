@@ -105,7 +105,8 @@ public struct PieceCatalog: Sendable {
         let piece = Piece(
             id: id, name: draft.name, maker: draft.maker, productURL: draft.productURL, kind: draft.kind,
             size: draft.size, modelFile: nil, notes: draft.notes, status: draft.status,
-            catalogEntryID: draft.catalogEntryID, price: draft.price, selection: draft.selection)
+            catalogEntryID: draft.catalogEntryID, price: draft.price, selection: draft.selection,
+            mirrored: draft.mirrored)
         list.pieces.append(piece)
         try write(list)
         return piece
@@ -372,11 +373,14 @@ public struct PieceDraft: Sendable, Equatable {
     public var catalogEntryID: String?
     /// The variant chosen on the product page the piece was added from (decision 542).
     public var selection: ProductSelection?
+    /// Whether the piece's model was mirrored from the catalog's to the hand chosen (decision 545); `nil` when it
+    /// was not, so a piece's file stays as it was.
+    public var mirrored: Bool?
 
     public init(
         name: String, maker: String? = nil, productURL: String? = nil, kind: FurnitureKind, size: ItemSize,
         notes: String? = nil, status: Piece.Status = .considering, price: Money? = nil, catalogEntryID: String? = nil,
-        selection: ProductSelection? = nil
+        selection: ProductSelection? = nil, mirrored: Bool? = nil
     ) {
         self.name = name
         self.maker = maker
@@ -388,6 +392,7 @@ public struct PieceDraft: Sendable, Equatable {
         self.price = price
         self.catalogEntryID = catalogEntryID
         self.selection = selection
+        self.mirrored = mirrored
     }
 }
 

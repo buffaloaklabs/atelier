@@ -134,7 +134,8 @@ public struct ScriptedListingServices: Sendable {
             transport: transport,
             catalog: LocalProductCatalog(url: catalogURL),
             preparer: StandInPreparer(working: assets.model, workingTriangles: 12_000), generator: generator,
-            spending: generator == nil ? nil : spending, photos: StandInPhotoSampler(stats), extractor: nil)
+            spending: generator == nil ? nil : spending, photos: StandInPhotoSampler(stats), extractor: nil,
+            finisher: StandInFinisher())
     }
 
     /// With `cataloged`, reads the page at `url` and takes its own model into the catalog, as a listing would, so the

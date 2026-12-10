@@ -280,6 +280,8 @@
             // A piece made from a product page keeps its catalog entry (decision 431).
             if let entryID = state.pendingModel?.listing?.entryID { draft.catalogEntryID = entryID }
             if state.pieceID == nil { draft.selection = state.selection }
+            // A model mirrored to the hand chosen says so on the piece (decision 545).
+            if state.pendingModel?.listing?.mirrored == true { draft.mirrored = true }
             let saved: Piece
             do {
                 if let id = state.pieceID, let stored = pieces.first(where: { $0.id == id }) {
