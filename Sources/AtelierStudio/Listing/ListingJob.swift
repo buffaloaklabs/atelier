@@ -543,7 +543,7 @@ public actor ListingJob {
             maker: givenMaker ?? proposal?.maker ?? review?.listing.maker, dimensions: dimensions, price: priceSighting,
             productURL: givenURL ?? review?.listing.productURL ?? url.absoluteString,
             photoURLs: (review?.listing.photos ?? []).map(\.absoluteString), provenance: provenance,
-            frontTurnDegrees: frontTurn)
+            frontTurnDegrees: frontTurn, selection: review?.listing.selection)
         do {
             return try services.catalog.add(draft, workingModel: working, fullModel: full, photos: [])
         } catch {

@@ -348,7 +348,8 @@
                 form.set(.productURL, to: review?.listing.productURL ?? url.absoluteString)
             }
             return PieceSheetState(
-                pieceID: nil, form: form, extractionNotes: review?.proposal.dropped ?? [], queuedListingID: queuedID)
+                pieceID: nil, form: form, extractionNotes: review?.proposal.dropped ?? [], queuedListingID: queuedID,
+                selection: review?.listing.selection)
         }
 
         /// Confirm Fields…: with a model, the capture sheet's placing step over the entry's models at its turn; without

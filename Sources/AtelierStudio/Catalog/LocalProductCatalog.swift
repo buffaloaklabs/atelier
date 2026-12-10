@@ -201,7 +201,7 @@ public struct LocalProductCatalog: ProductCatalogStoring {
             modelFile: CatalogEntry.modelFileName,
             fullModelFile: fullModel == nil ? nil : CatalogEntry.fullModelFileName,
             frontTurnDegrees: draft.frontTurnDegrees, planOutline: draft.planOutline,
-            outlineBounds: draft.outlineBounds, createdAt: date, updatedAt: date)
+            outlineBounds: draft.outlineBounds, selection: draft.selection, createdAt: date, updatedAt: date)
         try writeEntry(entry, in: temporary)
         guard rename(temporary.path, destination.path) == 0 else {
             throw .writeFailed(path: destination.path, reason: String(cString: strerror(errno)))

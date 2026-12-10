@@ -159,6 +159,24 @@ final class ListingJobTests {
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
     }
 
+    /// The selection read from the page is kept on the entry generated for it (decision 542).
+    @Test func aGeneratedEntryKeepsTheSelection() async throws {
+        let page = try Self.page("sectional-variants")
+        let setup = try setup(page: .success(page))
+        let job = job(setup, url: page.finalURL)
+        let review = try await job.read(extractionModel: nil)
+        let selection = try #require(review.listing.selection)
+        guard case .offerGeneration = await job.findModel().result else {
+            Issue.record("expected an offer")
+            return
+        }
+        let consent = try #require(await job.confirm(photo: 0))
+        let entry = try await job.generate(consent)
+        #expect(entry.selection == selection)
+        #expect(try catalog.entry(id: entry.id).selection == selection)
+        #expect(entry.productIdentifiers.contains { $0.key.hasPrefix("retailer:example.com:") })
+    }
+
     @Test func capReachedRefusesBeforeUpload() async throws {
         let setup = try setup(
             page: .success(try pageWithoutModel()),

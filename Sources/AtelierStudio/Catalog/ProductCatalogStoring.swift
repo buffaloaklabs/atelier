@@ -40,11 +40,14 @@ public struct CatalogEntryDraft: Sendable, Equatable {
     public var frontTurnDegrees: Double
     public var planOutline: [Vec2]?
     public var outlineBounds: OutlineBounds?
+    /// The variant chosen on the page (decision 542).
+    public var selection: ProductSelection?
 
     public init(
         identifiers: [ProductIdentifier], name: String, maker: String? = nil, dimensions: ItemSize? = nil,
         price: PriceSighting? = nil, productURL: String, photoURLs: [String] = [], provenance: CatalogProvenance,
-        frontTurnDegrees: Double = 0, planOutline: [Vec2]? = nil, outlineBounds: OutlineBounds? = nil
+        frontTurnDegrees: Double = 0, planOutline: [Vec2]? = nil, outlineBounds: OutlineBounds? = nil,
+        selection: ProductSelection? = nil
     ) {
         self.identifiers = identifiers
         self.name = name
@@ -57,6 +60,7 @@ public struct CatalogEntryDraft: Sendable, Equatable {
         self.frontTurnDegrees = frontTurnDegrees
         self.planOutline = planOutline
         self.outlineBounds = outlineBounds
+        self.selection = selection
     }
 }
 

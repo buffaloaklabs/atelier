@@ -91,6 +91,31 @@
             #expect(abs(measured.height - piece.size.height) < 0.005)
         }
 
+        /// The page's selection reaches the piece sheet and is saved with the piece (decision 542).
+        @Test func theSavedPieceKeepsTheSelection() async throws {
+            let url = URL(string: "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut")!
+            let (model, _) = try model(
+                ListingScript(
+                    page: "listings/pages/sectional-variants.page.json", withoutPageModels: true, generator: .none))
+            model.startListing(url: url)
+            await model.waitForListing()
+            let review = try #require(model.listingSheet?.review)
+            let selection = try #require(review.listing.selection)
+            model.continueToPlacing()
+            #expect(model.pieceSheet?.selection == selection)
+            model.updateForm { form in
+                form.set(.name, to: "Made-Up Sectional")
+                form.setKind(.sectional)
+                form.set(.width, to: "92")
+                form.set(.depth, to: "56")
+                form.set(.height, to: "33")
+                for field in form.proposed { form.confirm(field) }
+            }
+            try model.savePiece()
+            let piece = try #require(model.pieces.first { $0.name == "Made-Up Sectional" })
+            #expect(piece.selection == selection)
+        }
+
         /// A script with `cataloged` primes the catalog, so the listing finds its entry there (the catalog hit's
         /// screenshot; decision 451).
         @Test func aCatalogedScriptFindsTheEntryInTheCatalog() async throws {

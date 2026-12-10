@@ -32,6 +32,8 @@
             /// The waiting product from Send to Drawing Room this piece is made from, removed once it is saved
             /// (decision 506).
             var queuedListingID: UUID?
+            /// The variant chosen on the product page this piece is made from, saved with it (decision 542).
+            var selection: ProductSelection?
         }
 
         /// The sidebar's groups, owned first, then chosen, then considering, each by name, filtered by `piecesFilter`.
@@ -277,6 +279,7 @@
             }
             // A piece made from a product page keeps its catalog entry (decision 431).
             if let entryID = state.pendingModel?.listing?.entryID { draft.catalogEntryID = entryID }
+            if state.pieceID == nil { draft.selection = state.selection }
             let saved: Piece
             do {
                 if let id = state.pieceID, let stored = pieces.first(where: { $0.id == id }) {
