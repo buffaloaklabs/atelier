@@ -23,7 +23,7 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Capture/                Vision Pro and RoomPlan capture mirrors, their extractors, synthetic captures, ground truth
   Catalog/                A product's identity and what a page says of it: `ProductIdentifier` (GTIN, maker's part
                           number, ASIN, canonical URL), `Money`, `ProductPrice` (a price as written),
-                          `ProductDimensions` (a page's dimensions as written) and `SHA256Digest` (entry IDs; decision 430)
+                          `ProductDimensions` (a page's dimensions as written), `ProductSelection` and `Handedness` (the variant chosen on a page and its hand), `AppliedFinish` and `LabColor` (a finish applied to a piece's model; decision 541) and `SHA256Digest` (entry IDs; decision 430)
   Schema/                 `JSONSchema`, its validator, and every contract's schema
   Rules/                  The design rules: engine, `RuleConstants`, `RuleContext`, access points; `Hard/`, `Soft/`
   Placement/              `RoomDirections` (the yaws an item may take, "against a wall"), `WallSlots`, `RoomCorner`,
@@ -111,7 +111,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `ListingServices`, the seams (`ProductPageLoading`, `HTTPTransport`, `ModelPreparing`,
                           `ModelGenerating`, `GenerationSpending`, `SecretStore`, `LibrarySearching`, `PhotoSampling`,
                           `DatasetLooking`) and their stand-ins, `ListingParser` (a page to a `ProductListing`),
-                          `ListingProposal`, `ProductPhotoRanking`, `GenerationSettings`, `DatasetMatchIndex` and
+                          `ListingProposal`, `SelectionReader` (a page's selection, decision 542), `SelectionText` (it in words), `BuiltInFinish` (leg finishes, made-up colors), `ProductPhotoRanking`, `GenerationSettings`, `DatasetMatchIndex` and
                           `ScriptedListingServices` (a made-up listing replayed for tests and screenshots); Send to
                           Drawing Room's queue (decisions 501 to 515): `QueuedProductPage` (a captured page's file),
                           `ListingQueue` (the extension's write to the inbox, the app's collection into
