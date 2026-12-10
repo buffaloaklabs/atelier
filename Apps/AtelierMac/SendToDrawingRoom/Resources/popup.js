@@ -11,18 +11,17 @@ function show(text, kind) {
   status.className = kind || "";
 }
 
+// Safari may hide a tab's address until the extension is allowed on its site, so the popup never judges the address
+// itself: the injection runs, `activeTab` decides, and the native handler refuses a page whose address is not a web
+// page's. "Reads only web pages" is said only when Safari refuses the injection (decision 511, unverified until the
+// owner's hand check).
 async function send() {
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  const url = (tab && tab.url) || "";
-  if (!tab || !(url.startsWith("http:") || url.startsWith("https:"))) {
-    show("Drawing Room reads only web pages.", "failed");
-    return;
-  }
   let results;
   try {
     results = await browser.scripting.executeScript({ target: { tabId: tab.id }, files: ["ExtractProductPage.js"] });
   } catch (error) {
-    show("Safari did not let Send to Drawing Room read this page.", "failed");
+    show("Drawing Room reads only web pages, and Safari did not let it read this one.", "failed");
     return;
   }
   const page = results && results[0] ? results[0].result : null;
