@@ -33,8 +33,8 @@ public enum ListingQueueError: Error, Sendable, Equatable, CustomStringConvertib
         case .notAPage(let reason): "The page's reading is not one Drawing Room understands: \(reason)"
         case .notAWebPage: "Drawing Room keeps only web pages, whose addresses start http:// or https://."
         case .tooLarge(let bytes):
-            "The page is too large to keep: \(bytes / 1_048_576) MiB, over the limit of "
-                + "\(QueuedProductPage.maximumBytes / 1_048_576) MiB."
+            "The page is too large to keep: \(ListingQueue.kilobytes(Int64(bytes))), over the limit of "
+                + "\(ListingQueue.kilobytes(QueuedProductPage.maximumBytes))."
         case .newerVersion(let version): "It was written by a newer Drawing Room (version \(version))."
         case .writeFailed(let reason): "It could not be written: \(reason)"
         }
@@ -68,9 +68,13 @@ public struct ListingQueue: Sendable {
     // MARK: Sending
 
     /// The extension's half: decodes `pageJSON` (what `ExtractProductPage.js` returned), wraps it, and writes
-    /// `<inbox>/<id>.json` through `.<id>.json.tmp` and a rename, creating the inbox when it is missing.
+    /// `<inbox>/<id>.json` through `.<id>.json.tmp` and a rename, creating the inbox when it is missing. The cap is
+    /// checked on the file as written, the size `read` checks, so a page sent is never refused when it is collected;
+    /// the reading is refused before decoding only past twice the cap (decision 514).
     public static func send(pageJSON: Data, to inbox: URL, now: Date) throws(ListingQueueError) -> QueueReceipt {
-        guard pageJSON.count <= QueuedProductPage.maximumBytes else { throw .tooLarge(bytes: pageJSON.count) }
+        guard Int64(pageJSON.count) <= 2 * QueuedProductPage.maximumBytes else {
+            throw .tooLarge(bytes: pageJSON.count)
+        }
         let decoded: ProductPage
         do {
             decoded = try JSONDecoder().decode(ProductPage.self, from: pageJSON)
@@ -94,26 +98,34 @@ public struct ListingQueue: Sendable {
         public var moved: [UUID]
         /// One sentence per file that could not be read, moved to `queue/unreadable/`.
         public var problems: [String]
+        /// What the sidebar shows of each product moved, worked out while it was read (decision 509).
+        public var collected: [WaitingListing]
 
-        public init(moved: [UUID] = [], problems: [String] = []) {
+        public init(moved: [UUID] = [], problems: [String] = [], collected: [WaitingListing] = []) {
             self.moved = moved
             self.problems = problems
+            self.collected = collected
         }
     }
+
+    /// The reading `collect` and `WaitingListingStore` use: `ListingQueue.read`, or a test's.
+    typealias Reader = @Sendable (URL) -> Result<QueuedProductPage, Unreadable>
 
     /// Moves every `<name>.json` in the inbox (dot files, the extension's writes in progress, skipped) into `queue/`; a
     /// no-op with no inbox. A file that reads is copied to `queue/<id>.json` through a temporary file and a rename,
     /// then deleted from the inbox, never renamed across folders, since the data directory may be on another volume;
     /// one already in `queue/` is only deleted from the inbox. A file that does not read is moved to
-    /// `queue/unreadable/` with a sentence saying why, and never stops the rest (decision 501).
+    /// `queue/unreadable/` with a sentence saying why, and never stops the rest (decision 501); so is a link or a folder
+    /// named `*.json` (decision 510).
     public func collect() -> Collection {
+        collect(read: { ListingQueue.read($0) })
+    }
+
+    func collect(read: Reader) -> Collection {
         guard let inbox, PieceCatalog.FileKind.of(inbox) == .directory,
             let names = try? FileManager.default.contentsOfDirectory(atPath: inbox.path)
         else { return Collection() }
-        let candidates = names.sorted().filter {
-            !$0.hasPrefix(".") && $0.hasSuffix(".json")
-                && PieceCatalog.FileKind.of(inbox.appending(path: $0)) == .regular
-        }
+        let candidates = names.sorted().filter { !$0.hasPrefix(".") && $0.hasSuffix(".json") }
         guard !candidates.isEmpty else { return Collection() }
         do throws(ListingQueueError) {
             try ListingQueue.ensureFolder(queue)
@@ -123,7 +135,7 @@ public struct ListingQueue: Sendable {
         var collection = Collection()
         for name in candidates {
             let file = inbox.appending(path: name)
-            switch ListingQueue.read(file) {
+            switch read(file) {
             case .success(let queued):
                 let destination = queue.appending(path: queued.fileName)
                 if PieceCatalog.FileKind.of(destination) == .missing {
@@ -135,10 +147,14 @@ public struct ListingQueue: Sendable {
                         continue
                     }
                     collection.moved.append(queued.id)
+                    if let url = queued.pageURL {
+                        collection.collected.append(WaitingListing(queued, pageURL: url, file: destination))
+                    }
                 }
                 try? FileManager.default.removeItem(at: file)
             case .failure(let problem):
-                collection.problems.append(setAside(file, because: problem.reason))
+                collection.problems.append(
+                    setAside(file, from: ListingQueue.inboxFolderName + "/", because: problem.reason))
             }
         }
         return collection
@@ -176,25 +192,33 @@ public struct ListingQueue: Sendable {
         }
     }
 
-    /// A queue file read and checked: at most `maximumBytes`, a version this build reads, a web page's address.
-    static func read(_ file: URL) -> Result<QueuedProductPage, Unreadable> {
-        guard PieceCatalog.FileKind.of(file) == .regular else {
-            return .failure(Unreadable(reason: "it is not a regular file"))
+    /// A queue file read and checked: at most `maximumBytes`, a version this build reads, a web page's address. A read
+    /// that fails is tried once more before the file is called unreadable (decision 510).
+    static func read(_ file: URL, load: (URL) throws -> Data = { try Data(contentsOf: $0) }) -> Result<
+        QueuedProductPage, Unreadable
+    > {
+        switch PieceCatalog.FileKind.of(file) {
+        case .regular: break
+        case .directory: return .failure(Unreadable(reason: "it is a folder, not a file"))
+        case .missing, .other: return .failure(Unreadable(reason: "it is not a regular file"))
         }
+        let tooLarge = "it is larger than \(kilobytes(QueuedProductPage.maximumBytes))"
         if let size = try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int64,
             size > QueuedProductPage.maximumBytes
         {
-            return .failure(Unreadable(reason: "it is larger than \(QueuedProductPage.maximumBytes / 1_048_576) MiB"))
+            return .failure(Unreadable(reason: tooLarge))
         }
         let data: Data
         do {
-            data = try Data(contentsOf: file)
+            data = try load(file)
         } catch {
-            return .failure(Unreadable(reason: error.localizedDescription))
+            do {
+                data = try load(file)
+            } catch {
+                return .failure(Unreadable(reason: error.localizedDescription))
+            }
         }
-        guard data.count <= QueuedProductPage.maximumBytes else {
-            return .failure(Unreadable(reason: "it is larger than \(QueuedProductPage.maximumBytes / 1_048_576) MiB"))
-        }
+        guard data.count <= QueuedProductPage.maximumBytes else { return .failure(Unreadable(reason: tooLarge)) }
         if let version = try? JSONDecoder().decode(VersionProbe.self, from: data).schemaVersion,
             version > QueuedProductPage.currentSchemaVersion
         {
@@ -213,8 +237,9 @@ public struct ListingQueue: Sendable {
         return .success(queued)
     }
 
-    /// Moves `file` to `queue/unreadable/`, numbered on a clash, and says so in one sentence.
-    private func setAside(_ file: URL, because reason: String) -> String {
+    /// Moves `file` (a link or a folder as it is) to `queue/unreadable/`, numbered on a clash, and says so in one
+    /// sentence that names it under `folder`.
+    func setAside(_ file: URL, from folder: String, because reason: String) -> String {
         let name = file.lastPathComponent
         let unreadable = queue.appending(path: ListingQueue.unreadableFolderName)
         do {
@@ -228,10 +253,35 @@ public struct ListingQueue: Sendable {
             }
             try FileManager.default.moveItem(at: file, to: destination)
         } catch {
-            return "\(ListingQueue.inboxFolderName)/\(name) could not be read, and was left in place: \(reason)"
+            return "\(folder)\(name) could not be read, and was left in place: \(reason)"
         }
-        return
-            "\(ListingQueue.inboxFolderName)/\(name) could not be read and was moved to catalog/queue/unreadable/: \(reason)"
+        return "\(folder)\(name) could not be read and was moved to catalog/queue/unreadable/: \(reason)"
+    }
+
+    /// The files set aside in `queue/unreadable/`, by name.
+    public func unreadableFiles() -> [String] {
+        let folder = queue.appending(path: ListingQueue.unreadableFolderName)
+        guard PieceCatalog.FileKind.of(folder) == .directory,
+            let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path)
+        else { return [] }
+        return names.filter { !$0.hasPrefix(".") }.sorted()
+    }
+
+    /// Deletes every file set aside in `queue/unreadable/` (decision 510).
+    public func removeUnreadableFiles() throws(ListingQueueError) {
+        let folder = queue.appending(path: ListingQueue.unreadableFolderName)
+        for name in unreadableFiles() {
+            do {
+                try FileManager.default.removeItem(at: folder.appending(path: name))
+            } catch {
+                throw .writeFailed("\(name) could not be removed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    /// A size as a person reads it, in whole kilobytes of 1,024 bytes.
+    static func kilobytes(_ bytes: Int64) -> String {
+        "\((bytes / 1024).formatted(.number.locale(Locale(identifier: "en_US")))) KB"
     }
 
     /// Why a queue file does not read, in words.

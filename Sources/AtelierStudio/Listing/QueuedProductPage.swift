@@ -58,6 +58,10 @@ public struct QueuedProductPage: Codable, Sendable, Equatable, Identifiable {
 
     /// "Sent today", "Sent yesterday", "Sent 3 days ago": whole calendar days in `calendar` (decision 506).
     public func sentText(now: Date, calendar: Calendar = .current) -> String {
+        QueuedProductPage.sentText(sentAt: sentAt, now: now, calendar: calendar)
+    }
+
+    static func sentText(sentAt: Date, now: Date, calendar: Calendar) -> String {
         let days =
             calendar.dateComponents([.day], from: calendar.startOfDay(for: sentAt), to: calendar.startOfDay(for: now))
             .day ?? 0

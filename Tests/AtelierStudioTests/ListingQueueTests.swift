@@ -93,6 +93,35 @@ struct ListingQueueTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: inbox.path).isEmpty)
     }
 
+    /// The cap is the written file's: a page that just fits is sent, collected and listed, and one that does not is
+    /// refused at the send with sizes that differ (decision 514).
+    @Test func aPageThatIsSentIsNeverRefusedLater() throws {
+        let (queue, inbox) = try Self.temporaryQueue()
+        let base = ProductPage(finalURL: "https://shop.example.com/p/big", jsonLD: [""])
+        let overhead = try ListingQueue.encode(QueuedProductPage(sentAt: Self.fixedDate, page: base)).count
+        let fits = ProductPage(
+            finalURL: base.finalURL,
+            jsonLD: [String(repeating: "x", count: Int(QueuedProductPage.maximumBytes) - overhead - 16)])
+        let receipt = try ListingQueue.send(
+            pageJSON: try JSONEncoder().encode(fits), to: inbox, now: Self.fixedDate)
+        #expect(try Data(contentsOf: receipt.file).count <= Int(QueuedProductPage.maximumBytes))
+        let collection = queue.collect()
+        #expect(collection.moved.count == 1 && collection.problems.isEmpty)
+        #expect(queue.items().items.count == 1)
+        // Small values in many lines: under the cap as the script returns it, over it as written.
+        let lines = ProductPage(finalURL: base.finalURL, jsonLD: Array(repeating: "a", count: 1_000_000))
+        let json = try JSONEncoder().encode(lines)
+        #expect(json.count < Int(QueuedProductPage.maximumBytes))
+        #expect {
+            try ListingQueue.send(pageJSON: json, to: inbox, now: Self.fixedDate)
+        } throws: { error in
+            guard case .tooLarge(let bytes) = error as? ListingQueueError else { return false }
+            let text = (error as? ListingQueueError)?.description ?? ""
+            return bytes > Int(QueuedProductPage.maximumBytes) && text.hasSuffix("over the limit of 8,192 KB.")
+                && !text.contains("8,192 KB, over")
+        }
+    }
+
     @Test func theMadeUpQueueFixturesRead() throws {
         let files = try Self.fixtureQueueFiles()
         #expect(files.count == 3)
@@ -169,6 +198,40 @@ struct ListingQueueTests {
         try Data("{".utf8).write(to: inbox.appending(path: "bad.json"))
         _ = queue.collect()
         #expect(FileManager.default.fileExists(atPath: unreadable.appending(path: "bad-2.json").path))
+    }
+
+    /// A link or a folder named `*.json` is set aside with the unreadable files (decision 510).
+    @Test func aLinkOrAFolderNamedJSONIsSetAside() throws {
+        let (queue, inbox) = try Self.temporaryQueue()
+        let good = try #require(try Self.fixtureQueueFiles().first)
+        try FileManager.default.createSymbolicLink(
+            at: inbox.appending(path: "link.json"), withDestinationURL: good)
+        try FileManager.default.createDirectory(
+            at: inbox.appending(path: "folder.json"), withIntermediateDirectories: true)
+        let collection = queue.collect()
+        #expect(collection.moved.isEmpty)
+        #expect(collection.problems.count == 2)
+        #expect(collection.problems.contains { $0.contains("folder.json") && $0.contains("a folder, not a file") })
+        #expect(try FileManager.default.contentsOfDirectory(atPath: inbox.path).isEmpty)
+        #expect(Set(queue.unreadableFiles()) == ["link.json", "folder.json"])
+        #expect(FileManager.default.fileExists(atPath: good.path))
+    }
+
+    /// A read that fails once is tried again before the file is called unreadable (decision 510).
+    @Test func aReadIsTriedTwice() throws {
+        let file = try #require(try Self.fixtureQueueFiles().first)
+        let tries = ListingInboxWatcherTests.Count()
+        let flaky: (URL) throws -> Data = { url in
+            let first = tries.value.withLock { count -> Bool in
+                defer { count += 1 }
+                return count == 0
+            }
+            if first { throw CocoaError(.fileReadUnknown) }
+            return try Data(contentsOf: url)
+        }
+        #expect((try? ListingQueue.read(file, load: flaky).get()) != nil)
+        let broken: (URL) throws -> Data = { _ in throw CocoaError(.fileReadUnknown) }
+        #expect((try? ListingQueue.read(file, load: broken).get()) == nil)
     }
 
     /// After a crash between the copy and the inbox delete, or with two Drawing Rooms open: one waiting product.
