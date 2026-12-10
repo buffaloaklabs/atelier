@@ -63,7 +63,7 @@ struct SelectionPhotoMatchTests {
             text: "Made-Up Snow with Black Ash Legs - Left Hand Facing Chaise | snow-left.jpg",
             selection: Self.rightSnowWalnut)
         #expect(m.hand == .other && m.photoHand == .left && m.legs == false && m.fabric == true)
-        #expect(m.reason == "Left-hand chaise: mirrored after generating")
+        #expect(m.reason == "Left-hand chaise: to be mirrored")
     }
 
     @Test func wordsNamingNothingMatchNothing() {

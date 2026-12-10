@@ -22,7 +22,7 @@ public struct SelectionPhotoMatch: Sendable, Equatable {
     /// not describe a variant.
     public var fabric: Bool?
     /// What matched, in words, hand first ("Right-hand chaise, walnut legs"), or the other hand's
-    /// ("Left-hand chaise: mirrored after generating").
+    /// ("Left-hand chaise: to be mirrored").
     public var reason: String?
 
     public init(hand: Hand, photoHand: Handedness? = nil, legs: Bool? = nil, fabric: Bool? = nil, reason: String? = nil)
@@ -77,7 +77,7 @@ public struct SelectionPhotoMatch: Sendable, Equatable {
         case .other:
             if let photoHand {
                 reason =
-                    [photoHand.words, noun].compactMap { $0 }.joined(separator: " ") + ": mirrored after generating"
+                    [photoHand.words, noun].compactMap { $0 }.joined(separator: " ") + ": to be mirrored"
             }
         case .unknown:
             break

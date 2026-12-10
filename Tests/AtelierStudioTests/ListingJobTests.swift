@@ -197,7 +197,7 @@ final class ListingJobTests {
         #expect(offer.line(at: chosen) == "Right-hand chaise, walnut legs")
         let left = try #require(offer.photos.indices.first { offer.match(at: $0)?.photoHand == .left })
         #expect(offer.isMirroredAfter(left))
-        #expect(offer.line(at: left) == "Left-hand chaise: mirrored after generating")
+        #expect(offer.line(at: left) == "Left-hand chaise: to be mirrored")
     }
 
     @Test func aGenerationRemembersThePhotosHand() async throws {
