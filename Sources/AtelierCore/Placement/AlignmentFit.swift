@@ -463,8 +463,9 @@ struct FitScorer {
     }
 
     /// One refinement (ruling 4 of the plan, decision 521): the yaw moves by the weighted mean of the matched samples'
-    /// turns onto their detected lines, then the slide solves the matched lines' offsets by least squares. A slide the
-    /// lines cannot fix (all parallel) keeps its component along them.
+    /// turns onto their detected lines, then the slide solves the matched lines' offsets by least squares. When the
+    /// matched lines are all parallel the slide along them is unknown, so the transform is returned as it was: a new
+    /// yaw with the old slide would swing the plan about the room's origin.
     func refined(_ transform: AlignmentTransform) -> AlignmentTransform {
         let pairs = score(transform).pairs
         guard !pairs.isEmpty else { return transform }
@@ -495,9 +496,7 @@ struct FitScorer {
         }
         let determinant = a11 * a22 - a12 * a12
         let scale = max(a11 + a22, 1e-12)
-        guard determinant / (scale * scale) > 1e-6 else {
-            return AlignmentTransform(yawDegrees: yaw, translation: transform.translation)
-        }
+        guard determinant / (scale * scale) > 1e-6 else { return transform }
         let translation = Vec2(x: (b1 * a22 - a12 * b2) / determinant, z: (a11 * b2 - a12 * b1) / determinant)
         return AlignmentTransform(yawDegrees: yaw, translation: translation)
     }

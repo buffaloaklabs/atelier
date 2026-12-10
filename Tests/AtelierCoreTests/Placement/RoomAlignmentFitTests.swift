@@ -177,6 +177,18 @@ struct RoomAlignmentFitTests {
         #expect(fit.matchedWallCount == 2)
     }
 
+    /// With only parallel walls matched the slide along them is unknown, so refinement leaves the placement as it
+    /// was rather than swinging it about the room's origin (the Phase 1 review's M1).
+    @Test func refiningAlongParallelWallsLeavesThePlacement() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let opposite = try ["wall-1", "wall-3"].map { try #require(room.wall($0)) }
+        let turned = AlignmentTransform(yawDegrees: 0.7, translation: .zero)
+        let seen = opposite.map { Self.truth.apply(turned.apply($0.segment)) }
+        let scorer = FitScorer(plan: AlignmentPlan(room: room), detected: seen)
+        let start = AlignmentTransform(yawDegrees: Self.truth.yawDegrees, translation: Self.truth.translation)
+        #expect(scorer.refined(start) == start)
+    }
+
     @Test func nothingSeenSaysSo() throws {
         let room = try fixtureCatalog.room("living-rect")
         let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: [])
