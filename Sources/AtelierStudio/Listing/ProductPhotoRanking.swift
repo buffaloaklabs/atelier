@@ -40,11 +40,31 @@ public enum ProductPhotoRanking {
     }
 
     /// The photos' indexes, best first; ties keep the page's order.
-    public static func rank(_ stats: [PhotoStats]) -> [Int] {
-        stats.indices.sorted { a, b in
+    public static func rank(_ stats: [PhotoStats]) -> [Int] { rank(stats, matches: []) }
+
+    /// The photos' indexes, best first (decision 543): tiny photos last; then the selection's hand, an unknown hand,
+    /// the other hand; then the selection's legs, legs not named, other legs; then the fabric likewise; then clean
+    /// first, coverage nearest the ideal, the larger, and the page's order. `matches` is parallel to `stats`; a
+    /// missing or `nil` match is an unknown hand with nothing named.
+    public static func rank(_ stats: [PhotoStats], matches: [SelectionPhotoMatch?]) -> [Int] {
+        func match(_ index: Int) -> SelectionPhotoMatch? { matches.indices.contains(index) ? matches[index] : nil }
+        func handTier(_ index: Int) -> Int {
+            switch match(index)?.hand {
+            case .same: 0
+            case .other: 2
+            case .unknown, nil: 1
+            }
+        }
+        func tier(_ value: Bool?) -> Int { value == true ? 0 : value == nil ? 1 : 2 }
+        return stats.indices.sorted { a, b in
             let left = stats[a]
             let right = stats[b]
             if isTiny(left) != isTiny(right) { return !isTiny(left) }
+            if handTier(a) != handTier(b) { return handTier(a) < handTier(b) }
+            if tier(match(a)?.legs) != tier(match(b)?.legs) { return tier(match(a)?.legs) < tier(match(b)?.legs) }
+            if tier(match(a)?.fabric) != tier(match(b)?.fabric) {
+                return tier(match(a)?.fabric) < tier(match(b)?.fabric)
+            }
             if isClean(left) != isClean(right) { return isClean(left) }
             if isClean(left) {
                 let leftDistance = abs(left.coverage - idealCoverage)
@@ -59,7 +79,12 @@ public enum ProductPhotoRanking {
     }
 
     /// The best clean photo that is not tiny, or `nil` when none is clean.
-    public static func preselected(_ stats: [PhotoStats]) -> Int? {
-        rank(stats).first { isClean(stats[$0]) && !isTiny(stats[$0]) }
+    public static func preselected(_ stats: [PhotoStats]) -> Int? { preselected(stats, matches: []) }
+
+    /// The first clean photo that is not tiny in `rank(_:matches:)`'s order: a clean photo of the other hand is
+    /// preselected over an unclean one of the selection's hand only when no clean one of that hand exists, since
+    /// mirroring is exact and a cluttered photo is not (decision 543).
+    public static func preselected(_ stats: [PhotoStats], matches: [SelectionPhotoMatch?]) -> Int? {
+        rank(stats, matches: matches).first { isClean(stats[$0]) && !isTiny(stats[$0]) }
     }
 }
