@@ -74,8 +74,9 @@ public enum SyntheticPieceModel {
                 let reader = stage.definePrim(at: USDLayer.Path("\(look)/Coordinates"), type: USDToken("Shader"))
                 reader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
                     .setValue(USDToken("UsdPrimvarReader_float2"))
-                reader.makeAttribute(named: USDToken("inputs:varname"), as: .token, custom: false)
-                    .setValue(USDToken("st"))
+                // A string, as the shader's definition declares it, so the package passes `usdchecker --arkit`.
+                reader.makeAttribute(named: USDToken("inputs:varname"), as: .string, custom: false)
+                    .setValue("st")
                 reader.makeAttribute(named: USDToken("outputs:result"), as: .float2, custom: false)
                 let image = stage.definePrim(at: USDLayer.Path("\(look)/Image"), type: USDToken("Shader"))
                 image.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
