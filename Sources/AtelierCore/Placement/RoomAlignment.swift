@@ -69,14 +69,19 @@ public struct CornerAlignment: Sendable, Equatable {
     public var transform: AlignmentTransform
     /// The world distance between the two corners minus the plan's, in meters.
     public var distanceDifference: Double
-    /// Whether `distanceDifference` is over `RoomAlignment.cornerWarningDifference` either way, so the person is asked
-    /// to check that they pinched the right corners.
+    /// Whether the person is asked to check that they pinched the right corners, in the right order: the distance
+    /// differs by more than `RoomAlignment.cornerWarningDifference` either way, or `orderInDoubt`.
     public var needsCheck: Bool
+    /// Whether, against the detected walls given, the two corners pinched the other way round fit as well or better:
+    /// a pair pinched in the wrong order turns the plan 180° about their middle.
+    public var orderInDoubt: Bool
 
-    public init(transform: AlignmentTransform, distanceDifference: Double, needsCheck: Bool) {
+    public init(transform: AlignmentTransform, distanceDifference: Double, needsCheck: Bool, orderInDoubt: Bool = false)
+    {
         self.transform = transform
         self.distanceDifference = distanceDifference
         self.needsCheck = needsCheck
+        self.orderInDoubt = orderInDoubt
     }
 }
 
@@ -134,9 +139,29 @@ public enum RoomAlignment {
     }
 
     /// The transform that turns the plan pair's direction onto the world pair's and slides the plan pair's midpoint
-    /// onto the world pair's, so a difference in length is split between the two corners.
-    public static func fromCorners(plan: [Vec2], world: [Vec2]) throws(CornerAlignmentError) -> CornerAlignment {
+    /// onto the world pair's, so a difference in length is split between the two corners. With `walls`, the plan and
+    /// the walls detected so far, both orders of the pinched corners are scored as the fit scores a placement, and
+    /// `orderInDoubt` is set when the other order fits as well or better.
+    public static func fromCorners(
+        plan: [Vec2], world: [Vec2], walls: (plan: AlignmentPlan, detected: [DetectedWall])? = nil
+    ) throws(CornerAlignmentError) -> CornerAlignment {
         guard plan.count == 2, world.count == 2 else { throw .needTwoCorners }
+        let alignment = try placing(plan: plan, world: world)
+        guard let walls else { return alignment }
+        let detected = walls.detected.map(\.segment).filter { $0.length >= secondMinimumLength && $0.length.isFinite }
+        guard !detected.isEmpty else { return alignment }
+        let scorer = FitScorer(plan: walls.plan, detected: detected)
+        let swapped = try placing(plan: plan, world: [world[1], world[0]])
+        let given = scorer.score(alignment.transform).score
+        guard given > 0 || scorer.score(swapped.transform).score > 0 else { return alignment }
+        let inDoubt = scorer.score(swapped.transform).score >= given
+        return CornerAlignment(
+            transform: alignment.transform, distanceDifference: alignment.distanceDifference,
+            needsCheck: alignment.needsCheck || inDoubt, orderInDoubt: inDoubt)
+    }
+
+    /// `fromCorners` without the walls.
+    static func placing(plan: [Vec2], world: [Vec2]) throws(CornerAlignmentError) -> CornerAlignment {
         let planSpan = plan[1] - plan[0]
         let worldSpan = world[1] - world[0]
         guard planSpan.length >= minimumCornerDistance else { throw .tooClose(meters: planSpan.length) }

@@ -128,4 +128,22 @@ struct RoomAlignmentCornerTests {
         #expect(first.vertex == longest.start && second.vertex == longest.end)
         #expect(first.wallIDs.last == longest.id && second.wallIDs.first == longest.id)
     }
+
+    /// Two corners pinched the wrong way round turn the plan 180° about their middle; against detected walls the
+    /// other order fits better, and the alignment says so (the Phase 1 review's I3).
+    @Test func cornersPinchedInTheWrongOrderAreFlagged() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let (first, second) = try #require(RoomAlignment.defaultCornerPair(in: room))
+        let plan = [first.vertex, second.vertex]
+        let world = plan.map(Self.truth.apply)
+        let walls = (AlignmentPlan(room: room), DetectedWalls.seen(room, through: Self.truth))
+
+        let right = try RoomAlignment.fromCorners(plan: plan, world: world, walls: walls)
+        #expect(!right.orderInDoubt && !right.needsCheck)
+        let wrong = try RoomAlignment.fromCorners(plan: plan, world: [world[1], world[0]], walls: walls)
+        #expect(wrong.orderInDoubt && wrong.needsCheck)
+        // With no walls seen there is nothing to tell the orders apart by.
+        let unseen = try RoomAlignment.fromCorners(plan: plan, world: [world[1], world[0]], walls: (walls.0, []))
+        #expect(!unseen.orderInDoubt && !unseen.needsCheck)
+    }
 }
