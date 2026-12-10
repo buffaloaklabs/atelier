@@ -29,6 +29,9 @@
         /// The app group's `listing-queue/`, where Send to Drawing Room writes the pages it captures (decision 502);
         /// `nil` collects from no inbox.
         public var listingInbox: URL?
+        /// Makes the anchored viewer over the link, from `AtelierStudioModels` (decision 526); `nil` leaves the
+        /// stand-in that refuses.
+        public var makeAnchoredViewer: (@MainActor @Sendable () -> any AnchoredViewerSending)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -36,8 +39,10 @@
             endChildProcesses: @escaping @Sendable () async -> Void = {},
             killChildProcesses: @escaping @Sendable () -> Void = {},
             captureProcessor: (any CaptureProcessing)? = nil, listing: ListingServices? = nil,
-            secrets: (any SecretStore)? = nil, listingInbox: URL? = nil
+            secrets: (any SecretStore)? = nil, listingInbox: URL? = nil,
+            makeAnchoredViewer: (@MainActor @Sendable () -> any AnchoredViewerSending)? = nil
         ) {
+            self.makeAnchoredViewer = makeAnchoredViewer
             self.secrets = secrets
             self.listingInbox = listingInbox
             self.captureProcessor = captureProcessor
@@ -495,6 +500,9 @@
                 model.rememberedVisionPro = remembered
             }
             model.sendOptions = StudioLaunch.sendOptionMemory(for: options)
+            if let make = services.makeAnchoredViewer {
+                model.makeAnchoredViewer = make
+            }
             // A made-up processor under `--capture-processor`, so the launch runs no photogrammetry (decision 428).
             if let mode = options.captureProcessor {
                 model.captureProcessor = StandInCaptureProcessor(mode)
