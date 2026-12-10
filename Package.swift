@@ -112,6 +112,8 @@ let package = Package(
                 .target(name: "AtelierObjectCapture", condition: .when(platforms: [.macOS])),
                 // Add from Product Page's live services (decision 448).
                 .target(name: "AtelierListing", condition: .when(platforms: [.macOS])),
+                // The anchored viewer over the link (decision 526).
+                .target(name: "DrawingRoomLink", condition: .when(platforms: [.macOS])),
             ]
         ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
@@ -133,6 +135,8 @@ let package = Package(
                 "AtelierStudioModels", "AtelierDesignerTestSupport", "AtelierEvals",
                 // The stand-in `claude` behind `ClaudeCodeLanguageModel`; macOS only.
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
+                // `AnchoredViewer`'s tests over the memory network.
+                .target(name: "DrawingRoomLink", condition: .when(platforms: [.macOS])),
             ]
         ),
         .testTarget(
