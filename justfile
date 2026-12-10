@@ -198,6 +198,19 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-placing --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-generated.json" --listing-url "$product" --listing-stop placing
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-failed --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-blocked.json" --listing-url "$product" --listing-stop failed
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot settings-generation --fixture-house "$house" --room living-rect --layout good --listing-script "$listing.json" --generation-settings
+        # Send to Drawing Room's waiting list over made-up snapshots, each launch over a fresh copy because collecting
+        # moves them: never the owner's inbox or queue (decisions 502 and 507).
+        waiting_shot() {
+            local name="$1"
+            shift
+            rm -rf build/waiting-shot
+            mkdir -p build/waiting-shot/inbox
+            cp Fixtures/listings/queue/*.json build/waiting-shot/inbox/
+            ATELIER_DATA_DIR="$PWD/build/waiting-shot/data" TZ=America/Los_Angeles shot "$name" --fixture-house "$house" --room living-rect --layout good --listing-inbox "$PWD/build/waiting-shot/inbox" --now 2026-12-09T18:00:00Z "$@"
+        }
+        waiting_shot living-rect-waiting
+        waiting_shot living-rect-waiting-opened --listing-script "$listing.json" --open-waiting 1
+        waiting_shot living-rect-waiting-refused --listing-script "$listing.json" --open-waiting 2 --listing-stop failed
         # Items added by a click: a lamp on the coffee table and art on the wall over the sofa (decision 314).
         shot living-rect-add-lamp --fixture-house "$house" --room living-rect --layout good --add tableLamp@1.4,3.2
         shot living-rect-add-wall-art --fixture-house "$house" --room living-rect --layout good --add wallArt@1.8,4.8
