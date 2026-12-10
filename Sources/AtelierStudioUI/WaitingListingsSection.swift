@@ -46,8 +46,9 @@
                     Text(queued.displayName)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    // When it was sent first, so the narrow sidebar cuts the site rather than the age.
                     Text(
-                        "\(ProductPage.site(of: queued.page.finalURL)) · \(queued.sentText(now: model.waitingListingsClock()))"
+                        "\(queued.sentText(now: model.waitingListingsClock())) · \(ProductPage.site(of: queued.page.finalURL))"
                     )
                     .font(.caption)
                     .foregroundStyle(.secondary)
