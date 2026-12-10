@@ -92,6 +92,39 @@ struct PairingTests {
         #expect(mac.peerID == rig.identity.id && mac.peerName == "Made-up Vision Pro")
     }
 
+    /// The session key comes from the system's generator, never from the injected one, which makes only codes: a
+    /// generator that always says 0 is called once, for the code, and two pairings under it get different keys.
+    @Test func theKeyDoesNotComeFromTheInjectedGenerator() async throws {
+        let calls = Mutex(0)
+        let work = try temporaryFolder()
+        let network = MemoryLinkNetwork()
+        let identity = ServiceAdvert(id: UUID(), name: "Made-up Vision Pro")
+        let server = HeadsetLinkServer(
+            identity: identity, sessionListener: network.listener(), pairingListener: network.listener(),
+            keys: MemoryLinkKeyStore(), cache: ModelCache(folder: work.appending(path: "cache")), workFolder: work,
+            random: {
+                calls.withLock { $0 += 1 }
+                return 0
+            })
+        var events = server.events.makeAsyncIterator()
+        try await server.start()
+        let peer = LinkPeer(
+            id: identity.id, name: identity.name, offersPairing: true, service: identity.instanceName,
+            pairingService: identity.instanceName)
+        var keys: [Data] = []
+        for _ in 0..<2 {
+            let code = await server.offerPairing()
+            #expect(code.digits == "000000")
+            let record = try await AnchoredLinkConnector.pair(
+                code: code, with: peer, macID: UUID(), macName: "Made-up Mac", via: network,
+                keys: MemoryLinkKeyStore(), workFolder: work)
+            #expect(await events.next() == .paired(macName: "Made-up Mac"))
+            keys.append(record.key)
+        }
+        #expect(calls.withLock { $0 } == 2)
+        #expect(keys[0] != keys[1] && keys.allSatisfy { $0.count == 32 && $0 != Data(count: 32) })
+    }
+
     @Test func aWrongCodeFailsTheHandshake() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// What the headset's link server tells its app.
@@ -53,6 +54,7 @@ public actor HeadsetLinkServer {
         identity: ServiceAdvert, sessionListener: any LinkListening, pairingListener: any LinkListening,
         keys: any LinkKeyStore, cache: ModelCache, workFolder: URL, random: @escaping @Sendable () -> UInt64
     ) {
+        // `random` makes the six-digit codes alone, so tests can seed them; keys come from the system.
         self.identity = identity
         self.sessionListener = sessionListener
         self.pairingListener = pairingListener
@@ -160,17 +162,9 @@ public actor HeadsetLinkServer {
     private func pair(over stream: any ByteStream) async {
         let channel = LinkChannel(stream: stream, workFolder: workFolder)
         defer { Task { await channel.close() } }
-        var key = Data()
-        for _ in 0..<4 {
-            withUnsafeBytes(of: generator.next().bigEndian) { key.append(contentsOf: $0) }
-        }
-        var uuidBytes = [UInt8]()
-        for _ in 0..<2 {
-            withUnsafeBytes(of: generator.next().bigEndian) { uuidBytes.append(contentsOf: $0) }
-        }
-        uuidBytes[6] = uuidBytes[6] & 0x0F | 0x40
-        uuidBytes[8] = uuidBytes[8] & 0x3F | 0x80
-        let keyID = uuidBytes.withUnsafeBytes { UUID(uuid: $0.load(as: uuid_t.self)) }
+        // The session key comes from the system's generator, never from `random`, which makes only the code.
+        let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
+        let keyID = UUID()
         let offered = PairingRecord(peerID: identity.id, peerName: identity.name, keyID: keyID, key: key)
         do {
             try await channel.send(.pairingKey(offered))
