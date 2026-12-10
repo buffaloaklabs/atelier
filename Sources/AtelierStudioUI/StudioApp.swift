@@ -353,6 +353,14 @@
             }
         }
 
+        /// The waiting list's queue for a launch: the live inbox's, moved into the data directory's `catalog/queue/`,
+        /// for a launch that is neither a screenshot nor scripted; none otherwise, so no shot or scripted launch shows
+        /// or moves the owner's waiting products (decision 502).
+        static func waitingQueue(for options: StudioLaunchOptions, inbox: URL?) -> ListingQueue? {
+            guard options.screenshot == nil, options.listingScript == nil else { return nil }
+            return ListingQueue(inbox: inbox, queue: ListingQueue.queueURL(catalog: LocalProductCatalog.standardURL()))
+        }
+
         /// `--listing-url` taken to `--listing-stop` over the script's services (decision 451).
         @MainActor private static func runListing(_ url: URL, options: StudioLaunchOptions, model: StudioModel) async {
             let stop = options.listingStop ?? .review
@@ -480,6 +488,15 @@
                 }
             } else {
                 model.listingServices = services.listing
+            }
+            // Send to Drawing Room's waiting list (decisions 502 and 506), collected at launch and on activation.
+            if let queue = StudioLaunch.waitingQueue(for: options, inbox: StudioLaunch.services.listingInbox) {
+                model.startWaitingListings(queue: queue)
+                NotificationCenter.default.addObserver(
+                    forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+                ) { [weak model] _ in
+                    MainActor.assumeIsolated { model?.refreshWaitingListings() }
+                }
             }
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {

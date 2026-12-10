@@ -456,6 +456,17 @@
         /// The listing's step under way, which Cancel, the window's close and the quit cancel.
         @ObservationIgnored var listingTask: Task<Void, Never>?
 
+        // MARK: Send to Drawing Room's waiting list (`StudioModel+WaitingListings`)
+
+        /// The pages Send to Drawing Room captured, newest first (decision 506).
+        var waitingListings: [QueuedProductPage] = []
+        /// The queue they are read from; `nil` until the launch starts it, so no test reads an inbox by accident.
+        @ObservationIgnored var listingQueue: ListingQueue?
+        /// The watcher on the queue's inbox while the app runs (decision 502).
+        @ObservationIgnored var inboxWatcher: ListingInboxWatcher?
+        /// The clock the waiting list's "Sent …" reads: `--now`'s under a launch that gives it.
+        @ObservationIgnored var waitingListingsClock: @Sendable () -> Date = { Date() }
+
         /// The piece picker; `nil` when it is down (`StudioModel+PiecePicker`).
         var piecePicker: PiecePickerState?
         /// The checks the picker runs: `PieceFit.check` with its standard options; tests pass a stand-in.
