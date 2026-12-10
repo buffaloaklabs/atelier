@@ -147,9 +147,11 @@ public enum PieceFit {
     static func movedItems(_ log: [RepairEntry], in layout: Layout, tolerance: Double) -> [String] {
         let changed = Set(log.filter { $0.action != .kept && $0.action != .rejected }.map(\.itemID))
         let supports = Resting.supports(of: layout.items, tolerance: tolerance)
+        // A cycle of supports, which two thin surface items can form, is followed once (decision 517).
         func carried(_ id: String) -> Bool {
+            var seen: Set<String> = [id]
             var current = supports[id]
-            while let support = current {
+            while let support = current, seen.insert(support).inserted {
                 if changed.contains(support) { return true }
                 current = supports[support]
             }
@@ -158,16 +160,10 @@ public enum PieceFit {
         return layout.items.map(\.id).filter { changed.contains($0) && !carried($0) }
     }
 
+    /// Whether a locked item rests on `itemID`, read as `EditApplier` and repair read riders (`Resting.riders`), so a
+    /// cycle of supports ends (decision 517).
     private static func lockedRider(of itemID: String, in layout: Layout, tolerance: Double) -> Bool {
-        let supports = Resting.supports(of: layout.items, tolerance: tolerance)
-        return layout.items.contains { item in
-            guard item.locked else { return false }
-            var current = supports[item.id]
-            while let support = current {
-                if support == itemID { return true }
-                current = supports[support]
-            }
-            return false
-        }
+        let locked = Set(layout.items.filter(\.locked).map(\.id))
+        return Resting.riders(of: itemID, in: layout, tolerance: tolerance).contains { locked.contains($0) }
     }
 }
