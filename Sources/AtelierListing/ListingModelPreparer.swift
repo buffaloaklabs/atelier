@@ -5,8 +5,9 @@
 
     /// Fetches a page's own models and prepares the best (decisions 437, 438 and 440): links in P11's order, at most
     /// `maximumCandidates` downloaded, each at most `maximumBytes`. Each USDZ is tried alone; the GLBs that convert are
-    /// prepared together as levels of detail, as IKEA's are. A GLB that needs Draco compression is refused (decision
-    /// 440). A candidate's failure is a sentence and the next is tried.
+    /// prepared together as levels of detail, as IKEA's are. A GLB compressed with Draco is first rewritten as a plain
+    /// GLB in the work folder (`DracoGLB`, decision 516), since Apple's tools cannot read Draco. A candidate's failure
+    /// is a sentence and the next is tried.
     public struct ListingModelPreparer: ModelPreparing {
         public static let maximumCandidates = 8
         public static let maximumBytes: Int64 = 200 * 1024 * 1024
@@ -35,19 +36,29 @@
                     notes.append("\(Self.what(link)) (\(name)) has no web address that can be downloaded.")
                     continue
                 }
-                let file = workFolder.appending(path: "download-\(index).\(link.format.rawValue)")
+                let downloaded = workFolder.appending(path: "download-\(index).\(link.format.rawValue)")
                 progress("Downloading \(name)…")
                 do {
-                    try await transport.download(url, to: file, maximumBytes: Self.maximumBytes) { _ in }
+                    try await transport.download(url, to: downloaded, maximumBytes: Self.maximumBytes) { _ in }
                 } catch {
                     if error == .canceled { throw .canceled }
                     notes.append("\(Self.what(link)) (\(name)) could not be downloaded: \(error.description)")
                     continue
                 }
-                if Self.needsDraco(file) {
-                    notes.append(
-                        "\(Self.what(link)) (\(name)) uses Draco compression, which Apple's tools cannot read.")
-                    continue
+                var file = downloaded
+                if ModelConverter.kind(of: downloaded) == .glb, DracoGLB.declaresDraco(downloaded) {
+                    progress("Decoding \(name)…")
+                    let decoded = workFolder.appending(path: "decoded-\(index).glb")
+                    do {
+                        try DracoGLB.decode(downloaded, to: decoded)
+                    } catch {
+                        notes.append(
+                            "\(Self.what(link)) (\(name)) uses Draco compression and could not be decoded: "
+                                + error.description)
+                        continue
+                    }
+                    try? FileManager.default.removeItem(at: downloaded)
+                    file = decoded
                 }
                 progress("Converting \(name)…")
                 do {
@@ -90,7 +101,18 @@
             throw .noUsableModel(notes)
         }
 
-        public func prepare(file: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile {
+        public func prepare(file given: URL, workFolder: URL) async throws(ModelPreparationError) -> PreparedModelFile {
+            var file = given
+            if ModelConverter.kind(of: given) == .glb, DracoGLB.declaresDraco(given) {
+                file = workFolder.appending(path: "decoded.glb")
+                do {
+                    try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: true)
+                    try DracoGLB.decode(given, to: file)
+                } catch {
+                    let reason = (error as? DracoGLBError)?.description ?? error.localizedDescription
+                    throw .noUsableModel(["The model uses Draco compression and could not be decoded: \(reason)"])
+                }
+            }
             do {
                 let prepared = try LevelsOfDetail.prepare(candidates: [file], workFolder: workFolder)
                 return PreparedModelFile(
@@ -116,21 +138,6 @@
             case .modelViewer: return "The \(format) from the page's 3D viewer"
             case .jsonLD3DModel: return "The \(format) from the page's product record"
             }
-        }
-
-        /// Whether a GLB declares `KHR_draco_mesh_compression`, which `usdextract` cannot read.
-        static func needsDraco(_ file: URL) -> Bool {
-            guard ModelConverter.kind(of: file) == .glb, let handle = try? FileHandle(forReadingFrom: file) else {
-                return false
-            }
-            defer { try? handle.close() }
-            guard let header = try? handle.read(upToCount: 20), header.count == 20 else { return false }
-            let length = header[12..<16].enumerated().reduce(0) { $0 | Int($1.element) << (8 * $1.offset) }
-            guard length > 0, length < 64 * 1024 * 1024, let json = try? handle.read(upToCount: length),
-                let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
-            else { return false }
-            let used = (object["extensionsUsed"] as? [String] ?? []) + (object["extensionsRequired"] as? [String] ?? [])
-            return used.contains("KHR_draco_mesh_compression")
         }
     }
 #endif

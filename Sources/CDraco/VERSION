@@ -1,0 +1,25 @@
+Draco 1.5.9, the decoder only
+https://github.com/google/draco
+tag: 1.5.9
+commit: 554628821c3448319d7d4ae48db170b8c63e1aaf
+copied: 2026-12-10
+license: Apache License 2.0 (LICENSE, upstream's, byte for byte); AUTHORS is upstream's, kept with it. Upstream has no
+NOTICE file.
+
+src/draco/ holds upstream's src/draco/ files at that commit, byte for byte, and only these: the .cc files of the
+lists Draco's CMakeLists.txt builds its decoder from when the transcoder is off (draco_attributes,
+draco_compression_attributes_dec, draco_compression_attributes_pred_schemes_dec, draco_compression_bit_coders,
+draco_compression_decode, draco_compression_entropy, draco_compression_mesh_traverser, draco_compression_mesh_dec,
+draco_compression_options, draco_compression_point_cloud_dec, draco_core, draco_dec_config, draco_mesh,
+draco_metadata_dec, draco_metadata, draco_point_cloud, draco_points_common and draco_points_dec, each
+"_sources"), and the headers those files include, found with `clang++ -std=c++11 -M` (the texture headers among them
+are included by two files whose code is compiled only with the transcoder), plus core/draco_version.h. No encoder,
+JavaScript, tools, tests, glTF or other readers, or third_party code. Never edit them: replace them all from a new
+tag, the same way, and change `DracoGLBTests.vendoredVersionIsPinned` with the decision.
+
+generated/draco/draco_features.h is not upstream's source: it is the header Draco's CMake writes when configured with
+the defaults (`cmake -S draco -B build -G Ninja -DCMAKE_BUILD_TYPE=Release`), copied from build/draco/, defining
+the point cloud and mesh compression, normal encoding, both Edgebreakers, backwards compatibility and attribute
+deduplication.
+
+include/CDraco.h and shim/cdraco.cc are Drawing Room's own, not Draco's: a C interface Swift calls (decision 516).

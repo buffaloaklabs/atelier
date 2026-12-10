@@ -35,10 +35,19 @@ let package = Package(
         .target(name: "AtelierDesignerTestSupport", dependencies: ["AtelierDesigner"]),
         .target(name: "AtelierEvals", dependencies: ["AtelierCore", "AtelierDesigner"]),
         // The only target that imports USDKit: a room and a layout as a USDZ file for Quick Look; and a piece's models
-        // converted and simplified (decisions 437 and 438).
-        .target(name: "AtelierUSD", dependencies: ["AtelierCore", "CMeshOptimizer"]),
+        // converted and simplified (decisions 437 and 438),
+        // and a Draco-compressed GLB rewritten as a plain one (decision 516).
+        .target(name: "AtelierUSD", dependencies: ["AtelierCore", "CMeshOptimizer", "CDraco"]),
         // meshoptimizer v1.3, vendored unmodified with its MIT license (decision 436): `VERSION` names the commit.
         .target(name: "CMeshOptimizer", exclude: ["LICENSE.md", "VERSION"]),
+        // Draco 1.5.9's decoder, vendored unmodified with its Apache 2.0 license (decision 516): `VERSION` names the
+        // commit and the files; `generated/` holds the configuration header Draco's CMake writes, and `shim/` and
+        // `include/` Drawing Room's own C interface.
+        .target(
+            name: "CDraco",
+            exclude: ["LICENSE", "AUTHORS", "VERSION"],
+            cxxSettings: [.headerSearchPath("src"), .headerSearchPath("generated")]
+        ),
         // macOS only: SwiftPM cannot limit a target's platforms, so its sources sit inside `#if os(macOS)`.
         .target(
             name: "AtelierDevModels",
@@ -101,7 +110,7 @@ let package = Package(
         ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
         .testTarget(
-            name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore", "CMeshOptimizer"],
+            name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore", "CMeshOptimizer", "CDraco"],
             resources: [.copy("Resources")]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
         .testTarget(
