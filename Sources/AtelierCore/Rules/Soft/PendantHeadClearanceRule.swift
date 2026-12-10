@@ -4,14 +4,14 @@ import Foundation
 /// unless it hangs over furniture nobody walks under.
 ///
 /// A light's bottom is its `elevation`, which every contract gives as the item's bottom above the floor; a pendant's
-/// drop below the ceiling is the ceiling's height less its elevation and height, so the rule reads the elevation
-/// itself (decision 275). A light over a dining table, a coffee table, a desk, a bed or a seat (a sofa, loveseat,
-/// sectional, armchair, bench, ottoman, desk chair or dining chair), where nobody walks, may hang lower: Panero and
-/// Zelnik's loft note (section C2.3, "Sleeping Lofts/End Elevation", PDF page 309 of the owner's ebook) lets the
-/// clearance drop where the space below is used for dining or a desk rather than walked through. The share of the
-/// light's footprint those items' footprints cover, at most 1, exempts it in proportion, and the finding scores
-/// `1 − (1 − share) × (1 − height score)`. So a light sliding off a table toward a walkway is judged more and more
-/// fully, with no step. The kinds have no kitchen island; one would join them. `notApplicable` with no ceiling light.
+/// drop below the ceiling is the ceiling's height less its elevation and height, so the rule reads the elevation itself
+/// (decision 275). A light over a dining table, a coffee table, a desk, a bed or a seat (a sofa, loveseat, sectional,
+/// armchair, bench, ottoman, desk chair or dining chair), where nobody walks, may hang lower: Panero and Zelnik's loft
+/// note (section C2.3, "Sleeping Lofts/End Elevation") lets the clearance drop where the space below is used for dining
+/// or a desk rather than walked through. The share of the light's footprint those items' footprints cover, at most 1,
+/// exempts it in proportion, and the finding scores `1 − (1 − share) × (1 − height score)`. So a light sliding off a
+/// table toward a walkway is judged more and more fully, with no step. The kinds have no kitchen island; one would join
+/// them. `notApplicable` with no ceiling light.
 public struct PendantHeadClearanceRule: DesignRule {
     public let id: RuleID = "pendantHeadClearance"
     public let name = "Pendant head clearance"

@@ -53,9 +53,8 @@ public struct RuleConstants: Sendable, Equatable {
 
     /// The narrowest walkway from an entry to an item's use zone: 0.61 m (24″). Source: spec section 6,
     /// `passageConnectivity`; Panero and Zelnik, *Human Dimension & Interior Space* (1979), the 24 in circulation zone
-    /// of its residential drawings (section C2.1, "Corner Lounge Seating with Circulation", PDF page 256 of the owner's
-    /// ebook, which prints no book page; C2.2, "Minimum Dining Area Width", PDF page 287; C2.3, "Twin Bed/Clearances
-    /// and Dimensions", PDF page 296).
+    /// of its residential drawings (section C2.1, "Corner Lounge Seating with Circulation"; C2.2, "Minimum Dining Area
+    /// Width"; C2.3, "Twin Bed/Clearances and Dimensions").
     public var minimumPassageWidth = 0.61
 
     /// The side of a clearance-field cell: 0.05 m (about 2″). A `RuleContext` uses 0.05 m instead when this lies
@@ -73,8 +72,7 @@ public struct RuleConstants: Sendable, Equatable {
     /// The narrowest gap on the last step from a walkway to an access point, inside the grown use zone, such as the
     /// legroom between a sofa and its coffee table: 0.35 m (14″). Source: spec section 6, "Reaching an item"; confirmed
     /// in kind by Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C3.3, Reception Spaces,
-    /// "Reception Room Seating" (PDF pages 397–398 of the owner's ebook, which prints no book page): 15 in in front of
-    /// a seat lets the larger person sidestep past, an inch more.
+    /// "Reception Room Seating": 15 in in front of a seat lets the larger person sidestep past, an inch more.
     public var sidleWidth = 0.35
 
     /// Beds at least this wide are reached from both long sides, narrower ones from one: 1.3 m (about 4′ 3″).
@@ -91,9 +89,8 @@ public struct RuleConstants: Sendable, Equatable {
 
     /// `primaryWalkway`: the widest path between entries and from the main entry to each zone, ideally at least 0.91 m
     /// (36″) and acceptably at least 0.61 m (24″). Source: spec section 6; Panero and Zelnik, *Human Dimension &
-    /// Interior Space* (1979), section C8.1, horizontal circulation spaces (PDF page 574 of the owner's ebook, which
-    /// prints no book page): 36 in suggested for a single lane, and the 24 in circulation zone of its residential
-    /// drawings (`minimumPassageWidth`).
+    /// Interior Space* (1979), section C8.1, horizontal circulation spaces: 36 in suggested for a single lane, and the
+    /// 24 in circulation zone of its residential drawings (`minimumPassageWidth`).
     public var primaryWalkwayIdeal = 0.91...Double.infinity
     public var primaryWalkwayAcceptable = 0.61...Double.infinity
 
@@ -117,14 +114,13 @@ public struct RuleConstants: Sendable, Equatable {
     /// `sofaBackToEntry`: the clear floor from the back of a sofa, loveseat or sectional to the main entry's approach
     /// area (`doorApproachDepth` in from the opening), where the area lies straight behind the seat: ideally at least
     /// 0.91 m (36″), scoring 0 at 0.61 m (24″). Source: Kristen Wolff (Brandon Architects), in Homes & Gardens, "The 10
-    /// commandments for arranging living room furniture": "You should never walk directly into the back of a sofa", with
-    /// at least 36 in kept for main circulation; Kelly Hoppen, in Ideal Home: "What you don't want is to walk into the
-    /// back of a sofa if you can help it" (the four-rules research of 2026-12-02). No source gives a distance from a door
-    /// to a sofa's back; the figures match Panero and Zelnik, *Human Dimension & Interior Space* (1979): 36 in suggested
-    /// for a single lane of circulation (section C8.1, horizontal circulation spaces, PDF page 574 of the owner's ebook,
-    /// which prints no book page) and the 24 in circulation zone of its residential drawings (C2.1, "Corner Lounge
-    /// Seating with Circulation", PDF page 256). Applying them to the floor between a sofa's back and a door's approach
-    /// is interpretation.
+    /// commandments for arranging living room furniture": "You should never walk directly into the back of a sofa",
+    /// with at least 36 in kept for main circulation; Kelly Hoppen, in Ideal Home: "What you don't want is to walk into
+    /// the back of a sofa if you can help it" (the four-rules research of 2026-12-02). No source gives a distance from
+    /// a door to a sofa's back; the figures match Panero and Zelnik, *Human Dimension & Interior Space* (1979): 36 in
+    /// suggested for a single lane of circulation (section C8.1, horizontal circulation spaces) and the 24 in
+    /// circulation zone of its residential drawings (C2.1, "Corner Lounge Seating with Circulation"). Applying them to
+    /// the floor between a sofa's back and a door's approach is interpretation.
     public var sofaBackEntryIdeal = 0.91...Double.infinity
     public var sofaBackEntryAcceptable = 0.61...Double.infinity
 
@@ -147,11 +143,11 @@ public struct RuleConstants: Sendable, Equatable {
 
     /// `coffeeTableGap`: sofa front edge to the coffee table, ideally 0.36–0.46 m (14–18″), scoring 0 under 0.30 m
     /// (12″) and over 0.51 m (20″). Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.1,
-    /// "Lounge Seating/Clearances" and "…/Clearance Relationships" (PDF pages 257–258 of the owner's ebook, which
-    /// prints no book page): 16–18 in from a seat's front to the table, the reach it prefers to room to walk through,
-    /// and section C3.3, Reception Spaces, "Reception Room Seating" (PDF pages 397–398), 15–18 in; Merrell et al.
-    /// (SIGGRAPH 2011) give the same 16–18 in. Widened to 14 in by Houzz, Apartment Therapy and Homes & Gardens, with
-    /// Houzz's "at least 12 in, less than 18–20 in" for the limits (the design sources study, B4).
+    /// "Lounge Seating/Clearances" and "…/Clearance Relationships": 16–18 in from a seat's front to the table, the
+    /// reach it prefers to room to walk through, and section C3.3, Reception Spaces, "Reception Room Seating", 15–18
+    /// in; Merrell et al. (SIGGRAPH 2011) give the same 16–18 in. Widened to 14 in by Houzz, Apartment Therapy and
+    /// Homes & Gardens, with Houzz's "at least 12 in, less than 18–20 in" for the limits (the design sources study,
+    /// B4).
     public var coffeeTableGapIdeal = 0.36...0.46
     public var coffeeTableGapAcceptable = 0.30...0.51
 
@@ -159,11 +155,11 @@ public struct RuleConstants: Sendable, Equatable {
     /// beside that side: ideally at least 0.38 m (15″), scoring 0 at contact, 0.01 m (about ⅜″),
     /// `containmentTolerance`. Side tables and nightstands, which belong beside a seat (2 to 6 in from the arm: Evan
     /// Clabots and Laura Lubin, in Homes & Gardens), are not judged. Source: Panero and Zelnik, *Human Dimension &
-    /// Interior Space* (1979), section C3.3, Reception Spaces, "Reception Room Seating" (the owner's ebook, PDF pages
-    /// 397–398, which print no book page): 15 in in front of a seat lets the larger person sidestep past, the nearest
-    /// figure for where a gap stops being a dead slot and becomes usable. The book, like every source in the four-rules
-    /// research of 2026-12-02, gives no clearance between a seat's side and a table: every drawing puts the coffee
-    /// table ahead of the seats, so applying the figure to a seat's side, and the 0.01 m, are interpretation.
+    /// Interior Space* (1979), section C3.3, Reception Spaces, "Reception Room Seating": 15 in in front of a seat lets
+    /// the larger person sidestep past, the nearest figure for where a gap stops being a dead slot and becomes usable.
+    /// The book, like every source in the four-rules research of 2026-12-02, gives no clearance between a seat's side
+    /// and a table: every drawing puts the coffee table ahead of the seats, so applying the figure to a seat's side,
+    /// and the 0.01 m, are interpretation.
     public var seatSideTableGapIdeal = 0.38...Double.infinity
     public var seatSideTableGapAcceptable = 0.01...Double.infinity
 
@@ -175,12 +171,12 @@ public struct RuleConstants: Sendable, Equatable {
     /// `conversationDistance`: between the centers of two seats in one conversation or media zone, comfortably 1.2–2.1
     /// m (4′–6′ 11″), scoring 0 at 0.91 m (3′) and at 2.7 m (8′ 10″) and beyond. The sources warn above 2.44 m (8′),
     /// where the score reads 0.43. Source: Merrell et al. (SIGGRAPH 2011), "roughly four to eight feet apart"; Panero
-    /// and Zelnik, *Human Dimension & Interior Space* (1979), section C2.1, "Lounge Seating/Clearances" (PDF page 257
-    /// of the owner's ebook, which prints no book page): 84–112 in between two lounge chairs across a coffee table as
-    /// the maximum for conversation, which brackets the 2.7 m limit; Hall's social-close zone, 1.2–2.1 m; Sommer
-    /// (1962), about 1.7 m for comfortable conversation face to face; the 2.7 m limit is the top of houseplanshelper's
-    /// head-to-head maximum and the 0.91 m floor Apartment Therapy's "no less than 3 feet" (the design sources study,
-    /// B5). Measuring between centers rather than front edges follows the study; the 0.91 m floor is interpretation.
+    /// and Zelnik, *Human Dimension & Interior Space* (1979), section C2.1, "Lounge Seating/Clearances": 84–112 in
+    /// between two lounge chairs across a coffee table as the maximum for conversation, which brackets the 2.7 m limit;
+    /// Hall's social-close zone, 1.2–2.1 m; Sommer (1962), about 1.7 m for comfortable conversation face to face; the
+    /// 2.7 m limit is the top of houseplanshelper's head-to-head maximum and the 0.91 m floor Apartment Therapy's "no
+    /// less than 3 feet" (the design sources study, B5). Measuring between centers rather than front edges follows the
+    /// study; the 0.91 m floor is interpretation.
     public var conversationDistanceIdeal = 1.2...2.1
     public var conversationDistanceAcceptable = 0.91...2.7
 
@@ -236,9 +232,9 @@ public struct RuleConstants: Sendable, Equatable {
 
     /// `bedSideAccess`: clear width beside each accessed side of a bed, ideally at least 0.76 m (30″), scoring
     /// `twoTierKneeScore` at `bedSideKnee` and 0 at 0.46 m (18″). Source: Panero and Zelnik, *Human Dimension &
-    /// Interior Space* (1979), section C2.3, "Single Bed/Clearances and Dimensions" (PDF pages 298–299 of the owner's
-    /// ebook, which prints no book page): 26 to 30 in beside a bed about 24 in high to make it, the upper figure taken
-    /// (decision 272). The acceptable 0.46 m is spec section 6's, which the book does not support.
+    /// Interior Space* (1979), section C2.3, "Single Bed/Clearances and Dimensions": 26 to 30 in beside a bed about 24
+    /// in high to make it, the upper figure taken (decision 272). The acceptable 0.46 m is spec section 6's, which the
+    /// book does not support.
     public var bedSideIdeal = 0.76...Double.infinity
     public var bedSideAcceptable = 0.46...Double.infinity
 
@@ -360,9 +356,9 @@ public struct RuleConstants: Sendable, Equatable {
     public var sofaWalkwayBehindAcceptable = 0.60...Double.infinity
 
     /// `frontIsOpen`: the clear floor a bookshelf or other shelving needs in front of it to score 1: 0.76 m (30″).
-    /// Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.1, "Wall Unit/Access by Female"
-    /// (PDF pages 260–261 of the owner's ebook, which prints no book page): 30 in, the smallest of its figures for a
-    /// kneeling person reaching low storage, which it gives for a cabinet with doors (decision 272).
+    /// Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.1, "Wall Unit/Access by
+    /// Female": 30 in, the smallest of its figures for a kneeling person reaching low storage, which it gives for a
+    /// cabinet with doors (decision 272).
     public var frontUseDepthShelving = 0.76
 
     /// `frontIsOpen`: the knee of shelving's two tiers, 0.61 m (24″), the use depth before decision 272; it scores 0 at
@@ -373,8 +369,8 @@ public struct RuleConstants: Sendable, Equatable {
 
     /// `frontIsOpen`: the clear floor a dresser needs in front of it to score 1, for its drawers and the person opening
     /// them: 1.07 m (42″). Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.3,
-    /// "Dresser/Bed Clearances" (PDF pages 303–304 of the owner's ebook, which prints no book page): 42 to 48 in from a
-    /// dresser's front to the bed, the lower figure taken, as are Dimensions.com's 1.07–1.22 m (decision 272).
+    /// "Dresser/Bed Clearances": 42 to 48 in from a dresser's front to the bed, the lower figure taken, as are
+    /// Dimensions.com's 1.07–1.22 m (decision 272).
     public var frontUseDepthDresser = 1.07
 
     /// `frontIsOpen`: the knee of a dresser's two tiers, 0.91 m (36″), the use depth before decision 272; it scores 0
@@ -432,8 +428,7 @@ public struct RuleConstants: Sendable, Equatable {
 
     /// `deskChairClearance`: clear floor behind a desk's chair side, ideally at least 0.91 m (36″), acceptably at least
     /// 0.76 m (30″). Source: spec section 6; the acceptable 0.76 m is Panero and Zelnik, *Human Dimension & Interior
-    /// Space* (1979)'s minimum chair clearance zone behind a desk in a general office (section C3.2, PDF page 358 of
-    /// the owner's ebook, which prints no book page).
+    /// Space* (1979)'s minimum chair clearance zone behind a desk in a general office (section C3.2).
     public var deskChairClearanceIdeal = 0.91...Double.infinity
     public var deskChairClearanceAcceptable = 0.76...Double.infinity
 
@@ -458,10 +453,9 @@ public struct RuleConstants: Sendable, Equatable {
 
     /// `diningClearance`: clear floor from a dining table's edge to the nearest wall or item other than its chairs,
     /// ideally at least 0.91 m (36″), acceptably at least 0.76 m (30″). Source: spec section 6; Panero and Zelnik,
-    /// *Human Dimension & Interior Space* (1979), section C2.2, "Minimum Chair Clearance/No Circulation" (PDF page 284
-    /// of the owner's ebook, which prints no book page): 36 in for every chair movement through a meal with nobody
-    /// passing, and 30–36 in to reach and pull out a chair (PDF page 277). Where a walkway passes behind the diners
-    /// this is the knee of `diningClearanceWalkwayIdeal`'s two tiers (decision 273).
+    /// *Human Dimension & Interior Space* (1979), section C2.2, "Minimum Chair Clearance/No Circulation": 36 in for
+    /// every chair movement through a meal with nobody passing, and 30–36 in to reach and pull out a chair. Where a
+    /// walkway passes behind the diners this is the knee of `diningClearanceWalkwayIdeal`'s two tiers (decision 273).
     public var diningClearanceIdeal = 0.91...Double.infinity
     public var diningClearanceAcceptable = 0.76...Double.infinity
 
@@ -469,8 +463,8 @@ public struct RuleConstants: Sendable, Equatable {
     /// at least 1.22 m (48″), scoring `twoTierKneeScore` at `diningClearanceIdeal`'s 0.91 m and 0 at
     /// `diningClearanceAcceptable`'s 0.76 m. The band behind a diner in which a route counts reaches this far from the
     /// table's edge. Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.2: 48 in the
-    /// minimum for one lane of circulation behind a seated diner ("Minimum Dining Area Width", PDF page 287 of the
-    /// owner's ebook, which prints no book page; the text on PDF pages 274 and 277) (decisions 272 and 273).
+    /// minimum for one lane of circulation behind a seated diner ("Minimum Dining Area Width", and its text) (decisions
+    /// 272 and 273).
     public var diningClearanceWalkwayIdeal = 1.22...Double.infinity
 
     /// `diningClearance`: how long a stretch of the room's route between two entries must run through the band behind a
@@ -488,12 +482,12 @@ public struct RuleConstants: Sendable, Equatable {
     public var lampReach = 1.2
 
     /// `ceilingLightCentered`: a ceiling light judged against a dining table, as every light is against every dining
-    /// table whatever its zone, hangs over the table's center: its offset from the center is ideally at most 0.08 m (3″) each way, scoring 0 at 0.15 m (6″) across the table and 0.30 m
-    /// (12″) along it. Source: Heather Mastrangeli (Innovatus Design), in Bob Vila: "Center the light on the dining
-    /// table", with a fixture no wider than the table less 12 in, so 6 in inside each edge (the four-rules research of
-    /// 2026-12-02); Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.2, "Minimum Dining Area
-    /// Width" (PDF page 287 of the owner's ebook, which prints no book page), draws the fixture on the table's center
-    /// line, with no tolerance. The 0.08 m ideal and the 0.30 m along the table are interpretation.
+    /// table whatever its zone, hangs over the table's center: its offset from the center is ideally at most 0.08 m
+    /// (3″) each way, scoring 0 at 0.15 m (6″) across the table and 0.30 m (12″) along it. Source: Heather Mastrangeli
+    /// (Innovatus Design), in Bob Vila: "Center the light on the dining table", with a fixture no wider than the table
+    /// less 12 in, so 6 in inside each edge (the four-rules research of 2026-12-02); Panero and Zelnik, *Human
+    /// Dimension & Interior Space* (1979), section C2.2, "Minimum Dining Area Width", draws the fixture on the table's
+    /// center line, with no tolerance. The 0.08 m ideal and the 0.30 m along the table are interpretation.
     public var ceilingLightTableOffsetIdeal = 0.0...0.08
     public var ceilingLightTableAcrossAcceptable = 0.0...0.15
     public var ceilingLightTableAlongAcceptable = 0.0...0.30
@@ -509,14 +503,13 @@ public struct RuleConstants: Sendable, Equatable {
 
     /// `pendantHeadClearance`: the height of a ceiling light's bottom above the floor where people walk under it,
     /// ideally at least 2.13 m (7′ 0″), scoring 0 at 1.93 m (6′ 4″). Source: Panero and Zelnik, *Human Dimension &
-    /// Interior Space* (1979), section C2.3, "Sleeping Lofts/End Elevation" (PDF pages 307–309 of the owner's ebook,
-    /// which prints no book page): 84 in, the minimum clearance "based upon codes" for walking under an overhead
-    /// obstruction, which they say may be lower where the space under it is not walked through; the International
-    /// Residential Code's 7 ft minimum ceiling in habitable rooms and hallways (R305.1, through the City of Boise's
-    /// handout #434); Kichler's and Visual Comfort's 7 ft in entries, living rooms and bedrooms. The 1.93 m is the
-    /// code's lowest allowance for an obstruction below a basement ceiling (R305.1, exception 3), about the stature of
-    /// the 99th-percentile man of the book's 1960–62 survey with shoes (table 2B, "Stature", PDF page 180); taking it
-    /// as the zero is interpretation (the pendant research of 2026-12-02, decision 275).
+    /// Interior Space* (1979), section C2.3, "Sleeping Lofts/End Elevation": 84 in, the minimum clearance "based upon
+    /// codes" for walking under an overhead obstruction, which they say may be lower where the space under it is not
+    /// walked through; the International Residential Code's 7 ft minimum ceiling in habitable rooms and hallways
+    /// (R305.1, through the City of Boise's handout #434); Kichler's and Visual Comfort's 7 ft in entries, living rooms
+    /// and bedrooms. The 1.93 m is the code's lowest allowance for an obstruction below a basement ceiling (R305.1,
+    /// exception 3), about the stature of the 99th-percentile man of the book's 1960–62 survey with shoes (table 2B,
+    /// "Stature"); taking it as the zero is interpretation (the pendant research of 2026-12-02, decision 275).
     public var pendantClearanceIdeal = 2.13...Double.infinity
     public var pendantClearanceAcceptable = 1.93...Double.infinity
 
@@ -604,9 +597,9 @@ public struct RuleConstants: Sendable, Equatable {
     /// The solver's `around`: the pitch it seats dining chairs at first, center to center along a side: 0.76 m (30″).
     /// Where a table's sides cannot seat every chair at it, `around` falls back to the chair's width plus
     /// `diningChairGap`, 0.60–0.65 m for chairs 0.45–0.50 m wide, about the book's minimal 24 in; the table's sizing
-    /// lists the length at that pitch first and the length at this one second. No rule reads it. Source: Panero and Zelnik, *Human Dimension & Interior Space* (1979), section C2.2, "Optimum Place
-    /// Setting" and "Minimum Place Setting" (PDF pages 266–269 of the owner's ebook, which prints no book page): 30 in
-    /// of table edge per diner optimal, 24 in minimal (decision 274).
+    /// lists the length at that pitch first and the length at this one second. No rule reads it. Source: Panero and
+    /// Zelnik, *Human Dimension & Interior Space* (1979), section C2.2, "Optimum Place Setting" and "Minimum Place
+    /// Setting": 30 in of table edge per diner optimal, 24 in minimal (decision 274).
     public var diningChairPitch = 0.76
 
     /// Where the solver hangs a wall-mounted item's center: 1.3 m (about 4′ 3″) above the floor, between a seated

@@ -10,6 +10,9 @@ Drawing Room (codename Atelier) designs room layouts that deterministic design r
 Package.swift             One SwiftPM package: AtelierCore, AtelierDesigner, AtelierDesignerTestSupport, AtelierDevModels,
                           AtelierEvals, AtelierUSD, AtelierCLIKit, atelier, AtelierStudio, AtelierStudioUI,
                           AtelierStudioModels, AtelierObjectCapture, AtelierListing, CMeshOptimizer
+LICENSE, NOTICE           The GNU AGPL v3, verbatim, and the copyright notice (decision 480)
+THIRD_PARTY_LICENSES.md   Each dependency's license
+CLA.md                    The contributor license agreement, based on the Apache ICLA (decision 481)
 Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, schema, rules, renderer
   Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, clearance field,
                           `PlanOutline` (a piece's silhouette from above, traced from triangles; `PieceOutline`) and
@@ -330,8 +333,11 @@ docs/quick-look-checkpoint.md  The owner's steps for checking an exported room a
 - Because +z points down the page, "counterclockwise as seen from above" is a **negative** shoelace sum over (x, z), and `Vec2.cross` is negative for a counterclockwise turn.
 - Models never measure. Every number a model sees is computed by Core, and every number a model returns is re-measured by Core.
 - No private data in git. The repo may become public: fixtures are made up, and real scans, camera frames, eval runs and ratings live under `ATELIER_DATA_DIR` (default `~/Library/Application Support/Atelier`).
+- Privacy checks (decision 482): the `pre-commit` hooks `private-terms` and `private-terms-msg` run the owner's `private-terms-check`, which refuses staged added lines and commit messages holding a term from the owner's private term list, kept outside every repo (`PRIVATE_TERMS_FILE`, default `$HOME/.config/private-terms/terms.txt`); never print the list's terms, and never commit the list. `HomeFolderPathTests` fails on a home-folder path in a tracked file; write a generic path (`~/Desktop`, `path/to/atelier`) instead of the owner's.
+- The local branch `local-only/m1-capture-history` holds device identifiers in its history: never push it. When the repo goes public, push only `main` (decision 482).
 - Meters and degrees in every contract and computation. Feet and inches only in text shown to a person.
-- Dependencies: `swift-argument-parser`, `ClaudeForFoundationModels` (pinned exactly), Yams (pinned exactly, a dependency of `AtelierCore` alone, for YAML front matter) and meshoptimizer v1.3, vendored unmodified with its MIT license in `Sources/CMeshOptimizer/` (its `VERSION` names the commit, `MeshOptimizerVersionTests` pins it, and only `AtelierUSD` uses it; decision 436). Ask before adding anything else.
+- Dependencies: `swift-argument-parser`, `ClaudeForFoundationModels` (pinned exactly), Yams (pinned exactly, a dependency of `AtelierCore` alone, for YAML front matter) and meshoptimizer v1.3, vendored unmodified with its MIT license in `Sources/CMeshOptimizer/` (its `VERSION` names the commit, `MeshOptimizerVersionTests` pins it, and only `AtelierUSD` uses it; decision 436). Ask the owner before adding any dependency, vendored code included.
+- Licensing: Drawing Room is under the GNU AGPL v3 (`LICENSE`; decision 480). Never add a dependency or vendored code under a license incompatible with it: nothing GPLv2-only, and no proprietary SDK beyond Apple's system frameworks. A new dependency gets a row in `THIRD_PARTY_LICENSES.md`, checked against its own license file. Contributions come only from signers of `CLA.md` (decision 481).
 - Unit tests never call a real model: they use `ScriptedLanguageModel`, inject a `SubprocessRunning`, or point `ATELIER_CLAUDE_PATH` or `ATELIER_CODEX_PATH` at a stand-in CLI, a shell script the test writes. The CLI-backed models honor `ATELIER_CLAUDE_PATH` and `ATELIER_CODEX_PATH`, and never read a CLI's stored credentials.
 
 ## Code quality
