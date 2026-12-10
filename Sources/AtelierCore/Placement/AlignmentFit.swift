@@ -151,6 +151,8 @@ extension RoomAlignment {
     public static let anchorMinimumLength = 0.5
     /// A second pairing uses detected segments at least this long (meters).
     public static let secondMinimumLength = 0.3
+    /// The fit keeps at most this many detected segments, the longest, so its work stays bounded.
+    public static let maximumDetectedSegments = 128
     /// At most this many hypotheses are scored.
     public static let hypothesisBudget = 5_000
     /// Hypotheses this close at the centroid (meters) and in yaw (degrees) are merged.
@@ -170,7 +172,13 @@ extension RoomAlignment {
     /// refined rivals decide whether it is ambiguous, so the best and its rivals are judged alike. A wall pairing that finds no second line also yields a hypothesis with the two midpoints
     /// together, so one wall seen, or two parallel ones, still say how many matched.
     public static func fit(plan: AlignmentPlan, detected: [DetectedWall]) -> AlignmentFit {
-        let usable = usableSegments(detected)
+        let usable = Array(
+            usableSegments(detected).enumerated()
+                .sorted {
+                    $0.element.length != $1.element.length
+                        ? $0.element.length > $1.element.length : $0.offset < $1.offset
+                }
+                .prefix(maximumDetectedSegments).map(\.element))
         let planWallCount = plan.walls.count
         let unmatched = plan.walls.map {
             WallMatch(wallID: $0.id, matchedLength: 0, wallLength: $0.segment.length)

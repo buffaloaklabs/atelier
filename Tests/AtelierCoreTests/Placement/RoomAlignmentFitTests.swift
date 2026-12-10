@@ -241,6 +241,15 @@ struct RoomAlignmentFitTests {
         Self.expectWithin(fit, in: room, meters: 0.03, degrees: 1)
     }
 
+    /// A view of hundreds of short segments keeps only the longest `maximumDetectedSegments` (the Phase 1 review's M4).
+    @Test func aClutteredViewKeepsTheLongestSegments() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let seen = DetectedWalls.seen(room, through: Self.truth, clutter: 400)
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        #expect(fit.hypothesesScored <= RoomAlignment.hypothesisBudget)
+        Self.expectWithin(fit, in: room, meters: 0.03, degrees: 1)
+    }
+
     @Test func aWallIsFittedToItsPoints() throws {
         var random = SeededGenerator(seed: 7)
         let start = Vec2(x: 1, z: 2)
