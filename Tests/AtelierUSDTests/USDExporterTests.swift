@@ -410,5 +410,17 @@ final class USDExporterTests {
         let modelScale: USDValue.Vec3d = try #require(modelPrim.attribute(named: USDToken("xformOp:scale")).value())
         #expect(SIMD3(modelTranslate.x, modelTranslate.y, modelTranslate.z) == fit.translation)
         #expect(SIMD3(modelScale.x, modelScale.y, modelScale.z) == fit.scale * metersPerUnit)
+        // By hand: the chair spans x −0.30…0.30, y 0…0.80 and z −0.325…0.325, moved by (0.35, 0.04, −0.2), so
+        // from (0.05, 0.04, −0.525) to (0.65, 0.84, 0.125), centered at (0.35, 0.44, −0.2); the armchair is 0.85 m
+        // every way. Scale 0.85 / (0.6, 0.8, 0.65); translate −scale × (0.35, 0.04, −0.2). The points are stored as
+        // floats, hence the tolerance.
+        let scale = SIMD3(0.85 / 0.6, 0.85 / 0.8, 0.85 / 0.65)
+        let handTranslate = SIMD3(-scale.x * 0.35, -scale.y * 0.04, scale.z * 0.2)
+        #expect(item.size == ItemSize(width: 0.85, depth: 0.85, height: 0.85))
+        for axis in 0..<3 {
+            #expect(abs([modelScale.x, modelScale.y, modelScale.z][axis] - scale[axis]) < 1e-6)
+            #expect(abs([modelTranslate.x, modelTranslate.y, modelTranslate.z][axis] - handTranslate[axis]) < 1e-6)
+        }
+        #expect(abs(handTranslate.x - -0.495_833_333) < 1e-9 && abs(handTranslate.z - 0.261_538_462) < 1e-9)
     }
 }
