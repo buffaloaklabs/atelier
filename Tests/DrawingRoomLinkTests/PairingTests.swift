@@ -21,7 +21,8 @@ struct PairingTests {
             work = try temporaryFolder()
             server = HeadsetLinkServer(
                 identity: identity, sessionListener: network.listener(), pairingListener: network.listener(),
-                keys: headsetKeys, workFolder: work, random: seededRandom(seed))
+                keys: headsetKeys, cache: ModelCache(folder: work.appending(path: "cache")), workFolder: work,
+                random: seededRandom(seed))
             try await server.start()
         }
 
