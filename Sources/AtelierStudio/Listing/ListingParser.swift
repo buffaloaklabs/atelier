@@ -147,13 +147,15 @@ public enum ListingParser {
 
         let models = pageModels(page: page, nodes: nodes, product: product)
         if models.isEmpty { notes.append("The page has no 3D model.") }
-        let photos = collectPhotos(
-            product: productPhotos, openGraph: page.openGraphImages, images: page.images, base: page.finalURL)
+        let collected = collectPhotos(
+            product: productPhotos, openGraph: page.openGraphImages, images: page.images, base: page.finalURL,
+            selection: selection)
 
         return ProductListing(
             name: name, maker: maker, identifiers: identifiers.sorted(), dimensions: dimensions, price: price,
-            pageModels: models, photos: photos, productURL: productURL, visibleText: page.visibleText, notes: notes,
-            selection: selection)
+            pageModels: models, photos: collected.photos, productURL: productURL, visibleText: page.visibleText,
+            notes: notes, selection: selection, photoTexts: collected.photos.isEmpty ? nil : collected.texts,
+            swatches: selection == nil ? nil : collected.swatches)
     }
 
     // MARK: JSON-LD
@@ -349,23 +351,71 @@ public enum ListingParser {
         return nil
     }
 
-    static func collectPhotos(product: [String], openGraph: [String], images: [ProductPage.PageImage], base: String)
-        -> [URL]
-    {
-        let large = images.filter { min($0.width, $0.height) >= minimumPhotoSide }.map(\.url)
-        var seen: Set<String> = []
-        var photos: [URL] = []
-        for raw in product + openGraph + large {
-            guard let absolute = absolute(raw, base: base), let url = URL(string: absolute) else { continue }
+    /// Whether an image is large enough to be a product photo: its short side at least `minimumPhotoSide`, or, for a
+    /// lazy image not yet loaded (0 by 0), its declared `srcset` width (decision 542).
+    static func isLarge(_ image: ProductPage.PageImage) -> Bool {
+        if image.width == 0 && image.height == 0 { return (image.declaredWidth ?? 0) >= minimumPhotoSide }
+        return min(image.width, image.height) >= minimumPhotoSide
+    }
+
+    /// The product photos (the record's, then Open Graph's, then the page's large images that are not inside a
+    /// control, those naming the selection's hand first), what the page says of each, and the swatches of the
+    /// selection's fabric (decision 542).
+    static func collectPhotos(
+        product: [String], openGraph: [String], images: [ProductPage.PageImage], base: String,
+        selection: ProductSelection? = nil
+    ) -> (photos: [URL], texts: [String: String], swatches: [URL]) {
+        func key(_ raw: String) -> String? {
+            guard let absolute = absolute(raw, base: base), let url = URL(string: absolute) else { return nil }
             var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
             components?.query = nil
             components?.fragment = nil
-            let key = components?.string ?? absolute
+            return components?.string ?? absolute
+        }
+        var imagesByKey: [String: ProductPage.PageImage] = [:]
+        for image in images {
+            if let key = key(image.url), imagesByKey[key] == nil { imagesByKey[key] = image }
+        }
+        func text(of image: ProductPage.PageImage?, url: URL) -> String {
+            let parts = [image?.alt, image?.caption, url.lastPathComponent].compactMap { $0.map(clean) }
+            return parts.filter { !$0.isEmpty }.joined(separator: " | ")
+        }
+        var large = images.filter { isLarge($0) && $0.inControl != true }
+        if let hand = selection?.handedness {
+            let named = large.filter { Handedness.read([$0.alt, $0.caption ?? ""].joined(separator: " ; ")) == hand }
+            large = named + large.filter { image in !named.contains { $0.url == image.url } }
+        }
+        var seen: Set<String> = []
+        var photos: [URL] = []
+        var texts: [String: String] = [:]
+        for raw in product + openGraph + large.map(\.url) {
+            guard let absolute = absolute(raw, base: base), let url = URL(string: absolute), let key = key(raw)
+            else { continue }
             guard seen.insert(key).inserted else { continue }
             photos.append(url)
+            texts[url.absoluteString] = text(of: imagesByKey[key], url: url)
             if photos.count == ProductListing.maximumPhotos { break }
         }
-        return photos
+        var swatches: [URL] = []
+        if let fabric = selection?.fabric.map({ words($0.value) }), !fabric.isEmpty {
+            for image in images where image.width > 0 && image.height > 0 {
+                let ratio = Double(image.width) / Double(image.height)
+                guard abs(ratio - 1) <= 0.05, let key = key(image.url), let url = URL(string: key),
+                    image.inControl == true || !seen.contains(key)
+                else { continue }
+                let named = [image.alt, url.deletingPathExtension().lastPathComponent].contains {
+                    (" " + words($0) + " ").contains(" " + fabric + " ")
+                }
+                if named, !swatches.contains(url) { swatches.append(url) }
+            }
+        }
+        return (photos, texts, swatches)
+    }
+
+    /// `text` lowercased, its letters and digits only, one space between words.
+    static func words(_ text: String) -> String {
+        String(text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }).split(separator: " ")
+            .joined(separator: " ")
     }
 
     /// `raw` resolved against `base` when relative; `nil` unless the result is an `http` or `https` address.

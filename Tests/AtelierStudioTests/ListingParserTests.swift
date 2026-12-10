@@ -123,4 +123,41 @@ struct ListingParserTests {
         #expect(listing.notes.contains("No product record was found on the page."))
         #expect(listing.photos.isEmpty)
     }
+
+    // MARK: Lazy photos, photos' texts and swatches (decision 542)
+
+    @Test func lazyPhotosWithADeclaredWidthAreKept() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("sectional-variants"))
+        #expect(listing.photos.count > 4)
+        let lazy = try #require(listing.photos.first { $0.lastPathComponent.contains("slate-left-lazy") })
+        #expect(listing.photoTexts?[lazy.absoluteString]?.contains("Left Hand Facing Chaise") == true)
+        let room = try #require(listing.photos.first { $0.lastPathComponent == "slate-room.jpg" })
+        #expect(
+            listing.photoTexts?[room.absoluteString]
+                == "A living room | Shown in Made-Up Slate with oak legs | slate-room.jpg")
+    }
+
+    @Test func photosNamingTheSelectedHandComeFirstAmongTheLargeImages() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("sectional-variants"))
+        let large = listing.photos.filter {
+            $0.path.hasPrefix("/made-up-sectional/") && !$0.lastPathComponent.hasPrefix("og")
+        }
+        #expect(large.prefix(2).map(\.lastPathComponent) == ["ash-right-lazy.jpg", "ash-right-side-lazy.jpg"])
+    }
+
+    @Test func theSwatchIsFoundByTheFabricsName() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("sectional-variants"))
+        #expect(listing.swatches == [URL(string: "https://img.example.com/swatches/made-up-snow.jpg")!])
+        #expect(!listing.photos.contains { $0.path.hasPrefix("/swatches/") })
+    }
+
+    @Test func tinyImagesAreStillDropped() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("sectional-variants"))
+        #expect(!listing.photos.contains { $0.lastPathComponent == "thumb-right.jpg" })
+    }
+
+    @Test func aListingWithoutASelectionHasNoSwatches() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("jsonld-product-3dmodel"))
+        #expect(listing.swatches == nil)
+    }
 }
