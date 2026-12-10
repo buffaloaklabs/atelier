@@ -214,6 +214,9 @@ public enum ModelConversionError: Error, Sendable, Equatable, CustomStringConver
     /// `usdchecker --arkit` refused the package: its last line.
     case checkFailed(String)
     case referencesOutside([String])
+    /// Every point of the converted model is in one place, as when its meshes were compressed in a way the tools could
+    /// not read (decision 516).
+    case noExtent
 
     public var description: String {
         switch self {
@@ -223,6 +226,8 @@ public enum ModelConversionError: Error, Sendable, Equatable, CustomStringConver
         case .checkFailed(let reason): "The converted model did not pass Apple's check: \(reason)"
         case .referencesOutside(let paths):
             "The model refers to files outside itself (\(paths.prefix(3).joined(separator: ", "))), so it is refused."
+        case .noExtent:
+            "The converted model has no size: every point is in one place, so its geometry was not read and it is refused."
         }
     }
 }

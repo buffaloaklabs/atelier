@@ -47,4 +47,15 @@ struct LevelsOfDetailTests {
         #expect(prepared.workingTriangles <= LevelsOfDetail.workingTriangles)
         #expect(prepared.fullTriangles == 12 * 90 * 90)
     }
+
+    /// A model whose points are all in one place has no size and is refused (decision 516).
+    @Test func modelWithAllPointsInOnePlaceIsRefused() throws {
+        let flat = try TestModels.box(width: 0, depth: 0, height: 0)
+        defer { try? FileManager.default.removeItem(at: flat.deletingLastPathComponent()) }
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        #expect(throws: ModelConversionError.noExtent) {
+            try LevelsOfDetail.prepare(candidates: [flat], workFolder: folder)
+        }
+    }
 }

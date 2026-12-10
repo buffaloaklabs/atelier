@@ -8,6 +8,9 @@
         public static let workingTriangles = 50_000
         /// A model above this many triangles is simplified to `workingTriangles` and kept as the full one: 60,000.
         public static let simplifyAbove = 60_000
+        /// A candidate whose bounds are no larger than this in every direction has no size and is refused: 0.1 mm
+        /// (decision 516). An undecoded Draco GLB converts to points all at the origin.
+        public static let smallestExtent = 0.0001
 
         /// The models prepared, as USDZ files in the work folder, and their triangle counts.
         public struct PreparedModels: Sendable, Equatable {
@@ -20,19 +23,22 @@
         /// Prepares `candidates` (GLB or USDZ files of the same product, such as a page's levels of detail): the one
         /// with most triangles is the full model; the one with most triangles at or below `simplifyAbove` is the
         /// working model, else the smallest simplified to `workingTriangles`. One candidate at or below
-        /// `simplifyAbove` is the working model alone.
+        /// `simplifyAbove` is the working model alone. A candidate whose points are all in one place is refused.
         public static func prepare(candidates: [URL], workFolder: URL) throws(ModelConversionError) -> PreparedModels {
             guard !candidates.isEmpty else { throw .notAModel }
             var extracted: [(root: URL, triangles: Int)] = []
             for (index, candidate) in candidates.enumerated() {
                 let root = try ModelConverter.extract(candidate, into: workFolder.appending(path: "candidate-\(index)"))
-                let triangles: Int
+                let summary: ModelStatistics.Summary
                 do {
-                    triangles = try ModelStatistics.triangles(modelAt: root)
+                    summary = try ModelStatistics.summary(modelAt: root)
                 } catch {
                     throw .toolFailed(tool: "usdextract", reason: error.description)
                 }
-                extracted.append((root, triangles))
+                guard max(summary.extent.x, summary.extent.y, summary.extent.z) > smallestExtent else {
+                    throw .noExtent
+                }
+                extracted.append((root, summary.triangles))
             }
             let largest = extracted.max { $0.triangles < $1.triangles }!
             let working: (root: URL, triangles: Int)
