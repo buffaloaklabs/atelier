@@ -1,0 +1,191 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+/// The automatic fit of a room's plan to detected walls (decision 521), over made-up views of the fixture rooms.
+struct RoomAlignmentFitTests {
+    static let truth = AlignmentTransform(yawDegrees: 123.4, translation: Vec2(x: 3.1, z: -2.7))
+
+    /// How far a corner may land under `DetectedWalls`' ±2 cm, ±1° noise. Each piece turns on its own, and a room's
+    /// yaw rests on four to six pieces, so their mean turn alone reaches 0.8° (5 cm at a corner of `living-rect`) over
+    /// forty seeds; the plan's 3 cm held for 35 of them (decision 521).
+    static let noisyMeters = 0.06
+
+    /// Fixture rooms whose plan fits its own view two ways even with its door gaps. None so far.
+    static let symmetricRooms: Set<String> = []
+
+    /// A made-up 4 × 5 m room with one door, 0.9 m wide, near one end of a short wall.
+    static let rectangleWithADoor = makeRoom(
+        outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 5), Vec2(x: 4, z: 5), Vec2(x: 4, z: 0)],
+        openings: [
+            Opening(id: "door-1", kind: .door, wallID: "wall-4", offset: 0.5, width: 0.9, sillHeight: 0, height: 2.03)
+        ])
+
+    static func expectWithin(
+        _ fit: AlignmentFit, of truth: AlignmentTransform = truth, in room: Room, meters: Double, degrees: Double,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        guard let best = fit.best else {
+            Issue.record("no fit", sourceLocation: sourceLocation)
+            return
+        }
+        expectWithin(best, of: truth, in: room, meters: meters, degrees: degrees, sourceLocation: sourceLocation)
+    }
+
+    static func expectWithin(
+        _ found: AlignmentTransform, of truth: AlignmentTransform = truth, in room: Room, meters: Double,
+        degrees: Double, sourceLocation: SourceLocation = #_sourceLocation
+    ) {
+        let worst = room.outline.map { found.apply($0).distance(to: truth.apply($0)) }.max() ?? 0
+        let turn = found.distance(to: truth, at: .zero).degrees
+        #expect(
+            worst <= meters, "a corner lands \(worst) m off, turned \(found.distance(to: truth, at: .zero).degrees)°",
+            sourceLocation: sourceLocation)
+        #expect(turn <= degrees, "turned \(turn)° off", sourceLocation: sourceLocation)
+    }
+
+    static func isNear(_ found: AlignmentTransform, _ expected: AlignmentTransform, in room: Room) -> Bool {
+        room.outline.allSatisfy { found.apply($0).distance(to: expected.apply($0)) <= 0.03 }
+    }
+
+    @Test(arguments: [
+        "bedroom-bay", "bedroom-rect", "dining-rect", "living-dining-open", "living-l-shaped", "living-narrow",
+        "living-rect", "office-small",
+    ])
+    func anExactViewFitsExactly(_ name: String) throws {
+        let room = try fixtureCatalog.room(name)
+        let fit = RoomAlignment.fit(
+            plan: AlignmentPlan(room: room), detected: DetectedWalls.seen(room, through: Self.truth))
+        if Self.symmetricRooms.contains(name) {
+            guard case .ambiguous(let alternatives) = fit.confidence else {
+                Issue.record("\(name): \(fit.confidence)")
+                return
+            }
+            #expect(alternatives.contains { Self.isNear($0, Self.truth, in: room) })
+            return
+        }
+        #expect(fit.confidence == .confident, "\(name): \(fit.confidence)")
+        Self.expectWithin(fit, in: room, meters: 0.001, degrees: 0.01)
+        let seenWalls = room.walls.filter { wall in
+            let gaps = room.openings.filter { $0.wallID == wall.id && $0.kind != .window }.map(\.width).reduce(0, +)
+            return wall.length - gaps >= RoomAlignment.matchedWallLength - 1e-9
+        }
+        #expect(fit.matchedWallCount == seenWalls.count, "\(name): \(fit.matches)")
+        #expect(fit.planWallCount == room.walls.count)
+        #expect(fit.matches.map(\.wallID) == room.walls.map(\.id))
+    }
+
+    @Test(arguments: 1...5 as ClosedRange<UInt64>)
+    func noisyWallsFitWithinTolerance(_ seed: UInt64) throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let seen = DetectedWalls.seen(
+            room, through: Self.truth, noise: .init(meters: 0.02, degrees: 1), seed: seed)
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        #expect(fit.confidence == .confident, "\(fit.confidence)")
+        Self.expectWithin(fit, in: room, meters: Self.noisyMeters, degrees: 1)
+    }
+
+    @Test func halfHiddenWallsStillFit() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let seen = DetectedWalls.seen(room, through: Self.truth, hidden: 0.5)
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        #expect(fit.confidence == .confident, "\(fit.confidence)")
+        Self.expectWithin(fit, in: room, meters: 0.03, degrees: 1)
+    }
+
+    @Test func bookshelfFrontsDoNotWin() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let longest = room.walls.sorted { $0.length > $1.length }.prefix(2).map(\.id)
+        let seen = DetectedWalls.seen(
+            room, through: Self.truth, falseFronts: longest.map { ($0, 0.30, 2.5) })
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        #expect(fit.confidence == .confident, "\(fit.confidence)")
+        Self.expectWithin(fit, in: room, meters: 0.03, degrees: 1)
+    }
+
+    @Test func aDoorSeenAsAGapTellsTheTurnsApart() {
+        let room = Self.rectangleWithADoor
+        let fit = RoomAlignment.fit(
+            plan: AlignmentPlan(room: room), detected: DetectedWalls.seen(room, through: Self.truth))
+        #expect(fit.confidence == .confident, "\(fit.confidence)")
+        Self.expectWithin(fit, in: room, meters: 0.001, degrees: 0.01)
+    }
+
+    @Test func aRectangleWithoutGapsIsAmbiguous() {
+        let room = Self.rectangleWithADoor
+        let seen = DetectedWalls.seen(room, through: Self.truth, gapsAtDoors: false)
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        guard case .ambiguous(let alternatives) = fit.confidence else {
+            Issue.record("\(fit.confidence)")
+            return
+        }
+        let centroid = Self.truth.apply(AlignmentPlan(room: room).centroid)
+        let turned = Self.truth.turned(byDegrees: 180, about: centroid)
+        #expect(alternatives.count <= 4)
+        #expect(alternatives.contains { Self.isNear($0, Self.truth, in: room) })
+        #expect(alternatives.contains { Self.isNear($0, turned, in: room) })
+    }
+
+    @Test func oneWallSeenIsNotConfident() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let longest = try #require(room.walls.max { $0.length < $1.length })
+        let seen = [DetectedWall(segment: Self.truth.apply(longest.segment))]
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        #expect(fit.confidence == .tooFewWalls(matched: 1))
+        #expect(fit.matchedWallCount == 1)
+    }
+
+    @Test func onlyParallelWallsAreNotConfident() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let opposite = try ["wall-1", "wall-3"].map { try #require(room.wall($0)) }
+        let seen = opposite.map { DetectedWall(segment: Self.truth.apply($0.segment)) }
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        #expect(fit.confidence == .onlyParallelWalls)
+        #expect(fit.matchedWallCount == 2)
+    }
+
+    @Test func nothingSeenSaysSo() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: [])
+        #expect(fit.confidence == .noWallsSeen)
+        #expect(fit.best == nil)
+        #expect(fit.hypothesesScored == 0)
+        #expect(fit.matches.allSatisfy { $0.matchedLength == 0 })
+    }
+
+    @Test func theLShapedRoomFits() throws {
+        let room = try fixtureCatalog.room("living-l-shaped")
+        let seen = DetectedWalls.seen(
+            room, through: Self.truth, noise: .init(meters: 0.02, degrees: 1), hidden: 0.3)
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        #expect(fit.confidence == .confident, "\(fit.confidence)")
+        Self.expectWithin(fit, in: room, meters: Self.noisyMeters, degrees: 1)
+    }
+
+    @Test func hypothesesStayWithinBudget() throws {
+        let room = try fixtureCatalog.room("living-dining-open")
+        let seen = DetectedWalls.seen(room, through: Self.truth, clutter: 30)
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        #expect(fit.hypothesesScored <= RoomAlignment.hypothesisBudget)
+        #expect(fit.hypothesesScored > 0)
+        Self.expectWithin(fit, in: room, meters: 0.03, degrees: 1)
+    }
+
+    @Test func aWallIsFittedToItsPoints() throws {
+        var random = SeededGenerator(seed: 7)
+        let start = Vec2(x: 1, z: 2)
+        let end = start + Vec2(x: 0, z: 2).rotated(byDegrees: 30)
+        let segment = Segment(a: start, b: end)
+        let points = (0..<50).map { index -> Vec2 in
+            let along = segment.point(at: 2 * Double(index) / 49)
+            return along + Vec2(x: random.uniform(-0.01...0.01), z: random.uniform(-0.01...0.01))
+        }
+        let wall = try #require(DetectedWall.fitted(toFloorPoints: points))
+        let ends = [wall.segment.a, wall.segment.b]
+        #expect(ends.contains { $0.distance(to: start) <= 0.02 })
+        #expect(ends.contains { $0.distance(to: end) <= 0.02 })
+        #expect(DetectedWall.fitted(toFloorPoints: [start]) == nil)
+        #expect(DetectedWall.fitted(toFloorPoints: [start, start + Vec2(x: 0.2, z: 0)]) == nil)
+    }
+}
