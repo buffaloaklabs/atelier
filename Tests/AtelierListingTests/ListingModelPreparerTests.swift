@@ -109,23 +109,48 @@
             }
         }
 
-        @Test func dracoIsRefused() async throws {
-            let transport = StandInTransport([
-                "https://models.example.com/draco.glb": .file(
-                    try box(1, "draco.glb", extensions: ["KHR_draco_mesh_compression"]))
-            ])
+        /// The made-up Draco stool, a copy of `AtelierUSDTests`' fixture: 24 triangles, 0.8 m wide (decision 516).
+        private func stool() throws -> URL {
+            try #require(
+                Bundle.module.url(forResource: "made-up-stool-draco", withExtension: "glb", subdirectory: "Resources"))
+        }
+
+        @Test func dracoOnlyModelIsDecodedAndPrepared() async throws {
+            let link = PageModelLink(
+                url: "https://models.example.com/made-up-stool/simple+draco.glb", format: .glb, source: .jsonLD3DModel)
+            let transport = StandInTransport([link.url: .file(try stool())])
+            let prepared = try await prepare([link], transport)
+            #expect(prepared.source == link)
+            #expect(prepared.workingTriangles == 24)
+            #expect(prepared.full == nil)
+            #expect(prepared.notes.isEmpty)
+            let bounds = try PieceModelCheck.measurement(modelAt: prepared.working).bounds
+            #expect(abs(bounds.width - 0.8) < 0.002 && abs(bounds.height - 0.9) < 0.002)
+        }
+
+        @Test func dracoModelThatCannotBeDecodedSaysWhy() async throws {
+            // Declares Draco and holds none.
+            let broken = try box(1, "draco.glb", extensions: ["KHR_draco_mesh_compression"])
+            let transport = StandInTransport(["https://models.example.com/draco.glb": .file(broken)])
             do throws(ModelPreparationError) {
                 _ = try await prepare(
                     [PageModelLink(url: "https://models.example.com/draco.glb", format: .glb, source: .jsonLD3DModel)],
                     transport)
-                Issue.record("a Draco model was accepted")
+                Issue.record("a Draco model with no Draco data was accepted")
             } catch {
                 guard case .noUsableModel(let sentences) = error else { throw error }
                 #expect(
                     sentences == [
-                        "The GLB from the page's product record (draco.glb) uses Draco compression, which Apple's tools cannot read."
+                        "The GLB from the page's product record (draco.glb) uses Draco compression and could not be "
+                            + "decoded: The GLB is malformed: no primitive holds Draco data."
                     ])
             }
+        }
+
+        @Test func dracoFileIsDecodedWhenPreparedAlone() async throws {
+            let prepared = try await ListingModelPreparer(transport: StandInTransport())
+                .prepare(file: try stool(), workFolder: folder.appending(path: "alone"))
+            #expect(prepared.workingTriangles == 24)
         }
 
         @Test func allBadGivesSentences() async throws {
