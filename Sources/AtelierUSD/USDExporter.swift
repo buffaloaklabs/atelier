@@ -28,8 +28,8 @@ public enum USDExporter {
     /// How thick every wall is drawn, outside the wall line.
     public static let wallThickness = 0.10
 
-    /// How high a rug is drawn, whatever its `size.height`.
-    public static let rugHeight = 0.01
+    /// How high a rug is drawn, whatever its `size.height`: `ItemPose.rugHeight`, kept under its old name.
+    public static let rugHeight = ItemPose.rugHeight
 
     /// Writes `room` and `layout` to `url`, which must end in `.usdz`. Both are validated first, which throws
     /// `AtelierCore.ValidationError`; a path that is not `.usdz`, or a failed write, throws `USDExportError`. The file
@@ -152,12 +152,13 @@ public enum USDExporter {
     private static func addItem(
         _ item: PlacedItem, at path: String, writer: StageWriter, models: [String: URL], notes: inout [String]
     ) throws {
+        let pose = ItemPose(item: item)
         let prim = writer.define(path, type: "Xform", displayName: item.id)
         prim.addTransformOperation(type: .translate)
         prim.addTransformOperation(type: .rotateY)
         prim.attribute(named: USDToken("xformOp:translate"))
-            .setValue(USDValue.Vec3d(item.position.x, item.elevation, item.position.z))
-        prim.attribute(named: USDToken("xformOp:rotateY")).setValue(item.yawDegrees)
+            .setValue(USDValue.Vec3d(pose.translation.x, pose.translation.y, pose.translation.z))
+        prim.attribute(named: USDToken("xformOp:rotateY")).setValue(pose.yawDegrees)
         if let pieceID = item.pieceID, let model = models[pieceID] {
             switch addModel(model, of: item, at: path, writer: writer) {
             case .success(let note):
@@ -170,7 +171,7 @@ public enum USDExporter {
 
         let width = item.size.width
         let depth = item.size.depth
-        let height = item.kind == .rug ? rugHeight : item.size.height
+        let height = pose.boxHeight
         let group = Palette.group(of: item.kind)
         var body = MeshData()
         guard item.kind.hasFront else {
@@ -208,13 +209,12 @@ public enum USDExporter {
         }
         let target = measured.root
         let usedRoot = measured.usedFirstRoot
-        let bounds = measured.bounds
-        guard bounds.width > 0, bounds.depth > 0, bounds.height > 0 else { return .failure(.noMeshes) }
+        guard let fit = ModelFit.fill(size: item.size, min: measured.min, max: measured.max) else {
+            return .failure(.noMeshes)
+        }
         let metersPerUnit = (try? USDStage.open(url).metersPerUnit).flatMap { $0 > 0 && $0.isFinite ? $0 : nil } ?? 1
-        let scale = SIMD3(
-            item.size.width / bounds.width, item.size.height / bounds.height, item.size.depth / bounds.depth)
-        let center = (measured.min + measured.max) / 2
-        let translate = SIMD3(-scale.x * center.x, -scale.y * measured.min.y, -scale.z * center.z)
+        let scale = fit.scale
+        let translate = fit.translation
         let model = writer.define("\(path)/Model", type: "Xform")
         model.addTransformOperation(type: .translate)
         model.addTransformOperation(type: .scale)

@@ -373,4 +373,42 @@ final class USDExporterTests {
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: locked.path).isEmpty)
     }
+
+    /// The exporter places an item at `ItemPose` and its model at `ModelFit.fill`, the functions the headset uses too
+    /// (decision 522).
+    @Test func theExporterPlacesModelsAsModelFitSays() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = folder.appending(path: "chair.usdz")
+        try SyntheticPieceModel.write(
+            SyntheticPieceModel.chair, turnedBy: 0, movedBy: SIMD3(0.35, 0.04, -0.2), to: model)
+        let room = try catalog.room("living-rect")
+        var layout = try catalog.layout(room: "living-rect", variant: "good")
+        let index = try #require(layout.items.firstIndex { $0.id == "armchair-1" })
+        layout.items[index].pieceID = "made-up-chair"
+        let item = layout.items[index]
+        let exported = folder.appending(path: "room.usdz")
+        let result = try USDExporter.export(
+            room: room, layout: layout, to: exported, options: USDExportOptions(pieceModels: ["made-up-chair": model]))
+        #expect(result.notes.isEmpty, "\(result.notes)")
+
+        let stage = try USDStage.open(exported)
+        let path = USDLayer.Path("/Room/Items/armchair_1")
+        let prim = stage.prim(at: path)
+        let pose = ItemPose(item: item)
+        let translate: USDValue.Vec3d = try #require(prim.attribute(named: USDToken("xformOp:translate")).value())
+        let yaw: Double = try #require(prim.attribute(named: USDToken("xformOp:rotateY")).value())
+        #expect(SIMD3(translate.x, translate.y, translate.z) == pose.translation)
+        #expect(yaw == pose.yawDegrees)
+
+        let measured = try PieceModelCheck.measure(modelAt: model)
+        let fit = try #require(ModelFit.fill(size: item.size, min: measured.min, max: measured.max))
+        let metersPerUnit = try USDStage.open(model).metersPerUnit
+        let modelPrim = stage.prim(at: path.appending(child: USDToken("Model")))
+        let modelTranslate: USDValue.Vec3d = try #require(
+            modelPrim.attribute(named: USDToken("xformOp:translate")).value())
+        let modelScale: USDValue.Vec3d = try #require(modelPrim.attribute(named: USDToken("xformOp:scale")).value())
+        #expect(SIMD3(modelTranslate.x, modelTranslate.y, modelTranslate.z) == fit.translation)
+        #expect(SIMD3(modelScale.x, modelScale.y, modelScale.z) == fit.scale * metersPerUnit)
+    }
 }
