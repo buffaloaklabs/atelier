@@ -82,7 +82,7 @@ struct LinkSessionTests {
                 identity: identity, sessionListener: network.listener(), pairingListener: network.listener(),
                 keys: headsetKeys, cache: cache, workFolder: work, random: seededRandom(7))
             try await server.start()
-            let code = await server.offerPairing()
+            let code = try await server.offerPairing()
             let pairingPeer = LinkPeer(
                 id: identity.id, name: identity.name, offersPairing: true, service: identity.instanceName,
                 pairingService: identity.instanceName)

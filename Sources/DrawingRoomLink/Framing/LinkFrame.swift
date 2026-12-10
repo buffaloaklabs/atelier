@@ -84,6 +84,9 @@ public struct FrameLimits: Sendable, Equatable {
 
     public static let standard = FrameLimits(
         messageJSON: 4 * 1024 * 1024, modelJSON: 64 * 1024, modelBody: 512 * 1024 * 1024)
+
+    /// The pairing connection's (decision 530): a key and a name, so 16 KiB of JSON and no model at all.
+    public static let pairing = FrameLimits(messageJSON: 16 * 1024, modelJSON: 0, modelBody: 0)
 }
 
 /// Encoding and decoding frames.

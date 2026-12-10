@@ -26,4 +26,8 @@ public enum LinkError: Error, Sendable, Equatable {
     case refused(String)
     /// A failure of the transport underneath, with its words.
     case transport(String)
+    /// The task waiting was canceled.
+    case canceled
+    /// The other end did not answer within the deadline.
+    case timedOut
 }

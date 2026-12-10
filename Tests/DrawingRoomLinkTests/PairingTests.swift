@@ -81,7 +81,7 @@ struct PairingTests {
     @Test func theRightCodePairsAndBothKeepTheSameKey() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()
-        let code = await rig.server.offerPairing()
+        let code = try await rig.server.offerPairing()
         let record = try await rig.pair(code)
         #expect(await events.next() == .paired(macName: "Made-up Mac"))
         let headset = try #require(rig.headsetKeys.record())
@@ -113,7 +113,7 @@ struct PairingTests {
             pairingService: identity.instanceName)
         var keys: [Data] = []
         for _ in 0..<2 {
-            let code = await server.offerPairing()
+            let code = try await server.offerPairing()
             #expect(code.digits == "000000")
             let record = try await AnchoredLinkConnector.pair(
                 code: code, with: peer, macID: UUID(), macName: "Made-up Mac", via: network,
@@ -128,7 +128,7 @@ struct PairingTests {
     @Test func aWrongCodeFailsTheHandshake() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()
-        let code = await rig.server.offerPairing()
+        let code = try await rig.server.offerPairing()
         await #expect(throws: LinkError.handshakeFailed) { try await rig.pair(Rig.wrong(code)) }
         #expect(await events.next() == .pairingFailed(triesLeft: 4))
         #expect(rig.headsetKeys.record() == nil && rig.macKeys.record() == nil)
@@ -138,7 +138,7 @@ struct PairingTests {
     @Test func fiveWrongCodesLockPairingUntilANewCode() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()
-        let code = await rig.server.offerPairing()
+        let code = try await rig.server.offerPairing()
         for tries in (0..<4).reversed() {
             await #expect(throws: LinkError.handshakeFailed) { try await rig.pair(Rig.wrong(code)) }
             #expect(await events.next() == .pairingFailed(triesLeft: tries + 1))
@@ -149,7 +149,7 @@ struct PairingTests {
         var peers = rig.network.peers().makeAsyncIterator()
         #expect(await peers.next()?.contains { $0.id == rig.identity.id && $0.offersPairing } == false)
         await #expect(throws: LinkError.pairingNotOffered) { try await rig.pair(code) }
-        let fresh = await rig.server.offerPairing()
+        let fresh = try await rig.server.offerPairing()
         _ = try await rig.pair(fresh)
         #expect(await events.next() == .paired(macName: "Made-up Mac"))
     }
@@ -157,7 +157,7 @@ struct PairingTests {
     @Test func anUnpairedMacCanNeitherSendNorRead() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()
-        let record = try await rig.pair(await rig.server.offerPairing())
+        let record = try await rig.pair(try await rig.server.offerPairing())
         #expect(await events.next() == .paired(macName: "Made-up Mac"))
         var random = SystemRandomNumberGenerator()
         let stranger = PairingRecord(
@@ -179,9 +179,9 @@ struct PairingTests {
     @Test func pairingAgainReplacesTheOldKey() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()
-        let first = try await rig.pair(await rig.server.offerPairing())
+        let first = try await rig.pair(try await rig.server.offerPairing())
         #expect(await events.next() == .paired(macName: "Made-up Mac"))
-        let second = try await rig.pair(await rig.server.offerPairing())
+        let second = try await rig.pair(try await rig.server.offerPairing())
         #expect(await events.next() == .paired(macName: "Made-up Mac"))
         #expect(first.keyID != second.keyID && first.key != second.key)
         await #expect(throws: LinkError.handshakeFailed) {
@@ -206,7 +206,7 @@ struct PairingTests {
     @Test func aWrongKeyLeavesTheClientWaitingAndFailsTheListener() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()
-        let code = await rig.server.offerPairing()
+        let code = try await rig.server.offerPairing()
         await #expect(throws: LinkError.handshakeFailed) { try await rig.pair(Rig.wrong(code)) }
         #expect(
             rig.network.attempts == [
@@ -220,7 +220,7 @@ struct PairingTests {
     @Test func anUnknownIdentityIsAFailedHandshakeOnBothEnds() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()
-        _ = await rig.server.offerPairing()
+        _ = try await rig.server.offerPairing()
         let unknown = PreSharedKey(identity: "not-pair", key: Data(repeating: 1, count: 32))
         await #expect(throws: LinkError.handshakeFailed) {
             try await rig.network.connect(to: try await rig.peer, key: unknown, service: .pairing)
@@ -238,7 +238,7 @@ struct PairingTests {
     @Test func aPlainSuiteIsRefusedOnBothEnds() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()
-        let code = await rig.server.offerPairing()
+        let code = try await rig.server.offerPairing()
         rig.network.negotiatedSuite = 0x00A8
         await #expect(throws: LinkError.self) { try await rig.pair(code) }
         rig.network.negotiatedSuite = 0xCCAC
@@ -251,7 +251,7 @@ struct PairingTests {
     @Test func aResetBeforeTheHandshakeIsNotATry() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()
-        let code = await rig.server.offerPairing()
+        let code = try await rig.server.offerPairing()
         rig.network.resetBeforeHandshake()
         await #expect(throws: LinkError.self) { try await rig.pair(Rig.wrong(code)) }
         await #expect(throws: LinkError.handshakeFailed) { try await rig.pair(Rig.wrong(code)) }
@@ -264,14 +264,14 @@ struct PairingTests {
         var events = rig.server.events.makeAsyncIterator()
         let id = rig.identity.id
         #expect(rig.network.identities(kind: .pairing, advertID: id) == nil)
-        let code = await rig.server.offerPairing()
+        let code = try await rig.server.offerPairing()
         #expect(rig.network.identities(kind: .pairing, advertID: id) == ["pair"])
         #expect(try await rig.peer.offersPairing)
         await rig.server.endPairing()
         #expect(rig.network.identities(kind: .pairing, advertID: id) == nil)
         await #expect(throws: LinkError.pairingNotOffered) { try await rig.pair(code) }
 
-        let again = await rig.server.offerPairing()
+        let again = try await rig.server.offerPairing()
         for _ in 0..<PairingGate.maximumFailures {
             await #expect(throws: LinkError.handshakeFailed) { try await rig.pair(Rig.wrong(again)) }
         }
@@ -279,7 +279,7 @@ struct PairingTests {
         #expect(await events.next() == .pairingLocked)
         #expect(rig.network.identities(kind: .pairing, advertID: id) == nil)
 
-        let record = try await rig.pair(await rig.server.offerPairing())
+        let record = try await rig.pair(try await rig.server.offerPairing())
         #expect(await events.next() == .paired(macName: "Made-up Mac"))
         #expect(rig.network.identities(kind: .pairing, advertID: id) == nil)
         #expect(rig.network.identities(kind: .session, advertID: id) == [record.keyID.uuidString])

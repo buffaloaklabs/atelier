@@ -7,6 +7,8 @@ public enum HeadsetLinkEvent: Sendable, Equatable {
     /// A wrong code or key on the pairing listener, and the tries left before the lockout.
     case pairingFailed(triesLeft: Int)
     case pairingLocked
+    /// A listener failed to start, or stopped working: why, in words.
+    case listenerFailed(String)
     case connected(macName: String)
     case disconnected
     /// A scene with every model in the cache.
@@ -26,12 +28,14 @@ public struct CompleteScene: Sendable, Equatable {
     }
 }
 
-/// The headset's end of the link (decisions 519 and 524): a session listener holding only the paired Mac's key (none,
-/// and no listener, while unpaired), and a pairing listener holding only `pair` with the code shown, running only
-/// while a code is offered. A newer session from the paired Mac replaces the older (ruling 11). On a scene it asks for
-/// the models the cache lacks, stores each as it arrives, pinned with the scene's own and the `pin` set, and once all
-/// are there yields `.scene` and answers `shown`; a model the cache refuses is answered `refused`, with why. A link
-/// that ends leaves `lastComplete` as it was.
+/// The headset's end of the link (decisions 519, 524 and 530): a session listener holding only the paired Mac's key
+/// (none, and no listener, while unpaired), and a pairing listener holding only `pair` with the code shown, running
+/// only while a code is offered. Every start, update and stop of a listener runs one at a time, and a connection is
+/// honored only under the epoch of the listener's current keys. One pairing exchange runs at a time, given
+/// `LinkHandshake.pairingDeadline`. A newer session from the paired Mac replaces the older (ruling 11). On a scene it
+/// asks for the models the cache lacks, stores each as it arrives, pinned with the scene's own, the shown scene's and
+/// the `pin` set, and once all are there yields `.scene` and answers `shown`; a model the cache refuses is answered
+/// `refused`, with why. A link that ends leaves `lastComplete` as it was. The server may be stopped and started again.
 public actor HeadsetLinkServer {
     private let identity: ServiceAdvert
     private let sessionListener: any LinkListening
@@ -41,9 +45,14 @@ public actor HeadsetLinkServer {
     private let workFolder: URL
     private var generator: ClosureGenerator
     private var gate = PairingGate()
-    private var sessionRunning = false
-    private var pairingRunning = false
-    private var tasks: [Task<Void, Never>] = []
+    /// The epoch of each listener's current keys; nil while it is not running.
+    private var sessionEpoch: UInt64?
+    private var pairingEpoch: UInt64?
+    private var loopsStarted = false
+    private var listenersBusy = false
+    private var listenerWaiters: [CheckedContinuation<Void, Never>] = []
+    /// The pairing exchange under way, at most one.
+    private var pairingTask: (id: UUID, task: Task<Void, Never>)?
     private var session: ActiveSession?
     private var pinned: Set<String> = []
     public private(set) var lastComplete: CompleteScene?
@@ -72,122 +81,217 @@ public actor HeadsetLinkServer {
         pinned = digests
     }
 
-    /// Starts the session listener when a Mac is paired, and takes in both listeners' connections.
+    /// Starts the session listener when a Mac is paired. Each listener's connections are read for the server's life,
+    /// so a stop and a start again work.
     public func start() async throws(LinkError) {
-        let sessions = sessionListener.connections
-        let pairings = pairingListener.connections
-        tasks.append(
+        if !loopsStarted {
+            loopsStarted = true
+            let sessions = sessionListener.connections
+            let pairings = pairingListener.connections
             Task { [weak self] in
                 for await connection in sessions {
                     await self?.handleSession(connection)
                 }
-            })
-        tasks.append(
+            }
             Task { [weak self] in
                 for await connection in pairings {
                     await self?.handlePairing(connection)
                 }
-            })
-        if let record = try? keys.record() {
-            try await sessionListener.start(kind: .session, keys: [record.preSharedKey], advert: identity)
-            sessionRunning = true
+            }
+        }
+        guard let record = try? keys.record() else { return }
+        await lockListeners()
+        defer { unlockListeners() }
+        guard sessionEpoch == nil else { return }
+        do {
+            sessionEpoch = try await sessionListener.start(
+                kind: .session, keys: [record.preSharedKey], advert: identity)
+        } catch {
+            continuation.yield(.listenerFailed(Self.words(error)))
+            throw error
         }
     }
 
-    /// A new code, with the pairing listener holding it alone.
-    public func offerPairing() async -> PairingCode {
+    /// A new code, with the pairing listener holding it alone; throws, offering none, when the listener cannot
+    /// start.
+    public func offerPairing() async throws(LinkError) -> PairingCode {
+        await lockListeners()
+        defer { unlockListeners() }
         let code = PairingCode.random(using: &generator)
         gate.offer(code)
-        if pairingRunning {
-            await pairingListener.update(keys: [code.preSharedKey])
-        } else {
-            pairingRunning =
-                (try? await pairingListener.start(
-                    kind: .pairing, keys: [code.preSharedKey], advert: identity)) != nil
+        pairingTask?.task.cancel()
+        do {
+            if pairingEpoch != nil {
+                pairingEpoch = try await pairingListener.update(keys: [code.preSharedKey])
+            } else {
+                pairingEpoch = try await pairingListener.start(
+                    kind: .pairing, keys: [code.preSharedKey], advert: identity)
+            }
+        } catch {
+            gate.end()
+            pairingEpoch = nil
+            await pairingListener.stop()
+            continuation.yield(.listenerFailed(Self.words(error)))
+            throw error
         }
         return code
     }
 
     public func endPairing() async {
+        await lockListeners()
+        defer { unlockListeners() }
         gate.end()
+        pairingTask?.task.cancel()
         await stopPairingListener()
     }
 
+    /// Stops both listeners and the session; `start()` starts again.
     public func stop() async {
+        await lockListeners()
+        defer { unlockListeners() }
         gate.end()
+        pairingTask?.task.cancel()
         await stopPairingListener()
-        if sessionRunning {
+        if sessionEpoch != nil {
+            sessionEpoch = nil
             await sessionListener.stop()
-            sessionRunning = false
         }
-        if let session {
-            self.session = nil
-            session.task.cancel()
-            await session.channel.close()
-        }
-        for task in tasks {
-            task.cancel()
-        }
-        tasks = []
-        continuation.yield(.stopped)
+        await closeSession()
     }
 
+    /// Waits for the listeners' turn, so one start, update or stop runs at a time.
+    private func lockListeners() async {
+        guard listenersBusy else {
+            listenersBusy = true
+            return
+        }
+        await withCheckedContinuation { listenerWaiters.append($0) }
+    }
+
+    /// Hands the listeners' turn to the next waiting, if any.
+    private func unlockListeners() {
+        if listenerWaiters.isEmpty {
+            listenersBusy = false
+        } else {
+            listenerWaiters.removeFirst().resume()
+        }
+    }
+
+    /// Stops the pairing listener; the caller holds the listeners' turn.
     private func stopPairingListener() async {
-        guard pairingRunning else { return }
-        pairingRunning = false
+        pairingEpoch = nil
         await pairingListener.stop()
+    }
+
+    private func closeSession() async {
+        guard let session else { return }
+        self.session = nil
+        session.task.cancel()
+        await session.channel.close()
     }
 
     private func handlePairing(_ connection: IncomingConnection) async {
         switch connection {
-        case .handshakeFailed:
-            guard gate.isOffered else { return }
+        case .handshakeFailed(_, let epoch):
+            guard gate.isOffered, epoch == pairingEpoch else { return }
             gate.handshakeFailed()
             if gate.isLocked {
-                await stopPairingListener()
+                await lockListeners()
+                if gate.isLocked { await stopPairingListener() }
+                unlockListeners()
                 continuation.yield(.pairingLocked)
             } else {
                 continuation.yield(.pairingFailed(triesLeft: PairingGate.maximumFailures - gate.failures))
             }
-        case .accepted(let stream):
-            guard gate.isOffered else {
+        case .accepted(let stream, let epoch):
+            guard gate.isOffered, epoch == pairingEpoch, pairingTask == nil else {
                 await stream.close()
                 return
             }
-            await pair(over: stream)
+            let id = UUID()
+            pairingTask = (
+                id,
+                Task { [weak self] in
+                    await self?.pair(over: stream, epoch: epoch, id: id)
+                }
+            )
+        case .listenerFailed(let words):
+            continuation.yield(.listenerFailed(words))
         }
     }
 
-    /// Sends a new key, and keeps it once the Mac says it took it.
-    private func pair(over stream: any ByteStream) async {
-        let channel = LinkChannel(stream: stream, workFolder: workFolder)
-        defer { Task { await channel.close() } }
+    /// Sends a new key, and keeps it once the Mac says it took it, within `LinkHandshake.pairingDeadline`.
+    private func pair(over stream: any ByteStream, epoch: UInt64, id: UUID) async {
+        defer { if pairingTask?.id == id { pairingTask = nil } }
+        let channel = LinkChannel(stream: stream, limits: .pairing, workFolder: workFolder)
+        let deadline = Task {
+            try? await Task.sleep(for: LinkHandshake.pairingDeadline)
+            await channel.close()
+        }
+        defer {
+            deadline.cancel()
+            Task { await channel.close() }
+        }
         // The session key comes from the system's generator, never from `random`, which makes only the code.
         let key = SymmetricKey(size: .bits256).withUnsafeBytes { Data($0) }
         let keyID = UUID()
         let offered = PairingRecord(peerID: identity.id, peerName: identity.name, keyID: keyID, key: key)
+        let macID: UUID
+        let macName: String
         do {
             try await channel.send(.pairingKey(offered))
-            guard case .message(.paired(let macID, let macName)) = try await channel.receive() else { return }
-            let record = PairingRecord(peerID: macID, peerName: macName, keyID: keyID, key: key)
-            try keys.save(record)
-            gate.end()
-            await stopPairingListener()
-            if sessionRunning {
-                await sessionListener.update(keys: [record.preSharedKey])
-            } else {
-                try await sessionListener.start(kind: .session, keys: [record.preSharedKey], advert: identity)
-                sessionRunning = true
+            let answer = try await channel.receive()
+            if case .model(_, let file) = answer { try? FileManager.default.removeItem(at: file) }
+            guard case .message(.paired(let id, let name)) = answer, PairingRecord.isAcceptableName(name) else {
+                return
             }
-            continuation.yield(.paired(macName: macName))
+            (macID, macName) = (id, name)
         } catch {
             return
+        }
+        await lockListeners()
+        defer { unlockListeners() }
+        // A new code, an end of pairing or a stop while the Mac answered ends this pairing unsaved.
+        guard !Task.isCancelled, gate.isOffered, epoch == pairingEpoch else { return }
+        let record = PairingRecord(peerID: macID, peerName: macName, keyID: keyID, key: key)
+        do {
+            try keys.save(record)
+        } catch {
+            return
+        }
+        gate.end()
+        await stopPairingListener()
+        // The Mac paired before, if any, loses its session with its key.
+        await closeSession()
+        do {
+            if sessionEpoch != nil {
+                sessionEpoch = try await sessionListener.update(keys: [record.preSharedKey])
+            } else {
+                sessionEpoch = try await sessionListener.start(
+                    kind: .session, keys: [record.preSharedKey], advert: identity)
+            }
+        } catch {
+            sessionEpoch = nil
+            continuation.yield(.listenerFailed(Self.words(error)))
+        }
+        continuation.yield(.paired(macName: macName))
+    }
+
+    static func words(_ error: LinkError) -> String {
+        switch error {
+        case .transport(let words), .refused(let words), .malformed(let words): words
+        default: String(describing: error)
         }
     }
 
     /// A session connection replaces the one before it.
     private func handleSession(_ connection: IncomingConnection) async {
-        guard case .accepted(let stream) = connection else { return }
+        if case .listenerFailed(let words) = connection { continuation.yield(.listenerFailed(words)) }
+        guard case .accepted(let stream, let epoch) = connection else { return }
+        guard epoch == sessionEpoch else {
+            await stream.close()
+            return
+        }
         if let old = session {
             session = nil
             old.task.cancel()
@@ -232,7 +336,9 @@ public actor HeadsetLinkServer {
                     try? FileManager.default.removeItem(at: file)
                     continue
                 }
-                let keep = Set(scene.models.map(\.digest)).union(pinned)
+                // The scene's own models, the shown scene's and the saved scene's stay (decision 525).
+                let shown = lastComplete?.message.models.map(\.digest) ?? []
+                let keep = Set(scene.models.map(\.digest)).union(shown).union(pinned)
                 do {
                     _ = try await cache.store(file, digest: header.digest, pinned: keep)
                 } catch {

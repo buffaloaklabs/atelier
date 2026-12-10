@@ -10,13 +10,19 @@ public struct LinkPeer: Sendable, Equatable, Hashable {
     public var service: String
     /// The pairing service's instance name, while it is offered.
     public var pairingService: String?
+    /// The link version the headset advertises (TXT `v`), when it says; the Mac refuses another before connecting.
+    public var linkVersion: Int?
 
-    public init(id: UUID, name: String, offersPairing: Bool, service: String, pairingService: String?) {
+    public init(
+        id: UUID, name: String, offersPairing: Bool, service: String, pairingService: String?,
+        linkVersion: Int? = Int(FrameHeader.version)
+    ) {
         self.id = id
         self.name = name
         self.offersPairing = offersPairing
         self.service = service
         self.pairingService = pairingService
+        self.linkVersion = linkVersion
     }
 }
 
@@ -59,6 +65,12 @@ public enum LinkHandshake {
     public static let peerBadRecordMac: Int32 = -9820
     /// errSSLUnknownPSKIdentity: an unknown identity, on both ends.
     public static let unknownIdentity: Int32 = -9864
+    /// A listener ends a connection whose handshake has not finished by then (decision 530).
+    public static let handshakeDeadline: Duration = .seconds(5)
+    /// A listener takes at most this many connections at once, handshaking or open (decision 530).
+    public static let maximumConnections = 8
+    /// Each end gives the pairing exchange this long after the handshake (decision 530).
+    public static let pairingDeadline: Duration = .seconds(10)
 
     /// What a connection's state machine reported, as Network.framework reports it.
     public enum Report: Sendable, Equatable {
@@ -101,21 +113,25 @@ public enum LinkHandshake {
     }
 }
 
-/// A connection a listener took in: usable, or a handshake that failed with a TLS status (one try on the pairing
-/// listener). Connections refused for their suite, or ended without a status, are not reported.
+/// A connection a listener took in, stamped with the epoch of the keys it was judged under (decision 530): usable, or
+/// a handshake that failed with a TLS status (one try on the pairing listener). Connections refused for their suite,
+/// or ended without a status, are not reported. `listenerFailed` says the listener itself stopped working.
 public enum IncomingConnection: Sendable {
-    case accepted(any ByteStream)
-    case handshakeFailed(tlsStatus: Int32)
+    case accepted(any ByteStream, epoch: UInt64)
+    case handshakeFailed(tlsStatus: Int32, epoch: UInt64)
+    case listenerFailed(String)
 }
 
 /// One of the headset's listeners.
 public protocol LinkListening: Sendable {
-    /// Starts listening and advertising, accepting only `keys`.
-    func start(kind: LinkServiceKind, keys: [PreSharedKey], advert: ServiceAdvert) async throws(LinkError)
-    /// Replaces the keys accepted.
-    func update(keys: [PreSharedKey]) async
+    /// Starts listening and advertising, accepting only `keys`, and returns the epoch its connections carry. A start
+    /// stops any listening before it.
+    func start(kind: LinkServiceKind, keys: [PreSharedKey], advert: ServiceAdvert) async throws(LinkError) -> UInt64
+    /// Replaces the keys accepted, ending every connection taken in under the old ones, and returns the new epoch.
+    func update(keys: [PreSharedKey]) async throws(LinkError) -> UInt64
     /// Every connection taken in, for the listener's life, across starts and stops.
     var connections: AsyncStream<IncomingConnection> { get }
+    /// Stops listening and ends every connection taken in.
     func stop() async
 }
 

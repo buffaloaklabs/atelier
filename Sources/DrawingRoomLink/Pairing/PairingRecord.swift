@@ -28,6 +28,14 @@ public struct PairingRecord: Codable, Sendable, Equatable {
         self.key = key
     }
 
+    /// A peer's name is at most this many characters (decision 530).
+    public static let maximumNameLength = 64
+
+    /// Whether `name` may name a peer: not empty and at most `maximumNameLength` characters.
+    public static func isAcceptableName(_ name: String) -> Bool {
+        !name.isEmpty && name.count <= maximumNameLength
+    }
+
     /// The session's key: identity the key ID, in upper-case UUID form.
     public var preSharedKey: PreSharedKey {
         PreSharedKey(identity: keyID.uuidString, key: key)

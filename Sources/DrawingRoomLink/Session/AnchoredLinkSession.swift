@@ -2,10 +2,25 @@ import Foundation
 
 /// The Mac's session with its paired headset (decision 523): one scene at a time, the models the headset lacks sent
 /// when it asks. There is no automatic reconnect: when the link ends, `ended` says so, and the owner sends again.
+/// One send runs at a time; it honors its task's cancellation, and each wait for the headset's answer is bounded
+/// (decision 530).
 public actor AnchoredLinkSession {
+    /// How long a send waits for each answer from the headset.
+    public static let answerDeadline: Duration = .seconds(30)
+
+    private enum Wait {
+        case message(LinkMessage)
+        case ended
+        case timedOut
+        case canceled
+    }
+
     private let channel: LinkChannel
+    private let answerDeadline: Duration
     private var inbox: [LinkMessage] = []
-    private var waiter: CheckedContinuation<LinkMessage?, Never>?
+    private var waiter: (id: UInt64, continuation: CheckedContinuation<Wait, Never>)?
+    private var waits: UInt64 = 0
+    private var sending = false
     private var endError: LinkError?
     private var isOver = false
     private var stopped = false
@@ -13,8 +28,9 @@ public actor AnchoredLinkSession {
     /// Yields once when the link ends: nil after `stop()`, else why.
     public nonisolated let ended: AsyncStream<LinkError?>
 
-    init(channel: LinkChannel) {
+    init(channel: LinkChannel, answerDeadline: Duration = AnchoredLinkSession.answerDeadline) {
         self.channel = channel
+        self.answerDeadline = answerDeadline
         (ended, endedContinuation) = AsyncStream.makeStream(of: LinkError?.self, bufferingPolicy: .bufferingNewest(1))
     }
 
@@ -38,13 +54,23 @@ public actor AnchoredLinkSession {
     }
 
     /// Sends the scene, answers `needModels` from `files` (by digest), and returns when the headset says `shown`;
-    /// throws `.refused` with the headset's words, or why the link ended.
+    /// throws `.refused` with the headset's words, `.timedOut`, `.canceled`, or why the link ended. One at a time.
     public func send(_ scene: SceneMessage, files: [String: URL]) async throws(LinkError) {
+        precondition(!sending, "AnchoredLinkSession sends one scene at a time")
+        sending = true
+        defer { sending = false }
         if isOver { throw endError ?? .closed }
+        if Task.isCancelled { throw .canceled }
         try await channel.send(.scene(scene))
         var sent: Set<String> = []
         while true {
-            guard let message = await next() else { throw endError ?? .closed }
+            let message: LinkMessage
+            switch await next() {
+            case .message(let next): message = next
+            case .ended: throw endError ?? .closed
+            case .timedOut: throw .timedOut
+            case .canceled: throw .canceled
+            }
             switch message {
             case .needModels(let digests):
                 for digest in digests where sent.insert(digest).inserted {
@@ -53,6 +79,7 @@ public actor AnchoredLinkSession {
                     }
                     let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?
                         .intValue
+                    if Task.isCancelled { throw .canceled }
                     try await channel.sendModel(ModelHeader(digest: digest, byteCount: size ?? 0), from: file)
                 }
             case .shown(let sendID) where sendID == scene.sendID:
@@ -77,16 +104,40 @@ public actor AnchoredLinkSession {
     private func deliver(_ message: LinkMessage) {
         if let waiter {
             self.waiter = nil
-            waiter.resume(returning: message)
+            waiter.continuation.resume(returning: .message(message))
         } else {
             inbox.append(message)
         }
     }
 
-    private func next() async -> LinkMessage? {
-        if !inbox.isEmpty { return inbox.removeFirst() }
-        if isOver { return nil }
-        return await withCheckedContinuation { waiter = $0 }
+    /// The next message, or why there is none: the link ended, the deadline passed, or the task was canceled.
+    private func next() async -> Wait {
+        if !inbox.isEmpty { return .message(inbox.removeFirst()) }
+        if isOver { return .ended }
+        if Task.isCancelled { return .canceled }
+        waits += 1
+        let id = waits
+        let deadline = answerDeadline
+        let timer = Task { [weak self] in
+            do {
+                try await Task.sleep(for: deadline)
+            } catch {
+                return
+            }
+            await self?.resumeWaiter(id, with: .timedOut)
+        }
+        defer { timer.cancel() }
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { waiter = (id, $0) }
+        } onCancel: {
+            Task { await self.resumeWaiter(id, with: .canceled) }
+        }
+    }
+
+    private func resumeWaiter(_ id: UInt64, with wait: Wait) {
+        guard let waiter, waiter.id == id else { return }
+        self.waiter = nil
+        waiter.continuation.resume(returning: wait)
     }
 
     private func end(_ error: LinkError?) {
@@ -95,7 +146,7 @@ public actor AnchoredLinkSession {
         endError = stopped ? nil : (error ?? .closed)
         endedContinuation.yield(endError)
         endedContinuation.finish()
-        waiter?.resume(returning: nil)
+        waiter?.continuation.resume(returning: .ended)
         waiter = nil
     }
 }
@@ -105,6 +156,7 @@ extension AnchoredLinkConnector {
     public static func connect(
         with record: PairingRecord, to peer: LinkPeer, via transport: any LinkConnecting, workFolder: URL
     ) async throws(LinkError) -> AnchoredLinkSession {
+        try checkVersion(of: peer)
         let stream = try await transport.connect(to: peer, key: record.preSharedKey)
         let session = AnchoredLinkSession(channel: LinkChannel(stream: stream, workFolder: workFolder))
         await session.begin()
