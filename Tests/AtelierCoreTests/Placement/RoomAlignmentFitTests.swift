@@ -7,8 +7,8 @@ import Testing
 struct RoomAlignmentFitTests {
     static let truth = AlignmentTransform(yawDegrees: 123.4, translation: Vec2(x: 3.1, z: -2.7))
 
-    /// The noise of a headset's walls: each piece moved up to 2 cm and turned up to 0.5°, since ARKit's wall
-    /// orientations are well inside that (decision 521).
+    /// The noise assumed of a headset's walls, to be checked on the device: each piece moved up to 2 cm and turned up
+    /// to 0.5° (decision 521).
     static let headsetNoise = DetectedWalls.Noise(meters: 0.02, degrees: 0.5)
 
     /// Fixture rooms whose plan fits its own view two ways even with its door gaps. None so far.
@@ -193,6 +193,16 @@ struct RoomAlignmentFitTests {
         let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
         #expect(fit.confidence == .confident, "\(fit.confidence)")
         Self.expectWithin(fit, in: room, meters: 0.03, degrees: 1)
+    }
+
+    /// The L-shaped room at ±1° a piece, where the room's yaw may be 0.8° off and a corner 6 cm (decision 521).
+    @Test func theLShapedRoomFitsAtADegreeOfTurnPerPiece() throws {
+        let room = try fixtureCatalog.room("living-l-shaped")
+        let seen = DetectedWalls.seen(
+            room, through: Self.truth, noise: .init(meters: 0.02, degrees: 1), hidden: 0.3)
+        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: seen)
+        #expect(fit.confidence == .confident, "\(fit.confidence)")
+        Self.expectWithin(fit, in: room, meters: 0.06, degrees: 1)
     }
 
     @Test func hypothesesStayWithinBudget() throws {
