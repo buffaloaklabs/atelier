@@ -15,7 +15,7 @@ draco_metadata_dec, draco_metadata, draco_point_cloud, draco_points_common and d
 "_sources"), and the headers those files include, found with `clang++ -std=c++11 -M` (the texture headers among them
 are included by two files whose code is compiled only with the transcoder), plus core/draco_version.h. No encoder,
 JavaScript, tools, tests, glTF or other readers, or third_party code. Never edit them: replace them all from a new
-tag, the same way, and change `DracoVersionTests` with the decision.
+tag, the same way, and change `DracoGLBTests.vendoredVersionIsPinned` with the decision.
 
 generated/draco/draco_features.h is not upstream's source: it is the header Draco's CMake writes when configured with
 the defaults (`cmake -S draco -B build -G Ninja -DCMAKE_BUILD_TYPE=Release`), copied from build/draco/, defining
