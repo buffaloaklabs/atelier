@@ -189,6 +189,21 @@ struct RoomAlignmentFitTests {
         #expect(scorer.refined(start) == start)
     }
 
+    /// Segments that are not finite, or lie beyond `maximumCoordinate`, are left out (the Phase 1 review's M3).
+    @Test func junkSegmentsAreLeftOut() throws {
+        let room = try fixtureCatalog.room("living-rect")
+        let junk = [
+            Segment(a: Vec2(x: .nan, z: 0), b: Vec2(x: 1, z: 0)),
+            Segment(a: Vec2(x: 0, z: 0), b: Vec2(x: .infinity, z: 0)),
+            Segment(a: Vec2(x: 2000, z: 0), b: Vec2(x: 2003, z: 0)),
+        ].map(DetectedWall.init)
+        let plan = AlignmentPlan(room: room)
+        #expect(RoomAlignment.fit(plan: plan, detected: junk).confidence == .noWallsSeen)
+        let fit = RoomAlignment.fit(plan: plan, detected: DetectedWalls.seen(room, through: Self.truth) + junk)
+        #expect(fit.confidence == .confident)
+        Self.expectWithin(fit, in: room, meters: 0.001, degrees: 0.01)
+    }
+
     @Test func nothingSeenSaysSo() throws {
         let room = try fixtureCatalog.room("living-rect")
         let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: [])

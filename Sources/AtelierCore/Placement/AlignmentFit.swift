@@ -26,7 +26,7 @@ public struct AlignmentPlan: Sendable, Equatable {
         centroid = room.outlinePolygon.centroid
     }
 
-    public init(walls: [PlanWall], gaps: [Segment], centroid: Vec2) {
+    init(walls: [PlanWall], gaps: [Segment], centroid: Vec2) {
         self.walls = walls
         self.gaps = gaps
         self.centroid = centroid
@@ -170,7 +170,7 @@ extension RoomAlignment {
     /// refined rivals decide whether it is ambiguous, so the best and its rivals are judged alike. A wall pairing that finds no second line also yields a hypothesis with the two midpoints
     /// together, so one wall seen, or two parallel ones, still say how many matched.
     public static func fit(plan: AlignmentPlan, detected: [DetectedWall]) -> AlignmentFit {
-        let usable = detected.map(\.segment).filter { $0.length >= secondMinimumLength && $0.length.isFinite }
+        let usable = usableSegments(detected)
         let planWallCount = plan.walls.count
         let unmatched = plan.walls.map {
             WallMatch(wallID: $0.id, matchedLength: 0, wallLength: $0.segment.length)
@@ -241,6 +241,14 @@ extension RoomAlignment {
         others.allSatisfy { other in
             let apart = other.distance(to: transform, at: centroid)
             return apart.meters > distinctMeters || apart.degrees > distinctDegrees
+        }
+    }
+
+    /// The detected segments the fit and the corner check use: finite, within `maximumCoordinate` of the origin, and at
+    /// least `secondMinimumLength` long; anything else is a sensor's junk and is left out.
+    static func usableSegments(_ detected: [DetectedWall]) -> [Segment] {
+        detected.map(\.segment).filter {
+            isUsable($0.a) && isUsable($0.b) && $0.length >= secondMinimumLength
         }
     }
 

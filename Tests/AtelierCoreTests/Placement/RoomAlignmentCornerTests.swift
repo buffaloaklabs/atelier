@@ -104,6 +104,14 @@ struct RoomAlignmentCornerTests {
         #expect(throws: CornerAlignmentError.tooClose(meters: 0.8)) {
             try RoomAlignment.fromCorners(plan: far, world: [Vec2(x: 5, z: 0), Vec2(x: 5, z: 0.8)])
         }
+        for bad in [Vec2(x: .nan, z: 0), Vec2(x: 0, z: .infinity), Vec2(x: 1001, z: 0)] {
+            #expect(throws: CornerAlignmentError.invalidPoint) {
+                try RoomAlignment.fromCorners(plan: far, world: [bad, Vec2(x: 3, z: 3)])
+            }
+            #expect(throws: CornerAlignmentError.invalidPoint) {
+                try RoomAlignment.fromCorners(plan: [far[0], bad], world: far)
+            }
+        }
         #expect(throws: CornerAlignmentError.needTwoCorners) {
             try RoomAlignment.fromCorners(plan: [far[0]], world: [far[0]])
         }

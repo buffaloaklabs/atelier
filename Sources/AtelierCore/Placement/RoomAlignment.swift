@@ -89,6 +89,8 @@ public enum CornerAlignmentError: Error, Sendable, Equatable {
     case needTwoCorners
     /// The two corners, on the plan or in the world, are closer than `RoomAlignment.minimumCornerDistance`.
     case tooClose(meters: Double)
+    /// A corner is not a finite point within `RoomAlignment.maximumCoordinate` of the origin.
+    case invalidPoint
 }
 
 /// Placing a room's plan on the real floor (decisions 520 and 521).
@@ -101,6 +103,13 @@ public enum RoomAlignment {
     public static let minimumCornerDistance = 1.0
     /// A difference between the world and plan distances of two corners over this asks for a check (meters).
     public static let cornerWarningDifference = 0.10
+    /// No point taken in is farther than this from the origin along either axis, as a room's outline (meters).
+    public static let maximumCoordinate = 1000.0
+
+    /// Whether `point` is finite and within `maximumCoordinate` on both axes.
+    static func isUsable(_ point: Vec2) -> Bool {
+        point.isFinite && abs(point.x) <= maximumCoordinate && abs(point.z) <= maximumCoordinate
+    }
 
     /// The yaw that turns `from`'s direction onto `to`'s, counterclockwise from above, in [0, 360).
     public static func yaw(from: Vec2, to: Vec2) -> Double {
@@ -146,9 +155,10 @@ public enum RoomAlignment {
         plan: [Vec2], world: [Vec2], walls: (plan: AlignmentPlan, detected: [DetectedWall])? = nil
     ) throws(CornerAlignmentError) -> CornerAlignment {
         guard plan.count == 2, world.count == 2 else { throw .needTwoCorners }
+        guard (plan + world).allSatisfy(isUsable) else { throw .invalidPoint }
         let alignment = try placing(plan: plan, world: world)
         guard let walls else { return alignment }
-        let detected = walls.detected.map(\.segment).filter { $0.length >= secondMinimumLength && $0.length.isFinite }
+        let detected = usableSegments(walls.detected)
         guard !detected.isEmpty else { return alignment }
         let scorer = FitScorer(plan: walls.plan, detected: detected)
         let swapped = try placing(plan: plan, world: [world[1], world[0]])
