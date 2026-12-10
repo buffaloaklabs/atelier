@@ -16,7 +16,7 @@ Source: general practice, unverified
 
 Principle: Each sleeper needs a side of their own to get in and out of bed, and the bed needs room to be made.
 In a plan: Leave {threshold:bedSideAccess/sideClearance} along each long side of a bed for two and {threshold:bedSideAccess/footClearance} at its foot.
-Source: Panero and Zelnik, Human Dimension & Interior Space (1979), section C2.3, "Single Bed/Clearances and Dimensions" (PDF pages 298–299 of the owner's ebook); Merrell et al., Interactive Furniture Layout Using Interior Design Guidelines (SIGGRAPH 2011), table 1, crediting Panero and Repetto
+Source: Panero and Zelnik, Human Dimension & Interior Space (1979), section C2.3, "Single Bed/Clearances and Dimensions"; Merrell et al., Interactive Furniture Layout Using Interior Design Guidelines (SIGGRAPH 2011), table 1, crediting Panero and Repetto
 Rules: `bedSideAccess`
 
 ### Nightstands level with the head
@@ -30,7 +30,7 @@ Rules: `nightstandPairing`
 
 Principle: A dresser is used standing in front of it with a drawer pulled out, so it needs open floor ahead.
 In a plan: Put the dresser on a wall with {threshold:frontIsOpen/clearAheadOfDresser} of open floor in front of it, clear of the bed's sides and the door's swing.
-Source: Panero and Zelnik, Human Dimension & Interior Space (1979), section C2.3, "Dresser/Bed Clearances" (PDF pages 303–304 of the owner's ebook); Dimensions.com, dresser clearances
+Source: Panero and Zelnik, Human Dimension & Interior Space (1979), section C2.3, "Dresser/Bed Clearances"; Dimensions.com, dresser clearances
 Rules: `frontIsOpen`, `wallAnchoring`
 
 ### A bench or chest at the foot

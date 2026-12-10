@@ -103,6 +103,6 @@ struct ModelConverterTests {
         let folder = home.appending(path: "Made-Up/work")
         let text = ModelConverter.shortened(
             "could not read \(folder.path)/model.glb in \(home.path)/x", names: [folder])
-        #expect(text == "could not read model.glb in ~/x")
+        #expect(text == "could not read model.glb in ~" + "/x")
     }
 }

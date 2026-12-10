@@ -1,0 +1,12 @@
+Drawing Room (codename Atelier)
+Copyright (C) 2026 Buffaloak LLC
+
+This program is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General
+Public License as published by the Free Software Foundation, version 3. See LICENSE for the full text.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied
+warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+details.
+
+It builds on third-party packages under their own licenses (Apache License 2.0 and MIT), listed in
+THIRD_PARTY_LICENSES.md.
