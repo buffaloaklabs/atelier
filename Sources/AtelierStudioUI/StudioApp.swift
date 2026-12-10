@@ -77,10 +77,16 @@
         static func servicesForLaunch(_ services: StudioServices, arguments: [String]) -> StudioServices {
             // A screenshot launch never reads the owner's Keychain either: Settings shows no key (the review's M11).
             let scripted = arguments.contains("--listing-script")
-            guard scripted || arguments.contains("--screenshot") else { return services }
+            guard scripted || arguments.contains("--screenshot") || arguments.contains("--listing-inbox") else {
+                return services
+            }
             var replaced = services
             replaced.secrets = scripted ? InMemorySecretStore.withMadeUpKey() : InMemorySecretStore()
             replaced.listingInbox = nil
+            // A made-up inbox in its place, named by `--listing-inbox` (decision 507).
+            if let index = arguments.firstIndex(of: "--listing-inbox"), index + 1 < arguments.count {
+                replaced.listingInbox = URL(fileURLWithPath: arguments[index + 1])
+            }
             return replaced
         }
 
@@ -339,6 +345,13 @@
                         await StudioLaunch.runListing(url, options: options, model: model)
                     }
                 }
+                if let index = options.openWaiting {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await StudioLaunch.runListing(nil, options: options, model: model, waiting: index)
+                    }
+                }
                 if options.compareAll {
                     let rule = options.rule.map(RuleID.init(rawValue:))
                     let previous = pendingEdit
@@ -357,14 +370,31 @@
         /// for a launch that is neither a screenshot nor scripted; none otherwise, so no shot or scripted launch shows
         /// or moves the owner's waiting products (decision 502).
         static func waitingQueue(for options: StudioLaunchOptions, inbox: URL?) -> ListingQueue? {
+            // A made-up inbox moves into a work folder, never the data directory's queue (decision 507).
+            if let made = options.listingInbox {
+                let folder = FileManager.default.temporaryDirectory.appending(
+                    path: StudioModel.listingFolderPrefix + "waiting-" + UUID().uuidString)
+                return ListingQueue(
+                    inbox: made, queue: ListingQueue.queueURL(catalog: folder.appending(path: "catalog")))
+            }
             guard options.screenshot == nil, options.listingScript == nil else { return nil }
             return ListingQueue(inbox: inbox, queue: ListingQueue.queueURL(catalog: LocalProductCatalog.standardURL()))
         }
 
         /// `--listing-url` taken to `--listing-stop` over the script's services (decision 451).
-        @MainActor private static func runListing(_ url: URL, options: StudioLaunchOptions, model: StudioModel) async {
+        /// With `waiting`, `--open-waiting`'s waiting product opened in place of an address (decision 507).
+        @MainActor private static func runListing(
+            _ url: URL?, options: StudioLaunchOptions, model: StudioModel, waiting: Int? = nil
+        ) async {
             let stop = options.listingStop ?? .review
-            if let scripted = StudioLaunch.scriptedListing {
+            if let index = waiting {
+                guard model.waitingListings.indices.contains(index) else {
+                    model.notice = .init(message: "There is no waiting product \(index) to open.")
+                    return
+                }
+                model.openWaitingListing(model.waitingListings[index].id)
+            }
+            if let url, let scripted = StudioLaunch.scriptedListing {
                 let folder = FileManager.default.temporaryDirectory.appending(
                     path: StudioModel.listingFolderPrefix + "prime-" + UUID().uuidString)
                 defer { try? FileManager.default.removeItem(at: folder) }
@@ -374,7 +404,7 @@
                     model.notice = .init(message: "The script's catalog could not be primed: \(error)")
                 }
             }
-            model.startListing(url: url)
+            if let url { model.startListing(url: url) }
             // The script's page that never loads (`"pageFailure": "hangs"`) holds the sheet on "Reading the page…".
             if stop == .reading { return }
             await model.waitForListing()
@@ -451,7 +481,10 @@
             let model = StudioModel(
                 house: house, playbook: try? loaded?.get(), pieceExtractor: services.pieceExtractor,
                 designer: services.designer, critic: services.critic, calls: services.calls)
-            if let now = options.now { model.designClock = { now } }
+            if let now = options.now {
+                model.designClock = { now }
+                model.waitingListingsClock = { now }
+            }
             // A made-up headset, so the launch reaches no device (decision 393).
             if let mode = options.spatialPreview {
                 model.makeSpatialSender = { StandInSpatialPreview(mode) }
