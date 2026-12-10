@@ -250,6 +250,23 @@ struct RoomAlignmentFitTests {
         Self.expectWithin(fit, in: room, meters: 0.03, degrees: 1)
     }
 
+    /// The screening judges hypotheses on their refined scores (the Phase 1 review's C1): two distinct hypotheses tie
+    /// unrefined, the first given gains nothing from refinement and the second does, so the second, refined, leads,
+    /// though an unrefined ranking would put the first ahead.
+    @Test func theScreeningJudgesRefinedScores() {
+        let stays = AlignmentTransform(yawDegrees: 0, translation: .zero)
+        let gains = AlignmentTransform(yawDegrees: 90, translation: .zero)
+        let refinedGains = AlignmentTransform(yawDegrees: 90.4, translation: Vec2(x: 0.02, z: 0))
+        let score: (AlignmentTransform) -> Double = { $0 == refinedGains ? 9 : 4 }
+        let refine: (AlignmentTransform) -> AlignmentTransform = { $0 == gains ? refinedGains : $0 }
+        let judged = RoomAlignment.screened([stays, gains], score: score, refine: refine, centroid: .zero)
+        #expect(judged.map(\.transform) == [refinedGains, stays])
+        #expect(judged.map(\.score) == [9, 4])
+        // Unrefined, the tie goes to the order given.
+        let unrefined = RoomAlignment.screened([stays, gains], score: score, refine: { $0 }, centroid: .zero)
+        #expect(unrefined.map(\.transform) == [stays, gains])
+    }
+
     @Test func aWallIsFittedToItsPoints() throws {
         var random = SeededGenerator(seed: 7)
         let start = Vec2(x: 1, z: 2)

@@ -195,22 +195,8 @@ extension RoomAlignment {
                 best: nil, matches: unmatched, matchedWallCount: 0, planWallCount: planWallCount, score: 0,
                 confidence: .tooFewWalls(matched: 0), hypothesesScored: 0)
         }
-        // Refine the best few distinct hypotheses and judge them refined, like against like.
-        let ranked = hypotheses.enumerated()
-            .map { (order: $0.offset, transform: $0.element, score: scorer.score($0.element).score) }
-            .sorted { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
-        var leaders: [AlignmentTransform] = []
-        for hypothesis in ranked where leaders.count < refinedLeaders {
-            if isDistinct(hypothesis.transform, from: leaders, at: plan.centroid) {
-                leaders.append(hypothesis.transform)
-            }
-        }
-        let judged = leaders.enumerated()
-            .map { entry -> (order: Int, transform: AlignmentTransform, score: Double) in
-                let refined = scorer.refined(entry.element)
-                return (entry.offset, refined, scorer.score(refined).score)
-            }
-            .sorted { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
+        let judged = screened(
+            hypotheses, score: { scorer.score($0).score }, refine: { scorer.refined($0) }, centroid: plan.centroid)
         let best = judged[0].transform
         let evaluation = scorer.score(best)
         let matchedWalls = plan.walls.indices.filter {
@@ -240,6 +226,31 @@ extension RoomAlignment {
         return AlignmentFit(
             best: best, matches: matches, matchedWallCount: matchedWalls.count, planWallCount: planWallCount,
             score: evaluation.score, confidence: confidence, hypothesesScored: hypotheses.count)
+    }
+
+    /// The screening (decision 521, the review's C1): the hypotheses ranked by their unrefined scores, the order given
+    /// breaking ties; the best `refinedLeaders` distinct ones each refined once and scored again; and those sorted by
+    /// their refined scores, the rank breaking ties. The fit takes the first as the best and judges its rivals from the
+    /// rest, so the best and its rivals are judged alike.
+    static func screened(
+        _ hypotheses: [AlignmentTransform], score: (AlignmentTransform) -> Double,
+        refine: (AlignmentTransform) -> AlignmentTransform, centroid: Vec2
+    ) -> [(order: Int, transform: AlignmentTransform, score: Double)] {
+        let ranked = hypotheses.enumerated()
+            .map { (order: $0.offset, transform: $0.element, score: score($0.element)) }
+            .sorted { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
+        var leaders: [AlignmentTransform] = []
+        for hypothesis in ranked where leaders.count < refinedLeaders {
+            if isDistinct(hypothesis.transform, from: leaders, at: centroid) {
+                leaders.append(hypothesis.transform)
+            }
+        }
+        return leaders.enumerated()
+            .map { entry -> (order: Int, transform: AlignmentTransform, score: Double) in
+                let refined = refine(entry.element)
+                return (entry.offset, refined, score(refined))
+            }
+            .sorted { $0.score != $1.score ? $0.score > $1.score : $0.order < $1.order }
     }
 
     /// Whether `transform` is more than `distinctMeters` (at `centroid`) or `distinctDegrees` from each of `others`.
