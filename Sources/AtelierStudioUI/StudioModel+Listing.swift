@@ -80,11 +80,12 @@
             readListing(address: address)
         }
 
-        /// Opens the listing sheet over `url` and reads the page; given a `page` captured in Safari, reads that page
-        /// through `SnapshotPageLoader` and never loads it again, keeping the waiting product's `queuedID` (decision 506).
-        func startListing(url: URL, page: ProductPage? = nil, queuedID: UUID? = nil) {
+        /// Opens the listing sheet over `url` and reads the page; given a `pageLoader` for a page captured in Safari
+        /// (`SnapshotPageLoader`), reads that page and never loads it again, keeping the waiting product's `queuedID`
+        /// (decision 506).
+        func startListing(url: URL, pageLoader: (any ProductPageLoading)? = nil, queuedID: UUID? = nil) {
             guard var services = listingServices, listingSheet == nil, captureSheet == nil else { return }
-            if let page { services.pageLoader = SnapshotPageLoader(page: page) }
+            if let pageLoader { services.pageLoader = pageLoader }
             guard url.scheme == "https" || url.scheme == "http", url.host() != nil else {
                 notice = Notice(message: PageLoadError.notAWebAddress.description)
                 return

@@ -458,10 +458,17 @@
 
         // MARK: Send to Drawing Room's waiting list (`StudioModel+WaitingListings`)
 
-        /// The pages Send to Drawing Room captured, newest first (decision 506).
-        var waitingListings: [QueuedProductPage] = []
-        /// The queue they are read from; `nil` until the launch starts it, so no test reads an inbox by accident.
-        @ObservationIgnored var listingQueue: ListingQueue?
+        /// The pages Send to Drawing Room captured, newest first (decision 506), as summaries (decision 509).
+        var waitingListings: [WaitingListing] = []
+        /// How many waiting files did not read and were set aside (decision 510).
+        var unreadableWaitingCount = 0
+        /// The store they are read through, off the main actor; `nil` until the launch starts it, so no test reads an
+        /// inbox by accident.
+        @ObservationIgnored var waitingStore: WaitingListingStore?
+        /// The waiting list's work in order: refreshes and removals, each awaiting the one before (decision 509).
+        @ObservationIgnored var waitingWork: Task<Void, Never>?
+        /// Whether a refresh is queued and not yet started, so further requests join it.
+        @ObservationIgnored var waitingRefreshQueued = false
         /// The watcher on the queue's inbox while the app runs (decision 502).
         @ObservationIgnored var inboxWatcher: ListingInboxWatcher?
         /// The clock the waiting list's "Sent …" reads: `--now`'s under a launch that gives it.

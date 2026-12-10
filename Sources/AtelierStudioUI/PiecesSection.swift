@@ -46,7 +46,7 @@
                 .padding(.horizontal, 8)
                 .padding(.bottom, 4)
                 // Pages Send to Drawing Room captured, waiting to be imported (decision 506).
-                if !model.waitingListings.isEmpty {
+                if !model.waitingListings.isEmpty || model.unreadableWaitingCount > 0 {
                     WaitingListingsSection(model: model)
                 }
                 if model.pieceGroups.isEmpty {

@@ -388,6 +388,7 @@
         ) async {
             let stop = options.listingStop ?? .review
             if let index = waiting {
+                await model.waitForWaitingListings()
                 guard model.waitingListings.indices.contains(index) else {
                     model.notice = .init(message: "There is no waiting product \(index) to open.")
                     return
@@ -580,6 +581,8 @@
             await model?.waitForVariants()
             await model?.waitForPlacements()
             await model?.waitForModelChecks()
+            StudioLaunch.watchdog?.reached("reading the waiting products")
+            await model?.waitForWaitingListings()
             StudioLaunch.watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
             // The window draws its plans once more, at the text scale its canvas was fitted at (decision 420).
