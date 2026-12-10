@@ -32,6 +32,8 @@
             var notes: [String] = []
             var workFolder: URL
             var problem: String?
+            /// The waiting product the sheet reads, from Send to Drawing Room's queue; `nil` for a pasted address.
+            var queuedID: UUID?
         }
 
         /// What a piece made from a listing keeps of it: the catalog entry, its models and the owner's turn; the house
@@ -78,9 +80,12 @@
             readListing(address: address)
         }
 
-        /// Opens the listing sheet over `url` and reads the page.
-        func startListing(url: URL) {
-            guard let services = listingServices, listingSheet == nil, captureSheet == nil else { return }
+        /// Opens the listing sheet over `url` and reads the page; given a `pageLoader` for a page captured in Safari
+        /// (`SnapshotPageLoader`), reads that page and never loads it again, keeping the waiting product's `queuedID`
+        /// (decision 506).
+        func startListing(url: URL, pageLoader: (any ProductPageLoading)? = nil, queuedID: UUID? = nil) {
+            guard var services = listingServices, listingSheet == nil, captureSheet == nil else { return }
+            if let pageLoader { services.pageLoader = pageLoader }
             guard url.scheme == "https" || url.scheme == "http", url.host() != nil else {
                 notice = Notice(message: PageLoadError.notAWebAddress.description)
                 return
@@ -89,7 +94,7 @@
             let folder = FileManager.default.temporaryDirectory
                 .appending(path: StudioModel.listingFolderPrefix + UUID().uuidString, directoryHint: .isDirectory)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let state = ListingSheetState(url: url, phase: .reading, workFolder: folder)
+            let state = ListingSheetState(url: url, phase: .reading, workFolder: folder, queuedID: queuedID)
             listingSheet = state
             let job = ListingJob(url: url, services: services, workFolder: folder)
             listingJob = job
@@ -334,21 +339,23 @@
             }
         }
 
-        /// The piece sheet with the page's proposal applied, and the product page.
-        private func pieceSheetProposing(_ review: ListingReview?, url: URL) -> PieceSheetState {
+        /// The piece sheet with the page's proposal applied, and the product page; it keeps the waiting product the
+        /// listing read, which saving the piece removes (decision 506).
+        private func pieceSheetProposing(_ review: ListingReview?, url: URL, queuedID: UUID?) -> PieceSheetState {
             var form = PieceForm(unit: preferredPieceUnit)
             if let review { form.apply(review.proposal) }
             if form.text(.productURL).isEmpty {
                 form.set(.productURL, to: review?.listing.productURL ?? url.absoluteString)
             }
-            return PieceSheetState(pieceID: nil, form: form, extractionNotes: review?.proposal.dropped ?? [])
+            return PieceSheetState(
+                pieceID: nil, form: form, extractionNotes: review?.proposal.dropped ?? [], queuedListingID: queuedID)
         }
 
         /// Confirm Fields…: with a model, the capture sheet's placing step over the entry's models at its turn; without
         /// one, the piece sheet with the proposal.
         func continueToPlacing() {
             guard let sheet = listingSheet else { return }
-            let returnTo = pieceSheetProposing(sheet.review, url: sheet.url)
+            let returnTo = pieceSheetProposing(sheet.review, url: sheet.url, queuedID: sheet.queuedID)
             guard let entry = sheet.entry, let services = listingServices,
                 let working = services.catalog.modelURL(for: entry)
             else {

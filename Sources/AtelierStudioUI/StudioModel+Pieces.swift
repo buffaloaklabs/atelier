@@ -29,6 +29,9 @@
             var isAttaching = false
             /// A model imported from a capture for this sheet, attached when the piece is saved (decision 427).
             var pendingModel: PendingModel?
+            /// The waiting product from Send to Drawing Room this piece is made from, removed once it is saved
+            /// (decision 506).
+            var queuedListingID: UUID?
         }
 
         /// The sidebar's groups, owned first, then chosen, then considering, each by name, filtered by `piecesFilter`.
@@ -306,6 +309,7 @@
             pieceSheet = nil
             closePiecePicker()
             reloadPieces(readingPlacements: false)
+            if let queued = state.queuedListingID { removeWaitingListing(queued) }
             if let pending = state.pendingModel {
                 pendingAttach = Task { await attachPending(pending, to: saved) }
             }

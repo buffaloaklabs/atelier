@@ -26,6 +26,9 @@
         /// Where Settings saves the services' keys: the Keychain, from `AtelierListing` (decision 447); `nil` keeps
         /// them in memory for the launch.
         public var secrets: (any SecretStore)?
+        /// The app group's `listing-queue/`, where Send to Drawing Room writes the pages it captures (decision 502);
+        /// `nil` collects from no inbox.
+        public var listingInbox: URL?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -33,9 +36,10 @@
             endChildProcesses: @escaping @Sendable () async -> Void = {},
             killChildProcesses: @escaping @Sendable () -> Void = {},
             captureProcessor: (any CaptureProcessing)? = nil, listing: ListingServices? = nil,
-            secrets: (any SecretStore)? = nil
+            secrets: (any SecretStore)? = nil, listingInbox: URL? = nil
         ) {
             self.secrets = secrets
+            self.listingInbox = listingInbox
             self.captureProcessor = captureProcessor
             self.listing = listing
             self.pieceExtractor = pieceExtractor
@@ -68,12 +72,21 @@
 
         /// The services a launch keeps: under `--listing-script`, secrets in memory with a made-up key in place of the
         /// given store, set before any scene reads them, so a scripted launch never reaches the Keychain (decision 451).
+        /// Neither a scripted nor a screenshot launch collects Send to Drawing Room's live inbox, so neither moves the
+        /// owner's waiting products into a made-up data directory (decision 502).
         static func servicesForLaunch(_ services: StudioServices, arguments: [String]) -> StudioServices {
             // A screenshot launch never reads the owner's Keychain either: Settings shows no key (the review's M11).
             let scripted = arguments.contains("--listing-script")
-            guard scripted || arguments.contains("--screenshot") else { return services }
+            guard scripted || arguments.contains("--screenshot") || arguments.contains("--listing-inbox") else {
+                return services
+            }
             var replaced = services
             replaced.secrets = scripted ? InMemorySecretStore.withMadeUpKey() : InMemorySecretStore()
+            replaced.listingInbox = nil
+            // A made-up inbox in its place, named by `--listing-inbox` (decision 507).
+            if let index = arguments.firstIndex(of: "--listing-inbox"), index + 1 < arguments.count {
+                replaced.listingInbox = URL(fileURLWithPath: arguments[index + 1])
+            }
             return replaced
         }
 
@@ -332,6 +345,13 @@
                         await StudioLaunch.runListing(url, options: options, model: model)
                     }
                 }
+                if let index = options.openWaiting {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await StudioLaunch.runListing(nil, options: options, model: model, waiting: index)
+                    }
+                }
                 if options.compareAll {
                     let rule = options.rule.map(RuleID.init(rawValue:))
                     let previous = pendingEdit
@@ -346,10 +366,36 @@
             }
         }
 
+        /// The waiting list's queue for a launch: the live inbox's, moved into the data directory's `catalog/queue/`,
+        /// for a launch that is neither a screenshot nor scripted; none otherwise, so no shot or scripted launch shows
+        /// or moves the owner's waiting products (decision 502).
+        static func waitingQueue(for options: StudioLaunchOptions, inbox: URL?) -> ListingQueue? {
+            // A made-up inbox moves into a work folder, never the data directory's queue (decision 507).
+            if let made = options.listingInbox {
+                let folder = FileManager.default.temporaryDirectory.appending(
+                    path: StudioModel.listingFolderPrefix + "waiting-" + UUID().uuidString)
+                return ListingQueue(
+                    inbox: made, queue: ListingQueue.queueURL(catalog: folder.appending(path: "catalog")))
+            }
+            guard options.screenshot == nil, options.listingScript == nil else { return nil }
+            return ListingQueue(inbox: inbox, queue: ListingQueue.queueURL(catalog: LocalProductCatalog.standardURL()))
+        }
+
         /// `--listing-url` taken to `--listing-stop` over the script's services (decision 451).
-        @MainActor private static func runListing(_ url: URL, options: StudioLaunchOptions, model: StudioModel) async {
+        /// With `waiting`, `--open-waiting`'s waiting product opened in place of an address (decision 507).
+        @MainActor private static func runListing(
+            _ url: URL?, options: StudioLaunchOptions, model: StudioModel, waiting: Int? = nil
+        ) async {
             let stop = options.listingStop ?? .review
-            if let scripted = StudioLaunch.scriptedListing {
+            if let index = waiting {
+                await model.waitForWaitingListings()
+                guard model.waitingListings.indices.contains(index) else {
+                    model.notice = .init(message: "There is no waiting product \(index) to open.")
+                    return
+                }
+                model.openWaitingListing(model.waitingListings[index].id)
+            }
+            if let url, let scripted = StudioLaunch.scriptedListing {
                 let folder = FileManager.default.temporaryDirectory.appending(
                     path: StudioModel.listingFolderPrefix + "prime-" + UUID().uuidString)
                 defer { try? FileManager.default.removeItem(at: folder) }
@@ -359,7 +405,7 @@
                     model.notice = .init(message: "The script's catalog could not be primed: \(error)")
                 }
             }
-            model.startListing(url: url)
+            if let url { model.startListing(url: url) }
             // The script's page that never loads (`"pageFailure": "hangs"`) holds the sheet on "Reading the page…".
             if stop == .reading { return }
             await model.waitForListing()
@@ -436,7 +482,10 @@
             let model = StudioModel(
                 house: house, playbook: try? loaded?.get(), pieceExtractor: services.pieceExtractor,
                 designer: services.designer, critic: services.critic, calls: services.calls)
-            if let now = options.now { model.designClock = { now } }
+            if let now = options.now {
+                model.designClock = { now }
+                model.waitingListingsClock = { now }
+            }
             // A made-up headset, so the launch reaches no device (decision 393).
             if let mode = options.spatialPreview {
                 model.makeSpatialSender = { StandInSpatialPreview(mode) }
@@ -473,6 +522,15 @@
                 }
             } else {
                 model.listingServices = services.listing
+            }
+            // Send to Drawing Room's waiting list (decisions 502 and 506), collected at launch and on activation.
+            if let queue = StudioLaunch.waitingQueue(for: options, inbox: StudioLaunch.services.listingInbox) {
+                model.startWaitingListings(queue: queue)
+                NotificationCenter.default.addObserver(
+                    forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+                ) { [weak model] _ in
+                    MainActor.assumeIsolated { model?.refreshWaitingListings() }
+                }
             }
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {
@@ -523,6 +581,8 @@
             await model?.waitForVariants()
             await model?.waitForPlacements()
             await model?.waitForModelChecks()
+            StudioLaunch.watchdog?.reached("reading the waiting products")
+            await model?.waitForWaitingListings()
             StudioLaunch.watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
             // The window draws its plans once more, at the text scale its canvas was fitted at (decision 420).

@@ -4,5 +4,9 @@
 <dict>
 	<key>com.apple.security.app-sandbox</key>
 	<false/>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>2T9N6267MP.com.buffaloak.Atelier</string>
+	</array>
 </dict>
 </plist>

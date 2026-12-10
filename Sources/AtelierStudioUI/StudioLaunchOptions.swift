@@ -135,6 +135,11 @@
         var listingStop: ListingStop?
         /// `--listing-photo <n>`: with an offer, choose photo `n`.
         var listingPhoto: Int?
+        /// `--listing-inbox <folder>`: a folder of made-up queue files collected in place of Send to Drawing Room's
+        /// live inbox (decision 507).
+        var listingInbox: URL?
+        /// `--open-waiting <n>`: open the n-th waiting product, newest first, after collecting.
+        var openWaiting: Int?
 
         enum ListingStop: String, Sendable, Equatable, CaseIterable {
             case reading
@@ -291,7 +296,9 @@
             }
             if let critique, critique.count < 2 { throw .invalidValue("--critique", critique.joined(separator: ",")) }
             if critiqueResult && critique == nil { throw .conflicting("--critique-result", "without --critique") }
-            if now != nil && designScript == nil { throw .conflicting("--now", "without --design-script") }
+            if now != nil && designScript == nil && listingInbox == nil {
+                throw .conflicting("--now", "without --design-script or --listing-inbox")
+            }
         }
 
         /// The send's options (decision 393): `--send-to-vision-pro` and `--spatial-preview` need each other, so a
@@ -349,7 +356,18 @@
             if listingURL != nil && listingScript == nil {
                 throw .conflicting("--listing-url", "without --listing-script")
             }
-            if listingStop != nil && listingURL == nil { throw .conflicting("--listing-stop", "without --listing-url") }
+            // `--listing-inbox` collects made-up files into a made-up queue, so it needs a made-up house (decision 507).
+            if listingInbox != nil && (house != nil || fixtureHouse == nil) {
+                throw .conflicting("--listing-inbox", house != nil ? "--house" : "without --fixture-house")
+            }
+            if openWaiting != nil {
+                if listingInbox == nil { throw .conflicting("--open-waiting", "without --listing-inbox") }
+                if listingScript == nil { throw .conflicting("--open-waiting", "without --listing-script") }
+                if listingURL != nil { throw .conflicting("--open-waiting", "--listing-url") }
+            }
+            if listingStop != nil && listingURL == nil && openWaiting == nil {
+                throw .conflicting("--listing-stop", "without --listing-url or --open-waiting")
+            }
             if listingPhoto != nil && listingURL == nil {
                 throw .conflicting("--listing-photo", "without --listing-url")
             }
@@ -533,6 +551,11 @@
                     guard let url = URL(string: text), url.scheme == "https" || url.scheme == "http", url.host() != nil
                     else { throw .invalidValue(argument, text) }
                     options.listingURL = url
+                case "--listing-inbox": options.listingInbox = try fileURL(for: argument)
+                case "--open-waiting":
+                    let text = try value(for: argument)
+                    guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
+                    options.openWaiting = index
                 case "--listing-stop":
                     let text = try value(for: argument)
                     guard let stop = ListingStop(rawValue: text) else { throw .invalidValue(argument, text) }

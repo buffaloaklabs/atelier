@@ -18,6 +18,81 @@
             }
         }
 
+        /// No screenshot or scripted launch collects the live inbox (decision 502).
+        @Test func screenshotLaunchesNeverCollectTheLiveInbox() {
+            let services = StudioServices(listingInbox: URL(fileURLWithPath: "/made-up/inbox"))
+            #expect(
+                StudioApp.servicesForLaunch(services, arguments: ["x", "--screenshot", "/tmp/a.png"]).listingInbox
+                    == nil)
+            #expect(
+                StudioApp.servicesForLaunch(services, arguments: ["x", "--listing-script", "/tmp/s.json"]).listingInbox
+                    == nil)
+            #expect(StudioApp.servicesForLaunch(services, arguments: ["x"]).listingInbox == services.listingInbox)
+        }
+
+        // MARK: Made-up waiting products (decision 507)
+
+        private let inbox = ["--listing-inbox", "/made-up/inbox"]
+
+        @Test func listingInboxNeedsTheFixtureHouse() throws {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-inbox", "without --fixture-house")) {
+                try StudioLaunchOptions.parse(["app"] + inbox)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-inbox", "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "build/house"] + inbox)
+            }
+            #expect(try StudioLaunchOptions.parse(["app"] + house + inbox).listingInbox?.path == "/made-up/inbox")
+        }
+
+        @Test func openWaitingNeedsTheInboxAndAScript() throws {
+            let open = ["--open-waiting", "1"]
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--open-waiting", "without --listing-inbox")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + open)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--open-waiting", "without --listing-script")) {
+                try StudioLaunchOptions.parse(["app"] + house + inbox + open)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--open-waiting", "--listing-url")) {
+                try StudioLaunchOptions.parse(["app"] + house + inbox + script + open + url)
+            }
+            let parsed = try StudioLaunchOptions.parse(
+                ["app"] + house + inbox + script + open + ["--listing-stop", "failed"])
+            #expect(parsed.openWaiting == 1 && parsed.listingStop == .failed)
+        }
+
+        @Test func nowIsAllowedWithTheInbox() throws {
+            let parsed = try StudioLaunchOptions.parse(["app"] + house + inbox + ["--now", "2026-12-09T18:00:00Z"])
+            #expect(parsed.now != nil)
+        }
+
+        @Test func aScreenshotLaunchCollectsOnlyTheNamedInbox() {
+            let services = StudioServices(listingInbox: URL(fileURLWithPath: "/made-up/live"))
+            let replaced = StudioApp.servicesForLaunch(
+                services,
+                arguments: ["x", "--fixture-house", "/h", "--listing-inbox", "/made-up/shot", "--screenshot", "/a.png"])
+            #expect(replaced.listingInbox?.path == "/made-up/shot")
+        }
+
+        /// Only a launch that is neither a screenshot nor scripted reads the live inbox and the data directory's
+        /// queue; a made-up inbox moves into a work folder, never the data directory (decisions 502 and 507).
+        @Test @MainActor func theWaitingQueueKeepsLaunchesAwayFromTheOwnersQueue() throws {
+            let live = URL(fileURLWithPath: "/made-up/live")
+            let plain = try StudioLaunch.waitingQueue(for: StudioLaunchOptions.parse(["app"]), inbox: live)
+            #expect(plain?.inbox == live)
+            #expect(
+                try StudioLaunch.waitingQueue(
+                    for: StudioLaunchOptions.parse(["app"] + house + ["--screenshot", "/a.png"]), inbox: nil) == nil)
+            #expect(
+                try StudioLaunch.waitingQueue(for: StudioLaunchOptions.parse(["app"] + house + script), inbox: nil)
+                    == nil)
+            let made = try #require(
+                try StudioLaunch.waitingQueue(
+                    for: StudioLaunchOptions.parse(["app"] + house + inbox + ["--screenshot", "/a.png"]),
+                    inbox: URL(fileURLWithPath: "/made-up/inbox")))
+            #expect(made.inbox?.path == "/made-up/inbox")
+            #expect(made.queue.path.hasPrefix(FileManager.default.temporaryDirectory.path))
+        }
+
         @Test func generationSettingsParses() throws {
             #expect(try StudioLaunchOptions.parse(["app"] + house + ["--generation-settings"]).generationSettings)
         }
@@ -74,7 +149,10 @@
             #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--listing-url", "file:///etc/hosts")) {
                 try StudioLaunchOptions.parse(["app"] + house + script + ["--listing-url", "file:///etc/hosts"])
             }
-            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-stop", "without --listing-url")) {
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting(
+                    "--listing-stop", "without --listing-url or --open-waiting")
+            ) {
                 try StudioLaunchOptions.parse(["app"] + house + script + ["--listing-stop", "offer"])
             }
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-url", "--compare-all")) {

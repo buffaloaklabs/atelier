@@ -456,6 +456,26 @@
         /// The listing's step under way, which Cancel, the window's close and the quit cancel.
         @ObservationIgnored var listingTask: Task<Void, Never>?
 
+        // MARK: Send to Drawing Room's waiting list (`StudioModel+WaitingListings`)
+
+        /// The pages Send to Drawing Room captured, newest first (decision 506), as summaries (decision 509).
+        var waitingListings: [WaitingListing] = []
+        /// How many waiting files did not read and were set aside (decision 510).
+        var unreadableWaitingCount = 0
+        /// The store they are read through, off the main actor; `nil` until the launch starts it, so no test reads an
+        /// inbox by accident.
+        @ObservationIgnored var waitingStore: WaitingListingStore?
+        /// The waiting list's work in order: refreshes and removals, each awaiting the one before (decision 509).
+        @ObservationIgnored var waitingWork: Task<Void, Never>?
+        /// Whether a refresh is queued and not yet started, so further requests join it.
+        @ObservationIgnored var waitingRefreshQueued = false
+        /// Waiting products removed whose removal has not finished, kept out of any refresh published meanwhile.
+        @ObservationIgnored var waitingRemovals: Set<UUID> = []
+        /// The watcher on the queue's inbox while the app runs (decision 502).
+        @ObservationIgnored var inboxWatcher: ListingInboxWatcher?
+        /// The clock the waiting list's "Sent …" reads: `--now`'s under a launch that gives it.
+        @ObservationIgnored var waitingListingsClock: @Sendable () -> Date = { Date() }
+
         /// The piece picker; `nil` when it is down (`StudioModel+PiecePicker`).
         var piecePicker: PiecePickerState?
         /// The checks the picker runs: `PieceFit.check` with its standard options; tests pass a stand-in.

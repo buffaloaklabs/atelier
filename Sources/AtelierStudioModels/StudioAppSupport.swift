@@ -17,7 +17,7 @@
                 critic: StudioCritic(), calls: StudioCallBudget.shared, endChildProcesses: endChildProcesses,
                 killChildProcesses: { ProcessGroups.killEveryGroup() },
                 captureProcessor: PhotogrammetryCaptureProcessor(), listing: listingServices(),
-                secrets: KeychainSecretStore())
+                secrets: KeychainSecretStore(), listingInbox: LiveListingInbox.url())
         }
 
         /// Add from Product Page's live services (decision 448): the offscreen page loader, the network, the catalog

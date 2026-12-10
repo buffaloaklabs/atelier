@@ -285,7 +285,10 @@
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--designer-sheet", "without --design-script")) {
                 try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h", "--designer-sheet"])
             }
-            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--now", "without --design-script")) {
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting(
+                    "--now", "without --design-script or --listing-inbox")
+            ) {
                 try StudioLaunchOptions.parse(["app", "--now", "2026-12-05T22:32:00Z"])
             }
             #expect(
