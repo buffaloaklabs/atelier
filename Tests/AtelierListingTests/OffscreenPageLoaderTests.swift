@@ -32,8 +32,10 @@ struct OffscreenPageLoaderTests {
     }
 
     @Test func readsJSONLDAndModels() async throws {
-        for name in ["jsonld-product-3dmodel", "ar-links", "several-products", "malformed-jsonld", "visible-text-only"]
-        {
+        for name in [
+            "jsonld-product-3dmodel", "ar-links", "several-products", "malformed-jsonld", "visible-text-only",
+            "sectional-variants", "selection-controls-only",
+        ] {
             let page = try await load(name)
             let hand = try expected(name)
             #expect(page.title == hand.title, "\(name)")
@@ -42,7 +44,8 @@ struct OffscreenPageLoaderTests {
             #expect(page.arLinks == hand.arLinks, "\(name)")
             #expect(page.modelViewers == hand.modelViewers, "\(name)")
             #expect(page.openGraphImages == hand.openGraphImages, "\(name)")
-            #expect(page.images.map(\.url) == hand.images.map(\.url), "\(name)")
+            #expect(page.images == hand.images, "\(name)")
+            #expect((page.selectedControls ?? []) == (hand.selectedControls ?? []), "\(name)")
             for line in hand.visibleText.split(separator: "\n") {
                 #expect(Self.squeezed(page.visibleText).contains(Self.squeezed(String(line))), "\(name): \(line)")
             }
@@ -72,6 +75,25 @@ struct OffscreenPageLoaderTests {
         #expect(!page.visibleText.contains("Overall: 90"))
         #expect(page.visibleText.contains("Shop the Collection"))
         #expect(!details.contains("60\"W"))
+    }
+
+    /// The evidence of the choice a person made on the page: checked controls with their groups, the lines around the
+    /// title, lazy photos' declared widths, captions and swatches inside controls (decision 542).
+    @Test func readsTheSelectionsEvidence() async throws {
+        let page = try await load("sectional-variants")
+        #expect(
+            page.selectedControls?.contains(ProductPage.SelectedControl(group: "Pick your legs", value: "Walnut"))
+                == true)
+        #expect(page.titleBlockText?.contains("Made-Up Snow\n·\nRight Hand Facing Chaise") == true)
+        #expect(page.images.contains { $0.declaredWidth == 1920 && $0.width == 0 })
+        #expect(page.images.contains { $0.caption == "Shown in Made-Up Slate with oak legs" })
+        #expect(page.images.contains { $0.alt == "Made-Up Snow" && $0.inControl == true })
+        let controls = try await load("selection-controls-only")
+        #expect(
+            controls.selectedControls == [
+                ProductPage.SelectedControl(group: "Fabric", value: "Made-Up Moss"),
+                ProductPage.SelectedControl(group: "Leg finish", value: "Matte Black"),
+            ])
     }
 
     /// A blank page in place of the product is a refusal, not a page without a product (decision 450).

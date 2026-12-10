@@ -49,22 +49,34 @@
     src: viewer.getAttribute("src") ? absolute(viewer.getAttribute("src")) : null,
     iosSrc: viewer.getAttribute("ios-src") ? absolute(viewer.getAttribute("ios-src")) : null,
   }));
+  const squeeze = (value) => (value || "").replace(/\s+/g, " ").trim();
   const images = Array.from(document.images)
     .slice(0, 400)
     .map((image) => {
-      let url = image.currentSrc || image.src || "";
-      const candidates = (image.getAttribute("srcset") || "")
+      // A lazy image not yet loaded keeps its address in data-src and data-srcset (the selection's photos, often).
+      let url = image.currentSrc || image.getAttribute("src") || image.getAttribute("data-src") || "";
+      const candidates = (image.getAttribute("srcset") || image.getAttribute("data-srcset") || "")
         .split(",")
         .map((part) => part.trim().split(/\s+/))
         .filter((part) => part[0]);
       // The largest candidate, whatever the screen's scale chose: the photo a generation is made from.
+      const size = (part) => parseFloat((part[1] || "1x").replace(/[wx]$/, "")) || 0;
+      let declaredWidth = 0;
       if (candidates.length > 0) {
-        const size = (part) => parseFloat((part[1] || "1x").replace(/[wx]$/, "")) || 0;
-        url = candidates.reduce((best, part) => (size(part) > size(best) ? part : best))[0];
+        const largest = candidates.reduce((best, part) => (size(part) > size(best) ? part : best));
+        url = largest[0];
+        if (/w$/.test(largest[1] || "")) { declaredWidth = size(largest); }
       }
       const width = image.naturalWidth || parseInt(image.getAttribute("width") || "0", 10) || 0;
       const height = image.naturalHeight || parseInt(image.getAttribute("height") || "0", 10) || 0;
-      return { url: absolute(url), width: width, height: height, alt: image.getAttribute("alt") || "" };
+      const read = { url: absolute(url), width: width, height: height, alt: image.getAttribute("alt") || "" };
+      const figure = image.closest("figure");
+      const figcaption = figure ? figure.querySelector("figcaption") : null;
+      const caption = squeeze(figcaption ? figcaption.textContent : image.getAttribute("title"));
+      if (caption) { read.caption = caption.slice(0, 300); }
+      if (width === 0 && declaredWidth > 0) { read.declaredWidth = Math.round(declaredWidth); }
+      if (image.closest('button, label, [role="radio"], [role="option"]')) { read.inControl = true; }
+      return read;
     })
     .filter((image) => image.url);
   const openGraphImages = Array.from(document.querySelectorAll('meta[property="og:image"]'))
@@ -100,6 +112,54 @@
     if (panel && !panels.includes(panel)) { panels.push(panel); }
   });
   const detailsText = panels.map(linesOf).join("\n").slice(0, 100000);
+  // The choice a person made on the page before sending it (decision 542): each checked control with its group's
+  // name, and the text around the product's name, where pages spell out the selection.
+  const labelText = (control) => {
+    const label = control.labels && control.labels.length > 0 ? control.labels[0] : control.closest("label");
+    if (label) {
+      const words = squeeze(label.textContent);
+      if (words) { return words; }
+      const picture = label.querySelector("img[alt]");
+      if (picture && squeeze(picture.getAttribute("alt"))) { return squeeze(picture.getAttribute("alt")); }
+    }
+    return squeeze(control.getAttribute("aria-label") || control.getAttribute("value"));
+  };
+  const groupName = (control) => {
+    const group = control.closest('[role="radiogroup"], [role="listbox"]');
+    if (group && squeeze(group.getAttribute("aria-label"))) { return squeeze(group.getAttribute("aria-label")); }
+    const fieldset = control.closest("fieldset");
+    const legend = fieldset ? fieldset.querySelector("legend") : null;
+    if (legend && squeeze(legend.textContent)) { return squeeze(legend.textContent); }
+    return squeeze(control.getAttribute("name"));
+  };
+  const selectedControls = [];
+  const addControl = (group, value) => {
+    if (value && selectedControls.length < 40) { selectedControls.push({ group: group, value: value.slice(0, 200) }); }
+  };
+  document.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"]:checked').forEach((input) => {
+    addControl(groupName(input), labelText(input));
+  });
+  document.querySelectorAll('[role="radio"][aria-checked="true"], [role="option"][aria-selected="true"], [aria-pressed="true"]')
+    .forEach((control) => {
+      const picture = control.querySelector("img[alt]");
+      const value = squeeze(control.getAttribute("aria-label") || control.textContent)
+        || (picture ? squeeze(picture.getAttribute("alt")) : "");
+      addControl(groupName(control), value);
+    });
+  document.querySelectorAll("select").forEach((select) => {
+    const option = select.options[select.selectedIndex];
+    const label = select.labels && select.labels.length > 0 ? squeeze(select.labels[0].textContent) : "";
+    if (option) { addControl(label || groupName(select), squeeze(option.textContent)); }
+  });
+  let titleBlockText = "";
+  const heading = document.querySelector("h1");
+  if (heading) {
+    let block = heading.parentElement;
+    for (let level = 0; block && level < 3; level += 1, block = block.parentElement) {
+      const lines = linesOf(block);
+      if (lines.split("\n").length >= 3) { titleBlockText = lines.slice(0, 2000); break; }
+    }
+  }
   const result = {
     finalURL: document.location.href,
     title: document.title || "",
@@ -111,7 +171,9 @@
     openGraphImages: openGraphImages,
     visibleText: visibleText,
     detailsText: detailsText,
+    selectedControls: selectedControls,
   };
+  if (titleBlockText) { result.titleBlockText = titleBlockText; }
   if (canonical && canonical.getAttribute("href")) { result.canonicalURL = absolute(canonical.getAttribute("href")); }
   return JSON.stringify(result);
 })();
