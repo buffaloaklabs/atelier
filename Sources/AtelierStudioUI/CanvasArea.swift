@@ -117,6 +117,27 @@
                             region: model.canvasRegion, selectedItemID: model.selectedItemID)
                         ScaleNote(scene: scene, region: model.canvasRegion, size: geometry.size)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        if let hover = model.pieceDropHover {
+                            PieceDropOverlay(
+                                hover: hover,
+                                mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
+                        }
+                        if let finding = model.findingRoom {
+                            VStack {
+                                CanvasPill {
+                                    HStack(spacing: 8) {
+                                        ProgressView().controlSize(.small)
+                                        Text("Finding room for \(finding.pieceName)…").font(.callout)
+                                        // Escape cancels wherever the focus is, as the mounted add's hint does.
+                                        Button("Cancel") { model.cancelFindingRoom() }
+                                            .keyboardShortcut(.cancelAction)
+                                            .controlSize(.small)
+                                    }
+                                }
+                                .padding(.top, 14)
+                                Spacer()
+                            }
+                        }
                         if let kind = model.pendingMountedKind {
                             VStack {
                                 CanvasPill {
@@ -137,6 +158,13 @@
                             }
                         }
                     }
+                    // A piece dragged from the sidebar (decision 490).
+                    .onDrop(
+                        of: [PieceDrag.type],
+                        delegate: PieceDropDelegate(
+                            model: model,
+                            mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
+                    )
                     .onContinuousHover { phase in
                         if case .active = phase, model.pendingMountedKind != nil { NSCursor.crosshair.set() }
                     }
@@ -323,6 +351,104 @@
             let view = painter.viewport(size: size, zoom: PlanMapping.zoom, pan: PlanMapping.pan).viewPoint(
                 PlanScene.Point(x: scenePoint.x - region.minX, y: scenePoint.y - region.minY))
             return CGPoint(x: view.x, y: view.y)
+        }
+    }
+
+    /// The plan's drop target for a piece dragged from the sidebar (decision 490): while the pointer moves it tells the
+    /// model where, which works out what a drop would do; the drop reads the piece from the drag's data, of a private
+    /// type only a piece row's drag carries (decision 498).
+    struct PieceDropDelegate: DropDelegate {
+        let model: StudioModel
+        let mapping: PlanMapping
+
+        func validateDrop(info: DropInfo) -> Bool {
+            info.hasItemsConforming(to: [PieceDrag.type]) && model.draggedPieceID != nil && model.canPlacePiece
+        }
+
+        func dropEntered(info: DropInfo) {
+            model.pieceHovered(at: mapping.roomPoint(info.location))
+        }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? {
+            model.pieceHovered(at: mapping.roomPoint(info.location))
+            return DropProposal(operation: .copy)
+        }
+
+        func dropExited(info: DropInfo) {
+            model.pieceHovered(at: nil)
+        }
+
+        func performDrop(info: DropInfo) -> Bool {
+            let model = model
+            guard let point = mapping.roomPoint(info.location),
+                let provider = info.itemProviders(for: [PieceDrag.type]).first
+            else {
+                model.endPieceDrag()
+                return false
+            }
+            _ = provider.loadDataRepresentation(forTypeIdentifier: PieceDrag.type.identifier) { data, _ in
+                Task { @MainActor in
+                    guard let data, let pieceID = StudioModel.pieceID(fromDragData: data) else {
+                        model.endPieceDrag()
+                        return
+                    }
+                    await model.dropPiece(pieceID, at: point)
+                }
+            }
+            return true
+        }
+    }
+
+    /// What a dragged piece would do, drawn over the plan: the item of its kind it would go on, outlined in the
+    /// accent; the new item's footprint at the drop, filled faintly and dashed, its front edge solid; or why a drop
+    /// there does nothing, in a pill at the top.
+    struct PieceDropOverlay: View {
+        let hover: StudioModel.PieceDropHover
+        let mapping: PlanMapping
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            switch hover.preview {
+            case .target(_, let footprint):
+                outline(footprint)
+                    .fill(colors.accent.opacity(0.18))
+                    .overlay(outline(footprint).stroke(colors.accent, lineWidth: 3))
+                    .allowsHitTesting(false)
+            case .newItem(let footprint):
+                outline(footprint)
+                    .fill(colors.accent.opacity(0.14))
+                    .overlay(outline(footprint).stroke(colors.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4])))
+                    // The front edge solid and heavier, so the way the new item faces reads.
+                    .overlay(front(footprint).stroke(colors.accent, lineWidth: 4))
+                    .allowsHitTesting(false)
+            case .refused(let message):
+                VStack {
+                    CanvasPill {
+                        Text(message).font(.callout)
+                    }
+                    .padding(.top, 14)
+                    Spacer()
+                }
+                .allowsHitTesting(false)
+            }
+        }
+
+        /// The footprint's front edge: its first two corners (`OrientedBox.corners`).
+        private func front(_ corners: [Vec2]) -> Path {
+            var path = Path()
+            let points = corners.prefix(2).compactMap(mapping.viewPoint)
+            guard points.count == 2 else { return path }
+            path.addLines(points)
+            return path
+        }
+
+        private func outline(_ corners: [Vec2]) -> Path {
+            var path = Path()
+            let points = corners.compactMap(mapping.viewPoint)
+            guard points.count >= 3 else { return path }
+            path.addLines(points)
+            path.closeSubpath()
+            return path
         }
     }
 #endif

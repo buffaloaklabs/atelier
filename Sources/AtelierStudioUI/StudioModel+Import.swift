@@ -352,6 +352,7 @@
             dismissRepair()
             cancelImprovement()
             dismissImprovement()
+            cancelFindingRoom()
         }
 
         /// The room and variant whose session takes a room-type step for `slug`: the active one when the room is open,
