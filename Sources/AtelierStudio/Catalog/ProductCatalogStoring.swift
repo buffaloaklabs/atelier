@@ -42,12 +42,14 @@ public struct CatalogEntryDraft: Sendable, Equatable {
     public var outlineBounds: OutlineBounds?
     /// The variant chosen on the page (decision 542).
     public var selection: ProductSelection?
+    /// The hand the model shows, when the photo it was generated from named one (decision 543).
+    public var modelHand: Handedness?
 
     public init(
         identifiers: [ProductIdentifier], name: String, maker: String? = nil, dimensions: ItemSize? = nil,
         price: PriceSighting? = nil, productURL: String, photoURLs: [String] = [], provenance: CatalogProvenance,
         frontTurnDegrees: Double = 0, planOutline: [Vec2]? = nil, outlineBounds: OutlineBounds? = nil,
-        selection: ProductSelection? = nil
+        selection: ProductSelection? = nil, modelHand: Handedness? = nil
     ) {
         self.identifiers = identifiers
         self.name = name
@@ -61,6 +63,7 @@ public struct CatalogEntryDraft: Sendable, Equatable {
         self.planOutline = planOutline
         self.outlineBounds = outlineBounds
         self.selection = selection
+        self.modelHand = modelHand
     }
 }
 

@@ -38,12 +38,18 @@ public enum RecordedSubmission {
         public var name: String
         public var maker: String?
         public var productURL: String
+        /// The hand the photo's words name (decision 543).
+        public var photoHand: Handedness?
 
-        public init(identifiers: [ProductIdentifier], name: String, maker: String?, productURL: String) {
+        public init(
+            identifiers: [ProductIdentifier], name: String, maker: String?, productURL: String,
+            photoHand: Handedness? = nil
+        ) {
             self.identifiers = identifiers
             self.name = name
             self.maker = maker
             self.productURL = productURL
+            self.photoHand = photoHand
         }
     }
 
@@ -58,10 +64,11 @@ public enum RecordedSubmission {
             if case .capReached(let sentence) = error { throw .capReached(sentence) }
             throw .spending(error.description)
         }
-        let placeholder = PendingGeneration.unconfirmed(
+        var placeholder = PendingGeneration.unconfirmed(
             reservation: reservation.id, service: generator.service, identifiers: product.identifiers,
             name: product.name, maker: product.maker, productURL: product.productURL,
             photoURL: photo.lastPathComponent, estimate: estimate, at: now)
+        placeholder.photoHand = product.photoHand
         do {
             try catalog.addPending(placeholder)
         } catch {
@@ -77,11 +84,12 @@ public enum RecordedSubmission {
             try? catalog.removePending(taskID: placeholder.taskID)
             throw .refused(error)
         }
-        let pending = PendingGeneration(
+        var pending = PendingGeneration(
             taskID: submitted.taskID, service: generator.service, identifiers: product.identifiers,
             name: product.name, maker: product.maker, productURL: product.productURL,
             photoURL: photo.lastPathComponent, estimate: estimate, ledgerReservationID: reservation.id,
             submittedAt: submitted.submittedAt)
+        pending.photoHand = product.photoHand
         // The task's record replaces the placeholder; if it cannot be written, the placeholder stays, so the charge is
         // still recorded, though not the task's ID.
         if (try? catalog.addPending(pending)) != nil {

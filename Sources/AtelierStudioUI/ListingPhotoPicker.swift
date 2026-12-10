@@ -28,6 +28,20 @@
                                                 lineWidth: index == selected ? 3 : 1)
                                     )
                                     .opacity(isClean(index) ? 1 : 0.6)
+                                    .overlay(alignment: .bottomLeading) {
+                                        // The other hand's photo: the model is mirrored after generating (decision 543).
+                                        if offer.isMirroredAfter(index) {
+                                            Label(
+                                                "Mirrored after",
+                                                systemImage:
+                                                    "arrow.left.and.right.righttriangle.left.righttriangle.right"
+                                            )
+                                            .font(.caption2).labelStyle(.titleAndIcon)
+                                            .padding(.horizontal, 4).padding(.vertical, 2)
+                                            .background(.thinMaterial, in: Capsule())
+                                            .padding(4)
+                                        }
+                                    }
                                 Text(offer.line(at: index) ?? " ")
                                     .font(.caption2).foregroundStyle(.secondary)
                                     .lineLimit(2).multilineTextAlignment(.center)

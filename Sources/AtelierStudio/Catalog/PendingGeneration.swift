@@ -28,6 +28,8 @@ public struct PendingGeneration: Codable, Sendable, Equatable {
     /// The reservation was settled with what the task cost, though the model could not be prepared, so discarding
     /// the record charges nothing more. Absent otherwise.
     public var settled: Bool?
+    /// The hand the photo's words named, which the generated model shows; absent when they named none (decision 543).
+    public var photoHand: Handedness?
 
     public init(
         taskID: String, service: String, identifiers: [ProductIdentifier], name: String, maker: String?,

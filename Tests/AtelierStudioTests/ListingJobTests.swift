@@ -51,7 +51,7 @@ final class ListingJobTests {
     /// Services over `page` (or a failure), its photos served as made-up files (the second the clean one).
     private func setup(
         page: Result<ProductPage, PageLoadError>, generator mode: StandInGenerator.Mode? = nil,
-        spending: StandInSpending = StandInSpending()
+        spending: StandInSpending = StandInSpending(), allClean: Bool = false
     ) throws -> Setup {
         let transport = StandInTransport()
         var stats: [String: PhotoStats] = [:]
@@ -59,7 +59,7 @@ final class ListingJobTests {
             for (index, photo) in ListingParser.parse(page).photos.enumerated() {
                 let file = try photoFile("photo-\(index).png")
                 transport.stub(photo.absoluteString, .file(file))
-                stats[photo.lastPathComponent] = index == 1 ? Self.clean : Self.room
+                stats[photo.lastPathComponent] = index == 1 || allClean ? Self.clean : Self.room
             }
         }
         let datasets = RecordingDatasetLookup()
@@ -175,6 +175,71 @@ final class ListingJobTests {
         #expect(entry.selection == selection)
         #expect(try catalog.entry(id: entry.id).selection == selection)
         #expect(entry.productIdentifiers.contains { $0.key.hasPrefix("retailer:example.com:") })
+    }
+
+    // MARK: The photo's hand (decision 543)
+
+    private func sectionalOffer(_ setup: Setup, _ page: ProductPage) async throws -> (ListingJob, GenerationOffer) {
+        let job = job(setup, url: page.finalURL)
+        _ = try await job.read(extractionModel: nil)
+        guard case .offerGeneration(let offer) = await job.findModel().result else {
+            throw ListingFailure.catalog("expected an offer")
+        }
+        return (job, offer)
+    }
+
+    @Test func theOfferPreselectsTheChosenHand() async throws {
+        let page = try Self.page("sectional-variants")
+        let (_, offer) = try await sectionalOffer(try setup(page: .success(page), allClean: true), page)
+        let chosen = try #require(offer.preselected)
+        #expect(offer.match(at: chosen)?.hand == .same)
+        #expect(offer.photos[chosen].lastPathComponent.contains("ash-right"))
+        #expect(offer.line(at: chosen) == "Right-hand chaise, walnut legs")
+        let left = try #require(offer.photos.indices.first { offer.match(at: $0)?.photoHand == .left })
+        #expect(offer.isMirroredAfter(left))
+        #expect(offer.line(at: left) == "Left-hand chaise: mirrored after generating")
+    }
+
+    @Test func aGenerationRemembersThePhotosHand() async throws {
+        let page = try Self.page("sectional-variants")
+        let (job, offer) = try await sectionalOffer(try setup(page: .success(page), allClean: true), page)
+        let left = try #require(offer.photos.indices.first { offer.match(at: $0)?.photoHand == .left })
+        let consent = try #require(await job.confirm(photo: left))
+        #expect(consent.photoHand == .left)
+        let entry = try await job.generate(consent)
+        #expect(entry.modelHand == .left)
+    }
+
+    @Test func aPendingGenerationKeepsThePhotosHand() async throws {
+        let page = try Self.page("sectional-variants")
+        let first = try setup(page: .success(page), generator: .running, allClean: true)
+        let (firstJob, offer) = try await sectionalOffer(first, page)
+        let left = try #require(offer.photos.indices.first { offer.match(at: $0)?.photoHand == .left })
+        let consent = try #require(await firstJob.confirm(photo: left))
+        let running = Task { try await firstJob.generate(consent) }
+        while first.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        running.cancel()
+        _ = try? await running.value
+        #expect(catalog.pendingGenerations(now: Date()).map(\.photoHand) == [.left])
+        let second = try setup(page: .success(page))
+        let job = job(second, url: page.finalURL)
+        _ = try await job.read(extractionModel: nil)
+        guard case .generatedEarlier(let entry) = await job.findModel().result else {
+            Issue.record("expected the earlier generation")
+            return
+        }
+        #expect(entry.modelHand == .left)
+    }
+
+    @Test func olderPendingRecordsDecode() throws {
+        let record = PendingGeneration(
+            taskID: "t-1", service: "tripo", identifiers: [], name: "Made-Up", maker: nil,
+            productURL: "https://shop.example.com/p/made-up", photoURL: "0-a.jpg",
+            estimate: Money(amount: 0.3, currency: "USD"), ledgerReservationID: nil,
+            submittedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        let data = try ContractCoding.encoder.encode(record)
+        #expect(!String(decoding: data, as: UTF8.self).contains("photoHand"))
+        #expect(try ContractCoding.decoder.decode(PendingGeneration.self, from: data) == record)
     }
 
     @Test func capReachedRefusesBeforeUpload() async throws {
