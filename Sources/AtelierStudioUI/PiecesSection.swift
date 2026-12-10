@@ -5,8 +5,9 @@
     import UniformTypeIdentifiers
 
     /// The sidebar's PIECES section: the house's catalog by status (owned, chosen, considering), each piece with its
-    /// kind, its size in feet and inches, a model badge and where it is placed. A double click opens the piece, and a
-    /// `.usdz` dropped on a row attaches it.
+    /// kind, its size in feet and inches, a model badge and where it is placed. A double click opens the piece, a
+    /// `.usdz` dropped on a row attaches it, a row dragged onto the plan places the piece, and a row's Add to Room puts
+    /// it where the rules find room (decisions 490 and 492).
     struct PiecesSection: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -155,7 +156,19 @@
             .background(RoundedRectangle(cornerRadius: 5).fill(isTargeted ? colors.accent.opacity(0.2) : .clear))
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { model.openPiece(piece.id) }
-            .help("Double-click to edit; drop a .usdz model here to attach it")
+            .help("Double-click to edit; drag onto the plan to place it; drop a .usdz model here to attach it")
+            // Dragged onto the plan, the piece goes on the item of its kind under the drop, or stands there as a new
+            // item (decision 490). The model learns the piece as the drag begins, since the canvas cannot read the
+            // drag's data until the drop; the data is of a private type no other app's drag carries (decision 498).
+            .onDrag {
+                model.beginPieceDrag(piece.id)
+                return PieceDrag.provider(for: piece.id)
+            }
+            .contextMenu {
+                Button("Add to Room") { Task { await model.addPieceToRoom(piece.id) } }
+                    .disabled(!model.canPlacePiece)
+                Button("Edit Piece…") { model.openPiece(piece.id) }
+            }
             .dropDestination(for: URL.self) { urls, _ in
                 guard let url = urls.first(where: { $0.pathExtension.lowercased() == "usdz" }) else { return false }
                 Task { await model.attachModel(from: url, to: piece.id) }
@@ -222,6 +235,22 @@
             case .chosen: "Chosen"
             case .owned: "Owned"
             }
+        }
+    }
+
+    /// What a piece row's drag carries (decision 498): the piece's ID as UTF-8, under a private type seen only in this
+    /// process, so text or files dragged from elsewhere never look like a piece to the plan.
+    enum PieceDrag {
+        static let type = UTType(exportedAs: "com.buffaloak.atelier.piece-id", conformingTo: .data)
+
+        static func provider(for pieceID: String) -> NSItemProvider {
+            let provider = NSItemProvider()
+            provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .ownProcess) {
+                completion in
+                completion(Data(pieceID.utf8), nil)
+                return nil
+            }
+            return provider
         }
     }
 #endif

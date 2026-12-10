@@ -82,7 +82,8 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           sheet's fields, units and proposed marks; `PieceExtracting`), `PieceCapture` (an object capture,
                           a folder of photos or a model, read for Import Capture…), `CaptureProcessing` (the seam Object
                           Capture sits behind, and `StandInCaptureProcessor`; decision 424), `PieceFit` and `PieceFitText` (a
-                          piece checked in a layout, and its verdict), `PiecePlacements` (where each piece stands in the
+                          piece checked in a layout, and its verdict), `PiecePlacing` (a piece dropped on the plan or
+                          added where the rules find room; decisions 490 to 493), `PiecePlacements` (where each piece stands in the
                           house), `StylePhotoLibrary` (the owner's style photos in `ATELIER_DATA_DIR/style-photos/`,
                           read from `index.json`), `MagicPlan/` (`MagicPlanPlanFile`, MagicPlan's `plan.xml` read;
                           `MagicPlanDefaults`; `MagicPlanImporter`, its rooms found with proposals and unconfirmed
@@ -129,6 +130,7 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           448), `ListingScriptAssets` (a script's made-up photos and models, drawn at launch) and
                           `GenerationSettingsView` (Settings: the month's cap and the Tripo key; decision 451),
                           `StudioModel+PiecePicker` and `PiecePicker` (a piece checked in every layout of the room),
+                          `StudioModel+PlacePieces` (a piece dragged onto the plan, and Add to Room),
                           `StudioModel+Import` (the import mode: importing, adding, answering), `ImportsSection` (the
                           sidebar's IMPORTS), `ImportView` (the rooms found, the Add sheet and the checklist),
                           `AnswerEditors` (one editor per checklist row) and `AnnotationCanvas` (the plan with its

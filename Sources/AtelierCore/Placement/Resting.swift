@@ -30,4 +30,11 @@ public enum Resting {
         }
         return result
     }
+
+    /// The items resting on `itemID`, directly or through other riders, in layout order: what `EditApplier` and repair
+    /// carry with it (`RepairSession.stacks`), so a caller's reading of a locked rider matches theirs. A cycle of
+    /// supports, which two thin surface items can form, is followed once (decision 495).
+    public static func riders(of itemID: String, in layout: Layout, tolerance: Double) -> [String] {
+        RepairSession.stacks(in: layout, tolerance: tolerance).carried[itemID] ?? []
+    }
 }

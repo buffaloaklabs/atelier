@@ -44,10 +44,15 @@ public enum ItemFactory {
     /// the nearest wall when no piece is under the click; a ceiling light at the drop `pendantHeadClearance` scores
     /// ideal. Sized at the middle of `kind.typicalSize` (the ceiling light's height cut to the room), with the ID,
     /// name, `placedBy` and lock `item(kind:at:in:)` gives.
+    ///
+    /// With `size`, a catalog piece's (decision 491), the item takes that size instead, and a ceiling light keeps the
+    /// piece's height, its bottom at the same drop unless its top would then pass the ceiling, when it hangs flush
+    /// with the ceiling (never below the floor).
     public static func mountedItem(
-        kind: FurnitureKind, at point: Vec2, in layout: Layout, room: PreparedRoom
+        kind: FurnitureKind, at point: Vec2, in layout: Layout, room: PreparedRoom, size: ItemSize? = nil
     ) -> Result<PlacedItem, MountedRefusal> {
         var item = ItemFactory.item(kind: kind, at: point, in: layout)
+        if let size { item.size = size }
         let constants = room.constants
         func hang() -> PlacedItem {
             let wall = MountedPlacement.nearestWall(to: point, in: room.room)
@@ -65,8 +70,12 @@ public enum ItemFactory {
         case .ceilingLight:
             let drop = MountedPlacement.ceilingLight(
                 typicalHeight: kind.typicalSize.height, ceilingHeight: room.room.ceilingHeight, constants: constants)
-            item.size.height = drop.height
-            item.elevation = drop.elevation
+            if let size {
+                item.elevation = max(0, min(drop.elevation, room.room.ceilingHeight - size.height))
+            } else {
+                item.size.height = drop.height
+                item.elevation = drop.elevation
+            }
             item.mount = .surface
             return .success(item)
         case .tableLamp, .tv:
