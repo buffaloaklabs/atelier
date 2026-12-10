@@ -1,0 +1,22 @@
+{
+  "manifest_version": 3,
+  "name": "Send to Drawing Room",
+  "description": "Sends the product page you are looking at to Drawing Room's waiting list.",
+  "version": "1.0",
+  "icons": {
+    "48": "icon-48.png",
+    "96": "icon-96.png",
+    "128": "icon-128.png",
+    "256": "icon-256.png",
+    "512": "icon-512.png"
+  },
+  "action": {
+    "default_title": "Send to Drawing Room",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "toolbar-16.png",
+      "32": "toolbar-32.png"
+    }
+  },
+  "permissions": ["activeTab", "scripting", "nativeMessaging"]
+}

@@ -8,7 +8,7 @@
     /// (`SafariExtensionGuardTests`).
     public enum LiveListingInbox {
         /// The app group Drawing Room and Send to Drawing Room share.
-        static let appGroup = "group.com.buffaloak.Atelier"
+        static let appGroup = "2T9N6267MP.com.buffaloak.Atelier"
 
         /// `listing-queue/` in the app group container, created when missing; `nil` when the app has no such group,
         /// as a build without the entitlement does.

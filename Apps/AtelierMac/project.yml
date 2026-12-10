@@ -2,8 +2,13 @@
 # design tools (the `claude` and `codex` CLIs) can run as subprocesses. The shipped playbook is a folder resource,
 # `Playbook`, which `StudioPlaybook` reads before looking for the repo's. Generate and build with `just mac-app`, which
 # prints the app's path; `just mac-app-shots` opens the fixture house and writes screenshots. XcodeGen writes
-# Sources/Info.plist on generate, and git ignores it. The app icon is the Icon Composer document
-# `Sources/DrawingRoom.icon`, compiled by `actool` into `Assets.car` (decision 370).
+# Sources/Info.plist and SendToDrawingRoom/Info.plist on generate, and git ignores them. The app icon is the Icon
+# Composer document `Sources/DrawingRoom.icon`, compiled by `actool` into `Assets.car` (decision 370).
+#
+# The app embeds Send to Drawing Room, a sandboxed Safari web extension (decision 504) that sends the page Safari shows
+# to the app group's `listing-queue/`, which the app collects (decisions 501 and 502). Its reading script is the
+# hidden view's own `Sources/AtelierListing/ExtractProductPage.js`, referenced in place and never copied (decision 500).
+# The app and the extension share the app group, which only `LiveListingInbox` and the extension's handler name in code.
 name: AtelierMac
 options:
   bundleIdPrefix: com.buffaloak
@@ -35,6 +40,8 @@ targets:
         product: AtelierStudioUI
       - package: Atelier
         product: AtelierStudioModels
+      - target: SendToDrawingRoom
+        embed: true
     info:
       path: Sources/Info.plist
       properties:
@@ -50,8 +57,42 @@ targets:
       path: Sources/AtelierMac.entitlements
       properties:
         com.apple.security.app-sandbox: false
+        com.apple.security.application-groups:
+          - 2T9N6267MP.com.buffaloak.Atelier
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.Studio
         PRODUCT_NAME: Drawing Room
         ASSETCATALOG_COMPILER_APPICON_NAME: DrawingRoom
+  SendToDrawingRoom:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: SendToDrawingRoom/SafariWebExtensionHandler.swift
+      - path: SendToDrawingRoom/Resources
+        type: group
+        buildPhase: resources
+      - path: ../../Sources/AtelierListing/ExtractProductPage.js
+        buildPhase: resources
+    dependencies:
+      - package: Atelier
+        product: AtelierStudio
+    info:
+      path: SendToDrawingRoom/Info.plist
+      properties:
+        CFBundleDisplayName: Send to Drawing Room
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.Safari.web-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SafariWebExtensionHandler
+    entitlements:
+      path: SendToDrawingRoom/SendToDrawingRoom.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - 2T9N6267MP.com.buffaloak.Atelier
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.Studio.SendToDrawingRoom
+        PRODUCT_NAME: SendToDrawingRoom

@@ -1,0 +1,33 @@
+/* Send to Drawing Room's popup: one line of text in the system font (decision 504). */
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  margin: 0;
+  padding: 12px 14px;
+  width: 280px;
+  font: 13px -apple-system, system-ui, sans-serif;
+  color: CanvasText;
+  background: Canvas;
+}
+
+p {
+  margin: 0;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.sending {
+  color: GrayText;
+}
+
+.failed {
+  color: #b3261e;
+}
+
+@media (prefers-color-scheme: dark) {
+  .failed {
+    color: #f2b8b5;
+  }
+}
