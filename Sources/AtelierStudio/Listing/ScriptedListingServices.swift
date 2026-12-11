@@ -85,7 +85,7 @@ public struct ScriptedListingServices: Sendable {
         public var swatch: URL?
         /// The stand-in finisher's made-up tint (decision 547); without one it copies the model as it is.
         public var paint: StandInFinisher.Paint?
-        /// The stand-in retexturer's made-up result (decision 568); without one Retry with Tripo… is not offered.
+        /// The stand-in retexturer's made-up result (decision 568); without one Retexture with Tripo… is not offered.
         public var retexturedModel: URL?
         /// The same models textured, for a script with `texturedModels` (decision 680).
         public var textured: Textured?

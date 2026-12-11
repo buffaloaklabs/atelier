@@ -43,7 +43,7 @@ public struct RetexturedModel: Sendable, Equatable {
     }
 }
 
-/// Retry with Tripo… (decision 568): a catalog entry's original model retextured by a paid service, paid as a
+/// Retexture with Tripo… (decision 568): a catalog entry's original model retextured by a paid service, paid as a
 /// generation is (decisions 441, 443 and 453): the price and the month's spend shown first, the price reserved, a
 /// pending record written before the task is created and replaced by the task's, a refusal releasing the reservation,
 /// a lost answer kept as charged, and an interrupted task downloaded later without paying again.

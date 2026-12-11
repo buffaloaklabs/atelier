@@ -7,7 +7,7 @@
     @testable import AtelierStudio
     @testable import AtelierStudioUI
 
-    /// Retry with Tripo… over scripted services (decision 568): a fixture page, the made-up chair finished by the
+    /// Retexture with Tripo… over scripted services (decision 568): a fixture page, the made-up chair finished by the
     /// stand-in finisher, the stand-in retexturer and spending, and a catalog in a temporary folder, so no test reaches
     /// a page or Tripo.
     @MainActor

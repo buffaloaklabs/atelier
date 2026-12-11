@@ -163,7 +163,7 @@
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     if model.canRetexturePlacing {
-                        Button("Retry with Tripo…") { model.retexturePlacingModel() }
+                        Button("Retexture with Tripo…") { model.retexturePlacingModel() }
                             .controlSize(.small)
                             .help("Not right? Have Tripo paint the textures instead, paid, and compare the two")
                     }

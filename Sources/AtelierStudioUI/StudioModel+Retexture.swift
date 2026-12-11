@@ -6,7 +6,7 @@
     import Foundation
 
     extension StudioModel {
-        /// Retry with Tripo… (decision 568): a paid retexture of a piece's original model, offered beside the Mac's own
+        /// Retexture with Tripo… (decision 568): a paid retexture of a piece's original model, offered beside the Mac's own
         /// finish in the placing step or a page-finished piece's sheet, shown in place of that sheet's content: its
         /// price asked first, then its progress, then the two results side by side, one of which the owner keeps.
         struct RetextureState: Equatable {
@@ -58,7 +58,7 @@
             var phase: Phase = .asking
         }
 
-        /// Whether the placing step offers Retry with Tripo…: the Mac's finish is shown and a retexturer is set.
+        /// Whether the placing step offers Retexture with Tripo…: the Mac's finish is shown and a retexturer is set.
         var canRetexturePlacing: Bool {
             guard listingServices?.retexturer != nil, let listing = captureSheet?.listing,
                 case .placing = captureSheet?.phase
@@ -66,7 +66,7 @@
             return !listing.applied.isEmpty
         }
 
-        /// Whether piece `id`'s sheet offers Retry with Tripo…: its model has a page finish, or a retexture kept
+        /// Whether piece `id`'s sheet offers Retexture with Tripo…: its model has a page finish, or a retexture kept
         /// earlier, and its catalog entry is known.
         func canRetexturePiece(_ id: String) -> Bool {
             guard listingServices?.retexturer != nil, let piece = pieces.first(where: { $0.id == id }),
@@ -75,7 +75,7 @@
             return !(piece.finishes ?? []).isEmpty || piece.retexture != nil
         }
 
-        /// Retry with Tripo… in the placing step: the prompt from the finishes shown, the swatch or photo they used.
+        /// Retexture with Tripo… in the placing step: the prompt from the finishes shown, the swatch or photo they used.
         func retexturePlacingModel() {
             guard canRetexturePlacing, let sheet = captureSheet, let listing = sheet.listing,
                 case .placing(let placing) = sheet.phase
@@ -90,7 +90,7 @@
                 finishes: listing.applied)
         }
 
-        /// Retry with Tripo… in piece `id`'s sheet: the prompt from the finishes it was saved with, or the words of
+        /// Retexture with Tripo… in piece `id`'s sheet: the prompt from the finishes it was saved with, or the words of
         /// the retexture kept earlier; the piece's own model, already turned, drawn beside the service's.
         func retexturePiece(_ id: String) {
             guard canRetexturePiece(id), let services = listingServices,

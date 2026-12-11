@@ -469,7 +469,7 @@
         /// The piece sheet's drawing of its model, the pending one or the piece's (decision 682).
         var pieceSheetPreview: PieceSheetPreview?
         @ObservationIgnored var pieceSheetPreviewTask: Task<Void, Never>?
-        /// Retry with Tripo…, shown in place of the placing step or a piece's sheet (decision 568).
+        /// Retexture with Tripo…, shown in place of the placing step or a piece's sheet (decision 568).
         var retexture: RetextureState?
         @ObservationIgnored var retextureTask: Task<Void, Never>?
         @ObservationIgnored var retextureJob: RetextureJob?

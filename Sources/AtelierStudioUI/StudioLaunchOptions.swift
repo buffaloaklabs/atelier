@@ -178,7 +178,7 @@
             case offer
             case generating
             case placing
-            /// The placing step's Retry with Tripo…, its price asked (decision 568).
+            /// The placing step's Retexture with Tripo…, its price asked (decision 568).
             case retextureOffer = "retexture-offer"
             /// The same, the made-up retexture run and compared with the Mac's finish.
             case retextureCompare = "retexture-compare"
