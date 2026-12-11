@@ -119,7 +119,10 @@ struct DoorwayUncrowdedRuleTests {
         let thresholds = Self.rule.thresholds(c)
         #expect(thresholds.map(\.key) == ["clearBeside"])
         #expect(thresholds[0].ideal == c.doorwayClearIdeal && thresholds[0].acceptable == c.doorwayClearAcceptable)
-        #expect(Set(Self.rule.constantsRead) == ["doorwayClearIdeal", "doorwayClearAcceptable", "doorApproachDepth"])
+        #expect(
+            Set(Self.rule.constantsRead) == [
+                "doorwayClearIdeal", "doorwayClearAcceptable", "doorApproachDepth", "walkableSillMaximum",
+            ])
         #expect(Self.rule.severity == .soft(weight: 1))
         let ids = RuleCatalog.standard.rules.map(\.id)
         #expect(ids.firstIndex(of: "doorwayUncrowded") == ids.firstIndex(of: "sofaBackToEntry").map { $0 + 1 })
