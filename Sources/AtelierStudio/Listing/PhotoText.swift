@@ -47,6 +47,27 @@ enum PhotoText {
         }
     }
 
+    /// Words in a file name that mark a photo of a feature or a detail of the product rather than the product: its
+    /// frame, foam, cover, care or construction (decision 567).
+    static let detailWords: Set<String> = [
+        "frame", "foam", "cover", "care", "cutaway", "construction", "detail", "details", "closeup", "joinery",
+        "stitching", "springs", "filling", "layered", "layers", "diagram", "texture",
+    ]
+
+    /// Whether a photo text ("alt | caption | file name") shows a feature or detail rather than the product: its alt
+    /// text and caption name no kind of product, no hand and none of the product's own words, and its file name holds
+    /// one of `detailWords` (decision 567).
+    static func showsDetail(_ photoText: String, productName: String?) -> Bool {
+        let described = described(photoText)
+        let said = Set(ListingParser.words(described).split(separator: " ").map(String.init))
+        guard said.isDisjoint(with: productNouns), said.isDisjoint(with: distinctive(productName)),
+            Handedness.read(described) == nil
+        else { return false }
+        let file = photoText.components(separatedBy: " | ").last ?? ""
+        let stem = (file as NSString).deletingPathExtension
+        return !Set(ListingParser.words(stem).split(separator: " ").map(String.init)).isDisjoint(with: detailWords)
+    }
+
     /// The alt text and caption of a photo text built as "alt | caption | file name": every part but the last.
     static func described(_ photoText: String) -> String {
         let parts = photoText.components(separatedBy: " | ")

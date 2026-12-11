@@ -43,7 +43,7 @@ public enum ProductPhotoRanking {
     public static func rank(_ stats: [PhotoStats]) -> [Int] { rank(stats, matches: [], contents: []) }
 
     /// The photos' indexes, best first (decision 543): tiny photos last; then the selection's hand, an unknown hand,
-    /// the other hand; then the selection's legs, legs not named, other legs; then the fabric likewise; then clean
+    /// the other hand, a photo of a feature or detail (decision 567); then the selection's legs, legs not named, other legs; then the fabric likewise; then clean
     /// first, coverage nearest the ideal, the larger, and the page's order. `matches` is parallel to `stats`; a
     /// missing or `nil` match is an unknown hand with nothing named. With `contents` (decision 544), a busy photo
     /// (words, or several pieces) ranks after every photo that is not, just above the tiny ones.
@@ -52,8 +52,10 @@ public enum ProductPhotoRanking {
     ) -> [Int] {
         func busy(_ index: Int) -> Bool { contents.indices.contains(index) && contents[index]?.isBusy == true }
         func match(_ index: Int) -> SelectionPhotoMatch? { matches.indices.contains(index) ? matches[index] : nil }
+        // A photo of a feature or detail ranks below the other hand's, which can be mirrored (decision 567).
         func handTier(_ index: Int) -> Int {
-            switch match(index)?.hand {
+            if match(index)?.showsDetail == true { return 3 }
+            return switch match(index)?.hand {
             case .same: 0
             case .other: 2
             case .unknown, nil: 1

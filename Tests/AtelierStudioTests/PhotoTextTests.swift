@@ -72,4 +72,27 @@ struct PhotoTextTests {
                 ProductPage.PageImage(url: Self.img + "a.jpg", width: 1000, height: 1000, alt: "Zorvane Sofa"),
                 productName: Self.name, selection: nil))
     }
+
+    /// A photo of a feature or detail, by its file name with no product words said of it, ranks below the other
+    /// hand's photo and above another product's; a plain shot with no words keeps its place (decision 567).
+    @Test func aDetailRanksBelowTheOtherHand() throws {
+        #expect(PhotoText.showsDetail("zorvane-frame-cutaway.jpg", productName: Self.name))
+        #expect(PhotoText.showsDetail(" | layered_foam_construction.jpg", productName: Self.name))
+        #expect(!PhotoText.showsDetail("front-view-of-the-zorvane.jpg", productName: Self.name))
+        #expect(!PhotoText.showsDetail("Zorvane Sectional Sofa | frame.jpg", productName: Self.name))
+        #expect(!PhotoText.showsDetail("Right Hand Facing Chaise | cover.jpg", productName: Self.name))
+        let selection = try #require(ListingParser.parse(Self.page()).selection)
+        let texts = [
+            "made-up-hero.jpg",
+            "kiln-dried-frame.jpg",
+            "Fennel Snow with Walnut Legs - Left Hand Facing Chaise | left.jpg",
+            "Quillet 3-Piece Sectional Sofa With Corner Seat | quillet.jpg",
+            "Fennel Snow with Walnut Legs - Right Hand Facing Chaise | right.jpg",
+        ]
+        let matches = texts.map { SelectionPhotoMatch.match(text: $0, selection: selection, productName: Self.name) }
+        #expect(matches[1].showsDetail && !matches[0].showsDetail)
+        let stats = Array(
+            repeating: PhotoStats(pixelWidth: 1600, pixelHeight: 1200, borderWhiteness: 1, coverage: 0.45), count: 5)
+        #expect(ProductPhotoRanking.rank(stats, matches: matches) == [4, 0, 2, 1, 3])
+    }
 }

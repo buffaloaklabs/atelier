@@ -367,14 +367,17 @@ public actor ListingJob {
                 return SelectionPhotoMatch.match(text: text, selection: selection, productName: name)
             }
         } else if !texts.isEmpty {
-            // With no selection, a photo naming another product still ranks last (decision 565).
-            let others = photos.map { file in
-                let text = downloadedSources[file].flatMap { texts[$0.absoluteString] } ?? ""
-                return PhotoText.namesOtherProduct(PhotoText.described(text), productName: name)
+            // With no selection, a photo naming another product still ranks last (decision 565), and a photo of a
+            // feature or detail below the rest (decision 567).
+            let found = photos.map { file -> SelectionPhotoMatch? in
+                guard let text = downloadedSources[file].flatMap({ texts[$0.absoluteString] }) else { return nil }
+                if PhotoText.namesOtherProduct(PhotoText.described(text), productName: name) {
+                    return SelectionPhotoMatch(hand: .unknown, namesOtherProduct: true)
+                }
+                return PhotoText.showsDetail(text, productName: name)
+                    ? SelectionPhotoMatch(hand: .unknown, showsDetail: true) : nil
             }
-            if others.contains(true) {
-                matches = others.map { $0 ? SelectionPhotoMatch(hand: .unknown, namesOtherProduct: true) : nil }
-            }
+            if found.contains(where: { $0 != nil }) { matches = found }
         }
         let known = stats.enumerated().compactMap { index, value in value.map { (index, $0) } }
         let preselected = ProductPhotoRanking.preselected(

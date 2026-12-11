@@ -26,12 +26,16 @@ public struct SelectionPhotoMatch: Sendable, Equatable {
     public var reason: String?
     /// Whether the photo's alt text or caption names another product, so it shows that one (decision 565).
     public var namesOtherProduct: Bool
+    /// Whether the photo shows a feature or detail (its frame, foam, cover) rather than the product, by its file
+    /// name, its alt text and caption naming no product (decision 567).
+    public var showsDetail: Bool
 
     public init(
         hand: Hand, photoHand: Handedness? = nil, legs: Bool? = nil, fabric: Bool? = nil, reason: String? = nil,
-        namesOtherProduct: Bool = false
+        namesOtherProduct: Bool = false, showsDetail: Bool = false
     ) {
         self.namesOtherProduct = namesOtherProduct
+        self.showsDetail = showsDetail
         self.hand = hand
         self.photoHand = photoHand
         self.legs = legs
@@ -48,6 +52,9 @@ public struct SelectionPhotoMatch: Sendable, Equatable {
     {
         if PhotoText.namesOtherProduct(PhotoText.described(text), productName: productName) {
             return SelectionPhotoMatch(hand: .unknown, namesOtherProduct: true)
+        }
+        if PhotoText.showsDetail(text, productName: productName) {
+            return SelectionPhotoMatch(hand: .unknown, showsDetail: true)
         }
         let words = " " + ListingParser.words(text) + " "
         func names(_ value: String) -> Bool {
