@@ -3,7 +3,7 @@
     import AtelierStudio
     import SwiftUI
 
-    /// Retry with Tripo… (decision 568), in place of the placing step or a piece's form: the price and what is asked
+    /// Retexture with Tripo… (decision 568), in place of the placing step or a piece's form: the price and what is asked
     /// for, the progress, then Drawing Room's finish beside Tripo's, one of which the owner keeps.
     struct RetextureView: View {
         @Environment(\.studioColors) private var colors
@@ -12,7 +12,7 @@
 
         var body: some View {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Retry with Tripo").font(.title3.weight(.semibold))
+                Text("Retexture with Tripo").font(.title3.weight(.semibold))
                 switch state.phase {
                 case .asking:
                     HStack(spacing: 8) {
