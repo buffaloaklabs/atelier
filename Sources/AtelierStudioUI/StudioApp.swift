@@ -417,7 +417,7 @@
                     if case .generating(let progress, _)? = model.listingSheet?.phase, progress.fraction > 0 { break }
                     try? await Task.sleep(for: .milliseconds(10))
                 }
-            case .placing:
+            case .placing, .retextureOffer, .retextureCompare:
                 // From an offer, the made-up generation runs first, as the owner's consent would start it.
                 if case .offer? = model.listingSheet?.phase {
                     model.confirmGeneration()
@@ -428,6 +428,13 @@
                 if let part = options.finishOff {
                     model.toggleFinish(part)
                     await model.waitForCapture()
+                }
+                guard stop != .placing else { break }
+                model.retexturePlacingModel()
+                await model.waitForRetexture()
+                if stop == .retextureCompare {
+                    model.confirmRetexture()
+                    await model.waitForRetexture()
                 }
             case .reading, .review, .offer, .failed: break
             }

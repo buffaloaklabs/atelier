@@ -12,6 +12,16 @@
         let state: StudioModel.CaptureSheetState
 
         var body: some View {
+            if let retexture = model.retexture, retexture.target == .placing {
+                RetextureView(model: model, state: retexture)
+                    .padding(20)
+                    .frame(width: 520, alignment: .leading)
+            } else {
+                content
+            }
+        }
+
+        private var content: some View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(state.listing == nil ? "Import Capture" : "Turn the model to face front")
                     .font(.title2.weight(.semibold))
@@ -121,7 +131,7 @@
                             Text(line).font(.callout)
                         }
                         Spacer()
-                        if model.listingServices?.finisher != nil {
+                        if model.listingServices?.finisher != nil, listing.retexture == nil {
                             Button(
                                 listing.mirrored ? "Undo Mirror" : "Mirror",
                                 systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right"
@@ -144,6 +154,11 @@
                     ForEach(Array(state.notes.enumerated()), id: \.offset) { _, note in
                         Text(note).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if model.canRetexturePlacing {
+                        Button("Retry with Tripo…") { model.retexturePlacingModel() }
+                            .controlSize(.small)
+                            .help("Not right? Have Tripo paint the textures instead, paid, and compare the two")
                     }
                 }
             }

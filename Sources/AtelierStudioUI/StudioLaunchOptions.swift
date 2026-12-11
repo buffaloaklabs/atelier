@@ -149,6 +149,10 @@
             case offer
             case generating
             case placing
+            /// The placing step's Retry with Tripo…, its price asked (decision 568).
+            case retextureOffer = "retexture-offer"
+            /// The same, the made-up retexture run and compared with the Mac's finish.
+            case retextureCompare = "retexture-compare"
             case failed
         }
 
@@ -373,7 +377,9 @@
             if listingPhoto != nil && listingURL == nil {
                 throw .conflicting("--listing-photo", "without --listing-url")
             }
-            if finishOff != nil && listingStop != .placing {
+            if finishOff != nil
+                && listingStop.map({ [.placing, .retextureOffer, .retextureCompare].contains($0) }) != true
+            {
                 throw .conflicting("--finish-off", "without --listing-stop placing")
             }
             guard listingURL != nil else { return }

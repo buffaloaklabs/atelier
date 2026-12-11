@@ -389,6 +389,7 @@
         /// Closes the capture sheet: stops the processing, removes its files, and goes back to the piece sheet it
         /// came from, if any.
         func cancelCapture() {
+            if retexture?.target == .placing { dismissRetexture() }
             let processing = captureTask
             processing?.cancel()
             guard let sheet = captureSheet else { return }

@@ -45,12 +45,22 @@
                     NSRect(x: 0, y: step + 6, width: size.width, height: 3).fill()
                 }
             }
+            // A made-up retexture: the chair in a warmer oatmeal and a lighter wood than the Mac's stand-in finish,
+            // so the comparison's two pictures differ (decision 568).
+            let retextured = folder.appending(path: "made-up-retextured-chair.usdz")
+            try SyntheticPieceModel.write(
+                SyntheticPieceModel.chair.map { box in
+                    var box = box
+                    box.color =
+                        box.color == SyntheticPieceModel.chairFabric ? SIMD3(0.76, 0.66, 0.52) : SIMD3(0.42, 0.27, 0.15)
+                    return box
+                }, to: retextured)
             return ScriptedListingServices.Assets(
                 model: model, generatedModel: generated, productPhoto: product, roomPhoto: room, swatch: swatch,
                 paint: { source, parts, target in
                     try SyntheticPieceModel.tint(
                         modelAt: source, fabric: parts.contains(.upholstery), wood: parts.contains(.legs), to: target)
-                })
+                }, retexturedModel: retextured)
         }
 
         private static func png(width: Int, height: Int, to url: URL, draw: (NSSize) -> Void) throws {

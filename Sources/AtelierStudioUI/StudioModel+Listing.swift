@@ -63,6 +63,8 @@
             var available: Set<AppliedFinish.Part> = []
             var parts = Set(AppliedFinish.Part.allCases)
             var applied: [AppliedFinish] = []
+            /// The paid retexture kept in place of the Mac's finish (decision 568), which the piece saves.
+            var retexture: RetextureRecord?
         }
 
         /// The prefix of every listing's work folder in the temporary directory, removed and swept as a capture's are.
@@ -405,7 +407,7 @@
         /// Mirror in the placing step: the catalog's models finished again with the mirror turned over, so mirroring
         /// twice is the original; the turn and the finishes turned on are kept.
         func mirrorPlacingModel() {
-            guard let listing = captureSheet?.listing, listingServices?.finisher != nil,
+            guard let listing = captureSheet?.listing, listingServices?.finisher != nil, listing.retexture == nil,
                 case .placing(let placing)? = captureSheet?.phase
             else { return }
             refinishPlacingModel(mirror: !listing.mirrored, parts: listing.parts, yaw: placing.yawDegrees)

@@ -79,11 +79,14 @@ public struct ScriptedListingServices: Sendable {
         public var swatch: URL?
         /// The stand-in finisher's made-up tint (decision 547); without one it copies the model as it is.
         public var paint: StandInFinisher.Paint?
+        /// The stand-in retexturer's made-up result (decision 568); without one Retry with Tripo… is not offered.
+        public var retexturedModel: URL?
 
         public init(
             model: URL, generatedModel: URL, productPhoto: URL, roomPhoto: URL, swatch: URL? = nil,
-            paint: StandInFinisher.Paint? = nil
+            paint: StandInFinisher.Paint? = nil, retexturedModel: URL? = nil
         ) {
+            self.retexturedModel = retexturedModel
             self.model = model
             self.generatedModel = generatedModel
             self.productPhoto = productPhoto
@@ -140,14 +143,15 @@ public struct ScriptedListingServices: Sendable {
             case .none: nil
             }
         self.generator = generator
+        let retexturer = assets.retexturedModel.map { StandInRetexturer(.done(model: $0)) }
         spending = StandInSpending(capUSD: script.capUSD, spentUSD: script.spentUSD)
         services = ListingServices(
             pageLoader: script.pageFailure == .hangs ? HangingPageLoader() : StandInPageLoader(result: page),
             transport: transport,
             catalog: LocalProductCatalog(url: catalogURL),
             preparer: StandInPreparer(working: assets.model, workingTriangles: 12_000), generator: generator,
-            spending: generator == nil ? nil : spending, photos: StandInPhotoSampler(stats), extractor: nil,
-            finisher: StandInFinisher(paint: assets.paint))
+            spending: generator == nil && retexturer == nil ? nil : spending, photos: StandInPhotoSampler(stats),
+            extractor: nil, finisher: StandInFinisher(paint: assets.paint), retexturer: retexturer)
     }
 
     /// With `cataloged`, reads the page at `url` and takes its own model into the catalog, as a listing would, so the

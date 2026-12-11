@@ -249,6 +249,12 @@ extension ListingJob {
         return result
     }
 
+    /// The swatch or photo at `url`, downloaded as `downloadFinishSource` does; `nil` when it cannot be, for Retry with
+    /// Tripo…'s image (decision 568).
+    public static func finishSource(_ url: URL, services: ListingServices, workFolder: URL) async -> URL? {
+        try? await downloadFinishSource(url, services: services, workFolder: workFolder).get()
+    }
+
     /// The swatch or photo at `url`, downloaded once into `<workFolder>/finish-sources/` through the transport, at most
     /// `maximumPhotoBytes`; a sentence when it cannot be.
     static func downloadFinishSource(_ url: URL, services: ListingServices, workFolder: URL) async -> Result<
