@@ -41,6 +41,43 @@ final class EditSessionTests {
 
     private enum Failure: Error { case notApplied }
 
+    @Test func severalMovesAreOneStep() throws {
+        var session = try openGood()
+        let original = session.layout
+        let offset = Vec2(x: -0.1, z: -0.2)
+        let operations = GroupMove.operations(moving: ["sofa-1", "armchair-1"], by: offset, in: original)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = try requireApplied(try session.apply(operations, named: "Move 2 items", at: date))
+        #expect(session.undoName == "Move 2 items")
+        let history = try store().history()
+        #expect(history.compactMap(\.operation) == operations)
+        #expect(Set(history.map(\.timestamp)).count == 1)
+        for id in ["sofa-1", "armchair-1"] {
+            let before = try #require(original.item(id)).position
+            #expect((try #require(session.layout.item(id)).position - (before + offset)).length < 1e-9)
+        }
+        #expect(try session.undo())
+        #expect(session.layout == original)
+        #expect(session.undoName == nil)
+    }
+
+    @Test func aRefusedMoveRefusesTheWholeGroup() throws {
+        var session = try openGood()
+        let original = session.layout
+        let operations: [EditOperation] = [
+            .move(itemID: "sofa-1", position: Vec2(x: 1.7, z: 4.3)),
+            .move(itemID: "armchair-1", position: Vec2(x: -5, z: -5)),
+        ]
+        guard case .refused(let refusal) = try session.apply(operations, named: "Move 2 items") else {
+            Issue.record("not refused")
+            return
+        }
+        #expect(refusal.reason == .outsideRoom)
+        #expect(session.layout == original)
+        #expect(try store().history().isEmpty)
+        #expect(session.undoName == nil)
+    }
+
     @Test func undoReturnsTheExactLayout() throws {
         var session = try openGood()
         let original = session.layout
