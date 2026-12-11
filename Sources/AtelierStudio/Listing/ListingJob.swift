@@ -314,7 +314,7 @@ public actor ListingJob {
                 notes.append(String(describing: error))
             }
         } else if review != nil && !askedViewer {
-            notes.append("The page has no 3D model.")
+            notes.append(ListingNotes.noPageModel)
         }
         // 4. A library's exact match.
         if let library = services.library {

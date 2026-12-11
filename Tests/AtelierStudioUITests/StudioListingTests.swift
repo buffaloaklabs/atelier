@@ -323,6 +323,25 @@
             #expect(notes.filter { $0 == "The page has no 3D model." }.count == 1)
         }
 
+        /// A model from IKEA's 3D viewer says so on the model line, and the sheet's notes do not say the page has no
+        /// model beside it (decision 614).
+        @Test func aModelFromIKEAsViewerSaysSo() {
+            let entry = CatalogEntry(
+                id: "made-up-shelf", identifiers: [], name: "Made-Up Shelf",
+                productURL: "https://www.ikea.com/us/en/p/made-up-shelf-10203040/",
+                provenance: .pageModel(url: "https://web-api.ikea.com/made-up/shelf.glb"),
+                createdAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0))
+            let search = ModelSearch(result: .fromPage(entry), notes: [ListingNotes.noPageModel])
+            #expect(ListingSheetText.modelLine(search) == "From IKEA's 3D viewer")
+            let review = ListingReview(
+                listing: ProductListing(productURL: entry.productURL), proposal: PieceFormProposal(),
+                notes: [ListingNotes.noPageModel])
+            #expect(ListingNotes.shown(review: review, search: search).isEmpty)
+            var pageEntry = entry
+            pageEntry.provenance = .pageModel(url: "https://shop.example.com/made-up/shelf.usdz")
+            #expect(ListingSheetText.modelLine(ModelSearch(result: .fromPage(pageEntry), notes: [])) == "From the page")
+        }
+
         @Test func photoPickerChangesTheChoice() async throws {
             // No photo reads as clean, so none is chosen until the owner picks one.
             let (model, _) = try model(ListingScript(page: StudioListingTests.page, withoutPageModels: true))

@@ -202,7 +202,8 @@
                     + "if it is this product."
             case .generatedEarlier: "Generated earlier, downloaded now"
             case .generated: "Generated"
-            case .fromPage: "From the page"
+            case .fromPage(let entry):
+                ListingNotes.isFromIKEAViewer(entry) ? ListingNotes.fromIKEAViewer : "From the page"
             case .libraryMatch(let offer): "Library match: \(offer.name) (\(offer.license))"
             case .pendingGeneration(let pending, let reason):
                 "A generation paid for earlier (\(pending.name), \(pending.estimate.words)) is pending. \(reason)"
