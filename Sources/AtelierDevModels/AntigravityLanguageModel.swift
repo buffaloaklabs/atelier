@@ -7,10 +7,11 @@
     ///
     /// Runs `ATELIER_AGY_PATH` when set, else `agy` from the login shell's PATH. Each call runs in a fresh directory
     /// that holds only a custom agent and the schema. The agent (`.agents/agents/atelier-answer.md`) carries the
-    /// instructions as its prompt and opts out of the default prompt sections and built-in tools; the session's settings
-    /// deny every command, file read and write, URL read and MCP tool, ask before any other tool (which print mode
-    /// refuses), and turn the terminal sandbox on. The Google API variables are removed, so the call always bills the
-    /// plan. `agy`'s print mode takes text alone, so the model does not take images (decision 712).
+    /// instructions as its prompt and opts out of the default prompt sections and every built-in tool but `finish`,
+    /// which ends a turn and carries a schema's answer (decision 715). The session's settings deny every command, file
+    /// read and write, URL read and MCP tool, ask before any other tool (which print mode refuses), and turn the
+    /// terminal sandbox on. The Google API variables are removed, so the call always bills the plan. `agy`'s print mode
+    /// takes text alone, so the model does not take images (decision 712).
     public struct AntigravityLanguageModel: LanguageModel {
         /// The model ID passed to `--model`, such as `gemini-4-neon-high`.
         public var model: String
@@ -88,15 +89,17 @@
             return model
         }
 
-        /// The custom agent's file: front matter that opts out of the default prompt sections, built-in tools, skills,
-        /// rules, subagents and plugins, then the instructions as its prompt.
+        /// The custom agent's file: front matter that opts out of the default prompt sections, skills, rules,
+        /// subagents, plugins and every built-in tool but `finish`, then the instructions as its prompt. `agy` ends a
+        /// turn, and returns a `--json-schema` answer, through `finish`; an agent without it is reminded to call it
+        /// turn after turn (decision 715). `finish` reads and writes nothing.
         static func agentDefinition(instructions: String) -> String {
             """
             ---
             name: \(agentName)
-            description: Answers one prompt from its instructions, with no tools.
+            description: Answers one prompt from its instructions, then finishes.
             excludeDefaultComponents: true
-            tools: []
+            tools: [finish]
             skills: []
             rules: []
             agents: []
@@ -113,8 +116,11 @@
             try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
             try Data(agentDefinition(instructions: request.instructions).utf8)
                 .write(to: agents.appending(path: "\(agentName).md"))
+            // The schema as FoundationModels encodes it, not `StrictSchema`'s: `agy`'s `finish` tool validates the
+            // answer against it, and a strict schema, which requires every property without allowing null, makes the
+            // model fill an optional property with a made-up value (decision 716).
             if let schema = request.schema {
-                try Data(StrictSchema.from(schema).utf8).write(to: scratch.appending(path: "schema.json"))
+                try Data(schema.utf8).write(to: scratch.appending(path: "schema.json"))
             }
         }
 
@@ -155,10 +161,11 @@
             } else {
                 text = response
             }
+            // `agy`'s `input_tokens` leaves out the cached tokens, which `cache_read_tokens` counts (decision 716).
             let usage = result["usage"] as? [String: Any] ?? [:]
+            let cached = usage["cache_read_tokens"] as? Int ?? 0
             return CLIResult(
-                text: text, inputTokens: usage["input_tokens"] as? Int ?? 0,
-                cachedInputTokens: usage["cache_read_tokens"] as? Int ?? 0,
+                text: text, inputTokens: (usage["input_tokens"] as? Int ?? 0) + cached, cachedInputTokens: cached,
                 outputTokens: usage["output_tokens"] as? Int ?? 0,
                 reasoningTokens: usage["thinking_tokens"] as? Int ?? 0)
         }

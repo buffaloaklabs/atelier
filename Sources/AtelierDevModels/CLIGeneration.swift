@@ -16,11 +16,14 @@
             run: (CLIRequest) async throws -> CLIResult
         ) async throws {
             let result = try await run(try flatten(request))
+            // FoundationModels traps on a cached count above the total, so a CLI that reports them apart cannot crash
+            // the process (decision 716).
+            let input = max(result.inputTokens, result.cachedInputTokens)
             await channel.send(.response(action: .appendText(result.text, tokenCount: result.outputTokens)))
             await channel.send(
                 .response(
                     action: .updateUsage(
-                        input: .init(totalTokenCount: result.inputTokens, cachedTokenCount: result.cachedInputTokens),
+                        input: .init(totalTokenCount: input, cachedTokenCount: result.cachedInputTokens),
                         output: .init(totalTokenCount: result.outputTokens, reasoningTokenCount: result.reasoningTokens)
                     )))
         }

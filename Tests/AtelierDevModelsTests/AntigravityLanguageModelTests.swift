@@ -101,7 +101,7 @@
             let directory = try #require(call.workingDirectory)
             // Only the schema among the files, and no project files; the stand-in test checks the agent's folder.
             #expect(Set(call.files.keys) == ["schema.json"])
-            #expect(call.files["schema.json"] == Data(StrictSchema.from(try #require(request.schema)).utf8))
+            #expect(call.files["schema.json"] == Data(try #require(request.schema).utf8))
             #expect(!FileManager.default.fileExists(atPath: directory.path))
 
             let message = try #require(try JSONSerialization.jsonObject(with: call.stdin) as? [String: Any])
@@ -115,7 +115,7 @@
             let lines = definition.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             #expect(lines.first == "---")
             for line in [
-                "name: atelier-answer", "excludeDefaultComponents: true", "tools: []", "skills: []", "rules: []",
+                "name: atelier-answer", "excludeDefaultComponents: true", "tools: [finish]", "skills: []", "rules: []",
                 "agents: []", "plugins: []",
             ] {
                 #expect(lines.contains(line), "\(line)")
@@ -170,10 +170,26 @@
         @Test func parseReadsStructuredOutputAndUsage() throws {
             let result = try AntigravityLanguageModel.parse(output: output(structured), schemaRequested: true)
             #expect(result.text == #"{"color":"blue"}"#)
-            #expect(result.inputTokens == 1200)
+            // `input_tokens` leaves out the cached tokens.
+            #expect(result.inputTokens == 1500)
             #expect(result.cachedInputTokens == 300)
             #expect(result.outputTokens == 9)
             #expect(result.reasoningTokens == 40)
+        }
+
+        /// A long call's cached tokens can outnumber its uncached ones, which FoundationModels traps on if they are
+        /// reported as the total; the design call that found it crashed (decision 716).
+        @Test func moreCachedThanUncachedTokensReachASession() async throws {
+            let result =
+                #""status":"SUCCESS","response":"","structured_output":{"color":"red"},"#
+                + #""usage":{"input_tokens":100,"cache_read_tokens":300,"output_tokens":9}"#
+            let model = AntigravityLanguageModel(
+                model: "gemini-4-neon-high", runner: FakeSubprocess(stdout: output(result)), environment: [:])
+            let response = try await LanguageModelSession(model: model).respond(
+                to: "Name a primary color.", generating: PrimaryColor.self)
+            #expect(response.content.color == "red")
+            #expect(response.usage.input.totalTokenCount == 400)
+            #expect(response.usage.input.cachedTokenCount == 300)
         }
 
         @Test func aJSONResponseStandsInForMissingStructuredOutput() throws {
