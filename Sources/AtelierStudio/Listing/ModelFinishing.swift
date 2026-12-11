@@ -20,6 +20,20 @@ public struct FinishRequest: Sendable, Equatable {
     public var upholstery: UpholsteryFinish?
     /// The legs' color, a built-in finish's.
     public var legs: LabColor?
+    /// The piece's turn and size, so the fabric is baked at the piece's real size (decision 552); `nil` in the placing
+    /// step, before the size is known.
+    public var placement: Placement?
+
+    /// The turn and size the house's copy of the model will have.
+    public struct Placement: Sendable, Equatable {
+        public var yawDegrees: Double
+        public var size: ItemSize
+
+        public init(yawDegrees: Double, size: ItemSize) {
+            self.yawDegrees = yawDegrees
+            self.size = size
+        }
+    }
 
     public init(mirror: Bool, frontTurnDegrees: Double, upholstery: UpholsteryFinish? = nil, legs: LabColor? = nil) {
         self.mirror = mirror

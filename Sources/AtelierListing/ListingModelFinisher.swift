@@ -36,6 +36,7 @@
             var finishing = PieceFinishRequest(
                 mirror: request.mirror, frontTurnDegrees: request.frontTurnDegrees, legs: request.legs)
             finishing.cancellation = cancellation
+            finishing.placement = request.placement.map { ($0.yawDegrees, $0.size) }
             var fabricColor: LabColor?
             var sourceNotes: [String] = []
             switch request.upholstery {

@@ -28,7 +28,7 @@ public enum FinishBake {
     /// With `parallel`, the per-texel passes run in row bands on at most half the cores.
     public static func bake(
         _ texture: FinishTexture, mesh: FinishMesh, parts: [AppliedFinish.Part?], upholstery: FabricSwatch?,
-        legs: LabColor?, parallel: Bool = false, cancellation: FinishCancellation? = nil
+        legs: LabColor?, parallel: Bool = false, cancellation: FinishCancellation? = nil, placement: Placement? = nil
     ) -> (rgba: [UInt8], applied: Set<AppliedFinish.Part>) {
         let canceled = { cancellation?.isCanceled ?? false }
         let (width, height) = (texture.width, texture.height)
@@ -125,10 +125,15 @@ public enum FinishBake {
                     switch part {
                     case .upholstery:
                         guard let swatch = upholstery, let shade = upholsteryShade else { continue }
-                        let p = mesh.points[Int(t.x)] * w.x + mesh.points[Int(t.y)] * w.y + mesh.points[Int(t.z)] * w.z
+                        var p = mesh.points[Int(t.x)] * w.x + mesh.points[Int(t.y)] * w.y + mesh.points[Int(t.z)] * w.z
                         var n =
                             mesh.smoothNormals[v[0]] * w.x + mesh.smoothNormals[v[1]] * w.y
                             + mesh.smoothNormals[v[2]] * w.z
+                        // At the piece's real size: turned and stretched as its house copy will be (decision 552).
+                        if let placement {
+                            p = placement.apply(p)
+                            n = placement.applyToNormal(n)
+                        }
                         n = simd_length(n) > 0 ? simd_normalize(n) : SIMD3(0, 1, 0)
                         var blend = simd_abs(n)
                         blend = blend * blend * blend * blend
@@ -189,6 +194,32 @@ public enum FinishBake {
             rgba[i * 4 + 2] = UInt8((FinishColor.toSRGB(color.z) * 255).rounded())
         }
         return (rgba, applied)
+    }
+
+    /// The turn about +y and the scale along each axis that take the model to the piece's real size, as
+    /// `PieceModelNormalizer` will (decision 552): the swatch is sampled at the point turned and scaled, so it tiles
+    /// at its width on the piece, not on the model as made.
+    public struct Placement: Sendable, Equatable {
+        public var yawDegrees: Float
+        public var scale: SIMD3<Float>
+
+        public init(yawDegrees: Float, scale: SIMD3<Float>) {
+            self.yawDegrees = yawDegrees
+            self.scale = scale
+        }
+
+        func turned(_ v: SIMD3<Float>) -> SIMD3<Float> {
+            let r = yawDegrees * .pi / 180
+            // Counterclockwise from above, as `Vec2.rotated(byDegrees:)`: +z turns toward +x.
+            return SIMD3(v.x * cos(r) + v.z * sin(r), v.y, -v.x * sin(r) + v.z * cos(r))
+        }
+
+        func apply(_ p: SIMD3<Float>) -> SIMD3<Float> { turned(p) * scale }
+
+        /// A normal under the same map: turned, then divided by the scale.
+        func applyToNormal(_ n: SIMD3<Float>) -> SIMD3<Float> {
+            turned(n) / simd_max(scale, SIMD3(repeating: 1e-6))
+        }
     }
 
     // MARK: Rasterizing

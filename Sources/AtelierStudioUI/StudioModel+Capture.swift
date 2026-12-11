@@ -435,12 +435,26 @@
         /// the piece's size; off the main actor, as `attachModel` copies.
         func attachPending(_ pending: PendingModel, to piece: Piece) async {
             let catalog = pieceCatalog
+            let services = listingServices
             let outcome = await Task.detached(priority: .userInitiated) { () -> String? in
                 // The work folder goes whatever happens: what failed to attach is said, and the capture can be
                 // imported again.
                 defer { try? FileManager.default.removeItem(at: pending.workFolder) }
-                guard let listing = pending.listing else {
+                guard var listing = pending.listing else {
                     return StudioModel.attach(pending, to: piece.id, in: catalog)
+                }
+                // A finished model is baked again at the piece's size, so its fabric tiles at its real width
+                // (decision 552); a bake that fails keeps the one placed.
+                if !listing.applied.isEmpty, let services {
+                    let finish = await ListingJob.finish(
+                        listing.entry, selection: listing.selection, listing: listing.listing, kind: listing.kind,
+                        mirror: listing.mirrored, parts: listing.parts, services: services,
+                        workFolder: pending.workFolder,
+                        placement: FinishRequest.Placement(yawDegrees: listing.yawDegrees, size: piece.size))
+                    if let model = finish.model, finish.applied == listing.applied {
+                        listing.sourceWorking = model.working
+                        listing.sourceFull = model.full
+                    }
                 }
                 // A listing's house copies are the entry's models turned and scaled to the piece's size (decision 439).
                 let copies: (working: URL, full: URL?)

@@ -14,6 +14,9 @@
         public var legs: LabColor?
         /// Set when the finish is no longer wanted; the bake stops at its next step (decision 551).
         public var cancellation: FinishCancellation?
+        /// The piece's turn and size, so a fabric tiles at its width on the piece (decision 552); `nil` bakes at the
+        /// model's own size.
+        public var placement: (yawDegrees: Double, size: ItemSize)?
 
         public init(mirror: Bool, frontTurnDegrees: Double, upholstery: FabricSwatch? = nil, legs: LabColor? = nil) {
             self.mirror = mirror

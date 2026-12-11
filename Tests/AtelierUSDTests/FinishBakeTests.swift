@@ -156,6 +156,31 @@
             #expect(baked.applied.isEmpty && baked.rgba == built.texture.rgba)
         }
 
+        /// A model made at 1 m and placed at 2.4 m gets the weave of one made at 2.4 m (decision 552).
+        @Test func aScaledModelIsBakedAtItsRealSize() {
+            let side = 256
+            let unit = Self.floor(side: side)
+            let large = FinishMesh(
+                points: unit.points.map { $0 * 2.4 }, cornerUVs: unit.cornerUVs, triangles: unit.triangles)
+            let parts = [AppliedFinish.Part?](repeating: .upholstery, count: unit.triangles.count)
+            let plain = Self.texture(side: side) { _, _ in SIMD3(repeating: 0.6) }
+            let stripes = Self.stripes(meters: 0.25)
+            let authored = FinishBake.bake(plain, mesh: large, parts: parts, upholstery: stripes, legs: nil)
+            let scaled = FinishBake.bake(
+                plain, mesh: unit, parts: parts, upholstery: stripes, legs: nil,
+                placement: FinishBake.Placement(yawDegrees: 0, scale: SIMD3(2.4, 2.4, 2.4)))
+            let unscaled = FinishBake.bake(plain, mesh: unit, parts: parts, upholstery: stripes, legs: nil)
+            let difference = zip(authored.rgba, scaled.rgba).map { abs(Int($0) - Int($1)) }.max() ?? 0
+            #expect(difference <= 2)
+            #expect(authored.rgba != unscaled.rgba)
+        }
+
+        /// The placement turns as `Vec2.rotated(byDegrees:)` does: +z toward +x.
+        @Test func thePlacementTurnsAsThePlanDoes() {
+            let turned = FinishBake.Placement(yawDegrees: 90, scale: SIMD3(2, 1, 1)).apply(SIMD3(0, 0, 1))
+            #expect(abs(turned.x - 2) < 1e-5 && abs(turned.z) < 1e-5)
+        }
+
         @Test func theSwatchTilesAtItsRealScale() {
             let side = 256
             let mesh = Self.floor(side: side)

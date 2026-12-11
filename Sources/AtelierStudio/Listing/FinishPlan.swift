@@ -175,7 +175,7 @@ extension ListingJob {
     public static func finish(
         _ entry: CatalogEntry, selection: ProductSelection?, listing: ProductListing? = nil, kind: FurnitureKind?,
         mirror: Bool?, parts: Set<AppliedFinish.Part> = Set(AppliedFinish.Part.allCases), services: ListingServices,
-        workFolder: URL
+        workFolder: URL, placement: FinishRequest.Placement? = nil
     ) async -> ListingFinish {
         let plan = FinishPlan.mirror(selectionHand: selection?.handedness, modelHand: entry.modelHand, kind: kind)
         let choice = FinishPlan.finishes(selection: selection, listing: listing)
@@ -186,6 +186,7 @@ extension ListingJob {
             return result
         }
         var request = FinishRequest(mirror: mirror ?? plan.mirror, frontTurnDegrees: entry.frontTurnDegrees)
+        request.placement = placement
         if parts.contains(.upholstery), let fabric = choice.fabric {
             switch await downloadFinishSource(fabric.url, services: services, workFolder: workFolder) {
             case .success(let file):

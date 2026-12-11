@@ -48,9 +48,19 @@
                 ])
             }
             let split = FinishSplit.split(target.mesh, texture: target.texture)
+            var placement: FinishBake.Placement?
+            if let wanted = request.placement {
+                do throws(PieceModelNormalizeError) {
+                    let fit = try PieceModelNormalizer.fit(modelAt: root, turnedBy: wanted.yawDegrees, to: wanted.size)
+                    placement = FinishBake.Placement(
+                        yawDegrees: Float(wanted.yawDegrees), scale: SIMD3(Float(fit.x), Float(fit.y), Float(fit.z)))
+                } catch {
+                    throw .unreadable(error.description)
+                }
+            }
             let baked = FinishBake.bake(
                 target.texture, mesh: target.mesh, parts: split.parts, upholstery: request.upholstery,
-                legs: request.legs, parallel: true, cancellation: request.cancellation)
+                legs: request.legs, parallel: true, cancellation: request.cancellation, placement: placement)
             if request.cancellation?.isCanceled == true { throw .canceled }
             // Say only what was asked for and not found.
             var notes = target.notes
