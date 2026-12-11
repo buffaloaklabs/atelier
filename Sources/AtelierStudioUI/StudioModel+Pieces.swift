@@ -395,6 +395,93 @@
             await waitForModelChecks()
         }
 
+        // MARK: Deleting (decisions 660 to 665)
+
+        /// Whether the piece may be deleted now: it is in the catalog, no deletion is under way, the window is editing
+        /// (not Compare All or an import, and no piece picker or Send sheet is up), no item or piece is being dragged
+        /// and Add to Room is not searching, no capture, listing, retexture, designer or critique sheet is up, and the
+        /// only piece sheet up, if any, is this piece's own with nothing being read or attached (decision 664).
+        func canDeletePiece(_ id: String) -> Bool {
+            guard !isDeletingPiece, pieces.contains(where: { $0.id == id }), !editsAreOff, !isDragging,
+                draggedPieceID == nil, findingRoom == nil, captureSheet == nil, listingSheet == nil, retexture == nil,
+                designerSheet == nil, critiqueSheet == nil
+            else { return false }
+            if let sheet = pieceSheet {
+                return sheet.pieceID == id && !sheet.isAttaching && !sheet.isExtracting
+            }
+            return true
+        }
+
+        /// Asks to delete the piece: the confirmation comes up, naming it and where it is placed.
+        func requestPieceDeletion(_ id: String) {
+            guard canDeletePiece(id) else { return }
+            pendingPieceDeletion = id
+        }
+
+        /// The confirmation's question and message for the piece asked about; `nil` when none is.
+        var pieceDeletionText: (question: String, message: String)? {
+            guard let id = pendingPieceDeletion, let piece = pieces.first(where: { $0.id == id }) else { return nil }
+            return (
+                PieceDeletionText.question(piece),
+                PieceDeletionText.message(piece, placements: piecePlacements[id] ?? [])
+            )
+        }
+
+        /// Deletes the piece (decision 660): each open layout that names it is cleared through its own session as one
+        /// undoable step, "Clear <name>"; then, off the main actor, every other layout of the house is cleared with its
+        /// history, and the piece and its models leave the catalog. When a layout cannot be cleared the piece is kept
+        /// and the notice names the layout. A model still being attached to a piece just saved lands first.
+        func deletePiece(_ id: String) async {
+            pendingPieceDeletion = nil
+            guard canDeletePiece(id), let piece = pieces.first(where: { $0.id == id }) else { return }
+            isDeletingPiece = true
+            defer { isDeletingPiece = false }
+            await pendingAttach?.value
+            if pieceSheet?.pieceID == id { dismissPieceSheet() }
+            await waitForQueuedCommits()
+            let name = PieceDeletion.stepName(pieceName: piece.name)
+            var kept: [String] = []
+            for key in sessions.keys.sorted() {
+                guard let session = sessions[key], session.layout.items.contains(where: { $0.pieceID == id }) else {
+                    continue
+                }
+                let parts = key.split(separator: "/", maxSplits: 1).map(String.init)
+                guard parts.count == 2 else { continue }
+                await commit(to: CommitTarget(room: parts[0], variant: parts[1])) { session throws(EditSessionError) in
+                    try session.replace(
+                        with: PieceDeletion.clearing(id, from: session.layout), named: name, actor: .user)
+                }
+                if sessions[key]?.layout.items.contains(where: { $0.pieceID == id }) == true {
+                    kept.append("\(parts[0]) · \(parts[1])")
+                }
+            }
+            if !kept.isEmpty {
+                notice = Notice(
+                    message: "“\(piece.name)” was kept: \(kept.joined(separator: ", ")) could not be changed.")
+                readPlacements()
+                return
+            }
+            let house = house
+            let skipping = Set(sessions.keys)
+            let profiles = StudioModel.profiles(in: playbook)
+            let outcome = await Task.detached(priority: .userInitiated) {
+                PieceDeletion.delete(id, house: house, skipping: skipping, profiles: profiles)
+            }.value
+            if !outcome.failures.isEmpty {
+                notice = Notice(
+                    message: "“\(piece.name)” was kept: " + outcome.failures.joined(separator: "; ")
+                        + ". The other layouts no longer name it.")
+            } else if let problem = outcome.catalogProblem {
+                notice = Notice(message: "“\(piece.name)” was not deleted: \(problem)")
+            }
+            closePiecePicker()
+            reloadPieces()
+            // The strip's layouts not open were changed on disk; draw them again.
+            if let selectedRoom, outcome.cleared.contains(where: { $0.hasPrefix("\(selectedRoom)/") }) {
+                refreshThumbnails()
+            }
+        }
+
         func detachModel(from id: String) throws {
             try pieceCatalog.detachModel(from: id)
             if pieceSheet?.pieceID == id {

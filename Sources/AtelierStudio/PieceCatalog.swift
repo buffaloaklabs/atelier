@@ -268,6 +268,24 @@ public struct PieceCatalog: Sendable {
         try write(list)
     }
 
+    /// Removes the piece from the catalog, then its working and full-detail models under `models/` (decision 661). The
+    /// entry goes first, under the lock, so a model that cannot be removed is left as a file no piece names, never a
+    /// piece whose model is gone. A folder put where a model would be is left alone. The product's entry in the shared
+    /// model catalog (`ATELIER_DATA_DIR/catalog/`) is not this catalog's and is kept (decision 662). Returns the piece
+    /// removed.
+    @discardableResult
+    public func remove(_ id: String) throws(PieceCatalogError) -> Piece {
+        try withLock { () throws(PieceCatalogError) -> Piece in
+            var list = try list()
+            guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+            let removed = list.pieces.remove(at: index)
+            try write(list)
+            removeModelFile(Piece.modelFileName(for: id))
+            removeModelFile(Piece.fullModelFileName(for: id))
+            return removed
+        }
+    }
+
     /// The model's file when `models/` is a real directory and `models/<id>.usdz` a regular file inside it.
     public func modelURL(for piece: Piece) -> Result<URL, PieceModelProblem> {
         guard let name = piece.modelFile else { return .failure(.noModel) }

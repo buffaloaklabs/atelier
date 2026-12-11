@@ -183,6 +183,11 @@
             #expect(throws: StudioLaunchOptions.ParseError.missingValue("--edit-piece")) {
                 try StudioLaunchOptions.parse(["app", "--edit-piece"])
             }
+            #expect(
+                try StudioLaunchOptions.parse(["app", "--delete-piece", "harbor-sofa"]).deletePiece == "harbor-sofa")
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--delete-piece")) {
+                try StudioLaunchOptions.parse(["app", "--import", "/tmp/plan.xml", "--delete-piece", "harbor-sofa"])
+            }
         }
 
         @Test func launchOptionsParseAdd() throws {

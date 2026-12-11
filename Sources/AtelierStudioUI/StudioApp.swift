@@ -246,6 +246,14 @@
                         await model.waitForPlacements()
                     }
                 }
+                if let pieceID = options.deletePiece {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.waitForPlacements()
+                        model.requestPieceDeletion(pieceID)
+                    }
+                }
                 if let roomType = options.roomType {
                     let previous = pendingEdit
                     pendingEdit = Task {
