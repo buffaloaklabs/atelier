@@ -54,6 +54,11 @@
                             .disabled(!model.canDeletePiece(id))
                     }
                     Spacer()
+                    // Every proposed field at once; the fields stay as proposed, their marks go (decision 705).
+                    if !form.proposed.isEmpty {
+                        Button("Confirm All (\(form.proposed.count))") { model.updateForm { $0.confirmAll() } }
+                            .help("Confirm every field the model proposed, as they stand")
+                    }
                     Button("Cancel", role: .cancel) { model.dismissPieceSheet() }
                         .keyboardShortcut(.cancelAction)
                     Button("Save") { try? model.savePiece() }
