@@ -170,7 +170,9 @@ mac-app-shots:
         shot living-rect-soft --fixture-house "$house" --room living-rect --layout no-lamps
         # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call).
         shot living-rect-pieces --fixture-house "$house" --room living-rect --layout good
-        shot living-rect-piece-sheet --fixture-house "$house" --room living-rect --layout good --edit-piece grand-sofa
+        # The piece sheet draws the piece's model with its textures: a made-up textured chair attached at launch
+        # (decision 682); the sheet without a model draws its placeholder.
+        shot living-rect-piece-sheet --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --edit-piece reading-lounge-chair
         shot living-rect-piece-sheet-no-sidebar --fixture-house "$house" --room living-rect --layout good --edit-piece grand-sofa --hide-sidebar
         shot living-rect-piece-proposal --fixture-house "$house" --room living-rect --layout good --piece-proposal "$PWD/Fixtures/pieces/sample-proposal.json"
         # A piece chosen for sofa-1, and the picker over sofa-1 with every cell checked (decision 313).

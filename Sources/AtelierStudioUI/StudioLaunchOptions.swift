@@ -66,6 +66,9 @@
         var addToRoom: String?
         /// `--edit-piece <piece-id>`: open the piece sheet for a piece of the catalog.
         var editPiece: String?
+        /// `--piece-model <piece-id>`: attach a made-up textured chair, scaled to the piece's size, to a piece of the
+        /// catalog at launch, so the piece sheet's screenshot draws a textured model (decision 682).
+        var pieceModel: String?
         /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if
         /// a model had proposed it, so a screenshot shows the marks without a model call.
         var pieceProposal: URL?
@@ -496,6 +499,7 @@
                     options.roomType = roomType
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
+                case "--piece-model": options.pieceModel = try value(for: argument)
                 case "--add":
                     let text = try value(for: argument)
                     guard let add = Add(text) else { throw .invalidValue(argument, text) }

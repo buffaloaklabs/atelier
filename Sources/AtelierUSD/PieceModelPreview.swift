@@ -37,6 +37,7 @@
         @discardableResult
         static func inlineTextureFiles(layerAt root: URL) throws -> Int {
             let stage = try USDStage.open(root)
+            let folder = root.deletingLastPathComponent().path
             var changed = 0
             for prim in stage.allDescendants where prim.hasAttribute(named: USDToken("info:id")) {
                 let id: USDToken? = prim.attribute(named: USDToken("info:id")).value()
@@ -56,8 +57,15 @@
                     next = further
                 }
                 guard let asset else { continue }
+                // The resolved path relative to the root layer's folder, since the texture may be named in a layer the
+                // model references (a house copy references the model it scales, decision 682), whose own relative
+                // path would not resolve from the root layer; relative, so the package carries the file.
+                var path = asset.authoredPath
+                if let resolved = asset.resolvedPath, resolved.hasPrefix(folder + "/") {
+                    path = String(resolved.dropFirst(folder.count + 1))
+                }
                 file.connections = []
-                file.setValue(USDLayer.AssetPath(asset.authoredPath))
+                file.setValue(USDLayer.AssetPath(path))
                 changed += 1
             }
             if changed > 0 { try stage.save() }

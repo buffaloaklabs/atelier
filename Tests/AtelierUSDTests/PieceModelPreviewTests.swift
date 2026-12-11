@@ -45,6 +45,26 @@
             #expect(abs(measured.bounds.height - original.height) < 0.001)
         }
 
+        /// A house's copy references the model it scales, so the texture's input is in a referenced layer (decision
+        /// 682).
+        @Test func aHouseCopyScaledToItsPieceDrawsItsTexture() throws {
+            let folder = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let source = folder.appending(path: "stool.usdz")
+            try SyntheticFinishModel.write(.leggedStool(.init()), to: source)
+            let bounds = try PieceModelCheck.measurement(modelAt: source).bounds
+            let copy = folder.appending(path: "copy.usdz")
+            try PieceModelNormalizer.write(
+                modelAt: source, turnedBy: 0,
+                scaledTo: ItemSize(width: bounds.width * 1.3, depth: bounds.depth * 1.2, height: bounds.height),
+                to: copy)
+            #expect(!(try Self.diffuseContents(of: copy)).contains(where: Self.isTexture))
+            let preview = folder.appending(path: "preview.usdz")
+            try PieceModelPreview.write(modelAt: copy, to: preview)
+            let after = try Self.diffuseContents(of: preview)
+            #expect(!after.isEmpty && after.allSatisfy(Self.isTexture))
+        }
+
         @Test func aTextureWithItsOwnFileIsLeftAlone() throws {
             let folder = try temporaryDirectory()
             defer { try? FileManager.default.removeItem(at: folder) }

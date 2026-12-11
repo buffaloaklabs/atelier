@@ -54,3 +54,32 @@
         }
     }
 #endif
+
+#if os(macOS)
+    /// The piece sheet draws the piece's model off the main actor, again when it changes, and none once it is removed
+    /// (decision 682).
+    @MainActor
+    struct PieceSheetPreviewTests {
+        @Test func theSheetDrawsThePiecesModelAndFollowsItsChanges() async throws {
+            let model = StudioModel(house: try smallFixtureHouse(), playbook: nil)
+            let id = "reading-lounge-chair"
+            model.openPiece(id)
+            #expect(model.pieceSheetModelKey == nil)
+            model.drawPieceSheetPreview()
+            #expect(model.pieceSheetPreview == nil)
+
+            await model.attachMadeUpTexturedModel(to: id)
+            let key = try #require(model.pieceSheetModelKey)
+            model.drawPieceSheetPreview()
+            #expect(model.pieceSheetPreview?.isDrawing == true)
+            await model.waitForPieceSheetPreview()
+            #expect(model.pieceSheetPreview?.key == key)
+            if MTLCreateSystemDefaultDevice() != nil { #expect(model.pieceSheetPreview?.image != nil) }
+
+            try model.detachModel(from: id)
+            #expect(model.pieceSheetModelKey == nil)
+            model.drawPieceSheetPreview()
+            #expect(model.pieceSheetPreview == nil)
+        }
+    }
+#endif
