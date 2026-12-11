@@ -242,8 +242,21 @@ public actor ListingJob {
                 }
             }
         }
-        // 3. The page's own model.
-        if let links = review?.listing.pageModels, !links.isEmpty {
+        // 3. The page's own model, or on an IKEA page that lists none, IKEA's 3D viewer's (decision 597).
+        var links = review?.listing.pageModels ?? []
+        var askedViewer = false
+        if let listing = review?.listing, links.isEmpty,
+            let product = IKEAViewerModel.product(pageURL: listing.productURL, identifiers: listing.identifiers)
+                ?? IKEAViewerModel.product(pageURL: url.absoluteString, identifiers: listing.identifiers)
+        {
+            askedViewer = true
+            progress("Asking IKEA's 3D viewer for a model…")
+            switch await IKEAViewerModel.find(product, transport: services.transport) {
+            case .model(let link): links = [link]
+            case .none(let reason): notes.append(reason)
+            }
+        }
+        if !links.isEmpty {
             progress("Fetching the page's model…")
             do {
                 let prepared = try await services.preparer.prepare(
@@ -264,7 +277,7 @@ public actor ListingJob {
             } catch {
                 notes.append(String(describing: error))
             }
-        } else if review != nil {
+        } else if review != nil && !askedViewer {
             notes.append("The page has no 3D model.")
         }
         // 4. A library's exact match.

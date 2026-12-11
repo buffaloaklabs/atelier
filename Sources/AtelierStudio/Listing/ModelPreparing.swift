@@ -76,6 +76,8 @@ extension PageModelLink {
         case (.glb, .jsonLD3DModel): 3
         case (.glb, .modelViewer): 4
         case (.glb, .arLink): 5
+        case (.usdz, .ikeaViewer): 6
+        case (.glb, .ikeaViewer): 7
         }
     }
 
