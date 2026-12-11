@@ -430,10 +430,12 @@ public enum ListingParser {
         var seen: Set<String> = []
         var photos: [URL] = []
         var texts: [String: String] = [:]
+        // The product's own photos, in its JSON-LD and og:image, are never taken for swatches (decision 572).
+        let named = Set((product + openGraph).compactMap(key))
         for raw in product + openGraph + large.map(\.url) {
             guard let absolute = absolute(raw, base: base), let url = URL(string: absolute), let key = key(raw)
             else { continue }
-            guard !swatchKeys.contains(key), seen.insert(key).inserted else { continue }
+            guard named.contains(key) || !swatchKeys.contains(key), seen.insert(key).inserted else { continue }
             photos.append(url)
             texts[url.absoluteString] = text(of: imagesByKey[key], url: url)
             if photos.count == ProductListing.maximumPhotos { break }

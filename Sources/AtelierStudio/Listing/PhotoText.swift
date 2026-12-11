@@ -90,19 +90,28 @@ enum PhotoText {
         return parts.dropLast().joined(separator: " ; ")
     }
 
+    /// The longest side, in pixels, at or under which an image is small enough to be a swatch by its alt text alone.
+    static let smallestPhotoSide = 400
+
     /// Whether an image is a fabric swatch, not a photo of the product: inside a control when that is known, else
     /// square, with alt text of at most four words that names no kind of product, no hand and none of the product's
-    /// own words ("Made-Up Fern"), or alt text that is one of the selection's values.
+    /// own words ("Made-Up Fern"), or, square or small, alt text that is one of the selection's values.
     static func looksLikeSwatch(
         _ image: ProductPage.PageImage, productName: String?, selection: ProductSelection?
     ) -> Bool {
         if image.inControl == true { return true }
         let alt = ListingParser.words(image.alt)
         guard !alt.isEmpty else { return false }
-        if let selection, selection.options.contains(where: { ListingParser.words($0.value) == alt }) { return true }
-        guard image.width > 0, image.height > 0,
-            abs(Double(image.width) / Double(image.height) - 1) <= 0.05
-        else { return false }
+        guard image.width > 0, image.height > 0 else { return false }
+        let square = abs(Double(image.width) / Double(image.height) - 1) <= 0.05
+        // A selection's value as alt text marks a swatch only on a square or small image: a variant's photo often
+        // carries its value too (decision 572).
+        if let selection, square || max(image.width, image.height) <= smallestPhotoSide,
+            selection.options.contains(where: { ListingParser.words($0.value) == alt })
+        {
+            return true
+        }
+        guard square else { return false }
         let words = alt.split(separator: " ").map(String.init)
         return words.count <= 4 && !words.contains(where: productNouns.contains)
             && Handedness.read(image.alt) == nil && distinctive(productName).isDisjoint(with: words)

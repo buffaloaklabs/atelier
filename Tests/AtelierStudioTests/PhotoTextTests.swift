@@ -90,6 +90,30 @@ struct PhotoTextTests {
                 productName: Self.name, selection: nil))
     }
 
+    /// A Shopify-style variant photo whose alt text is the variant's value stays a photo: named in the JSON-LD or
+    /// og:image it is never a swatch, and elsewhere its value marks a swatch only on a square or small image
+    /// (decision 572).
+    @Test func aVariantPhotoNamedByItsValueStaysAPhoto() throws {
+        var page = Self.page()
+        let record = """
+            {"@context": "https://schema.org/", "@type": "Product", "name": "\(Self.name)",
+             "image": ["\(Self.img)variant-fennel-snow.jpg"],
+             "offers": {"@type": "Offer", "price": "3100.00", "priceCurrency": "USD"}}
+            """
+        page.jsonLD = [record]
+        page.images += [
+            ProductPage.PageImage(
+                url: Self.img + "variant-fennel-snow.jpg", width: 2048, height: 2048, alt: "Fennel Snow"),
+            ProductPage.PageImage(url: Self.img + "gallery-snow.jpg", width: 1600, height: 1200, alt: "Fennel Snow"),
+            ProductPage.PageImage(url: Self.img + "chip-snow.jpg", width: 300, height: 200, alt: "Fennel Snow"),
+        ]
+        let listing = ListingParser.parse(page)
+        let photos = listing.photos.map(\.lastPathComponent)
+        #expect(photos.first == "variant-fennel-snow.jpg")
+        #expect(photos.contains("gallery-snow.jpg") && !photos.contains("chip-snow.jpg"))
+        #expect(!photos.contains("swatch-1.jpg"))
+    }
+
     /// A photo of a feature or detail, by its file name with no product words said of it, ranks below the other
     /// hand's photo and above another product's; a plain shot with no words keeps its place (decision 567).
     @Test func aDetailRanksBelowTheOtherHand() throws {
