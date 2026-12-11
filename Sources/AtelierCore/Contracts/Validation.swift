@@ -272,7 +272,9 @@ extension Room {
             var relocated = opening
             relocated.wallID = placement.wallID
             let offsetOnPiece = placement.reversed ? wall.length - opening.offset - opening.width : opening.offset
-            relocated.offset = placement.startAlong + offsetOnPiece
+            // An opening flush with its wall's end may run past it by the tolerance above; reversed, that rounding
+            // would leave an offset a hair below zero, which the check of the result refuses (decision 706).
+            relocated.offset = max(placement.startAlong + offsetOnPiece, 0)
             if placement.reversed, var swing = relocated.swing, let hinge = swing.hinge {
                 swing.hinge = hinge == .nearStart ? .nearEnd : .nearStart
                 relocated.swing = swing
