@@ -14,9 +14,9 @@
         }
 
         /// An intent that writes only what it uses: no zone's focal fields, a relation with only its kind and item, a
-        /// null where a field does not apply, and a field the schema does not name, as Gemini wrote one.
+        /// null where a field does not apply.
         private let minimalIntent = #"""
-            {"zones":[{"id":"conversation","purpose":"conversation","focalPoint":"window-1"}],
+            {"zones":[{"id":"conversation","purpose":"conversation"}],
              "items":[{"id":"sofa-1","kind":"sofa","zoneID":"conversation","minimumWidth":1.9,"maximumWidth":2.1,
                        "minimumDepth":0.85,"maximumDepth":0.95,"minimumHeight":0.78,"maximumHeight":0.88,
                        "required":true,"isAnchor":true,"mount":"floor"}],
@@ -38,13 +38,25 @@
             #expect(!SchemaCheck(root: lenient).problems(wrongKind).isEmpty)
         }
 
+        /// Gemini's first answer under an open schema: sizes as ranges of its own naming, which `finish` must refuse
+        /// so the model answers in the schema's names.
+        @Test func finishRefusesAnItemInAShapeOfItsOwn() throws {
+            let lenient = try #require(
+                try JSONSerialization.jsonObject(with: Data(LenientSchema.lenient(try intentSchema).utf8))
+                    as? [String: Any])
+            let invented = minimalIntent.replacingOccurrences(
+                of: #""minimumWidth":1.9,"maximumWidth":2.1,"#, with: #""width":{"minimum":1.9,"maximum":2.1},"#)
+            #expect(invented != minimalIntent)
+            let answer = try JSONSerialization.jsonObject(with: Data(invented.utf8))
+            #expect(!SchemaCheck(root: lenient).problems(answer).isEmpty)
+        }
+
         @Test func theCompletedAnswerReachesTheConversionIntact() async throws {
             let schema = try intentSchema
             let completed = LenientSchema.completed(minimalIntent, schema: schema)
             let object = try #require(try JSONSerialization.jsonObject(with: Data(completed.utf8)) as? [String: Any])
             // Every field FoundationModels requires is filled; an unused enum reads "", which the conversion takes as unset.
             let zone = try #require((object["zones"] as? [[String: Any]])?.first)
-            #expect(zone["focalPoint"] == nil)
             #expect(zone["focalKind"] as? String == "")
             #expect(zone["focalOffset"] as? Double == 0)
             let relation = try #require((object["relations"] as? [[String: Any]])?.first)
@@ -76,13 +88,13 @@
             #expect(converted.intent.items.map(\.id) == ["sofa-1"])
         }
 
-        @Test func lenientKeepsTheShapeAndDropsWhatCostsATurn() throws {
+        @Test func lenientKeepsTheShapeAndDropsRequired() throws {
             let lenient = LenientSchema.lenient(
                 #"{"type":"object","additionalProperties":false,"required":["a"],"properties":{"a":{"type":"string","enum":["x","y"]}}}"#
             )
             let object = try #require(try JSONSerialization.jsonObject(with: Data(lenient.utf8)) as? [String: Any])
             #expect(object["required"] == nil)
-            #expect(object["additionalProperties"] == nil)
+            #expect(object["additionalProperties"] as? Bool == false)
             #expect(object["type"] as? String == "object")
             let a = try #require((object["properties"] as? [String: Any])?["a"] as? [String: Any])
             #expect(a["type"] as? [String] == ["string", "null"])

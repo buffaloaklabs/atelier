@@ -7,13 +7,14 @@
     /// resends the whole context and thinks again. FoundationModels' schema marks every non-optional property required
     /// and closes every object, so a model that leaves out a field it does not use (a relation's `legs`), sets one to
     /// null, or adds one of its own took about five turns a call. `lenient(_:)` gives `finish` a schema that keeps the
-    /// shape (objects, arrays, types and the values an enum allows) and nothing that costs a turn: no `required`, no
-    /// closed objects, and null allowed everywhere. `completed(_:schema:)` then fills what the answer left out or set to
-    /// null with the empty value of its type and drops what the schema does not name, so FoundationModels can read it;
-    /// the conversion in `AtelierDesigner` stays the real check, as it already reads an empty string or a zero as "not
-    /// used".
+    /// shape (objects closed to properties they do not name, arrays, types and the values an enum allows) with no
+    /// `required` and null allowed everywhere. Objects stay closed: with them open, Gemini answered an intent in its own
+    /// shape (`width: {minimum, maximum}` for `minimumWidth` and `maximumWidth`) and `finish` took it, so every size was
+    /// lost. `completed(_:schema:)` then fills what the answer left out or set to null with the empty value of its type,
+    /// so FoundationModels can read it; the conversion in `AtelierDesigner` stays the real check, as it already reads an
+    /// empty string or a zero as "not used".
     public enum LenientSchema {
-        /// `json` with no `required`, no `additionalProperties`, and null allowed by every typed schema and enum but the
+        /// `json` with no `required` and null allowed by every typed schema and enum but the
         /// root, which `agy` requires to be an object; or `json` unchanged if it does not parse.
         public static func lenient(_ json: String) -> String {
             guard let object = try? JSONSerialization.jsonObject(with: Data(json.utf8)) else { return json }
@@ -33,7 +34,6 @@
             if let array = value as? [Any] { return array.map(loosen) }
             guard var schema = value as? [String: Any] else { return value }
             schema["required"] = nil
-            schema["additionalProperties"] = nil
             for (key, child) in schema {
                 switch key {
                 case "properties", "$defs", "definitions":
