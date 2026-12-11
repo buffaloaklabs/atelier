@@ -47,6 +47,13 @@ public struct RuleConstants: Sendable, Equatable {
     /// `doorApproachClear`.
     public var doorApproachDepth = 0.76
 
+    /// The highest sill a person still walks through: 0.197 m (7¾″), one stair step. A door, passage or closet door
+    /// whose sill is higher is a pass-through, like a kitchen's opening over a counter: it is no way in, no route
+    /// starts at it, and the rules that keep a doorway clear do not read it (`Opening.isWalkable(maximumSill:)`).
+    /// Source: interpretation (decision 631) of the International Residential Code (2021), R311.7.5.1, the highest
+    /// riser of a stair, 7¾ in: a sill no higher than one step is stepped over.
+    public var walkableSillMaximum = 0.197
+
     /// How far in front of a fireplace's opening the floor stays clear: 0.91 m (36″). Source: spec section 6,
     /// `fireplaceClear`.
     public var fireplaceClearance = 0.91

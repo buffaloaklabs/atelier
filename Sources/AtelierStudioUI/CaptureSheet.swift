@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierUSD
     import SwiftUI
 
     /// The capture sheet (decision 427): the progress of building the models, with Cancel and the photos skipped, and
@@ -115,8 +116,14 @@
                         .help("Turn to the nearest angle at which the model fits its box most tightly")
                 }
                 .controlSize(.small)
-                Text(CaptureSheetText.sizeLine(placing.size, yawDegrees: placing.yawDegrees))
-                    .font(.callout.monospacedDigit())
+                let size = CaptureSheetText.sizeLines(state, placing)
+                Text(size.line).font(.callout.monospacedDigit())
+                if let note = size.note {
+                    Text(note)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if placing.isPhoneModel {
                     Text(CaptureSheetText.phoneModelNote).font(.caption).foregroundStyle(.secondary)
                 } else if placing.skippedPhotos > 0 {
@@ -233,10 +240,44 @@
             "\(count) photo\(count == 1 ? "" : "s") skipped"
         }
 
-        static func sizeLine(_ size: ItemSize, yawDegrees: Double) -> String {
+        /// The placing step's size line, and under it, for a listing, the model's own size (decision 681): a listing's
+        /// models are scaled to the piece's size when it is saved, so the line gives that size, not the model's, which
+        /// for a generated model is not to scale.
+        static func sizeLines(_ state: StudioModel.CaptureSheetState, _ placing: StudioModel.CaptureSheetState.Placing)
+            -> (line: String, note: String?)
+        {
+            // With none of the piece's sizes given, the piece takes the model's, and the line is the model's.
+            guard let pieceSize = state.pieceSize(for: placing), pieceSize != placing.size else {
+                return (sizeLine(placing.size, yawDegrees: placing.yawDegrees), nil)
+            }
+            return (
+                sizeLine(pieceSize, yawDegrees: placing.yawDegrees, scaled: true),
+                modelSizeNote(placing.size, pieceSize: pieceSize)
+            )
+        }
+
+        /// The size and the turn; `scaled`, a listing's piece size, which its models are scaled to (decision 681).
+        static func sizeLine(_ size: ItemSize, yawDegrees: Double, scaled: Bool = false) -> String {
             let turn = (yawDegrees * 10).rounded() / 10
             let degrees = turn == turn.rounded() ? String(Int(turn)) : String(format: "%.1f", turn)
-            return "\(PieceText.size(size)) wide, deep and high · turned \(degrees)°"
+            let piece = scaled ? "The piece: " : ""
+            return "\(piece)\(PieceText.size(size)) wide, deep and high · turned \(degrees)°"
+        }
+
+        /// A listing's model as made, which a generated model's is not to scale, and a warning when fitting it to the
+        /// piece's size at this turn would stretch it past what saving allows (decision 454), as a wrong front does.
+        static func modelSizeNote(_ modelSize: ItemSize, pieceSize: ItemSize) -> String {
+            var note =
+                "The model as made measures \(PieceText.size(modelSize)); it is scaled to the piece's size when the "
+                + "piece is saved."
+            let scales = [
+                pieceSize.width / modelSize.width, pieceSize.depth / modelSize.depth,
+                pieceSize.height / modelSize.height,
+            ].filter { $0.isFinite && $0 > 0 }
+            if let most = scales.max(), let least = scales.min(), most / least > PieceModelNormalizer.maximumStretch {
+                note += " At this turn its proportions are far from the piece's: check that its front faces the arrow."
+            }
+            return note
         }
     }
 #endif

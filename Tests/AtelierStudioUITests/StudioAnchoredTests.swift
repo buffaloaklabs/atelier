@@ -1,0 +1,283 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+    import Synchronization
+    import Testing
+
+    @testable import AtelierStudioUI
+
+    /// The anchored session over a made-up headset (decision 526): pairing, a send for each committed edit, and the
+    /// session's end.
+    @MainActor
+    final class StudioAnchoredTests {
+        private let house: House
+
+        init() throws {
+            house = try smallFixtureHouse()
+        }
+
+        /// The window over `variant`, the anchored destination chosen, and the stand-in in `mode`.
+        private func open(
+            _ variant: String = "good", viewer mode: StandInAnchoredViewer.Mode = .paired
+        ) async -> (StudioModel, StandInAnchoredViewer) {
+            let model = StudioModel(house: house, playbook: nil)
+            let viewer = StandInAnchoredViewer(mode)
+            model.makeAnchoredViewer = { viewer }
+            model.makeSpatialSender = { StandInSpatialPreview(.none) }
+            model.sendOptions.set(true, forKey: StudioModel.sendAnchoredKey)
+            model.selectRoom("living-rect")
+            model.selectVariant(variant)
+            await model.waitForVariants()
+            return (model, viewer)
+        }
+
+        /// The window with the anchored session on and the sheet down, ready for edits.
+        private func onAir(_ variant: String = "good") async throws -> (StudioModel, StandInAnchoredViewer) {
+            let (model, viewer) = await open(variant)
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .anchored(StandInAnchoredViewer.deviceWords))
+            await model.waitForAnchoredSends()
+            model.dismissSend()
+            return (model, viewer)
+        }
+
+        private func nudge(_ model: StudioModel) async {
+            model.selectedItemID = "armchair-1"
+            await model.nudgeSelected(by: Vec2(x: 0, z: -Length.metersPerInch))
+        }
+
+        @Test func anAnchoredSendPairsFirstWhenUnpaired() async {
+            let (model, viewer) = await open(viewer: .unpaired)
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .pairing(error: nil))
+            await model.submitPairingCode("123 456")
+            #expect(model.sendState?.phase == .anchored(StandInAnchoredViewer.deviceWords))
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 1)
+            #expect(model.anchoredSession?.headsetName == StandInAnchoredViewer.deviceWords)
+        }
+
+        @Test func aWrongCodeSaysSoAndKeepsAsking() async {
+            let (model, _) = await open(viewer: .unpaired)
+            await model.sendToVisionPro()
+            await model.submitPairingCode("654321")
+            #expect(model.sendState?.phase == .pairing(error: SendSheetText.wrongCode))
+            #expect(model.anchoredSession == nil)
+        }
+
+        @Test func aMalformedCodeIsRefusedWithoutTryingIt() async {
+            let (model, viewer) = await open(viewer: .unpaired)
+            await model.sendToVisionPro()
+            await model.submitPairingCode("12a456")
+            #expect(model.sendState?.phase == .pairing(error: SendSheetText.malformedCode))
+            #expect(viewer.pairAttempts == 0)
+        }
+
+        @Test func aCommittedEditIsSentWhileTheSessionIsOn() async throws {
+            let (model, viewer) = try await onAir()
+            await nudge(model)
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 2)
+            #expect(viewer.sent.last?.layout == model.session?.layout)
+        }
+
+        @Test func anUndoIsSentToo() async throws {
+            let (model, viewer) = try await onAir()
+            let start = try #require(model.session?.layout)
+            await nudge(model)
+            await model.undo()
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.last?.layout == start)
+        }
+
+        @Test func aDragSendsOnlyOnRelease() async throws {
+            let (model, viewer) = try await onAir()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            model.beginDrag(itemID: "armchair-1", at: start)
+            for step in 1...3 { model.drag(to: start + Vec2(x: 0.01 * Double(step), z: 0)) }
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 1)
+            await model.endDrag()
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 2)
+            #expect(viewer.sent.last?.layout == model.session?.layout)
+        }
+
+        @Test func aBurstOfEditsSendsTheLatestLast() async throws {
+            let (model, viewer) = try await onAir()
+            viewer.holdsSends = true
+            model.selectedItemID = "armchair-1"
+            for _ in 0..<5 { await model.nudgeSelected(by: Vec2(x: 0, z: -Length.metersPerInch)) }
+            viewer.releaseSends()
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 3)
+            #expect(viewer.sent.last?.layout == model.session?.layout)
+        }
+
+        @Test func stopSendsNothingMore() async throws {
+            let (model, viewer) = try await onAir()
+            await model.stopAnchoredSession()
+            #expect(model.anchoredSession == nil)
+            #expect(viewer.stops == 1)
+            await nudge(model)
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 1)
+        }
+
+        @Test func choosingAnotherLayoutSendsIt() async throws {
+            let (model, viewer) = try await onAir()
+            model.selectVariant("no-lamps")
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.last?.name.hasSuffix("no-lamps") == true)
+            #expect(model.anchoredSession?.variant == "no-lamps")
+        }
+
+        @Test func choosingAnotherRoomEndsTheSession() async throws {
+            let (model, viewer) = try await onAir()
+            model.selectRoom("bedroom-rect")
+            #expect(model.anchoredSession == nil)
+            #expect(model.notice?.message == SendSheetText.anotherRoomEnded(StandInAnchoredViewer.deviceWords))
+            await nudge(model)
+            #expect(viewer.sent.count == 1)
+        }
+
+        @Test func anAnsweredRoomIsSentAgain() async throws {
+            let (model, viewer) = try await onAir()
+            var room = try #require(model.session?.room.room)
+            room.ceilingHeight += 0.1
+            await model.roomChanged(to: try PreparedRoom(room), slug: "living-rect")
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 2)
+            #expect(viewer.sent.last?.room.ceilingHeight == room.ceilingHeight)
+        }
+
+        @Test func theHeadsetLeavingEndsTheSessionWithANotice() async throws {
+            let (model, viewer) = try await onAir()
+            viewer.endFromHeadset()
+            #expect(model.anchoredSession == nil)
+            #expect(
+                model.notice?.message
+                    == SendSheetText.sessionEnded(StandInAnchoredViewer.deviceWords, StandInAnchoredViewer.endedWords))
+        }
+
+        @Test func noHeadsetSaysToOpenDrawingRoom() async {
+            let (model, _) = await open(viewer: .none)
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .noAnchoredHeadset)
+            #expect(model.anchoredSession == nil)
+        }
+
+        @Test func aHangingConnectionCanBeCanceled() async {
+            let (model, _) = await open(viewer: .hanging)
+            let send = Task { await model.sendToVisionPro() }
+            while model.sendState?.phase != .connecting { await Task.yield() }
+            model.cancelSend()
+            await send.value
+            #expect(model.sendState?.phase == .canceled)
+            #expect(model.anchoredSession == nil)
+        }
+
+        @Test func anInvalidLayoutIsAskedAboutOnceThenSent() async throws {
+            let (model, viewer) = await open("chair-in-door-swing")
+            await model.sendToVisionPro()
+            guard case .confirmingInvalid = model.sendState?.phase else {
+                Issue.record("expected the invalid question first")
+                return
+            }
+            #expect(viewer.sent.isEmpty)
+            await model.sendAnyway()
+            #expect(model.sendState?.phase == .anchored(StandInAnchoredViewer.deviceWords))
+            model.dismissSend()
+            await nudge(model)
+            await model.waitForAnchoredSends()
+            #expect(viewer.sent.count == 2)
+            #expect(viewer.sent.allSatisfy { $0.invalidSummary != nil })
+        }
+
+        @Test func theDestinationIsRemembered() async throws {
+            let (model, _) = await open()
+            model.sendOptions.set(false, forKey: StudioModel.sendAnchoredKey)
+            await model.sendToVisionPro()
+            #expect(model.sendState?.destination == .applesViewer)
+            await model.chooseDestination(.anchored)
+            #expect(model.sendOptions.bool(forKey: StudioModel.sendAnchoredKey) == true)
+            #expect(model.sendState?.phase == .anchored(StandInAnchoredViewer.deviceWords))
+            await model.chooseDestination(.applesViewer)
+            #expect(model.anchoredSession == nil)
+            #expect(model.sendOptions.bool(forKey: StudioModel.sendAnchoredKey) == false)
+            #expect(model.sendState?.phase == .noHeadset)
+        }
+
+        @Test func aStudioModelReachesNothingUntilTold() async throws {
+            let model = StudioModel(house: house, playbook: nil)
+            model.sendOptions.set(true, forKey: StudioModel.sendAnchoredKey)
+            model.selectRoom("living-rect")
+            model.selectVariant("good")
+            await model.waitForVariants()
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .failed(StandInAnchoredViewer.failureWords))
+            #expect(model.anchoredViewerIfMade is StandInAnchoredViewer)
+        }
+
+        @Test func closingTheWindowStopsTheSession() async throws {
+            let (model, viewer) = try await onAir()
+            #expect(model.hasSendSession)
+            await model.closeSendSession(bound: .seconds(1))
+            #expect(model.anchoredSession == nil)
+            #expect(viewer.stops == 1)
+            #expect(!model.hasSendSession)
+        }
+
+        @Test func quittingClosesTheSessionThenReplies() async throws {
+            let (model, viewer) = try await onAir()
+            let replied = Mutex<Bool?>(nil)
+            let answer = StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(), confirm: { _ in false },
+                reply: { quit in replied.withLock { $0 = quit } })
+            #expect(answer == .terminateLater)
+            for _ in 0..<500 where replied.withLock({ $0 }) == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(replied.withLock { $0 } == true)
+            #expect(viewer.stops == 1)
+        }
+
+        /// A send of an ended session that fails late ends nothing of the session after it (decision 532).
+        @Test func aLateFailureOfAnOldSendEndsNothingNow() async throws {
+            let (model, viewer) = try await onAir()
+            viewer.holdsSends = true
+            await nudge(model)
+            await model.stopAnchoredSession()
+            viewer.holdsSends = true
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .anchored(StandInAnchoredViewer.deviceWords))
+            viewer.releaseSends(failing: 1)
+            await model.waitForAnchoredSends()
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(model.anchoredSession != nil)
+            #expect(model.sendState?.phase == .anchored(StandInAnchoredViewer.deviceWords))
+        }
+
+        @Test func anchoredWordsAreTheSheets() {
+            #expect(SendSheetText.applesViewer == "In Apple's viewer")
+            #expect(SendSheetText.anchored == "Anchored in the room")
+            #expect(SendSheetText.pairingPrompt == "Enter the six-digit code Drawing Room shows on your Vision Pro.")
+            #expect(
+                SendSheetText.wrongCode == "That code did not match. Check the code on the Vision Pro and try again.")
+            #expect(SendSheetText.malformedCode == "Type the six digits Drawing Room shows on your Vision Pro.")
+            #expect(
+                SendSheetText.pairingNotOffered
+                    == "The Vision Pro is not offering pairing. Choose Pair with a Mac in Drawing Room on it.")
+            #expect(
+                SendSheetText.noAnchoredHeadset
+                    == "No Vision Pro running Drawing Room was found on this network. Open Drawing Room on your Vision Pro."
+            )
+            #expect(
+                SendSheetText.anchoredDetail("Made-up Vision Pro")
+                    == "Each edit you commit is shown on Made-up Vision Pro while the session is on. Stop ends it.")
+        }
+
+        @Test func theToolbarNamesTheHeadset() {
+            #expect(SendSheetText.toolbarWords("Made-up Vision Pro") == "In the room on Made-up Vision Pro")
+        }
+    }
+#endif

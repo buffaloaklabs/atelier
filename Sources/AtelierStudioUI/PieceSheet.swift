@@ -67,7 +67,9 @@
                 row(.maker, "Maker") { textField(.maker, "Maker") }
                 row(.kind, "Kind") {
                     Picker("Kind", selection: kindBinding) {
-                        ForEach(FurnitureKind.allCases, id: \.self) { Text(InspectorText.kind($0)).tag($0) }
+                        ForEach(FurnitureKindSymbol.alphabetized(FurnitureKind.allCases), id: \.self) { kind in
+                            Label(InspectorText.kind(kind), systemImage: FurnitureKindSymbol.name(for: kind)).tag(kind)
+                        }
                     }
                     .labelsHidden()
                 }
@@ -236,6 +238,9 @@
                         .disabled(!model.canImportCapture)
                         .help("Make this piece's model from an object capture, a folder of photos or a .usdz")
                 }
+                if state.pendingModel != nil || state.pieceID != nil {
+                    modelPicture
+                }
                 if let pending = state.pendingModel {
                     pendingModelView(pending)
                 } else if let id = state.pieceID {
@@ -302,6 +307,31 @@
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+            .task(id: model.pieceSheetModelKey) { model.drawPieceSheetPreview() }
+        }
+
+        /// The model as the house has it, on the floor with its front arrow, drawn off the main actor with its textures
+        /// (decision 682); a placeholder while it draws, and when there is no model.
+        private var modelPicture: some View {
+            let preview = model.pieceSheetPreview
+            let size = StudioModel.pieceSheetPreviewSize
+            return ZStack {
+                RoundedRectangle(cornerRadius: 8).fill(Color(white: 0.93))
+                if let image = preview?.image, preview?.key == model.pieceSheetModelKey {
+                    Image(decorative: image, scale: 2).resizable().scaledToFit()
+                        .accessibilityLabel("The piece's model")
+                } else if preview?.isDrawing == true || state.isAttaching {
+                    ProgressView().controlSize(.small)
+                } else {
+                    VStack(spacing: 4) {
+                        Image(systemName: "cube").font(.title2)
+                        Text(preview == nil ? "No model" : "The model could not be drawn").font(.caption)
+                    }
+                    .foregroundStyle(Color(white: 0.45))
+                }
+            }
+            .frame(width: size.width, height: size.height)
+            .clipShape(RoundedRectangle(cornerRadius: 8))
         }
 
         /// A model imported for this sheet, attached when the piece is saved (decision 427).

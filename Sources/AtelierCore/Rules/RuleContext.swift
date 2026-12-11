@@ -46,7 +46,8 @@ public struct RuleContext: Sendable {
     let obstacles: [ConvexShape]
     /// The side of a clearance-field cell: `constants.gridCellSize` when it lies in 0.01…0.25 m, else 0.05 m.
     let cellSize: Double
-    /// The doors and passages, in room order; closet doors and windows are not entries.
+    /// The doors and passages a person walks through, in room order; closet doors, windows and pass-throughs (an
+    /// opening set above `walkableSillMaximum`; decision 631) are not entries.
     public let entries: [Opening]
     public let accessPoints: [AccessPoint]
     /// Whether findings carry messages and overlays (`EvaluationMode.buildsDetail`). Rules skip work done only for
@@ -239,7 +240,8 @@ public struct RuleContext: Sendable {
         paths.field
     }
 
-    /// The main entry: the room's `mainEntryID`, or else the first door, or the first passage when there is no door.
+    /// The main entry: the room's `mainEntryID` when it names an entry, or else the first door, or the first passage
+    /// when there is no door.
     public var mainEntry: Opening? {
         if let id = room.mainEntryID, let named = entries.first(where: { $0.id == id }) { return named }
         return entries.first { $0.kind == .door } ?? entries.first

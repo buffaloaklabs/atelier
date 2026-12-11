@@ -15,11 +15,13 @@
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let state: StudioModel.SendState
+        @State private var typedCode = ""
 
         var body: some View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Send to Vision Pro").font(.title2.weight(.semibold))
                 Text("\(state.roomSlug) · \(state.variant)").foregroundStyle(.secondary)
+                destinationChoice
                 if case .confirmingInvalid(let summary) = state.phase {
                     question(summary)
                 } else {
@@ -28,12 +30,17 @@
                             .foregroundStyle(colors.hard)
                     }
                     outcome
-                    if let file = state.file { fileRow(file) }
-                    toggles
-                    if !state.notes.isEmpty { notes }
+                    if state.destination == .applesViewer {
+                        if let file = state.file { fileRow(file) }
+                        toggles
+                        if !state.notes.isEmpty { notes }
+                    }
                     HStack {
                         Spacer()
-                        if state.phase == .sending {
+                        if case .anchored = state.phase {
+                            Button("Stop") { Task { await model.stopAnchoredSession() } }
+                        }
+                        if state.phase == .sending || state.phase == .connecting {
                             // The send can always be ended (decision 397).
                             Button("Cancel", role: .cancel) { model.cancelSend() }
                                 .keyboardShortcut(.cancelAction)
@@ -73,10 +80,62 @@
             }
         }
 
+        /// Apple's viewer or Anchored in the room, remembered (ruling 17).
+        private var destinationChoice: some View {
+            Picker(
+                "Destination",
+                selection: Binding(
+                    get: { state.destination },
+                    set: { destination in Task { await model.chooseDestination(destination) } })
+            ) {
+                Text(SendSheetText.applesViewer).tag(StudioModel.SendState.Destination.applesViewer)
+                Text(SendSheetText.anchored).tag(StudioModel.SendState.Destination.anchored)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .disabled(state.isBusy)
+        }
+
+        /// The code field: six digits, submitted on Return.
+        private func pairing(_ error: String?) -> some View {
+            VStack(alignment: .leading, spacing: 8) {
+                Text(SendSheetText.pairingPrompt)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    TextField("123 456", text: $typedCode)
+                        .font(.title3.monospacedDigit())
+                        .frame(width: 140)
+                        .onSubmit { Task { await model.submitPairingCode(typedCode) } }
+                    Button("Pair") { Task { await model.submitPairingCode(typedCode) } }
+                        .disabled(typedCode.isEmpty)
+                }
+                if let error {
+                    Label(error, systemImage: "exclamationmark.circle")
+                        .foregroundStyle(colors.soft)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+
         @ViewBuilder
         private var outcome: some View {
             switch state.phase {
             case .confirmingInvalid: EmptyView()
+            case .pairing(let error):
+                pairing(error)
+            case .connecting:
+                ProgressView { Text("Connecting to Vision Pro…") }.progressViewStyle(.linear)
+            case .anchored(let name):
+                Label("Showing in the room on \(name).", systemImage: "checkmark.circle.fill")
+                    .foregroundStyle(colors.done)
+                    .font(.headline)
+                Text(SendSheetText.anchoredDetail(name))
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            case .noAnchoredHeadset:
+                Label(SendSheetText.noAnchoredHeadset, systemImage: "exclamationmark.circle")
+                    .font(.headline)
+                    .fixedSize(horizontal: false, vertical: true)
             case .exporting:
                 ProgressView { Text("Writing the file…") }.progressViewStyle(.linear)
             case .exportFailed(let words):
@@ -99,14 +158,14 @@
             case .canceled:
                 Label(SendSheetText.canceled, systemImage: "xmark.circle")
                     .font(.headline)
-                elsewhere
+                if state.destination == .applesViewer { elsewhere }
             case .failed(let words):
                 Label("The room could not be sent.", systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(colors.soft)
                     .font(.headline)
                 Text(words).foregroundStyle(.secondary).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                elsewhere
+                if state.destination == .applesViewer { elsewhere }
             }
         }
 
@@ -216,6 +275,38 @@
 
         /// After Cancel.
         static let canceled = "The send was canceled."
+
+        /// The destination choice's two segments (ruling 17).
+        static let applesViewer = "In Apple's viewer"
+        static let anchored = "Anchored in the room"
+        /// Over the pairing field.
+        static let pairingPrompt = "Enter the six-digit code Drawing Room shows on your Vision Pro."
+        static let wrongCode = "That code did not match. Check the code on the Vision Pro and try again."
+        static let malformedCode = "Type the six digits Drawing Room shows on your Vision Pro."
+        static let pairingNotOffered =
+            "The Vision Pro is not offering pairing. Choose Pair with a Mac in Drawing Room on it."
+        static let noAnchoredHeadset =
+            "No Vision Pro running Drawing Room was found on this network. Open Drawing Room on your Vision Pro."
+
+        /// Under "Showing in the room on …".
+        static func anchoredDetail(_ name: String) -> String {
+            "Each edit you commit is shown on \(name) while the session is on. Stop ends it."
+        }
+
+        /// The toolbar's item while a session is on (ruling 19).
+        static func toolbarWords(_ name: String) -> String {
+            "In the room on \(name)"
+        }
+
+        /// The notice when choosing another room ended the session.
+        static func anotherRoomEnded(_ name: String) -> String {
+            "The session on \(name) ended, since another room was chosen. Send again to show this one."
+        }
+
+        /// The notice when the headset or the link ended the session.
+        static func sessionEnded(_ name: String, _ words: String) -> String {
+            "The session on \(name) ended: \(words) Send again to start another."
+        }
 
         /// Under "Sent to …": the route in words and what Drawing Room does with the session. Provisional until the
         /// owner's device check says whether the room stays in the headset after the session closes (decision 395).

@@ -115,8 +115,9 @@ enum ShellGeometry {
     /// The pieces of one wall: a band `thickness` deep on the outside of the wall line, from the floor to the wall's
     /// height, with a gap for each opening in it.
     ///
-    /// A door, passage or closet door leaves a gap from the floor to its head (`sillHeight + height`), a window from
-    /// its sill to its head; the wall above a head and below a sill stays. At a convex corner the band runs on past
+    /// Every opening leaves a gap from its sill to its head (`sillHeight + height`), whatever its kind; the wall above
+    /// a head and below a sill stays, so a passage set above the floor, a pass-through, keeps the wall under it, and a
+    /// door or passage on the floor (sill 0) is a gap from the floor (decision 630). At a convex corner the band runs on past
     /// the corner by `thickness × tan(turn / 2)`, which closes the corner exactly (`thickness` at a right angle): the
     /// line it runs along lies outside the room there. At a reflex corner, such as an L-shaped room's inner corner,
     /// it stops at the corner, since running on would take it into the room.
@@ -156,9 +157,7 @@ enum ShellGeometry {
             cursor = max(cursor, gap.end)
             let opening = gap.opening
             let head = min(height, opening.sillHeight + opening.height)
-            if opening.kind == .window,
-                let sill = piece(from: gap.start, to: gap.end, bottom: 0, top: min(height, opening.sillHeight))
-            {
+            if let sill = piece(from: gap.start, to: gap.end, bottom: 0, top: min(height, opening.sillHeight)) {
                 pieces.append(sill)
             }
             if let lintel = piece(from: gap.start, to: gap.end, bottom: head, top: height) { pieces.append(lintel) }

@@ -177,51 +177,124 @@
         }
 
         /// The owner's consent to the price shown: the retexture paid for (or the earlier one downloaded), mirrored as
-        /// the Mac's finish is, and both drawn side by side.
+        /// the Mac's finish is, and both drawn side by side. From an import's placing step it runs in the background:
+        /// the placing step is set aside on the import's row, which shows the progress and asks for the comparison
+        /// when it is back (decision 615).
         func confirmRetexture() {
             guard let state = retexture, case .offering(let offer) = state.phase, let job = retextureJob else { return }
             if RetextureText.overCap(offer) || RetextureText.mustDiscard(offer) { return }
+            if state.target == .placing, let rowID = captureSheet?.returnTo?.listingRowID, listingRow(rowID) != nil {
+                retextureInBackground(state, offer: offer, job: job, row: rowID)
+                return
+            }
             let id = state.id
             retexture?.phase = .running(GenerationProgress(fraction: 0, status: "submitting"))
             let finisher = listingServices?.finisher
             retextureTask = Task {
-                let model: RetexturedModel
-                do throws(ListingFailure) {
-                    model = try await job.run(offer) { progress in
-                        Task { @MainActor [weak self] in
-                            guard let self, self.retexture?.id == id, case .running = self.retexture?.phase else {
-                                return
-                            }
-                            self.retexture?.phase = .running(progress)
-                        }
+                let phase = await Self.performRetexture(state, offer: offer, job: job, finisher: finisher) { progress in
+                    Task { @MainActor [weak self] in
+                        guard let self, self.retexture?.id == id, case .running = self.retexture?.phase else { return }
+                        self.retexture?.phase = .running(progress)
                     }
-                } catch {
-                    guard retexture?.id == id else { return }
-                    retexture?.phase = .failed(error.description)
+                }
+                guard retexture?.id == id else { return }
+                retexture?.phase = phase
+            }
+        }
+
+        /// Runs the retexture of an import's placing step as row `rowID`'s work: the placing step and the retexture
+        /// are set aside on the row, the sheet goes down, and the row shows Tripo's progress (decision 615).
+        private func retextureInBackground(
+            _ state: RetextureState, offer: RetextureOffer, job: RetextureJob, row rowID: UUID
+        ) {
+            var running = state
+            running.phase = .running(GenerationProgress(fraction: 0, status: "submitting"))
+            let stashed = captureSheet
+            updateListingRow(rowID) {
+                $0.stashedCapture = stashed
+                $0.stashedRetexture = running
+                $0.phase = .retexturing(GenerationProgress(fraction: 0, status: "submitting"))
+            }
+            // The sheet goes down; its work folder stays, since the placing step comes back.
+            capturePlacingTask?.cancel()
+            capturePreviewTask?.cancel()
+            captureSheet = nil
+            capturePreview = nil
+            captureBeforePreview = nil
+            retexture = nil
+            retextureJob = nil
+            retextureTask = nil
+            let finisher = listingServices?.finisher
+            runListing(rowID) { studio in
+                let phase = await Self.performRetexture(state, offer: offer, job: job, finisher: finisher) {
+                    [weak studio] progress in
+                    Task { @MainActor in
+                        guard let studio, case .retexturing? = studio.listingRow(rowID)?.phase else { return }
+                        studio.updateListingRow(rowID) { $0.phase = .retexturing(progress) }
+                    }
+                }
+                guard studio.listingRow(rowID) != nil else { return }
+                if studio.listingStopping.contains(rowID) {
+                    studio.endListingRow(rowID)
                     return
                 }
-                var working = model.working
-                var full = model.full
-                if state.mirrored, let finisher {
-                    do throws(ModelFinishError) {
-                        let mirrored = try await finisher.finish(
-                            working: working, full: full,
-                            request: FinishRequest(mirror: true, frontTurnDegrees: model.frontTurnDegrees),
-                            workFolder: state.workFolder)
-                        working = mirrored.working
-                        full = mirrored.full
-                    } catch {
-                        guard retexture?.id == id else { return }
-                        retexture?.phase = .failed("Tripo's model could not be mirrored: \(error.description)")
-                        return
-                    }
+                studio.updateListingRow(rowID) {
+                    $0.stashedRetexture?.phase = phase
+                    $0.phase = .retextured
                 }
-                let (local, retextured) = await Self.drawComparison(state, retextured: working)
-                guard retexture?.id == id else { return }
-                retexture?.phase = .comparing(
-                    RetextureState.Comparison(
-                        working: working, full: full, record: model.record, local: local, retextured: retextured))
             }
+        }
+
+        /// Opens row `rowID`'s retexture once it is back: the placing step it was set aside from, with the comparison,
+        /// or why it failed, over it (decision 615).
+        func reopenRetexture(_ rowID: UUID) {
+            guard let row = listingRow(rowID), case .retextured = row.phase, let stash = row.stashedCapture,
+                let state = row.stashedRetexture
+            else { return }
+            updateListingRow(rowID) {
+                $0.stashedCapture = nil
+                $0.stashedRetexture = nil
+                $0.phase = .placing
+            }
+            captureSheet = stash
+            retexture = state
+            retextureJob = nil
+            if case .placing(let placing) = stash.phase, let listing = stash.listing {
+                beginPlacing(
+                    working: listing.sourceWorking, full: listing.sourceFull, isPhoneModel: false, skippedPhotos: 0,
+                    startingYaw: placing.yawDegrees, before: listing.available.isEmpty ? nil : listing.originalWorking)
+            }
+        }
+
+        /// The retexture run, mirrored as the Mac's finish is, and both drawn: the comparison, or why it failed.
+        private static func performRetexture(
+            _ state: RetextureState, offer: RetextureOffer, job: RetextureJob, finisher: (any ModelFinishing)?,
+            progress: @escaping @Sendable (GenerationProgress) -> Void
+        ) async -> RetextureState.Phase {
+            let model: RetexturedModel
+            do throws(ListingFailure) {
+                model = try await job.run(offer, progress: progress)
+            } catch {
+                return .failed(error.description)
+            }
+            var working = model.working
+            var full = model.full
+            if state.mirrored, let finisher {
+                do throws(ModelFinishError) {
+                    let mirrored = try await finisher.finish(
+                        working: working, full: full,
+                        request: FinishRequest(mirror: true, frontTurnDegrees: model.frontTurnDegrees),
+                        workFolder: state.workFolder)
+                    working = mirrored.working
+                    full = mirrored.full
+                } catch {
+                    return .failed("Tripo's model could not be mirrored: \(error.description)")
+                }
+            }
+            let (local, retextured) = await drawComparison(state, retextured: working)
+            return .comparing(
+                RetextureState.Comparison(
+                    working: working, full: full, record: model.record, local: local, retextured: retextured))
         }
 
         /// The Mac's result and the service's, stood up and drawn at the piece's turn, off the main actor.
@@ -230,11 +303,7 @@
         ) {
             await Task.detached(priority: .userInitiated) { () -> (CGImage?, CGImage?) in
                 func draw(_ model: URL, yaw: Double) async -> CGImage? {
-                    let upright = state.workFolder.appending(path: "compare-\(UUID().uuidString).usdz")
-                    let source =
-                        (try? PieceModelNormalizer.write(modelAt: model, turnedBy: 0, to: upright)) != nil
-                        ? upright : model
-                    guard let preview = ModelPreview(modelAt: source) else { return nil }
+                    guard let preview = ModelPreview.upright(modelAt: model, in: state.workFolder) else { return nil }
                     return await preview.image(turnedBy: yaw, size: CGSize(width: 230, height: 190), scale: 2)
                 }
                 return (

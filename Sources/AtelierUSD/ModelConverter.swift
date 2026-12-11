@@ -174,19 +174,14 @@
                 process.terminationHandler = { _ in finished.signal() }
                 return process
             }
-            var process = makeProcess()
+            let process = makeProcess()
+            // USD's start writes the environment a launch reads; it is finished first (decision 651).
+            USDEnvironment.prepare()
             do {
                 try process.run()
             } catch {
-                // A launch can fail once under load (`posix_spawn` answering "Bad address" while many tests start
-                // processes at once): it is tried again once, with a fresh process.
-                process = makeProcess()
-                do {
-                    try process.run()
-                } catch {
-                    try? handle.close()
-                    throw .toolFailed(tool: tool, reason: "it could not be started: \(error.localizedDescription)")
-                }
+                try? handle.close()
+                throw .toolFailed(tool: tool, reason: "it could not be started: \(error.localizedDescription)")
             }
             if finished.wait(timeout: .now() + toolTimeout) == .timedOut {
                 process.terminate()

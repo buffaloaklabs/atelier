@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AtelierUSD
     import Foundation
     import Testing
 
@@ -51,6 +52,8 @@
             let output = Pipe()
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice
+            // USD may be starting in another test, and its start writes the environment a launch reads (decision 651).
+            USDEnvironment.prepare()
             guard (try? process.run()) != nil else { return nil }
             let data = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()

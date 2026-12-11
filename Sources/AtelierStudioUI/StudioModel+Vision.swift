@@ -42,6 +42,12 @@
     extension StudioModel {
         /// The Send sheet's state; `nil` when it is down.
         struct SendState: Equatable {
+            /// Where the room goes (ruling 17): Apple's viewer, as a file, or the anchored session (decision 526).
+            enum Destination: Equatable {
+                case applesViewer
+                case anchored
+            }
+
             enum Phase: Equatable {
                 /// The layout fails a hard rule: "fails 1 hard rule (Door swing clear)". Nothing is written until the
                 /// person says Send Anyway (ruling 15).
@@ -57,9 +63,18 @@
                 case failed(String)
                 /// The person canceled the send.
                 case canceled
+                /// No Vision Pro is paired: the code is asked for, with why the last one failed.
+                case pairing(error: String?)
+                /// Pairing or connecting to the paired Vision Pro.
+                case connecting
+                /// The anchored session is on, with the Vision Pro's name.
+                case anchored(String)
+                /// No Vision Pro running Drawing Room was found.
+                case noAnchoredHeadset
             }
 
             var phase: Phase
+            var destination: Destination = .applesViewer
             /// The room's slug and the layout's name, which the sheet names.
             var roomSlug: String
             var variant: String
@@ -75,7 +90,7 @@
             /// Whether an export or a send is under way, which holds the toggles and the sheet's buttons.
             var isBusy: Bool {
                 switch phase {
-                case .exporting, .sending: true
+                case .exporting, .sending, .connecting: true
                 default: false
                 }
             }
@@ -106,15 +121,25 @@
                 phase: summary.map(SendState.Phase.confirmingInvalid) ?? .exporting, roomSlug: selectedRoom,
                 variant: session.variant, includeCeiling: rememberedCeiling, seeThroughWalls: rememberedSeeThrough,
                 invalidBanner: InspectorText.invalidBanner(session.report))
+            sendState?.destination = rememberedDestination
             guard summary == nil else { return }
-            await exportAndSend()
+            await sendToDestination()
+        }
+
+        /// Sends to the destination chosen: the anchored session, or the file to Apple's viewer.
+        private func sendToDestination() async {
+            if sendState?.destination == .anchored {
+                await startAnchored()
+            } else {
+                sendState?.phase = .exporting
+                await exportAndSend()
+            }
         }
 
         /// After the invalid question: exports and sends all the same.
         func sendAnyway() async {
             guard case .confirmingInvalid? = sendState?.phase else { return }
-            sendState?.phase = .exporting
-            await exportAndSend()
+            await sendToDestination()
         }
 
         /// Sends the file again to the device the person picked, remembering it once it connects.
@@ -156,6 +181,11 @@
         /// Cancel, while a send is under way: ends it, closing the session it was connecting, and says so; the file and
         /// Choose Vision Pro… stay offered (decision 397).
         func cancelSend() {
+            if sendState?.phase == .connecting {
+                anchoredTask?.cancel()
+                sendState?.phase = .canceled
+                return
+            }
             guard sendState?.phase == .sending else { return }
             sendTask?.cancel()
             sendTask = nil
@@ -220,6 +250,8 @@
         func closeSendSession(bound: Duration = .seconds(3)) async {
             sendTask?.cancel()
             sendTask = nil
+            anchoredTask?.cancel()
+            await closeAnchoredSession(bound: bound)
             guard let sender = spatialSenderIfMade, sender.hasSession else { return }
             await Self.close(sender, bound: bound)
         }
@@ -242,7 +274,7 @@
 
         /// Whether a send session is open, which the window's close and the quit close first.
         var hasSendSession: Bool {
-            spatialSenderIfMade?.hasSession == true
+            spatialSenderIfMade?.hasSession == true || anchoredSession != nil
         }
 
         /// The sender, made on the first send (`makeSpatialSender`), so a launch that never sends makes none.
@@ -265,7 +297,7 @@
         /// Writes the layout as it stands to `<house>/exports/<room>/<variant>.usdz` and sends it to the mirrored or
         /// remembered headset. Quick Look opens only from the sheet's button; a panel already open on the file is closed
         /// before it is replaced, since it would go on showing the old contents (decision 402).
-        private func exportAndSend() async {
+        func exportAndSend() async {
             guard let state = sendState, let session, selectedRoom == state.roomSlug,
                 session.variant == state.variant
             else {

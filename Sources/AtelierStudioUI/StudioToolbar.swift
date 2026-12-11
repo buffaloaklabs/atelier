@@ -44,6 +44,19 @@
                     repair
                 }
             }
+            if let anchored = model.anchoredSession {
+                // While a session is on: where, with Stop (ruling 19).
+                ToolbarItem(placement: .primaryAction) {
+                    HStack(spacing: 6) {
+                        Label(SendSheetText.toolbarWords(anchored.headsetName), systemImage: "visionpro")
+                            .labelStyle(.titleAndIcon)
+                            .font(.callout)
+                        Button("Stop") { Task { await model.stopAnchoredSession() } }
+                            .disabled(model.sendState?.isBusy == true)
+                            .help("End the anchored session; the Vision Pro keeps showing the room")
+                    }
+                }
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button("Designer…", systemImage: "wand.and.stars") { model.openDesigner() }
                     .disabled(!model.canDesign)

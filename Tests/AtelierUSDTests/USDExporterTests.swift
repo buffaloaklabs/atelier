@@ -114,6 +114,41 @@ final class USDExporterTests {
         #expect(gapProblems(in: geometry, for: room) == [])
     }
 
+    /// A passage set above the floor, a pass-through, keeps its wall from the floor to its sill, and is open from its
+    /// sill to its head; a passage on the floor beside it is open from the floor (decision 630). The room is made up.
+    @Test func aRaisedPassageKeepsTheWallBelowItsSill() throws {
+        var room = try catalog.room("living-rect")
+        let wall = try #require(room.walls.first { wall in !room.openings.contains { $0.wallID == wall.id } })
+        room.openings += [
+            Opening(
+                id: "passage-1", kind: .passage, wallID: wall.id, offset: 0.4, width: 1.48, sillHeight: 0.871,
+                height: 1.281),
+            Opening(
+                id: "passage-2", kind: .passage, wallID: wall.id, offset: 2.2, width: 0.9, sillHeight: 0, height: 2.03),
+        ]
+        room = try room.validated()
+        let (_, geometry) = try exported(room, nil)
+        #expect(gapProblems(in: geometry, for: room) == [])
+        let triangles = geometry.triangles(under: USDLayer.Path("/Room/Walls"))
+        func hits(at height: Double, along: Double) -> Bool {
+            let point = wall.segment.point(at: along)
+            let inside = point + wall.inwardNormal * 0.3
+            let outside = point - wall.inwardNormal * (USDExporter.wallThickness + 0.3)
+            return geometry.segmentHits(
+                from: Point3(x: inside.x, y: height, z: inside.z), to: Point3(x: outside.x, y: height, z: outside.z),
+                triangles: triangles)
+        }
+        for along in [0.45, 1.14, 1.83] {
+            for height in [0.05, 0.4, 0.86] {
+                #expect(hits(at: height, along: along), "no wall under passage-1 at \(height) m, \(along) m along")
+            }
+            #expect(!hits(at: 1.5, along: along), "passage-1 is closed at 1.5 m, \(along) m along")
+        }
+        for height in [0.05, 1.0] {
+            #expect(!hits(at: height, along: 2.65), "passage-2 is closed at \(height) m")
+        }
+    }
+
     /// The gap checks fail for a gap cut 1.1 cm too wide or too narrow at either end, too high or too low at its head,
     /// or too low or too high at a window's sill: the room is exported with every opening moved so, and checked
     /// against the room as it is.
@@ -178,9 +213,9 @@ final class USDExporterTests {
 
     /// What is wrong with the walls' gaps, one line per failed ray, each starting with the opening's ID.
     ///
-    /// Each gap must be open from 0.9 cm inside each end, and from 0.9 cm above its floor (the floor, or a window's
-    /// sill) to 0.9 cm below its head; and the wall must be solid 0.9 cm past each end, where the wall goes on and no
-    /// other opening is, above the head and below a window's sill. So a gap cut 1 cm off anywhere fails.
+    /// Each gap must be open from 0.9 cm inside each end, and from 0.9 cm above its sill (the floor for a sill of 0) to
+    /// 0.9 cm below its head; and the wall must be solid 0.9 cm past each end, where the wall goes on and no other
+    /// opening is, above the head and below a sill of any kind of opening (decision 630). So a gap cut 1 cm off anywhere fails.
     private func gapProblems(in geometry: StageGeometry, for room: Room) -> [String] {
         let triangles = geometry.triangles(under: USDLayer.Path("/Room/Walls"))
         guard !triangles.isEmpty else { return ["no walls"] }
@@ -189,7 +224,7 @@ final class USDExporterTests {
         for opening in room.openings {
             guard let wall = room.wall(opening.wallID) else { continue }
             let head = opening.sillHeight + opening.height
-            let bottom = opening.kind == .window ? opening.sillHeight : 0
+            let bottom = opening.sillHeight
             // From 0.3 m inside the room to 0.3 m past the wall's outer face, at `along` meters from the wall's start.
             func hits(at height: Double, along: Double) -> Bool {
                 let point = wall.segment.point(at: along)
@@ -220,7 +255,7 @@ final class USDExporterTests {
             if head + margin < wall.height, !hits(at: head + margin, along: (start + end) / 2) {
                 problems.append("\(opening.id): open above its head")
             }
-            if opening.kind == .window, opening.sillHeight > margin,
+            if opening.sillHeight > margin,
                 !hits(at: opening.sillHeight - margin, along: (start + end) / 2)
             {
                 problems.append("\(opening.id): open below its sill")
@@ -372,5 +407,55 @@ final class USDExporterTests {
             try USDExporter.export(room: room, layout: nil, to: unwritable)
         }
         #expect(try FileManager.default.contentsOfDirectory(atPath: locked.path).isEmpty)
+    }
+
+    /// The exporter places an item at `ItemPose` and its model at `ModelFit.fill`, the functions the headset uses too
+    /// (decision 522).
+    @Test func theExporterPlacesModelsAsModelFitSays() throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let model = folder.appending(path: "chair.usdz")
+        try SyntheticPieceModel.write(
+            SyntheticPieceModel.chair, turnedBy: 0, movedBy: SIMD3(0.35, 0.04, -0.2), to: model)
+        let room = try catalog.room("living-rect")
+        var layout = try catalog.layout(room: "living-rect", variant: "good")
+        let index = try #require(layout.items.firstIndex { $0.id == "armchair-1" })
+        layout.items[index].pieceID = "made-up-chair"
+        let item = layout.items[index]
+        let exported = folder.appending(path: "room.usdz")
+        let result = try USDExporter.export(
+            room: room, layout: layout, to: exported, options: USDExportOptions(pieceModels: ["made-up-chair": model]))
+        #expect(result.notes.isEmpty, "\(result.notes)")
+
+        let stage = try USDStage.open(exported)
+        let path = USDLayer.Path("/Room/Items/armchair_1")
+        let prim = stage.prim(at: path)
+        let pose = ItemPose(item: item)
+        let translate: USDValue.Vec3d = try #require(prim.attribute(named: USDToken("xformOp:translate")).value())
+        let yaw: Double = try #require(prim.attribute(named: USDToken("xformOp:rotateY")).value())
+        #expect(SIMD3(translate.x, translate.y, translate.z) == pose.translation)
+        #expect(yaw == pose.yawDegrees)
+
+        let measured = try PieceModelCheck.measure(modelAt: model)
+        let fit = try #require(ModelFit.fill(size: item.size, min: measured.min, max: measured.max))
+        let metersPerUnit = try USDStage.open(model).metersPerUnit
+        let modelPrim = stage.prim(at: path.appending(child: USDToken("Model")))
+        let modelTranslate: USDValue.Vec3d = try #require(
+            modelPrim.attribute(named: USDToken("xformOp:translate")).value())
+        let modelScale: USDValue.Vec3d = try #require(modelPrim.attribute(named: USDToken("xformOp:scale")).value())
+        #expect(SIMD3(modelTranslate.x, modelTranslate.y, modelTranslate.z) == fit.translation)
+        #expect(SIMD3(modelScale.x, modelScale.y, modelScale.z) == fit.scale * metersPerUnit)
+        // By hand: the chair spans x −0.30…0.30, y 0…0.80 and z −0.325…0.325, moved by (0.35, 0.04, −0.2), so
+        // from (0.05, 0.04, −0.525) to (0.65, 0.84, 0.125), centered at (0.35, 0.44, −0.2); the armchair is 0.85 m
+        // every way. Scale 0.85 / (0.6, 0.8, 0.65); translate −scale × (0.35, 0.04, −0.2). The points are stored as
+        // floats, hence the tolerance.
+        let scale = SIMD3(0.85 / 0.6, 0.85 / 0.8, 0.85 / 0.65)
+        let handTranslate = SIMD3(-scale.x * 0.35, -scale.y * 0.04, scale.z * 0.2)
+        #expect(item.size == ItemSize(width: 0.85, depth: 0.85, height: 0.85))
+        for axis in 0..<3 {
+            #expect(abs([modelScale.x, modelScale.y, modelScale.z][axis] - scale[axis]) < 1e-6)
+            #expect(abs([modelTranslate.x, modelTranslate.y, modelTranslate.z][axis] - handTranslate[axis]) < 1e-6)
+        }
+        #expect(abs(handTranslate.x - -0.495_833_333) < 1e-9 && abs(handTranslate.z - 0.261_538_462) < 1e-9)
     }
 }

@@ -59,6 +59,18 @@
             /// Set when the model came from a product page: the placing step's title asks for the front, and the turn
             /// is saved back to the catalog entry (decision 448).
             var listing: ListingAttachment?
+
+            /// The size a listing's piece is saved at, which its models are scaled to when it is (decision 439): the
+            /// piece sheet's width, depth and height where it has them, the page's, else the model's at the turn shown,
+            /// as saving fills them (decision 681). `nil` off a listing, whose model keeps its own size.
+            func pieceSize(for placing: Placing) -> ItemSize? {
+                guard listing != nil else { return nil }
+                let measured = placing.size
+                let form = returnTo?.form
+                return ItemSize(
+                    width: form?.meters(.width) ?? measured.width, depth: form?.meters(.depth) ?? measured.depth,
+                    height: form?.meters(.height) ?? measured.height)
+            }
         }
 
         /// A model imported for the piece sheet, attached when the piece is saved (decision 427).
@@ -243,19 +255,15 @@
                     placing.yawDegrees = startingYaw.map(Angle.normalized) ?? shape.footprint.startingTurn()
                     captureSheet?.phase = .placing(placing)
                     // The preview shows the model as the normalizer will stand it, Z up turned to Y up and in meters,
-                    // not as SceneKit reads the source's axis; at no turn, so the sheet's turn is the only one.
+                    // not as SceneKit reads the source's axis; at no turn, so the sheet's turn is the only one; and
+                    // with its textures where SceneKit reads them (decision 680).
                     let folder = captureSheet?.workFolder ?? FileManager.default.temporaryDirectory
                     let previews = await Task.detached(priority: .userInitiated) {
                         () -> (ModelPreview?, ModelPreview?) in
-                        func upright(_ model: URL) -> ModelPreview? {
-                            let upright = folder.appending(path: "preview-\(UUID().uuidString).usdz")
-                            guard (try? PieceModelNormalizer.write(modelAt: model, turnedBy: 0, to: upright)) != nil
-                            else {
-                                return ModelPreview(modelAt: model)
-                            }
-                            return ModelPreview(modelAt: upright)
-                        }
-                        return (upright(working), before.flatMap(upright))
+                        (
+                            ModelPreview.upright(modelAt: working, in: folder),
+                            before.flatMap { ModelPreview.upright(modelAt: $0, in: folder) }
+                        )
                     }.value
                     guard captureSheet?.id == id else { return }
                     capturePreview = previews.0
@@ -406,8 +414,8 @@
             if captureTask == nil, let folder = captureSheet?.workFolder {
                 try? FileManager.default.removeItem(at: folder)
             }
-            if listingTask == nil, let folder = listingSheet?.workFolder {
-                try? FileManager.default.removeItem(at: folder)
+            for row in listingRows where listingTasks[row.id] == nil && row.phase != .placing {
+                try? FileManager.default.removeItem(at: row.workFolder)
             }
             if let folder = pieceSheet?.pendingModel?.workFolder { try? FileManager.default.removeItem(at: folder) }
         }

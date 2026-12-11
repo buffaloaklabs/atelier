@@ -76,6 +76,21 @@ struct PromptTests {
         #expect(line.contains("either end"))
     }
 
+    /// A passage set above the floor is described as a pass-through, not a way in, and has no approach to keep clear
+    /// (decision 631). The room is made up.
+    @Test func aRaisedPassageIsDescribedAsAPassThrough() throws {
+        var room = try catalog.room("living-rect")
+        room.openings.append(
+            Opening(
+                id: "passage-1", kind: .passage, wallID: "wall-2", offset: 0.4, width: 1.48, sillHeight: 0.871,
+                height: 1.281))
+        let text = RoomDescriber.describe(try room.validated())
+        let line = try #require(text.split(separator: "\n").first { $0.hasPrefix("- passage-1, ") })
+        #expect(line.contains("a pass-through"), "\(line)")
+        #expect(!text.contains("- passage-1 approach"))
+        #expect(text.contains("- door-1 approach"))
+    }
+
     /// The line of the "Keep clear" section that starts with `prefix`.
     private func keepClearLine(_ prefix: String, in room: Room) throws -> Substring {
         let text = RoomDescriber.describe(room)

@@ -47,6 +47,7 @@ enum RuleConstantsPerturbations {
         number("wallMountTolerance", \.wallMountTolerance),
         number("wallMountAngleTolerance", \.wallMountAngleTolerance),
         number("doorApproachDepth", \.doorApproachDepth),
+        number("walkableSillMaximum", \.walkableSillMaximum),
         number("fireplaceClearance", \.fireplaceClearance),
         number("minimumPassageWidth", \.minimumPassageWidth),
         number("gridCellSize", \.gridCellSize),

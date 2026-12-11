@@ -1,0 +1,31 @@
+import AtelierCore
+import Foundation
+
+/// The notes a listing shows under its model line (decision 614): the page's reading and the search's, each once, and
+/// none that says the page has no model once the search found one, by any route.
+public enum ListingNotes {
+    /// What the parser, the search and the preparer say of a page that lists no model.
+    public static let noPageModel = "The page has no 3D model."
+    /// What the model line says of a model IKEA's 3D viewer gave (decision 597).
+    public static let fromIKEAViewer = "From IKEA's 3D viewer"
+
+    /// `review`'s notes and `search`'s, each once, since both may say the same thing; with a model found, a note that
+    /// the page has none is left out, since it reads as a failure beside the model (decision 614).
+    public static func shown(review: ListingReview?, search: ModelSearch?) -> [String] {
+        var seen: Set<String> = []
+        let found = search?.entry != nil
+        return ((review?.notes ?? []) + (search?.notes ?? [])).filter { note in
+            if found && note == noPageModel { return false }
+            return seen.insert(note).inserted
+        }
+    }
+
+    /// Whether `entry`'s model came from IKEA's 3D viewer: a page model downloaded from the viewer service's host, the
+    /// only host a viewer's model is taken from (decision 597).
+    public static func isFromIKEAViewer(_ entry: CatalogEntry) -> Bool {
+        guard case .pageModel(let url) = entry.provenance, let host = URL(string: url)?.host()?.lowercased() else {
+            return false
+        }
+        return host == IKEAViewerModel.serviceHost
+    }
+}

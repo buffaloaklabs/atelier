@@ -24,7 +24,7 @@ public struct DoorwayUncrowdedRule: DesignRule {
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let constants = context.constants
         let room = context.room
-        let openings = room.openings.filter { [.door, .closetDoor, .passage].contains($0.kind) }
+        let openings = room.openings.filter { $0.isWalkable(maximumSill: constants.walkableSillMaximum) }
         let findings = openings.compactMap { opening -> RuleFinding? in
             guard let wall = room.wall(opening.wallID), let span = opening.segment(in: room) else { return nil }
             let line = wall.segment
@@ -99,6 +99,6 @@ extension DoorwayUncrowdedRule {
     }
 
     public var constantsRead: [String] {
-        ["doorwayClearIdeal", "doorwayClearAcceptable", "doorApproachDepth"]
+        ["doorwayClearIdeal", "doorwayClearAcceptable", "doorApproachDepth"] + ContextConstants.entries
     }
 }

@@ -1,3 +1,4 @@
+import AtelierUSD
 import Foundation
 
 /// The commit the running CLI was built from, when that can be known, for an eval run to record with its prompt.
@@ -56,6 +57,8 @@ enum SourceCommit {
         let output = Pipe()
         process.standardOutput = output
         process.standardError = FileHandle.nullDevice
+        // USD's start writes the environment a launch reads; it is finished first (decision 651).
+        USDEnvironment.prepare()
         do {
             try process.run()
         } catch {

@@ -459,6 +459,9 @@
         @ObservationIgnored var capturePreview: ModelPreview?
         /// A listing's model before its finishes, drawn small beside the finished one (decision 547).
         @ObservationIgnored var captureBeforePreview: ModelPreview?
+        /// The piece sheet's drawing of its model, the pending one or the piece's (decision 682).
+        var pieceSheetPreview: PieceSheetPreview?
+        @ObservationIgnored var pieceSheetPreviewTask: Task<Void, Never>?
         /// Retry with Tripo…, shown in place of the placing step or a piece's sheet (decision 568).
         var retexture: RetextureState?
         @ObservationIgnored var retextureTask: Task<Void, Never>?
@@ -468,14 +471,26 @@
 
         // MARK: Add from Product Page (`StudioModel+Listing`)
 
-        /// The listing sheet; `nil` when it is down (decision 448).
-        var listingSheet: ListingSheetState?
+        /// Every import from a product page under way or stopped, newest first (decision 610).
+        var listingRows: [ListingRow] = []
+        /// The row whose sheet is up; `nil` when none is.
+        var openListingRowID: UUID?
+        /// The address sheet; `nil` when it is down.
+        var listingAddress: ListingAddressState?
         /// The services a listing uses: `nil` until the app's launch sets the live ones or `--listing-script`'s
         /// scripted ones, so no test reaches a real page, download or generation by forgetting to set them.
         @ObservationIgnored var listingServices: ListingServices?
-        @ObservationIgnored var listingJob: ListingJob?
-        /// The listing's step under way, which Cancel, the window's close and the quit cancel.
-        @ObservationIgnored var listingTask: Task<Void, Never>?
+        /// Each row's job, services and step under way, which Cancel, the window's close and the quit cancel.
+        @ObservationIgnored var listingJobs: [UUID: ListingJob] = [:]
+        @ObservationIgnored var listingRowServices: [UUID: ListingServices] = [:]
+        @ObservationIgnored var listingTasks: [UUID: Task<Void, Never>] = [:]
+        @ObservationIgnored var listingTaskSerials: [UUID: Int] = [:]
+        @ObservationIgnored var listingTaskSerial = 0
+        /// The owner's consent to each confirmed generation, kept while it waits in line (decision 611).
+        @ObservationIgnored var listingConsents: [UUID: GenerationConsent] = [:]
+        @ObservationIgnored var generationLine = GenerationLine<UUID>()
+        /// Rows stopped while a generation or retexture runs, which end when the cancel reaches their task.
+        @ObservationIgnored var listingStopping: Set<UUID> = []
 
         // MARK: Send to Drawing Room's waiting list (`StudioModel+WaitingListings`)
 
@@ -564,6 +579,26 @@
         }
         /// Whether a Vision Pro is remembered, which enables Forget Vision Pro.
         var remembersVisionPro = false
+
+        // MARK: The anchored session (`StudioModel+Anchored`, decision 526)
+
+        /// The anchored session on, which the toolbar names; `nil` when none is.
+        var anchoredSession: AnchoredSessionInfo?
+        /// Makes the anchored viewer on first use: a stand-in that refuses, unless the app's launch sets the live one or
+        /// `--anchored-viewer`'s stand-in, so no test reaches a headset by forgetting to set one.
+        @ObservationIgnored var makeAnchoredViewer: @MainActor () -> any AnchoredViewerSending = {
+            StandInAnchoredViewer(.failing)
+        }
+        /// The anchored viewer, once made.
+        @ObservationIgnored var anchoredViewerIfMade: (any AnchoredViewerSending)?
+        /// The session's sends: one in flight, the latest waiting.
+        @ObservationIgnored var anchoredSender: SendCoalescer<AnchoredPayload>?
+        /// Bumped with each anchored session, so a late failure of an older session's send ends nothing now.
+        @ObservationIgnored var anchoredSessionNumber = 0
+        /// The last payload submitted, so an unchanged layout is not sent again.
+        @ObservationIgnored var lastAnchoredPayload: AnchoredPayload?
+        /// The pairing or connection under way, which Cancel ends.
+        @ObservationIgnored var anchoredTask: Task<Result<String, AnchoredViewerError>, Never>?
         /// The send under way, which Cancel and the window's close cancel (decision 397).
         @ObservationIgnored var sendTask: Task<SendState.Phase, Never>?
         /// Bumped by each export and send, so a result that lands after a newer one started is dropped.
@@ -689,6 +724,7 @@
             selectedItemID = nil
             lastDelta = nil
             showLatestRelease()
+            anchoredSelectionChanged()
         }
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
@@ -722,6 +758,7 @@
                 return
             }
             sessionGenerations[key, default: 0] += 1
+            anchoredLayoutChanged(room: openRoom.slug, variant: activeVariant)
             // The releases still landing go with the session replaced: their drawing is dropped here. Of their
             // commits, one already running is dropped too; one still queued applies its move to the session read again.
             pendingReleases.removeAll { $0.key == key }
@@ -1541,6 +1578,7 @@
                 if self.selectedRoom == selectedRoom && self.activeVariant == activeVariant {
                     self.selection.keep(in: updated.layout)
                 }
+                self.anchoredLayoutChanged(room: selectedRoom, variant: activeVariant)
                 // A room type changed, undone or redone here is the room's, so every session of the room takes it, with
                 // the step on its undo (decision 291).
                 if let event {
@@ -1617,6 +1655,9 @@
                 }.value
                 if let adopted {
                     sessions[key] = adopted
+                    if let variant = key.split(separator: "/").last {
+                        anchoredLayoutChanged(room: slug, variant: String(variant))
+                    }
                 } else {
                     sessions[key] = nil
                 }

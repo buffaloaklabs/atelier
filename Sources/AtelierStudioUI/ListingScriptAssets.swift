@@ -55,12 +55,108 @@
                         box.color == SyntheticPieceModel.chairFabric ? SIMD3(0.76, 0.66, 0.52) : SIMD3(0.42, 0.27, 0.15)
                     return box
                 }, to: retextured)
-            return ScriptedListingServices.Assets(
+            var assets = ScriptedListingServices.Assets(
                 model: model, generatedModel: generated, productPhoto: product, roomPhoto: room, swatch: swatch,
                 paint: { source, parts, target in
                     try SyntheticPieceModel.tint(
                         modelAt: source, fabric: parts.contains(.upholstery), wood: parts.contains(.legs), to: target)
                 }, retexturedModel: retextured)
+            assets.textured = try textured(into: folder, swatch: swatch)
+            return assets
+        }
+
+        /// The chair textured, its materials naming their textures as a generated model's do (decision 680): a bold
+        /// blue basket weave and a mid wood grain; finished, the page's oatmeal swatch and a dark grain; retextured, a
+        /// rust herringbone and a light grain. The stand-in finisher's paint writes the chair again with the finished
+        /// textures, a screenshot's stand-in for a bake.
+        private static func textured(into folder: URL, swatch: URL) throws -> ScriptedListingServices.Assets.Textured {
+            let weave = folder.appending(path: "texture-weave.png")
+            try png(width: 256, height: 256, to: weave) { size in
+                basketWeave(
+                    size, base: NSColor(srgbRed: 0.32, green: 0.47, blue: 0.56, alpha: 1),
+                    line: NSColor(srgbRed: 0.18, green: 0.3, blue: 0.38, alpha: 1))
+            }
+            let rust = folder.appending(path: "texture-rust.png")
+            try png(width: 256, height: 256, to: rust) { size in
+                basketWeave(
+                    size, base: NSColor(srgbRed: 0.72, green: 0.45, blue: 0.3, alpha: 1),
+                    line: NSColor(srgbRed: 0.52, green: 0.3, blue: 0.2, alpha: 1))
+            }
+            func grain(_ name: String, _ base: NSColor, _ streak: NSColor) throws -> URL {
+                let url = folder.appending(path: name)
+                try png(width: 128, height: 256, to: url) { size in
+                    base.setFill()
+                    NSRect(origin: .zero, size: size).fill()
+                    streak.setStroke()
+                    for x in stride(from: 6.0, to: size.width, by: 14) {
+                        let path = NSBezierPath()
+                        path.lineWidth = 3
+                        path.move(to: NSPoint(x: x, y: 0))
+                        path.curve(
+                            to: NSPoint(x: x + 4, y: size.height), controlPoint1: NSPoint(x: x + 9, y: size.height / 3),
+                            controlPoint2: NSPoint(x: x - 7, y: size.height * 2 / 3))
+                        path.stroke()
+                    }
+                }
+                return url
+            }
+            let wood = try grain(
+                "texture-wood.png", NSColor(srgbRed: 0.55, green: 0.38, blue: 0.24, alpha: 1),
+                NSColor(srgbRed: 0.4, green: 0.26, blue: 0.15, alpha: 1))
+            let walnut = try grain(
+                "texture-walnut.png", NSColor(srgbRed: 0.3, green: 0.19, blue: 0.11, alpha: 1),
+                NSColor(srgbRed: 0.18, green: 0.11, blue: 0.06, alpha: 1))
+            let light = try grain(
+                "texture-light-wood.png", NSColor(srgbRed: 0.78, green: 0.62, blue: 0.44, alpha: 1),
+                NSColor(srgbRed: 0.64, green: 0.48, blue: 0.32, alpha: 1))
+            @Sendable func chair(fabric: URL, wood: URL, turnedBy yaw: Double, to url: URL) throws {
+                try SyntheticPieceModel.write(
+                    SyntheticPieceModel.chair.map { box in
+                        var box = box
+                        box.texture = box.color == SyntheticPieceModel.chairFabric ? fabric : wood
+                        return box
+                    }, turnedBy: yaw, textureOnMaterial: true, to: url)
+            }
+            let model = folder.appending(path: "made-up-textured-chair.usdz")
+            try chair(fabric: weave, wood: wood, turnedBy: 0, to: model)
+            // A generation's model faces +x, as Tripo's do.
+            let generated = folder.appending(path: "made-up-generated-textured-chair.usdz")
+            try chair(fabric: weave, wood: wood, turnedBy: 90, to: generated)
+            let retextured = folder.appending(path: "made-up-retextured-textured-chair.usdz")
+            try chair(fabric: rust, wood: light, turnedBy: 90, to: retextured)
+            return ScriptedListingServices.Assets.Textured(
+                model: model, generatedModel: generated, retexturedModel: retextured,
+                paint: { source, parts, target in
+                    // The source's turn is kept: a page's model faces +z, a generation's +x, and the chair is deeper
+                    // (0.65 m) than wide (0.6 m), so a generation's is wider along x.
+                    let bounds = try PieceModelCheck.shape(modelAt: source).footprint.bounds(turnedBy: 0)
+                    let facesX = bounds.max.x - bounds.min.x > bounds.max.z - bounds.min.z
+                    try chair(
+                        fabric: parts.contains(.upholstery) ? swatch : weave,
+                        wood: parts.contains(.legs) ? walnut : wood,
+                        turnedBy: facesX ? 90 : 0, to: target)
+                })
+        }
+
+        /// A basket weave of 32-pixel blocks, alternately striped across and down, so a face of the model shows it.
+        private static func basketWeave(_ size: NSSize, base: NSColor, line: NSColor) {
+            base.setFill()
+            NSRect(origin: .zero, size: size).fill()
+            line.setFill()
+            let block = 32.0
+            for row in 0..<Int(size.height / block) {
+                for column in 0..<Int(size.width / block) {
+                    let origin = NSPoint(x: Double(column) * block, y: Double(row) * block)
+                    for stripe in 0..<4 {
+                        let offset = Double(stripe) * 8 + 2
+                        let rect =
+                            (row + column).isMultiple(of: 2)
+                            ? NSRect(x: origin.x, y: origin.y + offset, width: block, height: 4)
+                            : NSRect(x: origin.x + offset, y: origin.y, width: 4, height: block)
+                        rect.fill()
+                    }
+                }
+            }
         }
 
         private static func png(width: Int, height: Int, to url: URL, draw: (NSSize) -> Void) throws {

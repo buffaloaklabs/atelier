@@ -66,6 +66,9 @@
         var addToRoom: String?
         /// `--edit-piece <piece-id>`: open the piece sheet for a piece of the catalog.
         var editPiece: String?
+        /// `--piece-model <piece-id>`: attach a made-up textured chair, scaled to the piece's size, to a piece of the
+        /// catalog at launch, so the piece sheet's screenshot draws a textured model (decision 682).
+        var pieceModel: String?
         /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if
         /// a model had proposed it, so a screenshot shows the marks without a model call.
         var pieceProposal: URL?
@@ -111,6 +114,11 @@
         /// `--spatial-preview <none|connected|failing|hanging>`: a made-up headset in place of `SpatialPreview`, which
         /// `--send-to-vision-pro` needs, so no launch from the command line reaches a real one.
         var spatialPreview: StandInSpatialPreview.Mode?
+        /// `--anchored-viewer <none|unpaired|paired|failing|hanging>`: a made-up headset for the anchored destination,
+        /// chosen for the send (decision 527).
+        var anchoredViewer: StandInAnchoredViewer.Mode?
+        /// `--dismiss-send`: close the Send sheet once the anchored session is on, so the toolbar's item shows.
+        var dismissSend = false
         /// `--appearance <light|dark>`: draw the window in this appearance whatever the system's, so a screenshot is
         /// taken in both (decision 404).
         var appearance: Appearance?
@@ -149,6 +157,17 @@
         var listingInbox: URL?
         /// `--open-waiting <n>`: open the n-th waiting product, newest first, after collecting.
         var openWaiting: Int?
+
+        /// Only a plain launch of the app resumes the generations pending in the catalog: any launch from the command
+        /// line that names a house, a screenshot, a script or a made-up inbox does not, so none reaches Tripo
+        /// (decision 645).
+        var resumesPendingGenerations: Bool {
+            house == nil && fixtureHouse == nil && screenshot == nil && listingScript == nil && listingRows == nil
+                && listingInbox == nil && designScript == nil
+        }
+        /// `--listing-rows <file.json>`: several made-up imports at once, each a listing script, an address and the
+        /// step it stops at, so a shot shows rows in different states (decision 616).
+        var listingRows: URL?
 
         enum ListingStop: String, Sendable, Equatable, CaseIterable {
             case reading
@@ -322,15 +341,27 @@
             }
         }
 
-        /// The send's options (decision 393): `--send-to-vision-pro` and `--spatial-preview` need each other, so a
-        /// launch from the command line only ever sends to a made-up headset; the send excludes every other mode or
-        /// sheet, and needs a house.
+        /// The send's options (decisions 393 and 527): `--send-to-vision-pro` needs exactly one of `--spatial-preview`
+        /// and `--anchored-viewer`, and each needs it, so a launch from the command line only ever sends to a made-up
+        /// headset; `--dismiss-send` needs `--anchored-viewer`; the send excludes every other mode or sheet, and needs a
+        /// house.
         func checkSendOptions() throws(ParseError) {
             if spatialPreview != nil && !sendToVisionPro {
                 throw .conflicting("--spatial-preview", "without --send-to-vision-pro")
             }
+            if anchoredViewer != nil && !sendToVisionPro {
+                throw .conflicting("--anchored-viewer", "without --send-to-vision-pro")
+            }
+            if dismissSend && anchoredViewer == nil {
+                throw .conflicting("--dismiss-send", "without --anchored-viewer")
+            }
             guard sendToVisionPro else { return }
-            if spatialPreview == nil { throw .conflicting("--send-to-vision-pro", "without --spatial-preview") }
+            if spatialPreview == nil && anchoredViewer == nil {
+                throw .conflicting("--send-to-vision-pro", "without --spatial-preview or --anchored-viewer")
+            }
+            if spatialPreview != nil && anchoredViewer != nil {
+                throw .conflicting("--spatial-preview", "--anchored-viewer")
+            }
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                 (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (pieceProposal != nil, "--piece-proposal"),
@@ -380,6 +411,10 @@
             // `--listing-inbox` collects made-up files into a made-up queue, so it needs a made-up house (decision 507).
             if listingInbox != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--listing-inbox", house != nil ? "--house" : "without --fixture-house")
+            }
+            if listingRows != nil {
+                if house != nil || fixtureHouse == nil { throw .listingScriptNeedsFixtureHouse }
+                if listingScript != nil { throw .conflicting("--listing-rows", "--listing-script") }
             }
             if openWaiting != nil {
                 if listingInbox == nil { throw .conflicting("--open-waiting", "without --listing-inbox") }
@@ -483,6 +518,7 @@
                     options.roomType = roomType
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
+                case "--piece-model": options.pieceModel = try value(for: argument)
                 case "--add":
                     let text = try value(for: argument)
                     guard let add = Add(text) else { throw .invalidValue(argument, text) }
@@ -554,6 +590,13 @@
                         throw .invalidValue(argument, text)
                     }
                     options.spatialPreview = mode
+                case "--anchored-viewer":
+                    let text = try value(for: argument)
+                    guard let mode = StandInAnchoredViewer.Mode(rawValue: text) else {
+                        throw .invalidValue(argument, text)
+                    }
+                    options.anchoredViewer = mode
+                case "--dismiss-send": options.dismissSend = true
                 case "--appearance":
                     let text = try value(for: argument)
                     guard let appearance = Appearance(rawValue: text) else { throw .invalidValue(argument, text) }
@@ -587,6 +630,7 @@
                     else { throw .invalidValue(argument, text) }
                     options.listingURL = url
                 case "--listing-inbox": options.listingInbox = try fileURL(for: argument)
+                case "--listing-rows": options.listingRows = try fileURL(for: argument)
                 case "--open-waiting":
                     let text = try value(for: argument)
                     guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }

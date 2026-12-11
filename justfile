@@ -6,11 +6,11 @@ help:
 
 # Lint Swift sources without changing them.
 lint:
-    xcrun swift format lint --strict --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources
+    xcrun swift format lint --strict --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources Apps/AtelierVision/Sources
 
 # Format Swift sources in place.
 format:
-    xcrun swift format format --in-place --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources
+    xcrun swift format format --in-place --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources Apps/AtelierVision/Sources
 
 # Run the unit tests, at most two thirds of the cores' worth at once (`ATELIER_TEST_WIDTH` sets another number), so
 # the rest of the machine keeps some cores. With every core busy, the load average climbs far past the core count.
@@ -173,7 +173,9 @@ mac-app-shots:
         shot living-rect-soft --fixture-house "$house" --room living-rect --layout no-lamps
         # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call).
         shot living-rect-pieces --fixture-house "$house" --room living-rect --layout good
-        shot living-rect-piece-sheet --fixture-house "$house" --room living-rect --layout good --edit-piece grand-sofa
+        # The piece sheet draws the piece's model with its textures: a made-up textured chair attached at launch
+        # (decision 682); the sheet without a model draws its placeholder.
+        shot living-rect-piece-sheet --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --edit-piece reading-lounge-chair
         shot living-rect-piece-sheet-no-sidebar --fixture-house "$house" --room living-rect --layout good --edit-piece grand-sofa --hide-sidebar
         shot living-rect-piece-proposal --fixture-house "$house" --room living-rect --layout good --piece-proposal "$PWD/Fixtures/pieces/sample-proposal.json"
         # A piece chosen for sofa-1, and the picker over sofa-1 with every cell checked (decision 313).
@@ -206,8 +208,15 @@ mac-app-shots:
         # Retry with Tripo…: its price asked, then the made-up retexture beside the stand-in finish (decision 568).
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-retexture-offer --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-placing-hand.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-photo 3 --listing-stop retexture-offer
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-retexture-compare --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-placing-hand.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-photo 3 --listing-stop retexture-compare
+        # The same over textured models whose materials name their textures as a generated model's do: the placing
+        # step and Retry with Tripo's comparison draw the textures, not a plain white (decision 680).
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-textured-placing --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-textured.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-photo 3 --listing-stop placing
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-textured-compare --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-textured.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-photo 3 --listing-stop retexture-compare
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-placing --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-generated.json" --listing-url "$product" --listing-stop placing
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-failed --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-blocked.json" --listing-url "$product" --listing-stop failed
+        # Several imports at once as rows, no sheet up: failed, ready to place, a photo to choose, generating and reading
+        # (decision 616).
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" TZ=America/Los_Angeles shot listing-rows --fixture-house "$house" --room living-rect --layout good --listing-rows "$PWD/Fixtures/studio/listing-rows.json"
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot settings-generation --fixture-house "$house" --room living-rect --layout good --listing-script "$listing.json" --generation-settings
         # Send to Drawing Room's waiting list over made-up snapshots, each launch over a fresh copy because collecting
         # moves them: never the owner's inbox or queue (decisions 502 and 507).
@@ -247,6 +256,12 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-send --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --spatial-preview none
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-sent --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --spatial-preview connected
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-send-invalid --fixture-house "$house" --room living-rect --layout chair-in-door-swing --send-to-vision-pro --spatial-preview none
+        # The anchored destination over a made-up headset (`--anchored-viewer`, decision 527): pairing, the session on,
+        # no headset found, and the toolbar's item with the sheet closed.
+        ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored-pairing --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer unpaired
+        ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer paired
+        ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored-none --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer none
+        ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored-on --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer paired --dismiss-send
         # A house with no rooms, nothing selected: no house named, so the app makes one in a fresh data directory under
         # `build/`, never the owner's (decision 390).
         ATELIER_DATA_DIR="$PWD/build/empty-house-shot" shot empty-house
@@ -294,6 +309,14 @@ eval-release *ARGS:
     swift build --configuration release --product atelier >&2
     "$(swift build --configuration release --show-bin-path)/atelier" eval "$@"
 
+# Generate and build Drawing Room for Vision Pro for a generic visionOS device, and print the app bundle's path.
+vision-app:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    xcodegen generate --spec Apps/AtelierVision/project.yml >&2
+    xcodebuild -project Apps/AtelierVision/AtelierVision.xcodeproj -scheme AtelierVision -configuration Release -destination 'generic/platform=visionOS' -derivedDataPath Apps/AtelierVision/build -allowProvisioningUpdates -quiet build >&2
+    echo "$PWD/Apps/AtelierVision/build/Build/Products/Release-xros/DrawingRoomVision.app"
+
 # Generate the M1 capture spike's Xcode project and build both apps for a generic device.
 capture-apps:
     xcodegen generate --spec Spikes/M1Capture/project.yml
@@ -314,7 +337,38 @@ install-capture which:
         phone) scheme=PhoneCapture; platform=iOS; products=Release-iphoneos; variable=ATELIER_PHONE_DEVICE ;;
         *) echo "Use 'vision' or 'phone'." >&2; exit 2 ;;
     esac
-    # The device identifier: the environment variable, or else its line in the gitignored `.atelier-devices`.
+    # The device first, so a missing one stops before the build.
+    device=$(just --quiet --justfile "{{ justfile() }}" _device "$variable" "{{ which }}")
+
+    # Build, so the device is needed only at the end. A generic build is signed for every device registered to the
+    # team. The build number is the time in seconds since 1970: ten digits, higher than any earlier build's so the
+    # install upgrades, and below 2^31 until 2038, so no installer that reads it as a 32-bit integer can overflow.
+    build_number=$(date +%s)
+    xcodegen generate --spec Spikes/M1Capture/project.yml
+    xcodebuild -project Spikes/M1Capture/M1Capture.xcodeproj -scheme "$scheme" -configuration Release -destination "generic/platform=$platform" -derivedDataPath Spikes/M1Capture/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration CURRENT_PROJECT_VERSION="$build_number" build
+    app="Spikes/M1Capture/build/Build/Products/$products/$scheme.app"
+    just --quiet --justfile "{{ justfile() }}" _install-built-app "$device" "$variable" "$app" "$build_number" "Copy captures off the device first (runbook step 3 or 4). Then uninstall the app by hand and run this recipe again; uninstalling deletes the app's files."
+
+# Build Drawing Room for Vision Pro with the current time as its build number and install (not launch) it on the
+# owner's Vision Pro, whose UDID is in ATELIER_VISION_DEVICE or `.atelier-devices` (decision 529). Installing upgrades
+# the app in place and keeps its saved room and anchors. Only the owner runs it.
+install-vision-app:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    device=$(just --quiet --justfile "{{ justfile() }}" _device ATELIER_VISION_DEVICE vision)
+    build_number=$(date +%s)
+    xcodegen generate --spec Apps/AtelierVision/project.yml
+    xcodebuild -project Apps/AtelierVision/AtelierVision.xcodeproj -scheme AtelierVision -configuration Release -destination 'generic/platform=visionOS' -derivedDataPath Apps/AtelierVision/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration CURRENT_PROJECT_VERSION="$build_number" build
+    app="Apps/AtelierVision/build/Build/Products/Release-xros/DrawingRoomVision.app"
+    just --quiet --justfile "{{ justfile() }}" _install-built-app "$device" ATELIER_VISION_DEVICE "$app" "$build_number" "Uninstall Drawing Room from the Vision Pro by hand and run this recipe again; uninstalling deletes its saved room and anchor."
+
+# The device identifier in `variable`: the environment variable, or else its line in the gitignored
+# `.atelier-devices`. Prints it, or says how to set it and exits 2.
+[private]
+_device variable label:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    variable="{{ variable }}"
     device="${!variable:-}"
     if [ -z "$device" ] && [ -f .atelier-devices ]; then
         while IFS='=' read -r key value || [ -n "$key" ]; do
@@ -325,7 +379,7 @@ install-capture which:
         done < .atelier-devices
     fi
     if [ -z "$device" ]; then
-        echo "No device is set for {{ which }}. Find its UDID in the Identifier column of the list this prints (the" >&2
+        echo "No device is set for {{ label }}. Find its UDID in the Identifier column of the list this prints (the" >&2
         echo "value before \"(UDID)\"):" >&2
         echo "  xcrun devicectl list devices" >&2
         echo "Then either run: export $variable=<identifier>" >&2
@@ -333,16 +387,20 @@ install-capture which:
         exit 2
     fi
 
+    echo "$device"
+
+# Install a built app on a device and check that the device lists the build just made: the device's availability, a
+# lock, the install, and the installed version. `hint` is said when the install did not replace the app.
+[private]
+_install-built-app device variable app build_number hint:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    device="{{ device }}"
+    variable="{{ variable }}"
+    app="{{ app }}"
+    build_number="{{ build_number }}"
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-
-    # Build first, so the device is needed only at the end. A generic build is signed for every device registered to
-    # the team. The build number is the time in seconds since 1970: ten digits, higher than any earlier build's so the
-    # install upgrades, and below 2^31 until 2038, so no installer that reads it as a 32-bit integer can overflow.
-    build_number=$(date +%s)
-    xcodegen generate --spec Spikes/M1Capture/project.yml
-    xcodebuild -project Spikes/M1Capture/M1Capture.xcodeproj -scheme "$scheme" -configuration Release -destination "generic/platform=$platform" -derivedDataPath Spikes/M1Capture/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration CURRENT_PROJECT_VERSION="$build_number" build
-    app="Spikes/M1Capture/build/Build/Products/$products/$scheme.app"
     bundle_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Info.plist")
     built_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$app/Info.plist")
     if [ "$built_version" != "$build_number" ]; then
@@ -408,7 +466,7 @@ install-capture which:
         exit 1
     elif [ "$installed_version" != "$built_version" ]; then
         echo "The device reports $bundle_id at build $installed_version, not the $built_version just built: the install did not replace the app." >&2
-        echo "Copy captures off the device first (runbook step 3 or 4). Then uninstall the app by hand and run this recipe again; uninstalling deletes the app's files." >&2
+        echo "{{ hint }}" >&2
         exit 1
     else
         echo "Installed $bundle_id build $installed_version on $device."

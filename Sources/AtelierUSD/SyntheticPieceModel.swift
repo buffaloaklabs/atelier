@@ -11,11 +11,14 @@ public enum SyntheticPieceModel {
         public var max: SIMD3<Double>
         /// Linear red, green and blue, each in [0, 1].
         public var color: SIMD3<Double>
+        /// An image file this box's material reads in place of `write`'s `texture`, each face spanning it.
+        public var texture: URL?
 
-        public init(min: SIMD3<Double>, max: SIMD3<Double>, color: SIMD3<Double>) {
+        public init(min: SIMD3<Double>, max: SIMD3<Double>, color: SIMD3<Double>, texture: URL? = nil) {
             self.min = min
             self.max = max
             self.color = color
+            self.texture = texture
         }
     }
 
@@ -64,9 +67,12 @@ public enum SyntheticPieceModel {
     /// `Scope` per box with its mesh, each mesh bound to its material across the two root prims without
     /// `MaterialBindingAPI`; with `texture`, the shading quirks `ModelRoot` rewrites: `diffuseColor` typed `float3`, a token
     /// `varname`, and a normal map with no color space, scale or bias.
+    ///
+    /// With `textureOnMaterial`, each texture's file is named on its material as `inputs:baseColorTexture` and the
+    /// texture's `inputs:file` connected to it, as a generated model's material is (decision 680).
     public static func write(
         _ boxes: [Box], turnedBy yawDegrees: Double = 0, movedBy offset: SIMD3<Double> = .zero, texture: URL? = nil,
-        splitRoots: Bool = false, to url: URL
+        splitRoots: Bool = false, textureOnMaterial: Bool = false, to url: URL
     ) throws {
         let stage = USDStage()
         let looks: String
@@ -100,7 +106,7 @@ public enum SyntheticPieceModel {
             // unset, each of which Apple's check refuses (decision 595).
             let diffuse = shader.makeAttribute(
                 named: USDToken("inputs:diffuseColor"), as: splitRoots ? .float3 : .color3f, custom: false)
-            if let texture {
+            if let texture = box.texture ?? texture {
                 let reader = stage.definePrim(at: USDLayer.Path("\(look)/Coordinates"), type: USDToken("Shader"))
                 reader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
                     .setValue(USDToken("UsdPrimvarReader_float2"))
@@ -116,8 +122,14 @@ public enum SyntheticPieceModel {
                 let image = stage.definePrim(at: USDLayer.Path("\(look)/Image"), type: USDToken("Shader"))
                 image.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
                     .setValue(USDToken("UsdUVTexture"))
-                image.makeAttribute(named: USDToken("inputs:file"), as: .asset, custom: false)
-                    .setValue(USDLayer.AssetPath(texture.path))
+                let file = image.makeAttribute(named: USDToken("inputs:file"), as: .asset, custom: false)
+                if textureOnMaterial {
+                    material.makeAttribute(named: USDToken("inputs:baseColorTexture"), as: .asset, custom: false)
+                        .setValue(USDLayer.AssetPath(texture.path))
+                    file.connections = [USDLayer.Path("\(look).inputs:baseColorTexture")]
+                } else {
+                    file.setValue(USDLayer.AssetPath(texture.path))
+                }
                 image.makeAttribute(named: USDToken("inputs:st"), as: .float2, custom: false).connections = [
                     USDLayer.Path("\(look)/Coordinates.outputs:result")
                 ]
@@ -175,7 +187,7 @@ public enum SyntheticPieceModel {
                 .setValue(USDArray(mesh.faceVertexIndices))
             prim.makeAttribute(named: USDToken("subdivisionScheme"), as: .token, custom: false, variability: .uniform)
                 .setValue(USDToken("none"))
-            if texture != nil {
+            if (box.texture ?? texture) != nil {
                 // Each face's corners at the image's corners.
                 let corners = [USDValue.Vec2f(0, 0), USDValue.Vec2f(1, 0), USDValue.Vec2f(1, 1), USDValue.Vec2f(0, 1)]
                 let coordinates = prim.makeAttribute(
