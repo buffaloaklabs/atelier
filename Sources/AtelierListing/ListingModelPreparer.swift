@@ -162,6 +162,7 @@
             case .arLink: return "The \(format) from the page's AR link"
             case .modelViewer: return "The \(format) from the page's 3D viewer"
             case .jsonLD3DModel: return "The \(format) from the page's product record"
+            case .ikeaViewer: return "The \(format) from IKEA's 3D viewer"
             }
         }
     }
