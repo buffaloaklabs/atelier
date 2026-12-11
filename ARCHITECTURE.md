@@ -812,7 +812,9 @@ owner's device check is `docs/anchored-viewer.md`.
   complete scene (`last-scene.json`) at launch, its missing models as boxes, and steps `AlignmentSession` through the
   automatic fit, a choice of turns, or two corners pinched on the real room, then confirming with nudges and Accept,
   which puts a world anchor at the room and remembers it per room (`anchors.json`). A relaunch waits for that anchor
-  and puts the room's origin on it; a lost anchor hides the pieces until it is found. The app holds only views,
+  and puts the room's origin on it; a lost anchor hides the pieces until it is found. Fits run off the main actor,
+  and one asked for before newer walls or another room is dropped; Align Again starts the fit over from any later
+  step (decision 533). The app holds only views,
   ARKit (`RoomTracking`: world tracking, wall and floor planes, the reconstructed mesh a pinch lands on) and RealityKit
   (the floor outline, pieces at `ItemPose` with `ModelFit`, boxes with a darker front). `just vision-app` builds it;
   only the owner installs it, with `just install-vision-app`.

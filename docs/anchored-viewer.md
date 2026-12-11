@@ -22,6 +22,12 @@ Four parts of the app could not be tested off the device. Note anything odd abou
   and what was there (wall, furniture, glass, a mirror).
 - **Where the alignment panel sits.** The panel opens at a fixed spot, about 1.2 m up and 0.8 m in front of where you
   stood when the room opened. If it is hard to reach, behind you, or inside furniture, note where it was.
+- **How long a fit takes.** The automatic fit runs again each time the headset's view of the walls changes, off the
+  part of the app that draws. If the view stutters while you look around, or the panel's words lag more than a second
+  or two behind what you see, note it and how many walls the room has.
+
+If alignment goes wrong at any step, Align Again starts the automatic fit over; it is offered once a room is anchored,
+lost, being confirmed or waiting for its two corners, and after 10 seconds of looking for a remembered anchor.
 
 ## Steps
 
@@ -70,13 +76,15 @@ Four parts of the app could not be tested off the device. Note anything odd abou
 7. **Choosing a turn.** In a room with one door, partly hidden (furniture along some walls, the door open), Show in
    Room and look around.
    - Pass: either the fit is confident and right, or the panel says "The room fits more than one way." and offers
-     Turn; Turn steps through the alternatives ("Turn 1 of 2.") and one of them matches the real room.
+     Turn; Turn steps through the alternatives ("Turn 1 of 2.") and one of them matches the real room. Keep looking
+     around while it offers turns: once it sees enough walls to be sure, the choice ends on its own and the pieces
+     appear.
    - On a failure: say whether the fit was confident, ambiguous with a turn offered, or turned 180° without saying so,
      which is the case decision 521's 0.5 m margin is meant to catch. Send the words shown.
 
-8. **Two corners.** Choose Adjust, then Use Two Corners (from the fit or the turn step). Pinch the two corners the
-   panel names, corner 1 first, aiming above the furniture. Then do it once more with the corners the wrong way
-   round.
+8. **Two corners.** With the room anchored, choose Adjust, then Use Two Corners (it is offered while confirming, as
+   well as in the fit and the turn step). Pinch the two corners the panel names, corner 1 first, aiming above the
+   furniture. Then choose Align Again, then Use Two Corners, and pinch the corners the wrong way round.
    - Pass: the panel names each corner by the two walls it joins, with their lengths, and its small plan marks
      corners 1 and 2. After two pinches the outline lands on the walls. Pinched the wrong way round, the panel says
      "The corners may be the wrong way round."
@@ -95,7 +103,9 @@ Four parts of the app could not be tested off the device. Note anything odd abou
       moves once, after you release.
     - On a failure: send the time it took, and whether the drag sent before release.
 
-11. **A model.** Send a layout with a piece that has a model, ideally one known to be Z-up if you have one.
+11. **A model.** Send a layout with a piece that has a model, ideally one known to be Z-up if you have one. This step is
+    the only check of how the headset stands a model up (decision 522): a Z-up model lying on its back is the thing to
+    look for.
     - Pass: the model stands upright, at its item's place and size, facing the way the plan's front marker points.
       Items without a model are translucent boxes with a darker front strip.
     - On a failure: say which model, how it was wrong (lying down, the wrong size, the wrong place or facing), and
@@ -115,7 +125,8 @@ Four parts of the app could not be tested off the device. Note anything odd abou
     Mac's app closed). Reopen it and choose Show in Room.
     - Pass: the window says "Showing <layout>." before any Mac connects. The room comes back in its anchored place once
       the headset finds the anchor, with no alignment asked for. Adjust starts from where the room is, not from
-      elsewhere.
+      elsewhere. If the anchor is not found within 10 seconds, the panel offers Align Again; note how long it took,
+      and whether Align Again then works.
     - On a failure: say whether the room came back at all, how far off it was, and whether the pieces were boxes (the
       window then says "Some pieces are shown as boxes until your Mac sends again.").
 
