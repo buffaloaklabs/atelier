@@ -51,6 +51,6 @@ struct OwnersPlanFurnitureTests {
             if count > 0 { print("  \(reason.rawValue) × \(count)") }
         }
         #expect(plan.furnitureCount == raw)
-        #expect(Set(furniture.items.map(\.furnitureID)).count == furniture.items.count)
+        #expect(furniture.reasons.count == plan.problems.count)
     }
 }

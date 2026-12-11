@@ -53,7 +53,7 @@
             #expect(model.importFurniture == nil)
         }
 
-        @Test func addingTheFurnitureAddsOwnedPiecesOnce() async throws {
+        @Test func addingTheFurnitureAddsOwnedPiecesAndShowsThemAsInTheCatalog() async throws {
             let model = try await importing()
             let before = model.pieces.count
             model.selectImportFurniture()
@@ -66,8 +66,21 @@
             let furniture = try #require(model.importFurniture)
             #expect(furniture.isShown)
             #expect(furniture.plan.additions.isEmpty && furniture.plan.alreadyInCatalog == 9)
+        }
+
+        /// Another import adds the same furniture after the window read it: the window's add, its plan still listing
+        /// nine to add, reaches `addFurniture`'s check inside the catalog's lock and adds nothing (decisions 575 and 579).
+        @Test func anAddAfterAnotherImportAddedTheFurnitureAddsNothingTwice() async throws {
+            let model = try await importing()
+            let before = model.pieces.count
+            let stale = try #require(model.importFurniture).plan
+            #expect(try model.pieceCatalog.addFurniture(stale).added.count == 9)
+            #expect(model.importFurniture?.plan.additions.count == 9)
+            model.selectImportFurniture()
             await model.addImportFurniture()
+            #expect(model.notice?.message == "Every piece of this furniture is already in the catalog.")
             #expect(model.pieces.count == before + 9)
+            #expect(model.importFurniture?.plan.alreadyInCatalog == 9)
         }
 
         @Test func anUnreadableCatalogIsShownAsAProblemAndNothingIsAdded() async throws {
