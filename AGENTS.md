@@ -60,7 +60,7 @@ Sources/AtelierUSD/       The only target that imports USDKit: `USDExporter` wri
                           size and refuses one that refers to files outside it, and reads its shape from above
                           (`PieceModelShape`); `PieceModelNormalizer` turns a model, centers it and stands it on the
                           floor, and with a size scales it per axis (decision 439); `SyntheticPieceModel` writes made-up
-                          models of boxes; on macOS, `PieceFinisher` (a model mirrored into a new file; decision 545), `ModelConverter` (a GLB or USDZ through Apple's USD tools; decision
+                          models of boxes; on macOS, `PieceFinisher` (a model mirrored and finished into a new file; decisions 545 to 547) with `FinishSplit` (legs, frame and upholstery), `FinishBake` (the swatch and the wood baked), `FabricSwatch`, `FinishColorSampler`, `FinishImage` and `SyntheticFinishModel` (made-up stools and a pouf), `ModelConverter` (a GLB or USDZ through Apple's USD tools; decision
                           437), `LevelsOfDetail` and `MeshSimplifier` (a full model and its 50,000-triangle working model,
                           over `CMeshOptimizer`; decision 438; a candidate whose points are all in one place is refused, decision
                           516) and `SyntheticGLB` (made-up GLBs); `DracoGLB` rewrites a GLB compressed with Draco as a
@@ -111,7 +111,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           `ListingServices`, the seams (`ProductPageLoading`, `HTTPTransport`, `ModelPreparing`,
                           `ModelGenerating`, `GenerationSpending`, `SecretStore`, `LibrarySearching`, `PhotoSampling`,
                           `DatasetLooking`) and their stand-ins, `ListingParser` (a page to a `ProductListing`),
-                          `ListingProposal`, `SelectionReader` (a page's selection, decision 542), `SelectionText` (it in words), `BuiltInFinish` (leg finishes, made-up colors), `SelectionPhotoMatch` (a photo's words against the selection, decision 543), `PhotoContentChecking` (a photo's words or several pieces, decision 544), `ModelFinishing` and `FinishPlan` (a model finished to the page's selection, mirrored to its hand; decision 545), `ProductPhotoRanking`, `GenerationSettings`, `DatasetMatchIndex` and
+                          `ListingProposal`, `SelectionReader` (a page's selection, decision 542), `SelectionText` (it in words), `BuiltInFinish` (leg finishes, made-up colors), `SelectionPhotoMatch` (a photo's words against the selection, decision 543), `PhotoContentChecking` (a photo's words or several pieces, decision 544), `ModelFinishing` and `FinishPlan` (a model finished to the page's selection: mirrored to its hand, its fabric and legs baked; decisions 545 and 547), `ProductPhotoRanking`, `GenerationSettings`, `DatasetMatchIndex` and
                           `ScriptedListingServices` (a made-up listing replayed for tests and screenshots); Send to
                           Drawing Room's queue (decisions 501 to 515): `QueuedProductPage` (a captured page's file),
                           `ListingQueue` (the extension's write to the inbox, the app's collection into
@@ -172,7 +172,7 @@ Sources/AtelierStudioModels/  macOS only: `StudioCallBudget` (one count of the s
                           finds Send to Drawing Room's inbox in its container (decision 502)
 Sources/AtelierListing/   macOS only, the one target that imports WebKit and reaches a product page, Tripo or the Keychain
                           (decision 433): `OffscreenPageLoader` with `ExtractProductPage.js` (a page read offscreen),
-                          `URLSessionTransport`, `ListingModelPreparer` (a page's models downloaded and prepared), `ListingModelFinisher` (`PieceFinisher` off the main actor; decision 545),
+                          `URLSessionTransport`, `ListingModelPreparer` (a page's models downloaded and prepared), `ListingModelFinisher` (`PieceFinisher` off the main actor, a swatch or photo read for the fabric; decisions 545 and 547),
                           `TripoClient` (paid generation), `KeychainSecretStore` (decision 447),
                           `LedgerGenerationSpending` (the month's dollar cap), `VisionPhotoChecker` (a photo's words and salient objects, with Vision; decision 544), `PhotoSampler` (a photo's border and
                           coverage) and `ABOMetadataIndexer` (Amazon Berkeley Objects' metadata to the match index;
