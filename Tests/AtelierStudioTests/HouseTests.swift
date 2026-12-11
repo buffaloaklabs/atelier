@@ -167,11 +167,14 @@ struct HouseTests {
 
         let finished = DispatchSemaphore(value: 0)
         let result = AddResult()
-        DispatchQueue.global().async {
+        // A thread of its own, not the shared pool: on a busy runner a pooled block can wait unscheduled past the
+        // timeout below, which read as the lock never being released.
+        let writer = Thread {
             let added = Result { () throws(HouseError) in try house.addRoom(room, name: "Den") }
             result.value.withLock { $0 = added }
             finished.signal()
         }
+        writer.start()
         #expect(finished.wait(timeout: .now() + .milliseconds(300)) == .timedOut)
         #expect(try house.manifest().rooms.isEmpty)
         flock(descriptor, LOCK_UN)
