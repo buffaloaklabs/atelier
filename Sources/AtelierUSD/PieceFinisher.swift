@@ -4,28 +4,45 @@
     import USDKit
     import simd
 
-    /// What to do to a piece's model: mirror it across its own left-right axis (decision 545).
-    public struct PieceFinishRequest: Sendable, Equatable {
+    /// What to do to a piece's model: mirror it across its own left-right axis (decision 545), bake a fabric onto
+    /// its upholstery and move its wood to a color (decision 546).
+    public struct PieceFinishRequest: Sendable {
         public var mirror: Bool
         /// The turn that brings the model's front to +z, as the catalog entry records it.
         public var frontTurnDegrees: Double
+        public var upholstery: FabricSwatch?
+        public var legs: LabColor?
 
-        public init(mirror: Bool, frontTurnDegrees: Double) {
+        public init(mirror: Bool, frontTurnDegrees: Double, upholstery: FabricSwatch? = nil, legs: LabColor? = nil) {
             self.mirror = mirror
             self.frontTurnDegrees = frontTurnDegrees
+            self.upholstery = upholstery
+            self.legs = legs
         }
+
+        /// Whether the request finishes any part.
+        public var finishes: Bool { upholstery != nil || legs != nil }
     }
 
     /// The finished model and what was done to it.
     public struct PieceFinishResult: Sendable, Equatable {
         public var url: URL
         public var mirrored: Bool
+        /// The parts whose finish was baked.
+        public var recolored: Set<AppliedFinish.Part>
         public var notes: [String]
+        /// Where the legs end, in meters above the model's lowest point, when legs were found.
+        public var legTop: Float?
 
-        public init(url: URL, mirrored: Bool, notes: [String] = []) {
+        public init(
+            url: URL, mirrored: Bool, recolored: Set<AppliedFinish.Part> = [], notes: [String] = [],
+            legTop: Float? = nil
+        ) {
             self.url = url
             self.mirrored = mirrored
+            self.recolored = recolored
             self.notes = notes
+            self.legTop = legTop
         }
     }
 
@@ -59,14 +76,16 @@
                 path: ".\(target.deletingPathExtension().lastPathComponent)-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: temporary) }
             let packaged = temporary.appending(path: "finished.usdz")
-            if request.mirror {
+            var finishing = Finishing()
+            if request.mirror || request.finishes {
                 let root: URL
                 do {
                     root = try ModelConverter.extract(source, into: temporary.appending(path: "layers"))
                 } catch {
                     throw .unreadable(error.description)
                 }
-                try mirror(layerAt: root, frontTurnDegrees: request.frontTurnDegrees)
+                if request.mirror { try mirror(layerAt: root, frontTurnDegrees: request.frontTurnDegrees) }
+                if request.finishes { finishing = try finish(layerAt: root, request: request) }
                 do {
                     try ModelConverter.package(root: root, to: packaged)
                 } catch {
@@ -83,7 +102,9 @@
             guard rename(packaged.path, target.path) == 0 else {
                 throw .unwritable(String(cString: strerror(errno)))
             }
-            return PieceFinishResult(url: target, mirrored: request.mirror)
+            return PieceFinishResult(
+                url: target, mirrored: request.mirror, recolored: finishing.applied, notes: finishing.notes,
+                legTop: finishing.legTop)
         }
 
         /// Mirrors every mesh of the layer at `root` in place, across the vertical plane through the bounds' center

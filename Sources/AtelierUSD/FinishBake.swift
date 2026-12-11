@@ -1,0 +1,280 @@
+import AtelierCore
+import Foundation
+import simd
+
+/// Bakes finishes into a model's base color texture (decision 546): the fabric's swatch onto the upholstery, tiled in
+/// triplanar projection at its real width and shaded by the original's folds, and the wood's tone moved to the legs'
+/// color while its grain and shading stay. Fields are smoothed over the mesh, never the atlas, so the atlas's charts
+/// never show; the texels no triangle covers are filled by pull-push, so mipmaps never reach the old colors.
+public enum FinishBake {
+    /// The averaging steps of the shading field (each `0.5 × self + 0.5 × neighbors' mean`).
+    public static let shadeIterations = 40
+    /// The averaging steps of the local mean the wood's grain is measured from.
+    public static let grainIterations = 2
+    /// The upholstery's shading, its smoothed luminance over its mean, is clamped to this range and raised to
+    /// `shadeExponent`.
+    public static let shadeRange: ClosedRange<Float> = 0.2...1.8
+    public static let shadeExponent: Float = 0.6
+    /// The wood: `L = target + woodShadeGain × (shade − mean) + woodGrainGain × (L − local mean)`, clamped to
+    /// `woodLightness`, and `a, b = target + woodChromaGain × (texel − local mean)`.
+    public static let woodShadeGain: Float = 0.8
+    public static let woodGrainGain: Float = 1.2
+    public static let woodChromaGain: Float = 0.5
+    public static let woodLightness: ClosedRange<Float> = 3...95
+
+    /// `texture` with `upholstery` baked onto the triangles `parts` marks upholstery and the wood moved to `legs`,
+    /// each when given and when the split found its part; returns the new RGBA (alpha kept) and the parts finished.
+    /// With `parallel`, the per-texel passes run in row bands on at most half the cores.
+    public static func bake(
+        _ texture: FinishTexture, mesh: FinishMesh, parts: [AppliedFinish.Part?], upholstery: FabricSwatch?,
+        legs: LabColor?, parallel: Bool = false
+    ) -> (rgba: [UInt8], applied: Set<AppliedFinish.Part>) {
+        let (width, height) = (texture.width, texture.height)
+        let source = texture.linear()
+        var applied: Set<AppliedFinish.Part> = []
+        if upholstery != nil, parts.contains(.upholstery) { applied.insert(.upholstery) }
+        if legs != nil, parts.contains(.legs) { applied.insert(.legs) }
+        guard !applied.isEmpty else { return (texture.rgba, []) }
+
+        // Each triangle's corners in texels, and the triangle that owns each texel.
+        let corners = (0..<mesh.triangles.count).map { k in
+            (
+                texture.texel(mesh.cornerUVs[k * 3]), texture.texel(mesh.cornerUVs[k * 3 + 1]),
+                texture.texel(mesh.cornerUVs[k * 3 + 2])
+            )
+        }
+        var owner = [Int32](repeating: -1, count: width * height)
+        for k in mesh.triangles.indices {
+            raster(corners[k], width: width, height: height) { x, y in owner[y * width + x] = Int32(k) }
+        }
+
+        func sampleAt(_ k: Int, corner: Int) -> SIMD3<Float> { source[texture.index(mesh.cornerUVs[k * 3 + corner])] }
+        let upholsteryShade =
+            applied.contains(.upholstery)
+            ? smoothField(mesh, parts: parts, part: .upholstery, iterations: shadeIterations, parallel: parallel) {
+                SIMD3(repeating: FinishColor.luminance(sampleAt($0, corner: $1)))
+            } : nil
+        let woodShade =
+            applied.contains(.legs)
+            ? smoothField(mesh, parts: parts, part: .legs, iterations: shadeIterations, parallel: parallel) {
+                FinishColor.lab(sampleAt($0, corner: $1))
+            } : nil
+        let woodLocal =
+            applied.contains(.legs)
+            ? smoothField(mesh, parts: parts, part: .legs, iterations: grainIterations, parallel: parallel) {
+                FinishColor.lab(sampleAt($0, corner: $1))
+            } : nil
+        let upholsteryMean = upholsteryShade.map { meanOver(mesh, parts: parts, part: .upholstery, field: $0).x } ?? 1
+        let woodMean = woodShade.map { meanOver(mesh, parts: parts, part: .legs, field: $0).x } ?? 0
+        let target = legs.map(FinishColor.lab) ?? .zero
+
+        var output = source
+        let rows = { (range: Range<Int>, out: UnsafeMutableBufferPointer<SIMD3<Float>>) in
+            for y in range {
+                for x in 0..<width {
+                    let i = y * width + x
+                    let k = Int(owner[i])
+                    guard k >= 0, let part = parts[k], applied.contains(part) else { continue }
+                    let (a, b, c) = corners[k]
+                    let w = barycentric(SIMD2(Float(x) + 0.5, Float(y) + 0.5), a, b, c)
+                    let t = mesh.triangles[k]
+                    let v = [Int(mesh.welded[Int(t.x)]), Int(mesh.welded[Int(t.y)]), Int(mesh.welded[Int(t.z)])]
+                    switch part {
+                    case .upholstery:
+                        guard let swatch = upholstery, let shade = upholsteryShade else { continue }
+                        let p = mesh.points[Int(t.x)] * w.x + mesh.points[Int(t.y)] * w.y + mesh.points[Int(t.z)] * w.z
+                        var n =
+                            mesh.smoothNormals[v[0]] * w.x + mesh.smoothNormals[v[1]] * w.y
+                            + mesh.smoothNormals[v[2]] * w.z
+                        n = simd_length(n) > 0 ? simd_normalize(n) : SIMD3(0, 1, 0)
+                        var blend = simd_abs(n)
+                        blend = blend * blend * blend * blend
+                        blend /= max(1e-6, blend.x + blend.y + blend.z)
+                        let fabric =
+                            swatch.sample(p.z, p.y) * blend.x + swatch.sample(p.x, p.z) * blend.y
+                            + swatch.sample(p.x, p.y) * blend.z
+                        let local = shade[v[0]].x * w.x + shade[v[1]].x * w.y + shade[v[2]].x * w.z
+                        let ratio = min(
+                            shadeRange.upperBound, max(shadeRange.lowerBound, local / max(1e-4, upholsteryMean)))
+                        out[i] = fabric * pow(ratio, shadeExponent)
+                    case .legs:
+                        guard let shade = woodShade, let near = woodLocal else { continue }
+                        let lab = FinishColor.lab(source[i])
+                        let mean = near[v[0]] * w.x + near[v[1]] * w.y + near[v[2]] * w.z
+                        let offset = shade[v[0]].x * w.x + shade[v[1]].x * w.y + shade[v[2]].x * w.z - woodMean
+                        let l = min(
+                            woodLightness.upperBound,
+                            max(
+                                woodLightness.lowerBound,
+                                target.x + offset * woodShadeGain + (lab.x - mean.x) * woodGrainGain))
+                        let ab =
+                            SIMD2(target.y, target.z) + (SIMD2(lab.y, lab.z) - SIMD2(mean.y, mean.z)) * woodChromaGain
+                        out[i] = simd_max(FinishColor.linear(lab: SIMD3(l, ab.x, ab.y)), .zero)
+                    }
+                }
+            }
+        }
+        output.withUnsafeMutableBufferPointer { out in
+            inBands(height, parallel: parallel) { rows($0, out) }
+        }
+        let covered = owner.map { $0 >= 0 }
+        pullPush(&output, covered: covered, width: width, height: height)
+
+        var rgba = texture.rgba
+        for i in 0..<(width * height) {
+            rgba[i * 4] = UInt8((FinishColor.toSRGB(output[i].x) * 255).rounded())
+            rgba[i * 4 + 1] = UInt8((FinishColor.toSRGB(output[i].y) * 255).rounded())
+            rgba[i * 4 + 2] = UInt8((FinishColor.toSRGB(output[i].z) * 255).rounded())
+        }
+        return (rgba, applied)
+    }
+
+    // MARK: Rasterizing
+
+    /// Calls `body` for each texel whose center lies in the triangle (a hair outside counts, so edges are covered).
+    static func raster(
+        _ corners: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>), width: Int, height: Int, _ body: (Int, Int) -> Void
+    ) {
+        let (a, b, c) = corners
+        let area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+        guard abs(area) > 1e-8 else { return }
+        let minX = max(0, Int(floor(min(a.x, b.x, c.x))))
+        let maxX = min(width - 1, Int(ceil(max(a.x, b.x, c.x))))
+        let minY = max(0, Int(floor(min(a.y, b.y, c.y))))
+        let maxY = min(height - 1, Int(ceil(max(a.y, b.y, c.y))))
+        guard minX <= maxX, minY <= maxY else { return }
+        for y in minY...maxY {
+            for x in minX...maxX {
+                let w = barycentric(SIMD2(Float(x) + 0.5, Float(y) + 0.5), a, b, c)
+                if w.x >= -0.01 && w.y >= -0.01 && w.z >= -0.01 { body(x, y) }
+            }
+        }
+    }
+
+    static func barycentric(_ p: SIMD2<Float>, _ a: SIMD2<Float>, _ b: SIMD2<Float>, _ c: SIMD2<Float>) -> SIMD3<Float>
+    {
+        let area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+        guard abs(area) > 1e-12 else { return SIMD3(1, 0, 0) }
+        let w0 = ((b.x - p.x) * (c.y - p.y) - (c.x - p.x) * (b.y - p.y)) / area
+        let w1 = ((c.x - p.x) * (a.y - p.y) - (a.x - p.x) * (c.y - p.y)) / area
+        return SIMD3(w0, w1, 1 - w0 - w1)
+    }
+
+    // MARK: Fields over the mesh
+
+    /// Each welded vertex of `part`'s triangles: the mean of `sample(triangle, corner)` over its corners, then
+    /// `iterations` of `0.5 × self + 0.5 × the mean of its neighbors in the part`.
+    static func smoothField(
+        _ mesh: FinishMesh, parts: [AppliedFinish.Part?], part: AppliedFinish.Part, iterations: Int, parallel: Bool,
+        sample: (Int, Int) -> SIMD3<Float>
+    ) -> [SIMD3<Float>] {
+        var sum = [SIMD3<Float>](repeating: .zero, count: mesh.weldedCount)
+        var count = [Float](repeating: 0, count: mesh.weldedCount)
+        var member = [Bool](repeating: false, count: mesh.weldedCount)
+        for (k, t) in mesh.triangles.enumerated() where parts[k] == part {
+            for (corner, point) in [t.x, t.y, t.z].enumerated() {
+                let v = Int(mesh.welded[Int(point)])
+                sum[v] += sample(k, corner)
+                count[v] += 1
+                member[v] = true
+            }
+        }
+        var field = sum.indices.map { count[$0] > 0 ? sum[$0] / count[$0] : .zero }
+        for _ in 0..<iterations {
+            var next = field
+            next.withUnsafeMutableBufferPointer { out in
+                inBands(mesh.weldedCount, parallel: parallel) { range in
+                    for v in range where member[v] {
+                        var s = SIMD3<Float>.zero
+                        var n: Float = 0
+                        for m in mesh.vertexNeighbors[v].map(Int.init) where member[m] {
+                            s += field[m]
+                            n += 1
+                        }
+                        if n > 0 { out[v] = field[v] * 0.5 + s / n * 0.5 }
+                    }
+                }
+            }
+            field = next
+        }
+        return field
+    }
+
+    /// The field's mean over the welded vertices of `part`'s triangles.
+    static func meanOver(
+        _ mesh: FinishMesh, parts: [AppliedFinish.Part?], part: AppliedFinish.Part, field: [SIMD3<Float>]
+    )
+        -> SIMD3<Float>
+    {
+        var member = Set<Int>()
+        for (k, t) in mesh.triangles.enumerated() where parts[k] == part {
+            for point in [t.x, t.y, t.z] { member.insert(Int(mesh.welded[Int(point)])) }
+        }
+        guard !member.isEmpty else { return .zero }
+        return member.reduce(SIMD3<Float>.zero) { $0 + field[$1] } / Float(member.count)
+    }
+
+    // MARK: Gutters
+
+    /// Fills every texel not `covered`: the covered texels averaged down a pyramid, then each uncovered texel takes
+    /// the coarser level's value, level by level back up.
+    static func pullPush(_ image: inout [SIMD3<Float>], covered: [Bool], width: Int, height: Int) {
+        guard covered.contains(true), covered.contains(false) else { return }
+        var levels: [(color: [SIMD3<Float>], weight: [Float], width: Int, height: Int)] = [
+            (image, covered.map { $0 ? 1 : 0 }, width, height)
+        ]
+        while let last = levels.last, last.width > 1 || last.height > 1 {
+            let (w, h) = (max(1, (last.width + 1) / 2), max(1, (last.height + 1) / 2))
+            var color = [SIMD3<Float>](repeating: .zero, count: w * h)
+            var weight = [Float](repeating: 0, count: w * h)
+            for y in 0..<h {
+                for x in 0..<w {
+                    var sum = SIMD3<Float>.zero
+                    var total: Float = 0
+                    for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                        let (sx, sy) = (x * 2 + dx, y * 2 + dy)
+                        guard sx < last.width, sy < last.height else { continue }
+                        let i = sy * last.width + sx
+                        sum += last.color[i] * last.weight[i]
+                        total += last.weight[i]
+                    }
+                    if total > 0 {
+                        color[y * w + x] = sum / total
+                        weight[y * w + x] = 1
+                    }
+                }
+            }
+            levels.append((color, weight, w, h))
+        }
+        for level in stride(from: levels.count - 2, through: 0, by: -1) {
+            let coarse = levels[level + 1]
+            var fine = levels[level]
+            for y in 0..<fine.height {
+                for x in 0..<fine.width where fine.weight[y * fine.width + x] == 0 {
+                    let i = y * fine.width + x
+                    fine.color[i] =
+                        coarse.color[min(coarse.height - 1, y / 2) * coarse.width + min(coarse.width - 1, x / 2)]
+                    fine.weight[i] = 1
+                }
+            }
+            levels[level] = fine
+        }
+        image = levels[0].color
+    }
+
+    // MARK: Bands
+
+    /// Runs `body` over `0..<count` whole, or with `parallel` in bands on at most half the cores.
+    static func inBands(_ count: Int, parallel: Bool, _ body: (Range<Int>) -> Void) {
+        let lanes = parallel ? max(1, ProcessInfo.processInfo.activeProcessorCount / 2) : 1
+        guard lanes > 1, count > lanes else {
+            body(0..<count)
+            return
+        }
+        let step = (count + lanes - 1) / lanes
+        DispatchQueue.concurrentPerform(iterations: lanes) { lane in
+            let start = lane * step
+            if start < count { body(start..<min(count, start + step)) }
+        }
+    }
+}
