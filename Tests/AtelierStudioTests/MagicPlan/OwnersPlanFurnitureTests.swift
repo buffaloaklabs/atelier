@@ -8,8 +8,10 @@ import Testing
 /// `ATELIER_MAGICPLAN_ORACLE_PLAN`, as `OwnersPlanTests` does, and writes nothing. It prints only counts and MagicPlan's
 /// furniture types: how many pieces of furniture each reading path took (the type on the element or on its instance;
 /// the ID from the instance's `uid`, the element's, or the floor's and the instance's), how many would be added, the
-/// types with no matching kind and those that are not furniture with their counts, and how many were left out with the
-/// reasons' kinds. Never a room's label, a floor's name, a project or a path.
+/// types with no matching kind and those that are not furniture with their counts, and how many were left out by kind
+/// of reason. A type is named only when the type table lists it or it is a MagicPlan library symbol; any other is a
+/// name the owner gave, counted as an unmapped custom type (decision 583). Never a room's label, a floor's name, a
+/// project, a path or any other text from the file.
 struct OwnersPlanFurnitureTests {
     @Test(.enabled(if: OwnersPlanTests.isAvailable)) func theNamedPlansFurnitureReads() throws {
         let url = try #require(OwnersPlanTests.plan)
@@ -33,16 +35,21 @@ struct OwnersPlanFurnitureTests {
             print("  \(kind.rawValue) × \(count)")
         }
         print("no matching kind: \(plan.unmapped.map(\.count).reduce(0, +))")
-        for type in plan.unmapped {
-            print("  \(type.type) × \(type.count)\(type.isLibrarySymbol ? " (library symbol)" : "")")
+        for type in plan.unmapped where type.isLibrarySymbol {
+            print("  \(type.type) × \(type.count) (library symbol)")
+        }
+        let custom = plan.unmapped.filter { !$0.isLibrarySymbol }
+        if !custom.isEmpty {
+            print("  unmapped custom type × \(custom.map(\.count).reduce(0, +)) (\(custom.count) types)")
         }
         print("not furniture: \(plan.notFurniture.map(\.count).reduce(0, +))")
         for type in plan.notFurniture { print("  \(type.type) × \(type.count)") }
-        // A problem names its floor and room, so only its reason is printed.
-        var reasons: [String: Int] = [:]
-        for reason in furniture.reasons { reasons[reason, default: 0] += 1 }
+        // A problem names its floor and room and can quote the file, so only its kind of reason is printed.
         print("left out: \(plan.problems.count)")
-        for (reason, count) in reasons.sorted(by: { $0.key < $1.key }) { print("  \(reason) × \(count)") }
+        for reason in MagicPlanFurniture.Reason.allCases {
+            let count = furniture.reasons.filter { $0 == reason }.count
+            if count > 0 { print("  \(reason.rawValue) × \(count)") }
+        }
         #expect(plan.furnitureCount == raw)
         #expect(Set(furniture.items.map(\.furnitureID)).count == furniture.items.count)
     }

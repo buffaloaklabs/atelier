@@ -111,6 +111,10 @@ final class MagicPlanFurnitureTests {
         #expect(reasons[4].contains("no type"))
         #expect(reasons[5].contains("no ID MagicPlan keeps"))
         #expect(reasons.allSatisfy { $0.hasPrefix("Floor 1, Made-up Den: furniture ") && $0.hasSuffix("; left out.") })
+        #expect(
+            furniture.reasons == [
+                .unreadableSize, .unreadableSize, .sizeOutOfRange, .sizeOutOfRange, .noType, .noStableID,
+            ])
     }
 
     @Test func furnitureLeftOutForItsSizeDoesNotClaimItsID() throws {

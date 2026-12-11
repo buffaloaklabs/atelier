@@ -39,8 +39,21 @@ public struct MagicPlanFurniture: Sendable, Equatable {
     public var items: [Item]
     /// What was left out, and why: "Made-up Floor, Made-up Hall: furniture F-1-9: no type; left out."
     public var problems: [String]
-    /// Each problem's reason alone, without its floor, room or furniture, in the same order: what the owner check prints.
-    public var reasons: [String]
+    /// Each problem's kind of reason, in the same order: what the owner check prints, since a reason's text can quote
+    /// the file (decision 583).
+    public var reasons: [Reason]
+
+    /// Why a piece of furniture was left out, without any of the file's text.
+    public enum Reason: String, Sendable, CaseIterable {
+        /// A width, depth or height the reader could not take as a number, or no width or depth in the file.
+        case unreadableSize
+        case noType
+        case noStableID
+        case longID
+        /// A width or depth the reader took that is not a length above 0 and up to `PieceForm.maximumMeters`.
+        case sizeOutOfRange
+        case repeatedID
+    }
 
     /// The furniture of the `plan.xml` in `data`.
     public static func read(planXML data: Data) throws(MagicPlanImportError) -> MagicPlanFurniture {
@@ -61,7 +74,7 @@ public struct MagicPlanFurniture: Sendable, Equatable {
     static func read(_ file: MagicPlanPlanFile) -> MagicPlanFurniture {
         var items: [Item] = []
         var problems: [String] = []
-        var reasons: [String] = []
+        var reasons: [Reason] = []
         var seen: Set<String> = []
         for floor in file.floors {
             let floorName = MagicPlanImporter.floorName(floor)
@@ -74,12 +87,12 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                 let furniture = entry.furniture
                 let place = "\(floorName), \(entry.room ?? "on the floor")"
                 let name = "furniture \(furniture.instanceID.map { "\($0.prefix(40))" } ?? "#\(number + 1)")"
-                func leaveOut(_ reason: String) {
+                func leaveOut(_ reason: String, _ kind: Reason) {
                     problems.append("\(place): \(name): \(reason); left out.")
-                    reasons.append(reason)
+                    reasons.append(kind)
                 }
                 if !furniture.problems.isEmpty {
-                    leaveOut(furniture.problems.joined(separator: ", "))
+                    leaveOut(furniture.problems.joined(separator: ", "), .unreadableSize)
                     continue
                 }
                 let instance = furniture.instanceID.flatMap { floor.instances[$0] }
@@ -90,7 +103,7 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                 } else if let symbol = nonEmpty(instance?.symbol) {
                     (type, typeSource) = (symbol, .instance)
                 } else {
-                    leaveOut("no type")
+                    leaveOut("no type", .noType)
                     continue
                 }
                 let furnitureID: String
@@ -102,17 +115,17 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                 } else if let id = nonEmpty(furniture.instanceID), !floor.uid.isEmpty {
                     (furnitureID, idSource) = ("\(floor.uid)/\(id)", .floorAndInstance)
                 } else {
-                    leaveOut("no ID MagicPlan keeps, so a second import could not tell it apart")
+                    leaveOut("no ID MagicPlan keeps, so a second import could not tell it apart", .noStableID)
                     continue
                 }
                 guard furnitureID.count <= Piece.MagicPlanOrigin.maximumIDLength else {
-                    leaveOut("an ID longer than \(Piece.MagicPlanOrigin.maximumIDLength) characters")
+                    leaveOut("an ID longer than \(Piece.MagicPlanOrigin.maximumIDLength) characters", .longID)
                     continue
                 }
                 // Sizes first, so furniture left out for its size never claims its ID from a later one.
                 // The reader lists a missing width or depth as a problem, handled above; this never skips silently.
                 guard let width = furniture.width, let depth = furniture.depth else {
-                    leaveOut("no width or depth")
+                    leaveOut("no width or depth", .unreadableSize)
                     continue
                 }
                 var lengthProblems: [String] = []
@@ -120,11 +133,11 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                     lengthProblems.append("\(label) \(value) m is not a length above 0 and up to \(maximumWords)")
                 }
                 guard lengthProblems.isEmpty else {
-                    leaveOut(lengthProblems.joined(separator: ", "))
+                    leaveOut(lengthProblems.joined(separator: ", "), .sizeOutOfRange)
                     continue
                 }
                 guard seen.insert(furnitureID).inserted else {
-                    leaveOut("the ID of furniture read before it")
+                    leaveOut("the ID of furniture read before it", .repeatedID)
                     continue
                 }
                 items.append(
