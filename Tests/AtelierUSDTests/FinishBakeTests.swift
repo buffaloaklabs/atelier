@@ -101,6 +101,35 @@
             #expect(drawn.contains { $0 == (9, 50) } && !drawn.contains { $0 == (8, 50) })
         }
 
+        /// On a repeating texture, coordinates a whole image away read and write the same texels (decision 549).
+        @Test func repeatingCoordinatesWrap() {
+            let side = 64
+            let mesh = Self.floor(side: side)
+            let shifted = FinishMesh(
+                points: mesh.points, cornerUVs: mesh.cornerUVs.map { $0 + SIMD2(1, -2) }, triangles: mesh.triangles)
+            let parts = [AppliedFinish.Part?](repeating: .legs, count: mesh.triangles.count)
+            let source = Self.texture(side: side) { x, _ in SIMD3(repeating: 0.2 + 0.4 * Float(x) / Float(side)) }
+            let walnut = LabColor(l: 30, a: 10, b: 18)
+            let plain = FinishBake.bake(source, mesh: mesh, parts: parts, upholstery: nil, legs: walnut)
+            let moved = FinishBake.bake(source, mesh: shifted, parts: parts, upholstery: nil, legs: walnut)
+            #expect(plain.applied == [.legs] && moved.applied == [.legs])
+            #expect(plain.rgba == moved.rgba)
+        }
+
+        /// A part none of whose texels could be written is not reported baked (decision 549).
+        @Test func aPartWithNoTexelsWrittenIsNotApplied() {
+            let side = 64
+            let mesh = Self.floor(side: side)
+            let collapsed = FinishMesh(
+                points: mesh.points, cornerUVs: mesh.cornerUVs.map { _ in SIMD2(0.5, 0.5) },
+                triangles: mesh.triangles)
+            let parts = [AppliedFinish.Part?](repeating: .legs, count: mesh.triangles.count)
+            let source = Self.texture(side: side) { _, _ in SIMD3(repeating: 0.4) }
+            let baked = FinishBake.bake(
+                source, mesh: collapsed, parts: parts, upholstery: nil, legs: LabColor(l: 30, a: 10, b: 18))
+            #expect(baked.applied.isEmpty && baked.rgba == source.rgba)
+        }
+
         @Test func theSwatchTilesAtItsRealScale() {
             let side = 256
             let mesh = Self.floor(side: side)

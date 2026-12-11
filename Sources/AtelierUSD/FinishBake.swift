@@ -23,7 +23,8 @@ public enum FinishBake {
     public static let woodLightness: ClosedRange<Float> = 3...95
 
     /// `texture` with `upholstery` baked onto the triangles `parts` marks upholstery and the wood moved to `legs`,
-    /// each when given and when the split found its part; returns the new RGBA (alpha kept) and the parts finished.
+    /// each when given and when the split found its part; returns the new RGBA (alpha kept) and the parts finished,
+    /// those of which at least one texel was written (decision 549).
     /// With `parallel`, the per-texel passes run in row bands on at most half the cores.
     public static func bake(
         _ texture: FinishTexture, mesh: FinishMesh, parts: [AppliedFinish.Part?], upholstery: FabricSwatch?,
@@ -36,21 +37,32 @@ public enum FinishBake {
         if legs != nil, parts.contains(.legs) { applied.insert(.legs) }
         guard !applied.isEmpty else { return (texture.rgba, []) }
 
-        // Each triangle's corners in texels, and the triangle that owns each texel.
+        // Each triangle's corners in texels, and the triangle that owns each texel. On a repeating texture a triangle
+        // is moved by whole images to lie over the first, and drawn wrapped across its edges.
         let corners = (0..<mesh.triangles.count).map { k in
-            (
+            var (a, b, c) = (
                 texture.texel(mesh.cornerUVs[k * 3]), texture.texel(mesh.cornerUVs[k * 3 + 1]),
                 texture.texel(mesh.cornerUVs[k * 3 + 2])
             )
+            if texture.repeats {
+                let center = (a + b + c) / 3
+                guard center.x.isFinite, center.y.isFinite else { return (a, b, c) }
+                let shift = SIMD2(
+                    floor(center.x / Float(width)) * Float(width), floor(center.y / Float(height)) * Float(height))
+                (a, b, c) = (a - shift, b - shift, c - shift)
+            }
+            return (a, b, c)
         }
         // Two passes, so a triangle's margin never takes a texel another triangle covers: first the texels whose
         // centers lie inside a triangle, then those within `rasterMargin` texels of one that none covers.
         var owner = [Int32](repeating: -1, count: width * height)
         for k in mesh.triangles.indices {
-            raster(corners[k], width: width, height: height, margin: 0) { x, y in owner[y * width + x] = Int32(k) }
+            raster(corners[k], width: width, height: height, margin: 0, wrap: texture.repeats) { x, y in
+                owner[y * width + x] = Int32(k)
+            }
         }
         for k in mesh.triangles.indices {
-            raster(corners[k], width: width, height: height, margin: rasterMargin) { x, y in
+            raster(corners[k], width: width, height: height, margin: rasterMargin, wrap: texture.repeats) { x, y in
                 if owner[y * width + x] < 0 { owner[y * width + x] = Int32(k) }
             }
         }
@@ -76,14 +88,25 @@ public enum FinishBake {
         let target = legs.map(FinishColor.lab) ?? .zero
 
         var output = source
-        let rows = { (range: Range<Int>, out: UnsafeMutableBufferPointer<SIMD3<Float>>) in
+        // The texels each row wrote of each part, so a part none of whose texels was written is not reported baked.
+        var written = [Int](repeating: 0, count: height * 2)
+        let rows = {
+            (range: Range<Int>, out: UnsafeMutableBufferPointer<SIMD3<Float>>, counts: UnsafeMutableBufferPointer<Int>)
+            in
             for y in range {
                 for x in 0..<width {
                     let i = y * width + x
                     let k = Int(owner[i])
                     guard k >= 0, let part = parts[k], applied.contains(part) else { continue }
                     let (a, b, c) = corners[k]
-                    let w = barycentric(SIMD2(Float(x) + 0.5, Float(y) + 0.5), a, b, c)
+                    var center = SIMD2(Float(x) + 0.5, Float(y) + 0.5)
+                    if texture.repeats {
+                        // The copy of the texel nearest the triangle, which may have been drawn across an edge.
+                        let middle = (a + b + c) / 3
+                        center.x += (((middle.x - center.x) / Float(width)).rounded()) * Float(width)
+                        center.y += (((middle.y - center.y) / Float(height)).rounded()) * Float(height)
+                    }
+                    let w = barycentric(center, a, b, c)
                     let t = mesh.triangles[k]
                     let v = [Int(mesh.welded[Int(t.x)]), Int(mesh.welded[Int(t.y)]), Int(mesh.welded[Int(t.z)])]
                     switch part {
@@ -104,6 +127,7 @@ public enum FinishBake {
                         let ratio = min(
                             shadeRange.upperBound, max(shadeRange.lowerBound, local / max(1e-4, upholsteryMean)))
                         out[i] = fabric * pow(ratio, shadeExponent)
+                        counts[y * 2] += 1
                     case .legs:
                         guard let shade = woodShade, let near = woodLocal else { continue }
                         let lab = FinishColor.lab(source[i])
@@ -117,13 +141,25 @@ public enum FinishBake {
                         let ab =
                             SIMD2(target.y, target.z) + (SIMD2(lab.y, lab.z) - SIMD2(mean.y, mean.z)) * woodChromaGain
                         out[i] = simd_max(FinishColor.linear(lab: SIMD3(l, ab.x, ab.y)), .zero)
+                        counts[y * 2 + 1] += 1
                     }
                 }
             }
         }
         output.withUnsafeMutableBufferPointer { out in
-            inBands(height, parallel: parallel) { rows($0, out) }
+            written.withUnsafeMutableBufferPointer { counts in
+                inBands(height, parallel: parallel) { rows($0, out, counts) }
+            }
         }
+        var upholsteryTexels = 0
+        var legTexels = 0
+        for y in 0..<height {
+            upholsteryTexels += written[y * 2]
+            legTexels += written[y * 2 + 1]
+        }
+        if upholsteryTexels == 0 { applied.remove(.upholstery) }
+        if legTexels == 0 { applied.remove(.legs) }
+        guard !applied.isEmpty else { return (texture.rgba, []) }
         let covered = owner.map { $0 >= 0 }
         pullPush(&output, covered: covered, width: width, height: height)
 
@@ -146,7 +182,7 @@ public enum FinishBake {
     /// the signed distance to each edge's line.
     static func raster(
         _ corners: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>), width: Int, height: Int, margin: Float,
-        _ body: (Int, Int) -> Void
+        wrap: Bool = false, _ body: (Int, Int) -> Void
     ) {
         let (a, b, c) = corners
         let area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
@@ -155,10 +191,14 @@ public enum FinishBake {
         let edges = [(a, b), (b, c), (c, a)].map { (p, q) -> (SIMD2<Float>, SIMD2<Float>, Float) in
             (p, q - p, max(1e-12, simd_length(q - p)))
         }
-        let minX = max(0, Int(floor(min(a.x, b.x, c.x) - margin)))
-        let maxX = min(width - 1, Int(ceil(max(a.x, b.x, c.x) + margin)))
-        let minY = max(0, Int(floor(min(a.y, b.y, c.y) - margin)))
-        let maxY = min(height - 1, Int(ceil(max(a.y, b.y, c.y) + margin)))
+        let low = simd_min(a, simd_min(b, c)) - margin
+        let high = simd_max(a, simd_max(b, c)) + margin
+        guard low.x.isFinite, low.y.isFinite, high.x.isFinite, high.y.isFinite else { return }
+        // Wrapped, a triangle is drawn over at most one whole image; else it is clipped to the image.
+        let minX = wrap ? Int(floor(low.x)) : max(0, Int(floor(low.x)))
+        let maxX = wrap ? min(minX + width - 1, Int(ceil(high.x))) : min(width - 1, Int(ceil(high.x)))
+        let minY = wrap ? Int(floor(low.y)) : max(0, Int(floor(low.y)))
+        let maxY = wrap ? min(minY + height - 1, Int(ceil(high.y))) : min(height - 1, Int(ceil(high.y)))
         guard minX <= maxX, minY <= maxY else { return }
         for y in minY...maxY {
             for x in minX...maxX {
@@ -172,7 +212,7 @@ public enum FinishBake {
                         break
                     }
                 }
-                if inside { body(x, y) }
+                if inside { wrap ? body(wrapped(x, width), wrapped(y, height)) : body(x, y) }
             }
         }
     }

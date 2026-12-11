@@ -79,11 +79,15 @@ public struct FinishTexture: Sendable {
     public var scale: SIMD2<Float>
     public var rotationDegrees: Float
     public var translation: SIMD2<Float>
+    /// Whether the texture repeats past its edges, as `UsdUVTexture`'s `wrapS` and `wrapT` of `repeat` (or the
+    /// default, `useMetadata`) say; a coordinate outside it then reads its fractional part (decision 549).
+    public var repeats: Bool
 
     public init(
         width: Int, height: Int, rgba: [UInt8], scale: SIMD2<Float> = SIMD2(1, 1), rotationDegrees: Float = 0,
-        translation: SIMD2<Float> = .zero
+        translation: SIMD2<Float> = .zero, repeats: Bool = true
     ) {
+        self.repeats = repeats
         self.width = width
         self.height = height
         self.rgba = rgba
@@ -104,10 +108,22 @@ public struct FinishTexture: Sendable {
         return SIMD2(st.x * Float(width), (1 - st.y) * Float(height))
     }
 
-    /// The texel index a coordinate reads, clamped to the image.
+    /// The texel index a coordinate reads: wrapped when the texture repeats, else clamped to the image.
     func index(_ uv: SIMD2<Float>) -> Int {
         let t = texel(uv)
+        guard t.x.isFinite, t.y.isFinite else { return 0 }
+        if repeats {
+            return wrapped(Int(floor(t.y)), height) * width + wrapped(Int(floor(t.x)), width)
+        }
         return min(height - 1, max(0, Int(t.y))) * width + min(width - 1, max(0, Int(t.x)))
+    }
+
+    /// Whether every coordinate lies on the image, within half a texel.
+    func coversOnly(_ uvs: [SIMD2<Float>]) -> Bool {
+        uvs.allSatisfy { uv in
+            let t = texel(uv)
+            return t.x >= -0.5 && t.y >= -0.5 && t.x <= Float(width) + 0.5 && t.y <= Float(height) + 0.5
+        }
     }
 
     /// Every texel in linear sRGB.
@@ -153,4 +169,10 @@ enum FinishColor {
     static func lab(_ color: LabColor) -> SIMD3<Float> { SIMD3(Float(color.l), Float(color.a), Float(color.b)) }
 
     static func luminance(_ c: SIMD3<Float>) -> Float { 0.2126729 * c.x + 0.7151522 * c.y + 0.0721750 * c.z }
+}
+
+/// `value` wrapped into `0..<count`.
+func wrapped(_ value: Int, _ count: Int) -> Int {
+    let r = value % count
+    return r < 0 ? r + count : r
 }

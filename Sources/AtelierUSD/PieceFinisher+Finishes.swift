@@ -39,6 +39,12 @@
             case .failure(let refusal): return Finishing(notes: [refusal.sentence])
             case .success(let found): target = found
             }
+            // A texture that does not repeat cannot be read past its edges (decision 549).
+            if !target.texture.repeats, !target.texture.coversOnly(target.mesh.cornerUVs) {
+                return Finishing(notes: [
+                    "The model's texture coordinates run past its texture, which does not repeat, so it is not finished."
+                ])
+            }
             let split = FinishSplit.split(target.mesh, texture: target.texture)
             let baked = FinishBake.bake(
                 target.texture, mesh: target.mesh, parts: split.parts, upholstery: request.upholstery,
@@ -48,6 +54,14 @@
             if request.legs != nil, !split.parts.contains(.legs) { notes.append(FinishSplit.noLegsSentence) }
             if request.upholstery != nil, !split.parts.contains(.upholstery) {
                 notes.append(FinishSplit.noUpholsterySentence)
+            }
+            // A part found but none of whose texels could be written is said, not recorded (decision 549).
+            if request.upholstery != nil, split.parts.contains(.upholstery), !baked.applied.contains(.upholstery) {
+                notes.append("Drawing Room could not write the fabric into the model's texture, so it was not applied.")
+            }
+            if request.legs != nil, split.parts.contains(.legs), !baked.applied.contains(.legs) {
+                notes.append(
+                    "Drawing Room could not write the leg finish into the model's texture, so it was not applied.")
             }
             var result = Finishing(applied: baked.applied, notes: notes, legTop: split.legTop)
             guard !baked.applied.isEmpty else { return result }
@@ -125,6 +139,11 @@
             }
             // The coordinates: through a `UsdTransform2d` when there is one, from the reader's primvar.
             var texture = FinishTexture(width: pixels.width, height: pixels.height, rgba: pixels.rgba)
+            // `repeat`, or the default `useMetadata`, repeats; `clamp`, `mirror` and `black` do not.
+            texture.repeats = ["inputs:wrapS", "inputs:wrapT"].allSatisfy { name in
+                guard let wrap = token(image, name) else { return true }
+                return wrap == "repeat" || wrap == "useMetadata"
+            }
             var primvar = "primvars:st"
             if image.hasAttribute(named: USDToken("inputs:st")),
                 var next = image.attribute(named: USDToken("inputs:st")).connections.first.map({
