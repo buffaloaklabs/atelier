@@ -22,6 +22,7 @@ let package = Package(
         .library(name: "AtelierObjectCapture", targets: ["AtelierObjectCapture"]),
         .library(name: "AtelierListing", targets: ["AtelierListing"]),
         .library(name: "DrawingRoomLink", targets: ["DrawingRoomLink"]),
+        .library(name: "AtelierVisionKit", targets: ["AtelierVisionKit"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
     dependencies: [
@@ -96,6 +97,10 @@ let package = Package(
         // `Live/`, the one folder that imports Network (and Security, for the Keychain); no test names a live type
         // (`AnchoredViewerGuardTests`).
         .target(name: "DrawingRoomLink", dependencies: ["AtelierCore"]),
+        // The headset app's logic, over Core and the link: a scene's placement, the saved scene and anchors, the
+        // alignment session and `HeadsetModel` (decision 528). Foundation, simd and Observation only besides; ARKit and
+        // RealityKit stay in `Apps/AtelierVision` (`AnchoredViewerGuardTests`).
+        .target(name: "AtelierVisionKit", dependencies: ["AtelierCore", "DrawingRoomLink"]),
         // macOS only: the studio's SwiftUI views and model, over AtelierStudio; its sources sit inside `#if os(macOS)`.
         // `AtelierUSD` for `PieceModelCheck`, a piece's model measured against its size.
         .target(name: "AtelierStudioUI", dependencies: ["AtelierStudio", "AtelierUSD"]),
@@ -122,6 +127,8 @@ let package = Package(
             resources: [.copy("Resources")]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
         .testTarget(name: "DrawingRoomLinkTests", dependencies: ["DrawingRoomLink", "AtelierCore"]),
+        .testTarget(
+            name: "AtelierVisionKitTests", dependencies: ["AtelierVisionKit", "DrawingRoomLink", "AtelierCore"]),
         .testTarget(
             name: "AtelierListingTests",
             dependencies: ["AtelierListing", "AtelierStudio", "AtelierUSD", "AtelierEvals"],
