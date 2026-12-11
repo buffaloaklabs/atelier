@@ -1,0 +1,38 @@
+{
+  "generator" : "running",
+  "page" : "listings/pages/sectional-variants.page.json",
+  "photoStats" : [
+    {
+      "borderWhiteness" : 0.99,
+      "coverage" : 0.5,
+      "pixelHeight" : 1200,
+      "pixelWidth" : 1200
+    },
+    {
+      "borderWhiteness" : 0.99,
+      "coverage" : 0.5,
+      "pixelHeight" : 1200,
+      "pixelWidth" : 1200
+    },
+    {
+      "borderWhiteness" : 0.99,
+      "coverage" : 0.5,
+      "pixelHeight" : 1200,
+      "pixelWidth" : 1200
+    },
+    {
+      "borderWhiteness" : 0.99,
+      "coverage" : 0.5,
+      "pixelHeight" : 1200,
+      "pixelWidth" : 1200
+    },
+    {
+      "borderWhiteness" : 0.99,
+      "coverage" : 0.5,
+      "pixelHeight" : 1200,
+      "pixelWidth" : 1200
+    }
+  ],
+  "spentUSD" : 1.2,
+  "withoutPageModels" : true
+}

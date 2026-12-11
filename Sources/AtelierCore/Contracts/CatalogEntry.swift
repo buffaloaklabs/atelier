@@ -41,6 +41,10 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
     /// The model's silhouette from above, traced in the turned frame and centered on `outlineBounds`.
     public var planOutline: [Vec2]?
     public var outlineBounds: OutlineBounds?
+    /// The variant chosen on the page the entry was made from, when the page said (decision 541).
+    public var selection: ProductSelection?
+    /// The hand the entry's model shows, when known: a generated model's is its photo's (decision 541).
+    public var modelHand: Handedness?
     public var createdAt: Date
     public var updatedAt: Date
 
@@ -61,6 +65,8 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
         frontTurnDegrees: Double = 0,
         planOutline: [Vec2]? = nil,
         outlineBounds: OutlineBounds? = nil,
+        selection: ProductSelection? = nil,
+        modelHand: Handedness? = nil,
         createdAt: Date,
         updatedAt: Date
     ) {
@@ -80,6 +86,8 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
         self.frontTurnDegrees = frontTurnDegrees
         self.planOutline = planOutline
         self.outlineBounds = outlineBounds
+        self.selection = selection
+        self.modelHand = modelHand
         self.createdAt = createdAt
         self.updatedAt = updatedAt
     }
@@ -163,6 +171,7 @@ public struct CatalogEntry: Codable, Sendable, Equatable, Identifiable {
                 issues.add("/fullModelFile", "is set, but the entry has no model")
             }
         }
+        selection?.check(at: "/selection", into: &issues)
         if !frontTurnDegrees.isFinite || frontTurnDegrees < 0 || frontTurnDegrees >= 360 {
             issues.add("/frontTurnDegrees", "is \(frontTurnDegrees), not in [0, 360)")
         }

@@ -201,7 +201,8 @@ public struct LocalProductCatalog: ProductCatalogStoring {
             modelFile: CatalogEntry.modelFileName,
             fullModelFile: fullModel == nil ? nil : CatalogEntry.fullModelFileName,
             frontTurnDegrees: draft.frontTurnDegrees, planOutline: draft.planOutline,
-            outlineBounds: draft.outlineBounds, createdAt: date, updatedAt: date)
+            outlineBounds: draft.outlineBounds, selection: draft.selection, modelHand: draft.modelHand, createdAt: date,
+            updatedAt: date)
         try writeEntry(entry, in: temporary)
         guard rename(temporary.path, destination.path) == 0 else {
             throw .writeFailed(path: destination.path, reason: String(cString: strerror(errno)))
@@ -321,6 +322,8 @@ public struct LocalProductCatalog: ProductCatalogStoring {
                 try? FileManager.default.removeItem(at: file)
                 continue
             }
+            // A retexture paints a model already cataloged; it is never a product's model (decision 568).
+            if pending.isRetexture { continue }
             // A pending generation is the same product's, or one from the same page without conflicting identifiers:
             // surfacing it costs the owner a look, and missing it could cost a second payment (decision 453).
             let theirs = pending.identifiers.compactMap(ProductIdentifier.init(key:))
@@ -345,6 +348,10 @@ public struct LocalProductCatalog: ProductCatalogStoring {
             else { return nil }
             return pending
         }
+    }
+
+    public func pendingRetextures(of entryID: String, now: Date) throws(CatalogError) -> [PendingGeneration] {
+        pendingGenerations(now: now).filter { $0.isRetexture && $0.entryID == entryID }
     }
 
     public func removePending(taskID: String) throws(CatalogError) {
