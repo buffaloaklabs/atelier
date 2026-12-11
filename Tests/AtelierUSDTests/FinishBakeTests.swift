@@ -191,6 +191,18 @@
             #expect(mesh.weldedCount == 3)
         }
 
+        /// A transparent gutter texel keeps its color; an opaque one takes the fill (decision 559).
+        @Test func aTransparentGutterKeepsItsColor() {
+            var image: [FinishBake.Packed] = [
+                FinishBake.Packed(0.5, 0.5, 0.5, 1), FinishBake.Packed(0.1, 0.2, 0.3, 0), FinishBake.Packed(0, 0, 0, 1),
+                FinishBake.Packed(0.5, 0.5, 0.5, 1),
+            ]
+            var covered = [true, false, false, true]
+            FinishBake.pullPush(&image, covered: &covered, width: 2, height: 2)
+            #expect(image[1] == FinishBake.Packed(0.1, 0.2, 0.3, 0))
+            #expect(image[2] == FinishBake.Packed(0.5, 0.5, 0.5, 1))
+        }
+
         @Test func theSwatchTilesAtItsRealScale() {
             let side = 256
             let mesh = Self.floor(side: side)

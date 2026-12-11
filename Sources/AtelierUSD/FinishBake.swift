@@ -385,9 +385,13 @@ public enum FinishBake {
             for y in 0..<fh {
                 for x in 0..<fw where !weights[level][y * fw + x] {
                     let i = y * fw + x
-                    // A gutter texel takes the color and keeps its own alpha.
+                    // A gutter texel takes the color and keeps its own alpha; a transparent one keeps its color too,
+                    // since the model's author left it unseen (decision 559).
                     var filled = colors[level + 1][min(ch - 1, y / 2) * cw + min(cw - 1, x / 2)]
-                    if level == 0 { filled.w = colors[0][i].w }
+                    if level == 0 {
+                        filled.w = colors[0][i].w
+                        if filled.w == 0 { filled = colors[0][i] }
+                    }
                     colors[level][i] = filled
                     weights[level][i] = true
                 }
