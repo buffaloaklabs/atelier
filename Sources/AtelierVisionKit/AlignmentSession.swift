@@ -141,10 +141,11 @@ public struct AlignmentSession: Sendable, Equatable {
         phase = .confirming(moved, cornerCheck: check)
     }
 
-    /// Adjust: back to confirming, where nudges apply; Accept anchors again.
-    public mutating func adjust() {
+    /// Adjust: back to confirming, where nudges apply; Accept anchors again. A room anchored on a remembered anchor
+    /// holds `.identity`, relative to the anchor, so the app passes the anchor's own place in the world as `current`.
+    public mutating func adjust(from current: AlignmentTransform? = nil) {
         guard case .anchored(let transform) = phase else { return }
-        phase = .confirming(transform, cornerCheck: nil)
+        phase = .confirming(current ?? transform, cornerCheck: nil)
     }
 
     /// Whether the room's anchor is tracked: a remembered anchor found anchors the room; one lost hides the pieces

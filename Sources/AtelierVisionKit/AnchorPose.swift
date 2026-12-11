@@ -19,4 +19,32 @@ public enum AnchorPose {
                 SIMD4(transform.translation.x, floorHeight, transform.translation.z, 1)
             ))
     }
+
+    /// The transform and floor height a world-from-room matrix holds, the inverse of `matrix`: its yaw read from where
+    /// it takes +z, its tilt ignored.
+    public static func transform(of matrix: simd_double4x4) -> (transform: AlignmentTransform, floorHeight: Double) {
+        let front = Vec2(x: matrix.columns.2.x, z: matrix.columns.2.z)
+        // +z turned by the yaw is (sin, cos).
+        let yaw = atan2(front.x, front.z) * 180 / .pi
+        let origin = matrix.columns.3
+        return (AlignmentTransform(yawDegrees: yaw, translation: Vec2(x: origin.x, z: origin.z)), origin.y)
+    }
+
+    /// Where someone wearing the headset faces on the floor, a unit vector, from the device's world transform (its
+    /// forward is its -z); nil when they look straight up or down.
+    public static func facing(device matrix: simd_double4x4) -> Vec2? {
+        let forward = Vec2(x: -matrix.columns.2.x, z: -matrix.columns.2.z)
+        let length = forward.length
+        guard length > 1e-6 else { return nil }
+        return forward * (1 / length)
+    }
+
+    /// The points of a mesh in its anchor's space, put in the world through `originFromAnchor` and dropped onto the
+    /// floor as (x, z): what `DetectedWall.fitted(toFloorPoints:)` reads for a wall plane.
+    public static func floorPoints(_ local: [SIMD3<Double>], originFromAnchor: simd_double4x4) -> [Vec2] {
+        local.map { point in
+            let world = originFromAnchor * SIMD4(point.x, point.y, point.z, 1)
+            return Vec2(x: world.x, z: world.z)
+        }
+    }
 }

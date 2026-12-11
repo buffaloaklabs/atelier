@@ -6,11 +6,11 @@ help:
 
 # Lint Swift sources without changing them.
 lint:
-    xcrun swift format lint --strict --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources
+    xcrun swift format lint --strict --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources Apps/AtelierVision/Sources
 
 # Format Swift sources in place.
 format:
-    xcrun swift format format --in-place --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources
+    xcrun swift format format --in-place --recursive Sources Tests Spikes/M1Capture/VisionCapture Spikes/M1Capture/PhoneCapture Spikes/M1Capture/Shared Apps/AtelierMac/Sources Apps/AtelierVision/Sources
 
 # Run the unit tests, at most two thirds of the cores' worth at once (`ATELIER_TEST_WIDTH` sets another number), so
 # the rest of the machine keeps some cores. With every core busy, the load average climbs far past the core count.
@@ -287,6 +287,14 @@ eval-release *ARGS:
     "$(swift build --configuration release --show-bin-path)/atelier" eval "$@"
 
 # Generate the M1 capture spike's Xcode project and build both apps for a generic device.
+# Generate and build Drawing Room for Vision Pro for a generic visionOS device, and print the app bundle's path.
+vision-app:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    xcodegen generate --spec Apps/AtelierVision/project.yml >&2
+    xcodebuild -project Apps/AtelierVision/AtelierVision.xcodeproj -scheme AtelierVision -configuration Release -destination 'generic/platform=visionOS' -derivedDataPath Apps/AtelierVision/build -allowProvisioningUpdates -quiet build >&2
+    echo "$PWD/Apps/AtelierVision/build/Build/Products/Release-xros/DrawingRoomVision.app"
+
 capture-apps:
     xcodegen generate --spec Spikes/M1Capture/project.yml
     xcodebuild -project Spikes/M1Capture/M1Capture.xcodeproj -scheme VisionCapture -configuration Release -destination 'generic/platform=visionOS' -derivedDataPath Spikes/M1Capture/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration build

@@ -1,0 +1,220 @@
+import ARKit
+import AtelierCore
+import AtelierVisionKit
+import Foundation
+import Metal
+import QuartzCore
+import RealityKit
+import simd
+
+/// ARKit while the room is open (decision 528): world tracking for the room's anchor and where the owner faces, planes
+/// for the walls and the floor, and the reconstructed mesh, which a pinch lands on. Everything it reads goes to
+/// `HeadsetModel.alignment` in Core's terms; nothing here decides.
+@Observable @MainActor
+final class RoomTracking {
+    /// The name every mesh entity carries, so a tap is taken only on the real room.
+    static let meshName = "reconstructed-room"
+
+    /// The floor's height in the world: the largest floor plane's.
+    private(set) var floorHeight = 0.0
+    /// Each world anchor's transform and whether it is tracked now, by ID.
+    private(set) var anchors: [UUID: (transform: simd_float4x4, tracked: Bool)] = [:]
+    /// What ARKit could not do, said in the room's panel.
+    private(set) var problem: String?
+    /// The reconstructed mesh's collision entities, added to the room's content.
+    let meshRoot = Entity()
+
+    @ObservationIgnored private var session: ARKitSession?
+    @ObservationIgnored private var world: WorldTrackingProvider?
+    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
+    @ObservationIgnored private var walls: [UUID: DetectedWall] = [:]
+    @ObservationIgnored private var floors: [UUID: (area: Float, height: Float)] = [:]
+    @ObservationIgnored private var meshes: [UUID: Entity] = [:]
+    @ObservationIgnored private var lastWallsSent = Date.distantPast
+    @ObservationIgnored private var wallsPending = false
+
+    /// Runs the providers until `stop()`; the walls it sees go to `model.alignment`.
+    func run(model: HeadsetModel) async {
+        guard session == nil else { return }
+        guard WorldTrackingProvider.isSupported, PlaneDetectionProvider.isSupported,
+            SceneReconstructionProvider.isSupported
+        else {
+            problem = "This device cannot track the room."
+            return
+        }
+        let session = ARKitSession()
+        let world = WorldTrackingProvider()
+        let planes = PlaneDetectionProvider(alignments: [.horizontal, .vertical])
+        let reconstruction = SceneReconstructionProvider()
+        self.session = session
+        self.world = world
+        do {
+            try await session.run([world, planes, reconstruction])
+        } catch {
+            problem =
+                "Drawing Room cannot see the room (\(error.localizedDescription)). Allow world sensing in Settings."
+            self.session = nil
+            return
+        }
+        problem = nil
+        tasks = [
+            Task { [weak self] in
+                for await update in planes.anchorUpdates { self?.plane(update, model: model) }
+            },
+            Task { [weak self] in
+                for await update in reconstruction.anchorUpdates { await self?.mesh(update) }
+            },
+            Task { [weak self] in
+                for await update in world.anchorUpdates { self?.anchor(update, model: model) }
+            },
+        ]
+    }
+
+    func stop() {
+        for task in tasks { task.cancel() }
+        tasks = []
+        session?.stop()
+        session = nil
+        world = nil
+        walls = [:]
+        floors = [:]
+        for entity in meshes.values { entity.removeFromParent() }
+        meshes = [:]
+    }
+
+    /// Anchors the room at `matrix` (world from room) and returns the anchor's ID.
+    func addAnchor(at matrix: simd_double4x4) async throws -> UUID {
+        guard let world else { throw TrackingError.notRunning }
+        let anchor = WorldAnchor(originFromAnchorTransform: simd_float4x4(matrix))
+        try await world.addAnchor(anchor)
+        anchors[anchor.id] = (anchor.originFromAnchorTransform, true)
+        return anchor.id
+    }
+
+    func removeAnchor(_ id: UUID) async {
+        try? await world?.removeAnchor(forID: id)
+        anchors[id] = nil
+    }
+
+    /// Where the owner faces on the floor now.
+    func facing() -> Vec2? {
+        guard let world, world.state == .running,
+            let device = world.queryDeviceAnchor(atTimestamp: CACurrentMediaTime())
+        else { return nil }
+        return AnchorPose.facing(device: simd_double4x4(device.originFromAnchorTransform))
+    }
+
+    /// Tells the alignment whether the room's remembered anchor is tracked.
+    func syncAnchor(model: HeadsetModel) {
+        guard let id = model.rememberedAnchorID, let anchor = anchors[id] else { return }
+        model.alignment.anchorTracked(anchor.tracked)
+    }
+
+    private func plane(_ update: AnchorUpdate<PlaneAnchor>, model: HeadsetModel) {
+        let anchor = update.anchor
+        switch update.event {
+        case .added, .updated:
+            switch anchor.surfaceClassification {
+            case .wall:
+                let points = AnchorPose.floorPoints(
+                    Self.vertices(of: anchor.geometry.meshVertices),
+                    originFromAnchor: simd_double4x4(anchor.originFromAnchorTransform))
+                walls[anchor.id] = DetectedWall.fitted(toFloorPoints: points)
+            case .floor:
+                let extent = anchor.geometry.extent
+                floors[anchor.id] = (extent.width * extent.height, anchor.originFromAnchorTransform.columns.3.y)
+            default:
+                return
+            }
+        case .removed:
+            walls[anchor.id] = nil
+            floors[anchor.id] = nil
+        }
+        if let largest = floors.values.max(by: { $0.area < $1.area }) {
+            floorHeight = Double(largest.height)
+        }
+        sendWalls(to: model)
+    }
+
+    /// The walls to the alignment, at most twice a second, the last change always sent.
+    private func sendWalls(to model: HeadsetModel) {
+        let wait = 0.5 - Date().timeIntervalSince(lastWallsSent)
+        guard wait <= 0 else {
+            guard !wallsPending else { return }
+            wallsPending = true
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                guard let self else { return }
+                wallsPending = false
+                sendWalls(to: model)
+            }
+            return
+        }
+        lastWallsSent = Date()
+        model.alignment.detected(Array(walls.values))
+    }
+
+    private func mesh(_ update: AnchorUpdate<MeshAnchor>) async {
+        let anchor = update.anchor
+        switch update.event {
+        case .added, .updated:
+            guard let shape = try? await ShapeResource.generateStaticMesh(from: anchor) else { return }
+            let entity = meshes[anchor.id] ?? Entity()
+            entity.name = Self.meshName
+            entity.components.set(CollisionComponent(shapes: [shape], isStatic: true))
+            entity.components.set(InputTargetComponent())
+            entity.transform = Transform(matrix: anchor.originFromAnchorTransform)
+            if meshes[anchor.id] == nil {
+                meshes[anchor.id] = entity
+                meshRoot.addChild(entity)
+            }
+        case .removed:
+            meshes.removeValue(forKey: anchor.id)?.removeFromParent()
+        }
+    }
+
+    private func anchor(_ update: AnchorUpdate<WorldAnchor>, model: HeadsetModel) {
+        let anchor = update.anchor
+        switch update.event {
+        case .added, .updated:
+            anchors[anchor.id] = (anchor.originFromAnchorTransform, anchor.isTracked)
+        case .removed:
+            anchors[anchor.id] = nil
+        }
+        syncAnchor(model: model)
+    }
+
+    /// A plane's mesh points, in its anchor's space.
+    private static func vertices(of source: GeometrySource) -> [SIMD3<Double>] {
+        guard source.format == .float3 else { return [] }
+        let base = source.buffer.contents().advanced(by: source.offset)
+        return (0..<source.count).map { index in
+            let point = base.advanced(by: index * source.stride).assumingMemoryBound(to: Float.self)
+            return SIMD3(Double(point[0]), Double(point[1]), Double(point[2]))
+        }
+    }
+
+    enum TrackingError: Error {
+        case notRunning
+    }
+}
+
+extension simd_float4x4 {
+    init(_ matrix: simd_double4x4) {
+        self.init(
+            columns: (
+                SIMD4<Float>(matrix.columns.0), SIMD4<Float>(matrix.columns.1), SIMD4<Float>(matrix.columns.2),
+                SIMD4<Float>(matrix.columns.3)
+            ))
+    }
+}
+
+extension simd_double4x4 {
+    init(_ matrix: simd_float4x4) {
+        self.init(
+            columns: (
+                SIMD4<Double>(matrix.columns.0), SIMD4<Double>(matrix.columns.1), SIMD4<Double>(matrix.columns.2),
+                SIMD4<Double>(matrix.columns.3)
+            ))
+    }
+}

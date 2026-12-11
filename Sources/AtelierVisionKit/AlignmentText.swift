@@ -17,9 +17,12 @@ public enum AlignmentText {
             return "Matched only walls that face each other, so the room could slide along them. Look at another wall, "
                 + "or use two corners."
         case .ambiguous:
-            return "The room fits more than one way. Choose the turn that matches, or use two corners."
+            return chooseTurn
         }
     }
+
+    /// While choosing among the turns a room fits.
+    public static let chooseTurn = "The room fits more than one way. Choose the turn that matches, or use two corners."
 
     static let noWallsSeen = "No walls found yet. Look around the room."
 
