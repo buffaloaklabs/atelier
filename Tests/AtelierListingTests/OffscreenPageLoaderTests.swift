@@ -155,26 +155,37 @@ struct OffscreenPageLoaderTests {
         }
     }
 
+    /// A page whose text never stops changing is read until the settle limit and returned, not timed out (decision 650).
+    /// The total limit is far past the settle limit, so only the settle limit can end the load, however long a busy
+    /// runner takes to start the page; and the reads are far apart, so however WebKit throttles a windowless page's
+    /// timers, each read sees new text and the page cannot settle early.
     @Test func aPageThatNeverSettlesStopsAtTheCap() async throws {
         let folder = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: folder) }
         let page = folder.appending(path: "restless.html")
         try Data(
             """
-            <!DOCTYPE html><!-- Made up: its text changes every 200 ms and never settles. -->
+            <!DOCTYPE html><!-- Made up: its text changes every 100 ms and never settles. -->
             <html><head><title>Restless</title></head><body><p id="t">0</p>
-            <script>var n = 0; setInterval(function () { document.getElementById("t").textContent = String(++n); }, 200);</script>
+            <script>var n = 0; setInterval(function () { document.getElementById("t").textContent = String(++n); }, 100);</script>
             </body></html>
             """.utf8
         ).write(to: page)
+        let settle = Duration.seconds(3)
+        let interval = Duration.milliseconds(1500)
         let loader = OffscreenPageLoader(
             policy: .offline,
-            timing: .init(
-                navigation: .seconds(3), settle: .seconds(2), total: .seconds(3), interval: .milliseconds(300)))
-        let start = ContinuousClock.now
-        let result = try await loader.load(page) { _ in }
-        #expect(ContinuousClock.now - start < .seconds(5))
+            timing: .init(navigation: .seconds(30), settle: settle, total: .seconds(60), interval: interval))
+        let settling = Mutex<ContinuousClock.Instant?>(nil)
+        let result = try await loader.load(page) { progress in
+            if progress == .settling { settling.withLock { $0 = .now } }
+        }
+        let elapsed = ContinuousClock.now - (try #require(settling.withLock { $0 }))
         #expect(result.title == "Restless")
+        // A page that settled would end after its second read, one interval in; the limit ends the load at the first
+        // read past it.
+        #expect(elapsed >= settle, "settling ended after \(elapsed)")
+        #expect(elapsed < settle + interval + .seconds(10), "settling ended after \(elapsed)")
     }
 
     /// A page whose script never yields after the load: the reads never answer, and the total limit still ends the

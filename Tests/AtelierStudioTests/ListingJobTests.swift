@@ -445,6 +445,52 @@ final class ListingJobTests {
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
     }
 
+    /// No second generation of a product is paid for while one is pending (decision 612).
+    @Test func noSecondGenerationIsPaidForWhileOneIsPending() async throws {
+        let page = try pageWithoutModel()
+        let first = try setup(page: .success(page), generator: .running)
+        let firstJob = job(first)
+        _ = try await firstJob.read(extractionModel: nil)
+        _ = await firstJob.findModel()
+        let consent = try #require(await firstJob.confirm(photo: 1))
+        let running = Task { try await firstJob.generate(consent) }
+        while first.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        // An offer made before the other import paid is refused at the consent.
+        let third = try setup(page: .success(page))
+        let thirdJob = job(third)
+        _ = try await thirdJob.read(extractionModel: nil)
+        _ = await thirdJob.offer(droppedPhotos: [try photoFile("dropped.png")])
+        let late = try #require(await thirdJob.confirm(photo: 0))
+        await #expect(throws: ListingFailure.alreadyGenerating) { _ = try await thirdJob.generate(late) }
+        #expect(third.generator.submitCount == 0)
+        running.cancel()
+        _ = try? await running.value
+    }
+
+    /// A generation paid for earlier reports its download's progress (decision 613).
+    @Test func thePendingDownloadReportsProgress() async throws {
+        let page = try pageWithoutModel()
+        let first = try setup(page: .success(page), generator: .running)
+        let firstJob = job(first)
+        _ = try await firstJob.read(extractionModel: nil)
+        _ = await firstJob.findModel()
+        let consent = try #require(await firstJob.confirm(photo: 1))
+        let running = Task { try await firstJob.generate(consent) }
+        while first.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        running.cancel()
+        _ = try? await running.value
+        let second = try setup(page: .success(page))
+        let job = job(second)
+        _ = try await job.read(extractionModel: nil)
+        let seen = ProgressRecorder()
+        let search = await job.findModel(generationProgress: { seen.append($0.fraction) })
+        guard case .generatedEarlier = search.result else {
+            Issue.record("expected the earlier generation, got \(search.result)")
+            return
+        }
+        #expect(seen.values.contains(1))
+    }
+
     // MARK: The charge kept (decision 453)
 
     @Test func aLostAnswerKeepsTheReservationAndAPendingRecord() async throws {
@@ -520,9 +566,13 @@ final class ListingJobTests {
         #expect(reason.hasPrefix("It may be another size or color's"))
         #expect(second.generator.callCount == 0)
         await #expect(throws: ListingFailure.self) { _ = try await job.retryPending(pending) }
-        await job.discardPending(pending)
+        #expect(await job.discardPending(pending))
         #expect(spending.settled == [pending.estimate])
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+        // A record no longer in the catalog was settled when it went: discarding it again is refused, and counts
+        // nothing (decision 640).
+        #expect(!(await job.discardPending(pending)))
+        #expect(spending.settled == [pending.estimate])
         guard case .offerGeneration = await job.findModel().result else {
             Issue.record("expected an offer once the pending generation is discarded")
             return
@@ -659,5 +709,23 @@ final class ListingJobTests {
         let consent = try #require(await job.confirm(photo: 0))
         let entry = try await job.generate(consent)
         #expect(entry.identifiers == ["url:https://shop.example.com/p/made-up-blocked-chair"])
+    }
+}
+
+/// Progress fractions gathered from several callbacks.
+private final class ProgressRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: [Double] = []
+
+    func append(_ value: Double) {
+        lock.lock()
+        stored.append(value)
+        lock.unlock()
+    }
+
+    var values: [Double] {
+        lock.lock()
+        defer { lock.unlock() }
+        return stored
     }
 }

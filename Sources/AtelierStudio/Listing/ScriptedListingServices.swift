@@ -186,3 +186,47 @@ struct HangingPageLoader: ProductPageLoading {
         throw .timedOut
     }
 }
+
+/// Several made-up imports at once, for `--listing-rows` (decision 616): each row a listing script relative to
+/// `Fixtures/`, a made-up address and the step it stops at, so one screenshot shows rows in different states.
+public struct ListingRowsScript: Codable, Sendable, Equatable {
+    public struct Row: Codable, Sendable, Equatable {
+        /// A listing script, relative to `Fixtures/`.
+        public var script: String
+        /// A made-up address under `example.com`.
+        public var url: String
+        /// `reading`, `review`, `offer`, `generating` or `failed`.
+        public var stop: String
+
+        public init(script: String, url: String, stop: String) {
+            self.script = script
+            self.url = url
+            self.stop = stop
+        }
+    }
+
+    /// Oldest first: the last row is the newest, at the top of the list.
+    public var rows: [Row]
+
+    public init(rows: [Row]) {
+        self.rows = rows
+    }
+
+    /// Each row's scripted services, each over its own catalog in `catalogURL`, so one row's model is never another's
+    /// catalog hit, with its address and stop.
+    public func services(fixtures: FixtureCatalog, assets: ScriptedListingServices.Assets, catalogURL: URL) throws
+        -> [(services: ScriptedListingServices, url: URL, stop: String)]
+    {
+        try rows.enumerated().map { index, row in
+            let script = try ContractCoding.decoder.decode(
+                ListingScript.self, from: Data(contentsOf: fixtures.root.appending(path: row.script)))
+            guard let url = URL(string: row.url) else { throw ListingScriptError.noPage }
+            return (
+                try ScriptedListingServices(
+                    script: script, fixtures: fixtures, assets: assets,
+                    catalogURL: catalogURL.appending(path: "row-\(index)")),
+                url, row.stop
+            )
+        }
+    }
+}

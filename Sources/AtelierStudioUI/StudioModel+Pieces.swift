@@ -34,6 +34,8 @@
             var queuedListingID: UUID?
             /// The variant chosen on the product page this piece is made from, saved with it (decision 542).
             var selection: ProductSelection?
+            /// The import this piece is placed from, which saving ends and canceling makes ready again (decision 610).
+            var listingRowID: UUID?
         }
 
         /// The sidebar's groups, owned first, then chosen, then considering, each by name, filtered by `piecesFilter`.
@@ -210,7 +212,9 @@
             if let pending = pieceSheet?.pendingModel {
                 try? FileManager.default.removeItem(at: pending.workFolder)
             }
+            let row = pieceSheet?.listingRowID
             pieceSheet = nil
+            if let row { listingPlacingEnded(row, saved: false) }
         }
 
         /// Each piece's outline with the size it is fitted to, by ID.
@@ -331,6 +335,7 @@
             closePiecePicker()
             reloadPieces(readingPlacements: false)
             if let queued = state.queuedListingID { removeWaitingListing(queued) }
+            if let row = state.listingRowID { listingPlacingEnded(row, saved: true) }
             if let pending = state.pendingModel {
                 pendingAttach = Task { await attachPending(pending, to: saved) }
             }

@@ -1,6 +1,7 @@
 import ArgumentParser
 import AtelierCore
 import AtelierStudio
+import AtelierUSD
 import Foundation
 import Testing
 
@@ -107,6 +108,8 @@ struct CatalogDatasetsCommandTests {
             let gzip = Process()
             gzip.executableURL = URL(fileURLWithPath: "/usr/bin/gzip")
             gzip.arguments = ["--force", plain.path]
+            // USD may be starting in another test, and its start writes the environment a launch reads (decision 651).
+            USDEnvironment.prepare()
             try gzip.run()
             gzip.waitUntilExit()
             let indexed = CapturedConsole()

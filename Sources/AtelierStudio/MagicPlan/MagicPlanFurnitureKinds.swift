@@ -9,8 +9,10 @@ import Foundation
 /// and without trailing digits, so `couch2` is a `couch` and `basecabinet15.us` a `basecabinet` (decision 587). No
 /// prefixes, no keywords, nothing read from the size. The names are MagicPlan's own (lowercase words run together, as in
 /// `tablecoffeeround`), taken from the owner check's list of the owner's plan (`OwnersPlanFurnitureTests`). A library
-/// symbol named by a UUID is matched by its category only when the category is a fixture's (`appliances-…`,
-/// `plumbing-…`); a `furniture-…` symbol stays unmapped, since only MagicPlan's library knows what it is.
+/// symbol named by a UUID is matched exactly when the table names it: twelve `furniture-…` symbols whose names
+/// MagicPlan's public API gave (decision 617). Any other is matched by its category only when the category is a
+/// fixture's (`appliances-…`, `plumbing-…`); every other `furniture-…` symbol, and every edited library item
+/// (`@edit:`), stays unmapped, since only MagicPlan's library knows what it is.
 public enum MagicPlanFurnitureKinds {
     public enum Entry: Sendable, Equatable {
         /// A piece of this kind, its name starting with `words` ("Double bed").
@@ -72,6 +74,22 @@ public enum MagicPlanFurnitureKinds {
             ("wall", "Wall"), ("staircaseupright", "Staircase"),
         ]
         for (symbol, words) in fixtures { table[symbol] = .notAPiece(words: words) }
+        // MagicPlan library symbols named by its public API, lowercased (decision 617).
+        let library: [(String, Entry)] = [
+            ("furniture-1519e280-8cf4-400e-9ff4-cfce103b5eff", .kind(.diningTable, words: "Dining table")),
+            ("furniture-213f35be-c876-4a87-8d78-ad64b7b31c57", .kind(.dresser, words: "Chest of drawers")),
+            ("furniture-4358c9fa-f49e-4346-aa0c-c378c9178879", .kind(.bed, words: "Full bed")),
+            ("furniture-5bbc6918-1cd7-43b3-9bce-7023fa57b60d", .notAPiece(words: "Wall shelf")),
+            ("furniture-661c2ba9-1b87-4e86-883f-484a7cb531fb", .kind(.diningTable, words: "Dining table")),
+            ("furniture-b2e77462-8a9b-4712-8879-e6b3e4709372", .kind(.bed, words: "King bed")),
+            ("furniture-bfeb694b-ad83-4c4a-adf9-8765fd065047", .kind(.bench, words: "Bench")),
+            ("furniture-cf19404d-d69c-4599-a9e2-16e0db9b9008", .kind(.sectional, words: "Sectional sofa")),
+            ("furniture-d6344045-b235-4836-9605-8903f2852d79", .kind(.armchair, words: "Armchair")),
+            ("furniture-e06a776d-dad4-4564-80d7-f0c2ebdad963", .kind(.bookshelf, words: "China cabinet")),
+            ("furniture-e5f80d7e-d8c0-455a-a0c8-8b7da74669fd", .kind(.bed, words: "Bunk bed")),
+            ("furniture-efd4293a-dfd4-4b7a-a568-ee9d5b023168", .kind(.floorLamp, words: "Floor lamp")),
+        ]
+        for (symbol, entry) in library { table[symbol] = entry }
         return table
     }()
 
@@ -80,8 +98,9 @@ public enum MagicPlanFurnitureKinds {
         "appliances": .notAPiece(words: "Appliance"), "plumbing": .notAPiece(words: "Plumbing fixture"),
     ]
 
-    /// The entry for `symbol`, lowercased: matched exactly, else by its stem (`stem(of:)`), else, for a library symbol
-    /// named by a UUID, by a fixture's category; `nil` when the table does not name it (decision 587).
+    /// The entry for `symbol`, lowercased: matched exactly (a library symbol the table names among them; decision 617),
+    /// else by its stem (`stem(of:)`), else, for a library symbol named by a UUID, by a fixture's category; `nil` when
+    /// the table does not name it (decision 587).
     public static func entry(for symbol: String) -> Entry? {
         let lowered = symbol.lowercased()
         if let entry = table[lowered] { return entry }

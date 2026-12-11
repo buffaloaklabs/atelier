@@ -155,6 +155,8 @@ final class USDExporterPieceTests {
         process.arguments = ["-Z1", url.path]
         let pipe = Pipe()
         process.standardOutput = pipe
+        // USD may be starting in another test, and its start writes the environment a launch reads (decision 651).
+        USDEnvironment.prepare()
         try process.run()
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
         process.waitUntilExit()

@@ -36,3 +36,21 @@ jobs:
           # A data directory of the run's own (`DataDirectory`).
           ATELIER_DATA_DIR: ${{ runner.temp }}/atelier-data
         run: ATELIER_TEST_WIDTH="$(getconf _NPROCESSORS_ONLN)" just check
+      # A test process that crashes leaves only "exited with unexpected signal code" in the log; the system writes its
+      # crash report, with every thread's backtrace, to the runner's diagnostic reports, kept here (decision 652).
+      - name: Keep crash reports
+        if: failure()
+        run: |
+          mkdir -p "$RUNNER_TEMP/crash-reports"
+          find "$HOME/Library/Logs/DiagnosticReports" /Library/Logs/DiagnosticReports -maxdepth 1 \
+            \( -name 'swiftpm-testing-helper*' -o -name 'xctest*' -o -name 'atelier*' -o -name '*Tests*' \) \
+            -newer "$GITHUB_WORKSPACE/Package.swift" -exec cp {} "$RUNNER_TEMP/crash-reports/" \; 2>/dev/null || true
+          ls -l "$RUNNER_TEMP/crash-reports"
+      - name: Upload crash reports
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: crash-reports
+          path: ${{ runner.temp }}/crash-reports
+          if-no-files-found: ignore
+          retention-days: 14
