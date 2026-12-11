@@ -110,7 +110,8 @@ public struct PieceCatalog: Sendable {
         let piece = Piece(
             id: id, name: draft.name, maker: draft.maker, productURL: draft.productURL, kind: draft.kind,
             size: draft.size, modelFile: nil, notes: draft.notes, status: draft.status,
-            catalogEntryID: draft.catalogEntryID, price: draft.price)
+            catalogEntryID: draft.catalogEntryID, price: draft.price, selection: draft.selection,
+            finishes: draft.finishes, mirrored: draft.mirrored, retexture: draft.retexture)
         list.pieces.append(piece)
         try write(list)
         return piece
@@ -436,11 +437,22 @@ public struct PieceDraft: Sendable, Equatable {
     public var price: Money?
     /// The catalog entry the piece's model comes from, when added from a product page.
     public var catalogEntryID: String?
+    /// The variant chosen on the product page the piece was added from (decision 542).
+    public var selection: ProductSelection?
+    /// Whether the piece's model was mirrored from the catalog's to the hand chosen (decision 545); `nil` when it
+    /// was not, so a piece's file stays as it was.
+    public var mirrored: Bool?
+    /// The finishes baked onto the piece's model from the page's selection (decision 547).
+    public var finishes: [AppliedFinish]?
+    /// The paid retexture kept in place of the Mac's finish (decision 568).
+    public var retexture: RetextureRecord?
 
     public init(
         name: String, maker: String? = nil, productURL: String? = nil, kind: FurnitureKind, size: ItemSize,
-        notes: String? = nil, status: Piece.Status = .considering, price: Money? = nil, catalogEntryID: String? = nil
+        notes: String? = nil, status: Piece.Status = .considering, price: Money? = nil, catalogEntryID: String? = nil,
+        selection: ProductSelection? = nil, mirrored: Bool? = nil, finishes: [AppliedFinish]? = nil
     ) {
+        self.finishes = finishes
         self.name = name
         self.maker = maker
         self.productURL = productURL
@@ -450,6 +462,8 @@ public struct PieceDraft: Sendable, Equatable {
         self.status = status
         self.price = price
         self.catalogEntryID = catalogEntryID
+        self.selection = selection
+        self.mirrored = mirrored
     }
 }
 

@@ -19,11 +19,19 @@ public enum SyntheticPieceModel {
         }
     }
 
+    /// The made-up chair's wood and fabric, and the made-up tints a script's stand-in finisher paints them
+    /// (decision 547): a flat oatmeal for the fabric and a flat dark brown for the wood, so a screenshot's before and
+    /// after differ without any real finish.
+    public static let chairWood = SIMD3(0.45, 0.30, 0.18)
+    public static let chairFabric = SIMD3(0.30, 0.47, 0.55)
+    public static let tintedWood = SIMD3(0.20, 0.12, 0.07)
+    public static let tintedFabric = SIMD3(0.84, 0.78, 0.66)
+
     /// A made-up armchair 0.6 m wide, 0.65 m deep and 0.8 m high, centered on x and z, standing on y = 0, its front
     /// toward +z: a seat, a back along −z, two arms and four legs splayed 2 cm past the seat.
     public static let chair: [Box] = {
-        let wood = SIMD3(0.45, 0.30, 0.18)
-        let fabric = SIMD3(0.30, 0.47, 0.55)
+        let wood = chairWood
+        let fabric = chairFabric
         var boxes = [
             Box(min: SIMD3(-0.28, 0.22, -0.30), max: SIMD3(0.28, 0.42, 0.30), color: fabric),
             Box(min: SIMD3(-0.28, 0.42, -0.30), max: SIMD3(0.28, 0.80, -0.20), color: fabric),
@@ -100,6 +108,7 @@ public enum SyntheticPieceModel {
                     reader.makeAttribute(named: USDToken("inputs:varname"), as: .token, custom: false)
                         .setValue(USDToken("st"))
                 } else {
+                    // A string, as the shader's definition declares it, so the package passes `usdchecker --arkit`.
                     reader.makeAttribute(named: USDToken("inputs:varname"), as: .string, custom: false)
                         .setValue("st")
                 }

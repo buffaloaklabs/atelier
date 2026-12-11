@@ -1,0 +1,97 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://www.example.com/products/made-up-sectional",
+  "detailsText": "Overall: 92\" w x 56\" d x 33\" h",
+  "finalURL": "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut",
+  "images": [
+    {
+      "alt": "Made-Up Slate with Black Ash Legs - Left Hand Facing Chaise - Regular Arm Height",
+      "height": 1200,
+      "url": "https://img.example.com/made-up-sectional/slate-left-front.jpg",
+      "width": 1600
+    },
+    {
+      "alt": "Made-Up Slate with Black Ash Legs - Left Hand Facing Chaise - Regular Arm Height",
+      "height": 1200,
+      "url": "https://img.example.com/made-up-sectional/slate-left-side.jpg",
+      "width": 1600
+    },
+    {
+      "alt": "Made-Up Slate with walnut Legs - Left Hand Facing Chaise - Regular Arm Height",
+      "declaredWidth": 1920,
+      "height": 0,
+      "url": "https://img.example.com/made-up-sectional/slate-left-lazy.jpg",
+      "width": 0
+    },
+    {
+      "alt": "Made-Up Ash with walnut Legs - Right Hand Facing Chaise - Regular Arm Height",
+      "declaredWidth": 1920,
+      "height": 0,
+      "url": "https://img.example.com/made-up-sectional/ash-right-lazy.jpg",
+      "width": 0
+    },
+    {
+      "alt": "Made-Up Ash with Black Ash Legs - Right Hand Facing Chaise - Low Arm Height",
+      "declaredWidth": 1920,
+      "height": 0,
+      "url": "https://img.example.com/made-up-sectional/ash-right-side-lazy.jpg",
+      "width": 0
+    },
+    {
+      "alt": "A living room",
+      "caption": "Shown in Made-Up Slate with oak legs",
+      "height": 1067,
+      "url": "https://img.example.com/made-up-sectional/slate-room.jpg",
+      "width": 1600
+    },
+    {
+      "alt": "Made-Up Ash with walnut Legs - Right Hand Facing Chaise - Regular Arm Height",
+      "height": 60,
+      "url": "https://img.example.com/made-up-sectional/thumb-right.jpg",
+      "width": 80
+    },
+    {
+      "alt": "Made-Up Snow",
+      "height": 728,
+      "inControl": true,
+      "url": "https://img.example.com/swatches/made-up-snow.jpg",
+      "width": 728
+    },
+    {
+      "alt": "Made-Up Slate",
+      "height": 728,
+      "inControl": true,
+      "url": "https://img.example.com/swatches/made-up-slate.jpg",
+      "width": 728
+    }
+  ],
+  "jsonLD": [
+    "\n{\n \"@context\": \"http://schema.org/\",\n \"@type\": \"ProductGroup\",\n \"@id\": \"/products/made-up-sectional#product\",\n \"name\": \"Made-Up Sectional With Chaise\",\n \"brand\": {\n  \"@type\": \"Brand\",\n  \"name\": \"Made-Up Sofa Co.\"\n },\n \"url\": \"https://www.example.com/products/made-up-sectional\",\n \"productGroupID\": \"7000001\",\n \"category\": \"Sectional Sofas\",\n \"hasVariant\": [\n  {\n   \"@id\": \"/products/made-up-sectional?variant=900001#variant\",\n   \"@type\": \"Product\",\n   \"name\": \"Made-Up Sectional With Chaise - Left Hand Facing Chaise / 22\\\" (Low) / Grade 10\",\n   \"sku\": \"made-up-sectional-left-22-low-g10\",\n   \"image\": \"https://img.example.com/made-up-sectional/left-low.jpg\",\n   \"offers\": {\n    \"@type\": \"Offer\",\n    \"price\": \"4613.00\",\n    \"priceCurrency\": \"USD\",\n    \"url\": \"https://www.example.com/products/made-up-sectional?variant=900001\"\n   }\n  },\n  {\n   \"@id\": \"/products/made-up-sectional?variant=900002#variant\",\n   \"@type\": \"Product\",\n   \"name\": \"Made-Up Sectional With Chaise - Left Hand Facing Chaise / 22\\\" (Low) / Grade 20\",\n   \"sku\": \"made-up-sectional-left-22-low-g20\",\n   \"image\": \"https://img.example.com/made-up-sectional/left-low.jpg\",\n   \"offers\": {\n    \"@type\": \"Offer\",\n    \"price\": \"4913.00\",\n    \"priceCurrency\": \"USD\",\n    \"url\": \"https://www.example.com/products/made-up-sectional?variant=900002\"\n   }\n  },\n  {\n   \"@id\": \"/products/made-up-sectional?variant=900003#variant\",\n   \"@type\": \"Product\",\n   \"name\": \"Made-Up Sectional With Chaise - Left Hand Facing Chaise / 24.5\\\" (Regular) / Grade 10\",\n   \"sku\": \"made-up-sectional-left-245-regular-g10\",\n   \"image\": \"https://img.example.com/made-up-sectional/left-regular.jpg\",\n   \"offers\": {\n    \"@type\": \"Offer\",\n    \"price\": \"4713.00\",\n    \"priceCurrency\": \"USD\",\n    \"url\": \"https://www.example.com/products/made-up-sectional?variant=900003\"\n   }\n  },\n  {\n   \"@id\": \"/products/made-up-sectional?variant=900004#variant\",\n   \"@type\": \"Product\",\n   \"name\": \"Made-Up Sectional With Chaise - Left Hand Facing Chaise / 24.5\\\" (Regular) / Grade 20\",\n   \"sku\": \"made-up-sectional-left-245-regular-g20\",\n   \"image\": \"https://img.example.com/made-up-sectional/left-regular.jpg\",\n   \"offers\": {\n    \"@type\": \"Offer\",\n    \"price\": \"5013.00\",\n    \"priceCurrency\": \"USD\",\n    \"url\": \"https://www.example.com/products/made-up-sectional?variant=900004\"\n   }\n  },\n  {\n   \"@id\": \"/products/made-up-sectional?variant=900005#variant\",\n   \"@type\": \"Product\",\n   \"name\": \"Made-Up Sectional With Chaise - Right Hand Facing Chaise / 22\\\" (Low) / Grade 10\",\n   \"sku\": \"made-up-sectional-right-22-low-g10\",\n   \"image\": \"https://img.example.com/made-up-sectional/right-low.jpg\",\n   \"offers\": {\n    \"@type\": \"Offer\",\n    \"price\": \"4813.00\",\n    \"priceCurrency\": \"USD\",\n    \"url\": \"https://www.example.com/products/made-up-sectional?variant=900005\"\n   }\n  },\n  {\n   \"@id\": \"/products/made-up-sectional?variant=900006#variant\",\n   \"@type\": \"Product\",\n   \"name\": \"Made-Up Sectional With Chaise - Right Hand Facing Chaise / 22\\\" (Low) / Grade 20\",\n   \"sku\": \"made-up-sectional-right-22-low-g20\",\n   \"image\": \"https://img.example.com/made-up-sectional/right-low.jpg\",\n   \"offers\": {\n    \"@type\": \"Offer\",\n    \"price\": \"5113.00\",\n    \"priceCurrency\": \"USD\",\n    \"url\": \"https://www.example.com/products/made-up-sectional?variant=900006\"\n   }\n  },\n  {\n   \"@id\": \"/products/made-up-sectional?variant=900007#variant\",\n   \"@type\": \"Product\",\n   \"name\": \"Made-Up Sectional With Chaise - Right Hand Facing Chaise / 24.5\\\" (Regular) / Grade 10\",\n   \"sku\": \"made-up-sectional-right-245-regular-g10\",\n   \"image\": \"https://img.example.com/made-up-sectional/right-regular.jpg\",\n   \"offers\": {\n    \"@type\": \"Offer\",\n    \"price\": \"4913.00\",\n    \"priceCurrency\": \"USD\",\n    \"url\": \"https://www.example.com/products/made-up-sectional?variant=900007\"\n   }\n  },\n  {\n   \"@id\": \"/products/made-up-sectional?variant=900008#variant\",\n   \"@type\": \"Product\",\n   \"name\": \"Made-Up Sectional With Chaise - Right Hand Facing Chaise / 24.5\\\" (Regular) / Grade 20\",\n   \"sku\": \"made-up-sectional-right-245-regular-g20\",\n   \"image\": \"https://img.example.com/made-up-sectional/right-regular.jpg\",\n   \"offers\": {\n    \"@type\": \"Offer\",\n    \"price\": \"5213.00\",\n    \"priceCurrency\": \"USD\",\n    \"url\": \"https://www.example.com/products/made-up-sectional?variant=900008\"\n   }\n  }\n ]\n}\n"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [
+    "https://img.example.com/made-up-sectional/og-front.jpg"
+  ],
+  "selectedControls": [
+    {
+      "group": "Pick your sectional configuration",
+      "value": "Right Hand Facing Chaise"
+    },
+    {
+      "group": "Pick your arm height",
+      "value": "24.5\" (Regular)"
+    },
+    {
+      "group": "Pick your cover",
+      "value": "Made-Up Snow"
+    },
+    {
+      "group": "Pick your legs",
+      "value": "Walnut"
+    }
+  ],
+  "title": "Made-Up Sectional With Chaise | Made-Up Sofa Co.",
+  "titleBlockText": "Made-Up Sectional With Chaise\nMade-Up Snow\n·\nRight Hand Facing Chaise\n·\n24.5\" (Regular)\n·\nWalnut\n$5,213",
+  "visibleText": "Made-Up Sectional With Chaise\nMade-Up Snow\n·\nRight Hand Facing Chaise\n·\n24.5\" (Regular)\n·\nWalnut\n$5,213\nOnly 2 left in stock\nShown in Made-Up Slate with oak legs\nPick your sectional configuration\nLeft Hand Facing Chaise\nRight Hand Facing Chaise\nPick your arm height\n22\" (Low)\n24.5\" (Regular)\nPick your cover\nPick your legs\nWalnut\nBlack Ash\nOak\nDimensions\nOverall: 92\" w x 56\" d x 33\" h"
+}
