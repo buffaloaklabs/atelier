@@ -48,6 +48,11 @@
                     Text(problem).font(.callout).foregroundStyle(colors.hard)
                 }
                 HStack {
+                    // Away from Save, and only for a piece already in the catalog (decision 665).
+                    if let id = state.pieceID {
+                        Button("Delete Piece…", role: .destructive) { model.requestPieceDeletion(id) }
+                            .disabled(!model.canDeletePiece(id))
+                    }
                     Spacer()
                     Button("Cancel", role: .cancel) { model.dismissPieceSheet() }
                         .keyboardShortcut(.cancelAction)
@@ -57,6 +62,7 @@
                 }
             }
             .padding(20)
+            .modifier(PieceDeletionDialog(model: model, onPieceSheet: true))
         }
 
         // MARK: Fields

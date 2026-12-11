@@ -66,6 +66,9 @@
         var addToRoom: String?
         /// `--edit-piece <piece-id>`: open the piece sheet for a piece of the catalog.
         var editPiece: String?
+        /// `--delete-piece <piece-id>`: ask to delete a piece of the catalog, as its row's Delete Piece… does, so a
+        /// screenshot shows the confirmation; nothing is deleted (decision 665).
+        var deletePiece: String?
         /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if
         /// a model had proposed it, so a screenshot shows the marks without a model call.
         var pieceProposal: URL?
@@ -261,6 +264,7 @@
                 let others: [(Bool, String)] = [
                     (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
+                    (deletePiece != nil, "--delete-piece"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (roomType != nil, "--room-type"),
                     (selectItem != nil, "--select-item"), (dropPiece != nil, "--drop-piece"),
@@ -304,6 +308,7 @@
                 let others: [(Bool, String)] = [
                     (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
+                    (deletePiece != nil, "--delete-piece"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (importPath != nil, "--import"),
                     (annotate != nil, "--annotate"),
@@ -346,7 +351,8 @@
             }
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
-                (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (pieceProposal != nil, "--piece-proposal"),
+                (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
+                (pieceProposal != nil, "--piece-proposal"),
                 (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
                 (annotate != nil, "--annotate"),
                 (designerSheet, "--designer-sheet"), (design, "--design"), (critique != nil, "--critique"),
@@ -372,7 +378,8 @@
             if captureProcessor == nil { throw .conflicting("--import-capture", "without --capture-processor") }
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
-                (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (pieceProposal != nil, "--piece-proposal"),
+                (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
+                (pieceProposal != nil, "--piece-proposal"),
                 (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
                 (annotate != nil, "--annotate"),
                 (designerSheet, "--designer-sheet"), (design, "--design"), (critique != nil, "--critique"),
@@ -413,7 +420,8 @@
             guard listingURL != nil else { return }
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
-                (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (pieceProposal != nil, "--piece-proposal"),
+                (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
+                (pieceProposal != nil, "--piece-proposal"),
                 (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
                 (annotate != nil, "--annotate"),
                 (designerSheet, "--designer-sheet"), (design, "--design"), (critique != nil, "--critique"),
@@ -496,6 +504,7 @@
                     options.roomType = roomType
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
+                case "--delete-piece": options.deletePiece = try value(for: argument)
                 case "--add":
                     let text = try value(for: argument)
                     guard let add = Add(text) else { throw .invalidValue(argument, text) }

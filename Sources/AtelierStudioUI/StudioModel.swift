@@ -402,6 +402,10 @@
         var piecesFilter: PiecesFilter = .all
         /// The piece sheet; `nil` when it is down.
         var pieceSheet: PieceSheetState?
+        /// The piece whose deletion the confirmation asks about; `nil` when it is down (decision 660).
+        var pendingPieceDeletion: String?
+        /// Whether a piece is being deleted: its layouts cleared, then its entry and models removed.
+        var isDeletingPiece = false
         /// Each piece's model check, run off the main actor when the house opens and after each attach.
         var modelChecks: [String: Result<PieceModelCheck, PieceModelError>] = [:]
         /// The piece extraction the app gave, or `nil` (tests, and no models linked).

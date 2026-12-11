@@ -176,6 +176,8 @@ mac-app-shots:
         # A piece chosen for sofa-1, and the picker over sofa-1 with every cell checked (decision 313).
         shot living-rect-piece-chosen --fixture-house "$house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa
         shot living-rect-piece-picker --fixture-house "$house" --room living-rect --layout good --piece-picker sofa-1
+        # Delete Piece…'s confirmation over the piece chosen for sofa-1, which names where it stands (decision 665).
+        shot living-rect-delete-piece --fixture-house "$house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa --delete-piece harbor-sofa
         # Import Capture…: processing, the failure with the phone's model offered, turning to the front, and the piece
         # sheet with the model pending (decision 427). `living-rect-piece-chosen` draws harbor-sofa's made-up outline.
         capture="$PWD/build/capture-shot/Made-up Chair.objcap"

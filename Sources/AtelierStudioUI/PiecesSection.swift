@@ -172,6 +172,9 @@
                 Button("Add to Room") { Task { await model.addPieceToRoom(piece.id) } }
                     .disabled(!model.canPlacePiece)
                 Button("Edit Piece…") { model.openPiece(piece.id) }
+                Divider()
+                Button("Delete Piece…", role: .destructive) { model.requestPieceDeletion(piece.id) }
+                    .disabled(!model.canDeletePiece(piece.id))
             }
             .dropDestination(for: URL.self) { urls, _ in
                 guard let url = urls.first(where: { $0.pathExtension.lowercased() == "usdz" }) else { return false }
@@ -199,6 +202,33 @@
                         .foregroundStyle(.secondary)
                         .help("Has a 3D model")
                 }
+            }
+        }
+    }
+
+    /// The confirmation before a piece is deleted (decision 665): the question names the piece, the message says where
+    /// it is placed and what becomes of those items, and Delete Piece is destructive. It is shown over the window, or
+    /// over the piece sheet when the sheet asked, since a window's sheet covers what the window would show.
+    struct PieceDeletionDialog: ViewModifier {
+        @Bindable var model: StudioModel
+        /// Whether this one is the piece sheet's, which shows while the sheet is up; the window's shows otherwise.
+        let onPieceSheet: Bool
+
+        private var isPresented: Binding<Bool> {
+            Binding(
+                get: { model.pendingPieceDeletion != nil && (model.pieceSheet != nil) == onPieceSheet },
+                set: { if !$0 { model.pendingPieceDeletion = nil } })
+        }
+
+        func body(content: Content) -> some View {
+            content.confirmationDialog(
+                model.pieceDeletionText?.question ?? "", isPresented: isPresented,
+                presenting: model.pendingPieceDeletion
+            ) { id in
+                Button("Delete Piece", role: .destructive) { Task { await model.deletePiece(id) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { _ in
+                Text(model.pieceDeletionText?.message ?? "")
             }
         }
     }

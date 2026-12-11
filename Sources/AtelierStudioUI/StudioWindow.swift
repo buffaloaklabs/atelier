@@ -118,6 +118,10 @@
             .background {
                 Color.clear.sheet(isPresented: $model.showsGenerationSettings) { GenerationSettingsSheet(model: model) }
             }
+            // Delete Piece…'s confirmation from a piece's row; the piece sheet shows its own (decision 665).
+            .background {
+                Color.clear.modifier(PieceDeletionDialog(model: model, onPieceSheet: false))
+            }
             .background {
                 Color.clear.sheet(isPresented: critiqueResultPresented) {
                     if let run = model.designRun, let summary = run.critique {
