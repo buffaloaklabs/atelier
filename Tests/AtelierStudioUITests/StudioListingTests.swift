@@ -138,6 +138,74 @@
             #expect(model.pieces.first { $0.catalogEntryID == entry.id }?.mirrored == true)
         }
 
+        /// The placing step with the page's fabric and legs baked: the review's listing given a selection with a fabric,
+        /// walnut legs and a swatch the scripted transport serves (decision 547).
+        private func finishedPlacing() async throws -> (StudioModel, ScriptedListingServices, CatalogEntry)? {
+            let (model, scripted) = try model(ListingScript(page: StudioListingTests.page))
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            guard case .review(_, let search?)? = model.listingSheet?.phase, let entry = search.entry,
+                let photo = model.listingSheet?.review?.listing.photos.first
+            else {
+                Issue.record("expected the page's model")
+                return nil
+            }
+            model.listingSheet?.review?.listing.selection = ProductSelection(
+                options: [
+                    SelectedOption(name: "Pick your cover", value: "Made-Up Snow", role: .fabric),
+                    SelectedOption(name: "Pick your legs", value: "Walnut", role: .legs),
+                ], handedness: nil, variantSKU: nil, variantURL: nil, sources: [.controls])
+            model.listingSheet?.review?.listing.swatches = [photo]
+            model.continueToPlacing()
+            await model.waitForCapture()
+            return (model, scripted, entry)
+        }
+
+        /// Either finish can be turned off, the fallback for a part the split got wrong: the models are finished again
+        /// without it, and the piece saves only the finishes baked (decision 547).
+        @Test func theOwnerCanTurnEitherPartOff() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            let finisher = try #require(scripted.services.finisher as? StandInFinisher)
+            let listing = try #require(model.captureSheet?.listing)
+            #expect(listing.available == [.upholstery, .legs] && listing.parts == [.upholstery, .legs])
+            #expect(finisher.requests.last?.parts == [.upholstery, .legs])
+            model.toggleFinish(.legs)
+            await model.waitForCapture()
+            let off = try #require(model.captureSheet?.listing)
+            #expect(off.parts == [.upholstery] && off.available == [.upholstery, .legs])
+            #expect(finisher.requests.last?.parts == [.upholstery])
+            #expect(off.applied.map(\.part) == [.upholstery])
+            guard case .placing(let placing)? = model.captureSheet?.phase else {
+                Issue.record("expected the placing step")
+                return
+            }
+            #expect(placing.working == off.sourceWorking)
+            await model.finishCapture()
+            model.updateForm { form in
+                form.set(.name, to: "Made-Up Lounge Chair")
+                form.setKind(.armchair)
+                for field in form.proposed { form.confirm(field) }
+            }
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            let piece = try #require(model.pieces.first { $0.catalogEntryID == entry.id })
+            #expect(piece.finishes?.map(\.part) == [.upholstery])
+            #expect(piece.finishes?.first?.optionValue == "Made-Up Snow")
+        }
+
+        /// Finishing writes copies; the catalog's model is never changed.
+        @Test func theOriginalStaysInTheCatalog() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            let original = try #require(scripted.services.catalog.modelURL(for: entry))
+            let bytes = try Data(contentsOf: original)
+            let listing = try #require(model.captureSheet?.listing)
+            #expect(listing.originalWorking == original && listing.sourceWorking != original)
+            model.toggleFinish(.upholstery)
+            await model.waitForCapture()
+            #expect(try Data(contentsOf: original) == bytes)
+            #expect(try scripted.services.catalog.modelURL(for: entry) == original)
+        }
+
         /// The page's selection reaches the piece sheet and is saved with the piece (decision 542).
         @Test func theSavedPieceKeepsTheSelection() async throws {
             let url = URL(string: "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut")!

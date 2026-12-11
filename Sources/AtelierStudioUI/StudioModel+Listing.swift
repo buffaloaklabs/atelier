@@ -54,6 +54,15 @@
             var selection: ProductSelection?
             var modelHand: Handedness?
             var kind: FurnitureKind?
+            /// The entry and the page, which finishing again reads (decision 547).
+            var entry: CatalogEntry
+            var listing: ProductListing?
+            /// The finishes the page's selection asks for, the parts that can be turned on and off, those turned on,
+            /// and the finishes baked, which the piece saves.
+            var choice = FinishPlan.Choice(sentences: [])
+            var available: Set<AppliedFinish.Part> = []
+            var parts = Set(AppliedFinish.Part.allCases)
+            var applied: [AppliedFinish] = []
         }
 
         /// The prefix of every listing's work folder in the temporary directory, removed and swept as a capture's are.
@@ -386,63 +395,72 @@
             let attachment = ListingAttachment(
                 entryID: entry.id, sourceWorking: working, sourceFull: full, yawDegrees: entry.frontTurnDegrees,
                 originalWorking: working, originalFull: full, frontTurnDegrees: entry.frontTurnDegrees,
-                selection: selection, modelHand: entry.modelHand, kind: kind)
+                selection: selection, modelHand: entry.modelHand, kind: kind, entry: entry,
+                listing: sheet.review?.listing)
             captureSheet = CaptureSheetState(
                 source: .model(working), phase: .finishing, returnTo: returnTo, workFolder: folder, listing: attachment)
-            guard let id = captureSheet?.id else { return }
-            capturePlacingTask = Task {
-                let (finished, notes) = await ListingJob.finish(
-                    entry, selection: selection, kind: kind, mirror: nil, services: services, workFolder: folder)
-                guard captureSheet?.id == id else { return }
-                placeListingModel(finished, notes: notes, yaw: entry.frontTurnDegrees)
-            }
+            refinishPlacingModel(mirror: nil, parts: attachment.parts, yaw: entry.frontTurnDegrees)
         }
 
         /// Mirror in the placing step: the catalog's models finished again with the mirror turned over, so mirroring
-        /// twice is the original; the turn is kept.
+        /// twice is the original; the turn and the finishes turned on are kept.
         func mirrorPlacingModel() {
-            guard let sheet = captureSheet, var listing = sheet.listing, let finisher = listingServices?.finisher,
-                case .placing(let placing) = sheet.phase
+            guard let listing = captureSheet?.listing, listingServices?.finisher != nil,
+                case .placing(let placing)? = captureSheet?.phase
             else { return }
+            refinishPlacingModel(mirror: !listing.mirrored, parts: listing.parts, yaw: placing.yawDegrees)
+        }
+
+        /// A finish's toggle in the placing step (decision 547): the catalog's models finished again with `part`
+        /// turned over, the fallback for a part the split got wrong; the turn and the mirror are kept.
+        func toggleFinish(_ part: AppliedFinish.Part) {
+            guard let listing = captureSheet?.listing, listing.available.contains(part),
+                case .placing(let placing)? = captureSheet?.phase
+            else { return }
+            var parts = listing.parts
+            if parts.contains(part) { parts.remove(part) } else { parts.insert(part) }
+            refinishPlacingModel(mirror: listing.mirrored, parts: parts, yaw: placing.yawDegrees)
+        }
+
+        /// Finishes the catalog's models again for the page's selection, mirrored as `mirror` says (`nil`: as the
+        /// hands say) with `parts` baked, and places the result at `yaw`.
+        private func refinishPlacingModel(mirror: Bool?, parts: Set<AppliedFinish.Part>, yaw: Double) {
+            guard let sheet = captureSheet, let listing = sheet.listing, let services = listingServices else { return }
             let id = sheet.id
             let folder = sheet.workFolder
-            let request = FinishRequest(mirror: !listing.mirrored, frontTurnDegrees: listing.frontTurnDegrees)
             captureSheet?.phase = .finishing
             capturePreview = nil
+            captureBeforePreview = nil
             capturePlacingTask = Task {
-                do throws(ModelFinishError) {
-                    let finished = try await finisher.finish(
-                        working: listing.originalWorking, full: listing.originalFull, request: request,
-                        workFolder: folder)
-                    guard captureSheet?.id == id else { return }
-                    captureSheet?.problem = nil
-                    placeListingModel(finished, notes: finished.notes, yaw: placing.yawDegrees)
-                } catch {
-                    guard captureSheet?.id == id else { return }
-                    listing.yawDegrees = placing.yawDegrees
-                    captureSheet?.listing = listing
-                    captureSheet?.problem = error.description
-                    beginPlacing(
-                        working: listing.sourceWorking, full: listing.sourceFull, isPhoneModel: false,
-                        skippedPhotos: 0, startingYaw: placing.yawDegrees)
-                }
+                let finish = await ListingJob.finish(
+                    listing.entry, selection: listing.selection, listing: listing.listing, kind: listing.kind,
+                    mirror: mirror, parts: parts, services: services, workFolder: folder)
+                guard captureSheet?.id == id else { return }
+                placeListingModel(finish, parts: parts, yaw: yaw)
             }
         }
 
-        /// Places a listing's model, finished or (when `finished` is `nil`) the catalog's, at `yaw`, and says the
-        /// finishing's notes under the model.
-        private func placeListingModel(_ finished: FinishedModel?, notes: [String], yaw: Double) {
+        /// Places a listing's model, finished or (when it was not) the catalog's, at `yaw`, and says the finishing's
+        /// notes under the model.
+        private func placeListingModel(_ finish: ListingFinish, parts: Set<AppliedFinish.Part>, yaw: Double) {
             guard var listing = captureSheet?.listing else { return }
+            let finished = finish.model
             listing.sourceWorking = finished?.working ?? listing.originalWorking
             listing.sourceFull = finished == nil ? listing.originalFull : finished?.full
             listing.mirrored = finished?.mirrored ?? false
             listing.yawDegrees = yaw
+            listing.choice = finish.choice
+            // A part found missing once stays off; the toggles show only those that can be baked.
+            listing.available = finish.available.intersection(
+                listing.available.isEmpty ? finish.available : listing.available)
+            listing.parts = parts.intersection(listing.available)
+            listing.applied = finish.applied
             captureSheet?.listing = listing
             captureSheet?.source = .model(listing.sourceWorking)
-            captureSheet?.notes = notes
+            captureSheet?.notes = finish.notes
             beginPlacing(
                 working: listing.sourceWorking, full: listing.sourceFull, isPhoneModel: false, skippedPhotos: 0,
-                startingYaw: yaw)
+                startingYaw: yaw, before: listing.available.isEmpty ? nil : listing.originalWorking)
         }
 
         /// Saves the owner's turn and the outline traced in the turned frame back to the listing's entry.

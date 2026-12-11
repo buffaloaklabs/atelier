@@ -55,4 +55,83 @@ struct FinishPlanTests {
             SelectionText.handLine(selection: nil, modelHand: .left, mirrored: true, kind: .sectional)
                 == "Shows a right-hand model, mirrored.")
     }
+
+    // MARK: Finishes (decision 547)
+
+    private static let swatch = URL(string: "https://img.example.com/swatches/made-up-snow.jpg")!
+    private static let photo = URL(string: "https://img.example.com/p/made-up-sofa-snow.jpg")!
+
+    private static func listing(swatches: [URL]?, swatchMeters: Double? = nil) -> ProductListing {
+        ProductListing(
+            photos: [URL(string: "https://img.example.com/p/made-up-sofa-slate.jpg")!, photo],
+            productURL: "https://shop.example.com/p/made-up-sofa",
+            selection: right,
+            photoTexts: [
+                "https://img.example.com/p/made-up-sofa-slate.jpg": "Made-up sofa in Made-Up Slate",
+                photo.absoluteString: "Made-up sofa in Made-Up Snow",
+            ], swatches: swatches, swatchMeters: swatchMeters)
+    }
+
+    @Test func theSwatchIsPreferredToAPhoto() {
+        let withSwatch = FinishPlan.finishes(selection: Self.right, listing: Self.listing(swatches: [Self.swatch]))
+        #expect(withSwatch.fabric == .swatch(Self.swatch) && withSwatch.sentences.isEmpty)
+        #expect(
+            FinishPlan.line(.upholstery, choice: withSwatch)
+                == "Fabric: Made-Up Snow, from the page's swatch, at an assumed 4″ across.")
+        let stated = FinishPlan.finishes(
+            selection: Self.right, listing: Self.listing(swatches: [Self.swatch], swatchMeters: 0.1524))
+        #expect(
+            FinishPlan.line(.upholstery, choice: stated)
+                == "Fabric: Made-Up Snow, from the page's swatch, at 6″ across.")
+        // With no swatch, the photo whose words name the fabric, not the other fabric's.
+        let withPhoto = FinishPlan.finishes(selection: Self.right, listing: Self.listing(swatches: nil))
+        #expect(withPhoto.fabric == .photo(Self.photo))
+        #expect(
+            FinishPlan.line(.upholstery, choice: withPhoto)
+                == "Fabric: Made-Up Snow, a woven stand-in in the color of a photo of it (approximate).")
+        #expect(withPhoto.legs?.name == "walnut")
+        #expect(FinishPlan.line(.legs, choice: withPhoto) == "Legs: built-in walnut (approximate).")
+        #expect(withPhoto.parts == [.upholstery, .legs])
+    }
+
+    @Test func unknownFinishIsSaidNotGuessed() {
+        let selection = ProductSelection(
+            options: [
+                SelectedOption(name: "Cover", value: "Made-Up Moss", role: .fabric),
+                SelectedOption(name: "Legs", value: "Made-Up Driftwood", role: .legs),
+            ], handedness: nil, variantSKU: nil, variantURL: nil, sources: [.controls])
+        let choice = FinishPlan.finishes(selection: selection, listing: nil)
+        #expect(choice.parts.isEmpty)
+        #expect(
+            choice.sentences == [
+                "The page shows no swatch or photo of the fabric, Made-Up Moss, so the model keeps its own.",
+                "The page's leg finish, Made-Up Driftwood, is not one Drawing Room knows; the legs keep the model's color.",
+            ])
+        let noFabric = ProductSelection(
+            options: [SelectedOption(name: nil, value: "Right Hand Facing Chaise", role: .configuration)],
+            handedness: .right, variantSKU: nil, variantURL: nil, sources: [.controls])
+        #expect(
+            FinishPlan.finishes(selection: noFabric, listing: nil).sentences == ["The page did not say which fabric."])
+        #expect(FinishPlan.finishes(selection: nil, listing: nil) == FinishPlan.Choice(sentences: []))
+    }
+
+    @Test func theFinishesSavedAreThoseBaked() throws {
+        let choice = FinishPlan.finishes(selection: Self.right, listing: Self.listing(swatches: [Self.swatch]))
+        let model = URL(fileURLWithPath: "/made-up/working.usdz")
+        let color = LabColor(l: 80, a: 1, b: 8)
+        let both = FinishedModel(
+            working: model, full: nil, mirrored: false, recolored: [.upholstery, .legs], fabricColor: color)
+        let applied = FinishPlan.applied(choice, finished: both)
+        #expect(
+            applied == [
+                AppliedFinish(
+                    part: .upholstery, optionValue: "Made-Up Snow", color: color,
+                    source: .swatch(url: Self.swatch.absoluteString)),
+                AppliedFinish(
+                    part: .legs, optionValue: "Walnut", color: try #require(BuiltInFinish.match("walnut")).color,
+                    source: .builtIn(name: "walnut")),
+            ])
+        let legsOnly = FinishedModel(working: model, full: nil, mirrored: false, recolored: [.legs])
+        #expect(FinishPlan.applied(choice, finished: legsOnly).map(\.part) == [.legs])
+    }
 }

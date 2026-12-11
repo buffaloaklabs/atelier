@@ -117,28 +117,71 @@ final class ListingJobTests {
         let original = try #require(setup.services.catalog.modelURL(for: entry))
         let bytes = try Data(contentsOf: original)
         let work = folder.appending(path: "finish")
-        let (finished, notes) = await ListingJob.finish(
+        let first = await ListingJob.finish(
             entry, selection: SelectionPhotoMatchTests.rightSnowWalnut, kind: .sectional, mirror: nil,
             services: setup.services, workFolder: work)
-        #expect(finisher.requests == [FinishRequest(mirror: true, frontTurnDegrees: entry.frontTurnDegrees)])
-        #expect(finished?.mirrored == true && notes.isEmpty)
+        let (finished, notes) = (first.model, first.notes)
+        let walnut = try #require(BuiltInFinish.match("walnut")).color
+        #expect(
+            finisher.requests == [FinishRequest(mirror: true, frontTurnDegrees: entry.frontTurnDegrees, legs: walnut)])
+        // With no page, the fabric has no swatch or photo, which is said.
+        #expect(finished?.mirrored == true)
+        #expect(notes == ["The page shows no swatch or photo of the fabric, Made-Up Snow, so the model keeps its own."])
         #expect(finished?.working.path.hasPrefix(work.path) == true)
         #expect(try Data(contentsOf: original) == bytes)
         // Mirror turned over by hand asks for the opposite, and an unknown hand says so.
         entry.modelHand = nil
-        let (unknown, said) = await ListingJob.finish(
+        let second = await ListingJob.finish(
             entry, selection: SelectionPhotoMatchTests.rightSnowWalnut, kind: .sectional, mirror: nil,
             services: setup.services, workFolder: work)
-        #expect(unknown?.mirrored == false)
-        #expect(said == ["Drawing Room does not know which hand the model shows; use Mirror if it is wrong."])
+        #expect(second.model?.mirrored == false)
+        #expect(
+            second.notes.first == "Drawing Room does not know which hand the model shows; use Mirror if it is wrong.")
         _ = await ListingJob.finish(
             entry, selection: nil, kind: .sectional, mirror: true, services: setup.services, workFolder: work)
         #expect(finisher.requests.last?.mirror == true)
         setup.services.finisher = nil
-        let (none, _) = await ListingJob.finish(
+        let none = await ListingJob.finish(
             entry, selection: SelectionPhotoMatchTests.rightSnowWalnut, kind: .sectional, mirror: nil,
             services: setup.services, workFolder: work)
-        #expect(none == nil)
+        #expect(none.model == nil)
+    }
+
+    /// The page's swatch is downloaded through the transport once and baked at the page's stated width; legs the
+    /// model does not have are said and cannot be turned on (decision 547).
+    @Test func theSwatchIsDownloadedAndLegsNotFoundIsSaid() async throws {
+        var setup = try setup(page: .success(try Self.page("jsonld-product-3dmodel")))
+        let finisher = StandInFinisher(legsFound: false)
+        setup.services.finisher = finisher
+        let job = job(setup)
+        let review = try await job.read(extractionModel: nil)
+        let entry = try #require(await job.findModel().entry)
+        let swatch = URL(string: "https://img.example.com/swatches/made-up-snow.jpg")!
+        setup.transport.stub(swatch.absoluteString, .file(try photoFile("swatch.png")))
+        var listing = review.listing
+        listing.selection = SelectionPhotoMatchTests.rightSnowWalnut
+        listing.swatches = [swatch]
+        listing.swatchMeters = 0.1016
+        let work = folder.appending(path: "finish")
+        let finish = await ListingJob.finish(
+            entry, selection: listing.selection, listing: listing, kind: .sectional, mirror: false,
+            services: setup.services, workFolder: work)
+        guard case .swatch(let file, let meters)? = finisher.requests.last?.upholstery else {
+            Issue.record("expected the swatch in the request")
+            return
+        }
+        #expect(meters == 0.1016 && file.path.hasPrefix(work.path))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(finish.notes == [FinishPlan.noLegsSentence])
+        #expect(finish.available == [.upholstery])
+        #expect(finish.applied.map(\.part) == [.upholstery])
+        #expect(finish.applied.first?.source == .swatch(url: swatch.absoluteString))
+        // Finishing again reads the swatch already downloaded.
+        _ = await ListingJob.finish(
+            entry, selection: listing.selection, listing: listing, kind: .sectional, mirror: false,
+            parts: [.upholstery], services: setup.services, workFolder: work)
+        #expect(setup.transport.requests.filter { $0.url == swatch }.count == 1)
+        #expect(finisher.requests.last?.legs == nil)
     }
 
     @Test func pageModelIsCataloged() async throws {

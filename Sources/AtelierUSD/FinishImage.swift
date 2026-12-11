@@ -5,8 +5,8 @@
     import UniformTypeIdentifiers
 
     /// A texture's pixels read and written as 8-bit RGBA, rows from the top, in sRGB, through ImageIO.
-    enum FinishImage {
-        static func read(_ url: URL) -> (width: Int, height: Int, rgba: [UInt8])? {
+    public enum FinishImage {
+        public static func read(_ url: URL) -> (width: Int, height: Int, rgba: [UInt8])? {
             guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
                 let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width > 0, image.height > 0,
                 let space = CGColorSpace(name: CGColorSpace.sRGB)
@@ -26,7 +26,7 @@
         }
 
         @discardableResult
-        static func writePNG(_ rgba: [UInt8], width: Int, height: Int, to url: URL) -> Bool {
+        public static func writePNG(_ rgba: [UInt8], width: Int, height: Int, to url: URL) -> Bool {
             var pixels = rgba
             guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return false }
             let image = pixels.withUnsafeMutableBytes { raw -> CGImage? in

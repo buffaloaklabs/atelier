@@ -81,6 +81,9 @@ public struct ProductListing: Codable, Sendable, Equatable {
     /// The page's swatch images of the selection's fabric: square, inside a control or not among the photos, their alt
     /// text or file name naming the fabric (decision 542). `nil` in listings read before it.
     public var swatches: [URL]?
+    /// The swatch's width as the page states it ("Swatch size: 4\" x 4\""), in meters (decision 547); `nil` when it
+    /// does not.
+    public var swatchMeters: Double?
 
     /// The most photos kept: 24.
     public static let maximumPhotos = 24
@@ -90,8 +93,9 @@ public struct ProductListing: Codable, Sendable, Equatable {
         dimensions: StructuredDimensions = StructuredDimensions(), price: ReadValue<Money>? = nil,
         pageModels: [PageModelLink] = [], photos: [URL] = [], productURL: String, visibleText: String = "",
         notes: [String] = [], selection: ProductSelection? = nil, photoTexts: [String: String]? = nil,
-        swatches: [URL]? = nil
+        swatches: [URL]? = nil, swatchMeters: Double? = nil
     ) {
+        self.swatchMeters = swatchMeters
         self.name = name
         self.maker = maker
         self.identifiers = identifiers

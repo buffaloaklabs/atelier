@@ -442,6 +442,8 @@
         @ObservationIgnored var capturePreviewTask: Task<Void, Never>?
         /// The working model loaded for the preview.
         @ObservationIgnored var capturePreview: ModelPreview?
+        /// A listing's model before its finishes, drawn small beside the finished one (decision 547).
+        @ObservationIgnored var captureBeforePreview: ModelPreview?
         /// A pending model being attached to the piece just saved.
         @ObservationIgnored var pendingAttach: Task<Void, Never>?
 

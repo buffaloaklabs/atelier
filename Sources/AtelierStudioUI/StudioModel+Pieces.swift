@@ -282,6 +282,8 @@
             if state.pieceID == nil { draft.selection = state.selection }
             // A model mirrored to the hand chosen says so on the piece (decision 545).
             if state.pendingModel?.listing?.mirrored == true { draft.mirrored = true }
+            // So do the finishes baked onto it (decision 547).
+            if let applied = state.pendingModel?.listing?.applied, !applied.isEmpty { draft.finishes = applied }
             let saved: Piece
             do {
                 if let id = state.pieceID, let stored = pieces.first(where: { $0.id == id }) {

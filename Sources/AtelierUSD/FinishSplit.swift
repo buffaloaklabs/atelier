@@ -32,6 +32,11 @@ public enum FinishSplit {
     /// An upholstery patch under this share of the largest one, bordered mostly by wood, is wood (decision 546).
     public static let detachedUpholsteryShare: Float = 0.1
 
+    /// What the split says when it finds no legs, or no upholstery (decision 547).
+    public static let noLegsSentence = "Drawing Room found no legs on this model, so the leg finish was not applied."
+    public static let noUpholsterySentence =
+        "Drawing Room found no upholstery on this model, so the fabric was not applied."
+
     public struct Result: Sendable {
         /// Each triangle's part; `nil` keeps its color.
         public var parts: [AppliedFinish.Part?]
@@ -87,7 +92,7 @@ public enum FinishSplit {
                 label[k] = .wood
             }
         } else {
-            notes.append("No legs were found, so the legs' finish is not applied.")
+            notes.append(noLegsSentence)
         }
 
         // Upholstery: the largest cluster of the body's colors, and those near it.
@@ -143,7 +148,7 @@ public enum FinishSplit {
             case .upholstery: .upholstery
             }
         }
-        if !parts.contains(.upholstery) { notes.append("No upholstery was found, so the fabric is not applied.") }
+        if !parts.contains(.upholstery) { notes.append(noUpholsterySentence) }
         return Result(parts: parts, legTop: legTop, legClusters: legClusters, notes: notes)
     }
 

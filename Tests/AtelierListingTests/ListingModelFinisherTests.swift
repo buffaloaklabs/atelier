@@ -33,5 +33,48 @@
             }
             #expect(try Data(contentsOf: working) == bytes)
         }
+
+        /// A swatch request bakes the made-up stool's seat and its legs, and reports the swatch's color; a photo request
+        /// gives its fabric's color to the weave (decision 547).
+        @Test func aSwatchAndAPhotoAreReadForTheFabric() async throws {
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let model = folder.appending(path: "stool.usdz")
+            try SyntheticFinishModel.write(.leggedStool(.init()), to: model)
+            // A made-up swatch: a plain blue weave of two tones.
+            let side = 64
+            var rgba = [UInt8](repeating: 255, count: side * side * 4)
+            for i in 0..<(side * side) {
+                let dark = (i % side + i / side) % 2 == 0
+                (rgba[i * 4], rgba[i * 4 + 1], rgba[i * 4 + 2]) = dark ? (40, 60, 120) : (60, 90, 160)
+            }
+            let swatch = folder.appending(path: "swatch.png")
+            #expect(FinishImage.writePNG(rgba, width: side, height: side, to: swatch))
+            let walnut = try #require(LabColor(srgbHex: "5D402B"))
+            let finished = try await ListingModelFinisher().finish(
+                working: model, full: nil,
+                request: FinishRequest(
+                    mirror: false, frontTurnDegrees: 0, upholstery: .swatch(file: swatch, meters: 0.1), legs: walnut),
+                workFolder: folder.appending(path: "work"))
+            #expect(finished.recolored == [.upholstery, .legs] && finished.notes.isEmpty)
+            let color = try #require(finished.fabricColor)
+            #expect(color.b < -20)
+            let photo = try await ListingModelFinisher().finish(
+                working: model, full: nil,
+                request: FinishRequest(mirror: false, frontTurnDegrees: 0, upholstery: .photo(file: swatch)),
+                workFolder: folder.appending(path: "work"))
+            #expect(photo.recolored == [.upholstery] && photo.fabricColor != nil)
+            // A file that is not an image is said, and the legs still finish.
+            let broken = folder.appending(path: "broken.png")
+            try Data("not an image".utf8).write(to: broken)
+            let unread = try await ListingModelFinisher().finish(
+                working: model, full: nil,
+                request: FinishRequest(
+                    mirror: false, frontTurnDegrees: 0, upholstery: .swatch(file: broken, meters: nil), legs: walnut),
+                workFolder: folder.appending(path: "work"))
+            #expect(unread.recolored == [.legs])
+            #expect(unread.notes == ["The page's swatch could not be read, so the model keeps its fabric."])
+        }
     }
 #endif

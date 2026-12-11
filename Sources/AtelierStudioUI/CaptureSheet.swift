@@ -72,6 +72,20 @@
                     } else {
                         ProgressView().controlSize(.small)
                     }
+                    if let before = placing.before {
+                        VStack(spacing: 2) {
+                            Image(decorative: before, scale: 2).resizable().scaledToFit()
+                            Text("Before").font(.caption2).foregroundStyle(.secondary)
+                        }
+                        .padding(6)
+                        .frame(width: 150, height: 120)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.97)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(white: 0.8)))
+                        .padding(8)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("The model before its finishes")
+                    }
                 }
                 .frame(width: 480, height: 300)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -114,6 +128,17 @@
                             ) { model.mirrorPlacingModel() }
                             .controlSize(.small)
                             .help("Mirror the model across its own left and right, for the other hand")
+                        }
+                    }
+                    ForEach(AppliedFinish.Part.allCases, id: \.self) { part in
+                        if listing.available.contains(part), let line = FinishPlan.line(part, choice: listing.choice) {
+                            Toggle(
+                                isOn: Binding(
+                                    get: { listing.parts.contains(part) }, set: { _ in model.toggleFinish(part) })
+                            ) {
+                                Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .toggleStyle(.checkbox)
                         }
                     }
                     ForEach(Array(state.notes.enumerated()), id: \.offset) { _, note in

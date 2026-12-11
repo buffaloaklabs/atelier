@@ -155,7 +155,31 @@ public enum ListingParser {
             name: name, maker: maker, identifiers: identifiers.sorted(), dimensions: dimensions, price: price,
             pageModels: models, photos: collected.photos, productURL: productURL, visibleText: page.visibleText,
             notes: notes, selection: selection, photoTexts: collected.photos.isEmpty ? nil : collected.texts,
-            swatches: selection == nil ? nil : collected.swatches)
+            swatches: selection == nil ? nil : collected.swatches,
+            swatchMeters: selection == nil ? nil : swatchMeters(page.visibleText))
+    }
+
+    /// The width of the page's fabric swatch, from the first line naming a swatch's size or measure ("Swatch size: 4\"
+    /// x 4\"", "Swatches measure 10 x 10 cm"): its first length, at most 1 m (decision 547).
+    static func swatchMeters(_ text: String) -> Double? {
+        for line in text.split(whereSeparator: \.isNewline) where line.count <= 200 {
+            let lower = line.lowercased()
+            guard let found = lower.range(of: "swatch") else { continue }
+            let rest = lower[found.upperBound...]
+            guard rest.contains("size") || rest.contains("measure") || rest.contains(":") else { continue }
+            let run = rest.drop { !$0.isNumber }
+            guard !run.isEmpty else { continue }
+            // "4\" x 4\"" and "10 x 10 cm": the first side, with the run's unit when the side has none.
+            let sides = run.split(whereSeparator: { $0 == "x" || $0 == "×" }).map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }
+            guard let first = sides.first else { continue }
+            let unit = sides.last.map { String($0.drop { $0.isNumber || $0 == "." || $0 == " " }) } ?? ""
+            for candidate in [first, first + " " + unit] {
+                if let meters = ProductDimensions.length(candidate), meters <= 1 { return meters }
+            }
+        }
+        return nil
     }
 
     // MARK: JSON-LD

@@ -12,6 +12,15 @@ struct ListingParserTests {
         return try JSONDecoder().decode(ProductPage.self, from: Data(contentsOf: url))
     }
 
+    @Test func aStatedSwatchSizeIsRead() throws {
+        let inches = try #require(ListingParser.swatchMeters("Free swatches\nSwatch size: 4\" x 4\"\nShips in 3 days"))
+        #expect(abs(inches - 0.1016) < 1e-9)
+        let centimeters = try #require(ListingParser.swatchMeters("Our swatches measure 10 x 10 cm"))
+        #expect(abs(centimeters - 0.10) < 1e-9)
+        #expect(ListingParser.swatchMeters("Order a free swatch today") == nil)
+        #expect(ListingParser.swatchMeters("Overall: 84\" W x 38\" D") == nil)
+    }
+
     @Test func jsonLDProductAnd3DModel() throws {
         let listing = ListingParser.parse(try ListingParserTests.page("jsonld-product-3dmodel"))
         #expect(listing.name == "Made-Up Lounge Chair")

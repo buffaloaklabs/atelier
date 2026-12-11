@@ -34,7 +34,7 @@
         @Test func aModelWithoutLegsHasNoLegPart() {
             let (pouf, result) = Self.split(.pouf)
             #expect(result.legTop == nil && !result.parts.contains(.legs))
-            #expect(result.notes.contains("No legs were found, so the legs' finish is not applied."))
+            #expect(result.notes.contains(FinishSplit.noLegsSentence))
             #expect(pouf.triangles(.trim).allSatisfy { result.parts[$0] == nil })
         }
 

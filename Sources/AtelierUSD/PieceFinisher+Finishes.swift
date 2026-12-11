@@ -43,7 +43,13 @@
             let baked = FinishBake.bake(
                 target.texture, mesh: target.mesh, parts: split.parts, upholstery: request.upholstery,
                 legs: request.legs, parallel: true)
-            var result = Finishing(applied: baked.applied, notes: split.notes, legTop: split.legTop)
+            // Say only what was asked for and not found.
+            var notes: [String] = []
+            if request.legs != nil, !split.parts.contains(.legs) { notes.append(FinishSplit.noLegsSentence) }
+            if request.upholstery != nil, !split.parts.contains(.upholstery) {
+                notes.append(FinishSplit.noUpholsterySentence)
+            }
+            var result = Finishing(applied: baked.applied, notes: notes, legTop: split.legTop)
             guard !baked.applied.isEmpty else { return result }
             let stem = target.textureURL.deletingPathExtension().lastPathComponent
             let written = target.textureURL.deletingLastPathComponent().appending(path: "\(stem)-finished.png")
