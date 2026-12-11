@@ -134,6 +134,15 @@ Capture supplies a room's geometry; the owner supplies what capture cannot tell,
 - **Nothing inferred in a person's place.** Every door imports without a swing and every room `unspecified`; MagicPlan's hinge and swing (from `orientation`) and its room type are `MagicPlanProposals` kept beside the room (decision 355). Values MagicPlan never had are `UnconfirmedValue`s to measure (decision 356). A room that does not validate, such as one whose opening rises above its ceiling, is kept with its problems, never clamped (decision 357).
 - `atelier capture magicplan` runs the importer from the command line; `OwnersPlanTests` checks it against the owner's own plan when `ATELIER_MAGICPLAN_ORACLE_PLAN` names one (decision 359).
 
+#### MagicPlan furniture as owned pieces
+
+Each `<furniture>` in `plan.xml` can become a catalog piece marked Owned (decisions 570 to 578); nothing places it in a room.
+
+- **Reading.** `MagicPlanPlanFile` reads `<furniture>` only as a direct child of a floor or a room. `MagicPlanFurniture` takes its type from the element's `symbolId`, else from the floor-level instance its `symbolInstance` names, and its stable ID from that instance's `uid`, else the element's `uid`, else the floor's `uid` and the instance's `id`. Furniture with no type, no ID, a repeated ID, or a width or depth that is not a length up to 6 m is left out with its reason (decision 571).
+- **Kinds.** `MagicPlanFurnitureKinds` maps a MagicPlan type, matched exactly after lowercasing, to a `FurnitureKind` and the words a name starts with, or to "not a piece" for a fixture of the house. Any other type is unmapped: listed with its count, never guessed (decision 573).
+- **Pieces.** `FurnitureImportPlan` names each piece `<words> · <room>` (the floor's name outside any room), numbered past names already taken, with the furniture's width and depth, the file's height or the kind's typical middle, `heightUnconfirmed`, and `Piece.magicPlan` (furniture ID, type, floor, room). `PieceCatalog.addFurniture` adds them in one write and skips furniture a piece already records, so a second import adds only what is new (decisions 572, 574 to 576).
+- The import mode's Furniture row (decision 577) and `atelier pieces magicplan` run it; `OwnersPlanFurnitureTests` prints counts and types from the owner's plan when `ATELIER_MAGICPLAN_ORACLE_PLAN` names one (decision 578).
+
 ## Floor occupancy
 
 An item occupies the floor when its `mount` is `floor` and its kind is not `rug`. Rugs never collide. Two items collide only when their footprints penetrate by more than `containmentTolerance` (1 cm, measured as depth: the shortest move that separates them) and their height ranges, `elevation ..< elevation + height`, intersect, so a TV hung above a console clears it and items that touch stay touching when a room's walls are a fraction of a degree off the axes. Wall-mounted items hang flat on a wall; surface items rest on another item (a lamp on a table) or on the ceiling (a ceiling light).
