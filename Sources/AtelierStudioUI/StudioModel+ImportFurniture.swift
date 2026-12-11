@@ -60,8 +60,8 @@
                 notice = Notice(
                     message: count == 0
                         ? "Every piece of this furniture is already in the catalog."
-                        : "Added \(count) owned piece\(count == 1 ? "" : "s") from MagicPlan; each height is MagicPlan's, "
-                            + "to measure.")
+                        : "Added \(count) owned piece\(count == 1 ? "" : "s") from MagicPlan; measure each one's height."
+                )
                 reloadPieces()
             case .failure(let error):
                 notice = Notice(message: "The furniture could not be added: \(error.description)")

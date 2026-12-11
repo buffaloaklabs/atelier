@@ -271,30 +271,16 @@
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    Button(
-                        plan.additions.count == 1
-                            ? "Add 1 as an Owned Piece" : "Add \(plan.additions.count) as Owned Pieces"
-                    ) {
+                    Button(FurnitureDetails.addTitle(plan.additions.count)) {
                         Task { await model.addImportFurniture() }
                     }
                     .disabled(plan.additions.isEmpty || model.isAnswering)
                     Spacer()
                 }
                 if !plan.additions.isEmpty {
-                    Text("Each takes MagicPlan's width and depth. Its height is MagicPlan's, to measure.")
+                    Text("Each takes MagicPlan's width and depth; measure its height.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    ForEach(Array(plan.additions.enumerated()), id: \.offset) { _, piece in
-                        HStack {
-                            Text(piece.name).font(.callout)
-                            Spacer()
-                            Text(
-                                "\(Length.feetAndInches(piece.size.width)) × \(Length.feetAndInches(piece.size.depth))"
-                            )
-                            .font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                        }
-                    }
                 }
                 if plan.alreadyInCatalog > 0 {
                     Text(
@@ -313,9 +299,7 @@
                     group("Not furniture, not added", plan.notFurniture, note: nil)
                 }
                 if !plan.problems.isEmpty {
-                    DisclosureGroup(
-                        "\(plan.problems.count) left out", isExpanded: $showsProblems
-                    ) {
+                    DisclosureGroup("\(plan.problems.count) left out", isExpanded: $showsProblems) {
                         ForEach(Array(plan.problems.enumerated()), id: \.offset) { _, problem in
                             Text(problem)
                                 .font(.caption)
@@ -325,19 +309,47 @@
                     .font(.callout)
                     .foregroundStyle(colors.problem)
                 }
+                if !plan.additions.isEmpty {
+                    Text("To add").font(.callout.weight(.medium))
+                    ForEach(Array(plan.additions.enumerated()), id: \.offset) { _, piece in
+                        HStack {
+                            Text(piece.name).font(.callout)
+                            Spacer()
+                            Text(
+                                "\(Length.feetAndInches(piece.size.width)) × \(Length.feetAndInches(piece.size.depth))"
+                            )
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                }
             }
             .padding(12)
+        }
+
+        /// "Add 9 as Owned Pieces", "Add 1 as an Owned Piece", or "Nothing to Add".
+        static func addTitle(_ count: Int) -> String {
+            switch count {
+            case 0: "Nothing to Add"
+            case 1: "Add 1 as an Owned Piece"
+            default: "Add \(count) as Owned Pieces"
+            }
         }
 
         private func group(_ title: String, _ types: [FurnitureImportPlan.TypeCount], note: String?) -> some View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.callout.weight(.medium))
                 ForEach(types) { type in
-                    HStack {
-                        Text(FurnitureDetails.label(type))
-                            .font(.caption)
-                            .lineLimit(1)
-                            .truncationMode(.middle)
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(type.type)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if let note = FurnitureDetails.note(type) {
+                                Text(note).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
                         Spacer()
                         Text("× \(type.count)").font(.caption.monospacedDigit())
                     }
@@ -348,11 +360,10 @@
             }
         }
 
-        /// MagicPlan's type, with the table's words for a fixture or a note for a library symbol.
-        static func label(_ type: FurnitureImportPlan.TypeCount) -> String {
-            if type.isLibrarySymbol { return "\(type.type) (named only in MagicPlan)" }
-            if let words = type.words { return "\(type.type) (\(words.lowercased()))" }
-            return type.type
+        /// What a type is, under it: "Named only in MagicPlan" for a library symbol, the table's words for a fixture.
+        static func note(_ type: FurnitureImportPlan.TypeCount) -> String? {
+            if type.isLibrarySymbol { return "Named only in MagicPlan" }
+            return type.words
         }
     }
 

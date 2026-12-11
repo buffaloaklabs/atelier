@@ -48,6 +48,11 @@
             layOut(AnnotationCanvas(model: model))
             model.selectImportFurniture()
             layOut(StudioWindow(model: model))
+            #expect(FurnitureDetails.addTitle(0) == "Nothing to Add")
+            #expect(FurnitureDetails.addTitle(1) == "Add 1 as an Owned Piece")
+            #expect(
+                FurnitureDetails.note(try #require(model.importFurniture?.plan.unmapped.first))
+                    == "Named only in MagicPlan")
             #expect(
                 FurnitureRow.summary(try #require(model.importFurniture).plan)
                     == "16 pieces · 2 types with no kind · 4 left out")
