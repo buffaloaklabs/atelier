@@ -115,10 +115,28 @@
                     FoundRoomRow(found: review.record.rooms[index], isSelected: index == review.selectedRoom)
                         .contentShape(Rectangle())
                         .onTapGesture { model.selectFoundRoom(index) }
+                        .contextMenu { menu(for: index) }
                 }
             }
             Divider().padding(.top, 8)
             selected
+        }
+
+        /// A found room's menu on a right click: Add to House… and Skip for that room, which it selects first
+        /// (decision 590).
+        @ViewBuilder
+        private func menu(for index: Int) -> some View {
+            let found = review.record.rooms[index]
+            Button("Add to House…") {
+                model.selectFoundRoom(index)
+                adding = AddRoomForm(index: index, found: found)
+            }
+            .disabled(!found.canAdd || model.isAnswering)
+            Button("Skip") {
+                model.selectFoundRoom(index)
+                model.skipFoundRoom(index)
+            }
+            .disabled(found.isAdded || found.status == .skipped)
         }
 
         @ViewBuilder
