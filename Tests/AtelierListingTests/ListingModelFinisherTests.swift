@@ -37,6 +37,29 @@
             await #expect(throws: ModelFinishError.canceled) { try await task.value }
         }
 
+        /// A full model whose split finds other parts than the working model's is left out, and said (decision 563):
+        /// the working model a stool with legs, the full one a pouf without.
+        @Test func aFullModelSplitUnlikeTheWorkingOneIsLeftOut() async throws {
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: "work"), withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let working = folder.appending(path: "stool.usdz")
+            try SyntheticFinishModel.write(.leggedStool(.init()), to: working)
+            let full = folder.appending(path: "pouf.usdz")
+            try SyntheticFinishModel.write(.pouf, to: full)
+            let finished = try await ListingModelFinisher().finish(
+                working: working, full: full,
+                request: FinishRequest(
+                    mirror: false, frontTurnDegrees: 0, legs: try #require(LabColor(srgbHex: "5D402B"))),
+                workFolder: folder.appending(path: "work"))
+            #expect(finished.recolored == [.legs] && finished.full == nil)
+            #expect(
+                finished.notes.contains(
+                    "The full-detail model was left out: its parts were found unlike the working model's, so its "
+                        + "finish would differ."))
+        }
+
         @Test func bothModelsAreMirroredIntoTheWorkFolder() async throws {
             let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             try FileManager.default.createDirectory(

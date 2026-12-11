@@ -75,6 +75,23 @@
             #expect(result.notes == ["The model has no color texture to finish."])
         }
 
+        /// A texture outside the model's folder is neither read nor rewritten (decision 558).
+        @Test func aTextureOutsideTheModelIsNotFinished() throws {
+            let (folder, url) = try Self.written(.leggedStool(.init()))
+            let root = try ModelConverter.extract(url, into: folder.appending(path: "layers"))
+            let stage = try USDStage.open(root)
+            let target = try PieceFinisher.target(in: stage, root: root).get()
+            let outside = folder.appending(path: "outside.png")
+            try FileManager.default.copyItem(at: target.textureURL, to: outside)
+            stage.attribute(at: target.fileAttribute).setValue(USDLayer.AssetPath("../outside.png"))
+            try stage.save()
+            guard case .failure(let refusal) = PieceFinisher.target(in: try USDStage.open(root), root: root) else {
+                Issue.record("expected a refusal")
+                return
+            }
+            #expect(refusal.sentence == "The model's color texture is outside the model, so it is not finished.")
+        }
+
         @Test func twoMaterialsAreNotFinished() throws {
             let (folder, url) = try Self.written(.twoMaterials)
             let result = try PieceFinisher.finish(
