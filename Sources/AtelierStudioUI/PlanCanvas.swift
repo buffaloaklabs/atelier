@@ -42,8 +42,8 @@
         let drag: Drag?
         /// The part of the scene fitted to the view, for a full plan; the whole canvas when `nil` (decision 298).
         let region: PlanScene.Rect?
-        /// The selected item, drawn in the selection style.
-        let selectedItemID: String?
+        /// The selected items, drawn in the selection style (decision 620).
+        let selectedItemIDs: Set<String>
 
         @Environment(\.colorScheme) private var colorScheme
         @Environment(\.studioAppearance) private var appearance
@@ -53,7 +53,7 @@
 
         init(
             scene: PlanScene, detail: Detail = .full, zoom: Double = 1, pan: CGSize = .zero, drag: Drag? = nil,
-            region: PlanScene.Rect? = nil, selectedItemID: String? = nil
+            region: PlanScene.Rect? = nil, selectedItemIDs: Set<String> = []
         ) {
             self.scene = scene
             self.detail = detail
@@ -61,7 +61,7 @@
             self.pan = pan
             self.drag = drag
             self.region = region
-            self.selectedItemID = selectedItemID
+            self.selectedItemIDs = selectedItemIDs
         }
 
         /// The theme a scene is drawn in: the blueprint one `StudioColors` resolves, or a classic scene's own.
@@ -74,7 +74,8 @@
         var body: some View {
             let theme = PlanCanvas.theme(for: scene, colorScheme: colorScheme, appearance: appearance)
             let painter = PlanPainter(
-                scene: scene, detail: detail, theme: theme, drag: drag, fitted: region, selectedItemID: selectedItemID,
+                scene: scene, detail: detail, theme: theme, drag: drag, fitted: region,
+                selectedItemIDs: selectedItemIDs,
                 tiles: tiles, backingScale: displayScale)
             Canvas { context, size in
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(PlanPainter.color(theme.background)))
@@ -93,8 +94,8 @@
         let floorBounds: PlanScene.Rect?
         /// The part of a full plan fitted to the view, in place of the whole canvas (decision 298).
         let fitted: PlanScene.Rect?
-        /// The selected item, drawn in `.selection` (decision 411).
-        let selectedItemID: String?
+        /// The selected items, drawn in `.selection` (decisions 411 and 620).
+        let selectedItemIDs: Set<String>
         /// Where the grid's tile is kept; `nil` draws no grid.
         let tiles: GridTileCache?
         /// The window's backing scale, at which the grid's tile is made.
@@ -102,7 +103,7 @@
 
         init(
             scene: PlanScene, detail: PlanCanvas.Detail, theme: PlanTheme, drag: PlanCanvas.Drag?,
-            fitted: PlanScene.Rect? = nil, selectedItemID: String? = nil, tiles: GridTileCache? = nil,
+            fitted: PlanScene.Rect? = nil, selectedItemIDs: Set<String> = [], tiles: GridTileCache? = nil,
             backingScale: Double = 2
         ) {
             self.scene = scene
@@ -110,7 +111,7 @@
             self.theme = theme
             self.drag = drag
             self.fitted = fitted
-            self.selectedItemID = selectedItemID
+            self.selectedItemIDs = selectedItemIDs
             self.tiles = tiles
             self.backingScale = backingScale
             let floor = scene.elements.filter { $0.style == .floor }.compactMap { PlanPainter.bounds($0.shape) }
@@ -252,7 +253,7 @@
 
         /// Whether the element is drawn in `.selection`: an item's own shape whose subject is selected.
         func isSelected(_ element: PlanScene.Element) -> Bool {
-            guard let selectedItemID, element.subject == selectedItemID,
+            guard let subject = element.subject, selectedItemIDs.contains(subject),
                 PlanPainter.selectableStyles.contains(element.style)
             else { return false }
             switch element.shape {
@@ -309,9 +310,9 @@
             }
         }
 
-        /// A text's halo: the surface beneath, or the selection's fill on the selected item (decision 411).
+        /// A text's halo: the surface beneath, or the selection's fill on a selected item (decision 411).
         func halo(of element: PlanScene.Element) -> PlanTheme.Color? {
-            if element.halo == .item, let selectedItemID, element.subject == selectedItemID {
+            if element.halo == .item, let subject = element.subject, selectedItemIDs.contains(subject) {
                 return theme.style(.selection).fill ?? theme.halo(on: element.halo)
             }
             return theme.halo(on: element.halo)

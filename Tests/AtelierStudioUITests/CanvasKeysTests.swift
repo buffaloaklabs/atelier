@@ -1,4 +1,5 @@
 #if os(macOS)
+    import AppKit
     import AtelierCore
     import Foundation
     import SwiftUI
@@ -16,6 +17,14 @@
             #expect(CanvasKeys.removes(key: .deleteForward, characters: "\u{F728}"))
             #expect(!CanvasKeys.removes(key: KeyEquivalent("r"), characters: "r"))
             #expect(!CanvasKeys.removes(key: .escape, characters: "\u{1B}"))
+        }
+
+        @Test func shiftOrCommandExtendsTheSelection() {
+            #expect(CanvasKeys.extendsSelection([.shift]))
+            #expect(CanvasKeys.extendsSelection([.command]))
+            #expect(CanvasKeys.extendsSelection([.shift, .option]))
+            #expect(!CanvasKeys.extendsSelection([]))
+            #expect(!CanvasKeys.extendsSelection([.option, .control]))
         }
 
         @Test func deleteIsOnOnlyWithASelectionOutsideATextField() async throws {

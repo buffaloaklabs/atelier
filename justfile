@@ -160,6 +160,9 @@ mac-app-shots:
         shot living-rect-invalid --fixture-house "$house" --room living-rect --layout chair-in-door-swing
         shot living-rect-dragging --fixture-house "$house" --room living-rect --layout good --reference no-lamps --drag armchair-1@3.35,0.75
         shot living-rect-improve --fixture-house "$house" --room living-rect --layout no-lamps --improve
+        # Several items selected (decision 624): the inspector's summary, and a drag moving two together.
+        shot living-rect-multi-select --fixture-house "$house" --room living-rect --layout good --select-items sofa-1,coffee-table-1,armchair-1
+        shot living-rect-group-drag --fixture-house "$house" --room living-rect --layout good --select-items armchair-1,side-table-1 --drag armchair-1@3.35,2.5
         shot living-rect-compare --fixture-house "$house" --room living-rect --layout good --compare-all --rule primaryWalkway
         shot living-l-shaped-style --fixture-house "$house" --room living-l-shaped --layout style-classical-symmetry --reference style-none
         shot living-rect-room-type --fixture-house "$house" --room living-rect --layout good --room-type unspecified

@@ -120,6 +120,9 @@
         var reduceTransparency = false
         /// `--select-item <item-id>`: select an item of the layout after it opens, as a click would.
         var selectItem: String?
+        /// `--select-items <id,id,…>`: select several items of the layout after it opens, as Shift-clicks would; with
+        /// `--drag` on one of them, the drag moves them together (decision 624).
+        var selectItems: [String]?
         /// `--import-capture <path>`: open the capture sheet over an object capture, a folder of photos or a `.usdz`, as
         /// Import Capture… would (decision 428).
         var importCapture: URL?
@@ -252,7 +255,8 @@
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (roomType != nil, "--room-type"),
-                    (selectItem != nil, "--select-item"), (dropPiece != nil, "--drop-piece"),
+                    (selectItem != nil, "--select-item"), (selectItems != nil, "--select-items"),
+                    (dropPiece != nil, "--drop-piece"),
                     (hoverPiece != nil, "--hover-piece"), (addToRoom != nil, "--add-to-room"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
@@ -546,6 +550,13 @@
                 case "--increase-contrast": options.increaseContrast = true
                 case "--reduce-transparency": options.reduceTransparency = true
                 case "--select-item": options.selectItem = try value(for: argument)
+                case "--select-items":
+                    let text = try value(for: argument)
+                    let ids = text.split(separator: ",", omittingEmptySubsequences: false).map {
+                        String($0).trimmingCharacters(in: .whitespaces)
+                    }
+                    guard ids.count >= 2, !ids.contains(where: \.isEmpty) else { throw .invalidValue(argument, text) }
+                    options.selectItems = ids
                 case "--import-capture": options.importCapture = try fileURL(for: argument)
                 case "--capture-processor":
                     let text = try value(for: argument)
@@ -602,6 +613,11 @@
             if options.selectItem != nil {
                 if options.layout == nil { throw .conflicting("--select-item", "without --layout") }
                 if options.compareAll { throw .conflicting("--select-item", "--compare-all") }
+            }
+            if options.selectItems != nil {
+                if options.selectItem != nil { throw .conflicting("--select-item", "--select-items") }
+                if options.layout == nil { throw .conflicting("--select-items", "without --layout") }
+                if options.compareAll { throw .conflicting("--select-items", "--compare-all") }
             }
             try options.checkImportOptions()
             // `--reshow-sidebar` acts only before a screenshot is written (decision 416).

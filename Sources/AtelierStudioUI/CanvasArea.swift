@@ -114,7 +114,7 @@
                     ZStack {
                         PlanCanvas(
                             scene: scene, zoom: PlanMapping.zoom, pan: PlanMapping.pan, drag: model.canvasDrag,
-                            region: model.canvasRegion, selectedItemID: model.selectedItemID)
+                            region: model.canvasRegion, selectedItemIDs: Set(model.selection.itemIDs))
                         ScaleNote(scene: scene, region: model.canvasRegion, size: geometry.size)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         if let hover = model.pieceDropHover {
@@ -193,7 +193,8 @@
                                 if model.pendingMountedKind != nil {
                                     Task { await model.placePending(at: point) }
                                 } else {
-                                    model.select(at: point)
+                                    model.select(
+                                        at: point, extending: CanvasKeys.extendsSelection(NSEvent.modifierFlags))
                                 }
                             }
                         })
@@ -219,7 +220,8 @@
                     guard let point = roomPoint(value.location, scene: scene, size: size) else { return }
                     let gesture = Vec2(x: value.startLocation.x, z: value.startLocation.y)
                     let start = roomPoint(value.startLocation, scene: scene, size: size)
-                    if model.gestureMoved(gesture, from: start, to: point) {
+                    let extending = CanvasKeys.extendsSelection(NSEvent.modifierFlags)
+                    if model.gestureMoved(gesture, from: start, to: point, extending: extending) {
                         focused = true
                         // Key events do not reach the app while AppKit tracks the drag, so Escape is watched apart.
                         escapeWatch.start { _ = model.escapePressed() }
@@ -259,7 +261,7 @@
         }
 
         private func nudge(_ offset: Vec2) -> KeyPress.Result {
-            guard model.selectedItemID != nil, !model.isDragging else { return .ignored }
+            guard !model.selection.isEmpty, !model.isDragging else { return .ignored }
             Task { await model.nudgeSelected(by: offset) }
             return .handled
         }
@@ -267,6 +269,13 @@
 
     /// The keys the canvas reads that SwiftUI's names miss.
     enum CanvasKeys {
+        /// Whether a click or drag adds to the selection rather than replacing it: Shift, or ⌘ as Finder has it
+        /// (decision 620). Read from `NSEvent.modifierFlags` when the gesture ends or begins, since SwiftUI's tap and
+        /// drag values carry no modifiers.
+        static func extendsSelection(_ flags: NSEvent.ModifierFlags) -> Bool {
+            flags.contains(.shift) || flags.contains(.command)
+        }
+
         /// Whether a key press removes the selection: the Mac's Delete key, which sends DEL (U+007F) rather than
         /// SwiftUI's `.delete` (backspace, U+0008), and Forward Delete.
         static func removes(key: KeyEquivalent, characters: String) -> Bool {

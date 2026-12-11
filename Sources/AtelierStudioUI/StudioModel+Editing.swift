@@ -31,21 +31,30 @@
         /// drawn scene has them (decision 256).
         var canvasDrag: PlanCanvas.Drag? {
             guard let preview = dragPreview, let drawn = dragSceneLayout ?? session?.layout else { return nil }
-            guard let itemID = draggedItemID, let moved = preview.item(itemID), let shown = drawn.item(itemID) else {
-                return nil
-            }
+            // Every mover moves by the same offset (decision 621), so the first one drawn in both gives it.
+            guard
+                let lead = draggedItemIDs.first(where: { preview.item($0) != nil && drawn.item($0) != nil }),
+                let moved = preview.item(lead), let shown = drawn.item(lead)
+            else { return nil }
             let ids = Set(
                 preview.items.filter { item in drawn.item(item.id).map { $0.position != item.position } ?? false }
                     .map(\.id))
-            return PlanCanvas.Drag(itemIDs: ids.union([itemID]), translation: moved.position - shown.position)
+            return PlanCanvas.Drag(itemIDs: ids.union(draggedItemIDs), translation: moved.position - shown.position)
         }
 
         // MARK: Selection
 
-        /// Selects the topmost item at a room point (`ItemHitTest`); nothing there clears the selection.
-        func select(at roomPoint: Vec2) {
+        /// Selects the topmost item at a room point (`ItemHitTest`) alone; nothing there clears the selection. With
+        /// `extending` (Shift or ⌘ held), the item is added to the selection, or taken out when it is in it, and a
+        /// click on empty floor changes nothing (decision 620).
+        func select(at roomPoint: Vec2, extending: Bool = false) {
             guard let layout = displayedLayout else { return }
-            selectedItemID = ItemHitTest.item(at: roomPoint, in: layout)
+            let hit = ItemHitTest.item(at: roomPoint, in: layout)
+            if extending {
+                if let hit { selection.toggle(hit) }
+            } else {
+                selectedItemID = hit
+            }
         }
 
         // MARK: The canvas's gesture
@@ -55,13 +64,13 @@
         /// room meters. A gesture canceled with Escape is ignored until it ends (`CanvasGestureState`, decision 266).
         /// Returns whether this move began the gesture.
         @discardableResult
-        func gestureMoved(_ gesture: Vec2, from start: Vec2?, to point: Vec2) -> Bool {
+        func gestureMoved(_ gesture: Vec2, from start: Vec2?, to point: Vec2, extending: Bool = false) -> Bool {
             switch canvasGesture.changed(gesture) {
             case .ignore:
                 return false
             case .begin:
                 if let start, let layout = displayedLayout, let id = ItemHitTest.item(at: start, in: layout) {
-                    beginDrag(itemID: id, at: start)
+                    beginDrag(itemID: id, at: start, extending: extending)
                 }
                 drag(to: point)
                 return true
@@ -95,8 +104,11 @@
 
         // MARK: Dragging
 
-        /// Starts dragging `itemID` from `roomPoint`. A locked item does not drag: the notice says how to unlock it.
-        func beginDrag(itemID: String, at roomPoint: Vec2) {
+        /// Starts dragging `itemID` from `roomPoint`. When `itemID` is selected the drag moves the whole selection;
+        /// otherwise it selects `itemID` alone, or with `extending` adds it, and moves the selection (decision 621). One
+        /// item moves alone, and a locked one does not drag; of several, `GroupMove.movers` move together, and locked
+        /// items stay put without holding the rest back. When nothing would move, the notice says how to unlock it.
+        func beginDrag(itemID: String, at roomPoint: Vec2, extending: Bool = false) {
             cancelDrag()
             cancelAdding()
             // The layout drawn, which holds a released drag's move until its commit lands, so grabbing the item again
@@ -104,10 +116,24 @@
             guard let selectedRoom, let activeVariant, let session, let base = displayedLayout,
                 let item = base.item(itemID)
             else { return }
-            selectedItemID = itemID
-            if item.locked {
-                notice = Notice(message: "\(itemID) is locked. Unlock it in the inspector to move it.")
-                return
+            if !selection.contains(itemID) {
+                if extending { selection.toggle(itemID) } else { selectedItemID = itemID }
+            }
+            let movers: [String]
+            if selection.count > 1 {
+                movers = GroupMove.movers(
+                    of: selection.itemIDs, in: base, tolerance: session.room.constants.restingTolerance)
+                guard !movers.isEmpty else {
+                    notice = Notice(
+                        message: "The selected items are locked, or carry a locked item. Unlock them to move them.")
+                    return
+                }
+            } else {
+                guard !item.locked else {
+                    notice = Notice(message: "\(itemID) is locked. Unlock it in the inspector to move it.")
+                    return
+                }
+                movers = [itemID]
             }
             let bounds = displayedScene?.bounds
             let checker = LiveChecker(room: session.room, profile: session.profile)
@@ -142,24 +168,27 @@
             }
             nextDragToken += 1
             drag = DragState(
-                token: nextDragToken, key: key, itemID: itemID, base: base, grab: roomPoint, start: item.position,
-                checker: checker,
-                listener: listener)
+                token: nextDragToken, key: key, itemID: itemID, movers: movers, base: base, grab: roomPoint,
+                checker: checker, listener: listener)
             draggedItemID = itemID
+            draggedItemIDs = movers
             rebuildSchedule = SceneRebuildSchedule()
             notice = nil
         }
 
-        /// Moves the dragged item by the pointer's offset from where the drag began, through `EditSession.preview`; an
-        /// accepted move is drawn and sent to the live checker, and a refused one keeps the last accepted preview.
+        /// Moves the dragged items by the pointer's offset from where the drag began, through `EditApplier`; an
+        /// accepted move is drawn and sent to the live checker, and a refused one keeps the last accepted preview. With
+        /// several items, one refused move refuses the whole position (decision 621).
         func drag(to roomPoint: Vec2) {
             guard var state = drag, let session, StudioModel.key(selectedRoom ?? "", activeVariant ?? "") == state.key
             else { return }
             state.pointer = roomPoint
-            let target = state.start + (roomPoint - state.grab)
-            let result = EditApplier.apply(
-                [.move(itemID: state.itemID, position: target)], to: state.base, in: session.room,
-                profile: session.profile)
+            let operations = GroupMove.operations(moving: state.movers, by: roomPoint - state.grab, in: state.base)
+            guard !operations.isEmpty else {
+                drag = state
+                return
+            }
+            let result = EditApplier.apply(operations, to: state.base, in: session.room, profile: session.profile)
             if let refusal = result.refused.first {
                 state.refusal = refusal
                 drag = state
@@ -199,7 +228,11 @@
                 showLatestRelease()
                 return nil
             }
-            guard let preview = state.preview, let item = preview.item(state.itemID), let session else {
+            let moves: [EditOperation] =
+                state.preview.map { preview in
+                    state.movers.compactMap { id in preview.item(id).map { .move(itemID: id, position: $0.position) } }
+                } ?? []
+            guard let preview = state.preview, !moves.isEmpty, let session else {
                 showLatestRelease()
                 return nil
             }
@@ -214,14 +247,15 @@
             if let dragBounds { scene.bounds = dragBounds }
             pendingReleases.append(
                 PendingRelease(
-                    token: state.token, key: state.key, itemID: state.itemID, position: item.position, layout: preview,
-                    report: report, scene: scene))
+                    token: state.token, key: state.key, operations: moves, layout: preview, report: report,
+                    scene: scene))
             showLatestRelease()
             // The variant the drag moved in: a layout chosen after the release (⌘]) does not take its move.
             let target = activeTarget
             return { [self] in
                 // The preview stays drawn until the commit lands, so the item does not jump back meanwhile.
-                _ = await self.apply(.move(itemID: state.itemID, position: item.position), to: target)
+                // Several items are one step, "Move 3 items", so one undo puts them all back (decision 622).
+                _ = await self.apply(moves, named: GroupMove.stepName("Move", count: moves.count), to: target)
                 self.pendingReleases.removeAll { $0.token == state.token }
                 // A later drag under way draws itself; otherwise the latest release still landing, or the session.
                 if self.drag == nil { self.showLatestRelease() }
@@ -257,8 +291,7 @@
             var layout = session.layout
             for release in pendingReleases where release.key == key {
                 let result = EditApplier.apply(
-                    [.move(itemID: release.itemID, position: release.position)], to: layout, in: session.room,
-                    profile: session.profile)
+                    release.operations, to: layout, in: session.room, profile: session.profile)
                 if let moved = result.layout, result.refused.isEmpty { layout = moved }
             }
             return layout
@@ -269,9 +302,11 @@
         func rebaseDrag(for key: String, session: EditSession) {
             guard var state = drag, state.key == key else { return }
             let base = projectedLayout(for: key, session: session)
-            guard base != state.base, let item = base.item(state.itemID) else { return }
+            let movers = state.movers.filter { base.item($0) != nil }
+            guard base != state.base, !movers.isEmpty else { return }
             state.base = base
-            state.start = item.position
+            state.movers = movers
+            draggedItemIDs = movers
             state.preview = nil
             // A check still in flight is of the old base: only checks of the moves made from here are shown.
             state.minimumGeneration = state.generation + 1
@@ -296,7 +331,7 @@
                 dragScene = nil
                 dragSceneLayout = nil
             }
-            // Grabbed at `grab` when the item stood at the old start: the same offset from the new start.
+            // Grabbed at `grab` when the items stood where the old base has them: the same offset from the new base.
             if let pointer = state.pointer { drag(to: pointer) }
         }
 
@@ -308,6 +343,7 @@
                 if let scale = pendingCanvasScale, canvasTextScaleTask == nil { canvasFitted(viewportScale: scale) }
             }
             draggedItemID = nil
+            draggedItemIDs = []
             state.checker.finish()
             state.listener.cancel()
             waitingRebuild?.cancel()
@@ -605,11 +641,31 @@
         }
 
         /// Moves the selection by `offset` meters from where it stands when the commit runs, one step each (the arrow
-        /// keys: 1″, or 1′ with Shift).
+        /// keys: 1″, or 1′ with Shift). Several items move together as one step, `GroupMove.movers` of them, locked
+        /// ones staying put (decision 621).
         func nudgeSelected(by offset: Vec2) async {
-            guard let id = selectedItemID, session?.layout.item(id) != nil else { return }
-            await apply(computing: { session in
-                session.layout.item(id).map { .move(itemID: id, position: $0.position + offset) }
+            if let id = selectedItemID {
+                guard session?.layout.item(id) != nil else { return }
+                await apply(computing: { session in
+                    session.layout.item(id).map { .move(itemID: id, position: $0.position + offset) }
+                })
+                return
+            }
+            let ids = selection.itemIDs
+            guard ids.count > 1, let session else { return }
+            let tolerance = session.room.constants.restingTolerance
+            guard !GroupMove.movers(of: ids, in: session.layout, tolerance: tolerance).isEmpty else {
+                notice = Notice(
+                    message: "The selected items are locked, or carry a locked item. Unlock them to move them.")
+                return
+            }
+            await apply(computingGroup: { session in
+                let movers = GroupMove.movers(of: ids, in: session.layout, tolerance: tolerance)
+                guard !movers.isEmpty else { return nil }
+                return (
+                    GroupMove.operations(moving: movers, by: offset, in: session.layout),
+                    GroupMove.stepName("Move", count: movers.count)
+                )
             })
         }
 
@@ -621,16 +677,37 @@
         /// Whether Delete removes the selection: an item is selected in the edited layout, no inspector text field has
         /// focus, no drag is under way, no repair or improvement sheet is up, and the window is not in Compare All.
         var canRemoveSelection: Bool {
-            guard let id = selectedItemID, mode == .edit, !isEditingText, !isDragging, repairProposal == nil,
-                improvementProposal == nil, sendState == nil
+            guard !selection.isEmpty, mode == .edit, !isEditingText, !isDragging, repairProposal == nil,
+                improvementProposal == nil, sendState == nil, let layout = session?.layout
             else { return false }
-            return session?.layout.item(id) != nil
+            return selection.itemIDs.contains { layout.item($0) != nil }
         }
 
-        /// Removes the selection (and what rests on it); the selection clears when the removal applies.
+        /// Removes the selection (and what rests on it); the selection clears when the removal applies. Several items
+        /// are removed as one step, "Remove 3 items"; a locked one, or one carrying a locked item, is kept, selected,
+        /// and the notice names it (decision 623).
         func removeSelected() async {
-            guard let id = selectedItemID, session?.layout.item(id) != nil else { return }
-            if case .applied = await apply(.remove(itemID: id)), selectedItemID == id { selectedItemID = nil }
+            if let id = selectedItemID {
+                guard session?.layout.item(id) != nil else { return }
+                if case .applied = await apply(.remove(itemID: id)), selectedItemID == id { selectedItemID = nil }
+                return
+            }
+            let ids = selection.itemIDs
+            guard ids.count > 1, let layout = session?.layout, let tolerance = session?.room.constants.restingTolerance
+            else { return }
+            let removed = GroupMove.movers(of: ids, in: layout, tolerance: tolerance)
+            let held = GroupMove.held(of: ids, in: layout, tolerance: tolerance)
+            guard !removed.isEmpty else {
+                notice = Notice(
+                    message: "The selected items are locked, or carry a locked item. Unlock them to remove them.")
+                return
+            }
+            let outcome = await apply(
+                removed.map { .remove(itemID: $0) }, named: GroupMove.stepName("Remove", count: removed.count))
+            guard case .applied = outcome else { return }
+            if !held.isEmpty {
+                notice = Notice(message: "Kept \(GroupMove.list(held)), locked or carrying a locked item.")
+            }
         }
 
         /// Gives the selection a new size from text typed in feet and inches (`Length.parse`); `nil` or empty keeps a
