@@ -6,7 +6,8 @@
     /// Fetches a page's own models and prepares the best (decisions 437, 438 and 440): links in P11's order, at most
     /// `maximumCandidates` downloaded, each at most `maximumBytes`. Each USDZ is tried alone; the GLBs that convert are
     /// prepared together as levels of detail, as IKEA's are. A GLB compressed with Draco is first rewritten as a plain
-    /// GLB in the work folder (`DracoGLB`, decision 516), since Apple's tools cannot read Draco. A candidate's failure
+    /// GLB in the work folder (`DracoGLB`, decision 516), since Apple's tools cannot read Draco, and a GLB whose textures are WebP has them rewritten as PNG (`WebPGLB`,
+    /// decision 598). A candidate's failure
     /// is a sentence and the next is tried.
     public struct ListingModelPreparer: ModelPreparing {
         public static let maximumCandidates = 8
@@ -60,6 +61,19 @@
                     try? FileManager.default.removeItem(at: downloaded)
                     file = decoded
                 }
+                if ModelConverter.kind(of: file) == .glb, WebPGLB.declaresWebP(file) {
+                    let rewritten = workFolder.appending(path: "png-\(index).glb")
+                    do {
+                        try WebPGLB.rewrite(file, to: rewritten)
+                    } catch {
+                        notes.append(
+                            "\(Self.what(link)) (\(name)) has WebP textures that could not be rewritten: "
+                                + error.description)
+                        continue
+                    }
+                    try? FileManager.default.removeItem(at: file)
+                    file = rewritten
+                }
                 progress("Converting \(name)…")
                 do {
                     let probe = workFolder.appending(path: "probe-\(index)")
@@ -112,6 +126,17 @@
                     let reason = (error as? DracoGLBError)?.description ?? error.localizedDescription
                     throw .noUsableModel(["The model uses Draco compression and could not be decoded: \(reason)"])
                 }
+            }
+            if ModelConverter.kind(of: file) == .glb, WebPGLB.declaresWebP(file) {
+                let rewritten = workFolder.appending(path: "png.glb")
+                do {
+                    try FileManager.default.createDirectory(at: workFolder, withIntermediateDirectories: true)
+                    try WebPGLB.rewrite(file, to: rewritten)
+                } catch {
+                    let reason = (error as? DracoGLBError)?.description ?? error.localizedDescription
+                    throw .noUsableModel(["The model's WebP textures could not be rewritten: \(reason)"])
+                }
+                file = rewritten
             }
             do {
                 let prepared = try LevelsOfDetail.prepare(candidates: [file], workFolder: workFolder)
