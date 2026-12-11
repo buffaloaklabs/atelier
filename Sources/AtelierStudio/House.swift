@@ -6,7 +6,7 @@ import Foundation
 ///
 /// `house.json` is written whole with `ContractCoding.encoder` through an atomic replace, and read again for every
 /// question, so nothing here caches it. Every read-modify-write of it (`openOrCreate`'s first write, `addRoom`, `rename`,
-/// `moveRoom`) holds an exclusive `flock` on `<house>/.lock`, so two writers, in one process or two, never lose each
+/// `moveRoom`, `removeRoom`) holds an exclusive `flock` on `<house>/.lock`, so two writers, in one process or two, never lose each
 /// other's change (decision 472); a plain read takes no lock, since the replace is atomic. Each room's package keeps its
 /// own locks (`ProjectStore`). A `house.json` with a newer `schemaVersion` than this build reads is refused, never
 /// guessed at.
@@ -198,7 +198,7 @@ public struct House: Sendable {
         url.appending(path: "\(slug).\(House.packageExtension)")
     }
 
-    private func write(_ manifest: HouseManifest) throws(HouseError) {
+    func write(_ manifest: HouseManifest) throws(HouseError) {
         do {
             let data = try ContractCoding.encoder.encode(manifest) + Data("\n".utf8)
             try data.write(to: manifestURL, options: [.atomic])
@@ -242,6 +242,11 @@ public enum HouseError: Error, Sendable, Equatable, CustomStringConvertible {
     case store(ProjectStoreError)
     /// A house's new name is empty once trimmed of whitespace.
     case emptyName
+    /// A room's package could not be moved to the Trash; `house.json` lists the room again (decision 721).
+    case trashFailed(slug: String, reason: String)
+    /// A room's package could not be moved to the Trash, and `house.json`, already written without it, could not be
+    /// written back: the package is still at `path`, and the house no longer lists it (decision 721).
+    case trashFailedUnlisted(slug: String, path: String, reason: String)
 
     public var description: String {
         switch self {
@@ -259,6 +264,11 @@ public enum HouseError: Error, Sendable, Equatable, CustomStringConvertible {
             "The house has no room '\(slug)'."
         case .store(let error):
             error.description
+        case .trashFailed(let slug, let reason):
+            "The room '\(slug)' could not be moved to the Trash, so it is still in the house: \(reason)"
+        case .trashFailedUnlisted(let slug, let path, let reason):
+            "The room '\(slug)' could not be moved to the Trash (\(reason)), and the house no longer lists it. Its "
+                + "folder is still at \(path)."
         }
     }
 }

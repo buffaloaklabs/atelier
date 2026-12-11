@@ -128,6 +128,10 @@
             .background {
                 Color.clear.sheet(isPresented: $model.showsGenerationSettings) { GenerationSettingsSheet(model: model) }
             }
+            // Delete Room…'s confirmation, from a room's row or the File menu (decision 722).
+            .background {
+                Color.clear.modifier(RoomDeletionDialog(model: model))
+            }
             // Delete Piece…'s confirmation from a piece's row; the piece sheet shows its own (decision 665).
             .background {
                 Color.clear.modifier(PieceDeletionDialog(model: model, onPieceSheet: false))

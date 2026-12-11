@@ -255,6 +255,13 @@
                         model.requestPieceDeletion(pieceID)
                     }
                 }
+                if let slug = options.deleteRoom {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        model.requestRoomDeletion(slug)
+                    }
+                }
                 if let roomType = options.roomType {
                     let previous = pendingEdit
                     pendingEdit = Task {
@@ -601,6 +608,8 @@
                 model.makeAnchoredViewer = make
             }
             // A made-up processor under `--capture-processor`, so the launch runs no photogrammetry (decision 428).
+            // Deleted rooms go to the Trash (decision 720); the launch's `--delete-room` only asks.
+            model.roomTrash = SystemTrash()
             if let mode = options.captureProcessor {
                 model.captureProcessor = StandInCaptureProcessor(mode)
             } else {

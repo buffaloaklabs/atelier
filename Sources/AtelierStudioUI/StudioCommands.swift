@@ -49,6 +49,9 @@
                     Button("Rename House…") { launch.model?.openRenameHouse() }
                         .disabled(launch.model?.canRenameHouse != true)
                 }
+                // The selected room, after its confirmation (decision 720).
+                Button("Delete Room…") { launch.model?.requestSelectedRoomDeletion() }
+                    .disabled(launch.model?.canDeleteSelectedRoom != true)
                 // The layout as it stands, written as USDZ wherever the save panel says (decision 392).
                 Button("Export USDZ…") {
                     if let model = launch.model { ExportPanel.run(model) }

@@ -4,7 +4,8 @@
     import SwiftUI
 
     /// The house's rooms, each with how many things it still needs from a person, its pieces (`PiecesSection`) and its
-    /// imports (`ImportsSection`). A room with things to fill in offers Fill In Room Details… on a secondary click.
+    /// imports (`ImportsSection`). A room with things to fill in offers Fill In Room Details… on a secondary click, and every
+    /// room Delete Room… (decision 720).
     struct Sidebar: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -36,6 +37,10 @@
                         .contextMenu {
                             Button("Fill In Room Details…") { model.annotateRoom(room.id) }
                                 .disabled(room.problem != nil)
+                            Divider()
+                            // Asks first; the room goes to the Trash (decisions 720 and 722).
+                            Button("Delete Room…", role: .destructive) { model.requestRoomDeletion(room.id) }
+                                .disabled(!model.canDeleteRoom(room.id))
                         }
                     }
                     PiecesSection(model: model)
@@ -129,6 +134,28 @@
             .frame(minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: 7).fill(isSelected ? colors.selection : Color.clear))
+        }
+    }
+
+    /// Delete Room…'s confirmation (decision 722): the question names the room, the message counts its layouts and says
+    /// it moves to the Trash and Drawing Room cannot undo it, and Delete Room is destructive.
+    struct RoomDeletionDialog: ViewModifier {
+        @Bindable var model: StudioModel
+
+        private var isPresented: Binding<Bool> {
+            Binding(get: { model.pendingRoomDeletion != nil }, set: { if !$0 { model.pendingRoomDeletion = nil } })
+        }
+
+        func body(content: Content) -> some View {
+            content.confirmationDialog(
+                model.pendingRoomDeletion?.question ?? "", isPresented: isPresented,
+                presenting: model.pendingRoomDeletion
+            ) { request in
+                Button("Delete Room", role: .destructive) { Task { await model.deleteRoom(request.slug) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { request in
+                Text(request.message)
+            }
         }
     }
 #endif

@@ -420,6 +420,13 @@
         var pendingPieceDeletion: String?
         /// Whether a piece is being deleted: its layouts cleared, then its entry and models removed.
         var isDeletingPiece = false
+        /// The room Delete Room… asked about, with its confirmation's words (decision 722); `nil` when none is.
+        var pendingRoomDeletion: RoomDeletionRequest?
+        /// A room is being taken out of the house (decision 720).
+        var isDeletingRoom = false
+        /// Moves a deleted room's package to the Trash. `nil` refuses every deletion until the app sets the live
+        /// `SystemTrash`; tests set a `StandInTrash` (decision 720).
+        @ObservationIgnored var roomTrash: (any Trashing)?
         /// Each piece's model check, run off the main actor when the house opens and after each attach.
         var modelChecks: [String: Result<PieceModelCheck, PieceModelError>] = [:]
         /// The piece extraction the app gave, or `nil` (tests, and no models linked).
@@ -705,6 +712,42 @@
             selectVariant(remembered ?? manifest.activeVariant)
             evaluateVariants(names, store: store, room: prepared, slug: slug)
             if comparing { Task { await enterCompareAll() } }
+        }
+
+        /// Shows no room, as an empty house does: after the last room is deleted (decision 723).
+        func clearRoomSelection() {
+            variantsTask?.cancel()
+            closePiecePicker()
+            cancelDrag()
+            cancelAdding()
+            dismissRepair()
+            cancelImprovement()
+            dismissImprovement()
+            cancelFindingRoom()
+            if mode == .compareAll { leaveCompareAll() }
+            openRoom = nil
+            selectedRoom = nil
+            variants = []
+            thumbnails = [:]
+            referenceVariant = nil
+            selectedItemID = nil
+            liveCheck = nil
+            lastDelta = nil
+            activeVariant = nil
+            anchoredSelectionChanged()
+        }
+
+        /// Drops everything the window holds of the room `slug`, which the house no longer lists: its sessions, their
+        /// drawings and releases, and the variant last active in it. A commit to one of its sessions still running is
+        /// dropped when it lands, as after a variant is deleted (decision 723).
+        func forgetRoom(_ slug: String) {
+            for key in Array(sessions.keys) + Array(scenes.keys) where key.hasPrefix("\(slug)/") {
+                sessions[key] = nil
+                scenes[key] = nil
+                sessionGenerations[key, default: 0] += 1
+            }
+            pendingReleases.removeAll { $0.key.hasPrefix("\(slug)/") }
+            lastVariant[slug] = nil
         }
 
         func selectVariant(_ name: String) {
@@ -1689,9 +1732,9 @@
         }
 
         /// Whether the Edit menu's Undo and Redo and the layout's edits are off: in Compare All, the import mode, or
-        /// while the piece picker or the Send sheet is up (decision 398).
+        /// while the piece picker or the Send sheet is up (decision 398), or a room is being deleted (decision 724).
         var editsAreOff: Bool {
-            mode != .edit || piecePicker != nil || sendState != nil
+            mode != .edit || piecePicker != nil || sendState != nil || isDeletingRoom
         }
 
         private func roomTypeChanged(
