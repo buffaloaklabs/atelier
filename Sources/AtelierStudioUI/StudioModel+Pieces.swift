@@ -289,6 +289,7 @@
                     piece.notes = draft.notes
                     piece.status = draft.status
                     piece.price = draft.price
+                    piece.heightUnconfirmed = state.form.heightUnconfirmed ? true : nil
                     if let entryID = draft.catalogEntryID { piece.catalogEntryID = entryID }
                     // A kind change is checked against the house as it is now, read here rather than from
                     // placements still being read off the main actor (the review's M6).

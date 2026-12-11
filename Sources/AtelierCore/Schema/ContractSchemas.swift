@@ -590,9 +590,20 @@ extension Piece: SchemaDescribed {
                 "status": .cases(of: Status.self),
                 "catalogEntryID": .string(enum: nil, pattern: CatalogEntry.idPattern, description: nil),
                 "price": Money.reference,
+                "magicPlan": .record(
+                    [
+                        "furnitureID": .text,
+                        "type": .text,
+                        "floor": .text,
+                        "room": .text,
+                    ],
+                    optional: ["room"],
+                    description: "The MagicPlan furniture the piece was imported from, as the plan read then."),
+                "heightUnconfirmed": .boolean,
             ],
             optional: [
                 "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
+                "magicPlan", "heightUnconfirmed",
             ],
             description: "A real product the owner may put in the house.")
     }

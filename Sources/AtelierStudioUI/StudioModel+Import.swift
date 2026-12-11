@@ -64,6 +64,7 @@
             case .success(let record):
                 reloadImports()
                 openImport(record.id)
+                await importFurnitureRead?.value
             case .failure(let error):
                 notice = Notice(message: "The file could not be imported: \(error.description)")
             }
@@ -86,12 +87,15 @@
             annotation = nil
             mode = .importing
             importReview = StudioModel.review(record, selecting: 0)
+            if importFurniture?.recordID != record.id { importFurniture = nil }
+            startReadingImportFurniture(record)
         }
 
         /// Selects the found room `index` of the record shown.
         func selectFoundRoom(_ index: Int) {
             guard let review = importReview, review.record.rooms.indices.contains(index) else { return }
             importReview = StudioModel.review(review.record, selecting: index)
+            importFurniture?.isShown = false
         }
 
         /// Adds the found room `index` to the house (`ImportLibrary.add`) and shows its checklist.

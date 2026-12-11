@@ -106,6 +106,13 @@ public struct ImportLibrary: Sendable {
         }
     }
 
+    /// The copy of `plan.xml` kept with the MagicPlan record `id`, read through `SourceFile`; `nil` for a capture's
+    /// record or a copy that cannot be read (decision 577).
+    public func planXML(of id: String) -> Data? {
+        guard let record = try? record(id), record.kind == .magicPlan else { return nil }
+        return try? SourceFile.read(url.appending(path: id).appending(path: "plan.xml")).data
+    }
+
     /// Reads `source` (`RoomImport.read`) into a new record, copying the file read beside it.
     @discardableResult
     public func create(from source: URL, at date: Date = Date()) throws(ImportLibraryError) -> ImportRecord {
