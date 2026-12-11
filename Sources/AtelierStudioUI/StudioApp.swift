@@ -607,9 +607,9 @@
                 }
             } else {
                 model.listingServices = services.listing
-                // Generations paid for and not yet downloaded come back as rows (decision 613); never for a shot or a
-                // made-up inbox, so no launch from the command line reaches Tripo.
-                if options.screenshot == nil, options.listingInbox == nil { model.resumePendingGenerations() }
+                // Generations paid for and not yet downloaded come back as rows (decision 613), on a plain launch only
+                // (decision 623).
+                if options.resumesPendingGenerations { model.resumePendingGenerations() }
             }
             // Send to Drawing Room's waiting list (decisions 502 and 506), collected at launch and on activation.
             if let queue = StudioLaunch.waitingQueue(for: options, inbox: StudioLaunch.services.listingInbox) {

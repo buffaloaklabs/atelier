@@ -30,6 +30,16 @@
             #expect(StudioApp.servicesForLaunch(services, arguments: ["x"]).listingInbox == services.listingInbox)
         }
 
+        /// Only a plain launch resumes pending generations (decision 623).
+        @Test func onlyAPlainLaunchResumesPendingGenerations() throws {
+            #expect(try StudioLaunchOptions.parse(["app"]).resumesPendingGenerations)
+            #expect(!(try StudioLaunchOptions.parse(["app", "--house", "/made-up/house"]).resumesPendingGenerations))
+            #expect(!(try StudioLaunchOptions.parse(["app"] + house).resumesPendingGenerations))
+            #expect(!(try StudioLaunchOptions.parse(["app"] + house + inbox).resumesPendingGenerations))
+            #expect(
+                !(try StudioLaunchOptions.parse(["app", "--screenshot", "/made-up/a.png"]).resumesPendingGenerations))
+        }
+
         // MARK: Several rows (decision 616)
 
         @Test func listingRowsNeedTheFixtureHouseAndNoScript() throws {

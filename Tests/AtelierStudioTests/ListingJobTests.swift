@@ -566,9 +566,13 @@ final class ListingJobTests {
         #expect(reason.hasPrefix("It may be another size or color's"))
         #expect(second.generator.callCount == 0)
         await #expect(throws: ListingFailure.self) { _ = try await job.retryPending(pending) }
-        await job.discardPending(pending)
+        #expect(await job.discardPending(pending))
         #expect(spending.settled == [pending.estimate])
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+        // A record no longer in the catalog was settled when it went: discarding it again is refused, and counts
+        // nothing (decision 618).
+        #expect(!(await job.discardPending(pending)))
+        #expect(spending.settled == [pending.estimate])
         guard case .offerGeneration = await job.findModel().result else {
             Issue.record("expected an offer once the pending generation is discarded")
             return

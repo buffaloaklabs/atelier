@@ -269,6 +269,8 @@
             guard let row = listingRow(id), !row.productKeys.isEmpty else { return false }
             return listingRows.contains { other in
                 guard other.id != id, !other.productKeys.isDisjoint(with: row.productKeys) else { return false }
+                // A row whose offer is confirmed holds a consent until its generation starts (decision 620).
+                if listingConsents[other.id] != nil { return true }
                 switch other.phase {
                 case .findingModel, .waitingToGenerate, .generating: return true
                 case .review(_, nil): return true
@@ -305,6 +307,15 @@
                     }
                 })
             guard let row = listingRow(id) else { return }
+            if listingStopping.contains(id) {
+                // Stopped while it downloaded an earlier generation: the row ends and the pending record stays, to be
+                // downloaded by the next import of the product (decision 619).
+                if case .pendingGeneration = search.result {
+                    notice = Notice(message: ListingFailure.canceledAfterCharge.description)
+                }
+                endListingRow(id)
+                return
+            }
             show(search, review: row.review ?? Self.minimalReview(url: row.url, name: row.name), in: id)
             rowLeftWork(id)
         }
@@ -473,8 +484,10 @@
             resumePending(pending, in: sheet.id)
         }
 
-        /// Waits for a pending generation's model in row `id`, paying nothing (decisions 453 and 613).
-        func resumePending(_ pending: PendingGeneration, in id: UUID) {
+        /// Waits for a pending generation's model in row `id`, paying nothing (decisions 453 and 613). A generation that
+        /// ended without a model or expired is gone, settled once by `ListingJob`: a row added at launch ends saying so,
+        /// and a row with its page read looks for a model again (decision 618).
+        func resumePending(_ pending: PendingGeneration, in id: UUID, atLaunch: Bool = false) {
             guard let job = listingJobs[id], let row = listingRow(id) else { return }
             let review = row.review ?? Self.minimalReview(url: row.url, name: row.name)
             updateListingRow(id) { $0.phase = .generating(GenerationProgress(fraction: 0, status: "Downloading")) }
@@ -494,6 +507,17 @@
                         studio.endListingRow(id)
                         return
                     }
+                    if Self.isGone(error) {
+                        let gone = "The model generated earlier is gone: \(error.description)"
+                        if atLaunch || studio.listingStopping.contains(id) {
+                            studio.notice = Notice(message: "\(studio.listingRow(id)?.name ?? "An import"): \(gone)")
+                            studio.endListingRow(id)
+                        } else {
+                            await studio.searchListing(id)
+                            studio.updateListingRow(id) { $0.notes.append(gone) }
+                        }
+                        return
+                    }
                     var still = pending
                     if case .modelUnusable = error { still.settled = true }
                     let reason = await job.pendingReason(still, "It could not be finished: \(error.description)")
@@ -503,6 +527,14 @@
                     }
                 }
                 studio.rowLeftWork(id)
+            }
+        }
+
+        /// Whether `error` says a pending generation is gone: ended without a model, or expired.
+        nonisolated static func isGone(_ error: ListingFailure) -> Bool {
+            switch error {
+            case .generation(.ended), .generation(.expired): true
+            default: false
             }
         }
 
@@ -521,7 +553,10 @@
             openListingRowID = nil
             updateListingRow(id) { $0.phase = .findingModel("Looking for a model…") }
             runListing(id) { studio in
-                await job.discardPending(pending)
+                if !(await job.discardPending(pending)) {
+                    // Gone already, and settled when it went: nothing is settled again (decision 618).
+                    studio.notice = Notice(message: "The earlier generation is gone already; nothing more is counted.")
+                }
                 await studio.searchListing(id)
             }
         }
@@ -560,6 +595,11 @@
             let id = sheet.id
             let offerPhase = sheet.phase
             openListingRowID = nil
+            if productBusyElsewhere(id) {
+                // Another row of the product is generating or about to: this one waits for its model (decision 620).
+                updateListingRow(id) { $0.phase = .waitingForOther }
+                return
+            }
             updateListingRow(id) { $0.phase = .waitingToGenerate }
             runListing(id) { studio in
                 guard let consent = await job.confirm(photo: selected) else {
@@ -568,6 +608,10 @@
                     return
                 }
                 guard studio.listingRow(id) != nil else { return }
+                if studio.productBusyElsewhere(id) {
+                    studio.updateListingRow(id) { $0.phase = .waitingForOther }
+                    return
+                }
                 studio.listingConsents[id] = consent
                 if studio.generationLine.request(id) { studio.startGeneration(id) }
             }
@@ -580,6 +624,12 @@
                 return
             }
             let url = row.url
+            if productBusyElsewhere(id) {
+                listingConsents[id] = nil
+                updateListingRow(id) { $0.phase = .waitingForOther }
+                for next in generationLine.finish(id) { startGeneration(next) }
+                return
+            }
             updateListingRow(id) { $0.phase = .generating(GenerationProgress(fraction: 0, status: "Submitting")) }
             runListing(id) { studio in
                 defer {
@@ -611,7 +661,10 @@
                     case .canceled:
                         studio.endListingRow(id)
                     case .alreadyGenerating:
-                        // Another row paid first: wait for its model (decision 612).
+                        // Another row paid first: give up the place in line, then wait for its model (decisions 611,
+                        // 612 and 621).
+                        studio.listingConsents[id] = nil
+                        for next in studio.generationLine.finish(id) { studio.startGeneration(next) }
                         await studio.searchListing(id)
                     default:
                         studio.fail(id, error)
@@ -666,7 +719,7 @@
                 listingRowServices[row.id] = services
                 listingJobs[row.id] = ListingJob(url: url, services: services, workFolder: folder)
                 if pending.canRetry && services.generator != nil {
-                    resumePending(pending, in: row.id)
+                    resumePending(pending, in: row.id, atLaunch: true)
                 } else {
                     let reason = ListingJob.unfinishableReason(pending)
                     updateListingRow(row.id) {
@@ -739,7 +792,10 @@
                 $0.readyPhase = nil
                 $0.workFolder = folder
             }
-            if let services = listingRowServices[id] ?? listingServices, listingJobs[id] == nil {
+            if let job = listingJobs[id] {
+                // The job keeps the page it read, in the new folder (decision 622).
+                job.moveWork(to: folder)
+            } else if let services = listingRowServices[id] ?? listingServices {
                 listingJobs[id] = ListingJob(url: row.url, services: services, workFolder: folder)
             }
         }

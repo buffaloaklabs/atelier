@@ -166,10 +166,9 @@
             model.dismissPieceSheet()
         }
 
-        /// A generation paid for and not downloaded comes back at launch as a row that downloads it, paying nothing
-        /// (decision 613).
-        @Test func aPendingGenerationResumesAtLaunch() async throws {
-            let running = try chairGenerating(.running, catalog: "shared")
+        /// Leaves a pending generation of the chair in catalog `catalog`, as a quit mid-generation does.
+        private func leavePending(catalog: String) async throws {
+            let running = try chairGenerating(.running, catalog: catalog)
             let before = StudioModel(house: house, playbook: nil)
             before.listingServices = running.services
             let id = try #require(before.startListing(url: Self.chair))
@@ -179,22 +178,134 @@
             // The app quits mid-generation: the task ends, the record stays.
             before.listingTasks[id]?.cancel()
             await before.waitForListing()
-            let catalog = LocalProductCatalog(url: directory.appending(path: "shared"))
-            #expect(catalog.pendingGenerations(now: Date()).count == 1)
+            #expect(
+                LocalProductCatalog(url: directory.appending(path: catalog)).pendingGenerations(now: Date()).count == 1)
+        }
 
+        /// A generation paid for and not downloaded comes back at launch as a row that downloads it, paying nothing
+        /// (decision 613).
+        @Test func aPendingGenerationResumesAtLaunch() async throws {
+            try await leavePending(catalog: "shared")
+            let catalog = LocalProductCatalog(url: directory.appending(path: "shared"))
             let done = try chairGenerating(.done, catalog: "shared")
             let after = StudioModel(house: house, playbook: nil)
             after.listingServices = done.services
             after.resumePendingGenerations()
+            // Resumed again while the record is still pending: the row holding the product is not added twice.
+            #expect(catalog.pendingGenerations(now: Date()).count == 1)
+            after.resumePendingGenerations()
+            #expect(after.listingRows.count == 1)
             let row = try #require(after.listingRows.first)
             #expect(row.name == "Made-Up Lounge Chair")
             await after.waitForListing()
             #expect(status(after, row.id) == .needsYou(.readyToPlace))
             #expect(done.generator?.submitCount == 0 && done.generator?.waitCount == 1)
             #expect(catalog.pendingGenerations(now: Date()).isEmpty)
-            // Resuming again finds nothing more to do.
+        }
+
+        /// A pending generation that ended without a model is settled once, at nothing, by the job; the launch's row
+        /// says it is gone and ends, never asking to discard it (decision 618).
+        @Test func anEndedGenerationAtLaunchEndsItsRow() async throws {
+            try await leavePending(catalog: "ended")
+            let failing = try chairGenerating(.failing, catalog: "ended")
+            let after = StudioModel(house: house, playbook: nil)
+            after.listingServices = failing.services
             after.resumePendingGenerations()
             #expect(after.listingRows.count == 1)
+            await after.waitForListing()
+            #expect(after.listingRows.isEmpty)
+            #expect(after.notice?.message.contains("is gone") == true)
+            #expect(failing.spending.settled.map(\.amount) == [0])
+            #expect(
+                LocalProductCatalog(url: directory.appending(path: "ended")).pendingGenerations(now: Date()).isEmpty)
+        }
+
+        /// ✕ on a row downloading an earlier generation ends it; the pending record stays (decision 619).
+        @Test func stoppingADownloadOfAnEarlierGenerationEndsTheRow() async throws {
+            try await leavePending(catalog: "stop")
+            let running = try chairGenerating(.running, catalog: "stop")
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = running.services
+            let id = try #require(model.startListing(url: Self.chair))
+            try await waitFor { if case .generating = self.status(model, id) { true } else { false } }
+            #expect(running.generator?.submitCount == 0)
+            model.stopListingRow(id)
+            await model.waitForListing()
+            #expect(model.listingRow(id) == nil)
+            #expect(
+                LocalProductCatalog(url: directory.appending(path: "stop")).pendingGenerations(now: Date()).count == 1)
+            #expect(running.spending.settled.isEmpty)
+        }
+
+        /// Two offers of one product confirmed back to back: one generation, the other row waits for it (decision 620).
+        @Test func twoOffersOfOneProductConfirmedTogetherPayOnce() async throws {
+            let chair = try chairGenerating()
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = chair.services
+            let first = try #require(model.startListing(url: Self.chair))
+            await model.waitForListing()
+            #expect(status(model, first) == .needsYou(.choosePhoto))
+            let second = try #require(model.startListing(url: Self.chair))
+            await model.waitForListing()
+            #expect(status(model, second) == .needsYou(.choosePhoto))
+            confirm(model, first)
+            confirm(model, second)
+            try await waitFor { chair.generator?.submitCount == 1 }
+            #expect(status(model, second) == .working("Waiting for another import of this product…"))
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(chair.generator?.submitCount == 1)
+            model.stopListingRow(first)
+            model.stopListingRow(second)
+            await model.waitForListing()
+        }
+
+        /// A row whose generation is refused because one of the product is pending gives up its place in line before
+        /// it downloads that one, so the next row starts (decision 621).
+        @Test func aRowRefusedForAPendingGenerationLeavesTheLine() async throws {
+            try await leavePending(catalog: "line")
+            let pending = directory.appending(path: "line/pending")
+            let aside = directory.appending(path: "line-aside")
+            try FileManager.default.moveItem(at: pending, to: aside)
+            let chair = try chairGenerating(.running, catalog: "line")
+            let table = try tableGenerating()
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = chair.services
+            model.generationLine = GenerationLine(limit: 1)
+            let first = try #require(model.startListing(url: Self.chair))
+            let second = try #require(model.startListing(url: Self.table, services: table.services))
+            await model.waitForListing()
+            #expect(status(model, first) == .needsYou(.choosePhoto))
+            // The earlier generation shows up after the offer was made.
+            try FileManager.default.moveItem(at: aside, to: pending)
+            confirm(model, second)
+            try await waitFor { if case .generating = self.status(model, second) { true } else { false } }
+            model.stopListingRow(second)
+            await model.waitForListing()
+            confirm(model, first)
+            // The first downloads the earlier generation, paying nothing, and its place in line is free.
+            try await waitFor { chair.generator?.waitCount == 1 }
+            #expect(chair.generator?.submitCount == 0)
+            #expect(model.generationLine.running.isEmpty)
+            model.stopListingRow(first)
+            await model.waitForListing()
+        }
+
+        /// Canceling the placing step moves the row's job, with the page it read, to the row's new folder (decision 622).
+        @Test func placingEndedMovesTheJobToTheNewFolder() async throws {
+            let page = try scripted(ListingScript(page: "listings/pages/jsonld-product-3dmodel.page.json"))
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = page.services
+            let id = try #require(model.startListing(url: Self.chair))
+            await model.waitForListing()
+            let job = try #require(model.listingJobs[id])
+            model.openListingRow(id)
+            model.continueToPlacing()
+            await model.waitForCapture()
+            model.cancelCapture()
+            model.dismissPieceSheet()
+            #expect(model.listingJobs[id] === job)
+            let folder = try #require(model.listingRow(id)?.workFolder)
+            #expect(await job.currentWorkFolder == folder)
         }
 
         @Test func rowsSayTheirStateInWords() async throws {

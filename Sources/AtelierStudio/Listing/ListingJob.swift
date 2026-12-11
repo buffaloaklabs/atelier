@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 
 /// A product page read: the listing, the piece form's proposal from it, and what was noticed on the way.
 public struct ListingReview: Sendable, Equatable {
@@ -161,7 +162,9 @@ public actor ListingJob {
 
     public let url: URL
     private let services: ListingServices
-    private let workFolder: URL
+    /// The job's work folder, which the placing step's end may move (decision 622).
+    private let folder: Mutex<URL>
+    private var workFolder: URL { folder.withLock { $0 } }
     private let now: @Sendable () -> Date
     private var review: ListingReview?
     private var droppedIdentifiers: [ProductIdentifier]?
@@ -174,7 +177,7 @@ public actor ListingJob {
     {
         self.url = url
         self.services = services
-        self.workFolder = workFolder
+        self.folder = Mutex(workFolder)
         self.now = now
     }
 
@@ -492,15 +495,28 @@ public actor ListingJob {
         return try await finish(pending: pending, generator: generator, progress: progress)
     }
 
+    /// Points the job at `folder`, after the sheets that held its folder removed it (decision 622).
+    /// The folder the job works in now.
+    public nonisolated var currentWorkFolder: URL { folder.withLock { $0 } }
+
+    public nonisolated func moveWork(to newFolder: URL) {
+        folder.withLock { $0 = newFolder }
+    }
+
     /// Gives up a pending generation the owner discards: its reservation, unless already settled with the task's cost,
-    /// is settled at the estimate, since the service may have charged it, and its record is removed.
-    public func discardPending(_ pending: PendingGeneration) async {
+    /// is settled at the estimate, since the service may have charged it, and its record is removed. A record no
+    /// longer in the catalog was settled when it was removed, and is refused: `false` (decision 618).
+    @discardableResult
+    public func discardPending(_ pending: PendingGeneration) async -> Bool {
+        guard services.catalog.pendingGenerations(now: .distantPast).contains(where: { $0.taskID == pending.taskID })
+        else { return false }
         if pending.settled != true, let id = pending.ledgerReservationID, let spending = services.spending {
             await spending.settle(
                 SpendingReservation(id: id, service: pending.service, estimate: pending.estimate),
                 cost: pending.estimate)
         }
         try? services.catalog.removePending(taskID: pending.taskID)
+        return true
     }
 
     /// `detail`, after a sentence saying the pending generation may be another variant's when it shares only this

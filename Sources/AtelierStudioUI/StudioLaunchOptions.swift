@@ -146,6 +146,14 @@
         var listingInbox: URL?
         /// `--open-waiting <n>`: open the n-th waiting product, newest first, after collecting.
         var openWaiting: Int?
+
+        /// Only a plain launch of the app resumes the generations pending in the catalog: any launch from the command
+        /// line that names a house, a screenshot, a script or a made-up inbox does not, so none reaches Tripo
+        /// (decision 623).
+        var resumesPendingGenerations: Bool {
+            house == nil && fixtureHouse == nil && screenshot == nil && listingScript == nil && listingRows == nil
+                && listingInbox == nil && designScript == nil
+        }
         /// `--listing-rows <file.json>`: several made-up imports at once, each a listing script, an address and the
         /// step it stops at, so a shot shows rows in different states (decision 616).
         var listingRows: URL?
