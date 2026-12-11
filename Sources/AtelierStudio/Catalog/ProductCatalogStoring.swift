@@ -25,6 +25,8 @@ public protocol ProductCatalogStoring: Sendable {
     /// The pending generation for any of `identifiers` that has not expired by `now`; expired ones are removed.
     func pending(matching identifiers: [ProductIdentifier], now: Date) throws(CatalogError) -> PendingGeneration?
     func removePending(taskID: String) throws(CatalogError)
+    /// The retextures of entry `entryID` paid for and not yet downloaded, not expired by `now` (decision 568).
+    func pendingRetextures(of entryID: String, now: Date) throws(CatalogError) -> [PendingGeneration]
 }
 
 /// What a new catalog entry is made from; the store assigns the ID, the files and the dates.
@@ -40,11 +42,16 @@ public struct CatalogEntryDraft: Sendable, Equatable {
     public var frontTurnDegrees: Double
     public var planOutline: [Vec2]?
     public var outlineBounds: OutlineBounds?
+    /// The variant chosen on the page (decision 542).
+    public var selection: ProductSelection?
+    /// The hand the model shows, when the photo it was generated from named one (decision 543).
+    public var modelHand: Handedness?
 
     public init(
         identifiers: [ProductIdentifier], name: String, maker: String? = nil, dimensions: ItemSize? = nil,
         price: PriceSighting? = nil, productURL: String, photoURLs: [String] = [], provenance: CatalogProvenance,
-        frontTurnDegrees: Double = 0, planOutline: [Vec2]? = nil, outlineBounds: OutlineBounds? = nil
+        frontTurnDegrees: Double = 0, planOutline: [Vec2]? = nil, outlineBounds: OutlineBounds? = nil,
+        selection: ProductSelection? = nil, modelHand: Handedness? = nil
     ) {
         self.identifiers = identifiers
         self.name = name
@@ -57,6 +64,8 @@ public struct CatalogEntryDraft: Sendable, Equatable {
         self.frontTurnDegrees = frontTurnDegrees
         self.planOutline = planOutline
         self.outlineBounds = outlineBounds
+        self.selection = selection
+        self.modelHand = modelHand
     }
 }
 

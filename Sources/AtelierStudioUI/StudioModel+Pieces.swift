@@ -32,6 +32,8 @@
             /// The waiting product from Send to Drawing Room this piece is made from, removed once it is saved
             /// (decision 506).
             var queuedListingID: UUID?
+            /// The variant chosen on the product page this piece is made from, saved with it (decision 542).
+            var selection: ProductSelection?
         }
 
         /// The sidebar's groups, owned first, then chosen, then considering, each by name, filtered by `piecesFilter`.
@@ -202,6 +204,7 @@
         /// Closes the sheet and stops a Read Description call still running for it; a model imported for it and not
         /// saved is removed.
         func dismissPieceSheet() {
+            if case .piece? = retexture?.target { dismissRetexture() }
             extractionTask?.cancel()
             extractionTask = nil
             if let pending = pieceSheet?.pendingModel {
@@ -277,6 +280,16 @@
             }
             // A piece made from a product page keeps its catalog entry (decision 431).
             if let entryID = state.pendingModel?.listing?.entryID { draft.catalogEntryID = entryID }
+            if state.pieceID == nil { draft.selection = state.selection }
+            // A model mirrored to the hand chosen says so on the piece (decision 545).
+            if state.pendingModel?.listing?.mirrored == true { draft.mirrored = true }
+            // So do the finishes baked onto it (decision 547).
+            if let applied = state.pendingModel?.listing?.applied, !applied.isEmpty { draft.finishes = applied }
+            // A retexture kept in place of the finish says so, and the finish is gone (decision 568).
+            if let record = state.pendingModel?.listing?.retexture {
+                draft.retexture = record
+                draft.finishes = nil
+            }
             let saved: Piece
             do {
                 if let id = state.pieceID, let stored = pieces.first(where: { $0.id == id }) {
@@ -291,6 +304,13 @@
                     piece.price = draft.price
                     piece.heightUnconfirmed = state.form.heightUnconfirmed ? true : nil
                     if let entryID = draft.catalogEntryID { piece.catalogEntryID = entryID }
+                    // A new model replaces what the old one's mirror and finishes said (decisions 545 and 547): a
+                    // capture or a plain model clears them, a page's model sets its own.
+                    if state.pendingModel != nil {
+                        piece.mirrored = draft.mirrored
+                        piece.finishes = draft.finishes
+                        piece.retexture = draft.retexture
+                    }
                     // A kind change is checked against the house as it is now, read here rather than from
                     // placements still being read off the main actor (the review's M6).
                     let placements =

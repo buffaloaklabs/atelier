@@ -24,9 +24,14 @@ public struct GenerationOffer: Sendable, Equatable {
     public var estimate: Money
     public var monthToDate: Money
     public var cap: Money
+    /// What each photo shows besides the product, parallel to `photos`; empty when nothing checked (decision 544).
+    public var contents: [PhotoContent?]
+    /// How each photo's words match the page's selection, parallel to `photos`; empty with no selection (decision 543).
+    public var matches: [SelectionPhotoMatch?]
 
     public init(
-        photos: [URL], stats: [PhotoStats?], preselected: Int?, estimate: Money, monthToDate: Money, cap: Money
+        photos: [URL], stats: [PhotoStats?], preselected: Int?, estimate: Money, monthToDate: Money, cap: Money,
+        contents: [PhotoContent?] = [], matches: [SelectionPhotoMatch?] = []
     ) {
         self.photos = photos
         self.stats = stats
@@ -34,7 +39,26 @@ public struct GenerationOffer: Sendable, Equatable {
         self.estimate = estimate
         self.monthToDate = monthToDate
         self.cap = cap
+        self.contents = contents
+        self.matches = matches
     }
+
+    /// The words under photo `index` in the picker: a busy photo's reason, "ranked lower" (decision 544), else what
+    /// its words match of the selection (decision 543); `nil` for a photo with nothing to say.
+    public func line(at index: Int) -> String? {
+        if contents.indices.contains(index), let reason = contents[index]?.busyReason {
+            return "\(reason), ranked lower"
+        }
+        return match(at: index)?.reason
+    }
+
+    /// Photo `index`'s match, when there is one.
+    public func match(at index: Int) -> SelectionPhotoMatch? {
+        matches.indices.contains(index) ? matches[index] : nil
+    }
+
+    /// Whether a model generated from photo `index` is mirrored to the selection's hand.
+    public func isMirroredAfter(_ index: Int) -> Bool { match(at: index)?.hand == .other }
 }
 
 /// The owner's consent to one paid generation from one photo at one price. Only `ListingJob.confirm(photo:)` makes
@@ -43,11 +67,14 @@ public struct GenerationConsent: Sendable, Equatable {
     public let photo: URL
     public let estimate: Money
     public let options: GenerationOptions
+    /// The hand the photo's words name, which the generated model will show (decision 543).
+    public let photoHand: Handedness?
 
-    fileprivate init(photo: URL, estimate: Money, options: GenerationOptions) {
+    fileprivate init(photo: URL, estimate: Money, options: GenerationOptions, photoHand: Handedness? = nil) {
         self.photo = photo
         self.estimate = estimate
         self.options = options
+        self.photoHand = photoHand
     }
 }
 
@@ -136,6 +163,8 @@ public actor ListingJob {
     private var droppedIdentifiers: [ProductIdentifier]?
     /// The last generation offered, which `confirm(photo:)` reads.
     private var lastOffer: GenerationOffer?
+    /// Each downloaded photo's address on the page, so its words reach the match (decision 543).
+    private var downloadedSources: [URL: URL] = [:]
 
     public init(url: URL, services: ListingServices, workFolder: URL, now: @escaping @Sendable () -> Date = { Date() })
     {
@@ -338,12 +367,40 @@ public actor ListingJob {
         guard let generator = services.generator, let spending = services.spending else { return nil }
         var stats: [PhotoStats?] = []
         for photo in photos { stats.append(await services.photos.stats(of: photo)) }
+        var contents: [PhotoContent?] = []
+        if let checker = services.photoContent {
+            for photo in photos { contents.append(await checker.content(of: photo)) }
+        }
+        var matches: [SelectionPhotoMatch?] = []
+        let texts = review?.listing.photoTexts ?? [:]
+        let name = review?.listing.name
+        if let selection = review?.listing.selection {
+            matches = photos.map { file in
+                let text = downloadedSources[file].flatMap { texts[$0.absoluteString] } ?? file.lastPathComponent
+                return SelectionPhotoMatch.match(text: text, selection: selection, productName: name)
+            }
+        } else if !texts.isEmpty {
+            // With no selection, a photo naming another product still ranks last (decision 565), and a photo of a
+            // feature or detail below the rest (decision 567).
+            let found = photos.map { file -> SelectionPhotoMatch? in
+                guard let text = downloadedSources[file].flatMap({ texts[$0.absoluteString] }) else { return nil }
+                if PhotoText.namesOtherProduct(PhotoText.described(text), productName: name) {
+                    return SelectionPhotoMatch(hand: .unknown, namesOtherProduct: true)
+                }
+                return PhotoText.showsDetail(text, productName: name)
+                    ? SelectionPhotoMatch(hand: .unknown, showsDetail: true) : nil
+            }
+            if found.contains(where: { $0 != nil }) { matches = found }
+        }
         let known = stats.enumerated().compactMap { index, value in value.map { (index, $0) } }
-        let preselected = ProductPhotoRanking.preselected(known.map(\.1)).map { known[$0].0 }
+        let preselected = ProductPhotoRanking.preselected(
+            known.map(\.1), matches: matches.isEmpty ? [] : known.map { matches[$0.0] },
+            contents: contents.isEmpty ? [] : known.map { contents[$0.0] }
+        ).map { known[$0].0 }
         guard let spent = try? await spending.monthToDate(), let cap = try? await spending.cap() else { return nil }
         let offer = GenerationOffer(
             photos: photos, stats: stats, preselected: preselected, estimate: generator.estimate(GenerationOptions()),
-            monthToDate: spent, cap: cap)
+            monthToDate: spent, cap: cap, contents: contents, matches: matches)
         lastOffer = offer
         return offer
     }
@@ -359,6 +416,7 @@ public actor ListingJob {
             do {
                 try await services.transport.download(photo, to: file, maximumBytes: Self.maximumPhotoBytes) { _ in }
                 files.append(file)
+                downloadedSources[file] = photo
             } catch {
                 continue
             }
@@ -374,7 +432,9 @@ public actor ListingJob {
         guard let offer = lastOffer, offer.photos.indices.contains(index), let generator = services.generator else {
             return nil
         }
-        return GenerationConsent(photo: offer.photos[index], estimate: generator.estimate(options), options: options)
+        return GenerationConsent(
+            photo: offer.photos[index], estimate: generator.estimate(options), options: options,
+            photoHand: offer.match(at: index)?.photoHand)
     }
 
     /// Generates the model the owner consented to: reserved against the cap, recorded as pending before the task is
@@ -394,7 +454,7 @@ public actor ListingJob {
                 photo: consent.photo, options: consent.options, estimate: consent.estimate,
                 product: RecordedSubmission.Product(
                     identifiers: identifiers, name: productName, maker: review?.listing.maker,
-                    productURL: review?.listing.productURL ?? url.absoluteString),
+                    productURL: review?.listing.productURL ?? url.absoluteString, photoHand: consent.photoHand),
                 generator: generator, spending: spending, catalog: services.catalog, now: now()
             ).pending
         } catch {
@@ -499,7 +559,7 @@ public actor ListingJob {
                 at: now()),
             working: prepared.working, full: prepared.full, frontTurn: generated.frontTurnDegrees,
             identifiers: pending.identifiers.compactMap(ProductIdentifier.init(key:)), name: pending.name,
-            maker: pending.maker, productURL: pending.productURL)
+            maker: pending.maker, productURL: pending.productURL, modelHand: pending.photoHand)
         try? services.catalog.removePending(taskID: pending.taskID)
         if let id = pending.ledgerReservationID {
             try? services.catalog.removePending(taskID: "unconfirmed-\(id.uuidString.lowercased())")
@@ -542,7 +602,7 @@ public actor ListingJob {
     private func catalog(
         provenance: CatalogProvenance, working: URL, full: URL?, frontTurn: Double,
         identifiers givenIdentifiers: [ProductIdentifier]? = nil, name givenName: String? = nil,
-        maker givenMaker: String? = nil, productURL givenURL: String? = nil
+        maker givenMaker: String? = nil, productURL givenURL: String? = nil, modelHand: Handedness? = nil
     ) throws(ListingFailure) -> CatalogEntry {
         let proposal = review?.proposal
         var dimensions: ItemSize?
@@ -556,7 +616,7 @@ public actor ListingJob {
             maker: givenMaker ?? proposal?.maker ?? review?.listing.maker, dimensions: dimensions, price: priceSighting,
             productURL: givenURL ?? review?.listing.productURL ?? url.absoluteString,
             photoURLs: (review?.listing.photos ?? []).map(\.absoluteString), provenance: provenance,
-            frontTurnDegrees: frontTurn)
+            frontTurnDegrees: frontTurn, selection: review?.listing.selection, modelHand: modelHand)
         do {
             return try services.catalog.add(draft, workingModel: working, fullModel: full, photos: [])
         } catch {

@@ -32,6 +32,8 @@
                 var skippedPhotos = 0
                 /// The preview at `yawDegrees`, once drawn.
                 var preview: CGImage?
+                /// A listing's model before its finishes at `yawDegrees`, once drawn (decision 547).
+                var before: CGImage?
 
                 /// The size after the turn: width along x, depth along z, height.
                 var size: ItemSize { footprint.size(turnedBy: yawDegrees) }
@@ -40,6 +42,7 @@
                     lhs.working == rhs.working && lhs.full == rhs.full && lhs.footprint == rhs.footprint
                         && lhs.yawDegrees == rhs.yawDegrees && lhs.isPhoneModel == rhs.isPhoneModel
                         && lhs.skippedPhotos == rhs.skippedPhotos && (lhs.preview === rhs.preview)
+                        && (lhs.before === rhs.before)
                 }
             }
 
@@ -51,6 +54,8 @@
             /// Where the job's files are written; removed when the sheet closes.
             var workFolder: URL
             var problem: String?
+            /// What finishing a listing's model said (decision 545), shown under the hand line.
+            var notes: [String] = []
             /// Set when the model came from a product page: the placing step's title asks for the front, and the turn
             /// is saved back to the catalog entry (decision 448).
             var listing: ListingAttachment?
@@ -190,7 +195,11 @@
         /// screenshots; while a capture is processing this waits until it ends or is canceled.
         func waitForCapture() async {
             await captureWatcher?.value
-            await capturePlacingTask?.value
+            // A listing's finishing task starts the placing task in its place, so wait until the task stays the same.
+            while let task = capturePlacingTask {
+                await task.value
+                if capturePlacingTask == task { break }
+            }
             await capturePreviewTask?.value
         }
 
@@ -211,7 +220,8 @@
         /// Measures the working model off the main actor and shows it for turning, at its starting turn
         /// (`ModelFootprint.startingTurn`).
         func beginPlacing(
-            working: URL, full: URL?, isPhoneModel: Bool, skippedPhotos: Int, startingYaw: Double? = nil
+            working: URL, full: URL?, isPhoneModel: Bool, skippedPhotos: Int, startingYaw: Double? = nil,
+            before: URL? = nil
         ) {
             guard let id = captureSheet?.id else { return }
             captureSheet?.phase = .finishing
@@ -235,16 +245,21 @@
                     // The preview shows the model as the normalizer will stand it, Z up turned to Y up and in meters,
                     // not as SceneKit reads the source's axis; at no turn, so the sheet's turn is the only one.
                     let folder = captureSheet?.workFolder ?? FileManager.default.temporaryDirectory
-                    let preview = await Task.detached(priority: .userInitiated) { () -> ModelPreview? in
-                        let upright = folder.appending(path: "preview-\(UUID().uuidString).usdz")
-                        guard (try? PieceModelNormalizer.write(modelAt: working, turnedBy: 0, to: upright)) != nil
-                        else {
-                            return ModelPreview(modelAt: working)
+                    let previews = await Task.detached(priority: .userInitiated) {
+                        () -> (ModelPreview?, ModelPreview?) in
+                        func upright(_ model: URL) -> ModelPreview? {
+                            let upright = folder.appending(path: "preview-\(UUID().uuidString).usdz")
+                            guard (try? PieceModelNormalizer.write(modelAt: model, turnedBy: 0, to: upright)) != nil
+                            else {
+                                return ModelPreview(modelAt: model)
+                            }
+                            return ModelPreview(modelAt: upright)
                         }
-                        return ModelPreview(modelAt: upright)
+                        return (upright(working), before.flatMap(upright))
                     }.value
                     guard captureSheet?.id == id else { return }
-                    capturePreview = preview
+                    capturePreview = previews.0
+                    captureBeforePreview = previews.1
                     redrawCapturePreview()
                 case .failure(let error):
                     let fallback = isPhoneModel ? nil : captureSheet?.source.phoneModel
@@ -290,11 +305,14 @@
                 else { return }
                 let image = await preview.image(
                     turnedBy: yaw, size: CGSize(width: 440, height: 300), scale: 2)
+                let before = await captureBeforePreview?.image(
+                    turnedBy: yaw, size: CGSize(width: 150, height: 100), scale: 2)
                 guard captureSheet?.id == id, case .placing(let latest)? = captureSheet?.phase,
                     latest.yawDegrees == yaw
                 else { return }
                 current = latest
                 current.preview = image
+                current.before = before
                 captureSheet?.phase = .placing(current)
             }
         }
@@ -371,6 +389,7 @@
         /// Closes the capture sheet: stops the processing, removes its files, and goes back to the piece sheet it
         /// came from, if any.
         func cancelCapture() {
+            if retexture?.target == .placing { dismissRetexture() }
             let processing = captureTask
             processing?.cancel()
             guard let sheet = captureSheet else { return }
@@ -417,12 +436,26 @@
         /// the piece's size; off the main actor, as `attachModel` copies.
         func attachPending(_ pending: PendingModel, to piece: Piece) async {
             let catalog = pieceCatalog
+            let services = listingServices
             let outcome = await Task.detached(priority: .userInitiated) { () -> String? in
                 // The work folder goes whatever happens: what failed to attach is said, and the capture can be
                 // imported again.
                 defer { try? FileManager.default.removeItem(at: pending.workFolder) }
-                guard let listing = pending.listing else {
+                guard var listing = pending.listing else {
                     return StudioModel.attach(pending, to: piece.id, in: catalog)
+                }
+                // A finished model is baked again at the piece's size, so its fabric tiles at its real width
+                // (decision 552); a bake that fails keeps the one placed.
+                if !listing.applied.isEmpty, let services {
+                    let finish = await ListingJob.finish(
+                        listing.entry, selection: listing.selection, listing: listing.listing, kind: listing.kind,
+                        mirror: listing.mirrored, parts: listing.parts, services: services,
+                        workFolder: pending.workFolder,
+                        placement: FinishRequest.Placement(yawDegrees: listing.yawDegrees, size: piece.size))
+                    if let model = finish.model, finish.applied == listing.applied {
+                        listing.sourceWorking = model.working
+                        listing.sourceFull = model.full
+                    }
                 }
                 // A listing's house copies are the entry's models turned and scaled to the piece's size (decision 439).
                 let copies: (working: URL, full: URL?)

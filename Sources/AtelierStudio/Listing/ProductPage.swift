@@ -35,12 +35,36 @@ public struct ProductPage: Codable, Sendable, Equatable {
         public var width: Int
         public var height: Int
         public var alt: String
+        /// Its figure's caption, else its `title`, when it has one (decision 542).
+        public var caption: String?
+        /// The largest width its `srcset` declares, for a lazy image not yet loaded, whose size reads 0 by 0.
+        public var declaredWidth: Int?
+        /// Whether it sits inside a button, a label or an option: a swatch a person picks, not a product photo.
+        public var inControl: Bool?
 
-        public init(url: String, width: Int, height: Int, alt: String) {
+        public init(
+            url: String, width: Int, height: Int, alt: String, caption: String? = nil, declaredWidth: Int? = nil,
+            inControl: Bool? = nil
+        ) {
             self.url = url
             self.width = width
             self.height = height
             self.alt = alt
+            self.caption = caption
+            self.declaredWidth = declaredWidth
+            self.inControl = inControl
+        }
+    }
+
+    /// A checked control on the page: its group's name (a fieldset's legend, a radio group's label, a select's label)
+    /// and the value chosen, as the page labels it (decision 542).
+    public struct SelectedControl: Codable, Sendable, Equatable {
+        public var group: String
+        public var value: String
+
+        public init(group: String, value: String) {
+            self.group = group
+            self.value = value
         }
     }
 
@@ -57,12 +81,17 @@ public struct ProductPage: Codable, Sendable, Equatable {
     /// The text of the page's dimensions and specifications sections, read even while they are collapsed, one line
     /// per row (decision 450); `nil` in pages read before it.
     public var detailsText: String?
+    /// The page's checked controls, at most 40; `nil` in pages read before decision 542.
+    public var selectedControls: [SelectedControl]?
+    /// The text around the product's name, one line per block, at most 2,000 characters: where a page spells out the
+    /// selection under the title (decision 542). `nil` in pages read before it, or when the page has no `h1`.
+    public var titleBlockText: String?
 
     public init(
         finalURL: String, canonicalURL: String? = nil, title: String = "", jsonLD: [String] = [],
         microdata: [MicrodataItem] = [], arLinks: [String] = [], modelViewers: [ModelViewerLink] = [],
         images: [PageImage] = [], openGraphImages: [String] = [], visibleText: String = "",
-        detailsText: String? = nil
+        detailsText: String? = nil, selectedControls: [SelectedControl]? = nil, titleBlockText: String? = nil
     ) {
         self.finalURL = finalURL
         self.canonicalURL = canonicalURL
@@ -75,6 +104,8 @@ public struct ProductPage: Codable, Sendable, Equatable {
         self.openGraphImages = openGraphImages
         self.visibleText = String(visibleText.prefix(ProductPage.maximumVisibleText))
         self.detailsText = detailsText.map { String($0.prefix(ProductPage.maximumVisibleText)) }
+        self.selectedControls = selectedControls.map { Array($0.prefix(40)) }
+        self.titleBlockText = titleBlockText.map { String($0.prefix(2000)) }
     }
 
     /// Words in a page's title that mark a bot wall's or a login's page shown in place of the product (decision 450).

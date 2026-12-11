@@ -76,6 +76,17 @@ public struct ProductListing: Codable, Sendable, Equatable {
     public var visibleText: String
     /// What was skipped and why, as sentences.
     public var notes: [String]
+    /// The variant the person chose on the page, when the page says (decision 542); `nil` in listings read before it.
+    public var selection: ProductSelection?
+    /// What the page says of each kept photo, keyed by its absolute URL: its alt text, its caption and its file name,
+    /// joined by " | " (decision 542). `nil` in listings read before it.
+    public var photoTexts: [String: String]?
+    /// The page's swatch images of the selection's fabric: square, inside a control or not among the photos, their alt
+    /// text or file name naming the fabric (decision 542). `nil` in listings read before it.
+    public var swatches: [URL]?
+    /// The swatch's width as the page states it ("Swatch size: 4\" x 4\""), in meters (decision 547); `nil` when it
+    /// does not.
+    public var swatchMeters: Double?
 
     /// The most photos kept: 24.
     public static let maximumPhotos = 24
@@ -84,8 +95,10 @@ public struct ProductListing: Codable, Sendable, Equatable {
         name: String? = nil, maker: String? = nil, identifiers: [ProductIdentifier] = [],
         dimensions: StructuredDimensions = StructuredDimensions(), price: ReadValue<Money>? = nil,
         pageModels: [PageModelLink] = [], photos: [URL] = [], productURL: String, visibleText: String = "",
-        notes: [String] = []
+        notes: [String] = [], selection: ProductSelection? = nil, photoTexts: [String: String]? = nil,
+        swatches: [URL]? = nil, swatchMeters: Double? = nil
     ) {
+        self.swatchMeters = swatchMeters
         self.name = name
         self.maker = maker
         self.identifiers = identifiers
@@ -96,5 +109,8 @@ public struct ProductListing: Codable, Sendable, Equatable {
         self.productURL = productURL
         self.visibleText = visibleText
         self.notes = notes
+        self.selection = selection
+        self.photoTexts = photoTexts
+        self.swatches = swatches
     }
 }
