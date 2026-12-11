@@ -5,6 +5,7 @@
     import AtelierObjectCapture
     import AtelierStudio
     import AtelierStudioUI
+    import DrawingRoomLink
     import Foundation
 
     /// The app's `StudioServices` in one call, so its one source stays small (decision 376).
@@ -17,7 +18,26 @@
                 critic: StudioCritic(), calls: StudioCallBudget.shared, endChildProcesses: endChildProcesses,
                 killChildProcesses: { ProcessGroups.killEveryGroup() },
                 captureProcessor: PhotogrammetryCaptureProcessor(), listing: listingServices(),
-                secrets: KeychainSecretStore(), listingInbox: LiveListingInbox.url())
+                secrets: KeychainSecretStore(), listingInbox: LiveListingInbox.url(),
+                makeAnchoredViewer: { anchoredViewer() })
+        }
+
+        /// The anchored viewer over the live link (decision 526): Bonjour, TLS over the local network and the login
+        /// keychain (decision 531), this Mac named as the system names it, under an ID kept in the app's defaults.
+        @MainActor
+        static func anchoredViewer(defaults: UserDefaults = .standard) -> any AnchoredViewerSending {
+            let macID: UUID
+            if let kept = defaults.string(forKey: "AnchoredMacID").flatMap(UUID.init(uuidString:)) {
+                macID = kept
+            } else {
+                macID = UUID()
+                defaults.set(macID.uuidString, forKey: "AnchoredMacID")
+            }
+            let work = FileManager.default.temporaryDirectory.appending(path: "drawing-room-link")
+            try? FileManager.default.createDirectory(at: work, withIntermediateDirectories: true)
+            return AnchoredViewer(
+                browser: NetworkLinkBrowser(), transport: NetworkLinkTransport(), keys: KeychainLinkKeyStore.mac,
+                macID: macID, macName: Host.current().localizedName ?? "Mac", workFolder: work)
         }
 
         /// Add from Product Page's live services (decision 448): the offscreen page loader, the network, the catalog

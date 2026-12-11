@@ -168,6 +168,11 @@
             // The next send then tries Mac Virtual Display's headset alone, then offers the picker (decision 401).
             Button("Forget Vision Pro") { model.forgetVisionPro() }
                 .disabled(!model.remembersVisionPro || model.sendState?.isBusy == true)
+            // The anchored session's (ruling 19).
+            Button("Stop Anchored Session") { Task { await model.stopAnchoredSession() } }
+                .disabled(model.anchoredSession == nil || model.sendState?.isBusy == true)
+            Button("Unpair Vision Pro") { model.unpairVisionPro() }
+                .disabled(model.sendState?.isBusy == true)
             Divider()
             // Repair and Improve never run together (decision 271).
             Button("Repair…") { Task { await model.proposeRepair() } }

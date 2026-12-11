@@ -69,7 +69,9 @@ public struct VisionExport: Sendable, Equatable {
 
     /// The model of each piece the layout names, and a note for each that is drawn as a box though it was meant not to
     /// be.
-    static func pieceModels(for layout: Layout, in catalog: PieceCatalog) -> (models: [String: URL], notes: [String]) {
+    public static func pieceModels(for layout: Layout, in catalog: PieceCatalog) -> (
+        models: [String: URL], notes: [String]
+    ) {
         let named = layout.items.filter { $0.pieceID != nil }
         guard !named.isEmpty else { return ([:], []) }
         let pieces: [Piece]

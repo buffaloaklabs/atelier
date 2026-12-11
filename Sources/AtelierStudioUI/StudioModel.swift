@@ -553,6 +553,26 @@
         }
         /// Whether a Vision Pro is remembered, which enables Forget Vision Pro.
         var remembersVisionPro = false
+
+        // MARK: The anchored session (`StudioModel+Anchored`, decision 526)
+
+        /// The anchored session on, which the toolbar names; `nil` when none is.
+        var anchoredSession: AnchoredSessionInfo?
+        /// Makes the anchored viewer on first use: a stand-in that refuses, unless the app's launch sets the live one or
+        /// `--anchored-viewer`'s stand-in, so no test reaches a headset by forgetting to set one.
+        @ObservationIgnored var makeAnchoredViewer: @MainActor () -> any AnchoredViewerSending = {
+            StandInAnchoredViewer(.failing)
+        }
+        /// The anchored viewer, once made.
+        @ObservationIgnored var anchoredViewerIfMade: (any AnchoredViewerSending)?
+        /// The session's sends: one in flight, the latest waiting.
+        @ObservationIgnored var anchoredSender: SendCoalescer<AnchoredPayload>?
+        /// Bumped with each anchored session, so a late failure of an older session's send ends nothing now.
+        @ObservationIgnored var anchoredSessionNumber = 0
+        /// The last payload submitted, so an unchanged layout is not sent again.
+        @ObservationIgnored var lastAnchoredPayload: AnchoredPayload?
+        /// The pairing or connection under way, which Cancel ends.
+        @ObservationIgnored var anchoredTask: Task<Result<String, AnchoredViewerError>, Never>?
         /// The send under way, which Cancel and the window's close cancel (decision 397).
         @ObservationIgnored var sendTask: Task<SendState.Phase, Never>?
         /// Bumped by each export and send, so a result that lands after a newer one started is dropped.
@@ -678,6 +698,7 @@
             selectedItemID = nil
             lastDelta = nil
             showLatestRelease()
+            anchoredSelectionChanged()
         }
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
@@ -711,6 +732,7 @@
                 return
             }
             sessionGenerations[key, default: 0] += 1
+            anchoredLayoutChanged(room: openRoom.slug, variant: activeVariant)
             // The releases still landing go with the session replaced: their drawing is dropped here. Of their
             // commits, one already running is dropped too; one still queued applies its move to the session read again.
             pendingReleases.removeAll { $0.key == key }
@@ -1503,6 +1525,7 @@
                 }.value
                 guard self.sessionGenerations[key, default: 0] == generation else { return nil }
                 self.sessions[key] = updated
+                self.anchoredLayoutChanged(room: selectedRoom, variant: activeVariant)
                 // A room type changed, undone or redone here is the room's, so every session of the room takes it, with
                 // the step on its undo (decision 291).
                 if let event {
@@ -1579,6 +1602,9 @@
                 }.value
                 if let adopted {
                     sessions[key] = adopted
+                    if let variant = key.split(separator: "/").last {
+                        anchoredLayoutChanged(room: slug, variant: String(variant))
+                    }
                 } else {
                     sessions[key] = nil
                 }

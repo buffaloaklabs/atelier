@@ -29,6 +29,9 @@
         /// The app group's `listing-queue/`, where Send to Drawing Room writes the pages it captures (decision 502);
         /// `nil` collects from no inbox.
         public var listingInbox: URL?
+        /// Makes the anchored viewer over the link, from `AtelierStudioModels` (decision 526); `nil` leaves the
+        /// stand-in that refuses.
+        public var makeAnchoredViewer: (@MainActor @Sendable () -> any AnchoredViewerSending)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -36,8 +39,10 @@
             endChildProcesses: @escaping @Sendable () async -> Void = {},
             killChildProcesses: @escaping @Sendable () -> Void = {},
             captureProcessor: (any CaptureProcessing)? = nil, listing: ListingServices? = nil,
-            secrets: (any SecretStore)? = nil, listingInbox: URL? = nil
+            secrets: (any SecretStore)? = nil, listingInbox: URL? = nil,
+            makeAnchoredViewer: (@MainActor @Sendable () -> any AnchoredViewerSending)? = nil
         ) {
+            self.makeAnchoredViewer = makeAnchoredViewer
             self.secrets = secrets
             self.listingInbox = listingInbox
             self.captureProcessor = captureProcessor
@@ -321,6 +326,8 @@
                         await previous?.value
                         await model.waitForVariants()
                         await model.sendToVisionPro()
+                        await model.waitForAnchoredSends()
+                        if options.dismissSend { model.dismissSend() }
                     }
                 }
                 if let path = options.importCapture {
@@ -499,15 +506,26 @@
                 model.designClock = { now }
                 model.waitingListingsClock = { now }
             }
-            // A made-up headset, so the launch reaches no device (decision 393).
+            // A made-up headset, so the launch reaches no device (decisions 393 and 527).
             if let mode = options.spatialPreview {
                 model.makeSpatialSender = { StandInSpatialPreview(mode) }
+            } else if options.anchoredViewer != nil {
+                model.makeSpatialSender = { StandInSpatialPreview(.none) }
             } else {
                 let remembered = RememberedVisionPro(url: RememberedVisionPro.standardURL())
                 model.makeSpatialSender = { LiveSpatialPreview(remembered: remembered) }
                 model.rememberedVisionPro = remembered
             }
             model.sendOptions = StudioLaunch.sendOptionMemory(for: options)
+            if let mode = options.anchoredViewer {
+                // The anchored destination over a made-up headset, remembered in memory alone (decision 527).
+                let viewer = StandInAnchoredViewer(mode)
+                model.makeAnchoredViewer = { viewer }
+                model.sendOptions = SendOptionMemory()
+                model.sendOptions.set(true, forKey: StudioModel.sendAnchoredKey)
+            } else if let make = services.makeAnchoredViewer {
+                model.makeAnchoredViewer = make
+            }
             // A made-up processor under `--capture-processor`, so the launch runs no photogrammetry (decision 428).
             if let mode = options.captureProcessor {
                 model.captureProcessor = StandInCaptureProcessor(mode)
@@ -633,6 +651,9 @@
             // A sheet still up holds `terminate` back for good, and a run still under way would ask before quitting;
             // the screenshot is all this run was for.
             if window.attachedSheet != nil || model?.quitQuestion != nil { exit(0) }
+            // A session still open is closed here: `terminate`, called inside this task, blocks the main actor, so the
+            // quit's own close could never run and the launch would hang (decision 527).
+            if let model, model.hasSendSession { await model.closeSendSession() }
             NSApp.terminate(nil)
         }
     }

@@ -19,7 +19,8 @@ Sources/AtelierCore/     Foundation-only core library
   Contracts/             Room, layout, intent, edit and project contracts; validation
   Schema/                JSON Schema for every contract, and a validator
   Rules/                 The design rules and the engine that runs them
-  Placement/             The room's allowed directions, free wall runs and corners, and what each relation means
+  Placement/             The room's allowed directions, free wall runs and corners, what each relation means, a
+                         room's alignment to the real one (`RoomAlignment`) and a piece's model placement (`ModelFit`)
   Solver/                The solver's contracts, random numbers, sizes, pose proposals, quick checks and the search
   Repair/                Clearing a layout's hard failures by the nearest moves
   Improve/               Raising a placed layout's soft score by the solver's hill climb (`LayoutImprover`)
@@ -49,7 +50,12 @@ Sources/AtelierStudio/   The design studio's logic that needs no SwiftUI: the ho
                          hit-testing and viewport, turns and added items, Compare All's table, the local model catalog
                          (`Catalog/`) and the listing job with its seams (`Listing/`)
 Sources/AtelierStudioUI/ macOS only: the studio's SwiftUI views and `StudioModel`, the window's state
+Sources/DrawingRoomLink/ The link between the Mac and the headset: messages, frames, pairing, sessions, the model cache;
+                         `Live/` alone imports Network (and its Keychain store, Security)
+Sources/AtelierVisionKit/ The headset's logic without ARKit or RealityKit: `HeadsetModel`, `AlignmentSession`, the
+                         saved scene and anchors
 Apps/AtelierMac/         XcodeGen spec for Drawing Room, the studio app, which runs `StudioApp`
+Apps/AtelierVision/      XcodeGen spec and sources for Drawing Room for Vision Pro, the anchored viewer
 Tests/                   Swift Testing suites for each library
 Evals/cases/             Sixteen eval cases: a fixture room, a brief, a minimum soft score and what the brief requires
 Evals/reference/         A hand-authored layout per eval case that passes it
@@ -523,6 +529,31 @@ The solver places an intent's items one at a time from poses proposed for each (
 - **Turns.** The climb's turn moves step among the item's profile yaws under an angled profile, and a move that leaves a lounge seat off its yaws (it faced its focal point from where it stood, or the focal item moved) re-aims it to the yaw of its set nearest the bearing from where it stands now (`SolverSearch.reaim`), judged with the move; a repair inside the search is re-aimed the same way and judged again, charged. Repairs run with `snapsRugs` false under `allowsRugsOffDirections` and `extraYaws` true under `allowsAngledFurniture` (`SolverSearch.repairOptions`). Every returned yaw is one the profile allows (`SolverSearch.yawIsAllowed`): a room yaw; for a rug under the rug flag, one `profileRugTurn` either way from them; for floor furniture with a front under the angled flag, a yaw of its `ProfileYaws` set where it stands.
 - **Commands.** `atelier solve … [--profile <id>]… [--profiles all]` makes one solve per profile (`all`: every loaded profile, then none), with a profile column and the fit share in the table and each profile's files in `<output>/<id>/` or `<output>/none/`; `atelier eval solve … [--profile <id>]… [--profiles all]` makes one run per profile, named with its ID. Same input, profile and seed give byte-identical output on any number of workers.
 
+### Room alignment
+
+How a room's plan is laid on the real floor for the anchored viewer (`RoomAlignment.swift`, `AlignmentFit.swift`;
+decisions 520 and 521). An `AlignmentTransform` turns the plan about +y by `yawDegrees` (counterclockwise from above)
+and then slides it by `translation`, room meters to world floor meters.
+
+- **The automatic fit.** `RoomAlignment.fit(plan:detected:)` places an `AlignmentPlan` (the room's walls, the spans of
+  its doors, closet doors and passages, and its centroid) on the walls the headset detected, as floor segments
+  (`DetectedWall`, fitted to a wall plane's points dropped onto the floor; points spreading more than 3 cm across
+  their line are not a wall). Each long detected segment paired with a plan wall fixes the yaw and one line, and a
+  second segment at least 30° from it fixes the slide; at most 5,000 hypotheses are scored. A score samples each plan
+  wall every 5 cm and counts a sample matched within 5 cm and 2° of a detected segment it projects inside; detected
+  wall over a door's span counts against it. The 16 best are refined once by least squares and scored again.
+- **Confidence.** `noWallsSeen` (no segment of 0.3 m), `tooFewWalls` (under two walls with 1 m matched),
+  `onlyParallelWalls`, `ambiguous` (a rival more than 10 cm or 3° away scores within 0.5 m of the best; up to three
+  rivals are offered as turns), else `confident`. The thresholds are first guesses, to be tuned on the owner's rooms.
+- **Two corners.** `fromCorners(plan:world:walls:)` turns the plan pair's direction onto the two pinched points' and
+  slides the pair's midpoint onto theirs. Corners closer than 1 m are refused; a distance more than 10 cm off the
+  plan's is a warning, and a pair that fits the detected walls as well the other way round is queried
+  (`orderInDoubt`). The pair offered first is the longest wall's two ends.
+- **Nudges** turn by 0.5° about the outline's centroid (`nudgeTurnDegrees`) and slide by 1 cm (`nudgeSlide`).
+- **A piece's model** (decision 522): `ItemPose` is an item's frame (position, elevation, yaw; a rug 1 cm high), and
+  `ModelFit.fill(size:min:max:)` scales a model's bounds to the item's size per axis, standing on y = 0 and centered.
+  `USDExporter` and the headset both place models through them.
+
 ## Repair
 
 `LayoutRepairer.repair(layout, in: preparedRoom, options:)` (`Sources/AtelierCore/Repair/`) takes a layout a model or a person placed and returns the nearest layout that passes every hard rule, or rejects it and says why. It changes no rule, threshold or weight: the rule engine judges every candidate.
@@ -768,6 +799,46 @@ Send to Vision Pro (the toolbar, the Layout menu) writes the active layout as it
 
 `ScriptedDesignService` replays `Fixtures/studio/design-script.json`, made up, as the designer, the critic and the tally, so `--design-script` screenshots make no model call; `--designer-sheet`, `--design`, `--critique` and `--critique-result` drive it (decision 377).
 
+
+### The anchored viewer
+
+Send to Vision Pro's second destination, Anchored in the room, shows the active layout on Drawing Room for Vision Pro
+(`Apps/AtelierVision`), lined up with the real room and following every committed edit (decisions 519 to 532). The
+owner's device check is `docs/anchored-viewer.md`.
+
+- **The link** (`DrawingRoomLink`, decision 523) is the one target both ends share. A frame is a 16-byte header
+  (`DRLK`, version 1, the kind, the JSON's and the body's lengths), the JSON, then any body; a message's JSON is capped
+  at 4 MiB, a model's body at 512 MiB, and every length is checked before anything is read. The messages are `scene`
+  (the room, the layout, its name, why it is invalid, and each item's model by SHA-256), `stop`, `needModels`, `shown`
+  and `refused`, and on the pairing connection `pairingKey` and `paired`. A scene validates its room and layout on
+  decode.
+- **Pairing and keys** (decisions 519, 524 and 530 to 532). The headset shows a six-digit code and runs a pairing
+  listener (`_drawingroom-pair._tcp`) holding it as a TLS 1.2 pre-shared key, `TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256`
+  alone, the suite checked on both ends; five failed handshakes lock the code until New Code. Over it the headset
+  sends a 32-byte key and its ID, which both ends keep in the Keychain (`KeychainLinkKeyStore`), and its session
+  listener (`_drawingroom._tcp`) then holds only that key. Every listener start and key change has an epoch, and a
+  connection is honored only under its listener's current one. A session listener that fails once ready starts again
+  after 1, 2, 5, 15 s and then every 30 s; a pairing listener that fails ends its code.
+- **Models** (decision 525). The Mac hashes each piece's model (`ModelDigests`); the headset asks for those it lacks
+  and keeps them in `ModelCache`, in its Caches folder, capped at 2 GiB, the model used longest ago dropped first and
+  never one of the shown or saved scene's.
+- **The Mac** (decision 526). The Send sheet's segmented choice picks Apple's viewer or Anchored in the room; with no
+  headset paired it asks for the code. While a session is on, every commit, undo, redo, change of layout in the same
+  room and answer that changes the room sends again through a `SendCoalescer` (one send in flight, the latest
+  waiting; a drag sends once, on release). Stop, Layout > Stop Anchored Session, another room, closing the window and
+  quitting end it; Layout > Unpair Vision Pro forgets the headset. `StudioModel` reaches the headset only through
+  `AnchoredViewerSending`; the app sets `AnchoredViewer`, and `--anchored-viewer` stands in for screenshots
+  (decision 527).
+- **The headset** (decisions 528 and 529). `HeadsetModel` (`AtelierVisionKit`) runs the link's server, shows the last
+  complete scene (`last-scene.json`) at launch, its missing models as boxes, and steps `AlignmentSession` through the
+  automatic fit, a choice of turns, or two corners pinched on the real room, then confirming with nudges and Accept,
+  which puts a world anchor at the room and remembers it per room (`anchors.json`). A relaunch waits for that anchor
+  and puts the room's origin on it; a lost anchor hides the pieces until it is found. Fits run off the main actor,
+  and one asked for before newer walls or another room is dropped; Align Again starts the fit over from any later
+  step (decision 533). The app holds only views,
+  ARKit (`RoomTracking`: world tracking, wall and floor planes, the reconstructed mesh a pinch lands on) and RealityKit
+  (the floor outline, pieces at `ItemPose` with `ModelFit`, boxes with a darker front). `just vision-app` builds it;
+  only the owner installs it, with `just install-vision-app`.
 
 ## Key design decisions
 

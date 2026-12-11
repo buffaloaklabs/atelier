@@ -1,0 +1,56 @@
+# Drawing Room for Vision Pro (decision 528): receives a room and layout from Drawing Room on the Mac over the home
+# network, lines the room up with the real one, and shows the pieces in place. Its logic lives in `AtelierVisionKit` and
+# `DrawingRoomLink`; these sources hold only the views, ARKit and RealityKit.
+# Generate with `xcodegen generate --spec Apps/AtelierVision/project.yml`, or run `just vision-app`.
+# Info.plist keys live only here: XcodeGen writes the target's Info.plist on generate, and git ignores it.
+# CFBundleVersion is CURRENT_PROJECT_VERSION, which `just install-vision-app` sets to the build time so that every
+# install upgrades the app in place and keeps its saved room and anchors.
+name: AtelierVision
+options:
+  bundleIdPrefix: com.buffaloak.Atelier
+  deploymentTarget:
+    visionOS: "27.0"
+packages:
+  Atelier:
+    path: ../..
+settings:
+  base:
+    DEVELOPMENT_TEAM: 2T9N6267MP
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  AtelierVision:
+    type: application
+    platform: visionOS
+    sources:
+      - Sources
+    dependencies:
+      - package: Atelier
+        product: AtelierVisionKit
+      - package: Atelier
+        product: DrawingRoomLink
+      - package: Atelier
+        product: AtelierCore
+    info:
+      path: Sources/Info.plist
+      properties:
+        CFBundleDisplayName: Drawing Room
+        CFBundleShortVersionString: "0.1"
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSWorldSensingUsageDescription: Drawing Room finds your room's floor and walls to line your design up with them.
+        NSLocalNetworkUsageDescription: Drawing Room receives rooms from Drawing Room on your Mac over this network.
+        NSBonjourServices:
+          - _drawingroom._tcp
+          - _drawingroom-pair._tcp
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+          UIApplicationPreferredDefaultSceneSessionRole: UIWindowSceneSessionRoleApplication
+          UISceneConfigurations: {}
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.Vision
+        PRODUCT_NAME: DrawingRoomVision
+        TARGETED_DEVICE_FAMILY: "7"

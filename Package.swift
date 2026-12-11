@@ -21,6 +21,8 @@ let package = Package(
         .library(name: "AtelierStudioModels", targets: ["AtelierStudioModels"]),
         .library(name: "AtelierObjectCapture", targets: ["AtelierObjectCapture"]),
         .library(name: "AtelierListing", targets: ["AtelierListing"]),
+        .library(name: "DrawingRoomLink", targets: ["DrawingRoomLink"]),
+        .library(name: "AtelierVisionKit", targets: ["AtelierVisionKit"]),
         .executable(name: "atelier", targets: ["atelier"]),
     ],
     dependencies: [
@@ -90,6 +92,15 @@ let package = Package(
         ),
         // Foundation and AtelierCore only: what the studio does that can be tested without SwiftUI.
         .target(name: "AtelierStudio", dependencies: ["AtelierCore"]),
+        // The anchored viewer's link between the Mac and the headset (decision 523): messages, framing, pairing, the
+        // model cache and both ends of a session. Foundation, CryptoKit, Synchronization and AtelierCore only, except
+        // `Live/`, the one folder that imports Network (and Security, for the Keychain); no test names a live type
+        // (`AnchoredViewerGuardTests`).
+        .target(name: "DrawingRoomLink", dependencies: ["AtelierCore"]),
+        // The headset app's logic, over Core and the link: a scene's placement, the saved scene and anchors, the
+        // alignment session and `HeadsetModel` (decision 528). Foundation, simd and Observation only besides; ARKit and
+        // RealityKit stay in `Apps/AtelierVision` (`AnchoredViewerGuardTests`).
+        .target(name: "AtelierVisionKit", dependencies: ["AtelierCore", "DrawingRoomLink"]),
         // macOS only: the studio's SwiftUI views and model, over AtelierStudio; its sources sit inside `#if os(macOS)`.
         // `AtelierUSD` for `PieceModelCheck`, a piece's model measured against its size.
         .target(name: "AtelierStudioUI", dependencies: ["AtelierStudio", "AtelierUSD"]),
@@ -106,6 +117,8 @@ let package = Package(
                 .target(name: "AtelierObjectCapture", condition: .when(platforms: [.macOS])),
                 // Add from Product Page's live services (decision 448).
                 .target(name: "AtelierListing", condition: .when(platforms: [.macOS])),
+                // The anchored viewer over the link (decision 526).
+                .target(name: "DrawingRoomLink", condition: .when(platforms: [.macOS])),
             ]
         ),
         .testTarget(name: "AtelierCoreTests", dependencies: ["AtelierCore"]),
@@ -113,6 +126,9 @@ let package = Package(
             name: "AtelierUSDTests", dependencies: ["AtelierUSD", "AtelierCore", "CMeshOptimizer", "CDraco"],
             resources: [.copy("Resources")]),
         .testTarget(name: "AtelierStudioTests", dependencies: ["AtelierStudio"]),
+        .testTarget(name: "DrawingRoomLinkTests", dependencies: ["DrawingRoomLink", "AtelierCore"]),
+        .testTarget(
+            name: "AtelierVisionKitTests", dependencies: ["AtelierVisionKit", "DrawingRoomLink", "AtelierCore"]),
         .testTarget(
             name: "AtelierListingTests",
             dependencies: ["AtelierListing", "AtelierStudio", "AtelierUSD", "AtelierEvals"],
@@ -126,6 +142,8 @@ let package = Package(
                 "AtelierStudioModels", "AtelierDesignerTestSupport", "AtelierEvals",
                 // The stand-in `claude` behind `ClaudeCodeLanguageModel`; macOS only.
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
+                // `AnchoredViewer`'s tests over the memory network.
+                .target(name: "DrawingRoomLink", condition: .when(platforms: [.macOS])),
             ]
         ),
         .testTarget(

@@ -379,7 +379,8 @@
                 try StudioLaunchOptions.parse(house + ["--spatial-preview", "none"])
             }
             #expect(
-                throws: StudioLaunchOptions.ParseError.conflicting("--send-to-vision-pro", "without --spatial-preview")
+                throws: StudioLaunchOptions.ParseError.conflicting(
+                    "--send-to-vision-pro", "without --spatial-preview or --anchored-viewer")
             ) {
                 try StudioLaunchOptions.parse(house + ["--send-to-vision-pro"])
             }
@@ -389,6 +390,50 @@
             }
             #expect(throws: StudioLaunchOptions.ParseError.missingHouse("--send-to-vision-pro")) {
                 try StudioLaunchOptions.parse(["app", "--send-to-vision-pro", "--spatial-preview", "none"])
+            }
+        }
+
+        @Test func anchoredViewerParses() throws {
+            let house = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            for mode in StandInAnchoredViewer.Mode.allCases {
+                let options = try StudioLaunchOptions.parse(
+                    house + ["--send-to-vision-pro", "--anchored-viewer", mode.rawValue])
+                #expect(options.anchoredViewer == mode)
+                #expect(options.spatialPreview == nil)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--anchored-viewer", "nearby")) {
+                try StudioLaunchOptions.parse(house + ["--send-to-vision-pro", "--anchored-viewer", "nearby"])
+            }
+        }
+
+        /// `--send-to-vision-pro` needs exactly one made-up headset (decision 527).
+        @Test func sendNeedsExactlyOneHeadset() throws {
+            let house = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting(
+                    "--send-to-vision-pro", "without --spatial-preview or --anchored-viewer")
+            ) {
+                try StudioLaunchOptions.parse(house + ["--send-to-vision-pro"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--spatial-preview", "--anchored-viewer")) {
+                try StudioLaunchOptions.parse(
+                    house + ["--send-to-vision-pro", "--spatial-preview", "none", "--anchored-viewer", "paired"])
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--anchored-viewer", "without --send-to-vision-pro")
+            ) {
+                try StudioLaunchOptions.parse(house + ["--anchored-viewer", "paired"])
+            }
+        }
+
+        @Test func dismissSendNeedsAnAnchoredSend() throws {
+            let house = ["app", "--fixture-house", "/tmp/h", "--room", "living-rect", "--layout", "good"]
+            let options = try StudioLaunchOptions.parse(
+                house + ["--send-to-vision-pro", "--anchored-viewer", "paired", "--dismiss-send"])
+            #expect(options.dismissSend)
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--dismiss-send", "without --anchored-viewer")) {
+                try StudioLaunchOptions.parse(
+                    house + ["--send-to-vision-pro", "--spatial-preview", "none", "--dismiss-send"])
             }
         }
 
