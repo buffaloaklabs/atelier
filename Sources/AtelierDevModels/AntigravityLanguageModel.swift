@@ -116,11 +116,10 @@
             try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
             try Data(agentDefinition(instructions: request.instructions).utf8)
                 .write(to: agents.appending(path: "\(agentName).md"))
-            // The schema as FoundationModels encodes it, not `StrictSchema`'s: `agy`'s `finish` tool validates the
-            // answer against it, and a strict schema, which requires every property without allowing null, makes the
-            // model fill an optional property with a made-up value (decision 716).
+            // A lenient schema, which `finish` cannot refuse for a missing, null or extra field: each refusal costs a
+            // whole turn (decision 718). `completed(_:schema:)` fills the answer in afterward.
             if let schema = request.schema {
-                try Data(schema.utf8).write(to: scratch.appending(path: "schema.json"))
+                try Data(LenientSchema.lenient(schema).utf8).write(to: scratch.appending(path: "schema.json"))
             }
         }
 
@@ -231,11 +230,15 @@
                 stdin: try Self.standardInput(for: request),
                 workingDirectory: scratch,
                 environment: environment)
-            return try Self.parse(
+            var result = try Self.parse(
                 output: try checkedOutput(
                     output, terminalEvents: ["result"], eventKey: "event",
                     limitPhrases: CLIModelError.agyLimitPhrases),
                 stderr: String(decoding: output.stderr, as: UTF8.self), schemaRequested: request.schema != nil)
+            if let schema = request.schema {
+                result.text = LenientSchema.completed(result.text, schema: schema)
+            }
+            return result
         }
     }
 #endif

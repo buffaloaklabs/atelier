@@ -101,7 +101,7 @@
             let directory = try #require(call.workingDirectory)
             // Only the schema among the files, and no project files; the stand-in test checks the agent's folder.
             #expect(Set(call.files.keys) == ["schema.json"])
-            #expect(call.files["schema.json"] == Data(try #require(request.schema).utf8))
+            #expect(call.files["schema.json"] == Data(LenientSchema.lenient(try #require(request.schema)).utf8))
             #expect(!FileManager.default.fileExists(atPath: directory.path))
 
             let message = try #require(try JSONSerialization.jsonObject(with: call.stdin) as? [String: Any])
