@@ -2,8 +2,9 @@ import AtelierCore
 import Foundation
 
 /// The house's catalog of pieces: `<house>/pieces/catalog.json` (`PieceList`) and `<house>/pieces/models/<id>.usdz`
-/// (decision 307). Read again for every question; written whole through a temporary file and a rename. The studio is
-/// its only writer, so nothing locks it (`house.json`, unlike it, is locked: decision 472).
+/// (decision 307). Read again for every question; written whole through a temporary file and a rename. The studio and
+/// `atelier pieces magicplan` both write it, so every read-modify-write holds an `flock` on `pieces/.lock`, as
+/// `house.json`'s do (decisions 472 and 579); a plain read takes no lock.
 ///
 /// A model is only ever read from `models/<id>.usdz`, and only when `models/` is a real directory (not a symbolic
 /// link) and the file itself, not followed through a link, is a regular file whose resolved folder is `models/`; a
@@ -97,6 +98,10 @@ public struct PieceCatalog: Sendable {
     /// Adds a piece, its ID made from `draft.name` by `Slug` (fallback "piece", numbered while taken).
     @discardableResult
     public func add(_ draft: PieceDraft) throws(PieceCatalogError) -> Piece {
+        try withLock { () throws(PieceCatalogError) -> Piece in try addLocked(draft) }
+    }
+
+    private func addLocked(_ draft: PieceDraft) throws(PieceCatalogError) -> Piece {
         var list = try list()
         let taken = Set(list.pieces.map(\.id))
         let id = Slug.unique(
@@ -115,6 +120,10 @@ public struct PieceCatalog: Sendable {
     /// piece sets one. A change of `kind` is refused
     /// with `kindInUse` when `placements` (from `PiecePlacements`) lists the piece, naming those layouts.
     public func update(_ piece: Piece, placements: [PiecePlacement] = []) throws(PieceCatalogError) {
+        try withLock { () throws(PieceCatalogError) in try updateLocked(piece, placements: placements) }
+    }
+
+    private func updateLocked(_ piece: Piece, placements: [PiecePlacement]) throws(PieceCatalogError) {
         var list = try list()
         guard let index = list.pieces.firstIndex(where: { $0.id == piece.id }) else {
             throw .unknownPiece(piece.id)
@@ -137,10 +146,12 @@ public struct PieceCatalog: Sendable {
 
     /// Sets the piece's status, changing nothing else.
     public func setStatus(_ status: Piece.Status, of id: String) throws(PieceCatalogError) {
-        var list = try list()
-        guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
-        list.pieces[index].status = status
-        try write(list)
+        try withLock { () throws(PieceCatalogError) in
+            var list = try list()
+            guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+            list.pieces[index].status = status
+            try write(list)
+        }
     }
 
     /// Copies a dropped USDZ in as `models/<id>.usdz` and sets `modelFile`; replaces an earlier model. A full-detail
@@ -165,6 +176,10 @@ public struct PieceCatalog: Sendable {
     /// Sets the piece's plan outline, or clears it with `nil` (decision 421); an outline that does not fit the piece's
     /// size is refused with its problems, and the catalog is left as it was.
     public func setPlanOutline(_ outline: [Vec2]?, of id: String) throws(PieceCatalogError) {
+        try withLock { () throws(PieceCatalogError) in try setPlanOutlineLocked(outline, of: id) }
+    }
+
+    private func setPlanOutlineLocked(_ outline: [Vec2]?, of id: String) throws(PieceCatalogError) {
         var list = try list()
         guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
         if let outline {
@@ -196,7 +211,12 @@ public struct PieceCatalog: Sendable {
             try? FileManager.default.removeItem(at: temporary)
             throw .unwritable(path: target.path, reason: reason)
         }
-        // Read again after the copy, which can take seconds, so a piece saved meanwhile is kept (the review's M2).
+        // Read again after the copy, which can take seconds, so a piece saved meanwhile is kept (the review's M2); the
+        // read and the write hold the catalog's lock (decision 579).
+        return try withLock { () throws(PieceCatalogError) -> Piece in try recordModel(name, of: id, full: full) }
+    }
+
+    private func recordModel(_ name: String, of id: String, full: Bool) throws(PieceCatalogError) -> Piece {
         var list = try list()
         guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
         if full {
@@ -225,6 +245,10 @@ public struct PieceCatalog: Sendable {
     /// Removes `models/<id>.usdz`, and `models/<id>.full.usdz` with it, and clears `modelFile`, `fullModelFile` and
     /// `planOutline`, which was traced from the model.
     public func detachModel(from id: String) throws(PieceCatalogError) {
+        try withLock { () throws(PieceCatalogError) in try detachModelLocked(from: id) }
+    }
+
+    private func detachModelLocked(from id: String) throws(PieceCatalogError) {
         var list = try list()
         guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
         let target = modelsURL.appending(path: Piece.modelFileName(for: id))
@@ -276,6 +300,37 @@ public struct PieceCatalog: Sendable {
     }
 
     // MARK: Files
+
+    /// The file every read-modify-write of `catalog.json` locks: `pieces/.lock` (decision 579).
+    static let lockFile = ".lock"
+
+    /// Runs `body` holding an exclusive `flock` on `pieces/.lock`, creating `pieces/` when it is missing, as `House`
+    /// locks `house.json` (decision 472): every method that reads the catalog, changes it and writes it back runs its
+    /// read and its write inside, so two writers, in one process or two (the studio and `atelier pieces magicplan`),
+    /// never lose each other's change (decision 579). `flock` locks an open file description, so two writers in one
+    /// process exclude each other as two processes do. A plain read takes no lock, since the write is an atomic rename.
+    func withLock<Result>(_ body: () throws(PieceCatalogError) -> Result) throws(PieceCatalogError) -> Result {
+        switch FileKind.of(url) {
+        case .directory: break
+        case .missing:
+            do {
+                try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            } catch {
+                throw .unwritable(path: url.path, reason: error.localizedDescription)
+            }
+        case .regular, .other: throw .unwritable(path: url.path, reason: "pieces/ is not a real folder")
+        }
+        let lockPath = url.appending(path: PieceCatalog.lockFile).path
+        let descriptor = open(lockPath, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else { throw .unwritable(path: lockPath, reason: String(cString: strerror(errno))) }
+        defer { close(descriptor) }
+        while flock(descriptor, LOCK_EX) != 0 {
+            let code = errno
+            guard code == EINTR else { throw .unwritable(path: lockPath, reason: String(cString: strerror(code))) }
+        }
+        defer { flock(descriptor, LOCK_UN) }
+        return try body()
+    }
 
     /// Writes `list` whole, validated, through a temporary file and a rename, creating `pieces/` when needed.
     func write(_ list: PieceList) throws(PieceCatalogError) {

@@ -105,10 +105,14 @@ extension PieceCatalog {
     }
 
     /// Adds `plan`'s pieces in one validated write, each given an ID from its name by `Slug`, unique in the catalog.
-    /// The catalog is read again here, so furniture another add recorded since the plan was made is skipped rather
-    /// than added twice (decision 575).
+    /// The catalog is read again here, inside its lock, so furniture another add recorded since the plan was made,
+    /// in this process or another, is skipped rather than added twice (decisions 575 and 579).
     @discardableResult
     public func addFurniture(_ plan: FurnitureImportPlan) throws(PieceCatalogError) -> FurnitureAddition {
+        try withLock { () throws(PieceCatalogError) -> FurnitureAddition in try addFurnitureLocked(plan) }
+    }
+
+    private func addFurnitureLocked(_ plan: FurnitureImportPlan) throws(PieceCatalogError) -> FurnitureAddition {
         var list = try list()
         var recorded = Set(list.pieces.compactMap(\.magicPlan?.furnitureID))
         var taken = Set(list.pieces.map(\.id))

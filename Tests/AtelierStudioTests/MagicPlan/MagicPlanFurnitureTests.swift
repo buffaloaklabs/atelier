@@ -224,6 +224,35 @@ final class MagicPlanFurnitureTests {
         #expect(try catalog.pieces().count == 9)
     }
 
+    /// Two adds of one plan and four other writers at once, on threads of their own: every read-modify-write holds
+    /// `pieces/.lock`, so each piece of furniture is added once and no other writer's piece is lost (decision 579).
+    @Test func interleavedAddsAddEachPieceOnceAndLoseNothing() async throws {
+        let catalog = catalog()
+        let plan = FurnitureImportPlan(furniture: try MagicPlanFurniture.read(planXML: traps()), catalog: [])
+        let results = await withTaskGroup(of: Int?.self) { group in
+            for writer in 0..<6 {
+                group.addTask {
+                    await Task.detached {
+                        if writer < 2 { return try? catalog.addFurniture(plan).added.count }
+                        _ = try? catalog.add(
+                            PieceDraft(
+                                name: "Made-up Stool \(writer)", kind: .ottoman,
+                                size: ItemSize(width: 0.4, depth: 0.4, height: 0.45)))
+                        return nil
+                    }.value
+                }
+            }
+            var counts: [Int?] = []
+            for await count in group { counts.append(count) }
+            return counts
+        }
+        #expect(results.compactMap { $0 }.sorted() == [0, 9])
+        let pieces = try catalog.pieces()
+        #expect(pieces.filter { $0.magicPlan != nil }.count == 9)
+        #expect(pieces.filter { $0.kind == .ottoman }.count == 4)
+        #expect(FileManager.default.fileExists(atPath: catalog.url.appending(path: ".lock").path))
+    }
+
     @Test func aDeletedPieceComesBackOnTheNextImport() throws {
         let catalog = catalog()
         let furniture = try MagicPlanFurniture.read(planXML: traps())
