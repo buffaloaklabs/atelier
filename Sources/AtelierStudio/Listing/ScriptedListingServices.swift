@@ -75,12 +75,21 @@ public struct ScriptedListingServices: Sendable {
         public var generatedModel: URL
         public var productPhoto: URL
         public var roomPhoto: URL
+        /// A made-up swatch, served for every page image that is not a photo, so a selection's swatch downloads.
+        public var swatch: URL?
+        /// The stand-in finisher's made-up tint (decision 547); without one it copies the model as it is.
+        public var paint: StandInFinisher.Paint?
 
-        public init(model: URL, generatedModel: URL, productPhoto: URL, roomPhoto: URL) {
+        public init(
+            model: URL, generatedModel: URL, productPhoto: URL, roomPhoto: URL, swatch: URL? = nil,
+            paint: StandInFinisher.Paint? = nil
+        ) {
             self.model = model
             self.generatedModel = generatedModel
             self.productPhoto = productPhoto
             self.roomPhoto = roomPhoto
+            self.swatch = swatch
+            self.paint = paint
         }
     }
 
@@ -110,6 +119,9 @@ public struct ScriptedListingServices: Sendable {
         let transport = StandInTransport()
         var stats: [String: PhotoStats] = [:]
         if case .success(let loaded) = page {
+            if let swatch = assets.swatch {
+                for image in loaded.images { transport.stub(image.url, .file(swatch)) }
+            }
             for (index, photo) in ListingParser.parse(loaded).photos.enumerated() {
                 let value =
                     index < script.photoStats.count
@@ -135,7 +147,7 @@ public struct ScriptedListingServices: Sendable {
             catalog: LocalProductCatalog(url: catalogURL),
             preparer: StandInPreparer(working: assets.model, workingTriangles: 12_000), generator: generator,
             spending: generator == nil ? nil : spending, photos: StandInPhotoSampler(stats), extractor: nil,
-            finisher: StandInFinisher())
+            finisher: StandInFinisher(paint: assets.paint))
     }
 
     /// With `cataloged`, reads the page at `url` and takes its own model into the catalog, as a listing would, so the

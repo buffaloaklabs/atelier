@@ -135,6 +135,8 @@
         var listingStop: ListingStop?
         /// `--listing-photo <n>`: with an offer, choose photo `n`.
         var listingPhoto: Int?
+        /// `--finish-off <upholstery|legs>`: in the placing step, turn that part's finish off (decision 547).
+        var finishOff: AppliedFinish.Part?
         /// `--listing-inbox <folder>`: a folder of made-up queue files collected in place of Send to Drawing Room's
         /// live inbox (decision 507).
         var listingInbox: URL?
@@ -371,6 +373,9 @@
             if listingPhoto != nil && listingURL == nil {
                 throw .conflicting("--listing-photo", "without --listing-url")
             }
+            if finishOff != nil && listingStop != .placing {
+                throw .conflicting("--finish-off", "without --listing-stop placing")
+            }
             guard listingURL != nil else { return }
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
@@ -564,6 +569,10 @@
                     let text = try value(for: argument)
                     guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }
                     options.listingPhoto = index
+                case "--finish-off":
+                    let text = try value(for: argument)
+                    guard let part = AppliedFinish.Part(rawValue: text) else { throw .invalidValue(argument, text) }
+                    options.finishOff = part
                 case "--screenshot": options.screenshot = try fileURL(for: argument)
                 case "--window-size":
                     let text = try value(for: argument)

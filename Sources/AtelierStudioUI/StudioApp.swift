@@ -425,6 +425,10 @@
                 }
                 model.continueToPlacing()
                 await model.waitForCapture()
+                if let part = options.finishOff {
+                    model.toggleFinish(part)
+                    await model.waitForCapture()
+                }
             case .reading, .review, .offer, .failed: break
             }
         }

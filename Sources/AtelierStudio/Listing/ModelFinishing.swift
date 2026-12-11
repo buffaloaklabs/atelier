@@ -87,12 +87,18 @@ public protocol ModelFinishing: Sendable {
 public final class StandInFinisher: ModelFinishing {
     private let received = Mutex<[FinishRequest]>([])
     private let legsFound: Bool
+    private let paint: Paint?
+
+    /// Writes a copy of the model at the first URL to the second with the parts named painted a made-up flat tint,
+    /// so a screenshot's before and after differ (decision 547); `ListingScriptAssets` gives one.
+    public typealias Paint = @Sendable (URL, Set<AppliedFinish.Part>, URL) throws -> Void
 
     /// The fabric's color it reports: a made-up oatmeal.
     public static let fabricColor = LabColor(l: 78, a: 2, b: 11)
 
-    public init(legsFound: Bool = true) {
+    public init(legsFound: Bool = true, paint: Paint? = nil) {
         self.legsFound = legsFound
+        self.paint = paint
     }
 
     /// The requests made so far, in order.
@@ -105,25 +111,32 @@ public final class StandInFinisher: ModelFinishing {
         let folder = workFolder.appending(path: "finished-\(UUID().uuidString)", directoryHint: .isDirectory)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let workingCopy = folder.appending(path: "working.usdz")
-            try FileManager.default.copyItem(at: working, to: workingCopy)
-            var fullCopy: URL?
-            if let full {
-                let target = folder.appending(path: "full.usdz")
-                try FileManager.default.copyItem(at: full, to: target)
-                fullCopy = target
-            }
             var recolored = request.parts
             var notes: [String] = []
             if !legsFound, request.legs != nil {
                 recolored.remove(.legs)
                 notes.append(FinishPlan.noLegsSentence)
             }
+            func write(_ source: URL, to target: URL) throws {
+                if let paint, !recolored.isEmpty {
+                    try paint(source, recolored, target)
+                } else {
+                    try FileManager.default.copyItem(at: source, to: target)
+                }
+            }
+            let workingCopy = folder.appending(path: "working.usdz")
+            try write(working, to: workingCopy)
+            var fullCopy: URL?
+            if let full {
+                let target = folder.appending(path: "full.usdz")
+                try write(full, to: target)
+                fullCopy = target
+            }
             return FinishedModel(
                 working: workingCopy, full: fullCopy, mirrored: request.mirror, notes: notes, recolored: recolored,
                 fabricColor: request.upholstery == nil ? nil : Self.fabricColor)
         } catch {
-            throw .failed("The stand-in could not copy the model: \(error.localizedDescription)")
+            throw .failed("The stand-in could not copy the model: \(error)")
         }
     }
 }

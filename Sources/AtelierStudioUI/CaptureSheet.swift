@@ -75,7 +75,7 @@
                     if let before = placing.before {
                         VStack(spacing: 2) {
                             Image(decorative: before, scale: 2).resizable().scaledToFit()
-                            Text("Before").font(.caption2).foregroundStyle(.secondary)
+                            Text("Before").font(.caption2).foregroundStyle(Color(white: 0.35))
                         }
                         .padding(6)
                         .frame(width: 150, height: 120)

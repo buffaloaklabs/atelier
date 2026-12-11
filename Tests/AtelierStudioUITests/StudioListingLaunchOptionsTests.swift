@@ -135,6 +135,22 @@
             }
         }
 
+        /// `--finish-off` turns a part's finish off in the placing step, and needs it (decision 547).
+        @Test func finishOffParses() throws {
+            let options = try StudioLaunchOptions.parse(
+                ["app"] + house + script + url + ["--listing-stop", "placing", "--finish-off", "legs"])
+            #expect(options.finishOff == .legs)
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--finish-off", "arms")) {
+                try StudioLaunchOptions.parse(
+                    ["app"] + house + script + url + ["--listing-stop", "placing", "--finish-off", "arms"])
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--finish-off", "without --listing-stop placing")
+            ) {
+                try StudioLaunchOptions.parse(["app"] + house + script + url + ["--finish-off", "upholstery"])
+            }
+        }
+
         @Test func stopValuesParse() throws {
             for stop in StudioLaunchOptions.ListingStop.allCases {
                 let options = try StudioLaunchOptions.parse(

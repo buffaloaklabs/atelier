@@ -34,8 +34,23 @@
                     NSRect(x: 0, y: CGFloat(index) * size.height / 3, width: size.width, height: size.height / 3).fill()
                 }
             }
+            // A made-up swatch: a two-tone oatmeal weave.
+            let swatch = folder.appending(path: "swatch.png")
+            try png(width: 240, height: 240, to: swatch) { size in
+                NSColor(srgbRed: 0.84, green: 0.78, blue: 0.66, alpha: 1).setFill()
+                NSRect(origin: .zero, size: size).fill()
+                NSColor(srgbRed: 0.74, green: 0.68, blue: 0.56, alpha: 1).setFill()
+                for step in stride(from: 0.0, to: size.width, by: 12) {
+                    NSRect(x: step, y: 0, width: 4, height: size.height).fill()
+                    NSRect(x: 0, y: step + 6, width: size.width, height: 3).fill()
+                }
+            }
             return ScriptedListingServices.Assets(
-                model: model, generatedModel: generated, productPhoto: product, roomPhoto: room)
+                model: model, generatedModel: generated, productPhoto: product, roomPhoto: room, swatch: swatch,
+                paint: { source, parts, target in
+                    try SyntheticPieceModel.tint(
+                        modelAt: source, fabric: parts.contains(.upholstery), wood: parts.contains(.legs), to: target)
+                })
         }
 
         private static func png(width: Int, height: Int, to url: URL, draw: (NSSize) -> Void) throws {
