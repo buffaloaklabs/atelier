@@ -30,7 +30,7 @@
             #expect(StudioApp.servicesForLaunch(services, arguments: ["x"]).listingInbox == services.listingInbox)
         }
 
-        /// Only a plain launch resumes pending generations (decision 623).
+        /// Only a plain launch resumes pending generations (decision 645).
         @Test func onlyAPlainLaunchResumesPendingGenerations() throws {
             #expect(try StudioLaunchOptions.parse(["app"]).resumesPendingGenerations)
             #expect(!(try StudioLaunchOptions.parse(["app", "--house", "/made-up/house"]).resumesPendingGenerations))

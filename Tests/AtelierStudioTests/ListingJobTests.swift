@@ -570,7 +570,7 @@ final class ListingJobTests {
         #expect(spending.settled == [pending.estimate])
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
         // A record no longer in the catalog was settled when it went: discarding it again is refused, and counts
-        // nothing (decision 618).
+        // nothing (decision 640).
         #expect(!(await job.discardPending(pending)))
         #expect(spending.settled == [pending.estimate])
         guard case .offerGeneration = await job.findModel().result else {

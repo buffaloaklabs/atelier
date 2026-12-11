@@ -162,7 +162,7 @@ public actor ListingJob {
 
     public let url: URL
     private let services: ListingServices
-    /// The job's work folder, which the placing step's end may move (decision 622).
+    /// The job's work folder, which the placing step's end may move (decision 644).
     private let folder: Mutex<URL>
     private var workFolder: URL { folder.withLock { $0 } }
     private let now: @Sendable () -> Date
@@ -495,7 +495,7 @@ public actor ListingJob {
         return try await finish(pending: pending, generator: generator, progress: progress)
     }
 
-    /// Points the job at `folder`, after the sheets that held its folder removed it (decision 622).
+    /// Points the job at `folder`, after the sheets that held its folder removed it (decision 644).
     /// The folder the job works in now.
     public nonisolated var currentWorkFolder: URL { folder.withLock { $0 } }
 
@@ -505,7 +505,7 @@ public actor ListingJob {
 
     /// Gives up a pending generation the owner discards: its reservation, unless already settled with the task's cost,
     /// is settled at the estimate, since the service may have charged it, and its record is removed. A record no
-    /// longer in the catalog was settled when it was removed, and is refused: `false` (decision 618).
+    /// longer in the catalog was settled when it was removed, and is refused: `false` (decision 640).
     @discardableResult
     public func discardPending(_ pending: PendingGeneration) async -> Bool {
         guard services.catalog.pendingGenerations(now: .distantPast).contains(where: { $0.taskID == pending.taskID })

@@ -204,7 +204,7 @@
         }
 
         /// A pending generation that ended without a model is settled once, at nothing, by the job; the launch's row
-        /// says it is gone and ends, never asking to discard it (decision 618).
+        /// says it is gone and ends, never asking to discard it (decision 640).
         @Test func anEndedGenerationAtLaunchEndsItsRow() async throws {
             try await leavePending(catalog: "ended")
             let failing = try chairGenerating(.failing, catalog: "ended")
@@ -220,7 +220,7 @@
                 LocalProductCatalog(url: directory.appending(path: "ended")).pendingGenerations(now: Date()).isEmpty)
         }
 
-        /// ✕ on a row downloading an earlier generation ends it; the pending record stays (decision 619).
+        /// ✕ on a row downloading an earlier generation ends it; the pending record stays (decision 641).
         @Test func stoppingADownloadOfAnEarlierGenerationEndsTheRow() async throws {
             try await leavePending(catalog: "stop")
             let running = try chairGenerating(.running, catalog: "stop")
@@ -237,7 +237,7 @@
             #expect(running.spending.settled.isEmpty)
         }
 
-        /// Two offers of one product confirmed back to back: one generation, the other row waits for it (decision 620).
+        /// Two offers of one product confirmed back to back: one generation, the other row waits for it (decision 642).
         @Test func twoOffersOfOneProductConfirmedTogetherPayOnce() async throws {
             let chair = try chairGenerating()
             let model = StudioModel(house: house, playbook: nil)
@@ -260,7 +260,7 @@
         }
 
         /// A row whose generation is refused because one of the product is pending gives up its place in line before
-        /// it downloads that one, so the next row starts (decision 621).
+        /// it downloads that one, so the next row starts (decision 643).
         @Test func aRowRefusedForAPendingGenerationLeavesTheLine() async throws {
             try await leavePending(catalog: "line")
             let pending = directory.appending(path: "line/pending")
@@ -290,7 +290,7 @@
             await model.waitForListing()
         }
 
-        /// Canceling the placing step moves the row's job, with the page it read, to the row's new folder (decision 622).
+        /// Canceling the placing step moves the row's job, with the page it read, to the row's new folder (decision 644).
         @Test func placingEndedMovesTheJobToTheNewFolder() async throws {
             let page = try scripted(ListingScript(page: "listings/pages/jsonld-product-3dmodel.page.json"))
             let model = StudioModel(house: house, playbook: nil)

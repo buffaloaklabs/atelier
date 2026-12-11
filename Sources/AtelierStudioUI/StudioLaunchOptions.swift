@@ -149,7 +149,7 @@
 
         /// Only a plain launch of the app resumes the generations pending in the catalog: any launch from the command
         /// line that names a house, a screenshot, a script or a made-up inbox does not, so none reaches Tripo
-        /// (decision 623).
+        /// (decision 645).
         var resumesPendingGenerations: Bool {
             house == nil && fixtureHouse == nil && screenshot == nil && listingScript == nil && listingRows == nil
                 && listingInbox == nil && designScript == nil

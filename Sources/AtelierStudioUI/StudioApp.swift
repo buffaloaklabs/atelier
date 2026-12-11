@@ -608,7 +608,7 @@
             } else {
                 model.listingServices = services.listing
                 // Generations paid for and not yet downloaded come back as rows (decision 613), on a plain launch only
-                // (decision 623).
+                // (decision 645).
                 if options.resumesPendingGenerations { model.resumePendingGenerations() }
             }
             // Send to Drawing Room's waiting list (decisions 502 and 506), collected at launch and on activation.

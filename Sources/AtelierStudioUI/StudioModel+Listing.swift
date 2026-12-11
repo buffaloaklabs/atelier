@@ -269,7 +269,7 @@
             guard let row = listingRow(id), !row.productKeys.isEmpty else { return false }
             return listingRows.contains { other in
                 guard other.id != id, !other.productKeys.isDisjoint(with: row.productKeys) else { return false }
-                // A row whose offer is confirmed holds a consent until its generation starts (decision 620).
+                // A row whose offer is confirmed holds a consent until its generation starts (decision 642).
                 if listingConsents[other.id] != nil { return true }
                 switch other.phase {
                 case .findingModel, .waitingToGenerate, .generating: return true
@@ -309,7 +309,7 @@
             guard let row = listingRow(id) else { return }
             if listingStopping.contains(id) {
                 // Stopped while it downloaded an earlier generation: the row ends and the pending record stays, to be
-                // downloaded by the next import of the product (decision 619).
+                // downloaded by the next import of the product (decision 641).
                 if case .pendingGeneration = search.result {
                     notice = Notice(message: ListingFailure.canceledAfterCharge.description)
                 }
@@ -486,7 +486,7 @@
 
         /// Waits for a pending generation's model in row `id`, paying nothing (decisions 453 and 613). A generation that
         /// ended without a model or expired is gone, settled once by `ListingJob`: a row added at launch ends saying so,
-        /// and a row with its page read looks for a model again (decision 618).
+        /// and a row with its page read looks for a model again (decision 640).
         func resumePending(_ pending: PendingGeneration, in id: UUID, atLaunch: Bool = false) {
             guard let job = listingJobs[id], let row = listingRow(id) else { return }
             let review = row.review ?? Self.minimalReview(url: row.url, name: row.name)
@@ -554,7 +554,7 @@
             updateListingRow(id) { $0.phase = .findingModel("Looking for a model…") }
             runListing(id) { studio in
                 if !(await job.discardPending(pending)) {
-                    // Gone already, and settled when it went: nothing is settled again (decision 618).
+                    // Gone already, and settled when it went: nothing is settled again (decision 640).
                     studio.notice = Notice(message: "The earlier generation is gone already; nothing more is counted.")
                 }
                 await studio.searchListing(id)
@@ -596,7 +596,7 @@
             let offerPhase = sheet.phase
             openListingRowID = nil
             if productBusyElsewhere(id) {
-                // Another row of the product is generating or about to: this one waits for its model (decision 620).
+                // Another row of the product is generating or about to: this one waits for its model (decision 642).
                 updateListingRow(id) { $0.phase = .waitingForOther }
                 return
             }
@@ -662,7 +662,7 @@
                         studio.endListingRow(id)
                     case .alreadyGenerating:
                         // Another row paid first: give up the place in line, then wait for its model (decisions 611,
-                        // 612 and 621).
+                        // 612 and 643).
                         studio.listingConsents[id] = nil
                         for next in studio.generationLine.finish(id) { studio.startGeneration(next) }
                         await studio.searchListing(id)
@@ -793,7 +793,7 @@
                 $0.workFolder = folder
             }
             if let job = listingJobs[id] {
-                // The job keeps the page it read, in the new folder (decision 622).
+                // The job keeps the page it read, in the new folder (decision 644).
                 job.moveWork(to: folder)
             } else if let services = listingRowServices[id] ?? listingServices {
                 listingJobs[id] = ListingJob(url: row.url, services: services, workFolder: folder)
