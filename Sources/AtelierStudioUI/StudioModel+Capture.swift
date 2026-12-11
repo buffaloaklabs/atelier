@@ -243,19 +243,15 @@
                     placing.yawDegrees = startingYaw.map(Angle.normalized) ?? shape.footprint.startingTurn()
                     captureSheet?.phase = .placing(placing)
                     // The preview shows the model as the normalizer will stand it, Z up turned to Y up and in meters,
-                    // not as SceneKit reads the source's axis; at no turn, so the sheet's turn is the only one.
+                    // not as SceneKit reads the source's axis; at no turn, so the sheet's turn is the only one; and
+                    // with its textures where SceneKit reads them (decision 680).
                     let folder = captureSheet?.workFolder ?? FileManager.default.temporaryDirectory
                     let previews = await Task.detached(priority: .userInitiated) {
                         () -> (ModelPreview?, ModelPreview?) in
-                        func upright(_ model: URL) -> ModelPreview? {
-                            let upright = folder.appending(path: "preview-\(UUID().uuidString).usdz")
-                            guard (try? PieceModelNormalizer.write(modelAt: model, turnedBy: 0, to: upright)) != nil
-                            else {
-                                return ModelPreview(modelAt: model)
-                            }
-                            return ModelPreview(modelAt: upright)
-                        }
-                        return (upright(working), before.flatMap(upright))
+                        (
+                            ModelPreview.upright(modelAt: working, in: folder),
+                            before.flatMap { ModelPreview.upright(modelAt: $0, in: folder) }
+                        )
                     }.value
                     guard captureSheet?.id == id else { return }
                     capturePreview = previews.0

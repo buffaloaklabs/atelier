@@ -31,10 +31,14 @@ public struct ListingScript: Codable, Sendable, Equatable {
     public var capUSD: Decimal
     /// The page's product is in the catalog before the listing starts, so the search finds it there.
     public var cataloged: Bool
+    /// The models are the assets' textured ones, their materials naming their textures as a generated model's do
+    /// (`Assets.textured`; decision 680), when the assets have them.
+    public var texturedModels: Bool
 
     public init(
         page: String?, pageFailure: PageFailure? = nil, withoutPageModels: Bool = false, generator: Generator = .done,
-        photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10, cataloged: Bool = false
+        photoStats: [PhotoStats] = [], spentUSD: Decimal = 0, capUSD: Decimal = 10, cataloged: Bool = false,
+        texturedModels: Bool = false
     ) {
         self.page = page
         self.pageFailure = pageFailure
@@ -44,10 +48,11 @@ public struct ListingScript: Codable, Sendable, Equatable {
         self.spentUSD = spentUSD
         self.capUSD = capUSD
         self.cataloged = cataloged
+        self.texturedModels = texturedModels
     }
 
     private enum CodingKeys: String, CodingKey {
-        case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD, cataloged
+        case page, pageFailure, withoutPageModels, generator, photoStats, spentUSD, capUSD, cataloged, texturedModels
     }
 
     /// Every key but `page` or `pageFailure` may be left out, for its default.
@@ -61,6 +66,7 @@ public struct ListingScript: Codable, Sendable, Equatable {
         spentUSD = try container.decodeIfPresent(Decimal.self, forKey: .spentUSD) ?? 0
         capUSD = try container.decodeIfPresent(Decimal.self, forKey: .capUSD) ?? 10
         cataloged = try container.decodeIfPresent(Bool.self, forKey: .cataloged) ?? false
+        texturedModels = try container.decodeIfPresent(Bool.self, forKey: .texturedModels) ?? false
     }
 }
 
@@ -81,6 +87,35 @@ public struct ScriptedListingServices: Sendable {
         public var paint: StandInFinisher.Paint?
         /// The stand-in retexturer's made-up result (decision 568); without one Retry with Tripo… is not offered.
         public var retexturedModel: URL?
+        /// The same models textured, for a script with `texturedModels` (decision 680).
+        public var textured: Textured?
+
+        /// Textured models in place of `model`, `generatedModel` and `retexturedModel`, and the stand-in finisher's
+        /// paint for them.
+        public struct Textured: Sendable {
+            public var model: URL
+            public var generatedModel: URL
+            public var retexturedModel: URL
+            public var paint: StandInFinisher.Paint
+
+            public init(model: URL, generatedModel: URL, retexturedModel: URL, paint: @escaping StandInFinisher.Paint) {
+                self.model = model
+                self.generatedModel = generatedModel
+                self.retexturedModel = retexturedModel
+                self.paint = paint
+            }
+        }
+
+        /// These assets with the textured models in place of the others, when there are any.
+        public var texturedInPlace: Assets {
+            guard let textured else { return self }
+            var assets = self
+            assets.model = textured.model
+            assets.generatedModel = textured.generatedModel
+            assets.retexturedModel = textured.retexturedModel
+            assets.paint = textured.paint
+            return assets
+        }
 
         public init(
             model: URL, generatedModel: URL, productPhoto: URL, roomPhoto: URL, swatch: URL? = nil,
@@ -101,8 +136,9 @@ public struct ScriptedListingServices: Sendable {
     public let generator: StandInGenerator?
     public let spending: StandInSpending
 
-    public init(script: ListingScript, fixtures: FixtureCatalog, assets: Assets, catalogURL: URL) throws {
+    public init(script: ListingScript, fixtures: FixtureCatalog, assets given: Assets, catalogURL: URL) throws {
         self.script = script
+        let assets = script.texturedModels ? given.texturedInPlace : given
         var page: Result<ProductPage, PageLoadError>
         switch script.pageFailure {
         case .blocked: page = .failure(.blocked(site: "shop.example.com", status: 403))
