@@ -7,10 +7,11 @@ import Foundation
 /// The writer always emits the structure of the real file: a `<plan>` root with made-up names and a plan-level
 /// `<values>`, a non-empty `EmbeddedSymbols`, and per floor an `aggregation`, `constraints`, `symbolInstance id="floor"`
 /// with the floor's name and ceiling, one floor-level instance per wall item with ids in the `W-<floor>-<n>` style and
-/// `<hex>.<hex>` uids (`.auto` on a twin's), a wire whose instance has values of its own, and furniture; each room with
+/// `<hex>.<hex>` uids (`.auto` on a twin's), a wire whose instance has values of its own, and its furniture, each piece
+/// naming a floor-level instance `F-<floor>-<n>`; each room with
 /// `x`, `y`, `rotation` in radians, `type`, `constraints`, its points with values of their own, its wall items with
-/// every attribute a real one has, and an `aggregationLastValidRoom` repeating it with its points moved 0.3 m, another
-/// label, another ceiling and one extra door. Coordinates have four decimals; `u` has six, as the real file's precision
+/// every attribute a real one has, its furniture, and an `aggregationLastValidRoom` repeating it with its points moved
+/// 0.3 m, another label, another ceiling, one extra door and one extra piece of furniture. Coordinates have four decimals; `u` has six, as the real file's precision
 /// needs for a position to 0.1 mm.
 public struct SyntheticMagicPlanExport: Sendable {
     public struct RoomSpec: Sendable {
@@ -25,12 +26,12 @@ public struct SyntheticMagicPlanExport: Sendable {
         public var points: [Vec2]
         public var ceilingHeight: Double?
         public var items: [ItemSpec]
-        /// Writes one piece of furniture in the room.
-        public var furniture: Bool
+        /// The room's `<furniture>`, in order.
+        public var furniture: [FurnitureSpec]
 
         public init(
             type: String, label: String? = nil, origin: Vec2, rotation: Double = 0, points: [Vec2],
-            ceilingHeight: Double? = nil, items: [ItemSpec] = [], furniture: Bool = false
+            ceilingHeight: Double? = nil, items: [ItemSpec] = [], furniture: [FurnitureSpec] = []
         ) {
             self.type = type
             self.label = label
@@ -81,6 +82,52 @@ public struct SyntheticMagicPlanExport: Sendable {
         }
     }
 
+    /// A `<furniture>` (decision 571): its type, where the type is written, its floor-level instance and its own `uid`,
+    /// and its sizes as written, so a trap can write "nan".
+    public struct FurnitureSpec: Sendable {
+        /// MagicPlan's symbol; `nil` writes none anywhere.
+        public var symbol: String?
+        /// Writes the symbol as the element's `symbolId`.
+        public var symbolOnElement: Bool
+        /// Writes the symbol as its instance's `symbol`.
+        public var symbolOnInstance: Bool
+        /// Writes a floor-level instance and names it in `symbolInstance`.
+        public var hasInstance: Bool
+        /// Gives that instance a `uid`.
+        public var instanceHasUID: Bool
+        /// Gives the element a `uid` of its own.
+        public var elementHasUID: Bool
+        public var width: String
+        public var depth: String
+        /// `nil` writes no height.
+        public var height: String?
+
+        public init(
+            symbol: String?, symbolOnElement: Bool = false, symbolOnInstance: Bool = true, hasInstance: Bool = true,
+            instanceHasUID: Bool = true, elementHasUID: Bool = false, width: String, depth: String,
+            height: String? = "0.8000"
+        ) {
+            self.symbol = symbol
+            self.symbolOnElement = symbolOnElement
+            self.symbolOnInstance = symbolOnInstance
+            self.hasInstance = hasInstance
+            self.instanceHasUID = instanceHasUID
+            self.elementHasUID = elementHasUID
+            self.width = width
+            self.depth = depth
+            self.height = height
+        }
+
+        /// A piece with its type on its instance, which has a `uid`, sizes in meters.
+        public static func plain(_ symbol: String, width: Double, depth: Double, height: Double? = nil)
+            -> FurnitureSpec
+        {
+            FurnitureSpec(
+                symbol: symbol, width: String(format: "%.4f", width), depth: String(format: "%.4f", depth),
+                height: height.map { String(format: "%.4f", $0) })
+        }
+    }
+
     /// A floor-level symbol instance with no wall item, such as a decoy whose `uid` is another instance's `id`.
     public struct InstanceSpec: Sendable {
         public var id: String
@@ -101,10 +148,12 @@ public struct SyntheticMagicPlanExport: Sendable {
         public var interiorWallWidth: Double?
         public var rooms: [RoomSpec]
         public var extraInstances: [InstanceSpec]
+        /// `<furniture>` directly in the floor, outside any room.
+        public var furniture: [FurnitureSpec]
 
         public init(
             floorType: Int, floorName: String? = nil, ceilingHeight: Double? = nil, interiorWallWidth: Double? = nil,
-            rooms: [RoomSpec], extraInstances: [InstanceSpec] = []
+            rooms: [RoomSpec], extraInstances: [InstanceSpec] = [], furniture: [FurnitureSpec] = []
         ) {
             self.floorType = floorType
             self.floorName = floorName
@@ -112,6 +161,7 @@ public struct SyntheticMagicPlanExport: Sendable {
             self.interiorWallWidth = interiorWallWidth
             self.rooms = rooms
             self.extraInstances = extraInstances
+            self.furniture = furniture
         }
     }
 
@@ -168,6 +218,13 @@ public struct SyntheticMagicPlanExport: Sendable {
     /// automatic twin); the closet (only a `type`, a ceiling of its own); and a laundry whose edited window rises
     /// 0.40 m above its ceiling. The second floor (`floorType` −52, unnamed, no ceiling) and the third (`floorType` 1,
     /// "Made-up Upstairs", its own interior wall width) hold one room each.
+    ///
+    /// Furniture (decision 571), the made-up kinds of `trapFurniture`: in the hall, a sofa typed on its element, two
+    /// armchairs typed on their instance, a coffee table with no height, a bathtub (not furniture), an invented type and
+    /// a library symbol named by a UUID (unmapped), and four left out: an armchair whose width is "nan", a rug whose
+    /// depth is 0, one with no type anywhere and one with no ID anywhere; a bench on the first floor outside any room,
+    /// whose ID is its own `uid`; a desk on the second floor whose instance has no `uid`, so its ID is the floor's and
+    /// the instance's; and in the upstairs bedroom a double bed and two nightstands.
     public static func withTraps(_ rooms: [AtelierCore.Room]) -> SyntheticMagicPlanExport {
         var export = row(of: rooms)
         let rectangle = { (width: Double, depth: Double) -> [Vec2] in
@@ -192,7 +249,24 @@ public struct SyntheticMagicPlanExport: Sendable {
                 ItemSpec(
                     element: .window, symbolID: "windowhung", wallIndex: 3, u: 0.5, width: 1.0, height: 1.3, sill: 0.9,
                     instanceID: "W-3-0"),
-            ], furniture: true)
+            ],
+            furniture: [
+                FurnitureSpec(
+                    symbol: "sofa", symbolOnElement: true, symbolOnInstance: false, width: "2.1000", depth: "0.9000",
+                    height: "0.8500"),
+                .plain("armchair", width: 0.85, depth: 0.8, height: 0.95),
+                .plain("armchair", width: 0.85, depth: 0.8, height: 0.95),
+                .plain("coffeetable", width: 1.1, depth: 0.6),
+                .plain("bathtub", width: 1.7, depth: 0.75, height: 0.6),
+                .plain("madeupwidget", width: 0.5, depth: 0.5, height: 0.5),
+                .plain("furniture-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10", width: 0.6, depth: 0.4, height: 1.0),
+                FurnitureSpec(symbol: "armchair", width: "nan", depth: "0.8000"),
+                FurnitureSpec(symbol: "rug", width: "2.0000", depth: "0.0000", height: "0.0100"),
+                FurnitureSpec(symbol: nil, width: "0.5000", depth: "0.5000"),
+                FurnitureSpec(
+                    symbol: "sidetable", symbolOnElement: true, symbolOnInstance: false, hasInstance: false,
+                    width: "0.5000", depth: "0.5000"),
+            ])
         let closet = RoomSpec(
             type: "Closet", origin: Vec2(x: 6.12, z: 10), points: rectangle(2, 3), ceilingHeight: 2.4,
             items: [
@@ -213,6 +287,11 @@ public struct SyntheticMagicPlanExport: Sendable {
         export.floors[0].extraInstances = [
             InstanceSpec(id: "W-1-90", uid: "W-3-0", values: ["wallItemDistanceToFloor": "0.3"])
         ]
+        export.floors[0].furniture = [
+            FurnitureSpec(
+                symbol: "bench", symbolOnElement: true, symbolOnInstance: false, hasInstance: false,
+                elementHasUID: true, width: "1.2000", depth: "0.4000", height: "0.4500")
+        ]
         let studio = RoomSpec(
             type: "Office", label: "Made-up Studio", origin: Vec2(x: 0, z: 0), points: rectangle(3.5, 3),
             items: [ItemSpec(element: .door, symbolID: "doorhinged", wallIndex: 1, u: 0.5, width: 0.8, height: 2.03)])
@@ -221,8 +300,19 @@ public struct SyntheticMagicPlanExport: Sendable {
             items: [
                 ItemSpec(element: .door, symbolID: "doorhinged", wallIndex: 0, u: 0.2, width: 0.8, orientation: 2),
                 ItemSpec(element: .window, symbolID: "windowcasement", wallIndex: 2, u: 0.5, width: 1.2, sill: 0.8),
-            ], furniture: true)
-        export.floors.append(FloorSpec(floorType: -52, rooms: [studio]))
+            ],
+            furniture: [
+                .plain("doublebed", width: 1.4, depth: 2.0, height: 0.55),
+                .plain("nightstand", width: 0.5, depth: 0.4, height: 0.6),
+                .plain("nightstand", width: 0.5, depth: 0.4, height: 0.6),
+            ])
+        export.floors.append(
+            FloorSpec(
+                floorType: -52, rooms: [studio],
+                furniture: [
+                    FurnitureSpec(
+                        symbol: "desk", instanceHasUID: false, width: "1.4000", depth: "0.7000", height: "0.7500")
+                ]))
         export.floors.append(
             FloorSpec(
                 floorType: 1, floorName: "Made-up Upstairs", ceilingHeight: 2.6, interiorWallWidth: 0.127,
@@ -357,6 +447,25 @@ private struct Writer {
             }
             instanceIDs.append(ids)
         }
+        // The furniture's floor-level instances: the floor's own, then each room's, numbered `F-<floor>-<n>`.
+        var furnitureNumber = 0
+        func furnitureIDs(_ furniture: [SyntheticMagicPlanExport.FurnitureSpec]) -> [String?] {
+            furniture.map { spec in
+                furnitureNumber += 1
+                return spec.hasInstance ? "F-\(position)-\(furnitureNumber)" : nil
+            }
+        }
+        let floorFurnitureIDs = furnitureIDs(floor.furniture)
+        let roomFurnitureIDs = floor.rooms.map { furnitureIDs($0.furniture) }
+        for (spec, id) in zip(
+            floor.furniture + floor.rooms.flatMap(\.furniture), floorFurnitureIDs + roomFurnitureIDs.flatMap { $0 })
+        {
+            guard let id else { continue }
+            var attributes = "id=\"\(id)\""
+            if spec.instanceHasUID { attributes += " uid=\"\(uid())\"" }
+            if spec.symbolOnInstance, let symbol = spec.symbol { attributes += " symbol=\"\(escaped(symbol))\"" }
+            line(2, "<symbolInstance \(attributes)>\(values([("distanceUnit", "ft")]))</symbolInstance>")
+        }
         for instance in floor.extraInstances {
             line(
                 2,
@@ -368,17 +477,19 @@ private struct Writer {
             2,
             "<wires><wire><symbolInstance id=\"E-\(position)-1\" uid=\"\(uid())\" symbol=\"wire\">"
                 + "\(values([("ceilingHeight", "9.9000")]))</symbolInstance></wire></wires>")
-        line(
-            2,
-            "<furniture x=\"0.5000\" y=\"0.5000\" angle=\"0.0000\" width=\"0.4000\" depth=\"0.4000\" "
-                + "height=\"0.8000\" symbolInstance=\"F-\(position)-0\" type=\"0\"/>")
+        for (spec, id) in zip(floor.furniture, floorFurnitureIDs) {
+            line(2, furniture(spec, instanceID: id))
+        }
         for (index, room) in floor.rooms.enumerated() {
-            self.room(room, instanceIDs: instanceIDs[index], position: position)
+            self.room(
+                room, instanceIDs: instanceIDs[index], furnitureIDs: roomFurnitureIDs[index], position: position)
         }
         line(1, "</floor>")
     }
 
-    private mutating func room(_ room: SyntheticMagicPlanExport.RoomSpec, instanceIDs: [String], position: Int) {
+    private mutating func room(
+        _ room: SyntheticMagicPlanExport.RoomSpec, instanceIDs: [String], furnitureIDs: [String?], position: Int
+    ) {
         let roomUID = uid()
         let attributes =
             "uid=\"\(roomUID)\" x=\"\(number(room.origin.x))\" y=\"\(number(room.origin.z))\" "
@@ -399,11 +510,8 @@ private struct Writer {
         for (index, item) in room.items.enumerated() {
             line(3, self.item(item, instanceID: instanceIDs[index]))
         }
-        if room.furniture {
-            line(
-                3,
-                "<furniture x=\"1.0000\" y=\"1.0000\" angle=\"0.0000\" width=\"0.9000\" depth=\"0.4000\" "
-                    + "height=\"0.8000\" symbolInstance=\"F-\(position)-\(next())\" type=\"0\"/>")
+        for (spec, id) in zip(room.furniture, furnitureIDs) {
+            line(3, furniture(spec, instanceID: id))
         }
         // The repeated room MagicPlan keeps inside, with moved points, another label and ceiling, and an extra door.
         line(3, "<aggregationLastValidRoom \(attributes)>")
@@ -421,8 +529,29 @@ private struct Writer {
                 SyntheticMagicPlanExport.ItemSpec(
                     element: .door, symbolID: "doorhinged", wallIndex: 0, u: 0.5, width: 0.7),
                 instanceID: "W-\(position)-99"))
+        for (spec, id) in zip(room.furniture, furnitureIDs) {
+            line(4, furniture(spec, instanceID: id))
+        }
+        line(
+            4,
+            furniture(
+                SyntheticMagicPlanExport.FurnitureSpec(
+                    symbol: "armchair", symbolOnElement: true, hasInstance: false, elementHasUID: true,
+                    width: "0.8000", depth: "0.8000"),
+                instanceID: nil))
         line(3, "</aggregationLastValidRoom>")
         line(2, "</floorRoom>")
+    }
+
+    /// A `<furniture>` with the attributes a real one has: position, angle, sizes, its instance and `type`.
+    private mutating func furniture(_ spec: SyntheticMagicPlanExport.FurnitureSpec, instanceID: String?) -> String {
+        var attributes = ""
+        if spec.symbolOnElement, let symbol = spec.symbol { attributes += "symbolId=\"\(escaped(symbol))\" " }
+        if spec.elementHasUID { attributes += "uid=\"\(uid())\" " }
+        attributes += "x=\"1.0000\" y=\"1.0000\" angle=\"0.0000\" width=\"\(spec.width)\" depth=\"\(spec.depth)\" "
+        if let height = spec.height { attributes += "height=\"\(height)\" " }
+        if let instanceID { attributes += "symbolInstance=\"\(instanceID)\" " }
+        return "<furniture \(attributes)type=\"0\"/>"
     }
 
     private mutating func item(_ item: SyntheticMagicPlanExport.ItemSpec, instanceID: String) -> String {
