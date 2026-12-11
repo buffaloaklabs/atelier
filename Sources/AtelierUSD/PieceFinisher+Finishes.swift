@@ -21,6 +21,8 @@
             /// it is connected to.
             var fileAttribute: USDLayer.Path
             var authoredPath: String
+            /// What reading the model changed, said in the result's notes.
+            var notes: [String] = []
         }
 
         /// Finishes the layer at `root` in place (decision 546): splits its meshes into legs, frame and upholstery,
@@ -50,7 +52,7 @@
                 target.texture, mesh: target.mesh, parts: split.parts, upholstery: request.upholstery,
                 legs: request.legs, parallel: true)
             // Say only what was asked for and not found.
-            var notes: [String] = []
+            var notes = target.notes
             if request.legs != nil, !split.parts.contains(.legs) { notes.append(FinishSplit.noLegsSentence) }
             if request.upholstery != nil, !split.parts.contains(.upholstery) {
                 notes.append(FinishSplit.noUpholsterySentence)
@@ -134,9 +136,11 @@
             let textureURL =
                 authored.hasPrefix("/")
                 ? URL(fileURLWithPath: authored) : root.deletingLastPathComponent().appending(path: authored)
-            guard let pixels = FinishImage.read(textureURL) else {
+            guard let read = FinishImage.read(textureURL) else {
                 return .failure(.init("The model's color texture could not be read, so it is not finished."))
             }
+            // A texture over `maximumSide` is baked at that size, and said (decision 550).
+            let pixels = FinishTexture.downsampled(read)
             // The coordinates: through a `UsdTransform2d` when there is one, from the reader's primvar.
             var texture = FinishTexture(width: pixels.width, height: pixels.height, rgba: pixels.rgba)
             // `repeat`, or the default `useMetadata`, repeats; `clamp`, `mirror` and `black` do not.
@@ -199,7 +203,12 @@
             return .success(
                 Target(
                     mesh: FinishMesh(points: points, cornerUVs: uvs, triangles: triangles), texture: texture,
-                    textureURL: textureURL, fileAttribute: filePath, authoredPath: authored))
+                    textureURL: textureURL, fileAttribute: filePath, authoredPath: authored,
+                    notes: pixels.factor > 1
+                        ? [
+                            "The model's texture is \(read.width) by \(read.height) pixels, so it was finished at "
+                                + "\(pixels.width) by \(pixels.height)."
+                        ] : []))
         }
 
         /// A sentence for a model finishing does not change.

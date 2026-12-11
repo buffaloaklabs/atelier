@@ -130,6 +130,20 @@
             #expect(baked.applied.isEmpty && baked.rgba == source.rgba)
         }
 
+        /// A texture over the bake's largest side is box-filtered down by a whole factor (decision 550).
+        @Test func aLargeTextureIsDownsampled() {
+            let (width, height) = (10, 6)
+            let rgba = (0..<(width * height)).flatMap { i -> [UInt8] in
+                let x = i % width
+                return [UInt8(x * 20), 50, x < 5 ? 0 : 200, 255]
+            }
+            let small = FinishTexture.downsampled((width, height, rgba), maximumSide: 4)
+            #expect(small.factor == 3 && small.width == 3 && small.height == 2)
+            #expect(Array(small.rgba[0..<4]) == [20, 50, 0, 255])
+            let same = FinishTexture.downsampled((width, height, rgba), maximumSide: 10)
+            #expect(same.factor == 1 && same.rgba == rgba)
+        }
+
         @Test func theSwatchTilesAtItsRealScale() {
             let side = 256
             let mesh = Self.floor(side: side)

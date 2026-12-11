@@ -126,6 +126,44 @@ public struct FinishTexture: Sendable {
         }
     }
 
+    /// Every texel in linear sRGB with its alpha, in half floats, for the bake (decision 550).
+    func linearPacked() -> [SIMD4<Float16>] {
+        (0..<(width * height)).map { i in
+            SIMD4(
+                Float16(FinishColor.toLinear(Float(rgba[i * 4]) / 255)),
+                Float16(FinishColor.toLinear(Float(rgba[i * 4 + 1]) / 255)),
+                Float16(FinishColor.toLinear(Float(rgba[i * 4 + 2]) / 255)), Float16(Float(rgba[i * 4 + 3]) / 255))
+        }
+    }
+
+    /// The most pixels on a side the bake takes; a larger texture is downsampled to it (decision 550).
+    public static let maximumSide = 4096
+
+    /// `pixels` box-filtered down by the smallest whole factor that brings both sides to `maximumSide` or under, and
+    /// the factor; 1 when they already are.
+    static func downsampled(
+        _ pixels: (width: Int, height: Int, rgba: [UInt8]), maximumSide: Int = maximumSide
+    ) -> (width: Int, height: Int, rgba: [UInt8], factor: Int) {
+        let factor = max(1, Int((Double(max(pixels.width, pixels.height)) / Double(maximumSide)).rounded(.up)))
+        guard factor > 1 else { return (pixels.width, pixels.height, pixels.rgba, 1) }
+        let (w, h) = (pixels.width / factor, pixels.height / factor)
+        var out = [UInt8](repeating: 0, count: w * h * 4)
+        for y in 0..<h {
+            for x in 0..<w {
+                for channel in 0..<4 {
+                    var sum = 0
+                    for dy in 0..<factor {
+                        for dx in 0..<factor {
+                            sum += Int(pixels.rgba[((y * factor + dy) * pixels.width + x * factor + dx) * 4 + channel])
+                        }
+                    }
+                    out[(y * w + x) * 4 + channel] = UInt8(sum / (factor * factor))
+                }
+            }
+        }
+        return (w, h, out, factor)
+    }
+
     /// Every texel in linear sRGB.
     func linear() -> [SIMD3<Float>] {
         (0..<(width * height)).map { i in

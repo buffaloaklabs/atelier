@@ -31,7 +31,6 @@ public enum FinishBake {
         legs: LabColor?, parallel: Bool = false
     ) -> (rgba: [UInt8], applied: Set<AppliedFinish.Part>) {
         let (width, height) = (texture.width, texture.height)
-        let source = texture.linear()
         var applied: Set<AppliedFinish.Part> = []
         if upholstery != nil, parts.contains(.upholstery) { applied.insert(.upholstery) }
         if legs != nil, parts.contains(.legs) { applied.insert(.legs) }
@@ -67,7 +66,12 @@ public enum FinishBake {
             }
         }
 
-        func sampleAt(_ k: Int, corner: Int) -> SIMD3<Float> { source[texture.index(mesh.cornerUVs[k * 3 + corner])] }
+        // The image in linear sRGB, packed in half floats (decision 550); each texel is read before it is written, so
+        // the one array is the source and the output.
+        var output = texture.linearPacked()
+        func sampleAt(_ k: Int, corner: Int) -> SIMD3<Float> {
+            unpack(output[texture.index(mesh.cornerUVs[k * 3 + corner])])
+        }
         let upholsteryShade =
             applied.contains(.upholstery)
             ? smoothField(mesh, parts: parts, part: .upholstery, iterations: shadeIterations, parallel: parallel) {
@@ -87,11 +91,10 @@ public enum FinishBake {
         let woodMean = woodShade.map { meanOver(mesh, parts: parts, part: .legs, field: $0).x } ?? 0
         let target = legs.map(FinishColor.lab) ?? .zero
 
-        var output = source
         // The texels each row wrote of each part, so a part none of whose texels was written is not reported baked.
         var written = [Int](repeating: 0, count: height * 2)
         let rows = {
-            (range: Range<Int>, out: UnsafeMutableBufferPointer<SIMD3<Float>>, counts: UnsafeMutableBufferPointer<Int>)
+            (range: Range<Int>, out: UnsafeMutableBufferPointer<Packed>, counts: UnsafeMutableBufferPointer<Int>)
             in
             for y in range {
                 for x in 0..<width {
@@ -126,11 +129,11 @@ public enum FinishBake {
                         let local = shade[v[0]].x * w.x + shade[v[1]].x * w.y + shade[v[2]].x * w.z
                         let ratio = min(
                             shadeRange.upperBound, max(shadeRange.lowerBound, local / max(1e-4, upholsteryMean)))
-                        out[i] = fabric * pow(ratio, shadeExponent)
+                        out[i] = pack(fabric * pow(ratio, shadeExponent), alpha: out[i])
                         counts[y * 2] += 1
                     case .legs:
                         guard let shade = woodShade, let near = woodLocal else { continue }
-                        let lab = FinishColor.lab(source[i])
+                        let lab = FinishColor.lab(unpack(out[i]))
                         let mean = near[v[0]] * w.x + near[v[1]] * w.y + near[v[2]] * w.z
                         let offset = shade[v[0]].x * w.x + shade[v[1]].x * w.y + shade[v[2]].x * w.z - woodMean
                         let l = min(
@@ -140,7 +143,7 @@ public enum FinishBake {
                                 target.x + offset * woodShadeGain + (lab.x - mean.x) * woodGrainGain))
                         let ab =
                             SIMD2(target.y, target.z) + (SIMD2(lab.y, lab.z) - SIMD2(mean.y, mean.z)) * woodChromaGain
-                        out[i] = simd_max(FinishColor.linear(lab: SIMD3(l, ab.x, ab.y)), .zero)
+                        out[i] = pack(simd_max(FinishColor.linear(lab: SIMD3(l, ab.x, ab.y)), .zero), alpha: out[i])
                         counts[y * 2 + 1] += 1
                     }
                 }
@@ -160,14 +163,18 @@ public enum FinishBake {
         if upholsteryTexels == 0 { applied.remove(.upholstery) }
         if legTexels == 0 { applied.remove(.legs) }
         guard !applied.isEmpty else { return (texture.rgba, []) }
-        let covered = owner.map { $0 >= 0 }
-        pullPush(&output, covered: covered, width: width, height: height)
+        // The owners are dropped before the fill, which holds the pyramid.
+        var covered = owner.map { $0 >= 0 }
+        owner = []
+        pullPush(&output, covered: &covered, width: width, height: height)
+        covered = []
 
         var rgba = texture.rgba
         for i in 0..<(width * height) {
-            rgba[i * 4] = UInt8((FinishColor.toSRGB(output[i].x) * 255).rounded())
-            rgba[i * 4 + 1] = UInt8((FinishColor.toSRGB(output[i].y) * 255).rounded())
-            rgba[i * 4 + 2] = UInt8((FinishColor.toSRGB(output[i].z) * 255).rounded())
+            let color = unpack(output[i])
+            rgba[i * 4] = UInt8((FinishColor.toSRGB(color.x) * 255).rounded())
+            rgba[i * 4 + 1] = UInt8((FinishColor.toSRGB(color.y) * 255).rounded())
+            rgba[i * 4 + 2] = UInt8((FinishColor.toSRGB(color.z) * 255).rounded())
         }
         return (rgba, applied)
     }
@@ -289,50 +296,73 @@ public enum FinishBake {
     // MARK: Gutters
 
     /// Fills every texel not `covered`: the covered texels averaged down a pyramid, then each uncovered texel takes
-    /// the coarser level's value, level by level back up.
-    static func pullPush(_ image: inout [SIMD3<Float>], covered: [Bool], width: Int, height: Int) {
+    /// the coarser level's value, level by level back up. The levels are filled in place, the finest being `image`
+    /// itself, so the fill holds a third more than the image (decision 550).
+    static func pullPush(_ image: inout [Packed], covered: inout [Bool], width: Int, height: Int) {
         guard covered.contains(true), covered.contains(false) else { return }
-        var levels: [(color: [SIMD3<Float>], weight: [Float], width: Int, height: Int)] = [
-            (image, covered.map { $0 ? 1 : 0 }, width, height)
-        ]
-        while let last = levels.last, last.width > 1 || last.height > 1 {
-            let (w, h) = (max(1, (last.width + 1) / 2), max(1, (last.height + 1) / 2))
-            var color = [SIMD3<Float>](repeating: .zero, count: w * h)
-            var weight = [Float](repeating: 0, count: w * h)
+        var colors: [[Packed]] = [[]]
+        var weights: [[Bool]] = [[]]
+        var sizes = [(width, height)]
+        swap(&colors[0], &image)
+        swap(&weights[0], &covered)
+        defer {
+            swap(&image, &colors[0])
+            swap(&covered, &weights[0])
+        }
+        while let (lw, lh) = sizes.last, lw > 1 || lh > 1 {
+            let level = sizes.count - 1
+            let (w, h) = (max(1, (lw + 1) / 2), max(1, (lh + 1) / 2))
+            var color = [Packed](repeating: Packed(repeating: 0), count: w * h)
+            var weight = [Bool](repeating: false, count: w * h)
             for y in 0..<h {
                 for x in 0..<w {
-                    var sum = SIMD3<Float>.zero
+                    var sum = SIMD4<Float>.zero
                     var total: Float = 0
                     for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
                         let (sx, sy) = (x * 2 + dx, y * 2 + dy)
-                        guard sx < last.width, sy < last.height else { continue }
-                        let i = sy * last.width + sx
-                        sum += last.color[i] * last.weight[i]
-                        total += last.weight[i]
+                        guard sx < lw, sy < lh else { continue }
+                        let i = sy * lw + sx
+                        guard weights[level][i] else { continue }
+                        sum += SIMD4<Float>(colors[level][i])
+                        total += 1
                     }
                     if total > 0 {
-                        color[y * w + x] = sum / total
-                        weight[y * w + x] = 1
+                        color[y * w + x] = Packed(sum / total)
+                        weight[y * w + x] = true
                     }
                 }
             }
-            levels.append((color, weight, w, h))
+            colors.append(color)
+            weights.append(weight)
+            sizes.append((w, h))
         }
-        for level in stride(from: levels.count - 2, through: 0, by: -1) {
-            let coarse = levels[level + 1]
-            var fine = levels[level]
-            for y in 0..<fine.height {
-                for x in 0..<fine.width where fine.weight[y * fine.width + x] == 0 {
-                    let i = y * fine.width + x
-                    fine.color[i] =
-                        coarse.color[min(coarse.height - 1, y / 2) * coarse.width + min(coarse.width - 1, x / 2)]
-                    fine.weight[i] = 1
+        for level in stride(from: sizes.count - 2, through: 0, by: -1) {
+            let (fw, fh) = sizes[level]
+            let (cw, ch) = sizes[level + 1]
+            for y in 0..<fh {
+                for x in 0..<fw where !weights[level][y * fw + x] {
+                    let i = y * fw + x
+                    // A gutter texel takes the color and keeps its own alpha.
+                    var filled = colors[level + 1][min(ch - 1, y / 2) * cw + min(cw - 1, x / 2)]
+                    if level == 0 { filled.w = colors[0][i].w }
+                    colors[level][i] = filled
+                    weights[level][i] = true
                 }
             }
-            levels[level] = fine
+            // The coarser level is done with.
+            colors[level + 1] = []
+            weights[level + 1] = []
         }
-        image = levels[0].color
     }
+
+    /// A texel in linear sRGB, and its alpha, in half floats: 8 bytes, a half of `SIMD4<Float>`'s.
+    typealias Packed = SIMD4<Float16>
+
+    static func pack(_ color: SIMD3<Float>, alpha: Packed) -> Packed {
+        Packed(Float16(color.x), Float16(color.y), Float16(color.z), alpha.w)
+    }
+
+    static func unpack(_ texel: Packed) -> SIMD3<Float> { SIMD3(Float(texel.x), Float(texel.y), Float(texel.z)) }
 
     // MARK: Bands
 
