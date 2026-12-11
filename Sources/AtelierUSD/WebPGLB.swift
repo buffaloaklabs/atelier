@@ -8,7 +8,8 @@
     /// alpha: its bytes appended to the binary chunk under a new buffer view, the image's view and type changed, and
     /// the old view's bytes left in place, unused. Each texture that names a WebP image through the extension then names
     /// it as its own `source`, and the extension is removed from the textures and from `extensionsUsed` and
-    /// `extensionsRequired`.
+    /// `extensionsRequired`. Each image's size is read from its header first, and one over `maximumSide` pixels on a
+    /// side, or images over `maximumTotalPixels` together, are refused before anything is decoded.
     public enum WebPGLB {
         public static let extensionName = "EXT_texture_webp"
 
@@ -50,12 +51,13 @@
             var images = file.json["images"] as? [[String: Any]] ?? []
             var views = file.json["bufferViews"] as? [[String: Any]] ?? []
             var count = 0
+            var totalPixels = 0
             for index in images.indices {
                 let image = images[index]
                 guard let viewIndex = Rewriter.integer(image["bufferView"]), views.indices.contains(viewIndex) else {
-                    if (image["mimeType"] as? String) == "image/webp"
-                        || image["uri"] != nil
-                            && (image["uri"] as? String)?.lowercased().hasSuffix(".webp") == true
+                    let uri = (image["uri"] as? String ?? "").lowercased()
+                    if (image["mimeType"] as? String) == "image/webp" || uri.hasPrefix("data:image/webp")
+                        || uri.hasSuffix(".webp")
                     {
                         throw .unsupported("a WebP image outside the GLB's binary chunk")
                     }
@@ -75,6 +77,11 @@
                     || (bytes.count >= 12 && bytes.prefix(4) == Data("RIFF".utf8)
                         && bytes.subdata(in: 8..<12) == Data("WEBP".utf8))
                 guard isWebP else { continue }
+                let pixels = try checkedPixels(of: bytes, label: "image \(index)")
+                totalPixels += pixels
+                guard totalPixels <= maximumTotalPixels else {
+                    throw .unsupported("WebP images larger than \(maximumTotalPixels / 1_000_000) megapixels in all")
+                }
                 let png = try pngData(fromWebP: bytes, label: "image \(index)")
                 while file.binary.count % 4 != 0 { file.binary.append(0) }
                 views.append(["buffer": 0, "byteOffset": file.binary.count, "byteLength": png.count])
@@ -88,9 +95,10 @@
                 guard var extensions = textures[index]["extensions"] as? [String: Any],
                     let webp = extensions[extensionName] as? [String: Any]
                 else { continue }
-                if let source = Rewriter.integer(webp["source"]), images.indices.contains(source) {
-                    textures[index]["source"] = source
+                guard let source = Rewriter.integer(webp["source"]), images.indices.contains(source) else {
+                    throw .malformed("texture \(index)'s WebP source names no image")
                 }
+                textures[index]["source"] = source
                 extensions[extensionName] = nil
                 textures[index]["extensions"] = extensions.isEmpty ? nil : extensions
             }
@@ -104,6 +112,26 @@
             }
             Rewriter.removeExtension(extensionName, from: &file.json)
             return (try file.encoded(), count)
+        }
+
+        /// The longest side a WebP image may have: 8192 pixels, a large texture's size.
+        public static let maximumSide = 8192
+        /// The most pixels all of a GLB's WebP images may hold together: 128 megapixels, about 512 MB decoded.
+        public static let maximumTotalPixels = 128 * 1_000_000
+
+        /// The image's pixels, read from its header before anything is decoded: a side over `maximumSide`, or a size
+        /// ImageIO cannot read, is refused, since this runs on every page's GLB.
+        static func checkedPixels(of bytes: Data, label: String) throws(DracoGLBError) -> Int {
+            guard let source = CGImageSourceCreateWithData(bytes as CFData, nil),
+                let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                let width = (properties[kCGImagePropertyPixelWidth] as? NSNumber)?.intValue,
+                let height = (properties[kCGImagePropertyPixelHeight] as? NSNumber)?.intValue, width > 0, height > 0
+            else { throw .unsupported("\(label), a WebP image whose size ImageIO could not read") }
+            guard width <= maximumSide, height <= maximumSide else {
+                throw .unsupported(
+                    "\(label), a WebP image \(width) by \(height) pixels, over \(maximumSide) pixels on a side")
+            }
+            return width * height
         }
 
         /// The WebP image `bytes` decoded by ImageIO and written as a PNG.
