@@ -206,12 +206,18 @@ public enum FinishBake {
     )
         -> SIMD3<Float>
     {
-        var member = Set<Int>()
+        // Summed in vertex order, not a set's, so two bakes of one model agree to the bit.
+        var member = [Bool](repeating: false, count: mesh.weldedCount)
         for (k, t) in mesh.triangles.enumerated() where parts[k] == part {
-            for point in [t.x, t.y, t.z] { member.insert(Int(mesh.welded[Int(point)])) }
+            for point in [t.x, t.y, t.z] { member[Int(mesh.welded[Int(point)])] = true }
         }
-        guard !member.isEmpty else { return .zero }
-        return member.reduce(SIMD3<Float>.zero) { $0 + field[$1] } / Float(member.count)
+        var sum = SIMD3<Float>.zero
+        var count = 0
+        for v in member.indices where member[v] {
+            sum += field[v]
+            count += 1
+        }
+        return count == 0 ? .zero : sum / Float(count)
     }
 
     // MARK: Gutters
