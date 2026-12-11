@@ -84,6 +84,29 @@
             #expect(model.session?.layout == before)
         }
 
+        /// A support and its rider both selected: the rider moves once, with its support (decision 626).
+        @Test func aSupportAndItsRiderBothSelectedMoveOnce() async throws {
+            let model = try await openLivingRect()
+            let before = try #require(model.session?.layout)
+            model.selection = ItemSelection(["table-lamp-1", "side-table-1"])
+            let grab = try position("table-lamp-1", in: before)
+            let offset = Vec2(x: -0.3, z: -0.2)
+            model.beginDrag(itemID: "table-lamp-1", at: grab)
+            #expect(model.draggedItemIDs == ["side-table-1"])
+            model.drag(to: grab + offset)
+            await model.endDrag()
+            let dragged = try #require(model.session?.layout)
+            for id in ["side-table-1", "table-lamp-1"] {
+                #expect(isClose(try position(id, in: dragged), try position(id, in: before) + offset))
+            }
+            let step = Vec2(x: Length.metersPerInch, z: 0)
+            await model.nudgeSelected(by: step)
+            let nudged = try #require(model.session?.layout)
+            for id in ["side-table-1", "table-lamp-1"] {
+                #expect(isClose(try position(id, in: nudged), try position(id, in: before) + offset + step))
+            }
+        }
+
         @Test func grabbingAnUnselectedItemSelectsItAlone() async throws {
             let model = try await openLivingRect()
             model.selection = ItemSelection(["armchair-1", "side-table-1"])

@@ -22,6 +22,46 @@ struct EditApplierTests {
         return layout
     }
 
+    /// Two nightstands moved by their spacing, a lamp on the first: the lamp lands over the second's old footprint,
+    /// and the second's move must not carry it again (decision 626).
+    @Test func aRiderCarriedOntoAnotherSupportIsNotCarriedTwice() throws {
+        let room = try PreparedRoom(fixtureCatalog.room("bedroom-rect"))
+        var layout = try fixtureCatalog.layout(room: "bedroom-rect", variant: "good")
+        layout.items.removeAll { $0.id == "table-lamp-2" }
+        let second = try #require(layout.items.firstIndex { $0.id == "nightstand-2" })
+        layout.items[second].position = Vec2(x: 0.2, z: 1.7)
+        let offset = Vec2(x: 0, z: 0.6)
+        var operations: [EditOperation] = []
+        for id in ["nightstand-1", "nightstand-2"] {
+            operations.append(.move(itemID: id, position: try #require(layout.item(id)).position + offset))
+        }
+        let result = EditApplier.apply(operations, to: layout, in: room)
+        #expect(result.refused.isEmpty)
+        let moved = try #require(result.layout)
+        for id in ["nightstand-1", "nightstand-2", "table-lamp-1"] {
+            #expect(isClose(try #require(moved.item(id)).position, try #require(layout.item(id)).position + offset))
+        }
+    }
+
+    /// A rider moved on its own onto another support rides with that support afterward, as before decision 626.
+    @Test func aRiderMovedExplicitlyRidesItsNewSupport() throws {
+        let room = try Self.room()
+        let layout = try Self.layout()
+        let coffee = try #require(layout.item("coffee-table-1")).position
+        // A coffee table as tall as the side table, so the lamp rests on it once moved there.
+        var raised = layout
+        let index = try #require(raised.items.firstIndex { $0.id == "coffee-table-1" })
+        raised.items[index].size.height = try #require(layout.item("side-table-1")).size.height
+        let result = EditApplier.apply(
+            [
+                .move(itemID: "side-table-1", position: Vec2(x: 3.2, z: 4.3)),
+                .move(itemID: "table-lamp-1", position: coffee),
+                .move(itemID: "coffee-table-1", position: coffee + Vec2(x: 0.1, z: 0)),
+            ], to: raised, in: room)
+        let moved = try #require(result.layout)
+        #expect(isClose(try #require(moved.item("table-lamp-1")).position, coffee + Vec2(x: 0.1, z: 0)))
+    }
+
     @Test func aMoveCarriesWhatRestsOnIt() throws {
         let room = try Self.room()
         let layout = try Self.layout()
