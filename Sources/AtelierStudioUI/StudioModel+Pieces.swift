@@ -297,6 +297,12 @@
                     piece.status = draft.status
                     piece.price = draft.price
                     if let entryID = draft.catalogEntryID { piece.catalogEntryID = entryID }
+                    // A new model replaces what the old one's mirror and finishes said (decisions 545 and 547): a
+                    // capture or a plain model clears them, a page's model sets its own.
+                    if state.pendingModel != nil {
+                        piece.mirrored = draft.mirrored
+                        piece.finishes = draft.finishes
+                    }
                     // A kind change is checked against the house as it is now, read here rather than from
                     // placements still being read off the main actor (the review's M6).
                     let placements =

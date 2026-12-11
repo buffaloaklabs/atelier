@@ -110,6 +110,42 @@
             #expect(Piece.outlineProblems(outline, size: piece.size).isEmpty)
         }
 
+        /// A new model saved on a piece replaces what its old model's mirror and finishes said (decisions 545 and 547).
+        @Test func reimportingClearsTheOldModelsMirrorAndFinishes() async throws {
+            let (model, _) = model(.done)
+            var piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            piece.mirrored = true
+            piece.finishes = [
+                AppliedFinish(
+                    part: .legs, optionValue: "Walnut", color: LabColor(l: 30, a: 8, b: 15),
+                    source: .builtIn(name: "walnut"))
+            ]
+            try PieceCatalog(house: house).update(piece)
+            model.reloadPieces(readingPlacements: false)
+            #expect(model.pieces.first { $0.id == "harbor-sofa" }?.mirrored == true)
+            model.openPiece("harbor-sofa")
+            model.importCapture(from: try objectCapture())
+            await model.waitForCapture()
+            await model.finishCapture()
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            let saved = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            #expect(saved.mirrored == nil && saved.finishes == nil)
+        }
+
+        /// Saving a piece's fields without a new model keeps its mirror and finishes.
+        @Test func savingFieldsKeepsTheMirrorAndFinishes() throws {
+            let (model, _) = model(.done)
+            var piece = try #require(model.pieces.first { $0.id == "harbor-sofa" })
+            piece.mirrored = true
+            try PieceCatalog(house: house).update(piece)
+            model.reloadPieces(readingPlacements: false)
+            model.openPiece("harbor-sofa")
+            model.updateForm { $0.set(.name, to: "Made-Up Harbor Sofa") }
+            try model.savePiece()
+            #expect(model.pieces.first { $0.id == "harbor-sofa" }?.mirrored == true)
+        }
+
         @Test func aReimportWhoseTraceFailedLeavesNoEarlierOutline() async throws {
             let (model, _) = model(.done)
             #expect(model.pieces.first { $0.id == "harbor-sofa" }?.planOutline != nil)
