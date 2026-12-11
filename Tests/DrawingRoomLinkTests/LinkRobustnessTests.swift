@@ -173,4 +173,94 @@ struct LinkRobustnessTests {
         }
         #expect(await rig.cache.missing(scene.models.map(\.digest)).isEmpty)
     }
+
+    /// Waits, at most a second, until `condition` holds.
+    static func eventually(_ condition: () async -> Bool) async throws -> Bool {
+        for _ in 0..<200 {
+            if await condition() { return true }
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        return await condition()
+    }
+
+    /// A session listener that fails after it was ready, as on a network change, starts again, and the Mac connects
+    /// (decision 532).
+    @Test func aFailedSessionListenerStartsAgain() async throws {
+        let rig = try await Rig()
+        var events = rig.server.events.makeAsyncIterator()
+        let record = try await rig.pair(try await rig.server.offerPairing())
+        #expect(await events.next() == .paired(macName: "Made-up Mac"))
+        await rig.network.failListeners(kind: .session, advertID: rig.identity.id)
+        #expect(await events.next() == .listenerFailed("The network changed."))
+        #expect(try await Self.eventually { rig.network.identities(kind: .session, advertID: rig.identity.id) != nil })
+        _ = try await rig.network.connect(to: rig.sessionPeer, key: record.preSharedKey)
+        #expect(await events.next() == .connected(macName: "Made-up Mac"))
+    }
+
+    /// A session listener that keeps failing to start is tried again until it starts.
+    @Test func aRestartThatFailsIsTriedAgain() async throws {
+        let rig = try await Rig()
+        var events = rig.server.events.makeAsyncIterator()
+        _ = try await rig.pair(try await rig.server.offerPairing())
+        #expect(await events.next() == .paired(macName: "Made-up Mac"))
+        rig.network.refuseListenerStarts(3)
+        await rig.network.failListeners(kind: .session, advertID: rig.identity.id)
+        #expect(try await Self.eventually { rig.network.identities(kind: .session, advertID: rig.identity.id) != nil })
+    }
+
+    /// A stopped server does not start its listener again.
+    @Test func aStoppedServerStaysStopped() async throws {
+        let rig = try await Rig(restartDelays: [.milliseconds(50)])
+        _ = try await rig.pair(try await rig.server.offerPairing())
+        await rig.network.failListeners(kind: .session, advertID: rig.identity.id)
+        await rig.server.stop()
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(rig.network.identities(kind: .session, advertID: rig.identity.id) == nil)
+    }
+
+    /// A pairing listener that fails ends the code; a new code starts it again.
+    @Test func aFailedPairingListenerEndsTheCode() async throws {
+        let rig = try await Rig()
+        var events = rig.server.events.makeAsyncIterator()
+        _ = try await rig.server.offerPairing()
+        await rig.network.failListeners(kind: .pairing, advertID: rig.identity.id)
+        #expect(await events.next() == .listenerFailed("The network changed."))
+        #expect(await rig.server.pairingState.isOffered == false)
+        _ = try await rig.pair(try await rig.server.offerPairing())
+        #expect(await events.next() == .paired(macName: "Made-up Mac"))
+    }
+
+    /// On first launch the pairing listener may be refused while the Local Network question is up; once allowed, a
+    /// new try pairs.
+    @Test func aRefusedPairingStartCanBeTriedAgain() async throws {
+        let rig = try await Rig()
+        rig.network.refuseListenerStarts(1)
+        await #expect(throws: LinkError.self) { try await rig.server.offerPairing() }
+        #expect(await rig.server.pairingState.isOffered == false)
+        #expect(rig.network.listenerCount(kind: .pairing, advertID: rig.identity.id) == 0)
+        _ = try await rig.pair(try await rig.server.offerPairing())
+        #expect(try await Self.eventually { rig.headsetKeys.record() != nil })
+    }
+
+    /// A second send while one runs is refused, and a stop during a send ends it without waiting on its write.
+    @Test func aSecondSendIsRefusedAndAStopEndsTheFirst() async throws {
+        let network = MemoryLinkNetwork()
+        let listener = network.listener()
+        let advert = ServiceAdvert(id: UUID(), name: "Made-up Vision Pro")
+        let key = PreSharedKey(identity: UUID().uuidString, key: Data(repeating: 3, count: 32))
+        _ = try await listener.start(kind: .session, keys: [key], advert: advert)
+        let peer = LinkPeer(
+            id: advert.id, name: advert.name, offersPairing: false, service: advert.instanceName,
+            pairingService: nil)
+        let session = AnchoredLinkSession(
+            channel: LinkChannel(
+                stream: try await network.connect(to: peer, key: key), workFolder: try temporaryFolder()))
+        await session.begin()
+        let scene = try sampleScene()
+        let first = Task { try await session.send(scene, files: [:]) }
+        try await Task.sleep(for: .milliseconds(20))
+        await #expect(throws: LinkError.canceled) { try await session.send(scene, files: [:]) }
+        await session.stop()
+        await #expect(throws: LinkError.self) { try await first.value }
+    }
 }

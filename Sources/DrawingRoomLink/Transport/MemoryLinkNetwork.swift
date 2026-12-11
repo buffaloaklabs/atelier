@@ -87,6 +87,7 @@ public final class MemoryLinkNetwork: LinkConnecting, LinkBrowsing {
         var attempts: [Attempt] = []
         var holds: [HoldPoint: Hold] = [:]
         var advertisedVersion = Int(FrameHeader.version)
+        var refusedStarts = 0
     }
 
     private let state = Mutex(State())
@@ -120,6 +121,26 @@ public final class MemoryLinkNetwork: LinkConnecting, LinkBrowsing {
         let hold = Hold()
         state.withLock { $0.holds[point] = hold }
         return hold
+    }
+
+    /// The next `count` listener starts fail, as a start refused local network access does.
+    public func refuseListenerStarts(_ count: Int) {
+        state.withLock { $0.refusedStarts = count }
+    }
+
+    /// Every running listener of `kind` for `advertID` stops working, as on a network change: it stops advertising,
+    /// ends its connections and reports `listenerFailed` with its epoch (decision 532).
+    public func failListeners(kind: LinkServiceKind, advertID: UUID, words: String = "The network changed.") async {
+        let failed = state.withLock { state in
+            let ids = state.listeners.filter { $0.value.kind == kind && $0.value.advert.id == advertID }.map(\.key)
+            let removed = ids.compactMap { state.listeners.removeValue(forKey: $0) }
+            Self.announce(state)
+            return removed
+        }
+        for registration in failed {
+            for stream in registration.accepted { await stream.cut() }
+            registration.continuation.yield(.listenerFailed(words, epoch: registration.epoch))
+        }
     }
 
     /// Every connection attempt's reports, in order.
@@ -223,8 +244,14 @@ public final class MemoryLinkNetwork: LinkConnecting, LinkBrowsing {
         var hold: Hold?
     }
 
-    func register(_ id: UUID, _ registration: Registration) async -> [MemoryByteStream] {
+    func register(_ id: UUID, _ registration: Registration) async throws(LinkError) -> [MemoryByteStream] {
         if let hold = state.withLock({ $0.holds.removeValue(forKey: .listenerStart) }) { await hold.park() }
+        let refused = state.withLock { state in
+            guard state.refusedStarts > 0 else { return false }
+            state.refusedStarts -= 1
+            return true
+        }
+        if refused { throw .transport("Local network access was denied (made up).") }
         return state.withLock { state in
             let ended = state.listeners[id]?.accepted ?? []
             state.listeners[id] = registration
@@ -294,7 +321,7 @@ public final class MemoryLinkListener: LinkListening {
         kind: LinkServiceKind, keys: [PreSharedKey], advert: ServiceAdvert
     ) async throws(LinkError) -> UInt64 {
         let epoch = nextEpoch()
-        let ended = await network.register(
+        let ended = try await network.register(
             id,
             MemoryLinkNetwork.Registration(
                 kind: kind, keys: keys, advert: advert, epoch: epoch, continuation: continuation))

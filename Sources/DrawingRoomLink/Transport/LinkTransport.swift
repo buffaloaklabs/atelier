@@ -71,6 +71,8 @@ public enum LinkHandshake {
     public static let maximumConnections = 8
     /// Each end gives the pairing exchange this long after the handshake (decision 530).
     public static let pairingDeadline: Duration = .seconds(10)
+    /// A listener that is not ready by then has failed to start (decision 532).
+    public static let listenerStartDeadline: Duration = .seconds(10)
 
     /// What a connection's state machine reported, as Network.framework reports it.
     public enum Report: Sendable, Equatable {
@@ -115,11 +117,12 @@ public enum LinkHandshake {
 
 /// A connection a listener took in, stamped with the epoch of the keys it was judged under (decision 530): usable, or
 /// a handshake that failed with a TLS status (one try on the pairing listener). Connections refused for their suite,
-/// or ended without a status, are not reported. `listenerFailed` says the listener itself stopped working.
+/// or ended without a status, are not reported. `listenerFailed` says the listener of that epoch stopped working after
+/// it was ready, as on a network change; the server starts it again (decision 532).
 public enum IncomingConnection: Sendable {
     case accepted(any ByteStream, epoch: UInt64)
     case handshakeFailed(tlsStatus: Int32, epoch: UInt64)
-    case listenerFailed(String)
+    case listenerFailed(String, epoch: UInt64)
 }
 
 /// One of the headset's listeners.

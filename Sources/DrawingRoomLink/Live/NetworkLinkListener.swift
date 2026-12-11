@@ -62,10 +62,13 @@ public final class NetworkLinkListener: LinkListening {
                 switch state {
                 case .ready:
                     once.resume(.success(()))
-                case .waiting(let error), .failed(let error):
-                    // A listener that cannot listen now is a failure, not a wait (decision 530).
+                case .waiting(let error):
+                    // While starting, a listener that cannot listen now has failed (decision 530); once ready, a wait
+                    // is a network change it may come back from, so it is left running (decision 532).
+                    if once.resume(.failure(.transport(error.localizedDescription))) { self?.cancel(listener) }
+                case .failed(let error):
                     if !once.resume(.failure(.transport(error.localizedDescription))) {
-                        continuation.yield(.listenerFailed(error.localizedDescription))
+                        continuation.yield(.listenerFailed(error.localizedDescription, epoch: epoch))
                     }
                     self?.cancel(listener)
                 case .cancelled:
@@ -75,6 +78,11 @@ public final class NetworkLinkListener: LinkListening {
                 }
             }
             listener.start(queue: queue)
+            // A start not ready in time has failed, so it cannot hold the server's listeners for good (decision 532).
+            let deadline = Double(LinkHandshake.listenerStartDeadline.components.seconds)
+            queue.asyncAfter(deadline: .now() + deadline) {
+                once.resume(.failure(.transport("the listener did not start in time")))
+            }
         }
         do {
             try started.get()
@@ -95,6 +103,8 @@ public final class NetworkLinkListener: LinkListening {
     public func stop() async {
         let (listener, connections) = state.withLock { state in
             defer {
+                // A new epoch, so nothing the stopped listener reports late is taken for a later one's (decision 532).
+                state.epoch += 1
                 state.setup = nil
                 state.listener = nil
                 state.connections = [:]

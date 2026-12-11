@@ -36,7 +36,15 @@ public struct CompleteScene: Sendable, Equatable {
 /// asks for the models the cache lacks, stores each as it arrives, pinned with the scene's own, the shown scene's and
 /// the `pin` set, and once all are there yields `.scene` and answers `shown`; a model the cache refuses is answered
 /// `refused`, with why. A link that ends leaves `lastComplete` as it was. The server may be stopped and started again.
+/// A session listener that fails after it was ready, as on a network change, is started again after `restartDelays`,
+/// the last repeated, until it starts or the server stops; a pairing listener that fails ends the code, and a new code
+/// starts it again (decision 532).
 public actor HeadsetLinkServer {
+    /// The waits before each try to start a failed session listener again; the last repeats.
+    public static let standardRestartDelays: [Duration] = [
+        .seconds(1), .seconds(2), .seconds(5), .seconds(15), .seconds(30),
+    ]
+
     private let identity: ServiceAdvert
     private let sessionListener: any LinkListening
     private let pairingListener: any LinkListening
@@ -54,6 +62,11 @@ public actor HeadsetLinkServer {
     /// The pairing exchange under way, at most one.
     private var pairingTask: (id: UUID, task: Task<Void, Never>)?
     private var session: ActiveSession?
+    private let restartDelays: [Duration]
+    /// Whether `start()` ran and `stop()` has not since.
+    private var running = false
+    /// Starting the session listener again after it failed, at most one.
+    private var restartTask: Task<Void, Never>?
     private var pinned: Set<String> = []
     public private(set) var lastComplete: CompleteScene?
     private let continuation: AsyncStream<HeadsetLinkEvent>.Continuation
@@ -61,8 +74,10 @@ public actor HeadsetLinkServer {
 
     public init(
         identity: ServiceAdvert, sessionListener: any LinkListening, pairingListener: any LinkListening,
-        keys: any LinkKeyStore, cache: ModelCache, workFolder: URL, random: @escaping @Sendable () -> UInt64
+        keys: any LinkKeyStore, cache: ModelCache, workFolder: URL, random: @escaping @Sendable () -> UInt64,
+        restartDelays: [Duration] = HeadsetLinkServer.standardRestartDelays
     ) {
+        self.restartDelays = restartDelays.isEmpty ? HeadsetLinkServer.standardRestartDelays : restartDelays
         // `random` makes the six-digit codes alone, so tests can seed them; keys come from the system.
         self.identity = identity
         self.sessionListener = sessionListener
@@ -81,9 +96,11 @@ public actor HeadsetLinkServer {
         pinned = digests
     }
 
-    /// Starts the session listener when a Mac is paired. Each listener's connections are read for the server's life,
-    /// so a stop and a start again work.
+    /// Starts the session listener when a Mac is paired and it is not running. Each listener's connections are read
+    /// for the server's life, so a stop and a start again work; the app also calls it when it comes back to the
+    /// foreground, which starts a listener that failed meanwhile at once.
     public func start() async throws(LinkError) {
+        running = true
         if !loopsStarted {
             loopsStarted = true
             let sessions = sessionListener.connections
@@ -108,7 +125,45 @@ public actor HeadsetLinkServer {
                 kind: .session, keys: [record.preSharedKey], advert: identity)
         } catch {
             continuation.yield(.listenerFailed(Self.words(error)))
+            scheduleSessionRestart()
             throw error
+        }
+    }
+
+    /// Tries to start the session listener again after `restartDelays`, until it runs, the server stops, or no Mac
+    /// is paired.
+    private func scheduleSessionRestart() {
+        guard running, restartTask == nil else { return }
+        let delays = restartDelays
+        restartTask = Task { [weak self] in
+            var attempt = 0
+            while !Task.isCancelled {
+                try? await Task.sleep(for: delays[min(attempt, delays.count - 1)])
+                attempt += 1
+                guard let self, await self.restartOnce() else { return }
+            }
+        }
+    }
+
+    /// One try; whether to try again.
+    private func restartOnce() async -> Bool {
+        guard running, !Task.isCancelled, let record = try? keys.record() else {
+            restartTask = nil
+            return false
+        }
+        await lockListeners()
+        defer { unlockListeners() }
+        guard running, sessionEpoch == nil else {
+            restartTask = nil
+            return false
+        }
+        do {
+            sessionEpoch = try await sessionListener.start(
+                kind: .session, keys: [record.preSharedKey], advert: identity)
+            restartTask = nil
+            return false
+        } catch {
+            return true
         }
     }
 
@@ -121,12 +176,9 @@ public actor HeadsetLinkServer {
         gate.offer(code)
         pairingTask?.task.cancel()
         do {
-            if pairingEpoch != nil {
-                pairingEpoch = try await pairingListener.update(keys: [code.preSharedKey])
-            } else {
-                pairingEpoch = try await pairingListener.start(
-                    kind: .pairing, keys: [code.preSharedKey], advert: identity)
-            }
+            pairingEpoch = try await Self.updateOrStart(
+                pairingListener, running: pairingEpoch != nil, kind: .pairing, keys: [code.preSharedKey],
+                advert: identity)
         } catch {
             gate.end()
             pairingEpoch = nil
@@ -147,6 +199,9 @@ public actor HeadsetLinkServer {
 
     /// Stops both listeners and the session; `start()` starts again.
     public func stop() async {
+        running = false
+        restartTask?.cancel()
+        restartTask = nil
         await lockListeners()
         defer { unlockListeners() }
         gate.end()
@@ -157,6 +212,15 @@ public actor HeadsetLinkServer {
             await sessionListener.stop()
         }
         await closeSession()
+    }
+
+    /// New keys for a running listener, else a start; a listener that failed is started again (decision 532).
+    private static func updateOrStart(
+        _ listener: any LinkListening, running: Bool, kind: LinkServiceKind, keys: [PreSharedKey],
+        advert: ServiceAdvert
+    ) async throws(LinkError) -> UInt64 {
+        if running, let epoch = try? await listener.update(keys: keys) { return epoch }
+        return try await listener.start(kind: kind, keys: keys, advert: advert)
     }
 
     /// Waits for the listeners' turn, so one start, update or stop runs at a time.
@@ -197,9 +261,11 @@ public actor HeadsetLinkServer {
             gate.handshakeFailed()
             if gate.isLocked {
                 await lockListeners()
-                if gate.isLocked { await stopPairingListener() }
+                // A new code offered meanwhile is not locked out by the old one's tries.
+                let locked = gate.isLocked && epoch == pairingEpoch
+                if locked { await stopPairingListener() }
                 unlockListeners()
-                continuation.yield(.pairingLocked)
+                if locked { continuation.yield(.pairingLocked) }
             } else {
                 continuation.yield(.pairingFailed(triesLeft: PairingGate.maximumFailures - gate.failures))
             }
@@ -215,7 +281,16 @@ public actor HeadsetLinkServer {
                     await self?.pair(over: stream, epoch: epoch, id: id)
                 }
             )
-        case .listenerFailed(let words):
+        case .listenerFailed(let words, let epoch):
+            // The code can no longer be reached: pairing ends, and a new code starts the listener again.
+            guard epoch == pairingEpoch else { return }
+            await lockListeners()
+            if epoch == pairingEpoch {
+                gate.end()
+                pairingTask?.task.cancel()
+                await stopPairingListener()
+            }
+            unlockListeners()
             continuation.yield(.listenerFailed(words))
         }
     }
@@ -264,15 +339,13 @@ public actor HeadsetLinkServer {
         // The Mac paired before, if any, loses its session with its key.
         await closeSession()
         do {
-            if sessionEpoch != nil {
-                sessionEpoch = try await sessionListener.update(keys: [record.preSharedKey])
-            } else {
-                sessionEpoch = try await sessionListener.start(
-                    kind: .session, keys: [record.preSharedKey], advert: identity)
-            }
+            sessionEpoch = try await Self.updateOrStart(
+                sessionListener, running: sessionEpoch != nil, kind: .session, keys: [record.preSharedKey],
+                advert: identity)
         } catch {
             sessionEpoch = nil
             continuation.yield(.listenerFailed(Self.words(error)))
+            scheduleSessionRestart()
         }
         continuation.yield(.paired(macName: macName))
     }
@@ -286,23 +359,38 @@ public actor HeadsetLinkServer {
 
     /// A session connection replaces the one before it.
     private func handleSession(_ connection: IncomingConnection) async {
-        if case .listenerFailed(let words) = connection { continuation.yield(.listenerFailed(words)) }
+        if case .listenerFailed(let words, let epoch) = connection {
+            // A failure of a listener since replaced or stopped is not this one's.
+            guard epoch == sessionEpoch else { return }
+            await lockListeners()
+            let current = epoch == sessionEpoch
+            if current {
+                sessionEpoch = nil
+                await sessionListener.stop()
+            }
+            unlockListeners()
+            guard current else { return }
+            continuation.yield(.listenerFailed(words))
+            scheduleSessionRestart()
+            return
+        }
         guard case .accepted(let stream, let epoch) = connection else { return }
         guard epoch == sessionEpoch else {
             await stream.close()
             return
         }
-        if let old = session {
-            session = nil
-            old.task.cancel()
-            await old.channel.close()
-        }
+        // The new session is the server's before the old one's close is awaited, so nothing meanwhile sees neither.
+        let old = session
         let id = UUID()
         let channel = LinkChannel(stream: stream, workFolder: workFolder)
         let task: Task<Void, Never> = Task { [weak self] in
             await self?.serve(channel, id: id)
         }
         session = ActiveSession(id: id, channel: channel, task: task)
+        if let old {
+            old.task.cancel()
+            await old.channel.close()
+        }
         continuation.yield(.connected(macName: (try? keys.record())?.peerName ?? ""))
     }
 

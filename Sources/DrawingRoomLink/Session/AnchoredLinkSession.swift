@@ -56,7 +56,8 @@ public actor AnchoredLinkSession {
     /// Sends the scene, answers `needModels` from `files` (by digest), and returns when the headset says `shown`;
     /// throws `.refused` with the headset's words, `.timedOut`, `.canceled`, or why the link ended. One at a time.
     public func send(_ scene: SceneMessage, files: [String: URL]) async throws(LinkError) {
-        precondition(!sending, "AnchoredLinkSession sends one scene at a time")
+        // One send at a time: a second while one runs is refused, not queued (decision 532).
+        guard !sending else { throw .canceled }
         sending = true
         defer { sending = false }
         if isOver { throw endError ?? .closed }
@@ -92,11 +93,12 @@ public actor AnchoredLinkSession {
         }
     }
 
-    /// Sends `stop` and closes; the headset keeps the scene.
+    /// Sends `stop` and closes; the headset keeps the scene. While a send is under way its write may be stalled, so the
+    /// link is closed without `stop`, which the headset takes the same way (decision 532).
     public func stop() async {
         guard !isOver else { return }
         stopped = true
-        try? await channel.send(.stop)
+        if !sending { try? await channel.send(.stop) }
         await channel.close()
         end(nil)
     }

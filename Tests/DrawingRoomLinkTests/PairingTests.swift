@@ -17,12 +17,12 @@ struct PairingTests {
         let server: HeadsetLinkServer
         let work: URL
 
-        init(seed: UInt64 = 1) async throws {
+        init(seed: UInt64 = 1, restartDelays: [Duration] = [.milliseconds(10)]) async throws {
             work = try temporaryFolder()
             server = HeadsetLinkServer(
                 identity: identity, sessionListener: network.listener(), pairingListener: network.listener(),
                 keys: headsetKeys, cache: ModelCache(folder: work.appending(path: "cache")), workFolder: work,
-                random: seededRandom(seed))
+                random: seededRandom(seed), restartDelays: restartDelays)
             try await server.start()
         }
 
