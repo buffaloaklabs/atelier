@@ -43,9 +43,16 @@ public enum FinishBake {
                 texture.texel(mesh.cornerUVs[k * 3 + 2])
             )
         }
+        // Two passes, so a triangle's margin never takes a texel another triangle covers: first the texels whose
+        // centers lie inside a triangle, then those within `rasterMargin` texels of one that none covers.
         var owner = [Int32](repeating: -1, count: width * height)
         for k in mesh.triangles.indices {
-            raster(corners[k], width: width, height: height) { x, y in owner[y * width + x] = Int32(k) }
+            raster(corners[k], width: width, height: height, margin: 0) { x, y in owner[y * width + x] = Int32(k) }
+        }
+        for k in mesh.triangles.indices {
+            raster(corners[k], width: width, height: height, margin: rasterMargin) { x, y in
+                if owner[y * width + x] < 0 { owner[y * width + x] = Int32(k) }
+            }
         }
 
         func sampleAt(_ k: Int, corner: Int) -> SIMD3<Float> { source[texture.index(mesh.cornerUVs[k * 3 + corner])] }
@@ -131,22 +138,41 @@ public enum FinishBake {
 
     // MARK: Rasterizing
 
-    /// Calls `body` for each texel whose center lies in the triangle (a hair outside counts, so edges are covered).
+    /// How far outside a triangle, in texels, a texel's center may lie and still be drawn by it when no triangle
+    /// covers it, so edges are covered under filtering.
+    public static let rasterMargin: Float = 0.75
+
+    /// Calls `body` for each texel whose center lies inside the triangle or within `margin` texels of it, measured as
+    /// the signed distance to each edge's line.
     static func raster(
-        _ corners: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>), width: Int, height: Int, _ body: (Int, Int) -> Void
+        _ corners: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>), width: Int, height: Int, margin: Float,
+        _ body: (Int, Int) -> Void
     ) {
         let (a, b, c) = corners
         let area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
-        guard abs(area) > 1e-8 else { return }
-        let minX = max(0, Int(floor(min(a.x, b.x, c.x))))
-        let maxX = min(width - 1, Int(ceil(max(a.x, b.x, c.x))))
-        let minY = max(0, Int(floor(min(a.y, b.y, c.y))))
-        let maxY = min(height - 1, Int(ceil(max(a.y, b.y, c.y))))
+        guard abs(area) > 1e-8, area.isFinite else { return }
+        let sign: Float = area > 0 ? 1 : -1
+        let edges = [(a, b), (b, c), (c, a)].map { (p, q) -> (SIMD2<Float>, SIMD2<Float>, Float) in
+            (p, q - p, max(1e-12, simd_length(q - p)))
+        }
+        let minX = max(0, Int(floor(min(a.x, b.x, c.x) - margin)))
+        let maxX = min(width - 1, Int(ceil(max(a.x, b.x, c.x) + margin)))
+        let minY = max(0, Int(floor(min(a.y, b.y, c.y) - margin)))
+        let maxY = min(height - 1, Int(ceil(max(a.y, b.y, c.y) + margin)))
         guard minX <= maxX, minY <= maxY else { return }
         for y in minY...maxY {
             for x in minX...maxX {
-                let w = barycentric(SIMD2(Float(x) + 0.5, Float(y) + 0.5), a, b, c)
-                if w.x >= -0.01 && w.y >= -0.01 && w.z >= -0.01 { body(x, y) }
+                let p = SIMD2(Float(x) + 0.5, Float(y) + 0.5)
+                var inside = true
+                for (origin, direction, length) in edges {
+                    let offset = p - origin
+                    let distance = sign * (direction.x * offset.y - direction.y * offset.x) / length
+                    if distance < -margin {
+                        inside = false
+                        break
+                    }
+                }
+                if inside { body(x, y) }
             }
         }
     }

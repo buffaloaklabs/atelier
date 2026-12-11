@@ -85,6 +85,22 @@
             return FabricSwatch(side: side, linear: linear, meters: meters)
         }
 
+        /// A large triangle's margin reaches under a texel past its edges, however large it is.
+        @Test func aTrianglesMarginIsMeasuredInTexels() {
+            var drawn: [(Int, Int)] = []
+            FinishBake.raster(
+                (SIMD2(10, 10), SIMD2(210, 10), SIMD2(10, 210)), width: 256, height: 256,
+                margin: FinishBake.rasterMargin
+            ) { drawn.append(($0, $1)) }
+            let reach = FinishBake.rasterMargin + 0.01
+            for (x, y) in drawn {
+                let (cx, cy) = (Float(x) + 0.5, Float(y) + 0.5)
+                #expect(cx >= 10 - reach && cy >= 10 - reach)
+                #expect((cx + cy - 220) / Float(2).squareRoot() <= reach)
+            }
+            #expect(drawn.contains { $0 == (9, 50) } && !drawn.contains { $0 == (8, 50) })
+        }
+
         @Test func theSwatchTilesAtItsRealScale() {
             let side = 256
             let mesh = Self.floor(side: side)
