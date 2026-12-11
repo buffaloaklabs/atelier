@@ -2,7 +2,8 @@ import Foundation
 
 /// No floor item stands in the area 0.76 m deep in front of a door, passage or closet door, across its width. Only the
 /// part of that area inside the room counts, so a door by a corner whose neighboring wall leans in over the approach
-/// is judged on the floor that exists.
+/// is judged on the floor that exists. An opening set above `walkableSillMaximum`, a pass-through, is not walked
+/// through and is not judged (decision 631).
 public struct DoorApproachClearRule: DesignRule {
     public let id: RuleID = "doorApproachClear"
     public let name = "Door approach clear"
@@ -19,7 +20,9 @@ public struct DoorApproachClearRule: DesignRule {
 
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let depth = context.constants.doorApproachDepth
-        let openings = context.room.openings.filter { $0.kind != .window }
+        let openings = context.room.openings.filter {
+            $0.isWalkable(maximumSill: context.constants.walkableSillMaximum)
+        }
         guard !openings.isEmpty else { return [notApplicable("No doors or passages.")] }
         guard !context.floorItems.isEmpty else { return [notApplicable("No item occupies the floor.")] }
         return openings.compactMap { opening in
@@ -62,6 +65,6 @@ extension DoorApproachClearRule {
     }
 
     public var constantsRead: [String] {
-        ["doorApproachDepth"]
+        ["doorApproachDepth"] + ContextConstants.entries
     }
 }

@@ -57,6 +57,19 @@ public struct Opening: Codable, Sendable, Equatable {
         kind == .door || kind == .closetDoor
     }
 
+    /// Whether a person walks through this opening: a door, passage or closet door whose sill is at most `maximumSill`
+    /// above the floor (`RuleConstants.walkableSillMaximum`, one stair step). A window never is; a door, passage or
+    /// closet door set higher is a pass-through, open above a stretch of wall (decision 631).
+    public func isWalkable(maximumSill: Double = RuleConstants.standard.walkableSillMaximum) -> Bool {
+        kind != .window && sillHeight <= maximumSill + 1e-9
+    }
+
+    /// Whether this opening is a way into the room: a door or passage a person walks through (`isWalkable`). Closet
+    /// doors and windows never are.
+    public func isWayIn(maximumSill: Double = RuleConstants.standard.walkableSillMaximum) -> Bool {
+        (kind == .door || kind == .passage) && isWalkable(maximumSill: maximumSill)
+    }
+
     /// The opening's span along its wall, from the end nearer the wall's `start` to the far end, or `nil` when
     /// `wallID` names no wall of `room` (validation reports that).
     public func segment(in room: Room) -> Segment? {

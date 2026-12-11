@@ -233,7 +233,7 @@ public struct AnnotationChecklist: Sendable, Equatable {
                     id: "roomType", title: "Room type", detail: RoomTypeText.name(room.roomType), editor: .roomType,
                     subject: nil, isOpen: false, group: .answered, proposal: nil))
         }
-        let entries = room.openings.filter { $0.kind == .door || $0.kind == .passage }.map(\.id)
+        let entries = room.openings.filter { $0.isWayIn() }.map(\.id)
         if let main = room.mainEntryID {
             rows.append(
                 Row(

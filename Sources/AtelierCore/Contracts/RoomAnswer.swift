@@ -126,7 +126,8 @@ public enum RoomAnswerError: Error, Sendable, Equatable, CustomStringConvertible
     /// A highest point that is not finite, below the ceiling or the highest opening's top, or above 10 m.
     case peakOutOfRange(height: Double, lowestAllowed: Double, highestAllowed: Double)
     /// `door` names a window or passage, or gives a kind other than `door` or `closetDoor`; `addWayIn` gives a kind
-    /// other than `door` or `passage`; `mainEntry` names a window or closet door.
+    /// other than `door` or `passage`; `mainEntry` names a window, a closet door or a pass-through (a door or passage
+    /// set above `RuleConstants.walkableSillMaximum`; decision 631).
     case wrongKind(id: String, kind: String)
     case hingedNeedsHingeAndDirection(openingID: String)
     /// A measured length that is not finite or not positive (a sill may be zero).
@@ -184,6 +185,8 @@ extension Room {
             guard opening.kind == .door || opening.kind == .passage else {
                 throw .wrongKind(id: openingID, kind: opening.kind.rawValue)
             }
+            // A door or passage set above the floor is a pass-through, no way in (decision 631).
+            guard opening.isWayIn() else { throw .wrongKind(id: openingID, kind: "pass-through") }
             room.mainEntryID = openingID
         case .door(let openingID, let kind, let swing):
             let index = try openingIndex(openingID)

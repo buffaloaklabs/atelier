@@ -23,13 +23,14 @@ public struct PreparedRoom: Sendable {
     let wallBarrier: Barrier
     let featureBarriers: [Barrier]
     let blockingFeatures: [FixedFeature]
-    /// The doors and passages, in room order.
+    /// The doors and passages a person walks through (`Opening.isWayIn`), in room order; a pass-through is none.
     let entries: [Opening]
     /// Where a route from each entry starts (`Opening.interiorPoint(in:)`), by opening ID.
     let interiorPoints: [String: Vec2]
     /// Each opening's swing sectors as shapes, by opening ID; empty for an opening that sweeps nothing.
     let swingSectors: [String: [ConvexShape]]
-    /// The area in front of each door, passage and closet door, clipped to the room, by opening ID.
+    /// The area in front of each door, passage and closet door a person walks through, clipped to the room, by opening
+    /// ID; none for a window or a pass-through (decision 631).
     let approachAreas: [String: Polygon]
     /// The zone in front of each window, clipped to the room, by opening ID.
     let windowZones: [String: Polygon]
@@ -70,7 +71,7 @@ public struct PreparedRoom: Sendable {
         self.featureBarriers = blockingFeatures.map {
             Barrier(ownerID: $0.id, isWall: false, outline: $0.footprint.shape.vertices)
         }
-        let entries = room.openings.filter { $0.kind == .door || $0.kind == .passage }
+        let entries = room.openings.filter { $0.isWayIn(maximumSill: constants.walkableSillMaximum) }
         self.entries = entries
         // Validation rejects an opening on an unknown wall, so the helpers below never return nil for lack of one.
         var interiorPoints: [String: Vec2] = [:]
@@ -84,7 +85,7 @@ public struct PreparedRoom: Sendable {
             if opening.kind == .window {
                 windowZones[opening.id] = WindowBlockingRule.zone(
                     of: opening, in: room, depth: constants.windowZoneDepth)
-            } else {
+            } else if opening.isWalkable(maximumSill: constants.walkableSillMaximum) {
                 approachAreas[opening.id] = DoorApproachClearRule.approachArea(
                     of: opening, in: room, depth: constants.doorApproachDepth)
             }
