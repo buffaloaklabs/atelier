@@ -12,6 +12,16 @@
         let state: StudioModel.CaptureSheetState
 
         var body: some View {
+            if let retexture = model.retexture, retexture.target == .placing {
+                RetextureView(model: model, state: retexture)
+                    .padding(20)
+                    .frame(width: 520, alignment: .leading)
+            } else {
+                content
+            }
+        }
+
+        private var content: some View {
             VStack(alignment: .leading, spacing: 14) {
                 Text(state.listing == nil ? "Import Capture" : "Turn the model to face front")
                     .font(.title2.weight(.semibold))
@@ -72,6 +82,20 @@
                     } else {
                         ProgressView().controlSize(.small)
                     }
+                    if let before = placing.before {
+                        VStack(spacing: 2) {
+                            Image(decorative: before, scale: 2).resizable().scaledToFit()
+                            Text("Before").font(.caption2).foregroundStyle(Color(white: 0.35))
+                        }
+                        .padding(6)
+                        .frame(width: 150, height: 120)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Color(white: 0.97)))
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(white: 0.8)))
+                        .padding(8)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel("The model before its finishes")
+                    }
                 }
                 .frame(width: 480, height: 300)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
@@ -97,6 +121,45 @@
                     Text(CaptureSheetText.phoneModelNote).font(.caption).foregroundStyle(.secondary)
                 } else if placing.skippedPhotos > 0 {
                     Text(CaptureSheetText.skippedLine(placing.skippedPhotos)).font(.caption).foregroundStyle(.secondary)
+                }
+                if let listing = state.listing {
+                    HStack(spacing: 8) {
+                        if let line = SelectionText.handLine(
+                            selection: listing.selection, modelHand: listing.modelHand, mirrored: listing.mirrored,
+                            kind: listing.kind)
+                        {
+                            Text(line).font(.callout)
+                        }
+                        Spacer()
+                        if model.listingServices?.finisher != nil, listing.retexture == nil {
+                            Button(
+                                listing.mirrored ? "Undo Mirror" : "Mirror",
+                                systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right"
+                            ) { model.mirrorPlacingModel() }
+                            .controlSize(.small)
+                            .help("Mirror the model across its own left and right, for the other hand")
+                        }
+                    }
+                    ForEach(AppliedFinish.Part.allCases, id: \.self) { part in
+                        if listing.available.contains(part), let line = FinishPlan.line(part, choice: listing.choice) {
+                            Toggle(
+                                isOn: Binding(
+                                    get: { listing.parts.contains(part) }, set: { _ in model.toggleFinish(part) })
+                            ) {
+                                Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)
+                            }
+                            .toggleStyle(.checkbox)
+                        }
+                    }
+                    ForEach(Array(state.notes.enumerated()), id: \.offset) { _, note in
+                        Text(note).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    if model.canRetexturePlacing {
+                        Button("Retry with Tripo…") { model.retexturePlacingModel() }
+                            .controlSize(.small)
+                            .help("Not right? Have Tripo paint the textures instead, paid, and compare the two")
+                    }
                 }
             }
         }

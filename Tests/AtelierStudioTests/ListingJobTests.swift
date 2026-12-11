@@ -51,7 +51,7 @@ final class ListingJobTests {
     /// Services over `page` (or a failure), its photos served as made-up files (the second the clean one).
     private func setup(
         page: Result<ProductPage, PageLoadError>, generator mode: StandInGenerator.Mode? = nil,
-        spending: StandInSpending = StandInSpending()
+        spending: StandInSpending = StandInSpending(), allClean: Bool = false
     ) throws -> Setup {
         let transport = StandInTransport()
         var stats: [String: PhotoStats] = [:]
@@ -59,7 +59,7 @@ final class ListingJobTests {
             for (index, photo) in ListingParser.parse(page).photos.enumerated() {
                 let file = try photoFile("photo-\(index).png")
                 transport.stub(photo.absoluteString, .file(file))
-                stats[photo.lastPathComponent] = index == 1 ? Self.clean : Self.room
+                stats[photo.lastPathComponent] = index == 1 || allClean ? Self.clean : Self.room
             }
         }
         let datasets = RecordingDatasetLookup()
@@ -146,6 +146,86 @@ final class ListingJobTests {
         #expect(second.generator.callCount == 0)
     }
 
+    /// A found entry whose model shows the other hand is finished mirrored, the catalog's file untouched; with no
+    /// finisher the model is left as found (decision 545).
+    @Test func aFoundModelIsMirroredToTheHandChosen() async throws {
+        var setup = try setup(page: .success(try Self.page("jsonld-product-3dmodel")))
+        let finisher = StandInFinisher()
+        setup.services.finisher = finisher
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        var entry = try #require(await job.findModel().entry)
+        entry.modelHand = .left
+        let original = try #require(setup.services.catalog.modelURL(for: entry))
+        let bytes = try Data(contentsOf: original)
+        let work = folder.appending(path: "finish")
+        let first = await ListingJob.finish(
+            entry, selection: SelectionPhotoMatchTests.rightSnowWalnut, kind: .sectional, mirror: nil,
+            services: setup.services, workFolder: work)
+        let (finished, notes) = (first.model, first.notes)
+        let walnut = try #require(BuiltInFinish.match("walnut")).color
+        #expect(
+            finisher.requests == [FinishRequest(mirror: true, frontTurnDegrees: entry.frontTurnDegrees, legs: walnut)])
+        // With no page, the fabric has no swatch or photo, which is said.
+        #expect(finished?.mirrored == true)
+        #expect(notes == ["The page shows no swatch or photo of the fabric, Made-Up Snow, so the model keeps its own."])
+        #expect(finished?.working.path.hasPrefix(work.path) == true)
+        #expect(try Data(contentsOf: original) == bytes)
+        // Mirror turned over by hand asks for the opposite, and an unknown hand says so.
+        entry.modelHand = nil
+        let second = await ListingJob.finish(
+            entry, selection: SelectionPhotoMatchTests.rightSnowWalnut, kind: .sectional, mirror: nil,
+            services: setup.services, workFolder: work)
+        #expect(second.model?.mirrored == false)
+        #expect(
+            second.notes.first == "Drawing Room does not know which hand the model shows; use Mirror if it is wrong.")
+        _ = await ListingJob.finish(
+            entry, selection: nil, kind: .sectional, mirror: true, services: setup.services, workFolder: work)
+        #expect(finisher.requests.last?.mirror == true)
+        setup.services.finisher = nil
+        let none = await ListingJob.finish(
+            entry, selection: SelectionPhotoMatchTests.rightSnowWalnut, kind: .sectional, mirror: nil,
+            services: setup.services, workFolder: work)
+        #expect(none.model == nil)
+    }
+
+    /// The page's swatch is downloaded through the transport once and baked at the page's stated width; legs the
+    /// model does not have are said and cannot be turned on (decision 547).
+    @Test func theSwatchIsDownloadedAndLegsNotFoundIsSaid() async throws {
+        var setup = try setup(page: .success(try Self.page("jsonld-product-3dmodel")))
+        let finisher = StandInFinisher(legsFound: false)
+        setup.services.finisher = finisher
+        let job = job(setup)
+        let review = try await job.read(extractionModel: nil)
+        let entry = try #require(await job.findModel().entry)
+        let swatch = URL(string: "https://img.example.com/swatches/made-up-snow.jpg")!
+        setup.transport.stub(swatch.absoluteString, .file(try photoFile("swatch.png")))
+        var listing = review.listing
+        listing.selection = SelectionPhotoMatchTests.rightSnowWalnut
+        listing.swatches = [swatch]
+        listing.swatchMeters = 0.1016
+        let work = folder.appending(path: "finish")
+        let finish = await ListingJob.finish(
+            entry, selection: listing.selection, listing: listing, kind: .sectional, mirror: false,
+            services: setup.services, workFolder: work)
+        guard case .swatch(let file, let meters)? = finisher.requests.last?.upholstery else {
+            Issue.record("expected the swatch in the request")
+            return
+        }
+        #expect(meters == 0.1016 && file.path.hasPrefix(work.path))
+        #expect(FileManager.default.fileExists(atPath: file.path))
+        #expect(finish.notes == [FinishPlan.noLegsSentence])
+        #expect(finish.available == [.upholstery])
+        #expect(finish.applied.map(\.part) == [.upholstery])
+        #expect(finish.applied.first?.source == .swatch(url: swatch.absoluteString))
+        // Finishing again reads the swatch already downloaded.
+        _ = await ListingJob.finish(
+            entry, selection: listing.selection, listing: listing, kind: .sectional, mirror: false,
+            parts: [.upholstery], services: setup.services, workFolder: work)
+        #expect(setup.transport.requests.filter { $0.url == swatch }.count == 1)
+        #expect(finisher.requests.last?.legs == nil)
+    }
+
     @Test func pageModelIsCataloged() async throws {
         let page = try Self.page("jsonld-product-3dmodel")
         let setup = try setup(page: .success(page))
@@ -199,6 +279,114 @@ final class ListingJobTests {
         #expect(entry.frontTurnDegrees == 270)
         #expect(setup.spending.settled.map(\.words) == ["$0.30"])
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
+    /// The selection read from the page is kept on the entry generated for it (decision 542).
+    @Test func aGeneratedEntryKeepsTheSelection() async throws {
+        // Each fabric variant carries its own made-up GTIN, as most retailers publishing GTINs give (decision 553).
+        var page = try Self.page("sectional-variants")
+        page.jsonLD = page.jsonLD.map {
+            $0.replacingOccurrences(
+                of: #""sku": "made-up-sectional-right-245-regular-g20""#,
+                with: #""sku": "made-up-sectional-right-245-regular-g20", "gtin13": "2000000000206""#
+            ).replacingOccurrences(
+                of: #""sku": "made-up-sectional-right-245-regular-g10""#,
+                with: #""sku": "made-up-sectional-right-245-regular-g10", "gtin13": "2000000000107""#)
+        }
+        #expect(page.jsonLD.contains { $0.contains("2000000000206") && $0.contains("2000000000107") })
+        let setup = try setup(page: .success(page))
+        let job = job(setup, url: page.finalURL)
+        let review = try await job.read(extractionModel: nil)
+        let selection = try #require(review.listing.selection)
+        guard case .offerGeneration = await job.findModel().result else {
+            Issue.record("expected an offer")
+            return
+        }
+        let consent = try #require(await job.confirm(photo: 0))
+        let entry = try await job.generate(consent)
+        #expect(entry.selection == selection)
+        #expect(try catalog.entry(id: entry.id).selection == selection)
+        #expect(!entry.productIdentifiers.contains { $0.key.hasPrefix("retailer:example.com:") })
+        #expect(entry.selection?.variantSKU == "made-up-sectional-right-245-regular-g20")
+        #expect(entry.selection?.variantGTIN == "2000000000206")
+        #expect(!entry.productIdentifiers.contains { $0.key.hasPrefix("gtin:") })
+
+        // Another fabric of the same page, with another GTIN, is offered the model to reuse and recolor, not a second
+        // generation (decision 553).
+        var other = page
+        other.finalURL = "https://www.example.com/products/made-up-sectional?variant=900007"
+        let again = self.job(try self.setup(page: .success(other)), url: other.finalURL)
+        _ = try await again.read(extractionModel: nil)
+        guard case .samePageEntry(let found) = await again.findModel().result else {
+            Issue.record("expected the entry offered from the same page")
+            return
+        }
+        #expect(found.id == entry.id)
+    }
+
+    // MARK: The photo's hand (decision 543)
+
+    private func sectionalOffer(_ setup: Setup, _ page: ProductPage) async throws -> (ListingJob, GenerationOffer) {
+        let job = job(setup, url: page.finalURL)
+        _ = try await job.read(extractionModel: nil)
+        guard case .offerGeneration(let offer) = await job.findModel().result else {
+            throw ListingFailure.catalog("expected an offer")
+        }
+        return (job, offer)
+    }
+
+    @Test func theOfferPreselectsTheChosenHand() async throws {
+        let page = try Self.page("sectional-variants")
+        let (_, offer) = try await sectionalOffer(try setup(page: .success(page), allClean: true), page)
+        let chosen = try #require(offer.preselected)
+        #expect(offer.match(at: chosen)?.hand == .same)
+        #expect(offer.photos[chosen].lastPathComponent.contains("ash-right"))
+        #expect(offer.line(at: chosen) == "Right-hand chaise, walnut legs")
+        let left = try #require(offer.photos.indices.first { offer.match(at: $0)?.photoHand == .left })
+        #expect(offer.isMirroredAfter(left))
+        #expect(offer.line(at: left) == "Left-hand chaise: to be mirrored")
+    }
+
+    @Test func aGenerationRemembersThePhotosHand() async throws {
+        let page = try Self.page("sectional-variants")
+        let (job, offer) = try await sectionalOffer(try setup(page: .success(page), allClean: true), page)
+        let left = try #require(offer.photos.indices.first { offer.match(at: $0)?.photoHand == .left })
+        let consent = try #require(await job.confirm(photo: left))
+        #expect(consent.photoHand == .left)
+        let entry = try await job.generate(consent)
+        #expect(entry.modelHand == .left)
+    }
+
+    @Test func aPendingGenerationKeepsThePhotosHand() async throws {
+        let page = try Self.page("sectional-variants")
+        let first = try setup(page: .success(page), generator: .running, allClean: true)
+        let (firstJob, offer) = try await sectionalOffer(first, page)
+        let left = try #require(offer.photos.indices.first { offer.match(at: $0)?.photoHand == .left })
+        let consent = try #require(await firstJob.confirm(photo: left))
+        let running = Task { try await firstJob.generate(consent) }
+        while first.generator.waitCount == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        running.cancel()
+        _ = try? await running.value
+        #expect(catalog.pendingGenerations(now: Date()).map(\.photoHand) == [.left])
+        let second = try setup(page: .success(page))
+        let job = job(second, url: page.finalURL)
+        _ = try await job.read(extractionModel: nil)
+        guard case .generatedEarlier(let entry) = await job.findModel().result else {
+            Issue.record("expected the earlier generation")
+            return
+        }
+        #expect(entry.modelHand == .left)
+    }
+
+    @Test func olderPendingRecordsDecode() throws {
+        let record = PendingGeneration(
+            taskID: "t-1", service: "tripo", identifiers: [], name: "Made-Up", maker: nil,
+            productURL: "https://shop.example.com/p/made-up", photoURL: "0-a.jpg",
+            estimate: Money(amount: 0.3, currency: "USD"), ledgerReservationID: nil,
+            submittedAt: Date(timeIntervalSince1970: 1_800_000_000))
+        let data = try ContractCoding.encoder.encode(record)
+        #expect(!String(decoding: data, as: UTF8.self).contains("photoHand"))
+        #expect(try ContractCoding.decoder.decode(PendingGeneration.self, from: data) == record)
     }
 
     @Test func capReachedRefusesBeforeUpload() async throws {

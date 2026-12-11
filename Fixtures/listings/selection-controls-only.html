@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<!-- Made up for Drawing Room's tests: no text, markup, URL, name or image comes from a real retailer. It models a page
+     whose choice shows only in its controls: a select for the leg finish and swatch buttons for the fabric, checked by
+     ARIA, with no selection spelled out under the title. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Made-Up Lounge Chair | Made-Up Sofa Co.</title>
+<link rel="canonical" href="https://www.example.com/products/made-up-lounge-chair">
+<script type="application/ld+json">
+{"@context": "https://schema.org/", "@type": "Product", "name": "Made-Up Lounge Chair", "sku": "made-up-lounge-1",
+ "brand": {"@type": "Brand", "name": "Made-Up Sofa Co."},
+ "offers": {"@type": "Offer", "price": "1299.00", "priceCurrency": "USD"}}
+</script>
+</head>
+<body>
+<h1>Made-Up Lounge Chair</h1>
+<p>$1,299</p>
+<div role="radiogroup" aria-label="Fabric">
+  <button type="button" role="radio" aria-checked="false" aria-label="Made-Up Oat"><img src="https://img.example.com/swatches/made-up-oat.jpg" width="60" height="60" alt="Made-Up Oat"></button>
+  <button type="button" role="radio" aria-checked="true" aria-label="Made-Up Moss"><img src="https://img.example.com/swatches/made-up-moss.jpg" width="60" height="60" alt="Made-Up Moss"></button>
+</div>
+<label for="leg-finish">Leg finish</label>
+<select id="leg-finish" name="leg-finish"><option>Natural Oak</option><option selected>Matte Black</option></select>
+</body>
+</html>

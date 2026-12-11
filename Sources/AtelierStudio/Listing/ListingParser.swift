@@ -43,6 +43,7 @@ public enum ListingParser {
         var price: ReadValue<Money>?
         var productPhotos: [String] = []
         var makerIsBrand = true
+        var variantCount = 0
         if let product {
             name = text(product["name"])
             maker = brandName(product["brand"]) ?? brandName(product["manufacturer"])
@@ -54,11 +55,7 @@ public enum ListingParser {
             let variants = flatten(product["hasVariant"] ?? [Any]())
             price = offerPrice(product["offers"]) ?? lowestPrice(variants.map { $0["offers"] })
             productPhotos = imageURLs(product["image"])
-            if !variants.isEmpty {
-                notes.append(
-                    "The page offers \(variants.count) variants; Drawing Room read the product they share, and their "
-                        + "sizes may differ.")
-            }
+            variantCount = variants.count
             // A retailer selling its own designs often names no brand: the seller, else the site's organization.
             if maker == nil,
                 let seller = sellerName(product["offers"]) ?? variants.lazy.compactMap({ sellerName($0["offers"]) })
@@ -89,6 +86,36 @@ public enum ListingParser {
         }
         name = name.map(clean).flatMap { $0.isEmpty ? nil : $0 }
         maker = maker.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+
+        // The variant the person chose: its own price and sizes in place of the group's (decision 542).
+        let (selection, variant, conflicting) = SelectionReader.read(page: page, product: product, name: name)
+        if conflicting {
+            notes.append(
+                "The page's address names a variant unlike the options checked on it, so Drawing Room read the options "
+                    + "and not the variant.")
+        }
+        if let variant {
+            price = offerPrice(variant["offers"]) ?? price
+            dimensions.width = length(variant["width"]) ?? dimensions.width
+            dimensions.depth = length(variant["depth"]) ?? dimensions.depth
+            dimensions.height = length(variant["height"]) ?? dimensions.height
+        }
+        if variantCount > 0 {
+            // "The one selected" only when the address's variant was found in the record (decision 560).
+            if let selection, variant != nil {
+                notes.append(
+                    "The page offers \(variantCount) variants; Drawing Room read the one selected, "
+                        + "\(selection.summary).")
+            } else if let selection, selection.sources.contains(.selectionLine) {
+                notes.append(
+                    "The page offers \(variantCount) variants; Drawing Room read the options shown, "
+                        + "\(selection.summary), and the price and sizes they share, which may differ.")
+            } else {
+                notes.append(
+                    "The page offers \(variantCount) variants; Drawing Room read the product they share, and their "
+                        + "sizes may differ.")
+            }
+        }
         if let maker, !makerIsBrand {
             notes.append("The page names no brand; the maker proposed is its seller, \(maker).")
         }
@@ -127,12 +154,39 @@ public enum ListingParser {
 
         let models = pageModels(page: page, nodes: nodes, product: product)
         if models.isEmpty { notes.append("The page has no 3D model.") }
-        let photos = collectPhotos(
-            product: productPhotos, openGraph: page.openGraphImages, images: page.images, base: page.finalURL)
+        let collected = collectPhotos(
+            product: productPhotos, openGraph: page.openGraphImages, images: page.images, base: page.finalURL,
+            selection: selection, productName: name)
 
         return ProductListing(
             name: name, maker: maker, identifiers: identifiers.sorted(), dimensions: dimensions, price: price,
-            pageModels: models, photos: photos, productURL: productURL, visibleText: page.visibleText, notes: notes)
+            pageModels: models, photos: collected.photos, productURL: productURL, visibleText: page.visibleText,
+            notes: notes, selection: selection, photoTexts: collected.photos.isEmpty ? nil : collected.texts,
+            swatches: selection == nil ? nil : collected.swatches,
+            swatchMeters: selection == nil ? nil : swatchMeters(page.visibleText))
+    }
+
+    /// The width of the page's fabric swatch, from the first line naming a swatch's size or measure ("Swatch size: 4\"
+    /// x 4\"", "Swatches measure 10 x 10 cm"): its first length, at most 1 m (decision 547).
+    static func swatchMeters(_ text: String) -> Double? {
+        for line in text.split(whereSeparator: \.isNewline) where line.count <= 200 {
+            let lower = line.lowercased()
+            guard let found = lower.range(of: "swatch") else { continue }
+            let rest = lower[found.upperBound...]
+            guard rest.contains("size") || rest.contains("measure") || rest.contains(":") else { continue }
+            let run = rest.drop { !$0.isNumber }
+            guard !run.isEmpty else { continue }
+            // "4\" x 4\"" and "10 x 10 cm": the first side, with the run's unit when the side has none.
+            let sides = run.split(whereSeparator: { $0 == "x" || $0 == "×" }).map {
+                $0.trimmingCharacters(in: .whitespaces)
+            }
+            guard let first = sides.first else { continue }
+            let unit = sides.last.map { String($0.drop { $0.isNumber || $0 == "." || $0 == " " }) } ?? ""
+            for candidate in [first, first + " " + unit] {
+                if let meters = ProductDimensions.length(candidate), meters <= 1 { return meters }
+            }
+        }
+        return nil
     }
 
     // MARK: JSON-LD
@@ -328,23 +382,88 @@ public enum ListingParser {
         return nil
     }
 
-    static func collectPhotos(product: [String], openGraph: [String], images: [ProductPage.PageImage], base: String)
-        -> [URL]
-    {
-        let large = images.filter { min($0.width, $0.height) >= minimumPhotoSide }.map(\.url)
-        var seen: Set<String> = []
-        var photos: [URL] = []
-        for raw in product + openGraph + large {
-            guard let absolute = absolute(raw, base: base), let url = URL(string: absolute) else { continue }
+    /// Whether an image is large enough to be a product photo: its short side at least `minimumPhotoSide`, or, for a
+    /// lazy image not yet loaded (0 by 0), its declared `srcset` width (decision 542).
+    static func isLarge(_ image: ProductPage.PageImage) -> Bool {
+        if image.width == 0 && image.height == 0 { return (image.declaredWidth ?? 0) >= minimumPhotoSide }
+        return min(image.width, image.height) >= minimumPhotoSide
+    }
+
+    /// The product photos (the record's, then Open Graph's, then the page's large images that are not inside a
+    /// control, those naming the selection's hand first), what the page says of each, and the swatches of the
+    /// selection's fabric (decision 542).
+    static func collectPhotos(
+        product: [String], openGraph: [String], images: [ProductPage.PageImage], base: String,
+        selection: ProductSelection? = nil, productName: String? = nil
+    ) -> (photos: [URL], texts: [String: String], swatches: [URL]) {
+        func key(_ raw: String) -> String? {
+            guard let absolute = absolute(raw, base: base), let url = URL(string: absolute) else { return nil }
             var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
             components?.query = nil
             components?.fragment = nil
-            let key = components?.string ?? absolute
-            guard seen.insert(key).inserted else { continue }
+            return components?.string ?? absolute
+        }
+        var imagesByKey: [String: ProductPage.PageImage] = [:]
+        for image in images {
+            if let key = key(image.url), imagesByKey[key] == nil { imagesByKey[key] = image }
+        }
+        func text(of image: ProductPage.PageImage?, url: URL) -> String {
+            let parts = [image?.alt, image?.caption, url.lastPathComponent].compactMap { $0.map(clean) }
+            return parts.filter { !$0.isEmpty }.joined(separator: " | ")
+        }
+        // A swatch, by any of its images on the page, is never offered as a photo (decision 566).
+        var swatchKeys: Set<String> = []
+        for image in images where PhotoText.looksLikeSwatch(image, productName: productName, selection: selection) {
+            if let key = key(image.url) { swatchKeys.insert(key) }
+        }
+        var large = images.filter { isLarge($0) && $0.inControl != true }
+        if let hand = selection?.handedness {
+            let named = large.filter { Handedness.read([$0.alt, $0.caption ?? ""].joined(separator: " ; ")) == hand }
+            large = named + large.filter { image in !named.contains { $0.url == image.url } }
+        }
+        // Photos of other products come after the rest (decision 565).
+        let others = large.filter {
+            PhotoText.namesOtherProduct(
+                [$0.alt, $0.caption ?? ""].joined(separator: " ; "), productName: productName, selection: selection)
+        }
+        large = large.filter { image in !others.contains { $0.url == image.url } } + others
+        var seen: Set<String> = []
+        var photos: [URL] = []
+        var texts: [String: String] = [:]
+        // The product's own photos, in its JSON-LD and og:image, are never taken for swatches (decision 602).
+        let named = Set((product + openGraph).compactMap(key))
+        for raw in product + openGraph + large.map(\.url) {
+            guard let absolute = absolute(raw, base: base), let url = URL(string: absolute), let key = key(raw)
+            else { continue }
+            guard named.contains(key) || !swatchKeys.contains(key), seen.insert(key).inserted else { continue }
             photos.append(url)
+            texts[url.absoluteString] = text(of: imagesByKey[key], url: url)
             if photos.count == ProductListing.maximumPhotos { break }
         }
-        return photos
+        var swatches: [URL] = []
+        if let fabric = selection?.fabric.map({ words($0.value) }), !fabric.isEmpty {
+            for image in images where image.width > 0 && image.height > 0 {
+                let ratio = Double(image.width) / Double(image.height)
+                guard abs(ratio - 1) <= 0.05, let key = key(image.url), let url = URL(string: key),
+                    image.inControl == true || !seen.contains(key)
+                else { continue }
+                // The whole name, not a part of it: "Made-Up Snow" is not "Made-Up Snow White" (decision 562). A file
+                // name may add "swatch" before or after it.
+                let file = words(url.deletingPathExtension().lastPathComponent)
+                let named =
+                    words(image.alt) == fabric
+                    || [file, file.replacing(#/^swatch /#, with: ""), file.replacing(#/ swatch$/#, with: "")]
+                        .contains(fabric)
+                if named, !swatches.contains(url) { swatches.append(url) }
+            }
+        }
+        return (photos, texts, swatches)
+    }
+
+    /// `text` lowercased, its letters and digits only, one space between words.
+    static func words(_ text: String) -> String {
+        String(text.lowercased().map { $0.isLetter || $0.isNumber ? $0 : " " }).split(separator: " ")
+            .joined(separator: " ")
     }
 
     /// `raw` resolved against `base` when relative; `nil` unless the result is an `http` or `https` address.

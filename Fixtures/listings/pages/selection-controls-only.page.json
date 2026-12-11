@@ -1,0 +1,41 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://www.example.com/products/made-up-lounge-chair",
+  "detailsText": "",
+  "finalURL": "https://www.example.com/products/made-up-lounge-chair",
+  "images": [
+    {
+      "alt": "Made-Up Oat",
+      "height": 60,
+      "inControl": true,
+      "url": "https://img.example.com/swatches/made-up-oat.jpg",
+      "width": 60
+    },
+    {
+      "alt": "Made-Up Moss",
+      "height": 60,
+      "inControl": true,
+      "url": "https://img.example.com/swatches/made-up-moss.jpg",
+      "width": 60
+    }
+  ],
+  "jsonLD": [
+    "\n{\"@context\": \"https://schema.org/\", \"@type\": \"Product\", \"name\": \"Made-Up Lounge Chair\", \"sku\": \"made-up-lounge-1\",\n \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Sofa Co.\"},\n \"offers\": {\"@type\": \"Offer\", \"price\": \"1299.00\", \"priceCurrency\": \"USD\"}}\n"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "selectedControls": [
+    {
+      "group": "Fabric",
+      "value": "Made-Up Moss"
+    },
+    {
+      "group": "Leg finish",
+      "value": "Matte Black"
+    }
+  ],
+  "title": "Made-Up Lounge Chair | Made-Up Sofa Co.",
+  "titleBlockText": "Made-Up Lounge Chair\n$1,299\nMade-Up Oat\nMade-Up Moss\nLeg finish\nNatural Oak\nMatte Black",
+  "visibleText": "Made-Up Lounge Chair\n$1,299\nLeg finish"
+}

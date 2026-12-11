@@ -12,6 +12,15 @@ struct ListingParserTests {
         return try JSONDecoder().decode(ProductPage.self, from: Data(contentsOf: url))
     }
 
+    @Test func aStatedSwatchSizeIsRead() throws {
+        let inches = try #require(ListingParser.swatchMeters("Free swatches\nSwatch size: 4\" x 4\"\nShips in 3 days"))
+        #expect(abs(inches - 0.1016) < 1e-9)
+        let centimeters = try #require(ListingParser.swatchMeters("Our swatches measure 10 x 10 cm"))
+        #expect(abs(centimeters - 0.10) < 1e-9)
+        #expect(ListingParser.swatchMeters("Order a free swatch today") == nil)
+        #expect(ListingParser.swatchMeters("Overall: 84\" W x 38\" D") == nil)
+    }
+
     @Test func jsonLDProductAnd3DModel() throws {
         let listing = ListingParser.parse(try ListingParserTests.page("jsonld-product-3dmodel"))
         #expect(listing.name == "Made-Up Lounge Chair")
@@ -122,5 +131,42 @@ struct ListingParserTests {
         #expect(listing.name == nil)
         #expect(listing.notes.contains("No product record was found on the page."))
         #expect(listing.photos.isEmpty)
+    }
+
+    // MARK: Lazy photos, photos' texts and swatches (decision 542)
+
+    @Test func lazyPhotosWithADeclaredWidthAreKept() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("sectional-variants"))
+        #expect(listing.photos.count > 4)
+        let lazy = try #require(listing.photos.first { $0.lastPathComponent.contains("slate-left-lazy") })
+        #expect(listing.photoTexts?[lazy.absoluteString]?.contains("Left Hand Facing Chaise") == true)
+        let room = try #require(listing.photos.first { $0.lastPathComponent == "slate-room.jpg" })
+        #expect(
+            listing.photoTexts?[room.absoluteString]
+                == "A living room | Shown in Made-Up Slate with oak legs | slate-room.jpg")
+    }
+
+    @Test func photosNamingTheSelectedHandComeFirstAmongTheLargeImages() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("sectional-variants"))
+        let large = listing.photos.filter {
+            $0.path.hasPrefix("/made-up-sectional/") && !$0.lastPathComponent.hasPrefix("og")
+        }
+        #expect(large.prefix(2).map(\.lastPathComponent) == ["ash-right-lazy.jpg", "ash-right-side-lazy.jpg"])
+    }
+
+    @Test func theSwatchIsFoundByTheFabricsName() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("sectional-variants"))
+        #expect(listing.swatches == [URL(string: "https://img.example.com/swatches/made-up-snow.jpg")!])
+        #expect(!listing.photos.contains { $0.path.hasPrefix("/swatches/") })
+    }
+
+    @Test func tinyImagesAreStillDropped() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("sectional-variants"))
+        #expect(!listing.photos.contains { $0.lastPathComponent == "thumb-right.jpg" })
+    }
+
+    @Test func aListingWithoutASelectionHasNoSwatches() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("jsonld-product-3dmodel"))
+        #expect(listing.swatches == nil)
     }
 }

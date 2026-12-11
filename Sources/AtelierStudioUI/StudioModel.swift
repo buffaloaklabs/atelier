@@ -457,6 +457,12 @@
         @ObservationIgnored var capturePreviewTask: Task<Void, Never>?
         /// The working model loaded for the preview.
         @ObservationIgnored var capturePreview: ModelPreview?
+        /// A listing's model before its finishes, drawn small beside the finished one (decision 547).
+        @ObservationIgnored var captureBeforePreview: ModelPreview?
+        /// Retry with Tripo…, shown in place of the placing step or a piece's sheet (decision 568).
+        var retexture: RetextureState?
+        @ObservationIgnored var retextureTask: Task<Void, Never>?
+        @ObservationIgnored var retextureJob: RetextureJob?
         /// A pending model being attached to the piece just saved.
         @ObservationIgnored var pendingAttach: Task<Void, Never>?
 

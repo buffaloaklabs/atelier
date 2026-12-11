@@ -1,0 +1,26 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://www.example.com/products/made-up-club-chair",
+  "detailsText": "",
+  "finalURL": "https://www.example.com/products/made-up-club-chair",
+  "images": [],
+  "jsonLD": [
+    "\n{\"@context\": \"https://schema.org/\", \"@type\": \"Product\", \"name\": \"Made-Up Club Chair\", \"sku\": \"made-up-club-1\",\n \"brand\": {\"@type\": \"Brand\", \"name\": \"Made-Up Sofa Co.\"},\n \"offers\": {\"@type\": \"Offer\", \"price\": \"899.00\", \"priceCurrency\": \"USD\"}}\n"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "selectedControls": [
+    {
+      "group": "Fabric",
+      "value": "Made-Up Fern"
+    },
+    {
+      "group": "Leg finish",
+      "value": "Walnut"
+    }
+  ],
+  "title": "Made-Up Club Chair | Made-Up Sofa Co.",
+  "titleBlockText": "Made-Up Club Chair\n$899\nFabric\nMade-Up Fern\nMade-Up Clay\nLeg finish",
+  "visibleText": "Made-Up Club Chair\n$899\nFabric\nMade-Up Fern\nMade-Up Clay\nLeg finish\nYou May Also Like\nMade-Up Side Table"
+}
