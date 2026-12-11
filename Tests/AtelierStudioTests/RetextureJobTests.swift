@@ -115,6 +115,32 @@ final class RetextureJobTests {
         #expect(records.count == 1 && records.first?.isConfirmed == false)
     }
 
+    /// After a lost answer the next offer shows the earlier retexture with why it cannot be downloaded, and refuses to
+    /// pay again until it is discarded, which settles it as charged; then a new one is offered (decision 570).
+    @Test func aLostAnswerIsShownAndDiscardedBeforePayingAgain() async throws {
+        let spending = StandInSpending()
+        let entry = try entry()
+        let (first, _) = try job(entry, .losingAnswer, spending: spending)
+        await #expect(throws: ListingFailure.self) { try await first.run(try await first.offer()) }
+
+        let (second, retexturer) = try job(entry, .done(model: try fakeModel("tripo.glb")), spending: spending)
+        let offer = try await second.offer()
+        let earlier = try #require(offer.earlier)
+        #expect(!earlier.canRetry)
+        #expect(RetextureJob.unfinishableReason(earlier).contains("was lost"))
+        #expect(RetextureJob.unfinishableReason(earlier).contains("counted as charged"))
+        await #expect(throws: ListingFailure.self) { _ = try await second.run(offer) }
+        #expect(retexturer.submitCount == 0 && spending.reservations == 1)
+
+        await second.discard(earlier)
+        #expect(spending.settled.map(\.amount) == [Decimal(string: "0.10")!])
+        #expect(try catalog.pendingRetextures(of: entry.id, now: Date()).isEmpty)
+        let again = try await second.offer()
+        #expect(again.earlier == nil)
+        _ = try await second.run(again)
+        #expect(retexturer.submitCount == 1 && spending.reservations == 2)
+    }
+
     /// An interrupted retexture is downloaded later without paying again, and no import of the product takes it for
     /// its model.
     @Test func anInterruptedRetextureIsResumedWithoutPaying() async throws {

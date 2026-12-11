@@ -154,11 +154,32 @@
             }
         }
 
+        /// Discards the earlier retexture the offer stopped at, counted as charged unless already settled, and asks
+        /// for the price again (decision 570).
+        func discardEarlierRetexture() {
+            guard let state = retexture, case .offering(let offer) = state.phase, let earlier = offer.earlier,
+                let job = retextureJob
+            else { return }
+            let id = state.id
+            retexture?.phase = .asking
+            retextureTask = Task {
+                await job.discard(earlier)
+                do throws(ListingFailure) {
+                    let again = try await job.offer(quality: offer.quality)
+                    guard retexture?.id == id else { return }
+                    retexture?.phase = .offering(again)
+                } catch {
+                    guard retexture?.id == id else { return }
+                    retexture?.phase = .failed(error.description)
+                }
+            }
+        }
+
         /// The owner's consent to the price shown: the retexture paid for (or the earlier one downloaded), mirrored as
         /// the Mac's finish is, and both drawn side by side.
         func confirmRetexture() {
             guard let state = retexture, case .offering(let offer) = state.phase, let job = retextureJob else { return }
-            if offer.earlier == nil, offer.monthToDate.amount + offer.estimate.amount > offer.cap.amount { return }
+            if RetextureText.overCap(offer) || RetextureText.mustDiscard(offer) { return }
             let id = state.id
             retexture?.phase = .running(GenerationProgress(fraction: 0, status: "submitting"))
             let finisher = listingServices?.finisher
@@ -317,6 +338,10 @@
         }
 
         static func priceLine(_ offer: RetextureOffer) -> String {
+            if let earlier = offer.earlier, !earlier.canRetry {
+                return RetextureJob.unfinishableReason(earlier) + " Discard it to retexture again for "
+                    + "\(offer.estimate.words); this month: \(offer.monthToDate.words) of the \(offer.cap.words) cap."
+            }
             if let earlier = offer.earlier {
                 return "A retexture of this piece paid for earlier (\(earlier.estimate.words)) is waiting to be "
                     + "downloaded. Downloading it costs nothing more."
@@ -326,7 +351,12 @@
         }
 
         static func overCap(_ offer: RetextureOffer) -> Bool {
-            offer.earlier == nil && offer.monthToDate.amount + offer.estimate.amount > offer.cap.amount
+            offer.earlier?.canRetry != true && offer.monthToDate.amount + offer.estimate.amount > offer.cap.amount
+        }
+
+        /// Whether the offer waits on the owner discarding an earlier retexture that cannot be downloaded.
+        static func mustDiscard(_ offer: RetextureOffer) -> Bool {
+            offer.earlier.map { !$0.canRetry } ?? false
         }
 
         static func keptLine(_ record: RetextureRecord) -> String {

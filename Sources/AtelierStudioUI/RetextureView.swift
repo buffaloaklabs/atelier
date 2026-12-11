@@ -101,11 +101,15 @@
                 case .offering(let offer):
                     Button("Cancel", role: .cancel) { model.dismissRetexture() }
                         .keyboardShortcut(.cancelAction)
-                    Button(offer.earlier == nil ? "Retexture for \(offer.estimate.words)" : "Download") {
+                    if RetextureText.mustDiscard(offer) {
+                        Button("Discard", role: .destructive) { model.discardEarlierRetexture() }
+                            .help("Counted as charged; then a new retexture is offered.")
+                    }
+                    Button(offer.earlier?.canRetry == true ? "Download" : "Retexture for \(offer.estimate.words)") {
                         model.confirmRetexture()
                     }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(RetextureText.overCap(offer))
+                    .disabled(RetextureText.overCap(offer) || RetextureText.mustDiscard(offer))
                 case .comparing:
                     Button("Keep Drawing Room's") { model.dismissRetexture() }
                         .keyboardShortcut(.cancelAction)

@@ -3,7 +3,8 @@ import Foundation
 
 /// A paid retexture offered to the owner (decision 568): its price against the month's cap, what it asks for, and a
 /// retexture of the same piece with the same prompt paid for earlier and not yet downloaded, which is downloaded
-/// rather than paid for again.
+/// rather than paid for again, or, when it cannot be (its answer lost, or its model downloaded and unusable), shown
+/// with why and discarded before a new one is paid for (decision 570).
 public struct RetextureOffer: Sendable, Equatable {
     public var estimate: Money
     public var monthToDate: Money
@@ -82,9 +83,10 @@ public actor RetextureJob {
         } catch {
             throw .catalog(error.description)
         }
-        let earlier = (try? services.catalog.pendingRetextures(of: entry.id, now: now()))?.first {
-            $0.canRetry && $0.prompt == prompt.text
+        let same = ((try? services.catalog.pendingRetextures(of: entry.id, now: now())) ?? []).filter {
+            $0.prompt == prompt.text
         }
+        let earlier = same.first(where: \.canRetry) ?? same.first
         return RetextureOffer(
             estimate: retexturer.estimate(quality), monthToDate: spent, cap: cap, prompt: prompt, quality: quality,
             earlier: earlier)
@@ -99,6 +101,7 @@ public actor RetextureJob {
             throw .generation(.noKey(.missing(.tripo)))
         }
         if let earlier = offer.earlier {
+            guard earlier.canRetry else { throw .modelUnusable(Self.unfinishableReason(earlier)) }
             return try await finish(earlier, retexturer: retexturer, progress: progress)
         }
         guard let original = services.catalog.modelURL(for: entry) else {
@@ -129,6 +132,28 @@ public actor RetextureJob {
             }
         }
         return try await finish(pending, retexturer: retexturer, progress: progress)
+    }
+
+    /// Gives up an earlier retexture the owner discards, as `ListingJob.discardPending` does a generation: its
+    /// reservation, unless already settled with the task's cost, is settled at the estimate, since the service may
+    /// have charged it, and its record is removed (decision 570).
+    public func discard(_ pending: PendingGeneration) async {
+        if pending.settled != true, let id = pending.ledgerReservationID, let spending = services.spending {
+            await spending.settle(
+                SpendingReservation(id: id, service: pending.service, estimate: pending.estimate),
+                cost: pending.estimate)
+        }
+        try? services.catalog.removePending(taskID: pending.taskID)
+    }
+
+    /// Why an earlier retexture cannot be downloaded.
+    public static func unfinishableReason(_ pending: PendingGeneration) -> String {
+        if !pending.isConfirmed {
+            return "Tripo's answer to an earlier retexture with these words was lost, so it cannot be found; it was "
+                + "counted as charged (\(pending.estimate.words))."
+        }
+        return "An earlier retexture with these words was charged (\(pending.estimate.words)) and downloaded, but its "
+            + "model could not be used."
     }
 
     /// Waits for a submitted retexture, settles its cost by the record's reservation, prepares its model and removes
