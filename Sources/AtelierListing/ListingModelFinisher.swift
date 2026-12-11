@@ -81,10 +81,16 @@
                 if let full {
                     // A full model that cannot be finished is left out rather than shown unlike the working one.
                     do throws(PieceFinishError) {
-                        fullURL =
-                            try PieceFinisher.finish(
-                                modelAt: full, request: finishing, to: folder.appending(path: "full.usdz")
-                            ).url
+                        let fullResult = try PieceFinisher.finish(
+                            modelAt: full, request: finishing, to: folder.appending(path: "full.usdz"))
+                        // Its own split found other parts than the working model's: left out, and said (decision 563).
+                        if fullResult.recolored == workingResult.recolored {
+                            fullURL = fullResult.url
+                        } else {
+                            notes.append(
+                                "The full-detail model was left out: its parts were found unlike the working model's, "
+                                    + "so its finish would differ.")
+                        }
                     } catch {
                         if error == .canceled { return .failure(.canceled) }
                         notes.append("The full-detail model was left out: \(error.description)")
