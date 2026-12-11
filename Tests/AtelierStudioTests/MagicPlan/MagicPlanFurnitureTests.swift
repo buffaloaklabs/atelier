@@ -186,7 +186,7 @@ final class MagicPlanFurnitureTests {
         ("tablecoffeerectangular", .coffeeTable), ("tablecoffeeround", .coffeeTable), ("tableroundining", .diningTable),
         ("deskwithchair", .desk), ("chestofdrawers", .dresser), ("chestofdrawers2", .dresser),
         ("2doorswardrobe", .wardrobe), ("shelvingunit", .bookshelf), ("bookcase", .bookshelf), ("carpet5", .rug),
-        ("treepine", .plant),
+        ("treepine", .plant), ("crib", .other), ("woodtable", .diningTable), ("treadmills", .other),
     ])
     func theOwnersFurnitureNamesMap(symbol: String, kind: FurnitureKind) throws {
         guard case .kind(let found, _) = MagicPlanFurnitureKinds.entry(for: symbol) else {
@@ -199,7 +199,7 @@ final class MagicPlanFurnitureTests {
     @Test(arguments: [
         "basecabinet15.us", "basecabinet18.us", "basecabinetcarousel.us", "basecabinetadjustable.us",
         "basecabinetdrawers.us", "basecabinetdrawersadjustable.us", "basecabinetfiller.us", "cabinetwithhood",
-        "counterkitchen2", "islandkitchen", "sinkdouble", "sinksingle",
+        "counterkitchen2", "islandkitchen", "sinkdouble", "sinksingle", "ceilinglight", "wall", "staircaseupright",
         "appliances-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10", "plumbing-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10",
     ])
     func theOwnersKitchenAndBathFixturesAreNotPieces(symbol: String) {
@@ -209,9 +209,9 @@ final class MagicPlanFurnitureTests {
         }
     }
 
-    @Test func namesWithNoFittingKindStayUnmapped() {
+    @Test func furnitureLibrarySymbolsStayUnmapped() {
         for symbol in [
-            "crib", "woodtable", "treadmills", "furniture-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10",
+            "furniture-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10",
             "59c20c4f83fde@edit:0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10",
         ] {
             #expect(MagicPlanFurnitureKinds.entry(for: symbol) == nil, "\(symbol)")

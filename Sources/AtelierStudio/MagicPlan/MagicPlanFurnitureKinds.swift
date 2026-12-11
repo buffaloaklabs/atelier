@@ -51,7 +51,8 @@ public enum MagicPlanFurnitureKinds {
             ("tableroundining", .diningTable, "Round dining table"),
             ("tablerounddining", .diningTable, "Round dining table"),
             ("diningchair", .diningChair, "Dining chair"), ("sideboard", .sideboard, "Sideboard"),
-            ("buffet", .sideboard, "Buffet"),
+            ("buffet", .sideboard, "Buffet"), ("woodtable", .diningTable, "Dining table"),
+            ("crib", .other, "Crib"), ("treadmills", .other, "Treadmill"), ("treadmill", .other, "Treadmill"),
         ]
         for (symbol, kind, words) in kinds { table[symbol] = .kind(kind, words: words) }
         let fixtures: [(String, String)] = [
@@ -67,7 +68,8 @@ public enum MagicPlanFurnitureKinds {
             ("basecabinetdrawersadjustable", "Base cabinet"), ("basecabinetfiller", "Cabinet filler"),
             ("wallcabinet", "Wall cabinet"), ("cabinetwithhood", "Cabinet with hood"),
             ("counterkitchen", "Kitchen counter"), ("islandkitchen", "Kitchen island"),
-            ("sinkdouble", "Double sink"), ("sinksingle", "Sink"),
+            ("sinkdouble", "Double sink"), ("sinksingle", "Sink"), ("ceilinglight", "Ceiling light"),
+            ("wall", "Wall"), ("staircaseupright", "Staircase"),
         ]
         for (symbol, words) in fixtures { table[symbol] = .notAPiece(words: words) }
         return table
