@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierUSD
     import Foundation
 
     /// Reads Amazon Berkeley Objects' listing metadata into the match index's records (decision 452). ABO publishes
@@ -87,6 +88,8 @@
             let output = Pipe()
             process.standardOutput = output
             process.standardError = FileHandle.nullDevice
+            // USD's start writes the environment a launch reads; it is finished first (decision 651).
+            USDEnvironment.prepare()
             try process.run()
             let data = output.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
