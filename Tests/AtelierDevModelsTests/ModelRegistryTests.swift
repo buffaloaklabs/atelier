@@ -23,6 +23,11 @@
             #expect(codex.billing == .subscription)
             #expect((try codex.make() as? CodexLanguageModel)?.model == "gpt-6-astra")
 
+            let antigravity = try ModelRegistry.descriptor(named: "antigravity:gemini-4-neon-high", environment: [:])
+            #expect(antigravity.billing == .subscription)
+            #expect(antigravity.concurrency == 2)
+            #expect((try antigravity.make() as? AntigravityLanguageModel)?.model == "gemini-4-neon-high")
+
             for id in ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-haiku-5-5"] {
                 let api = try ModelRegistry.descriptor(named: "claude-api:\(id)", environment: withKey)
                 #expect(api.name == "claude-api:\(id)")
@@ -37,6 +42,9 @@
             }
             #expect(ModelRegistry.knownNames.contains("pcc"))
             #expect(ModelRegistry.knownNames.contains("codex:gpt-6-astra"))
+            for id in ["gemini-4-neon-high", "gemini-4-carbon-high", "gemini-4-hydrogen-high"] {
+                #expect(ModelRegistry.knownNames.contains("antigravity:\(id)"))
+            }
         }
 
         @Test func registryExplainsMissingAPIKey() {
@@ -49,7 +57,7 @@
         }
 
         @Test func registryExplainsUnknownNames() {
-            for name in ["gpt", "claude-api:claude-opus-9", "claude-code:", "codex: gpt"] {
+            for name in ["gpt", "claude-api:claude-opus-9", "claude-code:", "codex: gpt", "antigravity:", "gemini:x"] {
                 #expect(throws: ModelRegistryError.self, "\(name)") {
                     _ = try ModelRegistry.descriptor(named: name, environment: withKey)
                 }

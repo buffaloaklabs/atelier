@@ -19,8 +19,9 @@ public struct ModelsCommand: AsyncParsableCommand {
         public static let configuration = CommandConfiguration(
             abstract: "List the known model names, each with its billing and how many calls may run at once.",
             discussion: """
-                claude-code:<model-id> and codex:<model-id> accept model IDs beyond those listed. Subscription calls \
-                count against ATELIER_EVAL_CALL_CAP; Private Cloud Compute and API calls are counted apart.
+                claude-code:<model-id>, codex:<model-id> and antigravity:<model-id> accept model IDs beyond those \
+                listed. Subscription calls count against ATELIER_EVAL_CALL_CAP; Private Cloud Compute and API calls \
+                are counted apart.
                 """
         )
 

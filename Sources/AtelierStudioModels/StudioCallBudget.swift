@@ -34,7 +34,7 @@
         private let accountingOverride: CallAccounting?
 
         /// A budget over the ledger and cap `environment` names, offering the subscription-billed models of
-        /// `ModelRegistry.knownNames`: the `claude` and `codex` CLIs the Mac runs.
+        /// `ModelRegistry.knownNames`: the `claude`, `codex` and `agy` CLIs the Mac runs.
         public convenience init(environment: [String: String]) {
             let descriptor: @Sendable (String) throws -> ModelDescriptor = { name in
                 try ModelRegistry.descriptor(named: name, environment: environment)
