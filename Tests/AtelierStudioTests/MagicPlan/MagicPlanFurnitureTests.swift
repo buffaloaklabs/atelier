@@ -165,11 +165,11 @@ final class MagicPlanFurnitureTests {
 
     // MARK: The table
 
-    @Test func theTableMatchesExactlyAndIgnoresCase() {
+    @Test func theTableMatchesByNameThenStemAndIgnoresCase() {
         #expect(MagicPlanFurnitureKinds.entry(for: "armchair") == .kind(.armchair, words: "Armchair"))
         #expect(MagicPlanFurnitureKinds.entry(for: "DoubleBed") == .kind(.bed, words: "Double bed"))
         #expect(MagicPlanFurnitureKinds.entry(for: "bathtub") == .notAPiece(words: "Bathtub"))
-        for unmapped in ["armchair2", "sofa-modern", "chair", "table", "", " sofa"] {
+        for unmapped in ["sofa-modern", "chair", "table", "", " sofa", "2armchair", "armchair.2", "123"] {
             #expect(MagicPlanFurnitureKinds.entry(for: unmapped) == nil, "\(unmapped)")
         }
         for (symbol, entry) in MagicPlanFurnitureKinds.table {
@@ -180,11 +180,53 @@ final class MagicPlanFurnitureTests {
         }
     }
 
+    /// MagicPlan's own names from the owner's plan (decision 587): standard symbol names, nothing private.
+    @Test(arguments: [
+        ("couch2", FurnitureKind.sofa), ("sectionalcouch7", .sectional), ("armchair2", .armchair),
+        ("tablecoffeerectangular", .coffeeTable), ("tablecoffeeround", .coffeeTable), ("tableroundining", .diningTable),
+        ("deskwithchair", .desk), ("chestofdrawers", .dresser), ("chestofdrawers2", .dresser),
+        ("2doorswardrobe", .wardrobe), ("shelvingunit", .bookshelf), ("bookcase", .bookshelf), ("carpet5", .rug),
+        ("treepine", .plant),
+    ])
+    func theOwnersFurnitureNamesMap(symbol: String, kind: FurnitureKind) throws {
+        guard case .kind(let found, _) = MagicPlanFurnitureKinds.entry(for: symbol) else {
+            Issue.record("\(symbol) has no kind")
+            return
+        }
+        #expect(found == kind)
+    }
+
+    @Test(arguments: [
+        "basecabinet15.us", "basecabinet18.us", "basecabinetcarousel.us", "basecabinetadjustable.us",
+        "basecabinetdrawers.us", "basecabinetdrawersadjustable.us", "basecabinetfiller.us", "cabinetwithhood",
+        "counterkitchen2", "islandkitchen", "sinkdouble", "sinksingle",
+        "appliances-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10", "plumbing-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10",
+    ])
+    func theOwnersKitchenAndBathFixturesAreNotPieces(symbol: String) {
+        guard case .notAPiece = MagicPlanFurnitureKinds.entry(for: symbol) else {
+            Issue.record("\(symbol) is not marked as a fixture")
+            return
+        }
+    }
+
+    @Test func namesWithNoFittingKindStayUnmapped() {
+        for symbol in [
+            "crib", "woodtable", "treadmills", "furniture-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10",
+            "59c20c4f83fde@edit:0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10",
+        ] {
+            #expect(MagicPlanFurnitureKinds.entry(for: symbol) == nil, "\(symbol)")
+        }
+        #expect(MagicPlanFurnitureKinds.stem(of: "basecabinet15.us") == "basecabinet")
+        #expect(MagicPlanFurnitureKinds.stem(of: "2doorswardrobe") == "2doorswardrobe")
+    }
+
     @Test func aLibrarySymbolIsToldApart() {
         #expect(MagicPlanFurnitureKinds.isLibrarySymbol("furniture-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10"))
         #expect(MagicPlanFurnitureKinds.isLibrarySymbol("plumbing-0B5E7C1A-2F4D-4C8E-9A61-3D2F7E8B9C10"))
         #expect(!MagicPlanFurnitureKinds.isLibrarySymbol("madeupwidget"))
         #expect(!MagicPlanFurnitureKinds.isLibrarySymbol("furniture-chair"))
+        #expect(MagicPlanFurnitureKinds.isLibrarySymbol("59c20c4f83fde@edit:0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10"))
+        #expect(!MagicPlanFurnitureKinds.isLibrarySymbol("@edit:"))
     }
 
     // MARK: The plan
