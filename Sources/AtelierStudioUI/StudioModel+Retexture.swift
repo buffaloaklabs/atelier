@@ -303,11 +303,7 @@
         ) {
             await Task.detached(priority: .userInitiated) { () -> (CGImage?, CGImage?) in
                 func draw(_ model: URL, yaw: Double) async -> CGImage? {
-                    let upright = state.workFolder.appending(path: "compare-\(UUID().uuidString).usdz")
-                    let source =
-                        (try? PieceModelNormalizer.write(modelAt: model, turnedBy: 0, to: upright)) != nil
-                        ? upright : model
-                    guard let preview = ModelPreview(modelAt: source) else { return nil }
+                    guard let preview = ModelPreview.upright(modelAt: model, in: state.workFolder) else { return nil }
                     return await preview.image(turnedBy: yaw, size: CGSize(width: 230, height: 190), scale: 2)
                 }
                 return (

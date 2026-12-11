@@ -1,5 +1,6 @@
 #if os(macOS)
     import AppKit
+    import AtelierUSD
     import Foundation
     import SceneKit
 
@@ -16,6 +17,17 @@
         private let floor = SCNNode()
         private let arrow = SCNNode()
         private let renderer: SCNRenderer
+
+        /// The model at `model` stood up in meters with its textures where SceneKit reads them, written into `folder`
+        /// (`PieceModelPreview`, decision 680); the model as it is when that copy cannot be written. Blocks while the
+        /// copy is written, so call it off the main actor.
+        static func upright(modelAt model: URL, in folder: URL) -> ModelPreview? {
+            let upright = folder.appending(path: "preview-\(UUID().uuidString).usdz")
+            guard (try? PieceModelPreview.write(modelAt: model, to: upright)) != nil else {
+                return ModelPreview(modelAt: model)
+            }
+            return ModelPreview(modelAt: upright)
+        }
 
         /// Loads the model at `url`; `nil` when SceneKit cannot read it or no Metal device exists.
         init?(modelAt url: URL) {

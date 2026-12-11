@@ -198,6 +198,13 @@
                         await model.waitForPlacements()
                     }
                 }
+                if let pieceID = options.pieceModel {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await model.attachMadeUpTexturedModel(to: pieceID)
+                    }
+                }
                 if let itemID = options.piecePicker {
                     let previous = pendingEdit
                     pendingEdit = Task {
@@ -691,6 +698,8 @@
             await model?.waitForWaitingListings()
             StudioLaunch.watchdog?.reached("waiting for the launch's edit, sheet or run")
             await pendingEdit?.value
+            StudioLaunch.watchdog?.reached("drawing the piece sheet's model")
+            await model?.waitForPieceSheetPreview()
             // The window draws its plans once more, at the text scale its canvas was fitted at (decision 420).
             StudioLaunch.watchdog?.reached("choosing the canvas's text scale")
             if let problem = await model?.waitForFirstCanvasTextScale() {

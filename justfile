@@ -170,7 +170,9 @@ mac-app-shots:
         shot living-rect-soft --fixture-house "$house" --room living-rect --layout no-lamps
         # The pieces: the sidebar's section, a piece's sheet, and a made-up proposal's marks (no model call).
         shot living-rect-pieces --fixture-house "$house" --room living-rect --layout good
-        shot living-rect-piece-sheet --fixture-house "$house" --room living-rect --layout good --edit-piece grand-sofa
+        # The piece sheet draws the piece's model with its textures: a made-up textured chair attached at launch
+        # (decision 682); the sheet without a model draws its placeholder.
+        shot living-rect-piece-sheet --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --edit-piece reading-lounge-chair
         shot living-rect-piece-sheet-no-sidebar --fixture-house "$house" --room living-rect --layout good --edit-piece grand-sofa --hide-sidebar
         shot living-rect-piece-proposal --fixture-house "$house" --room living-rect --layout good --piece-proposal "$PWD/Fixtures/pieces/sample-proposal.json"
         # A piece chosen for sofa-1, and the picker over sofa-1 with every cell checked (decision 313).
@@ -203,6 +205,10 @@ mac-app-shots:
         # Retry with Tripo…: its price asked, then the made-up retexture beside the stand-in finish (decision 568).
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-retexture-offer --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-placing-hand.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-photo 3 --listing-stop retexture-offer
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-retexture-compare --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-placing-hand.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-photo 3 --listing-stop retexture-compare
+        # The same over textured models whose materials name their textures as a generated model's do: the placing
+        # step and Retry with Tripo's comparison draw the textures, not a plain white (decision 680).
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-textured-placing --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-textured.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-photo 3 --listing-stop placing
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-textured-compare --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-textured.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-photo 3 --listing-stop retexture-compare
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-placing --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-generated.json" --listing-url "$product" --listing-stop placing
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-failed --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-blocked.json" --listing-url "$product" --listing-stop failed
         # Several imports at once as rows, no sheet up: failed, ready to place, a photo to choose, generating and reading
