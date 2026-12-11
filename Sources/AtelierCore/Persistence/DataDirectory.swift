@@ -7,7 +7,7 @@ public enum DataDirectory {
         if let path = environment["ATELIER_DATA_DIR"], !path.isEmpty { return URL(fileURLWithPath: path) }
         let support =
             FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
+            ?? URL.homeDirectory.appendingPathComponent("Library/Application Support")
         return support.appendingPathComponent("Atelier")
     }
 }
