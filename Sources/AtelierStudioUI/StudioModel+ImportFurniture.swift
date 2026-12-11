@@ -99,7 +99,10 @@
             case .failure(let error):
                 notice = Notice(message: "The furniture could not be added: \(error.description)")
             }
-            await readImportFurniture(record)
+            // Through the chain, so a read started before the add, which saw the catalog without these pieces, ends
+            // first and this one wins (decision 586).
+            startReadingImportFurniture(record)
+            await importFurnitureRead?.value
         }
     }
 #endif
