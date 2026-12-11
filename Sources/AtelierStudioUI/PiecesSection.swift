@@ -126,7 +126,7 @@
 
         var body: some View {
             HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "sofa")
+                Image(systemName: FurnitureKindSymbol.name(for: piece.kind))
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {
