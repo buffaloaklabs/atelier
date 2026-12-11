@@ -23,6 +23,16 @@
         }
 
         var body: some View {
+            if let retexture = model.retexture, case .piece(let id) = retexture.target, id == state.pieceID {
+                RetextureView(model: model, state: retexture)
+                    .padding(20)
+                    .frame(width: 520, alignment: .leading)
+            } else {
+                content
+            }
+        }
+
+        private var content: some View {
             VStack(alignment: .leading, spacing: 12) {
                 Text(state.pieceID == nil ? "New Piece" : "Edit Piece")
                     .font(.title3.weight(.semibold))
@@ -273,9 +283,19 @@
                         Text(problem).font(.caption).foregroundStyle(colors.hard)
                             .fixedSize(horizontal: false, vertical: true)
                     }
-                    if piece?.modelFile != nil {
-                        Button("Remove Model") { try? model.detachModel(from: id) }
-                            .controlSize(.small)
+                    if let piece, piece.modelFile != nil {
+                        if let line = PieceSheetText.finishLine(piece) {
+                            Text(line).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        HStack(spacing: 8) {
+                            Button("Remove Model") { try? model.detachModel(from: id) }
+                            if model.canRetexturePiece(id) {
+                                Button("Retry with Tripo…") { model.retexturePiece(id) }
+                                    .help("Not right? Have Tripo paint the textures instead, paid, and compare the two")
+                            }
+                        }
+                        .controlSize(.small)
                     }
                 } else {
                     Text("Import a capture, or save the piece and drop a .usdz model on it.")
@@ -314,6 +334,18 @@
     }
     /// The piece sheet's words for a model imported from a capture (decision 427).
     enum PieceSheetText {
+        /// What the piece's model wears: the Mac's finish of the page's fabric and legs, or a retexture kept in its
+        /// place (decision 568); `nil` for neither.
+        static func finishLine(_ piece: Piece) -> String? {
+            if let record = piece.retexture { return RetextureText.keptLine(record) }
+            let finishes = piece.finishes ?? []
+            guard !finishes.isEmpty else { return nil }
+            let parts = finishes.map { finish in
+                finish.part == .legs ? "\(finish.optionValue.lowercased()) legs" : finish.optionValue
+            }
+            return "Finished on the Mac: " + parts.joined(separator: ", ") + "."
+        }
+
         static func pendingLine(_ pending: StudioModel.PendingModel) -> String {
             let size = ByteCountFormatter.string(fromByteCount: pending.workingBytes, countStyle: .file)
             return pending.isPhoneModel ? "The iPhone's model, \(size)" : "Model from the capture, \(size)"

@@ -258,11 +258,7 @@
             guard let json = value as? String, let data = json.data(using: .utf8),
                 let page = try? JSONDecoder().decode(ProductPage.self, from: data)
             else { return nil }
-            return ProductPage(
-                finalURL: page.finalURL, canonicalURL: page.canonicalURL, title: page.title, jsonLD: page.jsonLD,
-                microdata: page.microdata, arLinks: page.arLinks, modelViewers: page.modelViewers,
-                images: page.images, openGraphImages: page.openGraphImages, visibleText: page.visibleText,
-                detailsText: page.detailsText)
+            return page.capped
         }
 
         /// The page's own `window.__madeUpBeacon`, read only under `.offline`: tests' proof that requests are blocked.

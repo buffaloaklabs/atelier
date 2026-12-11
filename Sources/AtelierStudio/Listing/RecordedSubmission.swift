@@ -38,12 +38,29 @@ public enum RecordedSubmission {
         public var name: String
         public var maker: String?
         public var productURL: String
+        /// The hand the photo's words name (decision 543).
+        public var photoHand: Handedness?
 
-        public init(identifiers: [ProductIdentifier], name: String, maker: String?, productURL: String) {
+        public init(
+            identifiers: [ProductIdentifier], name: String, maker: String?, productURL: String,
+            photoHand: Handedness? = nil
+        ) {
             self.identifiers = identifiers
             self.name = name
             self.maker = maker
             self.productURL = productURL
+            self.photoHand = photoHand
+        }
+    }
+
+    /// What a retexture's pending record says besides the product (decision 568).
+    public struct Retexture: Sendable, Equatable {
+        public var entryID: String
+        public var prompt: String
+
+        public init(entryID: String, prompt: String) {
+            self.entryID = entryID
+            self.prompt = prompt
         }
     }
 
@@ -51,17 +68,41 @@ public enum RecordedSubmission {
         photo: URL, options: GenerationOptions, estimate: Money, product: Product, generator: any ModelGenerating,
         spending: any GenerationSpending, catalog: any ProductCatalogStoring, now: Date = Date()
     ) async throws(SubmissionFailure) -> (pending: PendingGeneration, reservation: SpendingReservation) {
+        try await submit(
+            service: generator.service, imageName: photo.lastPathComponent, estimate: estimate, product: product,
+            spending: spending, catalog: catalog, now: now
+        ) { () async throws(GenerationError) -> SubmittedGeneration in
+            try await generator.submit(photo: photo, options: options)
+        }
+    }
+
+    /// The same for any paid task `create` starts, a generation's or a retexture's (decision 568).
+    public static func submit(
+        service: String, imageName: String, estimate: Money, product: Product, retexture: Retexture? = nil,
+        spending: any GenerationSpending, catalog: any ProductCatalogStoring, now: Date = Date(),
+        create: () async throws(GenerationError) -> SubmittedGeneration
+    ) async throws(SubmissionFailure) -> (pending: PendingGeneration, reservation: SpendingReservation) {
         let reservation: SpendingReservation
         do {
-            reservation = try await spending.reserve(estimate: estimate, service: generator.service)
+            reservation = try await spending.reserve(estimate: estimate, service: service)
         } catch {
             if case .capReached(let sentence) = error { throw .capReached(sentence) }
             throw .spending(error.description)
         }
-        let placeholder = PendingGeneration.unconfirmed(
-            reservation: reservation.id, service: generator.service, identifiers: product.identifiers,
-            name: product.name, maker: product.maker, productURL: product.productURL,
-            photoURL: photo.lastPathComponent, estimate: estimate, at: now)
+        func marked(_ record: PendingGeneration) -> PendingGeneration {
+            var record = record
+            record.photoHand = product.photoHand
+            if let retexture {
+                record.purpose = .retexture
+                record.entryID = retexture.entryID
+                record.prompt = retexture.prompt
+            }
+            return record
+        }
+        let placeholder = marked(
+            PendingGeneration.unconfirmed(
+                reservation: reservation.id, service: service, identifiers: product.identifiers, name: product.name,
+                maker: product.maker, productURL: product.productURL, photoURL: imageName, estimate: estimate, at: now))
         do {
             try catalog.addPending(placeholder)
         } catch {
@@ -70,18 +111,18 @@ public enum RecordedSubmission {
         }
         let submitted: SubmittedGeneration
         do {
-            submitted = try await generator.submit(photo: photo, options: options)
+            submitted = try await create()
         } catch {
             if case .outcomeUnknown = error { throw .outcomeUnknown(error, placeholder) }
             await spending.release(reservation)
             try? catalog.removePending(taskID: placeholder.taskID)
             throw .refused(error)
         }
-        let pending = PendingGeneration(
-            taskID: submitted.taskID, service: generator.service, identifiers: product.identifiers,
-            name: product.name, maker: product.maker, productURL: product.productURL,
-            photoURL: photo.lastPathComponent, estimate: estimate, ledgerReservationID: reservation.id,
-            submittedAt: submitted.submittedAt)
+        let pending = marked(
+            PendingGeneration(
+                taskID: submitted.taskID, service: service, identifiers: product.identifiers, name: product.name,
+                maker: product.maker, productURL: product.productURL, photoURL: imageName, estimate: estimate,
+                ledgerReservationID: reservation.id, submittedAt: submitted.submittedAt))
         // The task's record replaces the placeholder; if it cannot be written, the placeholder stays, so the charge is
         // still recorded, though not the task's ID.
         if (try? catalog.addPending(pending)) != nil {

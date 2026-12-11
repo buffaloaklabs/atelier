@@ -14,12 +14,22 @@ public struct ListingServices: Sendable {
     public var extractor: (any PieceExtracting)?
     /// The dataset lookup each read product goes through, measurement only (decision 452); `nil` looks up nothing.
     public var datasets: (any DatasetLooking)?
+    /// What each downloaded photo shows besides the product, words or several pieces (decision 544); `nil` checks
+    /// nothing.
+    public var photoContent: (any PhotoContentChecking)?
+    /// What finishes a found or generated model to the page's selection, mirroring it to the hand chosen (decision
+    /// 545); `nil` leaves the model as found.
+    public var finisher: (any ModelFinishing)?
+    /// What retextures a piece's original model when the owner retries its finish with a paid service (decision 568);
+    /// `nil` offers no retry.
+    public var retexturer: (any ModelRetexturing)?
 
     public init(
         pageLoader: any ProductPageLoading, transport: any HTTPTransport, catalog: any ProductCatalogStoring,
         preparer: any ModelPreparing, generator: (any ModelGenerating)?, spending: (any GenerationSpending)?,
         library: (any LibrarySearching)? = nil, photos: any PhotoSampling, extractor: (any PieceExtracting)?,
-        datasets: (any DatasetLooking)? = nil
+        datasets: (any DatasetLooking)? = nil, photoContent: (any PhotoContentChecking)? = nil,
+        finisher: (any ModelFinishing)? = nil, retexturer: (any ModelRetexturing)? = nil
     ) {
         self.pageLoader = pageLoader
         self.transport = transport
@@ -31,6 +41,9 @@ public struct ListingServices: Sendable {
         self.photos = photos
         self.extractor = extractor
         self.datasets = datasets
+        self.photoContent = photoContent
+        self.finisher = finisher
+        self.retexturer = retexturer
     }
 }
 

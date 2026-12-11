@@ -77,6 +77,32 @@ public enum PieceModelNormalizer {
     /// (decision 439); `/Piece` then holds the move and that scale over `/Piece/Turned`, which holds the turn. Returns
     /// the written model's measurement, read back from the file.
     @discardableResult
+    /// The scale along each axis that makes the model at `source`, turned by `yawDegrees`, `size`: the same fit
+    /// `write` applies (decision 552).
+    public static func fit(modelAt source: URL, turnedBy yawDegrees: Double, to size: ItemSize)
+        throws(PieceModelNormalizeError) -> SIMD3<Double>
+    {
+        let measured: (min: SIMD3<Double>, max: SIMD3<Double>)
+        let shape: PieceModelShape
+        do throws(PieceModelError) {
+            let m = try PieceModelCheck.measure(modelAt: source)
+            measured = (m.min, m.max)
+            shape = try PieceModelCheck.shape(modelAt: source)
+        } catch {
+            throw .model(error)
+        }
+        return fit(
+            turned: shape.footprint.bounds(turnedBy: yawDegrees), height: measured.max.y - measured.min.y, to: size)
+    }
+
+    static func fit(turned: (min: Vec2, max: Vec2), height: Double, to size: ItemSize) -> SIMD3<Double> {
+        var fit = SIMD3<Double>(1, 1, 1)
+        let extent = SIMD3(turned.max.x - turned.min.x, height, turned.max.z - turned.min.z)
+        let wanted = SIMD3(size.width, size.height, size.depth)
+        for axis in 0..<3 where extent[axis] > 1e-9 && wanted[axis] > 0 { fit[axis] = wanted[axis] / extent[axis] }
+        return fit
+    }
+
     public static func write(
         modelAt source: URL, turnedBy yawDegrees: Double, scaledTo size: ItemSize? = nil, to url: URL
     ) throws(PieceModelNormalizeError) -> PieceModelMeasurement {
@@ -106,10 +132,7 @@ public enum PieceModelNormalizer {
         // The turned model's extent, and the scale along each axis that makes it `size`.
         var fit = SIMD3<Double>(1, 1, 1)
         if let size {
-            let extent = SIMD3(
-                turned.max.x - turned.min.x, measured.max.y - measured.min.y, turned.max.z - turned.min.z)
-            let wanted = SIMD3(size.width, size.height, size.depth)
-            for axis in 0..<3 where extent[axis] > 1e-9 && wanted[axis] > 0 { fit[axis] = wanted[axis] / extent[axis] }
+            fit = Self.fit(turned: turned, height: measured.max.y - measured.min.y, to: size)
             // Measured against the model's own proportions, the unscaled source turned: the uniform part of the fit
             // (units, or a model made a little large) is free, and only the stretch of one axis against another is
             // bounded (decision 454).

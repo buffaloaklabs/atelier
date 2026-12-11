@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<!-- Made up for Drawing Room's tests: no text, markup, URL, name or image comes from a real retailer. It models a page
+     whose product form sits beside noise that is not the choice: a related product's card with its own checked swatch,
+     a fabric protection checkbox and a quantity select in the product form, and a select still on its placeholder.
+     Only the fabric and the leg finish are the person's choice (decision 554). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Made-Up Club Chair | Made-Up Sofa Co.</title>
+<link rel="canonical" href="https://www.example.com/products/made-up-club-chair">
+<script type="application/ld+json">
+{"@context": "https://schema.org/", "@type": "Product", "name": "Made-Up Club Chair", "sku": "made-up-club-1",
+ "brand": {"@type": "Brand", "name": "Made-Up Sofa Co."},
+ "offers": {"@type": "Offer", "price": "899.00", "priceCurrency": "USD"}}
+</script>
+</head>
+<body>
+<main>
+  <h1>Made-Up Club Chair</h1>
+  <p>$899</p>
+  <form class="product-form" action="/cart/add">
+    <fieldset><legend>Fabric</legend>
+      <label><input type="radio" name="fabric" value="fern" checked> Made-Up Fern</label>
+      <label><input type="radio" name="fabric" value="clay"> Made-Up Clay</label>
+    </fieldset>
+    <label for="legs">Leg finish</label>
+    <select id="legs" name="legs"><option>Natural Oak</option><option selected>Walnut</option></select>
+    <label for="cushion">Cushion fill</label>
+    <select id="cushion" name="cushion"><option value="" selected>Choose a fill</option><option>Feather</option></select>
+    <label><input type="checkbox" name="protection" checked> Add fabric protection</label>
+    <label for="quantity">Quantity</label>
+    <select id="quantity" name="quantity"><option selected>1</option><option>2</option></select>
+    <button type="submit">Add to Cart</button>
+  </form>
+</main>
+<section>
+  <h2>You May Also Like</h2>
+  <div class="card">
+    <a href="https://www.example.com/products/made-up-side-table">Made-Up Side Table</a>
+    <div role="radiogroup" aria-label="Finish">
+      <button type="button" role="radio" aria-checked="true" aria-label="Oak"></button>
+      <button type="button" role="radio" aria-checked="false" aria-label="Ebony"></button>
+    </div>
+  </div>
+</section>
+</body>
+</html>

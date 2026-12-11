@@ -20,7 +20,7 @@
         private let secrets: any SecretStore
         private let pollInterval: Duration
         private let timeout: Duration
-        private let clock: @Sendable () -> Date
+        let clock: @Sendable () -> Date
 
         public init(
             transport: any HTTPTransport, secrets: any SecretStore,
@@ -49,23 +49,7 @@
         {
             let image = try Self.photo(at: photo)
             let key = try await self.key()
-            let boundary = "DrawingRoom-\(UUID().uuidString)"
-            var body = Data()
-            body.append(Data("--\(boundary)\r\n".utf8))
-            body.append(
-                Data(
-                    "Content-Disposition: form-data; name=\"file\"; filename=\"photo.\(image.ext)\"\r\nContent-Type: \(image.mime)\r\n\r\n"
-                        .utf8))
-            body.append(image.data)
-            body.append(Data("\r\n--\(boundary)--\r\n".utf8))
-            let upload = try await send(
-                HTTPRequest(
-                    url: Self.baseURL.appending(path: "files"), method: "POST",
-                    headers: ["Content-Type": "multipart/form-data; boundary=\(boundary)"], body: body),
-                key: key)
-            guard let token = (upload["data"] as? [String: Any])?["file_token"] as? String, !token.isEmpty else {
-                throw .rejected(code: -1, message: "The upload gave no file token.")
-            }
+            let token = try await upload(image.data, filename: "photo.\(image.ext)", mime: image.mime, key: key)
             let request: [String: Any] = [
                 "input": token, "model": Self.modelVersion, "texture": true, "pbr": true,
                 "texture_quality": options.textureQuality.rawValue, "delight": options.delight,
@@ -93,12 +77,44 @@
             return SubmittedGeneration(taskID: taskID, submittedAt: clock())
         }
 
+        /// Uploads a file to Tripo's files endpoint and returns its file token.
+        func upload(_ data: Data, filename: String, mime: String, key: String) async throws(GenerationError) -> String {
+            let boundary = "DrawingRoom-\(UUID().uuidString)"
+            var body = Data()
+            body.append(Data("--\(boundary)\r\n".utf8))
+            body.append(
+                Data(
+                    "Content-Disposition: form-data; name=\"file\"; filename=\"\(filename)\"\r\nContent-Type: \(mime)\r\n\r\n"
+                        .utf8))
+            body.append(data)
+            body.append(Data("\r\n--\(boundary)--\r\n".utf8))
+            let upload = try await send(
+                HTTPRequest(
+                    url: Self.baseURL.appending(path: "files"), method: "POST",
+                    headers: ["Content-Type": "multipart/form-data; boundary=\(boundary)"], body: body),
+                key: key)
+            guard let token = (upload["data"] as? [String: Any])?["file_token"] as? String, !token.isEmpty else {
+                throw .rejected(code: -1, message: "The upload gave no file token.")
+            }
+            return token
+        }
+
         // MARK: Waiting
 
         public func wait(
             for task: SubmittedGeneration, into folder: URL,
             progress: @escaping @Sendable (GenerationProgress) -> Void
         ) async throws(GenerationError) -> GeneratedModel {
+            let data = try await poll(task, progress: progress)
+            return try await download(
+                task: task, data: data, into: folder, fallbackCost: estimate(GenerationOptions()),
+                detailedCost: estimate(GenerationOptions(textureQuality: .detailed)), frontTurnDegrees: 270)
+        }
+
+        /// Polls the task until it ends; its `data` once it succeeds.
+        func poll(_ task: SubmittedGeneration, progress: @escaping @Sendable (GenerationProgress) -> Void)
+            async throws(GenerationError) -> [String: Any]
+        {
             guard PendingGeneration.isValidTaskID(task.taskID) else { throw .ended(status: "unknown") }
             let key = try await self.key()
             let started = ContinuousClock.now
@@ -116,7 +132,7 @@
                 switch status {
                 case "success":
                     progress(GenerationProgress(fraction: 1, status: "success"))
-                    return try await download(task: task, data: data, into: folder, key: key)
+                    return data
                 case "failed", "cancelled", "canceled", "banned", "expired":
                     throw .ended(status: status)
                 default:
@@ -135,8 +151,10 @@
             }
         }
 
-        private func download(
-            task: SubmittedGeneration, data: [String: Any], into folder: URL, key: String
+        /// Downloads a finished task's model into `folder`, its cost Tripo's own, else the estimate for its quality.
+        func download(
+            task: SubmittedGeneration, data: [String: Any], into folder: URL, fallbackCost: Money, detailedCost: Money,
+            frontTurnDegrees: Double
         ) async throws(GenerationError) -> GeneratedModel {
             guard let output = data["output"] as? [String: Any], let link = output["model_url"] as? String,
                 let url = URL(string: link), url.scheme == "https"
@@ -156,7 +174,7 @@
                 if error == .canceled { throw .canceled }
                 throw .downloadFailed(error.description)
             }
-            var cost = estimate(GenerationOptions())
+            var cost = fallbackCost
             if let text = data["cost_amount"] as? String,
                 let amount = Decimal(string: text, locale: Locale(identifier: "en_US_POSIX"))
             {
@@ -165,14 +183,14 @@
             } else if let quality = (data["input"] as? [String: Any])?["texture_quality"] as? String,
                 quality == "detailed"
             {
-                cost = estimate(GenerationOptions(textureQuality: .detailed))
+                cost = detailedCost
             }
-            return GeneratedModel(file: file, taskID: task.taskID, cost: cost, frontTurnDegrees: 270)
+            return GeneratedModel(file: file, taskID: task.taskID, cost: cost, frontTurnDegrees: frontTurnDegrees)
         }
 
         // MARK: Requests
 
-        private func key() async throws(GenerationError) -> String {
+        func key() async throws(GenerationError) -> String {
             do {
                 return try secrets.secret(for: .tripo)
             } catch {
@@ -184,7 +202,7 @@
         /// is `.rejected` with Tripo's message, the key removed from it. With `answerMayBeLost`, a transport failure,
         /// timeout or cancel once the request may have left, or a status outside 2xx and 4xx without Tripo's own non-zero
         /// `code`, is `.outcomeUnknown`, since the service may have acted on it.
-        private func send(_ request: HTTPRequest, key: String, answerMayBeLost: Bool = false)
+        func send(_ request: HTTPRequest, key: String, answerMayBeLost: Bool = false)
             async throws(GenerationError) -> [String: Any]
         {
             var request = request
