@@ -34,7 +34,7 @@ struct OffscreenPageLoaderTests {
     @Test func readsJSONLDAndModels() async throws {
         for name in [
             "jsonld-product-3dmodel", "ar-links", "several-products", "malformed-jsonld", "visible-text-only",
-            "sectional-variants", "selection-controls-only",
+            "sectional-variants", "selection-controls-only", "selection-noise",
         ] {
             let page = try await load(name)
             let hand = try expected(name)
@@ -94,6 +94,19 @@ struct OffscreenPageLoaderTests {
                 ProductPage.SelectedControl(group: "Fabric", value: "Made-Up Moss"),
                 ProductPage.SelectedControl(group: "Leg finish", value: "Matte Black"),
             ])
+    }
+
+    /// Only the product's own controls are its choice: not a related product's checked swatch, a fabric protection
+    /// checkbox, a quantity or a select on its placeholder (decision 554).
+    @Test func readsOnlyTheProductsOwnControls() async throws {
+        let page = try await load("selection-noise")
+        #expect(
+            page.selectedControls == [
+                ProductPage.SelectedControl(group: "Fabric", value: "Made-Up Fern"),
+                ProductPage.SelectedControl(group: "Leg finish", value: "Walnut"),
+            ])
+        let selection = try #require(ListingParser.parse(page).selection)
+        #expect(!selection.options.contains { ["Oak", "1"].contains($0.value) || $0.value.contains("protection") })
     }
 
     /// A blank page in place of the product is a refusal, not a page without a product (decision 450).

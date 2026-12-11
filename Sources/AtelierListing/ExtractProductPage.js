@@ -132,24 +132,69 @@
     if (legend && squeeze(legend.textContent)) { return squeeze(legend.textContent); }
     return squeeze(control.getAttribute("name"));
   };
+  // Only the product's own controls (decision 554): those inside the form around its add-to-cart button, else inside
+  // the nearest block around the `h1` that holds any; never one in a section showing other products, a checkbox or
+  // toggle outside a named option group, a quantity, or a select still on its placeholder.
+  const candidates = 'input[type="radio"]:checked, input[type="checkbox"]:checked, [role="radio"][aria-checked="true"], '
+    + '[role="option"][aria-selected="true"], [aria-pressed="true"], select';
+  const buysProduct = /\b(add to (cart|bag|basket)|buy (it )?now)\b/i;
+  const productForm = Array.from(document.querySelectorAll("form")).find((form) =>
+    Array.from(form.querySelectorAll('button, input[type="submit"], [role="button"]')).some((button) =>
+      buysProduct.test(squeeze(button.textContent || button.getAttribute("value") || button.getAttribute("aria-label")))));
+  let scope = productForm || null;
+  const productHeading = document.querySelector("h1");
+  if (!scope && productHeading) {
+    for (let block = productHeading.parentElement; block; block = block.parentElement) {
+      if (block.querySelector(candidates)) { scope = block; break; }
+    }
+  }
+  if (!scope) { scope = document.body; }
+  const otherProducts = /(you may also like|you might also like|related products|recommended|similar (items|products)|customers also|shop the (collection|look)|complete the look|pairs well|frequently bought|recently viewed)/i;
+  const showsOtherProducts = (control) => {
+    for (let node = control.parentElement; node && node !== scope; node = node.parentElement) {
+      if (node.tagName === "ASIDE") { return true; }
+      const title = node.querySelector(":scope > h2, :scope > h3, :scope > h4");
+      if (title && otherProducts.test(squeeze(title.textContent))) { return true; }
+    }
+    return false;
+  };
+  const namedGroup = (control) => {
+    const fieldset = control.closest("fieldset");
+    const legend = fieldset ? fieldset.querySelector("legend") : null;
+    if (legend && squeeze(legend.textContent)) { return true; }
+    const group = control.closest('[role="group"], [role="radiogroup"], [role="listbox"]');
+    return Boolean(group && squeeze(group.getAttribute("aria-label")));
+  };
+  const quantity = /^(quantity|qty)\b/i;
+  const placeholder = /^(-+|choose|select|pick)\b/i;
+  const ours = (control) => scope.contains(control) && !showsOtherProducts(control);
   const selectedControls = [];
   const addControl = (group, value) => {
     if (value && selectedControls.length < 40) { selectedControls.push({ group: group, value: value.slice(0, 200) }); }
   };
   document.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"]:checked').forEach((input) => {
+    if (!ours(input) || (input.type === "checkbox" && !namedGroup(input))) { return; }
     addControl(groupName(input), labelText(input));
   });
   document.querySelectorAll('[role="radio"][aria-checked="true"], [role="option"][aria-selected="true"], [aria-pressed="true"]')
     .forEach((control) => {
+      if (!ours(control)) { return; }
+      if (control.getAttribute("aria-pressed") === "true" && !control.matches('[role="radio"], [role="option"]')
+        && !namedGroup(control)) { return; }
       const picture = control.querySelector("img[alt]");
       const value = squeeze(control.getAttribute("aria-label") || control.textContent)
         || (picture ? squeeze(picture.getAttribute("alt")) : "");
       addControl(groupName(control), value);
     });
   document.querySelectorAll("select").forEach((select) => {
+    if (!ours(select)) { return; }
     const option = select.options[select.selectedIndex];
     const label = select.labels && select.labels.length > 0 ? squeeze(select.labels[0].textContent) : "";
-    if (option) { addControl(label || groupName(select), squeeze(option.textContent)); }
+    const group = label || groupName(select);
+    if (!option || quantity.test(group) || quantity.test(squeeze(select.getAttribute("name")))) { return; }
+    const value = squeeze(option.textContent);
+    if (option.disabled || option.value === "" || placeholder.test(value)) { return; }
+    addControl(group, value);
   });
   let titleBlockText = "";
   const heading = document.querySelector("h1");
