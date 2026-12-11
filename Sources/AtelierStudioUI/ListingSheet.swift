@@ -90,6 +90,13 @@
                 Text(review.proposal.name ?? review.listing.name ?? "No name found").font(.headline)
                 if let maker = review.proposal.maker ?? review.listing.maker { Text(maker).foregroundStyle(.secondary) }
                 Text(ListingSheetText.sizeAndPrice(review.proposal)).font(.callout)
+                // The page's selection, and what it did not say (decision 542).
+                ForEach(
+                    Array(SelectionText.lines(review.listing.selection, kind: review.proposal.kind).enumerated()),
+                    id: \.offset
+                ) { index, line in
+                    Text(line).font(.callout).foregroundStyle(index == 0 ? .primary : .secondary)
+                }
             }
         }
 

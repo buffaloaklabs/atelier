@@ -347,10 +347,11 @@ public struct ListingQueue: Sendable {
 
 extension ProductPage {
     /// The page rebuilt through `init`, so its text is cut to the limits a decoded page skips.
-    var capped: ProductPage {
+    public var capped: ProductPage {
         ProductPage(
             finalURL: finalURL, canonicalURL: canonicalURL, title: title, jsonLD: jsonLD, microdata: microdata,
             arLinks: arLinks, modelViewers: modelViewers, images: images, openGraphImages: openGraphImages,
-            visibleText: visibleText, detailsText: detailsText)
+            visibleText: visibleText, detailsText: detailsText, selectedControls: selectedControls,
+            titleBlockText: titleBlockText)
     }
 }

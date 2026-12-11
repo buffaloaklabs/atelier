@@ -109,6 +109,146 @@
             #expect(abs(measured.height - piece.size.height) < 0.005)
         }
 
+        /// Mirror in the placing step finishes the catalog's models again with the mirror turned over, and the
+        /// piece saved says so; the turn and outline saved back to the entry are its own model's (decision 545).
+        @Test func mirrorTogglesThePlacingModel() async throws {
+            let (model, scripted) = try model(ListingScript(page: StudioListingTests.page))
+            let finisher = try #require(scripted.services.finisher as? StandInFinisher)
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            guard case .review(_, let search?)? = model.listingSheet?.phase, let entry = search.entry else {
+                Issue.record("expected the page's model")
+                return
+            }
+            model.continueToPlacing()
+            await model.waitForCapture()
+            let before = try #require(model.captureSheet?.listing)
+            #expect(!before.mirrored && finisher.requests.map(\.mirror) == [false])
+            #expect(before.sourceWorking != before.originalWorking)
+            model.mirrorPlacingModel()
+            await model.waitForCapture()
+            let mirrored = try #require(model.captureSheet?.listing)
+            #expect(mirrored.mirrored && finisher.requests.map(\.mirror) == [false, true])
+            #expect(mirrored.originalWorking == before.originalWorking)
+            guard case .placing(let placing)? = model.captureSheet?.phase else {
+                Issue.record("expected the placing step")
+                return
+            }
+            #expect(placing.working == mirrored.sourceWorking)
+            model.turnCapture(by: 90)
+            await model.finishCapture()
+            let pending = try #require(model.pieceSheet?.pendingModel)
+            #expect(pending.listing?.mirrored == true)
+            // The entry keeps its own model's turn, 2F − θ, and the outline mirrored back.
+            let saved = try #require(try scripted.services.catalog.entries().first { $0.id == entry.id })
+            let turn = Angle.normalized(entry.frontTurnDegrees + 90)
+            #expect(saved.frontTurnDegrees == Angle.normalized(2 * entry.frontTurnDegrees - turn))
+            if let outline = pending.outline {
+                #expect(saved.planOutline == outline.map { Vec2(x: -$0.x, z: $0.z) }.reversed())
+            }
+            model.updateForm { form in
+                form.set(.name, to: "Made-Up Lounge Chair")
+                form.setKind(.armchair)
+                for field in form.proposed { form.confirm(field) }
+            }
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            #expect(model.pieces.first { $0.catalogEntryID == entry.id }?.mirrored == true)
+        }
+
+        /// The placing step with the page's fabric and legs baked: the review's listing given a selection with a fabric,
+        /// walnut legs and a swatch the scripted transport serves (decision 547).
+        private func finishedPlacing() async throws -> (StudioModel, ScriptedListingServices, CatalogEntry)? {
+            let (model, scripted) = try model(ListingScript(page: StudioListingTests.page))
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            guard case .review(_, let search?)? = model.listingSheet?.phase, let entry = search.entry,
+                let photo = model.listingSheet?.review?.listing.photos.first
+            else {
+                Issue.record("expected the page's model")
+                return nil
+            }
+            model.listingSheet?.review?.listing.selection = ProductSelection(
+                options: [
+                    SelectedOption(name: "Pick your cover", value: "Made-Up Snow", role: .fabric),
+                    SelectedOption(name: "Pick your legs", value: "Walnut", role: .legs),
+                ], handedness: nil, variantSKU: nil, variantURL: nil, sources: [.controls])
+            model.listingSheet?.review?.listing.swatches = [photo]
+            model.continueToPlacing()
+            await model.waitForCapture()
+            return (model, scripted, entry)
+        }
+
+        /// Either finish can be turned off, the fallback for a part the split got wrong: the models are finished again
+        /// without it, and the piece saves only the finishes baked (decision 547).
+        @Test func theOwnerCanTurnEitherPartOff() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            let finisher = try #require(scripted.services.finisher as? StandInFinisher)
+            let listing = try #require(model.captureSheet?.listing)
+            #expect(listing.available == [.upholstery, .legs] && listing.parts == [.upholstery, .legs])
+            #expect(finisher.requests.last?.parts == [.upholstery, .legs])
+            model.toggleFinish(.legs)
+            await model.waitForCapture()
+            let off = try #require(model.captureSheet?.listing)
+            #expect(off.parts == [.upholstery] && off.available == [.upholstery, .legs])
+            #expect(finisher.requests.last?.parts == [.upholstery])
+            #expect(off.applied.map(\.part) == [.upholstery])
+            guard case .placing(let placing)? = model.captureSheet?.phase else {
+                Issue.record("expected the placing step")
+                return
+            }
+            #expect(placing.working == off.sourceWorking)
+            await model.finishCapture()
+            model.updateForm { form in
+                form.set(.name, to: "Made-Up Lounge Chair")
+                form.setKind(.armchair)
+                for field in form.proposed { form.confirm(field) }
+            }
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            let piece = try #require(model.pieces.first { $0.catalogEntryID == entry.id })
+            #expect(piece.finishes?.map(\.part) == [.upholstery])
+            #expect(piece.finishes?.first?.optionValue == "Made-Up Snow")
+        }
+
+        /// Finishing writes copies; the catalog's model is never changed.
+        @Test func theOriginalStaysInTheCatalog() async throws {
+            guard let (model, scripted, entry) = try await finishedPlacing() else { return }
+            let original = try #require(scripted.services.catalog.modelURL(for: entry))
+            let bytes = try Data(contentsOf: original)
+            let listing = try #require(model.captureSheet?.listing)
+            #expect(listing.originalWorking == original && listing.sourceWorking != original)
+            model.toggleFinish(.upholstery)
+            await model.waitForCapture()
+            #expect(try Data(contentsOf: original) == bytes)
+            #expect(try scripted.services.catalog.modelURL(for: entry) == original)
+        }
+
+        /// The page's selection reaches the piece sheet and is saved with the piece (decision 542).
+        @Test func theSavedPieceKeepsTheSelection() async throws {
+            let url = URL(string: "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut")!
+            let (model, _) = try model(
+                ListingScript(
+                    page: "listings/pages/sectional-variants.page.json", withoutPageModels: true, generator: .none))
+            model.startListing(url: url)
+            await model.waitForListing()
+            let review = try #require(model.listingSheet?.review)
+            let selection = try #require(review.listing.selection)
+            model.continueToPlacing()
+            #expect(model.pieceSheet?.selection == selection)
+            model.updateForm { form in
+                form.set(.name, to: "Made-Up Sectional")
+                form.setKind(.sectional)
+                form.set(.width, to: "92")
+                form.set(.depth, to: "56")
+                form.set(.height, to: "33")
+                for field in form.proposed { form.confirm(field) }
+            }
+            try model.savePiece()
+            let piece = try #require(model.pieces.first { $0.name == "Made-Up Sectional" })
+            #expect(piece.selection == selection)
+        }
+
         /// A script with `cataloged` primes the catalog, so the listing finds its entry there (the catalog hit's
         /// screenshot; decision 451).
         @Test func aCatalogedScriptFindsTheEntryInTheCatalog() async throws {
