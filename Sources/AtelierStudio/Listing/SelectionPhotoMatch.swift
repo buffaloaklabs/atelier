@@ -24,9 +24,14 @@ public struct SelectionPhotoMatch: Sendable, Equatable {
     /// What matched, in words, hand first ("Right-hand chaise, walnut legs"), or the other hand's
     /// ("Left-hand chaise: to be mirrored").
     public var reason: String?
+    /// Whether the photo's alt text or caption names another product, so it shows that one (decision 565).
+    public var namesOtherProduct: Bool
 
-    public init(hand: Hand, photoHand: Handedness? = nil, legs: Bool? = nil, fabric: Bool? = nil, reason: String? = nil)
-    {
+    public init(
+        hand: Hand, photoHand: Handedness? = nil, legs: Bool? = nil, fabric: Bool? = nil, reason: String? = nil,
+        namesOtherProduct: Bool = false
+    ) {
+        self.namesOtherProduct = namesOtherProduct
         self.hand = hand
         self.photoHand = photoHand
         self.legs = legs
@@ -36,7 +41,14 @@ public struct SelectionPhotoMatch: Sendable, Equatable {
 
     /// `text` (a photo's alt text, caption and file name) against `selection`. Fabric and leg words are matched as
     /// whole words, case and punctuation ignored.
-    public static func match(text: String, selection: ProductSelection) -> SelectionPhotoMatch {
+    /// A photo whose alt text or caption names a product other than `productName` matches nothing: its file name's
+    /// words never set a hand, legs or fabric (decision 565).
+    public static func match(text: String, selection: ProductSelection, productName: String? = nil)
+        -> SelectionPhotoMatch
+    {
+        if PhotoText.namesOtherProduct(PhotoText.described(text), productName: productName) {
+            return SelectionPhotoMatch(hand: .unknown, namesOtherProduct: true)
+        }
         let words = " " + ListingParser.words(text) + " "
         func names(_ value: String) -> Bool {
             let wanted = ListingParser.words(value)

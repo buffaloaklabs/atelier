@@ -156,7 +156,7 @@ public enum ListingParser {
         if models.isEmpty { notes.append("The page has no 3D model.") }
         let collected = collectPhotos(
             product: productPhotos, openGraph: page.openGraphImages, images: page.images, base: page.finalURL,
-            selection: selection)
+            selection: selection, productName: name)
 
         return ProductListing(
             name: name, maker: maker, identifiers: identifiers.sorted(), dimensions: dimensions, price: price,
@@ -394,7 +394,7 @@ public enum ListingParser {
     /// selection's fabric (decision 542).
     static func collectPhotos(
         product: [String], openGraph: [String], images: [ProductPage.PageImage], base: String,
-        selection: ProductSelection? = nil
+        selection: ProductSelection? = nil, productName: String? = nil
     ) -> (photos: [URL], texts: [String: String], swatches: [URL]) {
         func key(_ raw: String) -> String? {
             guard let absolute = absolute(raw, base: base), let url = URL(string: absolute) else { return nil }
@@ -416,6 +416,11 @@ public enum ListingParser {
             let named = large.filter { Handedness.read([$0.alt, $0.caption ?? ""].joined(separator: " ; ")) == hand }
             large = named + large.filter { image in !named.contains { $0.url == image.url } }
         }
+        // Photos of other products come after the rest (decision 565).
+        let others = large.filter {
+            PhotoText.namesOtherProduct([$0.alt, $0.caption ?? ""].joined(separator: " ; "), productName: productName)
+        }
+        large = large.filter { image in !others.contains { $0.url == image.url } } + others
         var seen: Set<String> = []
         var photos: [URL] = []
         var texts: [String: String] = [:]

@@ -359,11 +359,21 @@ public actor ListingJob {
             for photo in photos { contents.append(await checker.content(of: photo)) }
         }
         var matches: [SelectionPhotoMatch?] = []
+        let texts = review?.listing.photoTexts ?? [:]
+        let name = review?.listing.name
         if let selection = review?.listing.selection {
-            let texts = review?.listing.photoTexts ?? [:]
             matches = photos.map { file in
                 let text = downloadedSources[file].flatMap { texts[$0.absoluteString] } ?? file.lastPathComponent
-                return SelectionPhotoMatch.match(text: text, selection: selection)
+                return SelectionPhotoMatch.match(text: text, selection: selection, productName: name)
+            }
+        } else if !texts.isEmpty {
+            // With no selection, a photo naming another product still ranks last (decision 565).
+            let others = photos.map { file in
+                let text = downloadedSources[file].flatMap { texts[$0.absoluteString] } ?? ""
+                return PhotoText.namesOtherProduct(PhotoText.described(text), productName: name)
+            }
+            if others.contains(true) {
+                matches = others.map { $0 ? SelectionPhotoMatch(hand: .unknown, namesOtherProduct: true) : nil }
             }
         }
         let known = stats.enumerated().compactMap { index, value in value.map { (index, $0) } }

@@ -1,0 +1,62 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// Photos of other products and fabric swatches on a product page (decisions 565 and 566), over a made-up page: the
+/// made-up Zorvane sectional, a related made-up Quillet sectional, and two made-up fabric swatches.
+struct PhotoTextTests {
+    static let name = "Zorvane 2-Piece Sectional Sofa With Chaise"
+    static let img = "https://img.example.com/zorvane/"
+
+    static func page() -> ProductPage {
+        let record = """
+            {"@context": "https://schema.org/", "@type": "Product", "name": "\(name)",
+             "brand": {"@type": "Brand", "name": "Made-Up Sofa Co."},
+             "offers": {"@type": "Offer", "price": "3100.00", "priceCurrency": "USD"}}
+            """
+        return ProductPage(
+            finalURL: "https://www.example.com/products/zorvane-sectional", title: name, jsonLD: [record],
+            images: [
+                ProductPage.PageImage(
+                    url: img + "front.jpg", width: 1600, height: 1200,
+                    alt: "Fennel Snow with Walnut Legs - Right Hand Facing Chaise"),
+                ProductPage.PageImage(url: img + "plain.jpg", width: 1600, height: 1200, alt: ""),
+                ProductPage.PageImage(
+                    url: img + "quillet-sectional-walnut-table.jpg", width: 1600, height: 1200,
+                    alt: "Quillet 3-Piece Sectional Sofa With Corner Seat"),
+                ProductPage.PageImage(url: img + "swatch-1.jpg", width: 728, height: 728, alt: ""),
+                ProductPage.PageImage(url: img + "swatch-1.jpg", width: 728, height: 728, alt: "Fennel Snow"),
+                ProductPage.PageImage(url: img + "swatch-2.jpg", width: 728, height: 728, alt: "Tarrow Moss"),
+            ],
+            visibleText: "\(name)\nFennel Snow · Right Hand Facing Chaise · Walnut",
+            titleBlockText: "\(name)\nFennel Snow · Right Hand Facing Chaise · Walnut")
+    }
+
+    @Test func anotherProductIsNamedByItsOwnWords() {
+        #expect(PhotoText.distinctive(Self.name) == ["zorvane"])
+        #expect(PhotoText.namesOtherProduct("Quillet 3-Piece Sectional Sofa With Corner Seat", productName: Self.name))
+        #expect(!PhotoText.namesOtherProduct("Zorvane 2-Piece Sectional Sofa", productName: Self.name))
+        #expect(
+            !PhotoText.namesOtherProduct(
+                "Fennel Snow with Walnut Legs - Right Hand Facing Chaise", productName: Self.name))
+        #expect(!PhotoText.namesOtherProduct("Grey sectional sofa in a living room", productName: Self.name))
+        #expect(!PhotoText.namesOtherProduct("", productName: Self.name))
+    }
+
+    /// A photo naming another product matches nothing, whatever its file name says, and ranks below a photo naming
+    /// nothing (decision 565).
+    @Test func anotherProductsPhotoMatchesNothingAndRanksLast() throws {
+        let listing = ListingParser.parse(Self.page())
+        let selection = try #require(listing.selection)
+        let other = SelectionPhotoMatch.match(
+            text: "Quillet 3-Piece Sectional Sofa With Corner Seat | quillet-sectional-walnut-table.jpg",
+            selection: selection, productName: Self.name)
+        #expect(other.namesOtherProduct && other.legs == nil && other.fabric == nil && other.hand == .unknown)
+        let plain = SelectionPhotoMatch.match(text: "plain.jpg", selection: selection, productName: Self.name)
+        let stats = PhotoStats(pixelWidth: 1600, pixelHeight: 1200, borderWhiteness: 1, coverage: 0.45)
+        #expect(ProductPhotoRanking.rank([stats, stats], matches: [other, plain]) == [1, 0])
+        #expect(listing.photos.last?.lastPathComponent == "quillet-sectional-walnut-table.jpg")
+    }
+}

@@ -64,6 +64,9 @@ public enum ProductPhotoRanking {
             let left = stats[a]
             let right = stats[b]
             if isTiny(left) != isTiny(right) { return !isTiny(left) }
+            // A photo of another product ranks below every photo of this one or of nothing named (decision 565).
+            let (otherA, otherB) = (match(a)?.namesOtherProduct == true, match(b)?.namesOtherProduct == true)
+            if otherA != otherB { return !otherA }
             if busy(a) != busy(b) { return !busy(a) }
             if handTier(a) != handTier(b) { return handTier(a) < handTier(b) }
             if tier(match(a)?.legs) != tier(match(b)?.legs) { return tier(match(a)?.legs) < tier(match(b)?.legs) }

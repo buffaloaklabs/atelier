@@ -104,7 +104,8 @@ public enum FinishPlan {
             } else if let listing,
                 let photo = listing.photos.first(where: { photo in
                     guard let text = listing.photoTexts?[photo.absoluteString] else { return false }
-                    return SelectionPhotoMatch.match(text: text, selection: selection).fabric == true
+                    return SelectionPhotoMatch.match(text: text, selection: selection, productName: listing.name)
+                        .fabric == true
                 })
             {
                 choice.fabric = .photo(photo)
