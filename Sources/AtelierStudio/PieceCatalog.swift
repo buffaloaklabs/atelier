@@ -343,9 +343,20 @@ public struct PieceCatalog: Sendable {
         } catch {
             throw .invalid(error.issues)
         }
+        let data: Data
+        do {
+            data = try ContractCoding.encoder.encode(valid) + Data("\n".utf8)
+        } catch {
+            throw .unwritable(path: catalogURL.path, reason: error.localizedDescription)
+        }
+        // A catalog this build could not read again is never written (decision 580).
+        guard Int64(data.count) <= PieceCatalog.maximumCatalogBytes else {
+            throw .unwritable(
+                path: catalogURL.path,
+                reason: "it would be \(data.count) bytes, more than the 4 MiB the catalog reads; nothing was changed")
+        }
         do {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            let data = try ContractCoding.encoder.encode(valid) + Data("\n".utf8)
             try data.write(to: catalogURL, options: [.atomic])
         } catch {
             throw .unwritable(path: catalogURL.path, reason: error.localizedDescription)

@@ -122,6 +122,31 @@ final class MagicPlanFurnitureTests {
         #expect(file.floors.map(MagicPlanImporter.floorName) == ["Made-up Floor", "Floor 2", "Made-up Upstairs"])
     }
 
+    @Test func aLongLabelIsCutBeforeItNamesARoomOrAPiece() throws {
+        let label = String(repeating: "Made-up ", count: 40)
+        let text = String(
+            decoding: plan(room: #"<furniture symbolInstance="F-1-1" width="0.85" depth="0.8"/>"#), as: UTF8.self)
+        let data = Data(text.replacingOccurrences(of: "Made-up Den", with: label).utf8)
+        let furniture = try MagicPlanFurniture.read(planXML: data)
+        let room = try #require(furniture.items.first?.room)
+        #expect(room.count <= MagicPlanImporter.maximumNameLength)
+        #expect(label.hasPrefix(room))
+        let rooms = try MagicPlanImporter(capturedAt: Date()).importPlan(planXML: data).rooms
+        #expect(rooms.map(\.extracted.room.name) == [room])
+        var piece = try #require(FurnitureImportPlan(furniture: furniture, catalog: []).additions.first)
+        piece.id = "armchair"
+        #expect(throws: Never.self) { try PieceList(pieces: [piece]).validated() }
+    }
+
+    @Test func aCatalogTooLargeToReadAgainIsNeverWritten() throws {
+        let catalog = catalog()
+        try catalog.add(PieceDraft(name: "Made-up Sofa", kind: .sofa, size: ItemSize(width: 2, depth: 1, height: 1)))
+        var list = try catalog.list()
+        list.pieces[0].notes = String(repeating: "x", count: Int(PieceCatalog.maximumCatalogBytes))
+        #expect(throws: PieceCatalogError.self) { try catalog.write(list) }
+        #expect(try catalog.pieces().first?.notes == nil)
+    }
+
     // MARK: The table
 
     @Test func theTableMatchesExactlyAndIgnoresCase() {

@@ -118,6 +118,9 @@ extension Piece {
     public struct MagicPlanOrigin: Codable, Sendable, Equatable {
         /// The longest `furnitureID` taken.
         public static let maximumIDLength = 200
+        /// The longest `floor` or `room` taken, as the importer cuts them (decision 580); a name past it, such as a
+        /// pasted paragraph, would grow the catalog toward the most it reads.
+        public static let maximumNameLength = 120
 
         /// The furniture's stable ID in MagicPlan's plan, which a second import matches (decision 575).
         public var furnitureID: String
@@ -177,7 +180,7 @@ public struct PieceList: Codable, Sendable, Equatable {
     /// a size that is not finite or not above zero, a `modelFile` other than `<id>.usdz`, a `productURL` that is not
     /// `http` or `https` with a host, a `catalogEntryID` that is not an entry ID, and a price not above zero or not in
     /// a three-letter currency, and a MagicPlan origin whose furniture ID is empty, longer than 200 characters or recorded
-    /// by an earlier piece, or whose type is empty.
+    /// by an earlier piece, whose type or floor is empty, or whose floor or room is longer than 120 characters.
     public func validated() throws(ValidationError) -> PieceList {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: PieceList.currentSchemaVersion)
@@ -236,6 +239,14 @@ public struct PieceList: Codable, Sendable, Equatable {
                 }
                 if origin.type.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     issues.add("\(path)/magicPlan/type", "is empty")
+                }
+                let maximum = Piece.MagicPlanOrigin.maximumNameLength
+                if origin.floor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    issues.add("\(path)/magicPlan/floor", "is empty")
+                }
+                for (key, name) in [("floor", origin.floor), ("room", origin.room ?? "")] where name.count > maximum {
+                    issues.add(
+                        "\(path)/magicPlan/\(key)", "has \(name.count) characters; it may have at most \(maximum)")
                 }
             }
             if let outline = piece.planOutline {

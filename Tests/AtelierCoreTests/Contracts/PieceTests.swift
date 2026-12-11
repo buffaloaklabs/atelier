@@ -114,11 +114,23 @@ struct PieceTests {
             piece("c", Piece.MagicPlanOrigin(furnitureID: " ", type: "", floor: "F")),
             piece(
                 "d", Piece.MagicPlanOrigin(furnitureID: String(repeating: "x", count: 201), type: "sofa", floor: "F")),
+            piece(
+                "e",
+                Piece.MagicPlanOrigin(
+                    furnitureID: "e", type: "sofa", floor: String(repeating: "f", count: 121),
+                    room: String(repeating: "r", count: 121))),
+            piece("f", Piece.MagicPlanOrigin(furnitureID: "f", type: "sofa", floor: " ")),
+            piece(
+                "g",
+                Piece.MagicPlanOrigin(
+                    furnitureID: "g", type: "sofa", floor: String(repeating: "f", count: 120),
+                    room: String(repeating: "r", count: 120))),
         ]
         #expect(
             issues(PieceList(pieces: pieces)).map(\.path) == [
                 "/pieces/1/magicPlan/furnitureID", "/pieces/2/magicPlan/furnitureID", "/pieces/2/magicPlan/type",
-                "/pieces/3/magicPlan/furnitureID",
+                "/pieces/3/magicPlan/furnitureID", "/pieces/4/magicPlan/floor", "/pieces/4/magicPlan/room",
+                "/pieces/5/magicPlan/floor",
             ])
     }
 
