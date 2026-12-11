@@ -33,6 +33,12 @@ public enum DracoGLB {
     /// Whether `url` is a GLB that declares `KHR_draco_mesh_compression` as used or required. Reads only the header
     /// and the JSON chunk; anything unreadable is `false`.
     public static func declaresDraco(_ url: URL) -> Bool {
+        declares(extensionName, url)
+    }
+
+    /// Whether `url` is a GLB that declares the extension `name` as used or required. Reads only the header and the JSON
+    /// chunk; anything unreadable is `false`.
+    static func declares(_ name: String, _ url: URL) -> Bool {
         guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
         defer { try? handle.close() }
         guard let header = try? handle.read(upToCount: 20), header.count == 20,
@@ -43,7 +49,7 @@ public enum DracoGLB {
             let object = try? JSONSerialization.jsonObject(with: json) as? [String: Any]
         else { return false }
         let used = (object["extensionsUsed"] as? [String] ?? []) + (object["extensionsRequired"] as? [String] ?? [])
-        return used.contains(extensionName)
+        return used.contains(name)
     }
 
     /// Rewrites the GLB at `source` as a plain one at `destination`, which is replaced. A failure writes nothing.
@@ -251,7 +257,7 @@ private final class DracoMesh {
 }
 
 /// One pass over a GLB's primitives.
-private struct Rewriter {
+struct Rewriter {
     var file: GLBFile
     /// The new buffer views' bytes, each placed after the kept views when the binary is re-packed.
     private var added: [(view: [String: Any], data: Data)] = []

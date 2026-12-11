@@ -169,6 +169,9 @@
           "pattern" : "^[a-z0-9-]{1,80}\\.full\\.usdz$",
           "type" : "string"
         },
+        "heightUnconfirmed" : {
+          "type" : "boolean"
+        },
         "id" : {
           "description" : "Lowercase letters, digits and hyphens.",
           "pattern" : "^[a-z0-9-]{1,80}$",
@@ -207,6 +210,30 @@
             "other"
           ],
           "type" : "string"
+        },
+        "magicPlan" : {
+          "additionalProperties" : false,
+          "description" : "The MagicPlan furniture the piece was imported from, as the plan read then.",
+          "properties" : {
+            "floor" : {
+              "type" : "string"
+            },
+            "furnitureID" : {
+              "type" : "string"
+            },
+            "room" : {
+              "type" : "string"
+            },
+            "type" : {
+              "type" : "string"
+            }
+          },
+          "required" : [
+            "floor",
+            "furnitureID",
+            "type"
+          ],
+          "type" : "object"
         },
         "maker" : {
           "type" : "string"

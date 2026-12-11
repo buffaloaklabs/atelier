@@ -260,6 +260,8 @@
                         await previous?.value
                         await model.importFile(at: path)
                         if let index = options.selectFound { model.selectFoundRoom(index) }
+                        if options.selectFurniture || options.addFurniture { model.selectImportFurniture() }
+                        if options.addFurniture { await model.addImportFurniture() }
                         if let choice = options.addFound, let rooms = model.importReview?.record.rooms,
                             rooms.indices.contains(choice.index)
                         {

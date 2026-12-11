@@ -75,11 +75,40 @@ public struct MagicPlanImporter: Sendable {
         log.entries += file.problems.map { .warning("plan", $0) }
         var found: [MagicPlanImport.Found] = []
         for floor in file.floors {
-            let name = floor.name ?? "Floor \(floor.position)"
+            let name = Self.floorName(floor)
             log.entries.append(.info("floor", "\(name): MagicPlan floor type \(floor.floorType)."))
             found += importFloor(floor, named: name, file: file, log: &log)
         }
         return MagicPlanImport(rooms: found, log: log)
+    }
+
+    // MARK: - Names
+
+    /// The most characters of a floor's name or a room's label or type that a name takes (decision 580).
+    public static let maximumNameLength = 100
+
+    /// A floor's name: its `floorName`, else "Floor <position>" in file order (decision 358), at most
+    /// `maximumNameLength` characters (decision 580).
+    static func floorName(_ floor: MagicPlanPlanFile.Floor) -> String {
+        floor.name.map(capped) ?? "Floor \(floor.position)"
+    }
+
+    /// `text` cut to `maximumNameLength` characters, trailing spaces dropped.
+    static func capped(_ text: String) -> String {
+        guard text.count > maximumNameLength else { return text }
+        return String(text.prefix(maximumNameLength)).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Each room's name on `floor`, in file order: its label, else its type, else "Room", a second of the same name
+    /// numbered " 2", " 3" (decision 358), the label or type cut to `maximumNameLength` characters first (decision 580).
+    /// The furniture import names rooms the same way (decision 574).
+    static func roomNames(_ floor: MagicPlanPlanFile.Floor) -> [String] {
+        var counts: [String: Int] = [:]
+        return floor.rooms.map { room in
+            let base = capped(room.label ?? (room.type.isEmpty ? "Room" : room.type))
+            counts[base, default: 0] += 1
+            return counts[base]! == 1 ? base : "\(base) \(counts[base]!)"
+        }
     }
 
     // MARK: - A floor
@@ -125,12 +154,8 @@ public struct MagicPlanImporter: Sendable {
     private func importFloor(
         _ floor: MagicPlanPlanFile.Floor, named floorName: String, file: MagicPlanPlanFile, log: inout ExtractionLog
     ) -> [MagicPlanImport.Found] {
-        var names: [String: Int] = [:]
         var drafts: [Draft] = []
-        for room in floor.rooms {
-            let base = room.label ?? (room.type.isEmpty ? "Room" : room.type)
-            names[base, default: 0] += 1
-            let name = names[base]! == 1 ? base : "\(base) \(names[base]!)"
+        for (room, name) in zip(floor.rooms, Self.roomNames(floor)) {
             drafts.append(draft(of: room, named: name, floor: floor))
         }
         // Shared openings: each listed opening reaches every other room whose edge it stands in.

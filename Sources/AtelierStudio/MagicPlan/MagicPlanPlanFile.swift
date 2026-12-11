@@ -8,6 +8,7 @@ import Foundation
 /// Only a `floorRoom`'s direct children are read: the file repeats each room inside its `aggregationLastValidRoom`. A
 /// `<values>` belongs to the element it sits directly in, so the values of a point, a wire's symbol instance, the plan's
 /// root or `EmbeddedSymbols` are never taken for a floor's or a room's. Unknown elements and attributes are ignored.
+/// `<furniture>` is read only as a direct child of a `<floor>` or a `<floorRoom>`, for the furniture import (decision 571).
 struct MagicPlanPlanFile: Sendable {
     struct Floor: Sendable, Equatable {
         var uid: String
@@ -27,6 +28,32 @@ struct MagicPlanPlanFile: Sendable {
         var symbolValues: [String: [String: String]]
         /// The floor's ceiling height, present but not a length (decision 369).
         var ceilingProblem: String?
+        /// The `<furniture>` directly in the floor, outside any room, in file order (decision 571).
+        var furniture: [Furniture] = []
+        /// Each floor-level `<symbolInstance>`'s `symbol` and `uid`, keyed by its `id` (decision 571).
+        var instances: [String: Instance] = [:]
+    }
+
+    /// A floor-level `<symbolInstance>`'s attributes the furniture import reads.
+    struct Instance: Sendable, Equatable {
+        var symbol: String?
+        var uid: String?
+    }
+
+    /// A `<furniture>`: what the furniture import reads of it, never its position or angle (decision 571).
+    struct Furniture: Sendable, Equatable {
+        /// `symbolId`, when the element carries one.
+        var symbolID: String?
+        /// The `symbolInstance` attribute: the `id` of a floor-level instance.
+        var instanceID: String?
+        /// The element's own `uid`, when it carries one.
+        var uid: String?
+        var width: Double?
+        var depth: Double?
+        /// `nil` when missing or not a finite number; the height is unconfirmed either way (decision 576).
+        var height: Double?
+        /// A width or depth missing or not a finite number.
+        var problems: [String] = []
     }
 
     struct Room: Sendable, Equatable {
@@ -49,6 +76,8 @@ struct MagicPlanPlanFile: Sendable {
         var problems: [String] = []
         /// The room's ceiling height, present but not a length (decision 369).
         var ceilingProblem: String?
+        /// The `<furniture>` direct children, in file order (decision 571).
+        var furniture: [Furniture] = []
     }
 
     struct WallItem: Sendable, Equatable {
@@ -184,6 +213,14 @@ private final class Reader: NSObject, XMLParserDelegate {
                     symbolValues: [:]))
         case ["plan", "floor", "symbolInstance"]:
             instanceID = attributes["id"]
+            if let id = attributes["id"], !floors.isEmpty {
+                floors[floors.count - 1].instances[id] = MagicPlanPlanFile.Instance(
+                    symbol: attributes["symbol"], uid: attributes["uid"])
+            }
+        case ["plan", "floor", "furniture"]:
+            if !floors.isEmpty { floors[floors.count - 1].furniture.append(furniture(attributes)) }
+        case ["plan", "floor", "floorRoom", "furniture"]:
+            room?.furniture.append(furniture(attributes))
         case ["plan", "floor", "symbolInstance", "values", "value"],
             ["plan", "floor", "floorRoom", "values", "value"]:
             valueKey = attributes["key"]
@@ -301,6 +338,17 @@ private final class Reader: NSObject, XMLParserDelegate {
             return nil
         }
         return value
+    }
+
+    /// A `<furniture>`'s attributes: its width and depth as finite numbers or a problem, its height when finite.
+    private func furniture(_ attributes: [String: String]) -> MagicPlanPlanFile.Furniture {
+        var problems: [String] = []
+        let width = number(attributes, "width", in: "furniture", problems: &problems)
+        let depth = number(attributes, "depth", in: "furniture", problems: &problems)
+        return MagicPlanPlanFile.Furniture(
+            symbolID: attributes["symbolId"], instanceID: attributes["symbolInstance"], uid: attributes["uid"],
+            width: width, depth: depth, height: attributes["height"].flatMap(MagicPlanPlanFile.finite),
+            problems: problems)
     }
 
     /// A non-negative whole number that fits an `Int`, or `nil` with a problem.

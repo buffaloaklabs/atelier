@@ -76,6 +76,64 @@ struct PieceTests {
         #expect(issues(PieceList(schemaVersion: 0, pieces: [])).map(\.path) == ["/schemaVersion"])
     }
 
+    /// A piece imported from MagicPlan furniture (decisions 572 and 576).
+    static let imported = Piece(
+        id: "armchair-made-up-hall", name: "Armchair · Made-up Hall", kind: .armchair,
+        size: ItemSize(width: 0.85, depth: 0.8, height: 0.9), status: .owned,
+        magicPlan: Piece.MagicPlanOrigin(
+            furnitureID: "0000abcd.00000001", type: "armchair", floor: "Made-up Floor", room: "Made-up Hall"),
+        heightUnconfirmed: true)
+
+    @Test func aMagicPlanOriginRoundTripsAndMatchesTheSchema() throws {
+        var floorLevel = PieceTests.imported
+        floorLevel.id = "bench-made-up-floor"
+        floorLevel.magicPlan = Piece.MagicPlanOrigin(
+            furnitureID: "floor-1/F-1-2", type: "bench", floor: "Made-up Floor")
+        let list = PieceList(pieces: [PieceTests.harbor, PieceTests.imported, floorLevel])
+        let data = try ContractCoding.encoder.encode(list)
+        #expect(try ContractCoding.decoder.decode(PieceList.self, from: data) == list)
+        #expect(try list.validated() == list)
+        #expect(
+            JSONSchemaValidator.validate(data, against: PieceList.jsonSchema, definitions: ContractSchemas.definitions)
+                == [])
+        // A piece made by hand writes neither field, so its JSON is as it was before them.
+        let plain = String(decoding: try ContractCoding.encoder.encode(PieceTests.harbor), as: UTF8.self)
+        #expect(!plain.contains("magicPlan") && !plain.contains("heightUnconfirmed"))
+    }
+
+    @Test func aMagicPlanOriginReportsEveryProblem() {
+        func piece(_ id: String, _ origin: Piece.MagicPlanOrigin) -> Piece {
+            var piece = PieceTests.imported
+            piece.id = id
+            piece.magicPlan = origin
+            return piece
+        }
+        let pieces = [
+            piece("a", Piece.MagicPlanOrigin(furnitureID: "same", type: "armchair", floor: "F")),
+            piece("b", Piece.MagicPlanOrigin(furnitureID: "same", type: "armchair", floor: "F")),
+            piece("c", Piece.MagicPlanOrigin(furnitureID: " ", type: "", floor: "F")),
+            piece(
+                "d", Piece.MagicPlanOrigin(furnitureID: String(repeating: "x", count: 201), type: "sofa", floor: "F")),
+            piece(
+                "e",
+                Piece.MagicPlanOrigin(
+                    furnitureID: "e", type: "sofa", floor: String(repeating: "f", count: 121),
+                    room: String(repeating: "r", count: 121))),
+            piece("f", Piece.MagicPlanOrigin(furnitureID: "f", type: "sofa", floor: " ")),
+            piece(
+                "g",
+                Piece.MagicPlanOrigin(
+                    furnitureID: "g", type: "sofa", floor: String(repeating: "f", count: 120),
+                    room: String(repeating: "r", count: 120))),
+        ]
+        #expect(
+            issues(PieceList(pieces: pieces)).map(\.path) == [
+                "/pieces/1/magicPlan/furnitureID", "/pieces/2/magicPlan/furnitureID", "/pieces/2/magicPlan/type",
+                "/pieces/3/magicPlan/furnitureID", "/pieces/4/magicPlan/floor", "/pieces/4/magicPlan/room",
+                "/pieces/5/magicPlan/floor",
+            ])
+    }
+
     @Test func modelFileNames() {
         #expect(Piece.modelFileName(for: "harbor-sofa") == "harbor-sofa.usdz")
         #expect(Piece.isValidID("harbor-sofa"))

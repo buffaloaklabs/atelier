@@ -255,6 +255,9 @@ mac-app-shots:
         shot import-measure --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-found 2=Made-up-Hall --answer-row measure-ceiling
         shot import-problem --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --select-found 4
         shot import-capture --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/vision-capture.json" --add-found 0=Made-up-Corner-Room
+        # The plan's furniture as owned pieces (decision 577): before and after Add.
+        shot import-furniture --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --select-furniture
+        shot import-furniture-added --fixture-house "$house" --room living-rect --import "$PWD/build/import-shot/magicplan" --add-furniture
     done
     # The board view under the accessibility settings, forced by the studio's own flags (decision 404).
     mkdir -p "$shots/accessibility"

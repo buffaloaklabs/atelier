@@ -595,10 +595,21 @@ extension Piece: SchemaDescribed {
                 "finishes": .array(items: AppliedFinish.reference, minItems: nil),
                 "mirrored": .boolean,
                 "retexture": RetextureRecord.reference,
+                "magicPlan": .record(
+                    [
+                        "furnitureID": .text,
+                        "type": .text,
+                        "floor": .text,
+                        "room": .text,
+                    ],
+                    optional: ["room"],
+                    description: "The MagicPlan furniture the piece was imported from, as the plan read then."),
+                "heightUnconfirmed": .boolean,
             ],
             optional: [
                 "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
                 "selection", "finishes", "mirrored", "retexture",
+                "magicPlan", "heightUnconfirmed",
             ],
             description: "A real product the owner may put in the house.")
     }

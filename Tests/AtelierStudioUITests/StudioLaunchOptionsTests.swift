@@ -207,6 +207,15 @@
                 "app", "--house", "/tmp/h", "--import", "/tmp/plan", "--select-found", "4", "--room", "living-rect",
             ])
             #expect(selecting.selectFound == 4 && selecting.room == "living-rect")
+            let furniture = try StudioLaunchOptions.parse([
+                "app", "--house", "/tmp/h", "--import", "/tmp/plan", "--add-furniture",
+            ])
+            #expect(furniture.addFurniture && !furniture.selectFurniture)
+            #expect(
+                try StudioLaunchOptions.parse([
+                    "app", "--house", "/tmp/h", "--import", "/tmp/plan", "--select-furniture",
+                ])
+                .selectFurniture)
             let annotating = try StudioLaunchOptions.parse([
                 "app", "--house", "/tmp/h", "--annotate", "living-rect", "--answer-row", "ceilingHeight",
             ])
@@ -234,6 +243,11 @@
             refuses(["--annotate", "living-rect", "--preview-swing", "pocket"])
             refuses(["--import", "/tmp/p", "--select-found", "1", "--add-found", "0=Name"])
             refuses(["--import", "/tmp/p", "--add-found", "zero=Name"])
+            refuses(["--select-furniture"])
+            refuses(["--add-furniture"])
+            refuses(["--import", "/tmp/p", "--select-furniture", "--add-furniture"])
+            refuses(["--import", "/tmp/p", "--select-furniture", "--select-found", "1"])
+            refuses(["--import", "/tmp/p", "--add-furniture", "--add-found", "0=Name"])
         }
 
         /// `--import` and `--annotate` with no house named open the owner's house, as a plain launch does (decision

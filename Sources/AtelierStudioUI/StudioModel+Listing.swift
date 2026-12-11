@@ -401,7 +401,7 @@
                 listing: sheet.review?.listing)
             captureSheet = CaptureSheetState(
                 source: .model(working), phase: .finishing, returnTo: returnTo, workFolder: folder, listing: attachment)
-            refinishPlacingModel(mirror: nil, parts: attachment.parts, yaw: entry.frontTurnDegrees)
+            refinishPlacingModel(mirror: nil, parts: attachment.parts, yaw: Self.startingYaw(for: entry))
         }
 
         /// Mirror in the placing step: the catalog's models finished again with the mirror turned over, so mirroring
@@ -426,7 +426,7 @@
 
         /// Finishes the catalog's models again for the page's selection, mirrored as `mirror` says (`nil`: as the
         /// hands say) with `parts` baked, and places the result at `yaw`.
-        private func refinishPlacingModel(mirror: Bool?, parts: Set<AppliedFinish.Part>, yaw: Double) {
+        private func refinishPlacingModel(mirror: Bool?, parts: Set<AppliedFinish.Part>, yaw: Double?) {
             guard let sheet = captureSheet, let listing = sheet.listing, let services = listingServices else { return }
             let id = sheet.id
             let folder = sheet.workFolder
@@ -444,13 +444,13 @@
 
         /// Places a listing's model, finished or (when it was not) the catalog's, at `yaw`, and says the finishing's
         /// notes under the model.
-        private func placeListingModel(_ finish: ListingFinish, parts: Set<AppliedFinish.Part>, yaw: Double) {
+        private func placeListingModel(_ finish: ListingFinish, parts: Set<AppliedFinish.Part>, yaw: Double?) {
             guard var listing = captureSheet?.listing else { return }
             let finished = finish.model
             listing.sourceWorking = finished?.working ?? listing.originalWorking
             listing.sourceFull = finished == nil ? listing.originalFull : finished?.full
             listing.mirrored = finished?.mirrored ?? false
-            listing.yawDegrees = yaw
+            listing.yawDegrees = yaw ?? listing.yawDegrees
             listing.choice = finish.choice
             // A part found missing once stays off; the toggles show only those that can be baked.
             listing.available = finish.available.intersection(
@@ -463,6 +463,15 @@
             beginPlacing(
                 working: listing.sourceWorking, full: listing.sourceFull, isPhoneModel: false, skippedPhotos: 0,
                 startingYaw: yaw, before: listing.available.isEmpty ? nil : listing.originalWorking)
+        }
+
+        /// The turn the placing step opens at (decision 599): `nil`, so the footprint's own `startingTurn()` squares the
+        /// model up, for a page's or a library's model never placed (no plan outline yet), which may be drawn at any
+        /// angle, as Article's side table is, diagonally; else the entry's saved turn, which the owner set, or for a
+        /// generated model the generator's front (decision 441).
+        nonisolated static func startingYaw(for entry: CatalogEntry) -> Double? {
+            if case .generated = entry.provenance { return entry.frontTurnDegrees }
+            return entry.planOutline == nil ? nil : entry.frontTurnDegrees
         }
 
         /// Saves the owner's turn and the outline traced in the turned frame back to the listing's entry.

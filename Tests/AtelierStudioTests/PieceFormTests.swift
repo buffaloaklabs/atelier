@@ -121,4 +121,24 @@ struct PieceFormTests {
         let proposal = try JSONDecoder().decode(PieceFormProposal.self, from: Data(contentsOf: url))
         #expect(proposal.kind == .loveseat && proposal.width?.quote == "64\"W")
     }
+
+    @Test func anUnconfirmedHeightIsClearedOnlyByTypingOrConfirmingIt() {
+        var piece = Piece(
+            id: "sofa", name: "Sofa · Made-up Hall", kind: .sofa, size: ItemSize(width: 2.1, depth: 0.9, height: 0.85),
+            status: .owned, heightUnconfirmed: true)
+        var form = PieceForm(piece: piece, unit: .inches)
+        #expect(form.heightUnconfirmed)
+        form.set(.name, to: "Sofa")
+        form.set(.width, to: "80")
+        form.setUnit(.centimeters)
+        #expect(form.heightUnconfirmed)
+        if case .failure = form.validated() { Issue.record("an unconfirmed height must not block a save") }
+        form.set(.height, to: "86")
+        #expect(!form.heightUnconfirmed)
+        form = PieceForm(piece: piece, unit: .inches)
+        form.confirmHeight()
+        #expect(!form.heightUnconfirmed)
+        piece.heightUnconfirmed = nil
+        #expect(!PieceForm(piece: piece, unit: .inches).heightUnconfirmed)
+    }
 }

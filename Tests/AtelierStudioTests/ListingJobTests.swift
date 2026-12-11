@@ -88,6 +88,48 @@ final class ListingJobTests {
         return page
     }
 
+    /// An IKEA page that lists no model: IKEA's 3D viewer is asked once, and its model is cataloged (decision 597).
+    @Test func anIKEAPageWithoutAModelAsksIKEAsViewer() async throws {
+        let page = try Self.page("ikea-like")
+        #expect(ListingParser.parse(page).pageModels.isEmpty)
+        let setup = try setup(page: .success(page))
+        let model = "https://web-api.ikea.com/us/en/rotera/static/models/10203040-mini.glb"
+        setup.transport.stub(IKEAViewerModelTests.requestURL, .body(IKEAViewerModelTests.answer(modelURL: model)))
+        let job = job(setup, url: IKEAViewerModelTests.pageURL)
+        _ = try await job.read(extractionModel: nil)
+        let search = await job.findModel()
+        guard case .fromPage(let entry) = search.result else {
+            Issue.record("expected IKEA's viewer's model, got \(search.result)")
+            return
+        }
+        #expect(entry.provenance == .pageModel(url: model))
+        #expect(setup.transport.requests.filter { $0.url.host() == "web-api.ikea.com" }.count == 1)
+        #expect(setup.generator.callCount == 0)
+    }
+
+    /// With no model from IKEA's viewer, the search goes on to a generation and says why.
+    @Test func anIKEAPageWithNoViewerModelFallsBack() async throws {
+        let setup = try setup(page: .success(try Self.page("ikea-like")))
+        setup.transport.stub(IKEAViewerModelTests.requestURL, .body(Data(), status: 204))
+        let job = job(setup, url: IKEAViewerModelTests.pageURL)
+        _ = try await job.read(extractionModel: nil)
+        let search = await job.findModel()
+        guard case .offerGeneration = search.result else {
+            Issue.record("expected an offer, got \(search.result)")
+            return
+        }
+        #expect(search.notes.contains("IKEA's 3D viewer has no model of this product."))
+    }
+
+    /// A page on any other host never asks IKEA's viewer.
+    @Test func anotherSitesPageNeverAsksIKEAsViewer() async throws {
+        let setup = try setup(page: .success(try pageWithoutModel()))
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        _ = await job.findModel()
+        #expect(!setup.transport.requests.contains { $0.url.host() == "web-api.ikea.com" })
+    }
+
     @Test func catalogHitStopsTheSearch() async throws {
         let page = try Self.page("jsonld-product-3dmodel")
         let first = try setup(page: .success(page))

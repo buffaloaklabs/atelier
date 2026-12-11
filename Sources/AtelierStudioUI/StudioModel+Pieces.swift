@@ -302,6 +302,7 @@
                     piece.notes = draft.notes
                     piece.status = draft.status
                     piece.price = draft.price
+                    piece.heightUnconfirmed = state.form.heightUnconfirmed ? true : nil
                     if let entryID = draft.catalogEntryID { piece.catalogEntryID = entryID }
                     // A new model replaces what the old one's mirror and finishes said (decisions 545 and 547): a
                     // capture or a plain model clears them, a page's model sets its own.

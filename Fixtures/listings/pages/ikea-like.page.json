@@ -1,0 +1,21 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://www.ikea.com/us/en/p/madeuppa-cabinet-with-2-drawers-made-up-oak-10203040/",
+  "finalURL": "https://www.ikea.com/us/en/p/madeuppa-cabinet-with-2-drawers-made-up-oak-10203040/",
+  "images": [
+    {
+      "alt": "MADEUPPA Cabinet",
+      "height": 1400,
+      "url": "https://images.example.com/madeuppa/1.jpg",
+      "width": 1400
+    }
+  ],
+  "jsonLD": [
+    "{\"@context\":\"https://schema.org\",\"@type\":\"Product\",\"name\":\"MADEUPPA Cabinet with 2 drawers, made-up oak\",\"sku\":\"102.030.40\",\"mpn\":\"102.030.40\",\"brand\":{\"@type\":\"Brand\",\"name\":\"IKEA\"},\"image\":[\"https://images.example.com/madeuppa/1.jpg\"],\"offers\":{\"@type\":\"Offer\",\"price\":\"149.00\",\"priceCurrency\":\"USD\"}}"
+  ],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "title": "MADEUPPA Cabinet with 2 drawers, made-up oak - IKEA",
+  "visibleText": "MADEUPPA Cabinet with 2 drawers\nWidth: 35 3/8 \" Depth: 15 3/4 \" Height: 42 1/8 \""
+}

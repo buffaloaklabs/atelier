@@ -79,6 +79,12 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     public var mirrored: Bool?
     /// The paid retexture the owner kept in place of the Mac's finish, when they did (decision 568).
     public var retexture: RetextureRecord?
+    /// The MagicPlan furniture the piece was imported from, when it was (decisions 572 and 575); nothing that measures
+    /// reads it.
+    public var magicPlan: MagicPlanOrigin?
+    /// `true` while the height is one nobody measured: MagicPlan's, or the middle of the kind's typical range; absent
+    /// once the owner types or confirms it (decision 576).
+    public var heightUnconfirmed: Bool?
 
     public init(
         id: String,
@@ -97,7 +103,9 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         selection: ProductSelection? = nil,
         finishes: [AppliedFinish]? = nil,
         mirrored: Bool? = nil,
-        retexture: RetextureRecord? = nil
+        retexture: RetextureRecord? = nil,
+        magicPlan: MagicPlanOrigin? = nil,
+        heightUnconfirmed: Bool? = nil
     ) {
         self.id = id
         self.name = name
@@ -116,6 +124,35 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         self.finishes = finishes
         self.mirrored = mirrored
         self.retexture = retexture
+        self.magicPlan = magicPlan
+        self.heightUnconfirmed = heightUnconfirmed
+    }
+}
+
+extension Piece {
+    /// The MagicPlan furniture a piece was made from, as the plan read at import (decision 572).
+    public struct MagicPlanOrigin: Codable, Sendable, Equatable {
+        /// The longest `furnitureID` taken.
+        public static let maximumIDLength = 200
+        /// The longest `floor` or `room` taken, as the importer cuts them (decision 580); a name past it, such as a
+        /// pasted paragraph, would grow the catalog toward the most it reads.
+        public static let maximumNameLength = 120
+
+        /// The furniture's stable ID in MagicPlan's plan, which a second import matches (decision 575).
+        public var furnitureID: String
+        /// MagicPlan's type for it, its symbol as written, such as "armchair".
+        public var type: String
+        /// The floor's name, as the room importer names it.
+        public var floor: String
+        /// The room's name, as the room importer names it; absent for furniture on the floor outside any room.
+        public var room: String?
+
+        public init(furnitureID: String, type: String, floor: String, room: String? = nil) {
+            self.furnitureID = furnitureID
+            self.type = type
+            self.floor = floor
+            self.room = room
+        }
     }
 }
 
@@ -158,12 +195,14 @@ public struct PieceList: Codable, Sendable, Equatable {
     /// Issues for a newer schema version or one below 1, an ID that is not valid or is listed twice, an empty name,
     /// a size that is not finite or not above zero, a `modelFile` other than `<id>.usdz`, a `productURL` that is not
     /// `http` or `https` with a host, a `catalogEntryID` that is not an entry ID, a price not above zero or not in a
-    /// three-letter currency, a selection's empty option, and a finish with no option value or a lightness outside
-    /// 0 to 100.
+    /// three-letter currency, a selection's empty option, a finish with no option value or a lightness outside
+    /// 0 to 100, and a MagicPlan origin whose furniture ID is empty, longer than 200 characters or recorded by an
+    /// earlier piece, whose type or floor is empty, or whose floor or room is longer than 120 characters.
     public func validated() throws(ValidationError) -> PieceList {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: PieceList.currentSchemaVersion)
         var seen: Set<String> = []
+        var furniture: Set<String> = []
         for (index, piece) in pieces.enumerated() {
             let path = "/pieces/\(index)"
             if !Piece.isValidID(piece.id) {
@@ -201,6 +240,30 @@ public struct PieceList: Codable, Sendable, Equatable {
                 if !(price.amount > 0) { issues.add("\(path)/price/amount", "is \(price.amount), not above zero") }
                 if !Money.isCurrencyCode(price.currency) {
                     issues.add("\(path)/price/currency", "is '\(price.currency)', not three uppercase letters")
+                }
+            }
+            if let origin = piece.magicPlan {
+                let furnitureID = origin.furnitureID
+                if furnitureID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    issues.add("\(path)/magicPlan/furnitureID", "is empty")
+                } else if furnitureID.count > Piece.MagicPlanOrigin.maximumIDLength {
+                    issues.add(
+                        "\(path)/magicPlan/furnitureID",
+                        "has \(furnitureID.count) characters; it may have at most \(Piece.MagicPlanOrigin.maximumIDLength)"
+                    )
+                } else if !furniture.insert(furnitureID).inserted {
+                    issues.add("\(path)/magicPlan/furnitureID", "is '\(furnitureID)', which an earlier piece records")
+                }
+                if origin.type.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    issues.add("\(path)/magicPlan/type", "is empty")
+                }
+                let maximum = Piece.MagicPlanOrigin.maximumNameLength
+                if origin.floor.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    issues.add("\(path)/magicPlan/floor", "is empty")
+                }
+                for (key, name) in [("floor", origin.floor), ("room", origin.room ?? "")] where name.count > maximum {
+                    issues.add(
+                        "\(path)/magicPlan/\(key)", "has \(name.count) characters; it may have at most \(maximum)")
                 }
             }
             if let outline = piece.planOutline {

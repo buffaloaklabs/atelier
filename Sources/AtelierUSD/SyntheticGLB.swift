@@ -5,13 +5,15 @@ import Foundation
 public enum SyntheticGLB {
     /// Writes `boxes` as a GLB at `url`: one mesh per box with positions, normals and `TEXCOORD_0`, and one material per
     /// box (its color, or with `texture` an embedded PNG every box reads through its coordinates, or with
-    /// `externalImageURI` an image that points outside the file, for the hostile test); `extensionsRequired` is declared
+    /// `externalImageURI` an image that points outside the file, for the hostile test, or with `webPTexture` a WebP image
+    /// named only through the required `EXT_texture_webp`); `extensionsRequired` is declared
     /// as used and required, such as Draco's, without its data. `subdivisions` splits each face
     /// into a grid of that many quads a side, so a test can make a dense mesh. With `frontAlongX` the model is written
     /// in Tripo's frame: its front (+z) turned to +x, centered on the origin and scaled so its longest side is 1.
     public static func write(
         _ boxes: [SyntheticPieceModel.Box], subdivisions: Int = 1, texture: Data? = nil,
-        externalImageURI: String? = nil, frontAlongX: Bool = false, extensionsRequired: [String] = [], to url: URL
+        externalImageURI: String? = nil, webPTexture: Data? = nil, frontAlongX: Bool = false,
+        extensionsRequired: [String] = [], to url: URL
     ) throws {
         let steps = max(1, subdivisions)
         var placed = boxes
@@ -72,7 +74,7 @@ public enum SyntheticGLB {
                 "baseColorFactor": [box.color.x, box.color.y, box.color.z, 1.0], "metallicFactor": 0.0,
                 "roughnessFactor": 0.8,
             ]
-            if texture != nil || externalImageURI != nil {
+            if texture != nil || externalImageURI != nil || webPTexture != nil {
                 pbr["baseColorTexture"] = ["index": 0]
                 pbr["baseColorFactor"] = [1.0, 1.0, 1.0, 1.0]
             }
@@ -92,13 +94,19 @@ public enum SyntheticGLB {
             let view = addView(texture, target: nil)
             document["images"] = [["bufferView": view, "mimeType": "image/png"]]
             document["textures"] = [["source": 0]]
+        } else if let webPTexture {
+            // As IKEA's are: the image is WebP, named only through `EXT_texture_webp`, which is required (decision 598).
+            let view = addView(webPTexture, target: nil)
+            document["images"] = [["bufferView": view, "mimeType": "image/webp"]]
+            document["textures"] = [["extensions": ["EXT_texture_webp": ["source": 0]]]]
         } else if let externalImageURI {
             document["images"] = [["uri": externalImageURI]]
             document["textures"] = [["source": 0]]
         }
-        if !extensionsRequired.isEmpty {
-            document["extensionsUsed"] = extensionsRequired
-            document["extensionsRequired"] = extensionsRequired
+        let required = extensionsRequired + (webPTexture == nil ? [] : ["EXT_texture_webp"])
+        if !required.isEmpty {
+            document["extensionsUsed"] = required
+            document["extensionsRequired"] = required
         }
         while binary.count % 4 != 0 { binary.append(0) }
         document["bufferViews"] = bufferViews
@@ -124,6 +132,9 @@ public enum SyntheticGLB {
     public static func triangleCount(boxes: Int, subdivisions: Int) -> Int {
         boxes * 6 * subdivisions * subdivisions * 2
     }
+
+    /// A made-up 4 by 4 lossless WebP of one blue, 38 bytes: ImageIO reads WebP but cannot write it.
+    public static let webP = Data(base64Encoded: "UklGRh4AAABXRUJQVlA4TBEAAAAvA8AAAAdQvKIUuf+BiOh/AAA=")!
 
     /// A 4 by 4 PNG of one color, for a made-up texture.
     public static func png(red: UInt8, green: UInt8, blue: UInt8, side: Int = 4) -> Data {
