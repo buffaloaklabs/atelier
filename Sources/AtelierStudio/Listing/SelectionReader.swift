@@ -76,13 +76,12 @@ enum SelectionReader {
             let spelled = Set((line + (variantName.map(variantValues) ?? [])).map { $0.lowercased() })
             if let first = line.first,
                 let index = options.firstIndex(where: {
-                    $0.value.lowercased() == first.lowercased() && $0.role == .other
+                    $0.value.lowercased() == first.lowercased() && $0.role == .other && mayBeFabric($0.value)
                 })
             {
                 options[index].role = .fabric
             } else if let index = options.firstIndex(where: {
-                $0.role == .other && spelled.contains($0.value.lowercased()) && !isCode($0.value)
-                    && $0.value.firstMatch(of: #/(?i)^grade\b/#) == nil
+                $0.role == .other && spelled.contains($0.value.lowercased()) && mayBeFabric($0.value)
             }) {
                 options[index].role = .fabric
             }
@@ -204,6 +203,20 @@ enum SelectionReader {
             index += 1
         }
         return []
+    }
+
+    /// Words of a size, a bed's or a seat count's, which never name a fabric (decision 574).
+    static let sizeWords: Set<String> = [
+        "twin", "full", "queen", "king", "california", "small", "medium", "large", "xl", "xxl", "petite", "oversized",
+        "standard", "seat", "seats", "seater", "piece", "pieces",
+    ]
+
+    /// Whether `value` may be the fabric the fallback takes (decision 564): not a code or a grade, and naming no kind
+    /// of product and no size ("Queen", "Large", "3-Seat Sofa"; decision 574).
+    static func mayBeFabric(_ value: String) -> Bool {
+        guard !isCode(value), value.firstMatch(of: #/(?i)^grade\b/#) == nil else { return false }
+        let words = Set(ListingParser.words(value).split(separator: " ").map(String.init))
+        return words.isDisjoint(with: PhotoText.productNouns) && words.isDisjoint(with: sizeWords)
     }
 
     /// Whether `value` is a code, letters then digits with no space ("MU040", "G20").

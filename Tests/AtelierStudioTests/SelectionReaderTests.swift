@@ -89,6 +89,22 @@ struct SelectionReaderTests {
         #expect(SelectionReader.isCode("MU040") && !SelectionReader.isCode("Made-Up Snow"))
     }
 
+    /// The fabric's fallback skips a size or a kind of product, so "Queen" or "3-Seat Sofa" is never the fabric
+    /// (decision 574).
+    @Test(arguments: ["Queen", "Large", "3-Seat Sofa"])
+    func aSizeIsNeverTheFabric(_ size: String) {
+        #expect(!SelectionReader.mayBeFabric(size))
+        #expect(SelectionReader.mayBeFabric("Made-Up Moss"))
+        let page = ProductPage(
+            finalURL: "https://shop.example.com/p/made-up-bed",
+            jsonLD: [#"{"@type":"Product","name":"Made-Up Bed","offers":{"price":"900","priceCurrency":"USD"}}"#],
+            visibleText: "Made-Up Bed\n\(size) · Made-Up Moss",
+            titleBlockText: "Made-Up Bed\n\(size) · Made-Up Moss")
+        let fabric = ListingParser.parse(page).selection?.fabric?.value
+        #expect(fabric == nil || fabric == "Made-Up Moss")
+        #expect(fabric != size)
+    }
+
     @Test func unknownVariantIsNotGuessed() throws {
         let page = try Self.sectional(finalURL: "https://www.example.com/products/made-up-sectional?variant=999")
         let listing = ListingParser.parse(page)
