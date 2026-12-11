@@ -37,6 +37,24 @@
         private static let page = "listings/pages/jsonld-product-3dmodel.page.json"
         private static let url = URL(string: "https://shop.example.com/p/made-up-lounge-chair/")!
 
+        /// A page's model never placed opens squared up; one the owner has turned, and a generated one, open at the
+        /// entry's turn (decision 599).
+        @Test func aPagesModelOpensSquaredUpOnlyTheFirstTime() {
+            var entry = CatalogEntry(
+                id: "made-up", identifiers: [], name: "Made-Up Table", productURL: "https://shop.example.com/p/table",
+                provenance: .pageModel(url: "https://models.example.com/a.usdz"), frontTurnDegrees: 30,
+                createdAt: Date(timeIntervalSince1970: 0), updatedAt: Date(timeIntervalSince1970: 0))
+            #expect(StudioModel.startingYaw(for: entry) == nil)
+            entry.planOutline = [Vec2(x: -0.5, z: -0.5), Vec2(x: 0.5, z: -0.5), Vec2(x: 0.5, z: 0.5)]
+            #expect(StudioModel.startingYaw(for: entry) == 30)
+            entry.planOutline = nil
+            entry.provenance = .generated(
+                service: "tripo", model: "v3.1-20260211", requestID: "made-up",
+                cost: Money(amount: 0.3, currency: "USD"),
+                at: Date(timeIntervalSince1970: 0))
+            #expect(StudioModel.startingYaw(for: entry) == 30)
+        }
+
         @Test func noServicesHidesTheMenuItem() {
             let model = StudioModel(house: house, playbook: nil)
             #expect(!model.canAddFromProductPage)
