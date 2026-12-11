@@ -220,6 +220,29 @@ final class MagicPlanFurnitureTests {
         #expect(MagicPlanFurnitureKinds.stem(of: "2doorswardrobe") == "2doorswardrobe")
     }
 
+    @Test(arguments: [
+        (
+            "furniture-1519e280-8cf4-400e-9ff4-cfce103b5eff",
+            MagicPlanFurnitureKinds.Entry.kind(.diningTable, words: "Dining table")
+        ),
+        ("furniture-213f35be-c876-4a87-8d78-ad64b7b31c57", .kind(.dresser, words: "Chest of drawers")),
+        ("furniture-4358c9fa-f49e-4346-aa0c-c378c9178879", .kind(.bed, words: "Full bed")),
+        ("furniture-5bbc6918-1cd7-43b3-9bce-7023fa57b60d", .notAPiece(words: "Wall shelf")),
+        ("furniture-661c2ba9-1b87-4e86-883f-484a7cb531fb", .kind(.diningTable, words: "Dining table")),
+        ("furniture-b2e77462-8a9b-4712-8879-e6b3e4709372", .kind(.bed, words: "King bed")),
+        ("furniture-bfeb694b-ad83-4c4a-adf9-8765fd065047", .kind(.bench, words: "Bench")),
+        ("furniture-cf19404d-d69c-4599-a9e2-16e0db9b9008", .kind(.sectional, words: "Sectional sofa")),
+        ("furniture-d6344045-b235-4836-9605-8903f2852d79", .kind(.armchair, words: "Armchair")),
+        ("furniture-e06a776d-dad4-4564-80d7-f0c2ebdad963", .kind(.bookshelf, words: "China cabinet")),
+        ("furniture-e5f80d7e-d8c0-455a-a0c8-8b7da74669fd", .kind(.bed, words: "Bunk bed")),
+        ("furniture-efd4293a-dfd4-4b7a-a568-ee9d5b023168", .kind(.floorLamp, words: "Floor lamp")),
+    ])
+    func libraryNamesFromMagicPlanMap(symbol: String, expected: MagicPlanFurnitureKinds.Entry) {
+        #expect(MagicPlanFurnitureKinds.entry(for: symbol) == expected)
+        #expect(MagicPlanFurnitureKinds.entry(for: symbol.uppercased()) == expected)
+        #expect(MagicPlanFurnitureKinds.isLibrarySymbol(symbol))
+    }
+
     @Test func aLibrarySymbolIsToldApart() {
         #expect(MagicPlanFurnitureKinds.isLibrarySymbol("furniture-0b5e7c1a-2f4d-4c8e-9a61-3d2f7e8b9c10"))
         #expect(MagicPlanFurnitureKinds.isLibrarySymbol("plumbing-0B5E7C1A-2F4D-4C8E-9A61-3D2F7E8B9C10"))

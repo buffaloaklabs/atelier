@@ -46,7 +46,7 @@
                 .padding(.horizontal, 8)
                 .padding(.bottom, 4)
                 // Pages Send to Drawing Room captured, waiting to be imported (decision 506).
-                if !model.waitingListings.isEmpty || model.unreadableWaitingCount > 0 {
+                if !model.waitingListings.isEmpty || !model.listingRows.isEmpty || model.unreadableWaitingCount > 0 {
                     WaitingListingsSection(model: model)
                 }
                 if model.pieceGroups.isEmpty {
@@ -126,7 +126,7 @@
 
         var body: some View {
             HStack(alignment: .top, spacing: 6) {
-                Image(systemName: "sofa")
+                Image(systemName: FurnitureKindSymbol.name(for: piece.kind))
                     .foregroundStyle(.secondary)
                     .frame(width: 16)
                 VStack(alignment: .leading, spacing: 1) {

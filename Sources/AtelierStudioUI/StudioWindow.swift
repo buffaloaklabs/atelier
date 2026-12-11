@@ -52,6 +52,14 @@
                         }
                     }
                     .background {
+                        // The address sheet of Add from Product Page…, which adds a row and closes (decision 610).
+                        Color.clear.sheet(isPresented: listingAddressPresented) {
+                            if let state = model.listingAddress {
+                                ListingAddressSheet(model: model, state: state)
+                            }
+                        }
+                    }
+                    .background {
                         // The piece sheet's host: the center pane is always there, so the sheet shows with the
                         // sidebar hidden too (the review's I4).
                         Color.clear.sheet(isPresented: pieceSheetPresented) {
@@ -161,7 +169,11 @@
         }
 
         private var listingSheetPresented: Binding<Bool> {
-            Binding(get: { model.listingSheet != nil }, set: { if !$0 { model.cancelListing() } })
+            Binding(get: { model.listingSheet != nil }, set: { if !$0 { model.closeListingSheet() } })
+        }
+
+        private var listingAddressPresented: Binding<Bool> {
+            Binding(get: { model.listingAddress != nil }, set: { if !$0 { model.cancelListingAddress() } })
         }
 
         private var captureSheetPresented: Binding<Bool> {

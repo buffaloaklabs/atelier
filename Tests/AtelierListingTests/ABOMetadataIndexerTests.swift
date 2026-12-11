@@ -1,5 +1,6 @@
 #if os(macOS)
     import AtelierStudio
+    import AtelierUSD
     import Foundation
     import Testing
 
@@ -25,6 +26,9 @@
             let gzip = Process()
             gzip.executableURL = URL(fileURLWithPath: "/usr/bin/gzip")
             gzip.arguments = ["--force", plain.path]
+            // Other tests in this process may be starting USD, which writes the environment a launch reads (decision
+            // 651).
+            USDEnvironment.prepare()
             try gzip.run()
             gzip.waitUntilExit()
             return root

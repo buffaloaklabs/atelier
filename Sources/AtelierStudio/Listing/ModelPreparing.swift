@@ -31,7 +31,7 @@ public enum ModelPreparationError: Error, Sendable, Equatable, CustomStringConve
 
     public var description: String {
         switch self {
-        case .noUsableModel(let sentences) where sentences.isEmpty: "The page has no 3D model."
+        case .noUsableModel(let sentences) where sentences.isEmpty: ListingNotes.noPageModel
         case .noUsableModel(let sentences):
             "None of the page's models could be used. " + sentences.joined(separator: " ")
         case .canceled: "Preparing the model was canceled."

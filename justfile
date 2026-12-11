@@ -205,6 +205,9 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-retexture-compare --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-placing-hand.json" --listing-url "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut" --listing-photo 3 --listing-stop retexture-compare
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-placing --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-generated.json" --listing-url "$product" --listing-stop placing
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot listing-failed --fixture-house "$house" --room living-rect --layout good --listing-script "$listing-blocked.json" --listing-url "$product" --listing-stop failed
+        # Several imports at once as rows, no sheet up: failed, ready to place, a photo to choose, generating and reading
+        # (decision 616).
+        ATELIER_DATA_DIR="$PWD/build/listing-shot" TZ=America/Los_Angeles shot listing-rows --fixture-house "$house" --room living-rect --layout good --listing-rows "$PWD/Fixtures/studio/listing-rows.json"
         ATELIER_DATA_DIR="$PWD/build/listing-shot" shot settings-generation --fixture-house "$house" --room living-rect --layout good --listing-script "$listing.json" --generation-settings
         # Send to Drawing Room's waiting list over made-up snapshots, each launch over a fresh copy because collecting
         # moves them: never the owner's inbox or queue (decisions 502 and 507).

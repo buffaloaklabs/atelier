@@ -67,7 +67,9 @@
                 row(.maker, "Maker") { textField(.maker, "Maker") }
                 row(.kind, "Kind") {
                     Picker("Kind", selection: kindBinding) {
-                        ForEach(FurnitureKind.allCases, id: \.self) { Text(InspectorText.kind($0)).tag($0) }
+                        ForEach(FurnitureKindSymbol.alphabetized(FurnitureKind.allCases), id: \.self) { kind in
+                            Label(InspectorText.kind(kind), systemImage: FurnitureKindSymbol.name(for: kind)).tag(kind)
+                        }
                     }
                     .labelsHidden()
                 }
