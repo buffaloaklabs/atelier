@@ -86,7 +86,7 @@ struct SelectionReaderTests {
         let selection = try #require(ListingParser.parse(plain).selection)
         #expect(selection.options.first { $0.value == "MU040" }?.role == .other)
         #expect(selection.fabric?.value == "Made-Up Snow")
-        #expect(SelectionReader.isCode("JP040") && !SelectionReader.isCode("Arctic Snow"))
+        #expect(SelectionReader.isCode("MU040") && !SelectionReader.isCode("Made-Up Snow"))
     }
 
     @Test func unknownVariantIsNotGuessed() throws {

@@ -76,7 +76,7 @@ enum PhotoText {
 
     /// Whether an image is a fabric swatch, not a photo of the product: inside a control when that is known, else
     /// square, with alt text of at most four words that names no kind of product, no hand and none of the product's
-    /// own words ("Arezzo Forest"), or alt text that is one of the selection's values.
+    /// own words ("Made-Up Fern"), or alt text that is one of the selection's values.
     static func looksLikeSwatch(
         _ image: ProductPage.PageImage, productName: String?, selection: ProductSelection?
     ) -> Bool {

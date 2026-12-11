@@ -64,7 +64,7 @@ enum SelectionReader {
         // selection the page spelled out.
         if !sources.isEmpty {
             for (key, value) in addressOptions(page.finalURL) {
-                // A code ("JP040") names nothing a person reads, so it never takes a role (decision 564).
+                // A code ("MU040") names nothing a person reads, so it never takes a role (decision 564).
                 let named = isCode(value) ? OptionRole.other : role(name: key, value: value)
                 add(SelectedOption(name: key, value: value, role: named), from: .address)
             }
@@ -206,7 +206,7 @@ enum SelectionReader {
         return []
     }
 
-    /// Whether `value` is a code, letters then digits with no space ("JP040", "G20").
+    /// Whether `value` is a code, letters then digits with no space ("MU040", "G20").
     static func isCode(_ value: String) -> Bool {
         value.firstMatch(of: #/^[A-Za-z]{1,4}-?\d{2,}$/#) != nil
     }
