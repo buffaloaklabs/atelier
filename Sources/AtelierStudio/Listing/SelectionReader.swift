@@ -64,15 +64,28 @@ enum SelectionReader {
         // selection the page spelled out.
         if !sources.isEmpty {
             for (key, value) in addressOptions(page.finalURL) {
-                add(SelectedOption(name: key, value: value, role: role(name: key, value: value)), from: .address)
+                // A code ("JP040") names nothing a person reads, so it never takes a role (decision 564).
+                let named = isCode(value) ? OptionRole.other : role(name: key, value: value)
+                add(SelectedOption(name: key, value: value, role: named), from: .address)
             }
         }
 
-        // A selection line names its fabric first; with no fabric named elsewhere, that first value is it.
-        if !options.contains(where: { $0.role == .fabric }), let first = line.first,
-            let index = options.firstIndex(where: { $0.value.lowercased() == first.lowercased() && $0.role == .other })
-        {
-            options[index].role = .fabric
+        // A selection line names its fabric first; with no fabric named elsewhere, that first value is it, else the
+        // first value of the variant or the line that names no role, grade or code (decision 564).
+        if !options.contains(where: { $0.role == .fabric }) {
+            let spelled = Set((line + (variantName.map(variantValues) ?? [])).map { $0.lowercased() })
+            if let first = line.first,
+                let index = options.firstIndex(where: {
+                    $0.value.lowercased() == first.lowercased() && $0.role == .other
+                })
+            {
+                options[index].role = .fabric
+            } else if let index = options.firstIndex(where: {
+                $0.role == .other && spelled.contains($0.value.lowercased()) && !isCode($0.value)
+                    && $0.value.firstMatch(of: #/(?i)^grade\b/#) == nil
+            }) {
+                options[index].role = .fabric
+            }
         }
 
         guard !options.isEmpty || variant != nil else { return (nil, nil, conflicting) }
@@ -191,6 +204,11 @@ enum SelectionReader {
             index += 1
         }
         return []
+    }
+
+    /// Whether `value` is a code, letters then digits with no space ("JP040", "G20").
+    static func isCode(_ value: String) -> Bool {
+        value.firstMatch(of: #/^[A-Za-z]{1,4}-?\d{2,}$/#) != nil
     }
 
     /// Whether a selection line's part can be an option: not a bare number, a price, or a count of reviews or stars

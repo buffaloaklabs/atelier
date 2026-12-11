@@ -75,6 +75,20 @@ struct SelectionReaderTests {
         #expect(swatches.map(\.lastPathComponent) == ["made-up-snow.jpg"])
     }
 
+    /// A fabric code in the address never takes the fabric's role, and the variant's first plain value with no role,
+    /// not a grade, is the fabric (decision 564).
+    @Test func anAddressCodeIsNotTheFabric() throws {
+        let page = try Self.sectional(
+            finalURL: "https://www.example.com/products/made-up-sectional?variant=900008&colour=MU040")
+        var plain = page
+        plain.selectedControls = nil
+        plain.titleBlockText = nil
+        let selection = try #require(ListingParser.parse(plain).selection)
+        #expect(selection.options.first { $0.value == "MU040" }?.role == .other)
+        #expect(selection.fabric?.value == "Made-Up Snow")
+        #expect(SelectionReader.isCode("JP040") && !SelectionReader.isCode("Arctic Snow"))
+    }
+
     @Test func unknownVariantIsNotGuessed() throws {
         let page = try Self.sectional(finalURL: "https://www.example.com/products/made-up-sectional?variant=999")
         let listing = ListingParser.parse(page)
