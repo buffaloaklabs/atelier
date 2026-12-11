@@ -112,6 +112,17 @@
             guard !meshes.isEmpty else { return .failure(.init("The model has no meshes to finish.")) }
             var bindings = Set<String>()
             var bound: USDLayer.Path?
+            // A purpose binding (`material:binding:preview`, `:full`) or a face subset's binding names a material
+            // too; one other than the rest means more than one material (decision 558).
+            let bindingNames = ["material:binding", "material:binding:preview", "material:binding:full"]
+            for prim in stage.allDescendants
+            where prim.isSchema(USDToken("GeomSubset")) || prim.isSchema(USDToken("Mesh")) {
+                for name in bindingNames where prim.hasRelationship(named: USDToken(name)) {
+                    for target in prim.relationship(named: USDToken(name)).targets {
+                        bindings.insert(target.description)
+                    }
+                }
+            }
             for mesh in meshes {
                 var found: USDLayer.Path?
                 var node: USDPrim? = mesh
@@ -144,9 +155,15 @@
             let filePath = file.connections.first ?? file.path
             let asset: USDLayer.AssetPath? = stage.attribute(at: filePath).value()
             guard let authored = asset?.authoredPath, !authored.isEmpty else { return .failure(noTexture) }
+            let layerFolder = root.deletingLastPathComponent().standardizedFileURL.resolvingSymlinksInPath()
             let textureURL =
-                authored.hasPrefix("/")
-                ? URL(fileURLWithPath: authored) : root.deletingLastPathComponent().appending(path: authored)
+                (authored.hasPrefix("/")
+                ? URL(fileURLWithPath: authored) : root.deletingLastPathComponent().appending(path: authored))
+                .standardizedFileURL.resolvingSymlinksInPath()
+            // Only a texture inside the model's own folder is read and rewritten (decision 558).
+            guard textureURL.path.hasPrefix(layerFolder.path + "/") else {
+                return .failure(.init("The model's color texture is outside the model, so it is not finished."))
+            }
             guard let read = FinishImage.read(textureURL) else {
                 return .failure(.init("The model's color texture could not be read, so it is not finished."))
             }
@@ -251,6 +268,8 @@
                 if zUp { placed = SIMD3(placed.x, placed.z, -placed.y) }
                 return SIMD3<Float>(placed)
             }
+            // A point at infinity or not a number cannot be finished (decision 558).
+            guard points.allSatisfy({ $0.x.isFinite && $0.y.isFinite && $0.z.isFinite }) else { throw refusal }
             let attribute = prim.attribute(named: USDToken(primvar))
             guard let values: USDArray<USDValue.Vec2f> = attribute.value() else { throw refusal }
             let interpolation: USDToken? = attribute.metadata(USDToken("interpolation"))

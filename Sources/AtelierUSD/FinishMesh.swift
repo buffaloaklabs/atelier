@@ -30,8 +30,7 @@ public struct FinishMesh: Sendable {
         var keys: [SIMD3<Int32>: Int32] = [:]
         var welded = [Int32](repeating: 0, count: points.count)
         for (index, point) in points.enumerated() {
-            let key = SIMD3<Int32>(
-                Int32((point.x * 1e4).rounded()), Int32((point.y * 1e4).rounded()), Int32((point.z * 1e4).rounded()))
+            let key = SIMD3<Int32>(Self.weldKey(point.x), Self.weldKey(point.y), Self.weldKey(point.z))
             if let found = keys[key] {
                 welded[index] = found
             } else {
@@ -66,6 +65,13 @@ public struct FinishMesh: Sendable {
         self.vertexNeighbors = vertexNeighbors.map { $0.sorted() }
         smoothNormals = normals.map { simd_length($0) > 0 ? simd_normalize($0) : SIMD3(0, 1, 0) }
         self.areas = areas
+    }
+
+    /// A coordinate in tenths of a millimeter, clamped, so a point far away or not a number never traps.
+    static func weldKey(_ value: Float) -> Int32 {
+        let scaled = (value * 1e4).rounded()
+        guard scaled.isFinite else { return scaled.isNaN ? 0 : (scaled > 0 ? .max : .min) }
+        return Int32(max(Float(Int32.min), min(Float(Int32.max) - 128, scaled)))
     }
 }
 

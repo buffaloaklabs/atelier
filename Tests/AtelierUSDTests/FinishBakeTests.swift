@@ -181,6 +181,16 @@
             #expect(abs(turned.x - 2) < 1e-5 && abs(turned.z) < 1e-5)
         }
 
+        /// A point not a number or far away welds without trapping (decision 558).
+        @Test func nonFinitePointsDoNotTrap() {
+            #expect(FinishMesh.weldKey(.nan) == 0)
+            #expect(FinishMesh.weldKey(.infinity) == .max && FinishMesh.weldKey(-1e30) < -2_000_000_000)
+            let mesh = FinishMesh(
+                points: [SIMD3(.nan, 0, 0), SIMD3(1e30, 0, 0), SIMD3(0, 0, 1)],
+                cornerUVs: [.zero, SIMD2(1, 0), SIMD2(0, 1)], triangles: [SIMD3(0, 1, 2)])
+            #expect(mesh.weldedCount == 3)
+        }
+
         @Test func theSwatchTilesAtItsRealScale() {
             let side = 256
             let mesh = Self.floor(side: side)
