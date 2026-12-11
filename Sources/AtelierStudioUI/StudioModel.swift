@@ -457,14 +457,26 @@
 
         // MARK: Add from Product Page (`StudioModel+Listing`)
 
-        /// The listing sheet; `nil` when it is down (decision 448).
-        var listingSheet: ListingSheetState?
+        /// Every import from a product page under way or stopped, newest first (decision 610).
+        var listingRows: [ListingRow] = []
+        /// The row whose sheet is up; `nil` when none is.
+        var openListingRowID: UUID?
+        /// The address sheet; `nil` when it is down.
+        var listingAddress: ListingAddressState?
         /// The services a listing uses: `nil` until the app's launch sets the live ones or `--listing-script`'s
         /// scripted ones, so no test reaches a real page, download or generation by forgetting to set them.
         @ObservationIgnored var listingServices: ListingServices?
-        @ObservationIgnored var listingJob: ListingJob?
-        /// The listing's step under way, which Cancel, the window's close and the quit cancel.
-        @ObservationIgnored var listingTask: Task<Void, Never>?
+        /// Each row's job, services and step under way, which Cancel, the window's close and the quit cancel.
+        @ObservationIgnored var listingJobs: [UUID: ListingJob] = [:]
+        @ObservationIgnored var listingRowServices: [UUID: ListingServices] = [:]
+        @ObservationIgnored var listingTasks: [UUID: Task<Void, Never>] = [:]
+        @ObservationIgnored var listingTaskSerials: [UUID: Int] = [:]
+        @ObservationIgnored var listingTaskSerial = 0
+        /// The owner's consent to each confirmed generation, kept while it waits in line (decision 611).
+        @ObservationIgnored var listingConsents: [UUID: GenerationConsent] = [:]
+        @ObservationIgnored var generationLine = GenerationLine<UUID>()
+        /// Rows stopped while a generation or retexture runs, which end when the cancel reaches their task.
+        @ObservationIgnored var listingStopping: Set<UUID> = []
 
         // MARK: Send to Drawing Room's waiting list (`StudioModel+WaitingListings`)
 

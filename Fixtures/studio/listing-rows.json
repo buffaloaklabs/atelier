@@ -1,0 +1,29 @@
+{
+  "rows" : [
+    {
+      "script" : "studio/listing-script-blocked.json",
+      "stop" : "failed",
+      "url" : "https://shop.example.com/p/made-up-writing-desk/"
+    },
+    {
+      "script" : "studio/listing-script.json",
+      "stop" : "review",
+      "url" : "https://shop.example.com/p/made-up-lounge-chair/"
+    },
+    {
+      "script" : "studio/listing-script-offer-hand.json",
+      "stop" : "offer",
+      "url" : "https://www.example.com/products/made-up-sectional?variant=900008&o.Legs=Walnut"
+    },
+    {
+      "script" : "studio/listing-script-rows-generating.json",
+      "stop" : "generating",
+      "url" : "https://shop.example.com/p/made-up-side-table/"
+    },
+    {
+      "script" : "studio/listing-script-reading.json",
+      "stop" : "reading",
+      "url" : "https://shop.example.com/p/made-up-floor-lamp/"
+    }
+  ]
+}

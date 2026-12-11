@@ -153,7 +153,7 @@ public enum ListingParser {
         }
 
         let models = pageModels(page: page, nodes: nodes, product: product)
-        if models.isEmpty { notes.append("The page has no 3D model.") }
+        if models.isEmpty { notes.append(ListingNotes.noPageModel) }
         let collected = collectPhotos(
             product: productPhotos, openGraph: page.openGraphImages, images: page.images, base: page.finalURL,
             selection: selection, productName: name)

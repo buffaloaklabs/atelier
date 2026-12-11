@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 
 /// A product page read: the listing, the piece form's proposal from it, and what was noticed on the way.
 public struct ListingReview: Sendable, Equatable {
@@ -126,6 +127,8 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
     case canceled
     case catalog(String)
     case modelUnusable(String)
+    /// A generation of this product is pending already, so none is submitted (decision 612): the search waits for it.
+    case alreadyGenerating
 
     /// What a page with no product to read leaves the owner, which `noProduct` says after its reason.
     public static let fallback =
@@ -143,6 +146,8 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
         case .canceled: "Canceled."
         case .catalog(let reason): reason
         case .modelUnusable(let reason): reason
+        case .alreadyGenerating:
+            "A model of this product is being generated already; Drawing Room uses it rather than pay again."
         }
     }
 }
@@ -157,7 +162,9 @@ public actor ListingJob {
 
     public let url: URL
     private let services: ListingServices
-    private let workFolder: URL
+    /// The job's work folder, which the placing step's end may move (decision 644).
+    private let folder: Mutex<URL>
+    private var workFolder: URL { folder.withLock { $0 } }
     private let now: @Sendable () -> Date
     private var review: ListingReview?
     private var droppedIdentifiers: [ProductIdentifier]?
@@ -170,7 +177,7 @@ public actor ListingJob {
     {
         self.url = url
         self.services = services
-        self.workFolder = workFolder
+        self.folder = Mutex(workFolder)
         self.now = now
     }
 
@@ -223,11 +230,14 @@ public actor ListingJob {
 
     // MARK: Finding a model
 
-    /// Finds the product's model in order; `progress` says what it is doing. With `pastSamePage`, an entry from the same
-    /// page the owner passed over is not offered again.
-    public func findModel(pastSamePage: Bool = false, progress: @escaping @Sendable (String) -> Void = { _ in }) async
-        -> ModelSearch
-    {
+    /// Finds the product's model in order; `progress` says what it is doing, and `generationProgress` how the download
+    /// of a generation paid for earlier goes (decision 613). With `pastSamePage`, an entry from the same page the owner
+    /// passed over is not offered again.
+    public func findModel(
+        pastSamePage: Bool = false,
+        progress: @escaping @Sendable (String) -> Void = { _ in },
+        generationProgress: @escaping @Sendable (GenerationProgress) -> Void = { _ in }
+    ) async -> ModelSearch {
         var notes: [String] = []
         let identifiers = identifiers
         // 1. The catalog.
@@ -256,7 +266,7 @@ public actor ListingJob {
             }
             progress("Downloading the model generated earlier…")
             do {
-                let entry = try await finish(pending: pending, generator: generator)
+                let entry = try await finish(pending: pending, generator: generator, progress: generationProgress)
                 return ModelSearch(result: .generatedEarlier(entry), notes: notes)
             } catch {
                 switch error {
@@ -307,7 +317,7 @@ public actor ListingJob {
                 notes.append(String(describing: error))
             }
         } else if review != nil && !askedViewer {
-            notes.append("The page has no 3D model.")
+            notes.append(ListingNotes.noPageModel)
         }
         // 4. A library's exact match.
         if let library = services.library {
@@ -448,6 +458,11 @@ public actor ListingJob {
         guard let generator = services.generator, let spending = services.spending else {
             throw .generation(.noKey(.missing(.tripo)))
         }
+        // Another import of the product may have paid since this one's offer: never a second generation while one may
+        // still be charged (decisions 453 and 612).
+        if !identifiers.isEmpty, (try? services.catalog.pending(matching: identifiers, now: now())) != nil {
+            throw .alreadyGenerating
+        }
         let pending: PendingGeneration
         do {
             pending = try await RecordedSubmission.submit(
@@ -480,15 +495,28 @@ public actor ListingJob {
         return try await finish(pending: pending, generator: generator, progress: progress)
     }
 
+    /// Points the job at `folder`, after the sheets that held its folder removed it (decision 644).
+    /// The folder the job works in now.
+    public nonisolated var currentWorkFolder: URL { folder.withLock { $0 } }
+
+    public nonisolated func moveWork(to newFolder: URL) {
+        folder.withLock { $0 = newFolder }
+    }
+
     /// Gives up a pending generation the owner discards: its reservation, unless already settled with the task's cost,
-    /// is settled at the estimate, since the service may have charged it, and its record is removed.
-    public func discardPending(_ pending: PendingGeneration) async {
+    /// is settled at the estimate, since the service may have charged it, and its record is removed. A record no
+    /// longer in the catalog was settled when it was removed, and is refused: `false` (decision 640).
+    @discardableResult
+    public func discardPending(_ pending: PendingGeneration) async -> Bool {
+        guard services.catalog.pendingGenerations(now: .distantPast).contains(where: { $0.taskID == pending.taskID })
+        else { return false }
         if pending.settled != true, let id = pending.ledgerReservationID, let spending = services.spending {
             await spending.settle(
                 SpendingReservation(id: id, service: pending.service, estimate: pending.estimate),
                 cost: pending.estimate)
         }
         try? services.catalog.removePending(taskID: pending.taskID)
+        return true
     }
 
     /// `detail`, after a sentence saying the pending generation may be another variant's when it shares only this
@@ -500,7 +528,7 @@ public actor ListingJob {
     }
 
     /// Why a pending generation cannot be downloaded again.
-    static func unfinishableReason(_ pending: PendingGeneration) -> String {
+    public static func unfinishableReason(_ pending: PendingGeneration) -> String {
         if !pending.isConfirmed {
             return "Tripo's answer to the request was lost, so the task cannot be found; it is counted as charged."
         }

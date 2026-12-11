@@ -569,12 +569,18 @@
             }
             if extractionTask != nil { return "A piece description is being read. Stop it and quit?" }
             if captureTask != nil { return "A capture is being processed into a model. Stop it and quit?" }
-            if case .generating? = listingSheet?.phase {
+            let generating = listingRows.contains { row in
+                switch row.phase {
+                case .generating, .retexturing: true
+                default: false
+                }
+            }
+            if generating {
                 return
                     "A model is being generated. Tripo finishes it and charges for it; Drawing Room downloads it the "
                     + "next time you add this product, within 7 days. Quit anyway?"
             }
-            if listingTask != nil { return "A product page is being read. Stop it and quit?" }
+            if !listingTasks.isEmpty { return "A product page is being read. Stop it and quit?" }
             return nil
         }
 
@@ -587,8 +593,8 @@
             extraction?.cancel()
             let capture = captureTask
             capture?.cancel()
-            let listing = listingTask
-            listing?.cancel()
+            let listings = Array(listingTasks.values)
+            for task in listings { task.cancel() }
             // Whichever comes first: the tasks end, or the bound passes. Not a task group, which would wait for the
             // tasks however long they take (decision 381).
             let (ended, signal) = AsyncStream.makeStream(of: Void.self)
@@ -596,7 +602,7 @@
                 await run?.value
                 _ = await extraction?.value
                 _ = await capture?.value
-                await listing?.value
+                for task in listings { await task.value }
                 signal.yield()
             }
             let deadline = Task {

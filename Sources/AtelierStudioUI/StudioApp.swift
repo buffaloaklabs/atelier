@@ -81,7 +81,7 @@
         /// owner's waiting products into a made-up data directory (decision 502).
         static func servicesForLaunch(_ services: StudioServices, arguments: [String]) -> StudioServices {
             // A screenshot launch never reads the owner's Keychain either: Settings shows no key (the review's M11).
-            let scripted = arguments.contains("--listing-script")
+            let scripted = arguments.contains("--listing-script") || arguments.contains("--listing-rows")
             guard scripted || arguments.contains("--screenshot") || arguments.contains("--listing-inbox") else {
                 return services
             }
@@ -151,6 +151,8 @@
         static var watchdog: ScreenshotWatchdog?
         /// The scripted listing services of a `--listing-script` launch.
         static var scriptedListing: ScriptedListingServices?
+        /// The rows of a `--listing-rows` launch, each over its own scripted services (decision 616).
+        static var scriptedRows: [(services: ScriptedListingServices, url: URL, stop: String)] = []
 
         let options: StudioLaunchOptions
         private(set) var model: StudioModel?
@@ -354,6 +356,13 @@
                         await StudioLaunch.runListing(url, options: options, model: model)
                     }
                 }
+                if options.listingRows != nil {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        await StudioLaunch.runListingRows(model: model)
+                    }
+                }
                 if let index = options.openWaiting {
                     let previous = pendingEdit
                     pendingEdit = Task {
@@ -386,7 +395,9 @@
                 return ListingQueue(
                     inbox: made, queue: ListingQueue.queueURL(catalog: folder.appending(path: "catalog")))
             }
-            guard options.screenshot == nil, options.listingScript == nil else { return nil }
+            guard options.screenshot == nil, options.listingScript == nil, options.listingRows == nil else {
+                return nil
+            }
             return ListingQueue(inbox: inbox, queue: ListingQueue.queueURL(catalog: LocalProductCatalog.standardURL()))
         }
 
@@ -396,13 +407,14 @@
             _ url: URL?, options: StudioLaunchOptions, model: StudioModel, waiting: Int? = nil
         ) async {
             let stop = options.listingStop ?? .review
+            var row: UUID?
             if let index = waiting {
                 await model.waitForWaitingListings()
                 guard model.waitingListings.indices.contains(index) else {
                     model.notice = .init(message: "There is no waiting product \(index) to open.")
                     return
                 }
-                model.openWaitingListing(model.waitingListings[index].id)
+                row = model.openWaitingListing(model.waitingListings[index].id)
             }
             if let url, let scripted = StudioLaunch.scriptedListing {
                 let folder = FileManager.default.temporaryDirectory.appending(
@@ -414,24 +426,37 @@
                     model.notice = .init(message: "The script's catalog could not be primed: \(error)")
                 }
             }
-            if let url { model.startListing(url: url) }
-            // The script's page that never loads (`"pageFailure": "hangs"`) holds the sheet on "Reading the page…".
-            if stop == .reading { return }
-            await model.waitForListing()
-            if let photo = options.listingPhoto { model.selectListingPhoto(photo) }
+            if let url { row = model.startListing(url: url) }
+            guard let id = row else { return }
+            // The row's sheet over the list, at the step (decision 610). The script's page that never loads
+            // (`"pageFailure": "hangs"`) holds the row on "Reading the page…".
+            if stop == .reading {
+                model.openListingRow(id)
+                return
+            }
+            await model.waitForListing(id)
+            if let photo = options.listingPhoto {
+                model.openListingRow(id)
+                model.selectListingPhoto(photo)
+                model.closeListingSheet()
+            }
             switch stop {
             case .generating:
+                model.openListingRow(id)
                 model.confirmGeneration()
                 for _ in 0..<200 {
-                    if case .generating(let progress, _)? = model.listingSheet?.phase, progress.fraction > 0 { break }
+                    if case .generating(let progress)? = model.listingRow(id)?.phase, progress.fraction > 0 { break }
                     try? await Task.sleep(for: .milliseconds(10))
                 }
+                model.openListingRow(id)
             case .placing, .retextureOffer, .retextureCompare:
                 // From an offer, the made-up generation runs first, as the owner's consent would start it.
-                if case .offer? = model.listingSheet?.phase {
+                if case .offer? = model.listingRow(id)?.phase {
+                    model.openListingRow(id)
                     model.confirmGeneration()
-                    await model.waitForListing()
+                    await model.waitForListing(id)
                 }
+                model.openListingRow(id)
                 model.continueToPlacing()
                 await model.waitForCapture()
                 if let part = options.finishOff {
@@ -442,10 +467,43 @@
                 model.retexturePlacingModel()
                 await model.waitForRetexture()
                 if stop == .retextureCompare {
+                    // The retexture runs on the row in the background, and its comparison opens from the row.
                     model.confirmRetexture()
+                    await model.waitForListing(id)
                     await model.waitForRetexture()
+                    model.openListingRow(id)
+                    await model.waitForCapture()
                 }
-            case .reading, .review, .offer, .failed: break
+            case .reading, .review, .offer, .failed:
+                model.openListingRow(id)
+            }
+        }
+
+        /// `--listing-rows`: every row started over its own scripted services and taken to its step, no sheet up
+        /// (decision 616).
+        @MainActor private static func runListingRows(model: StudioModel) async {
+            for row in scriptedRows {
+                do {
+                    let folder = FileManager.default.temporaryDirectory.appending(
+                        path: StudioModel.listingFolderPrefix + "prime-" + UUID().uuidString)
+                    defer { try? FileManager.default.removeItem(at: folder) }
+                    try await row.services.primeCatalog(url: row.url, workFolder: folder)
+                } catch {
+                    model.notice = .init(message: "The script's catalog could not be primed: \(error)")
+                }
+                guard let id = model.startListing(url: row.url, services: row.services.services) else { continue }
+                if row.stop == "reading" { continue }
+                await model.waitForListing(id)
+                if row.stop == "generating" {
+                    model.openListingRowID = id
+                    model.confirmGeneration()
+                    for _ in 0..<200 {
+                        if case .generating(let progress)? = model.listingRow(id)?.phase, progress.fraction > 0 {
+                            break
+                        }
+                        try? await Task.sleep(for: .milliseconds(10))
+                    }
+                }
             }
         }
 
@@ -551,8 +609,25 @@
                 } catch {
                     model.notice = .init(message: "The listing script could not be read: \(error.localizedDescription)")
                 }
+            } else if let rows = options.listingRows {
+                do {
+                    let folder = FileManager.default.temporaryDirectory.appending(
+                        path: StudioModel.listingFolderPrefix + "rows-" + UUID().uuidString)
+                    let assets = try ListingScriptAssets.write(into: folder.appending(path: "assets"))
+                    let script = try ContractCoding.decoder.decode(ListingRowsScript.self, from: Data(contentsOf: rows))
+                    let scripted = try script.services(
+                        fixtures: try FixtureCatalog(), assets: assets, catalogURL: folder.appending(path: "catalog"))
+                    StudioLaunch.scriptedRows = scripted
+                    model.listingServices = scripted.first?.services.services
+                    StudioLaunch.services.listing = model.listingServices
+                } catch {
+                    model.notice = .init(message: "The listing rows could not be read: \(error.localizedDescription)")
+                }
             } else {
                 model.listingServices = services.listing
+                // Generations paid for and not yet downloaded come back as rows (decision 613), on a plain launch only
+                // (decision 645).
+                if options.resumesPendingGenerations { model.resumePendingGenerations() }
             }
             // Send to Drawing Room's waiting list (decisions 502 and 506), collected at launch and on activation.
             if let queue = StudioLaunch.waitingQueue(for: options, inbox: StudioLaunch.services.listingInbox) {

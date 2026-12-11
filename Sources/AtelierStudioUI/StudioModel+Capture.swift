@@ -406,8 +406,8 @@
             if captureTask == nil, let folder = captureSheet?.workFolder {
                 try? FileManager.default.removeItem(at: folder)
             }
-            if listingTask == nil, let folder = listingSheet?.workFolder {
-                try? FileManager.default.removeItem(at: folder)
+            for row in listingRows where listingTasks[row.id] == nil && row.phase != .placing {
+                try? FileManager.default.removeItem(at: row.workFolder)
             }
             if let folder = pieceSheet?.pendingModel?.workFolder { try? FileManager.default.removeItem(at: folder) }
         }

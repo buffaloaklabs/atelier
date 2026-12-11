@@ -49,19 +49,82 @@
             }
         }
 
-        /// Whether a waiting product may open: the listing's services are set and no other sheet holds the window.
-        var canOpenWaitingListing: Bool { canAddFromProductPage }
+        /// Whether a waiting product may start: the listing's services are set.
+        var canOpenWaitingListing: Bool { listingServices != nil }
 
-        /// Opens the listing sheet at its reading step; the page is read from its file off the main actor, never
-        /// loaded from the site.
-        func openWaitingListing(_ id: UUID) {
+        /// Starts a waiting product as a row (decision 610), reading its page from its file off the main actor, never
+        /// loading it from the site; no sheet opens. Returns the row.
+        @discardableResult
+        func openWaitingListing(_ id: UUID) -> UUID? {
             guard canOpenWaitingListing, let store = waitingStore,
                 let listing = waitingListings.first(where: { $0.id == id })
-            else { return }
+            else { return nil }
             let loader = SnapshotPageLoader { () async throws(PageLoadError) -> ProductPage in
                 try await store.page(id)
             }
-            startListing(url: listing.pageURL, pageLoader: loader, queuedID: id)
+            return startListing(url: listing.pageURL, pageLoader: loader, queuedID: id, name: listing.name)
+        }
+
+        // MARK: The list's rows (decision 610)
+
+        /// One row of "Waiting to import": an import under way or stopped (`rowID`), or a waiting product from Safari
+        /// not started (`waiting` alone).
+        struct ImportItem: Identifiable, Equatable {
+            var id: UUID
+            var name: String
+            var status: ImportRowStatus
+            var rowID: UUID?
+            /// The waiting product from Safari, when the row is one.
+            var waiting: WaitingListing?
+            var queuedID: UUID? { waiting?.id }
+            /// When it was sent or added, which orders the list, newest first.
+            var date: Date
+        }
+
+        /// Every import, pasted or sent from Safari, newest first: a waiting product that has started shows its row.
+        var importItems: [ImportItem] {
+            var items: [ImportItem] = []
+            var started: Set<UUID> = []
+            for row in listingRows {
+                let waiting = row.queuedID.flatMap { id in waitingListings.first { $0.id == id } }
+                if let queued = row.queuedID { started.insert(queued) }
+                items.append(
+                    ImportItem(
+                        id: row.id, name: row.name, status: importStatus(row), rowID: row.id, waiting: waiting,
+                        date: waiting?.sentAt ?? row.createdAt))
+            }
+            for waiting in waitingListings where !started.contains(waiting.id) {
+                items.append(
+                    ImportItem(
+                        id: waiting.id, name: waiting.name, status: .waiting, waiting: waiting, date: waiting.sentAt))
+            }
+            return items.sorted { $0.date != $1.date ? $0.date > $1.date : $0.id.uuidString > $1.id.uuidString }
+        }
+
+        /// Whether a row may open: its sheet, or for a waiting product its start, needs no other sheet up.
+        func canOpenImport(_ item: ImportItem) -> Bool {
+            guard listingServices != nil else { return false }
+            if item.status == .placing { return false }
+            return !isAnySheetOpen
+        }
+
+        /// A click on a row: a waiting product starts; any other row opens its sheet at its step.
+        func openImport(_ item: ImportItem) {
+            guard canOpenImport(item) else { return }
+            if let id = item.rowID {
+                openListingRow(id)
+            } else if let waiting = item.waiting {
+                openWaitingListing(waiting.id)
+            }
+        }
+
+        /// The x on a row: a waiting product is removed without importing; any other row is stopped.
+        func removeImport(_ item: ImportItem) {
+            if let id = item.rowID {
+                stopListingRow(id)
+            } else if let waiting = item.waiting {
+                removeWaitingListing(waiting.id)
+            }
         }
 
         /// Deletes the waiting product without importing it; it leaves the list at once, and a removal that fails

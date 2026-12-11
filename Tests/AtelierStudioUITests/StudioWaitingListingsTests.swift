@@ -81,12 +81,19 @@
         @Test func openingAWaitingProductReadsItsSnapshot() async throws {
             let (model, _) = try await model()
             #expect(model.canOpenWaitingListing)
-            model.openWaitingListing(Self.chair)
-            let opened = try #require(model.listingSheet)
+            // A click starts it as a row, with no sheet up (decision 610).
+            let id = try #require(model.openWaitingListing(Self.chair))
+            #expect(model.listingSheet == nil)
+            let opened = try #require(model.listingRow(id))
             #expect(opened.phase == .reading)
             #expect(opened.queuedID == Self.chair)
             #expect(opened.url.absoluteString == "https://shop.example.com/p/made-up-lounge-chair/?color=oak")
+            #expect(model.importItems.first { $0.waiting?.id == Self.chair }?.rowID == id)
+            #expect(model.importItems.count == 3)
+            // Starting it again changes nothing.
+            #expect(model.openWaitingListing(Self.chair) == id)
             await model.waitForListing()
+            model.openListingRow(id)
             let sheet = try #require(model.listingSheet)
             guard case .review(let review, _) = sheet.phase else {
                 Issue.record("expected the review, got \(sheet.phase)")
@@ -98,9 +105,10 @@
 
         @Test func aWaitingBlockPageFailsAndStays() async throws {
             let (model, _) = try await model()
-            model.openWaitingListing(Self.refusal)
+            let id = try #require(model.openWaitingListing(Self.refusal))
             await model.waitForListing()
-            guard case .failed(let text)? = model.listingSheet?.phase else {
+            model.openListingRow(id)
+            guard case .failed(_, let text)? = model.listingSheet?.phase else {
                 Issue.record("expected the failed step, got \(String(describing: model.listingSheet?.phase))")
                 return
             }
@@ -112,8 +120,9 @@
 
         @Test func savingThePieceRemovesTheWaitingProduct() async throws {
             let (model, queue) = try await model()
-            model.openWaitingListing(Self.chair)
+            let id = try #require(model.openWaitingListing(Self.chair))
             await model.waitForListing()
+            model.openListingRow(id)
             model.continueToPlacing()
             await model.waitForCapture()
             await model.finishCapture()
@@ -133,11 +142,14 @@
 
         @Test func cancelingKeepsTheWaitingProduct() async throws {
             let (model, _) = try await model()
-            model.openWaitingListing(Self.chair)
+            let id = try #require(model.openWaitingListing(Self.chair))
             await model.waitForListing()
+            model.openListingRow(id)
             model.cancelListing()
-            #expect(model.listingSheet == nil)
+            #expect(model.listingSheet == nil && model.listingRows.isEmpty)
             #expect(model.waitingListings.count == 3)
+            // It is waiting again.
+            #expect(model.importItems.first { $0.waiting?.id == Self.chair }?.status == .waiting)
         }
 
         @Test func removeTakesItOutWithoutImporting() async throws {
