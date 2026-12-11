@@ -6,7 +6,7 @@
     import ModelIO
 
     /// Tripo's texture task, `POST /v3/models/texture` (decision 568): the piece's original model stood up as the
-    /// placing step stands it and sent as an OBJ (Tripo takes GLB, GLTF, FBX, OBJ or STL, at most 150 MB; Model I/O
+    /// placing step stands it and sent as an OBJ (Tripo takes GLB, GLTF, FBX, OBJ or STL; Model I/O
     /// writes OBJ and keeps the texture coordinates), with the words for the fabric and the legs and, when there is one,
     /// the page's image of the fabric: a swatch as `style_image` beside the words, a photo of the product as `image`
     /// (the docs make `text` and `image` exclusive). Tripo keeps the frame of the model it is sent, so the result needs
@@ -19,12 +19,18 @@
             Money(amount: Decimal(string: quality == .detailed ? "0.20" : "0.10")!, currency: "USD")
         }
 
-        public static let maximumUploadModelBytes = 150 * 1024 * 1024
+        /// The largest OBJ sent through the one-request upload; a larger model is refused before any money is
+        /// reserved, not sent by Tripo's multi-part route, which this client does not use (decision 575).
+        public static let maximumUploadModelBytes = 60 * 1024 * 1024
+
+        public func checkUpload(_ model: URL) throws(GenerationError) {
+            _ = try Self.uploadableModel(from: model)
+        }
 
         public func submit(_ request: RetextureRequest) async throws(GenerationError) -> SubmittedGeneration {
             let model = try Self.uploadableModel(from: request.model)
             let key = try await self.key()
-            let modelToken = try await upload(model, filename: "model.obj", mime: "text/plain", key: key)
+            let modelToken = try await upload(model, filename: "model.obj", mime: "model/obj", key: key)
             var prompt: [String: Any] = ["text": request.prompt.text]
             if let image = request.prompt.image {
                 let photo = try Self.photo(at: image)
@@ -69,8 +75,10 @@
         }
 
         /// The model at `url` stood up as `PieceModelNormalizer` stands it at no turn (Y up, meters, centered on the
-        /// floor) and written as OBJ by Model I/O; refused when it cannot be, or is over 150 MB.
-        static func uploadableModel(from url: URL) throws(GenerationError) -> Data {
+        /// floor) and written as OBJ by Model I/O; refused when it cannot be, or is over `limit` bytes.
+        static func uploadableModel(from url: URL, limit: Int = maximumUploadModelBytes) throws(GenerationError)
+            -> Data
+        {
             let folder = FileManager.default.temporaryDirectory
                 .appending(path: "DrawingRoom-retexture-\(UUID().uuidString)", directoryHint: .isDirectory)
             defer { try? FileManager.default.removeItem(at: folder) }
@@ -99,8 +107,13 @@
             guard let data = try? Data(contentsOf: obj), !data.isEmpty else {
                 throw .rejected(code: -1, message: "The model could not be written as OBJ for upload.")
             }
-            guard data.count <= maximumUploadModelBytes else {
-                throw .rejected(code: -1, message: "The model is larger than Tripo's 150 MB.")
+            guard data.count <= limit else {
+                let megabytes = Int((Double(data.count) / 1_048_576).rounded(.up))
+                throw .rejected(
+                    code: -1,
+                    message:
+                        "The model is \(megabytes) MB as OBJ, larger than the \(limit / 1_048_576) MB Drawing Room "
+                        + "sends to Tripo, so it cannot be retextured. Nothing was charged.")
             }
             return data
         }

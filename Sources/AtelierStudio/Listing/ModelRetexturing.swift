@@ -85,6 +85,8 @@ public protocol ModelRetexturing: Sendable {
     var service: String { get }
     /// What one retexture at `quality` costs.
     func estimate(_ quality: GenerationOptions.TextureQuality) -> Money
+    /// Refuses, before any money is reserved, a model the service cannot be sent (decision 575).
+    func checkUpload(_ model: URL) throws(GenerationError)
     /// Uploads the model and the image and starts the task; from here it is charged.
     func submit(_ request: RetextureRequest) async throws(GenerationError) -> SubmittedGeneration
     /// Waits for the task, then downloads its model into `folder`.
@@ -106,6 +108,8 @@ public final class StandInRetexturer: ModelRetexturing {
         case losingAnswer
         /// Every task is accepted and waiting for it times out, so it stays pending.
         case timingOut
+        /// Every model is too large to send (decision 575).
+        case tooLarge
     }
 
     public let service = "tripo"
@@ -122,6 +126,10 @@ public final class StandInRetexturer: ModelRetexturing {
 
     public func estimate(_ quality: GenerationOptions.TextureQuality) -> Money {
         Money(amount: Decimal(string: quality == .detailed ? "0.20" : "0.10")!, currency: "USD")
+    }
+
+    public func checkUpload(_ model: URL) throws(GenerationError) {
+        if case .tooLarge = mode { throw .rejected(code: -1, message: "The made-up model is too large to send.") }
     }
 
     public func submit(_ request: RetextureRequest) async throws(GenerationError) -> SubmittedGeneration {
@@ -156,7 +164,7 @@ public final class StandInRetexturer: ModelRetexturing {
             progress(GenerationProgress(fraction: 0.5, status: "running"))
             while !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
             throw .canceled
-        case .rejecting: throw .rejected(code: 2010, message: "made-up refusal")
+        case .rejecting, .tooLarge: throw .rejected(code: 2010, message: "made-up refusal")
         case .losingAnswer: throw .outcomeUnknown("made-up dropped connection")
         case .timingOut: throw .timedOut
         }

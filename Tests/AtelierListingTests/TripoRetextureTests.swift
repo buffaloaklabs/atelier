@@ -54,6 +54,18 @@
             return (uploads, body)
         }
 
+        /// A model too large as OBJ is refused with its size, before anything is sent (decision 575).
+        @Test func aModelTooLargeIsRefusedBeforeSending() throws {
+            let model = try original()
+            #expect(throws: GenerationError.self) { _ = try TripoClient.uploadableModel(from: model, limit: 16) }
+            do {
+                _ = try TripoClient.uploadableModel(from: model, limit: 16)
+            } catch {
+                #expect(error.description.contains("Nothing was charged"))
+            }
+            #expect(try TripoClient.uploadableModel(from: model).count > 16)
+        }
+
         /// A swatch goes as a style beside the words; the model as an OBJ stood up on the floor.
         @Test func aSwatchIsSentAsAStyleBesideTheWords() async throws {
             let transport = StandInTransport(sequences: [

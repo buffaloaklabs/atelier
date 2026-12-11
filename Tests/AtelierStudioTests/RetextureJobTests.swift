@@ -115,6 +115,15 @@ final class RetextureJobTests {
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
     }
 
+    /// A model the service cannot be sent is refused before any money is reserved (decision 575).
+    @Test func aModelTooLargeReservesNothing() async throws {
+        let spending = StandInSpending()
+        let (job, retexturer) = try job(try entry(), .tooLarge, spending: spending)
+        await #expect(throws: ListingFailure.self) { _ = try await job.run(try await job.offer()) }
+        #expect(spending.reservations == 0 && retexturer.submitCount == 0)
+        #expect(catalog.pendingGenerations(now: Date()).isEmpty)
+    }
+
     /// A lost answer keeps the reservation and an unconfirmed record, counted as charged (decision 453).
     @Test func aLostAnswerIsCountedAsCharged() async throws {
         let spending = StandInSpending()
