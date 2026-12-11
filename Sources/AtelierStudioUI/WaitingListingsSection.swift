@@ -33,7 +33,12 @@
             } label: {
                 Text(WaitingListingsSection.title(count: items.count))
                     .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(colors.secondaryText)
+                    // With the rows collapsed, the heading lights up for the row a sheet shrank into (decision 702).
+                    .foregroundStyle(
+                        !isExpanded && model.highlightedImportRowID != nil ? colors.accent : colors.secondaryText
+                    )
+                    .animation(.easeOut(duration: 0.25), value: model.highlightedImportRowID)
+                    .importShrinkMarker(ImportShrinkMarkers.sectionHeader)
             }
             .padding(.horizontal, 8)
             .padding(.top, 6)
@@ -73,6 +78,14 @@
                 .disabled(item.status == .placing)
             }
             .padding(.vertical, 4)
+            .background {
+                // Where a sheet over this import shrinks to, lit up as it lands (decision 702).
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(colors.accent.opacity(isHighlighted ? 0.2 : 0))
+                    .padding(.horizontal, -4)
+                    .animation(.easeOut(duration: 0.25), value: isHighlighted)
+            }
+            .importShrinkMarker(item.rowID.map(ImportShrinkMarkers.row) ?? "")
             .contentShape(Rectangle())
             .focusable()
             .onKeyPress(.return) {
@@ -95,6 +108,10 @@
             .accessibilityAddTraits(.isButton)
             .accessibilityAction { model.openImport(item) }
             .accessibilityAction(named: removeTitle) { model.removeImport(item) }
+        }
+
+        private var isHighlighted: Bool {
+            item.rowID != nil && item.rowID == model.highlightedImportRowID
         }
 
         /// The step in a few words, or for a waiting product when it was sent first, so the narrow sidebar cuts the

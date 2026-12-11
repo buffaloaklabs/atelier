@@ -104,7 +104,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           until edited), `SourceFile` (a file read for import: regular, links resolved, capped),
                           `VisionExport` (what Send to Vision Pro writes: `<house>/exports/<room>/<variant>.usdz`, a
                           ceiling, the pieces' models, the invalid summary), and the blueprint redesign's logic:
-                          `StudioPalette` (the chrome's and the ring's colors, light, dark and Increase Contrast),
+                          `ImportShrink` (which import sheets shrink into their row, and where to; decisions 700 to 702), `StudioPalette` (the chrome's and the ring's colors, light, dark and Increase Contrast),
                           `BlueprintGrid` (the canvas's grid at a scale), `FindingCounts` and `ScoreRingGeometry` (the
                           score ring) and `WindowSubtitle`
   Designer/               Designer and critique runs: `DesignCalling` and `CritiqueCalling` (the seams to one designer
@@ -147,7 +147,7 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           `GenerationSettingsView` (Settings: the month's cap and the Tripo key; decision 451),
                           `StudioModel+Retexture` and `RetextureView` (Retry with Tripo…: the price, the progress and
                           the two results side by side; decision 568),
-                          `StudioModel+WaitingListings` and `WaitingListingsSection` (PIECES' "Waiting to import (n)", each import a row with its state; decision 610,
+                          `StudioModel+ImportShrink` and `ImportShrinkAnimator` (an import's sheet shrunk into its row; decisions 700 to 702), `StudioModel+WaitingListings` and `WaitingListingsSection` (PIECES' "Waiting to import (n)", each import a row with its state; decision 610,
                           the pages Send to Drawing Room captured; decision 506),
                           `StudioModel+PiecePicker` and `PiecePicker` (a piece checked in every layout of the room),
                           `StudioModel+PlacePieces` (a piece dragged onto the plan, and Add to Room),

@@ -43,6 +43,8 @@
                 }
                 .padding(.horizontal, 8)
             }
+            // The sidebar's visible area, which tells whether an import's row is in view (decision 701).
+            .importShrinkMarker(ImportShrinkMarkers.sidebar)
             .background(colors.sidebar)
         }
     }

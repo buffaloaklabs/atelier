@@ -213,6 +213,8 @@
                 try? FileManager.default.removeItem(at: pending.workFolder)
             }
             let row = pieceSheet?.listingRowID
+            // Back to its row, ready to place again (decisions 610 and 700).
+            importSheetWentDown(.setAside, row: row)
             pieceSheet = nil
             if let row { listingPlacingEnded(row, saved: false) }
         }
