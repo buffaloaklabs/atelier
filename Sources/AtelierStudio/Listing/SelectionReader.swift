@@ -12,9 +12,18 @@ enum SelectionReader {
     ]
 
     static func read(page: ProductPage, product: [String: Any]?, name: String?) -> (
-        selection: ProductSelection?, variant: [String: Any]?
+        selection: ProductSelection?, variant: [String: Any]?, conflicting: Bool
     ) {
-        let variant = product.flatMap { selectedVariant(page: page, product: $0) }
+        var variant = product.flatMap { selectedVariant(page: page, product: $0) }
+        // A variant whose values disagree with the controls the person checked is dropped: the address can lag behind
+        // a choice made after the page loaded (decision 561).
+        var conflicting = false
+        if let found = variant, let name = ListingParser.text(found["name"]).map(ListingParser.clean),
+            disagrees(variantValues(name), page.selectedControls ?? [])
+        {
+            variant = nil
+            conflicting = true
+        }
         var options: [SelectedOption] = []
         var sources: [SelectionSource] = []
         func add(_ option: SelectedOption, from source: SelectionSource) {
@@ -66,14 +75,35 @@ enum SelectionReader {
             options[index].role = .fabric
         }
 
-        guard !options.isEmpty || variant != nil else { return (nil, nil) }
+        guard !options.isEmpty || variant != nil else { return (nil, nil, conflicting) }
         let handText = (options.filter { $0.role == .configuration }.map(\.value) + [variantName].compactMap { $0 })
             .joined(separator: " ; ")
         let selection = ProductSelection(
             options: options, handedness: Handedness.read(handText),
             variantSKU: variant.flatMap { ListingParser.text($0["sku"]) },
             variantURL: variant.flatMap(variantAddress), sources: sources)
-        return (selection, variant)
+        return (selection, variant, conflicting)
+    }
+
+    /// Whether a variant's values and the checked controls name different hands, leg finishes or sizes.
+    static func disagrees(_ values: [String], _ controls: [ProductPage.SelectedControl]) -> Bool {
+        let checked = controls.map { control in
+            let group = ListingParser.clean(control.group)
+            return (role: role(name: group.isEmpty ? nil : group, value: control.value), value: control.value)
+        }
+        for (role, value) in checked {
+            switch role {
+            case .configuration:
+                let hand = Handedness.read(value)
+                if let hand, let theirs = values.lazy.compactMap(Handedness.read).first, theirs != hand { return true }
+            case .legs, .size:
+                let same = values.filter { self.role(name: nil, value: $0) == role }
+                if !same.isEmpty, !same.contains(where: { $0.lowercased() == value.lowercased() }) { return true }
+            // A variant's name may give a fabric's grade rather than its name, so a fabric alone never disagrees.
+            case .fabric, .other: continue
+            }
+        }
+        return false
     }
 
     // MARK: The variant

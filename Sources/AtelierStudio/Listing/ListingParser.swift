@@ -88,7 +88,12 @@ public enum ListingParser {
         maker = maker.map(clean).flatMap { $0.isEmpty ? nil : $0 }
 
         // The variant the person chose: its own price and sizes in place of the group's (decision 542).
-        let (selection, variant) = SelectionReader.read(page: page, product: product, name: name)
+        let (selection, variant, conflicting) = SelectionReader.read(page: page, product: product, name: name)
+        if conflicting {
+            notes.append(
+                "The page's address names a variant unlike the options checked on it, so Drawing Room read the options "
+                    + "and not the variant.")
+        }
         if let variant {
             price = offerPrice(variant["offers"]) ?? price
             dimensions.width = length(variant["width"]) ?? dimensions.width

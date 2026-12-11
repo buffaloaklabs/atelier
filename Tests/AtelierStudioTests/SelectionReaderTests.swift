@@ -45,6 +45,17 @@ struct SelectionReaderTests {
         #expect(listing.notes.contains { $0.contains("read the options shown") })
     }
 
+    /// A variant the checked controls disagree with is dropped and said (decision 561): the address names a
+    /// left-hand variant while the right hand is checked.
+    @Test func aVariantUnlikeTheControlsIsDropped() throws {
+        let page = try Self.sectional(finalURL: "https://www.example.com/products/made-up-sectional?variant=900004")
+        let listing = ListingParser.parse(page)
+        let selection = try #require(listing.selection)
+        #expect(selection.variantSKU == nil && !selection.sources.contains(.variant))
+        #expect(selection.handedness == .right)
+        #expect(listing.notes.contains { $0.contains("unlike the options checked") })
+    }
+
     @Test func unknownVariantIsNotGuessed() throws {
         let page = try Self.sectional(finalURL: "https://www.example.com/products/made-up-sectional?variant=999")
         let listing = ListingParser.parse(page)
