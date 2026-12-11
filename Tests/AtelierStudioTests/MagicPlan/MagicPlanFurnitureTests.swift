@@ -84,7 +84,7 @@ final class MagicPlanFurnitureTests {
         // The second names the first's instance, so it has the first's ID, though it is typed on the element and has a
         // uid of its own: the instance's uid comes first.
         #expect(furniture.problems.count == 1)
-        #expect(furniture.problems[0].contains("has the ID of furniture read before it"))
+        #expect(furniture.problems[0].contains("the ID of furniture read before it"))
     }
 
     @Test func furnitureThatCannotBeReadIsLeftOutAndSaysWhy() throws {
@@ -108,8 +108,8 @@ final class MagicPlanFurnitureTests {
         #expect(reasons[1].contains("is not a finite number"))
         #expect(reasons[2].contains("depth 0.0 m is not a length"))
         #expect(reasons[3].contains("width 7.0 m is not a length"))
-        #expect(reasons[4].contains("has no type"))
-        #expect(reasons[5].contains("has no ID MagicPlan keeps"))
+        #expect(reasons[4].contains("no type"))
+        #expect(reasons[5].contains("no ID MagicPlan keeps"))
         #expect(reasons.allSatisfy { $0.hasPrefix("Floor 1, Made-up Den: furniture ") && $0.hasSuffix("; left out.") })
     }
 

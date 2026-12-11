@@ -37,7 +37,7 @@ public struct MagicPlanFurniture: Sendable, Equatable {
 
     /// In file order: floor by floor, the floor's own furniture, then each room's.
     public var items: [Item]
-    /// What was left out, and why: "Made-up Floor, Made-up Hall: furniture F-1-9 has no type; left out."
+    /// What was left out, and why: "Made-up Floor, Made-up Hall: furniture F-1-9: no type; left out."
     public var problems: [String]
     /// Each problem's reason alone, without its floor, room or furniture, in the same order: what the owner check prints.
     public var reasons: [String]
@@ -75,7 +75,7 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                 let place = "\(floorName), \(entry.room ?? "on the floor")"
                 let name = "furniture \(furniture.instanceID.map { "\($0.prefix(40))" } ?? "#\(number + 1)")"
                 func leaveOut(_ reason: String) {
-                    problems.append("\(place): \(name) \(reason); left out.")
+                    problems.append("\(place): \(name): \(reason); left out.")
                     reasons.append(reason)
                 }
                 if !furniture.problems.isEmpty {
@@ -90,7 +90,7 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                 } else if let symbol = nonEmpty(instance?.symbol) {
                     (type, typeSource) = (symbol, .instance)
                 } else {
-                    leaveOut("has no type")
+                    leaveOut("no type")
                     continue
                 }
                 let furnitureID: String
@@ -102,21 +102,21 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                 } else if let id = nonEmpty(furniture.instanceID), !floor.uid.isEmpty {
                     (furnitureID, idSource) = ("\(floor.uid)/\(id)", .floorAndInstance)
                 } else {
-                    leaveOut("has no ID MagicPlan keeps, so a second import could not tell it apart")
+                    leaveOut("no ID MagicPlan keeps, so a second import could not tell it apart")
                     continue
                 }
                 guard furnitureID.count <= Piece.MagicPlanOrigin.maximumIDLength else {
-                    leaveOut("has an ID longer than \(Piece.MagicPlanOrigin.maximumIDLength) characters")
+                    leaveOut("an ID longer than \(Piece.MagicPlanOrigin.maximumIDLength) characters")
                     continue
                 }
                 guard seen.insert(furnitureID).inserted else {
-                    leaveOut("has the ID of furniture read before it")
+                    leaveOut("the ID of furniture read before it")
                     continue
                 }
                 guard let width = furniture.width, let depth = furniture.depth else { continue }
                 var lengthProblems: [String] = []
                 for (label, value) in [("width", width), ("depth", depth)] where !isLength(value) {
-                    lengthProblems.append("its \(label) \(value) m is not a length above 0 and up to 6 m")
+                    lengthProblems.append("\(label) \(value) m is not a length above 0 and up to 6 m")
                 }
                 guard lengthProblems.isEmpty else {
                     leaveOut(lengthProblems.joined(separator: ", "))
