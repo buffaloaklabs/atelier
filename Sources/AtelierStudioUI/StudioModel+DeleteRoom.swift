@@ -53,9 +53,10 @@
                 return
             }
             let count = try? house.store(forRoom: slug).manifest().variants.count
+            let fromImport = importLibrary.recordAdding(slug) != nil
             pendingRoomDeletion = RoomDeletionRequest(
                 slug: slug, question: RoomDeletionText.question(roomName: entry.name),
-                message: RoomDeletionText.message(layoutCount: count))
+                message: RoomDeletionText.message(layoutCount: count, fromImport: fromImport))
         }
 
         /// File > Delete Room…: asks to delete the selected room.
@@ -83,17 +84,62 @@
             defer { isDeletingRoom = false }
             if selectedRoom == slug { cancelDrag() }
             let house = house
-            let result = await Task.detached(priority: .userInitiated) { () -> Result<URL?, HouseError> in
-                Result { () throws(HouseError) -> URL? in try house.removeRoom(slug, trash: trash) }
+            let library = importLibrary
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<String?, HouseError> in
+                Result { () throws(HouseError) -> String? in
+                    try house.removeRoom(slug, trash: trash)
+                    // The import that added it offers it again (decision 725).
+                    do throws(ImportLibraryError) {
+                        try library.release(slug)
+                        return nil
+                    } catch {
+                        return error.description
+                    }
+                }
             }.value
-            if case .failure(let error) = result {
+            let importProblem: String?
+            switch result {
+            case .failure(let error):
                 reloadRooms()
                 notice = Notice(message: error.description)
                 return
+            case .success(let problem):
+                importProblem = problem
             }
             forgetRoom(slug)
             reloadRooms()
+            reloadImports()
             if selectedRoom == slug { selectRoom(after: position) }
+            reloadPieces()
+            if let importProblem {
+                notice = Notice(
+                    message: "The room was deleted, but its import could not offer it again: \(importProblem)")
+            }
+        }
+
+        /// Whether Add Back is on: as for deleting a room, no write to the house is under way and the window is not
+        /// busy (decision 726).
+        var canAddBackRoom: Bool {
+            !isDeletingRoom && !isWritingHouse && mode == .edit && !isPresentingSheet && !isDragging
+        }
+
+        /// Reads the house folder again for rooms to add back, as when the app comes to the front (decision 726).
+        func refreshUnlistedRooms() {
+            unlistedRooms = house.unlistedRooms()
+        }
+
+        /// Lists the room `slug`, put back from the Trash, at the end of the house and selects it (decision 726).
+        func addBackRoom(_ slug: String) {
+            guard canAddBackRoom else { return }
+            do {
+                try house.addBack(slug)
+            } catch {
+                notice = Notice(message: error.description)
+                reloadRooms()
+                return
+            }
+            reloadRooms()
+            selectRoom(slug)
             reloadPieces()
         }
 

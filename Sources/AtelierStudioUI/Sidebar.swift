@@ -43,6 +43,12 @@
                                 .disabled(!model.canDeleteRoom(room.id))
                         }
                     }
+                    // Rooms put back from the Trash, never listed again without asking (decision 726).
+                    ForEach(model.unlistedRooms, id: \.slug) { room in
+                        UnlistedRoomRow(name: room.name, canAddBack: model.canAddBackRoom) {
+                            model.addBackRoom(room.slug)
+                        }
+                    }
                     PiecesSection(model: model)
                     ImportsSection(model: model)
                 }
@@ -134,6 +140,32 @@
             .frame(minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: 7).fill(isSelected ? colors.selection : Color.clear))
+        }
+    }
+
+    /// A room in the house folder that the house does not list, as Finder's Put Back leaves a deleted room: "Not in the
+    /// house: <name>" with Add Back (decision 726).
+    struct UnlistedRoomRow: View {
+        let name: String
+        let canAddBack: Bool
+        let addBack: () -> Void
+
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.uturn.backward.circle")
+                    .foregroundStyle(colors.secondaryText)
+                Text("Not in the house: \(name)")
+                    .foregroundStyle(colors.secondaryText)
+                    .lineLimit(2)
+                Spacer(minLength: 4)
+                Button("Add Back", action: addBack)
+                    .controlSize(.small)
+                    .disabled(!canAddBack)
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 36)
         }
     }
 

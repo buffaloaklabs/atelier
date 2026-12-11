@@ -68,6 +68,8 @@
         }
 
         private(set) var rooms: [RoomEntry] = []
+        /// Rooms in the house folder that `house.json` does not list, offered for Add Back (decision 726).
+        var unlistedRooms: [HouseRoom] = []
         private(set) var selectedRoom: String?
         /// The selected room's variants in the project's order, once evaluated; empty until then.
         private(set) var variants: [VariantEntry] = []
@@ -651,6 +653,7 @@
                 rooms = []
                 notice = Notice(message: error.description)
             }
+            unlistedRooms = house.unlistedRooms()
         }
 
         private static func entry(_ room: HouseRoom) -> RoomEntry {

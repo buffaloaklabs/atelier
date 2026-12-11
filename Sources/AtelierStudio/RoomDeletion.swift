@@ -1,3 +1,4 @@
+import AtelierCore
 import Foundation
 
 /// Moves a file or folder to the Trash, so a deleted room can be got back from Finder (decision 720). The studio sets
@@ -74,6 +75,62 @@ extension House {
     }
 }
 
+extension House {
+    /// The rooms a person may add back (decision 726): each `<slug>.atelier` package in the house folder, a real
+    /// folder whose slug is valid, that `house.json` does not list and that holds a valid room, as Finder's Put Back
+    /// leaves a deleted room. In order by slug; `[]` when the house cannot be read.
+    public func unlistedRooms() -> [HouseRoom] {
+        guard let listed = try? Set(manifest().rooms),
+            let names = try? FileManager.default.contentsOfDirectory(atPath: url.path)
+        else { return [] }
+        return names.sorted().compactMap { name -> HouseRoom? in
+            guard name.hasSuffix(".\(House.packageExtension)") else { return nil }
+            let slug = String(name.dropLast(House.packageExtension.count + 1))
+            guard HouseManifest.isValidSlug(slug), !listed.contains(slug) else { return nil }
+            let package = packageURL(slug)
+            guard
+                let type = try? FileManager.default.attributesOfItem(atPath: package.path)[.type] as? FileAttributeType,
+                type == .typeDirectory
+            else { return nil }
+            let store = ProjectStore(url: package)
+            guard let manifest = try? store.manifest(), (try? store.room()) != nil else { return nil }
+            return HouseRoom(slug: slug, name: manifest.name, url: package, problem: nil)
+        }
+    }
+
+    /// Lists the unlisted room `slug` again, at the end of `house.json` (decision 726): under the lock, and only while
+    /// `unlistedRooms()` still offers it; otherwise `unknownRoom`.
+    @discardableResult
+    public func addBack(_ slug: String) throws(HouseError) -> HouseRoom {
+        try withManifestLock { () throws(HouseError) -> HouseRoom in
+            guard let room = unlistedRooms().first(where: { $0.slug == slug }) else { throw .unknownRoom(slug: slug) }
+            var manifest = try manifest()
+            manifest.rooms.append(slug)
+            try write(manifest)
+            return room
+        }
+    }
+}
+
+extension ImportLibrary {
+    /// Marks every found room added as the house room `slug` pending again, after that room was deleted, so IMPORTS
+    /// offers it again (decision 725). Returns how many were marked.
+    @discardableResult
+    public func release(_ slug: String) throws(ImportLibraryError) -> Int {
+        var count = 0
+        for var record in records().records {
+            var changed = false
+            for index in record.rooms.indices where record.rooms[index].status == .added(slug: slug) {
+                record.rooms[index].status = .pending
+                changed = true
+                count += 1
+            }
+            if changed { try save(record) }
+        }
+        return count
+    }
+}
+
 /// The words of Delete Room…'s confirmation (decision 722).
 public enum RoomDeletionText {
     /// "Delete the room “Living room”?"
@@ -81,9 +138,10 @@ public enum RoomDeletionText {
         "Delete the room “\(roomName)”?"
     }
 
-    /// How many layouts the room holds, that it moves to the Trash with them, and that Drawing Room cannot undo it.
-    /// `layoutCount` is `nil` when the room's files cannot be read.
-    public static func message(layoutCount: Int?) -> String {
+    /// How many layouts the room holds, that it moves to the Trash with them, and how to get it back: Put Back, then
+    /// Add Back in the sidebar, and, when an import added it, the import (decision 727). `layoutCount` is `nil` when
+    /// the room's files cannot be read.
+    public static func message(layoutCount: Int?, fromImport: Bool = false) -> String {
         let holds: String
         switch layoutCount {
         case nil: holds = "Its files can't be read, so its layouts can't be counted."
@@ -91,7 +149,11 @@ public enum RoomDeletionText {
         case 1: holds = "It holds 1 layout."
         case let count?: holds = "It holds \(count) layouts."
         }
-        return holds
-            + " The room, with its layouts and history, moves to the Trash. This can't be undone in Drawing Room."
+        let back =
+            fromImport
+            ? " To get it back, put it back from the Trash and choose Add Back in the sidebar, or add it again from its"
+                + " import."
+            : " To get it back, put it back from the Trash and choose Add Back in the sidebar."
+        return holds + " The room, with its layouts and history, moves to the Trash." + back
     }
 }

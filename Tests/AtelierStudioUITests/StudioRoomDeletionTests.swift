@@ -95,6 +95,22 @@
             #expect(model.pieces.contains { $0.id == "harbor-sofa" })
         }
 
+        @Test func aRoomPutBackIsOfferedForAddBack() async throws {
+            let model = await model()
+            await model.deleteRoom("living-rect")
+            #expect(model.unlistedRooms.isEmpty)
+            try FileManager.default.moveItem(
+                at: trashFolder.appending(path: "living-rect.atelier"),
+                to: house.url.appending(path: "living-rect.atelier"))
+            model.refreshUnlistedRooms()
+            #expect(model.unlistedRooms.map(\.slug) == ["living-rect"])
+            #expect(model.canAddBackRoom)
+            model.addBackRoom("living-rect")
+            #expect(model.unlistedRooms.isEmpty)
+            #expect(model.rooms.last?.id == "living-rect")
+            #expect(model.selectedRoom == "living-rect")
+        }
+
         @Test func aRefusedMoveKeepsTheRoomAndSaysWhy() async throws {
             let model = await model()
             model.roomTrash = StandInTrash(folder: trashFolder, refusal: "The volume has no Trash.")

@@ -56,14 +56,69 @@ struct RoomDeletionTests {
         #expect(try house.manifest().rooms == ["a", "b"])
     }
 
-    @Test func theConfirmationCountsTheLayouts() {
+    @Test func theConfirmationCountsTheLayoutsAndSaysHowToGetItBack() {
         #expect(RoomDeletionText.question(roomName: "Living room") == "Delete the room “Living room”?")
-        let tail = " The room, with its layouts and history, moves to the Trash. This can't be undone in Drawing Room."
+        let tail =
+            " The room, with its layouts and history, moves to the Trash. To get it back, put it back from the Trash"
+            + " and choose Add Back in the sidebar."
         #expect(RoomDeletionText.message(layoutCount: 1) == "It holds 1 layout." + tail)
         #expect(RoomDeletionText.message(layoutCount: 4) == "It holds 4 layouts." + tail)
         #expect(
             RoomDeletionText.message(layoutCount: nil)
                 == "Its files can't be read, so its layouts can't be counted." + tail)
+        #expect(
+            RoomDeletionText.message(layoutCount: 2, fromImport: true)
+                == "It holds 2 layouts." + tail.dropLast() + ", or add it again from its import.")
+    }
+
+    @Test func aRoomPutBackIsOfferedAndAddedBackAtTheEnd() throws {
+        let (house, directory) = try houseOfThree()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let trash = StandInTrash(folder: directory.appending(path: "Trash"))
+        #expect(house.unlistedRooms().isEmpty)
+        try house.removeRoom("a", trash: trash)
+        #expect(house.unlistedRooms().isEmpty)
+        // Finder's Put Back.
+        try FileManager.default.moveItem(
+            at: trash.folder.appending(path: "a.atelier"), to: house.url.appending(path: "a.atelier"))
+        #expect(house.unlistedRooms().map(\.slug) == ["a"])
+        #expect(house.unlistedRooms().first?.name == "A")
+        try house.addBack("a")
+        #expect(try house.manifest().rooms == ["b", "c", "a"])
+        #expect(house.unlistedRooms().isEmpty)
+        #expect(throws: HouseError.unknownRoom(slug: "a")) { try house.addBack("a") }
+    }
+
+    @Test func aPackageWithoutAValidRoomIsNotOffered() throws {
+        let (house, directory) = try houseOfThree()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(
+            at: house.url.appending(path: "empty.atelier"), withIntermediateDirectories: true)
+        try Data("not a room".utf8).write(to: house.url.appending(path: "plain.atelier"))
+        try fileManager.copyItem(
+            at: house.url.appending(path: "a.atelier"), to: house.url.appending(path: "Bad Name.atelier"))
+        #expect(house.unlistedRooms().isEmpty)
+        #expect(throws: HouseError.unknownRoom(slug: "empty")) { try house.addBack("empty") }
+    }
+
+    @Test func releasingADeletedRoomOffersItAgainInItsImport() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let house = try House.openOrCreate(at: directory.appending(path: "house"), name: "Made-up House")
+        let plan = directory.appending(path: "export")
+        try SyntheticMagicPlanExport.row(of: [try fixtureCatalog.room("living-rect").validated()]).write(to: plan)
+        let library = ImportLibrary(house: house)
+        let record = try library.create(from: plan, at: Date(timeIntervalSince1970: 1_790_000_000))
+        let added = try library.add(0, of: record.id, name: "Front Room", ceilingHeight: 2.6, roomType: .livingRoom)
+        try house.removeRoom(added.slug, trash: StandInTrash(folder: directory.appending(path: "Trash")))
+        #expect(try library.release(added.slug) == 1)
+        #expect(try library.record(record.id).rooms[0].status == .pending)
+        #expect(library.recordAdding(added.slug) == nil)
+        #expect(try library.release(added.slug) == 0)
+        // Added again from the import.
+        let again = try library.add(0, of: record.id, name: "Front Room", ceilingHeight: 2.6, roomType: .livingRoom)
+        #expect(again.slug == added.slug)
     }
 
     /// No test moves anything to the real Trash: no file under `Tests/` but this one names the live Trash.
