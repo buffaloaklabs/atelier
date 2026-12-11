@@ -21,6 +21,9 @@ final class RoomTracking {
     private(set) var anchors: [UUID: (transform: simd_float4x4, tracked: Bool)] = [:]
     /// What ARKit could not do, said in the room's panel.
     private(set) var problem: String?
+    /// Whether the room's immersive space is open, which the window's Show in Room reads; the space sets it, so a room
+    /// closed by the system is not shown as open.
+    var isOpen = false
     /// The reconstructed mesh's collision entities, added to the room's content.
     let meshRoot = Entity()
 

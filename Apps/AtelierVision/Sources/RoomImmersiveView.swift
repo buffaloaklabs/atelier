@@ -44,7 +44,11 @@ struct RoomImmersiveView: View {
         .task { await tracking.run(model: model) }
         .task(id: model.scene?.message.sendID) { await rebuild() }
         .task(id: model.rememberedAnchorID) { tracking.syncAnchor(model: model) }
-        .onDisappear { tracking.stop() }
+        .onAppear { tracking.isOpen = true }
+        .onDisappear {
+            tracking.stop()
+            tracking.isOpen = false
+        }
     }
 
     /// Where the root is, what shows, and how translucent the pieces are.

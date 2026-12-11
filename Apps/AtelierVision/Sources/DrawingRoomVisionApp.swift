@@ -26,7 +26,7 @@ struct DrawingRoomVisionApp: App {
 
     var body: some Scene {
         WindowGroup {
-            StatusWindow(model: model)
+            StatusWindow(model: model, tracking: tracking)
                 .task { await model.start() }
                 .onChange(of: scenePhase) { _, phase in
                     // Coming back to the foreground starts a listener that failed meanwhile (decision 532).

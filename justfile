@@ -286,7 +286,6 @@ eval-release *ARGS:
     swift build --configuration release --product atelier >&2
     "$(swift build --configuration release --show-bin-path)/atelier" eval "$@"
 
-# Generate the M1 capture spike's Xcode project and build both apps for a generic device.
 # Generate and build Drawing Room for Vision Pro for a generic visionOS device, and print the app bundle's path.
 vision-app:
     #!/usr/bin/env bash
@@ -295,6 +294,7 @@ vision-app:
     xcodebuild -project Apps/AtelierVision/AtelierVision.xcodeproj -scheme AtelierVision -configuration Release -destination 'generic/platform=visionOS' -derivedDataPath Apps/AtelierVision/build -allowProvisioningUpdates -quiet build >&2
     echo "$PWD/Apps/AtelierVision/build/Build/Products/Release-xros/DrawingRoomVision.app"
 
+# Generate the M1 capture spike's Xcode project and build both apps for a generic device.
 capture-apps:
     xcodegen generate --spec Spikes/M1Capture/project.yml
     xcodebuild -project Spikes/M1Capture/M1Capture.xcodeproj -scheme VisionCapture -configuration Release -destination 'generic/platform=visionOS' -derivedDataPath Spikes/M1Capture/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration build

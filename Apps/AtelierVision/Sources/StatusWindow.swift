@@ -4,7 +4,7 @@ import SwiftUI
 /// The window: what the headset shows and from where, pairing, and Show in Room.
 struct StatusWindow: View {
     let model: HeadsetModel
-    @State private var roomShown = false
+    let tracking: RoomTracking
     @Environment(\.openImmersiveSpace) private var openImmersiveSpace
     @Environment(\.dismissImmersiveSpace) private var dismissImmersiveSpace
 
@@ -19,10 +19,10 @@ struct StatusWindow: View {
             pairing
             Spacer(minLength: 0)
             HStack {
-                Button(roomShown ? "Hide Room" : "Show in Room") {
+                Button(tracking.isOpen ? "Hide Room" : "Show in Room") {
                     Task { await toggleRoom() }
                 }
-                .disabled(model.scene == nil && !roomShown)
+                .disabled(model.scene == nil && !tracking.isOpen)
                 Spacer()
                 if model.pairedMacName != nil {
                     Button("Unpair", role: .destructive) { Task { await model.unpair() } }
@@ -65,15 +65,12 @@ struct StatusWindow: View {
         }
     }
 
+    /// The space sets `tracking.isOpen` as it appears and disappears.
     private func toggleRoom() async {
-        if roomShown {
+        if tracking.isOpen {
             await dismissImmersiveSpace()
-            roomShown = false
         } else {
-            switch await openImmersiveSpace(id: RoomImmersiveView.spaceID) {
-            case .opened: roomShown = true
-            default: roomShown = false
-            }
+            _ = await openImmersiveSpace(id: RoomImmersiveView.spaceID)
         }
     }
 }

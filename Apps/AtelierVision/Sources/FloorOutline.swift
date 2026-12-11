@@ -3,7 +3,7 @@ import Foundation
 import RealityKit
 import UIKit
 
-/// The room's outline on the floor, in the room's frame: a thin band along each wall, and the doors' gaps left open.
+/// The room's outline on the floor, in the room's frame: a thin band along the whole of each wall, doors included.
 @MainActor
 enum FloorOutline {
     static let bandWidth: Float = 0.03
