@@ -205,6 +205,13 @@
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--delete-piece")) {
                 try StudioLaunchOptions.parse(["app", "--import", "/tmp/plan.xml", "--delete-piece", "harbor-sofa"])
             }
+            #expect(try StudioLaunchOptions.parse(["app", "--delete-room", "living-rect"]).deleteRoom == "living-rect")
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--delete-room")) {
+                try StudioLaunchOptions.parse(["app", "--import", "/tmp/plan.xml", "--delete-room", "living-rect"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--delete-room", "--delete-piece")) {
+                try StudioLaunchOptions.parse(["app", "--delete-room", "living-rect", "--delete-piece", "harbor-sofa"])
+            }
         }
 
         @Test func launchOptionsParseAdd() throws {

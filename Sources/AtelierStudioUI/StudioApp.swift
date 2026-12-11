@@ -255,6 +255,13 @@
                         model.requestPieceDeletion(pieceID)
                     }
                 }
+                if let slug = options.deleteRoom {
+                    let previous = pendingEdit
+                    pendingEdit = Task {
+                        await previous?.value
+                        model.requestRoomDeletion(slug)
+                    }
+                }
                 if let roomType = options.roomType {
                     let previous = pendingEdit
                     pendingEdit = Task {
@@ -601,6 +608,8 @@
                 model.makeAnchoredViewer = make
             }
             // A made-up processor under `--capture-processor`, so the launch runs no photogrammetry (decision 428).
+            // Deleted rooms go to the Trash (decision 720); the launch's `--delete-room` only asks.
+            model.roomTrash = SystemTrash()
             if let mode = options.captureProcessor {
                 model.captureProcessor = StandInCaptureProcessor(mode)
             } else {
@@ -653,6 +662,12 @@
                 ) { [weak model] _ in
                     MainActor.assumeIsolated { model?.refreshWaitingListings() }
                 }
+            }
+            // A room put back from the Trash while the app was in the background is offered for Add Back (decision 726).
+            NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+            ) { [weak model] _ in
+                MainActor.assumeIsolated { model?.refreshUnlistedRooms() }
             }
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {

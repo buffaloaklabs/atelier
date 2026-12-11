@@ -72,6 +72,9 @@
         /// `--delete-piece <piece-id>`: ask to delete a piece of the catalog, as its row's Delete Piece… does, so a
         /// screenshot shows the confirmation; nothing is deleted (decision 665).
         var deletePiece: String?
+        /// `--delete-room <slug>`: ask to delete a room of the house, as its row's Delete Room… does, so a screenshot
+        /// shows the confirmation; nothing is deleted (decision 722).
+        var deleteRoom: String?
         /// `--piece-proposal <file.json>`: open a new piece's sheet with the file's `PieceFormProposal` applied, as if
         /// a model had proposed it, so a screenshot shows the marks without a model call.
         var pieceProposal: URL?
@@ -281,7 +284,7 @@
                 let others: [(Bool, String)] = [
                     (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
-                    (deletePiece != nil, "--delete-piece"),
+                    (deletePiece != nil, "--delete-piece"), (deleteRoom != nil, "--delete-room"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (roomType != nil, "--room-type"),
                     (selectItem != nil, "--select-item"), (selectItems != nil, "--select-items"),
@@ -326,7 +329,7 @@
                 let others: [(Bool, String)] = [
                     (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                     (move != nil, "--move"), (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"),
-                    (deletePiece != nil, "--delete-piece"),
+                    (deletePiece != nil, "--delete-piece"), (deleteRoom != nil, "--delete-room"),
                     (pieceProposal != nil, "--piece-proposal"), (piecePicker != nil, "--piece-picker"),
                     (setPiece != nil, "--set-piece"), (add != nil, "--add"), (importPath != nil, "--import"),
                     (annotate != nil, "--annotate"),
@@ -370,6 +373,7 @@
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                 (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
+                (deleteRoom != nil, "--delete-room"),
                 (pieceProposal != nil, "--piece-proposal"),
                 (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
                 (annotate != nil, "--annotate"),
@@ -397,6 +401,7 @@
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                 (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
+                (deleteRoom != nil, "--delete-room"),
                 (pieceProposal != nil, "--piece-proposal"),
                 (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
                 (annotate != nil, "--annotate"),
@@ -443,6 +448,7 @@
             let others: [(Bool, String)] = [
                 (compareAll, "--compare-all"), (improve, "--improve"), (styleGallery, "--style-gallery"),
                 (drag != nil, "--drag"), (editPiece != nil, "--edit-piece"), (deletePiece != nil, "--delete-piece"),
+                (deleteRoom != nil, "--delete-room"),
                 (pieceProposal != nil, "--piece-proposal"),
                 (piecePicker != nil, "--piece-picker"), (importPath != nil, "--import"),
                 (annotate != nil, "--annotate"),
@@ -528,6 +534,7 @@
                 case "--edit-piece": options.editPiece = try value(for: argument)
                 case "--piece-model": options.pieceModel = try value(for: argument)
                 case "--delete-piece": options.deletePiece = try value(for: argument)
+                case "--delete-room": options.deleteRoom = try value(for: argument)
                 case "--add":
                     let text = try value(for: argument)
                     guard let add = Add(text) else { throw .invalidValue(argument, text) }
@@ -688,6 +695,9 @@
                 if options.compareAll { throw .conflicting("--select-items", "--compare-all") }
             }
             try options.checkImportOptions()
+            if options.deleteRoom != nil && options.deletePiece != nil {
+                throw .conflicting("--delete-room", "--delete-piece")
+            }
             // `--reshow-sidebar` acts only before a screenshot is written (decision 416).
             if options.reshowsSidebar && options.screenshot == nil {
                 throw .conflicting("--reshow-sidebar", "without --screenshot")
