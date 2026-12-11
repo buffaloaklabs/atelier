@@ -110,7 +110,11 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                     continue
                 }
                 // Sizes first, so furniture left out for its size never claims its ID from a later one.
-                guard let width = furniture.width, let depth = furniture.depth else { continue }
+                // The reader lists a missing width or depth as a problem, handled above; this never skips silently.
+                guard let width = furniture.width, let depth = furniture.depth else {
+                    leaveOut("no width or depth")
+                    continue
+                }
                 var lengthProblems: [String] = []
                 for (label, value) in [("width", width), ("depth", depth)] where !isLength(value) {
                     lengthProblems.append("\(label) \(value) m is not a length above 0 and up to \(maximumWords)")
