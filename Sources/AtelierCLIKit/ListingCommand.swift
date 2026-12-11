@@ -260,7 +260,10 @@ public struct ListingCommand: AsyncParsableCommand {
                 let catalog = LocalProductCatalog(url: LocalProductCatalog.standardURL(environment: variables))
                 let pending: PendingGeneration
                 if let resume {
-                    guard let found = catalog.pendingGenerations(now: Date()).first(where: { $0.taskID == resume })
+                    guard
+                        let found = catalog.pendingGenerations(now: Date()).first(where: {
+                            $0.taskID == resume && !$0.isRetexture
+                        })
                     else {
                         console.error("No pending generation has the task ID \(resume).")
                         throw ExitCode(2)

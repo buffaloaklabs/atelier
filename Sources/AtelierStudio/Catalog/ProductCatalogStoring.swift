@@ -25,6 +25,8 @@ public protocol ProductCatalogStoring: Sendable {
     /// The pending generation for any of `identifiers` that has not expired by `now`; expired ones are removed.
     func pending(matching identifiers: [ProductIdentifier], now: Date) throws(CatalogError) -> PendingGeneration?
     func removePending(taskID: String) throws(CatalogError)
+    /// The retextures of entry `entryID` paid for and not yet downloaded, not expired by `now` (decision 568).
+    func pendingRetextures(of entryID: String, now: Date) throws(CatalogError) -> [PendingGeneration]
 }
 
 /// What a new catalog entry is made from; the store assigns the ID, the files and the dates.

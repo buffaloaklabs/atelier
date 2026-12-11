@@ -77,6 +77,8 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     public var finishes: [AppliedFinish]?
     /// Whether the piece's model was mirrored from the catalog's to its chosen hand (decision 541).
     public var mirrored: Bool?
+    /// The paid retexture the owner kept in place of the Mac's finish, when they did (decision 568).
+    public var retexture: RetextureRecord?
 
     public init(
         id: String,
@@ -94,7 +96,8 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         price: Money? = nil,
         selection: ProductSelection? = nil,
         finishes: [AppliedFinish]? = nil,
-        mirrored: Bool? = nil
+        mirrored: Bool? = nil,
+        retexture: RetextureRecord? = nil
     ) {
         self.id = id
         self.name = name
@@ -112,6 +115,7 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         self.selection = selection
         self.finishes = finishes
         self.mirrored = mirrored
+        self.retexture = retexture
     }
 }
 

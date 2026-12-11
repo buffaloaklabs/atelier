@@ -31,7 +31,7 @@ public enum ContractSchemas {
             DesignBrief.self, ProfileSource.self, Tendency.self, GuidanceEntry.self, ProfileSelection.self,
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
-            SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self,
+            SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -594,10 +594,11 @@ extension Piece: SchemaDescribed {
                 "selection": ProductSelection.reference,
                 "finishes": .array(items: AppliedFinish.reference, minItems: nil),
                 "mirrored": .boolean,
+                "retexture": RetextureRecord.reference,
             ],
             optional: [
                 "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
-                "selection", "finishes", "mirrored",
+                "selection", "finishes", "mirrored", "retexture",
             ],
             description: "A real product the owner may put in the house.")
     }
@@ -932,5 +933,18 @@ extension AppliedFinish: SchemaDescribed {
                 ]),
             ],
             description: "A finish applied to a piece's model on the Mac, and where its color came from.")
+    }
+}
+
+extension RetextureRecord: SchemaDescribed {
+    public static let schemaName = "RetextureRecord"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "service": .text, "requestID": .text, "cost": Money.reference, "at": .date, "prompt": .text,
+                "imageURL": .text,
+            ],
+            optional: ["imageURL"],
+            description: "A piece's model retextured by a paid service, kept in place of the Mac's own finish.")
     }
 }

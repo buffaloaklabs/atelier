@@ -133,3 +133,23 @@ extension AppliedFinish.Source: Codable {
         }
     }
 }
+
+/// A piece's model retextured by a paid service, kept in place of the Mac's own finish (decision 568): the service, its
+/// task, what it cost and when, the words it was given and the page's image of the fabric, when one was sent.
+public struct RetextureRecord: Codable, Sendable, Equatable {
+    public var service: String
+    public var requestID: String
+    public var cost: Money
+    public var at: Date
+    public var prompt: String
+    public var imageURL: String?
+
+    public init(service: String, requestID: String, cost: Money, at: Date, prompt: String, imageURL: String? = nil) {
+        self.service = service
+        self.requestID = requestID
+        self.cost = cost
+        self.at = at
+        self.prompt = prompt
+        self.imageURL = imageURL
+    }
+}

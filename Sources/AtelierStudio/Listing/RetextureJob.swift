@@ -1,0 +1,190 @@
+import AtelierCore
+import Foundation
+
+/// A paid retexture offered to the owner (decision 568): its price against the month's cap, what it asks for, and a
+/// retexture of the same piece with the same prompt paid for earlier and not yet downloaded, which is downloaded
+/// rather than paid for again.
+public struct RetextureOffer: Sendable, Equatable {
+    public var estimate: Money
+    public var monthToDate: Money
+    public var cap: Money
+    public var prompt: RetexturePrompt
+    public var quality: GenerationOptions.TextureQuality
+    public var earlier: PendingGeneration?
+
+    public init(
+        estimate: Money, monthToDate: Money, cap: Money, prompt: RetexturePrompt,
+        quality: GenerationOptions.TextureQuality = .standard, earlier: PendingGeneration? = nil
+    ) {
+        self.estimate = estimate
+        self.monthToDate = monthToDate
+        self.cap = cap
+        self.prompt = prompt
+        self.quality = quality
+        self.earlier = earlier
+    }
+}
+
+/// A retextured model, downloaded and prepared like any model (working and full levels), in the job's work folder; the
+/// catalog's original is untouched.
+public struct RetexturedModel: Sendable, Equatable {
+    public var working: URL
+    public var full: URL?
+    /// The turn that brings the model's front to +z: the original's, since the service keeps the frame it was sent.
+    public var frontTurnDegrees: Double
+    public var record: RetextureRecord
+
+    public init(working: URL, full: URL?, frontTurnDegrees: Double, record: RetextureRecord) {
+        self.working = working
+        self.full = full
+        self.frontTurnDegrees = frontTurnDegrees
+        self.record = record
+    }
+}
+
+/// Retry with Tripo… (decision 568): a catalog entry's original model retextured by a paid service, paid as a
+/// generation is (decisions 441, 443 and 453): the price and the month's spend shown first, the price reserved, a
+/// pending record written before the task is created and replaced by the task's, a refusal releasing the reservation,
+/// a lost answer kept as charged, and an interrupted task downloaded later without paying again.
+public actor RetextureJob {
+    public let entry: CatalogEntry
+    public let prompt: RetexturePrompt
+    private let services: ListingServices
+    private let workFolder: URL
+    private let now: @Sendable () -> Date
+
+    public init(
+        entry: CatalogEntry, prompt: RetexturePrompt, services: ListingServices, workFolder: URL,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.entry = entry
+        self.prompt = prompt
+        self.services = services
+        self.workFolder = workFolder
+        self.now = now
+    }
+
+    /// The price, the month's spend and cap, and any retexture of this entry with this prompt still pending.
+    public func offer(quality: GenerationOptions.TextureQuality = .standard) async throws(ListingFailure)
+        -> RetextureOffer
+    {
+        guard let retexturer = services.retexturer, let spending = services.spending else {
+            throw .generation(.noKey(.missing(.tripo)))
+        }
+        guard services.catalog.modelURL(for: entry) != nil else {
+            throw .modelUnusable("The piece's catalog entry has no model to retexture.")
+        }
+        let spent: Money
+        let cap: Money
+        do {
+            spent = try await spending.monthToDate()
+            cap = try await spending.cap()
+        } catch {
+            throw .catalog(error.description)
+        }
+        let earlier = (try? services.catalog.pendingRetextures(of: entry.id, now: now()))?.first {
+            $0.canRetry && $0.prompt == prompt.text
+        }
+        return RetextureOffer(
+            estimate: retexturer.estimate(quality), monthToDate: spent, cap: cap, prompt: prompt, quality: quality,
+            earlier: earlier)
+    }
+
+    /// The retexture the owner confirmed in `offer`: the earlier one downloaded when there is one, else a new one
+    /// paid for. Canceled after submission, the record and the reservation stay and `.canceledAfterCharge` is thrown.
+    public func run(_ offer: RetextureOffer, progress: @escaping @Sendable (GenerationProgress) -> Void = { _ in })
+        async throws(ListingFailure) -> RetexturedModel
+    {
+        guard let retexturer = services.retexturer, let spending = services.spending else {
+            throw .generation(.noKey(.missing(.tripo)))
+        }
+        if let earlier = offer.earlier {
+            return try await finish(earlier, retexturer: retexturer, progress: progress)
+        }
+        guard let original = services.catalog.modelURL(for: entry) else {
+            throw .modelUnusable("The piece's catalog entry has no model to retexture.")
+        }
+        let request = RetextureRequest(model: original, prompt: offer.prompt, quality: offer.quality)
+        let pending: PendingGeneration
+        do {
+            pending = try await RecordedSubmission.submit(
+                service: retexturer.service, imageName: offer.prompt.image?.lastPathComponent ?? "",
+                estimate: offer.estimate,
+                product: RecordedSubmission.Product(
+                    identifiers: entry.identifiers.compactMap(ProductIdentifier.init(key:)), name: entry.name,
+                    maker: entry.maker, productURL: entry.productURL),
+                retexture: RecordedSubmission.Retexture(entryID: entry.id, prompt: offer.prompt.text),
+                spending: spending, catalog: services.catalog, now: now()
+            ) { () async throws(GenerationError) -> SubmittedGeneration in
+                try await retexturer.submit(request)
+            }.pending
+        } catch {
+            switch error {
+            case .capReached(let sentence): throw .capReached(sentence)
+            case .spending(let reason): throw .catalog(reason)
+            case .notRecorded: throw .catalog(error.description)
+            case .refused(.canceled): throw .canceled
+            case .refused(let refusal): throw .generation(refusal)
+            case .outcomeUnknown(let unknown, _): throw .generation(unknown)
+            }
+        }
+        return try await finish(pending, retexturer: retexturer, progress: progress)
+    }
+
+    /// Waits for a submitted retexture, settles its cost by the record's reservation, prepares its model and removes
+    /// the record.
+    private func finish(
+        _ pending: PendingGeneration, retexturer: any ModelRetexturing,
+        progress: @escaping @Sendable (GenerationProgress) -> Void
+    ) async throws(ListingFailure) -> RetexturedModel {
+        let reservation = pending.ledgerReservationID.map {
+            SpendingReservation(id: $0, service: pending.service, estimate: pending.estimate)
+        }
+        let model: GeneratedModel
+        do {
+            model = try await retexturer.waitForRetexture(
+                SubmittedGeneration(taskID: pending.taskID, submittedAt: pending.submittedAt),
+                into: workFolder.appending(path: "retexture-\(pending.taskID)"), progress: progress)
+        } catch {
+            switch error {
+            case .canceled: throw .canceledAfterCharge
+            case .ended:
+                if let reservation, let spending = services.spending {
+                    await spending.settle(reservation, cost: Money(amount: 0, currency: "USD"))
+                }
+                try? services.catalog.removePending(taskID: pending.taskID)
+            case .expired:
+                if let reservation, let spending = services.spending {
+                    await spending.settle(reservation, cost: pending.estimate)
+                }
+                try? services.catalog.removePending(taskID: pending.taskID)
+            default: break
+            }
+            throw .generation(error)
+        }
+        if pending.settled != true, let reservation, let spending = services.spending {
+            await spending.settle(reservation, cost: model.cost)
+        }
+        let prepared: PreparedModelFile
+        do {
+            prepared = try await services.preparer.prepare(
+                file: model.file, workFolder: workFolder.appending(path: "retexture-levels-\(pending.taskID)"))
+        } catch {
+            // Paid and downloaded but unusable: the record stays, marked settled, so trying again charges nothing more.
+            var settledRecord = pending
+            settledRecord.settled = true
+            try? services.catalog.addPending(settledRecord)
+            throw .modelUnusable(error.description)
+        }
+        try? services.catalog.removePending(taskID: pending.taskID)
+        if let id = pending.ledgerReservationID {
+            try? services.catalog.removePending(taskID: "unconfirmed-\(id.uuidString.lowercased())")
+        }
+        let record = RetextureRecord(
+            service: retexturer.service, requestID: pending.taskID, cost: model.cost, at: now(),
+            prompt: pending.prompt ?? prompt.text, imageURL: prompt.imageSource)
+        return RetexturedModel(
+            working: prepared.working, full: prepared.full,
+            frontTurnDegrees: Angle.normalized(entry.frontTurnDegrees + model.frontTurnDegrees), record: record)
+    }
+}

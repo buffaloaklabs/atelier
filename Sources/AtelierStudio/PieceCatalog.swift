@@ -106,7 +106,7 @@ public struct PieceCatalog: Sendable {
             id: id, name: draft.name, maker: draft.maker, productURL: draft.productURL, kind: draft.kind,
             size: draft.size, modelFile: nil, notes: draft.notes, status: draft.status,
             catalogEntryID: draft.catalogEntryID, price: draft.price, selection: draft.selection,
-            finishes: draft.finishes, mirrored: draft.mirrored)
+            finishes: draft.finishes, mirrored: draft.mirrored, retexture: draft.retexture)
         list.pieces.append(piece)
         try write(list)
         return piece
@@ -378,6 +378,8 @@ public struct PieceDraft: Sendable, Equatable {
     public var mirrored: Bool?
     /// The finishes baked onto the piece's model from the page's selection (decision 547).
     public var finishes: [AppliedFinish]?
+    /// The paid retexture kept in place of the Mac's finish (decision 568).
+    public var retexture: RetextureRecord?
 
     public init(
         name: String, maker: String? = nil, productURL: String? = nil, kind: FurnitureKind, size: ItemSize,

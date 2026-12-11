@@ -30,6 +30,20 @@ public struct PendingGeneration: Codable, Sendable, Equatable {
     public var settled: Bool?
     /// The hand the photo's words named, which the generated model shows; absent when they named none (decision 543).
     public var photoHand: Handedness?
+    /// What was paid for: absent for a generation from a photo, `retexture` for a catalog entry's model retextured
+    /// (decision 568), which no import of the product ever takes for its model.
+    public var purpose: Purpose?
+    /// The catalog entry whose model a retexture paints; absent for a generation.
+    public var entryID: String?
+    /// The words a retexture was given, so trying the same again downloads it rather than paying twice.
+    public var prompt: String?
+
+    public enum Purpose: String, Codable, Sendable, Equatable {
+        case retexture
+    }
+
+    /// Whether the record is a retexture's rather than a generation's.
+    public var isRetexture: Bool { purpose == .retexture }
 
     public init(
         taskID: String, service: String, identifiers: [ProductIdentifier], name: String, maker: String?,
