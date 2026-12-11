@@ -113,7 +113,7 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                 guard let width = furniture.width, let depth = furniture.depth else { continue }
                 var lengthProblems: [String] = []
                 for (label, value) in [("width", width), ("depth", depth)] where !isLength(value) {
-                    lengthProblems.append("\(label) \(value) m is not a length above 0 and up to 6 m")
+                    lengthProblems.append("\(label) \(value) m is not a length above 0 and up to \(maximumWords)")
                 }
                 guard lengthProblems.isEmpty else {
                     leaveOut(lengthProblems.joined(separator: ", "))
@@ -136,6 +136,11 @@ public struct MagicPlanFurniture: Sendable, Equatable {
     private static func nonEmpty(_ text: String?) -> String? {
         guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
         return trimmed
+    }
+
+    /// `PieceForm.maximumMeters` in words, "6 m", so the text follows the limit.
+    static var maximumWords: String {
+        "\(PieceForm.maximumMeters.formatted(.number.precision(.fractionLength(0...2)).locale(Locale(identifier: "en_US")))) m"
     }
 
     /// Finite, above zero and at most `PieceForm.maximumMeters`, so the piece sheet can edit it.

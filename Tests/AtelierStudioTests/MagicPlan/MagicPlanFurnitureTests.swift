@@ -107,7 +107,7 @@ final class MagicPlanFurnitureTests {
         #expect(reasons[0].contains("no width"))
         #expect(reasons[1].contains("is not a finite number"))
         #expect(reasons[2].contains("depth 0.0 m is not a length"))
-        #expect(reasons[3].contains("width 7.0 m is not a length"))
+        #expect(reasons[3].contains("width 7.0 m is not a length above 0 and up to 6 m"))
         #expect(reasons[4].contains("no type"))
         #expect(reasons[5].contains("no ID MagicPlan keeps"))
         #expect(reasons.allSatisfy { $0.hasPrefix("Floor 1, Made-up Den: furniture ") && $0.hasSuffix("; left out.") })
