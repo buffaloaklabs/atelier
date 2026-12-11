@@ -113,6 +113,18 @@ final class MagicPlanFurnitureTests {
         #expect(reasons.allSatisfy { $0.hasPrefix("Floor 1, Made-up Den: furniture ") && $0.hasSuffix("; left out.") })
     }
 
+    @Test func furnitureLeftOutForItsSizeDoesNotClaimItsID() throws {
+        let furniture = try MagicPlanFurniture.read(
+            planXML: plan(
+                room: """
+                    <furniture symbolInstance="F-1-1" width="0" depth="0.8"/>
+                    <furniture symbolInstance="F-1-1" width="0.85" depth="0.8"/>
+                    """))
+        #expect(furniture.items.map(\.furnitureID) == ["uid-1"])
+        #expect(furniture.problems.count == 1)
+        #expect(furniture.problems[0].contains("width 0.0 m is not a length"))
+    }
+
     @Test func theRoomsAreNamedAsTheRoomImporterNamesThem() throws {
         let data = try traps()
         let file = try MagicPlanPlanFile(data: data)

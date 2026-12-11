@@ -109,10 +109,7 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                     leaveOut("an ID longer than \(Piece.MagicPlanOrigin.maximumIDLength) characters")
                     continue
                 }
-                guard seen.insert(furnitureID).inserted else {
-                    leaveOut("the ID of furniture read before it")
-                    continue
-                }
+                // Sizes first, so furniture left out for its size never claims its ID from a later one.
                 guard let width = furniture.width, let depth = furniture.depth else { continue }
                 var lengthProblems: [String] = []
                 for (label, value) in [("width", width), ("depth", depth)] where !isLength(value) {
@@ -120,6 +117,10 @@ public struct MagicPlanFurniture: Sendable, Equatable {
                 }
                 guard lengthProblems.isEmpty else {
                     leaveOut(lengthProblems.joined(separator: ", "))
+                    continue
+                }
+                guard seen.insert(furnitureID).inserted else {
+                    leaveOut("the ID of furniture read before it")
                     continue
                 }
                 items.append(
