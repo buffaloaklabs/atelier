@@ -163,6 +163,25 @@ final class HeadsetModelTests {
         #expect(model.anotherRoomLine == AlignmentText.anotherRoom(other.room.name))
     }
 
+    /// Walls seen are fitted off the main actor, and another room's line clears once that room is anchored
+    /// (decision 533).
+    @Test func wallsAreFittedAndAnAnchoredRoomClearsItsLine() async throws {
+        let model = model()
+        let session = try await paired(model)
+        let (first, files) = try await scene()
+        try await session.send(first, files: files)
+        #expect(try await eventually { model.scene != nil })
+        let (other, otherFiles) = try await scene("bedroom-rect")
+        try await session.send(other, files: otherFiles)
+        #expect(try await eventually { model.scene?.message.room.id == "bedroom-rect" })
+        #expect(model.anotherRoomLine != nil)
+        model.wallsDetected(AlignmentSessionTests.seen(other.room))
+        #expect(try await eventually { model.alignment.showsPieces })
+        model.alignment.accept()
+        model.alignment.accept()
+        #expect(model.anotherRoomLine == nil)
+    }
+
     @Test func anInvalidLayoutShowsItsLine() async throws {
         let model = model()
         let session = try await paired(model)

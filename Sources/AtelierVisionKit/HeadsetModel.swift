@@ -29,7 +29,12 @@ public final class HeadsetModel {
     public private(set) var pairedMacName: String?
     public private(set) var scene: CompleteScene?
     public private(set) var pieces: [PlacedPiece] = []
-    public var alignment = AlignmentSession()
+    public var alignment = AlignmentSession() {
+        didSet {
+            // Another room's line holds until that room is anchored (decision 533).
+            if case .anchored = alignment.phase { anotherRoomLine = nil }
+        }
+    }
     public private(set) var missingModelsLine: String?
     /// Why the headset cannot listen now; it keeps trying.
     public private(set) var networkLine: String?
@@ -69,7 +74,8 @@ public final class HeadsetModel {
                     await self?.handle(event)
                 }
             }
-            if let saved = sceneStore.load() { await show(saved: saved.message) }
+            // A scene the Mac sent meanwhile is newer than the saved one (decision 533).
+            if scene == nil, let saved = sceneStore.load() { await show(saved: saved.message) }
         }
         do {
             try await server.start()
@@ -172,6 +178,7 @@ public final class HeadsetModel {
         for model in message.models {
             if let url = await cache.url(for: model.digest) { files[model.itemID] = url }
         }
+        guard scene == nil else { return }
         apply(CompleteScene(message: message, modelFiles: files))
         missingModelsLine = files.count < message.models.count ? Self.missingModelsWords : nil
         statusLine = "Showing \(message.layoutName)" + (invalidLine.map { ". " + $0 } ?? ".")
