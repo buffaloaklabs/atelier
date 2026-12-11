@@ -1,0 +1,59 @@
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// A row's hint and VoiceOver label (decision 610), and the line paid generations wait in (decision 611).
+struct ImportRowStatusTests {
+    @Test func hintsSayTheStepInAFewWords() {
+        #expect(ImportRowText.hint(.waiting) == nil)
+        #expect(ImportRowText.hint(.working("Reading the page…")) == "Reading the page…")
+        #expect(ImportRowText.hint(.generating(fraction: 0.42)) == "Generating · 42%")
+        #expect(ImportRowText.hint(.generating(fraction: nil)) == "Generating…")
+        #expect(ImportRowText.hint(.retexturing(fraction: 1.4)) == "Retexturing · 100%")
+        #expect(ImportRowText.hint(.waitingToGenerate) == "Waiting to generate")
+        #expect(ImportRowText.hint(.needsYou(.choosePhoto)) == "Choose a photo to generate from")
+        #expect(ImportRowText.hint(.needsYou(.readyToPlace)) == "Ready to place")
+        #expect(ImportRowText.hint(.failed(hint: "Couldn't read the page", reason: "x")) == "Couldn't read the page")
+    }
+
+    @Test func theLabelNamesTheStateInWords() {
+        #expect(
+            ImportRowText.accessibilityLabel(name: "Made-Up Chair", status: .needsYou(.choosePhoto), detail: nil)
+                == "Made-Up Chair, Needs you, Choose a photo to generate from")
+        #expect(
+            ImportRowText.accessibilityLabel(name: "Made-Up Chair", status: .waiting, detail: "Sent today")
+                == "Made-Up Chair, Waiting, Sent today")
+        // The state's name is not said twice.
+        #expect(
+            ImportRowText.accessibilityLabel(name: "Chair", status: .waitingToGenerate, detail: nil)
+                == "Chair, Waiting to generate")
+    }
+
+    @Test func failuresHaveShortHints() {
+        #expect(ImportRowText.failureHint(.pageUnreadable("long reason")) == "Couldn't read the page")
+        #expect(ImportRowText.failureHint(.capReached("cap")) == "This month's cap is reached")
+        #expect(ImportRowText.failureHint(.generation(.timedOut)) == "Generation failed")
+    }
+
+    @Test func atMostTheLimitRunAndTheRestWaitInOrder() {
+        var line = GenerationLine<Int>(limit: 2)
+        #expect(line.request(1) && line.request(2))
+        #expect(!line.request(3) && !line.request(4))
+        #expect(line.position(of: 3) == 1 && line.position(of: 4) == 2)
+        // Asking again changes nothing.
+        #expect(line.request(1) && !line.request(3) && line.waiting == [3, 4])
+        #expect(line.finish(1) == [3])
+        #expect(line.running == [2, 3] && line.waiting == [4])
+        // Taking one out of line starts nothing and costs nothing.
+        #expect(line.finish(4).isEmpty)
+        #expect(line.finish(2).isEmpty && line.finish(3).isEmpty)
+        #expect(line.running.isEmpty && line.waiting.isEmpty)
+    }
+
+    @Test func theStandardLimitIsThree() {
+        var line = GenerationLine<Int>()
+        #expect(line.limit == 3)
+        #expect([1, 2, 3, 4].map { line.request($0) } == [true, true, true, false])
+    }
+}

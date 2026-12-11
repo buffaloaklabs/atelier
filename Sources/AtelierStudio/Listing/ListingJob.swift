@@ -126,6 +126,8 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
     case canceled
     case catalog(String)
     case modelUnusable(String)
+    /// A generation of this product is pending already, so none is submitted (decision 612): the search waits for it.
+    case alreadyGenerating
 
     /// What a page with no product to read leaves the owner, which `noProduct` says after its reason.
     public static let fallback =
@@ -143,6 +145,8 @@ public enum ListingFailure: Error, Sendable, Equatable, CustomStringConvertible 
         case .canceled: "Canceled."
         case .catalog(let reason): reason
         case .modelUnusable(let reason): reason
+        case .alreadyGenerating:
+            "A model of this product is being generated already; Drawing Room uses it rather than pay again."
         }
     }
 }
@@ -223,11 +227,14 @@ public actor ListingJob {
 
     // MARK: Finding a model
 
-    /// Finds the product's model in order; `progress` says what it is doing. With `pastSamePage`, an entry from the same
-    /// page the owner passed over is not offered again.
-    public func findModel(pastSamePage: Bool = false, progress: @escaping @Sendable (String) -> Void = { _ in }) async
-        -> ModelSearch
-    {
+    /// Finds the product's model in order; `progress` says what it is doing, and `generationProgress` how the download
+    /// of a generation paid for earlier goes (decision 613). With `pastSamePage`, an entry from the same page the owner
+    /// passed over is not offered again.
+    public func findModel(
+        pastSamePage: Bool = false,
+        progress: @escaping @Sendable (String) -> Void = { _ in },
+        generationProgress: @escaping @Sendable (GenerationProgress) -> Void = { _ in }
+    ) async -> ModelSearch {
         var notes: [String] = []
         let identifiers = identifiers
         // 1. The catalog.
@@ -256,7 +263,7 @@ public actor ListingJob {
             }
             progress("Downloading the model generated earlier…")
             do {
-                let entry = try await finish(pending: pending, generator: generator)
+                let entry = try await finish(pending: pending, generator: generator, progress: generationProgress)
                 return ModelSearch(result: .generatedEarlier(entry), notes: notes)
             } catch {
                 switch error {
@@ -435,6 +442,11 @@ public actor ListingJob {
         guard let generator = services.generator, let spending = services.spending else {
             throw .generation(.noKey(.missing(.tripo)))
         }
+        // Another import of the product may have paid since this one's offer: never a second generation while one may
+        // still be charged (decisions 453 and 612).
+        if !identifiers.isEmpty, (try? services.catalog.pending(matching: identifiers, now: now())) != nil {
+            throw .alreadyGenerating
+        }
         let pending: PendingGeneration
         do {
             pending = try await RecordedSubmission.submit(
@@ -487,7 +499,7 @@ public actor ListingJob {
     }
 
     /// Why a pending generation cannot be downloaded again.
-    static func unfinishableReason(_ pending: PendingGeneration) -> String {
+    public static func unfinishableReason(_ pending: PendingGeneration) -> String {
         if !pending.isConfirmed {
             return "Tripo's answer to the request was lost, so the task cannot be found; it is counted as charged."
         }
