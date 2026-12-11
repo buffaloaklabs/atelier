@@ -57,6 +57,8 @@
         case noMeshes
         case unwritable(String)
         case canceled
+        /// A model Drawing Room cannot mirror correctly, with the sentence that says why (decision 557).
+        case cannotMirror(String)
 
         public var description: String {
             switch self {
@@ -64,6 +66,7 @@
             case .noMeshes: "The model has no meshes."
             case .unwritable(let reason): "The finished model could not be written: \(reason)"
             case .canceled: "Canceled."
+            case .cannotMirror(let sentence): sentence
             }
         }
     }
@@ -151,6 +154,13 @@
                 SIMD4(shift, 1),
             ])
 
+            // Instances share their meshes with every copy, and a point instancer places copies by its own
+            // transforms; neither is mirrored here, so a model with them is refused rather than half mirrored.
+            if !stage.descendants(where: .isInstance).isEmpty
+                || stage.allDescendants.contains(where: { $0.isSchema(USDToken("PointInstancer")) })
+            {
+                throw .cannotMirror("The model is built from instanced parts, which Drawing Room cannot mirror.")
+            }
             var meshes = 0
             for prim in stage.allDescendants where prim.isSchema(USDToken("Mesh")) {
                 guard let points: USDArray<USDValue.Vec3f> = prim.attribute(named: USDToken("points")).value(),
@@ -190,6 +200,10 @@
                 }
             }
             guard meshes > 0 else { throw .noMeshes }
+            // A stored bound over children no longer matches either.
+            for prim in stage.allDescendants where prim.hasAttribute(named: USDToken("extentsHint")) {
+                _ = prim.attribute(named: USDToken("extentsHint")).clear()
+            }
             do {
                 try stage.save()
             } catch {
@@ -233,6 +247,7 @@
                     }
                     continue
                 }
+                // A face-varying value that cannot be reversed would sit on the wrong corners: refused (decision 557).
                 if let values: USDArray<USDValue.Vec2f> = attribute.value(), let flipped = reversed(Array(values)) {
                     attribute.setValue(USDArray(flipped))
                 } else if let values: USDArray<USDValue.Vec3f> = attribute.value(),
@@ -241,6 +256,10 @@
                     attribute.setValue(USDArray(flipped))
                 } else if let values: USDArray<Float> = attribute.value(), let flipped = reversed(Array(values)) {
                     attribute.setValue(USDArray(flipped))
+                } else {
+                    throw .cannotMirror(
+                        "The model's \(name.replacingOccurrences(of: "primvars:", with: "")) values cannot be mirrored "
+                            + "with it, so it was not mirrored.")
                 }
             }
         }

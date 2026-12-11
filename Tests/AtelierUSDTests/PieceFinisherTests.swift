@@ -52,6 +52,53 @@
             #expect(PieceModelCheck.outsideReferences(of: result.url).isEmpty)
         }
 
+        /// A layer of one quad under a group with an `extentsHint`, its coordinates written as `texCoord2f[]`, and
+        /// `extra` added to the mesh.
+        private static func quad(extra: String = "", in folder: URL) throws -> URL {
+            let url = folder.appending(path: "quad.usda")
+            try """
+            #usda 1.0
+            (
+                defaultPrim = "Root"
+                metersPerUnit = 1
+                upAxis = "Y"
+            )
+            def Xform "Root"
+            {
+                float3[] extentsHint = [(0, 0, 0), (1, 0, 1)]
+                def Mesh "Quad"
+                {
+                    int[] faceVertexCounts = [4]
+                    int[] faceVertexIndices = [0, 1, 2, 3]
+                    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 0, 1), (0, 0, 1)]
+                    texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (interpolation = "faceVarying")
+                    \(extra)
+                }
+            }
+            """.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        }
+
+        /// `texCoord2f[]` coordinates are reversed with the faces, and the parent's `extentsHint` is cleared; a
+        /// face-varying value that cannot be reversed, or an instanced part, refuses the mirror (decision 557).
+        @Test func mirroringReversesTexCoordsAndRefusesWhatItCannot() throws {
+            let folder = try temporaryDirectory()
+            let quad = try Self.quad(in: folder)
+            try PieceFinisher.mirror(layerAt: quad, frontTurnDegrees: 0)
+            let stage = try USDStage.open(quad)
+            let mesh = stage.prim(at: USDLayer.Path("/Root/Quad"))
+            let st: USDArray<USDValue.Vec2f> = try #require(mesh.attribute(named: USDToken("primvars:st")).value())
+            #expect(st.map(\.x) == [0, 1, 1, 0] && st.map(\.y) == [1, 1, 0, 0])
+            let root = stage.prim(at: USDLayer.Path("/Root"))
+            let hint: USDArray<USDValue.Vec3f>? = root.attribute(named: USDToken("extentsHint")).value()
+            #expect(hint == nil)
+
+            let other = try temporaryDirectory()
+            let labeled = try Self.quad(
+                extra: #"int[] primvars:label = [1, 2, 3, 4] (interpolation = "faceVarying")"#, in: other)
+            #expect(throws: PieceFinishError.self) { try PieceFinisher.mirror(layerAt: labeled, frontTurnDegrees: 0) }
+        }
+
         @Test func mirroringKeepsFacesOutward() throws {
             let folder = try temporaryDirectory()
             let source = try Self.sectional(frontTurn: 90, in: folder)
