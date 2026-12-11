@@ -2,6 +2,7 @@
     import AtelierCore
     import AtelierStudio
     import Foundation
+    import Synchronization
     import Testing
 
     @testable import AtelierStudioUI
@@ -226,6 +227,18 @@
             #expect(model.anchoredSession == nil)
             #expect(viewer.stops == 1)
             #expect(!model.hasSendSession)
+        }
+
+        @Test func quittingClosesTheSessionThenReplies() async throws {
+            let (model, viewer) = try await onAir()
+            let replied = Mutex<Bool?>(nil)
+            let answer = StudioQuit.shouldTerminate(
+                model: model, services: StudioServices(), confirm: { _ in false },
+                reply: { quit in replied.withLock { $0 = quit } })
+            #expect(answer == .terminateLater)
+            for _ in 0..<500 where replied.withLock({ $0 }) == nil { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(replied.withLock { $0 } == true)
+            #expect(viewer.stops == 1)
         }
 
         @Test func anchoredWordsAreTheSheets() {

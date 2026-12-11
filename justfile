@@ -236,6 +236,12 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-send --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --spatial-preview none
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-sent --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --spatial-preview connected
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-send-invalid --fixture-house "$house" --room living-rect --layout chair-in-door-swing --send-to-vision-pro --spatial-preview none
+        # The anchored destination over a made-up headset (`--anchored-viewer`, decision 527): pairing, the session on,
+        # no headset found, and the toolbar's item with the sheet closed.
+        ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored-pairing --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer unpaired
+        ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer paired
+        ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored-none --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer none
+        ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-anchored-on --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --anchored-viewer paired --dismiss-send
         # A house with no rooms, nothing selected: no house named, so the app makes one in a fresh data directory under
         # `build/`, never the owner's (decision 390).
         ATELIER_DATA_DIR="$PWD/build/empty-house-shot" shot empty-house
