@@ -45,32 +45,107 @@ public struct AlignmentSession: Sendable, Equatable {
     /// Why the last two corners were refused; nil once another is pinched.
     public private(set) var cornerError: CornerAlignmentError?
 
+    /// Bumped by every change a running fit would not see: new walls, another room or its geometry, aligning again.
+    /// A fit's result is applied only under the version it was asked for (decision 533).
+    public private(set) var fitVersion = 0
+
     public init() {}
 
-    /// A room arrived. The same room keeps the step the owner is on; another starts aligning again, or waits for its
-    /// remembered anchor.
-    public mutating func received(_ room: Room, rememberedAnchor: Bool) {
+    /// One automatic fit to run off the main actor: `run()` it, then hand its result to `apply(_:version:)`.
+    public struct FitJob: Sendable {
+        public var plan: AlignmentPlan
+        public var walls: [DetectedWall]
+        public var version: Int
+
+        public func run() -> AlignmentFit {
+            RoomAlignment.fit(plan: plan, detected: walls)
+        }
+    }
+
+    /// A room arrived. The same room keeps the step the owner is on, and when its geometry changed while aligning,
+    /// fits again at once; another starts aligning again, over the walls already seen (they are the world's, not the
+    /// room's), or waits for its remembered anchor. Returns the fit to run, if any.
+    @discardableResult
+    public mutating func received(_ room: Room, rememberedAnchor: Bool) -> FitJob? {
         if room.id == roomID, phase != .noRoom {
+            let changed = room != self.room
             self.room = room
-            return
+            guard changed else { return nil }
+            fitVersion += 1
+            return fitJob()
         }
         roomID = room.id
         self.room = room
-        detectedWalls = []
         cornerError = nil
+        fitVersion += 1
         phase = rememberedAnchor ? .waitingForAnchor : .fitting(nil)
+        return fitJob()
     }
 
-    /// The walls the headset sees now. While fitting, the fit runs again over them; a room that fits more than one way
-    /// offers its turns.
-    public mutating func detected(_ walls: [DetectedWall]) {
+    /// The walls the headset sees now; returns the fit to run over them while fitting or choosing a turn.
+    @discardableResult
+    public mutating func record(_ walls: [DetectedWall]) -> FitJob? {
         detectedWalls = walls
-        guard case .fitting = phase, let room else { return }
-        let fit = RoomAlignment.fit(plan: AlignmentPlan(room: room), detected: walls)
-        if case .ambiguous(let alternatives) = fit.confidence, !alternatives.isEmpty {
-            phase = .choosingTurn(alternatives: alternatives, index: 0)
-        } else {
-            phase = .fitting(fit)
+        fitVersion += 1
+        return fitJob()
+    }
+
+    /// A fit's result, applied only when nothing changed since it was asked for. While choosing a turn the fit goes
+    /// on: a confident fit ends the choice, and an ambiguous one replaces the turns, keeping the one shown when their
+    /// number is the same; anything else leaves the choice as it is.
+    public mutating func apply(_ fit: AlignmentFit, version: Int) {
+        guard version == fitVersion else { return }
+        let ambiguous: [AlignmentTransform]? = {
+            if case .ambiguous(let alternatives) = fit.confidence, !alternatives.isEmpty { return alternatives }
+            return nil
+        }()
+        switch phase {
+        case .fitting:
+            if let ambiguous {
+                phase = .choosingTurn(alternatives: ambiguous, index: 0)
+            } else {
+                phase = .fitting(fit)
+            }
+        case .choosingTurn(let old, let index):
+            if let ambiguous {
+                phase = .choosingTurn(alternatives: ambiguous, index: ambiguous.count == old.count ? index : 0)
+            } else if fit.confidence == .confident {
+                phase = .fitting(fit)
+            }
+        default:
+            return
+        }
+    }
+
+    /// The walls the headset sees now, fitted at once: `record` and `apply` in one step, for tests and callers that
+    /// may wait.
+    public mutating func detected(_ walls: [DetectedWall]) {
+        if let job = record(walls) { apply(job.run(), version: job.version) }
+    }
+
+    /// Align Again: back to the automatic fit, from a room anchored, waiting for its anchor, lost, being confirmed, or
+    /// waiting for its two corners (decision 533). Returns the fit to run over the walls already seen.
+    @discardableResult
+    public mutating func realign() -> FitJob? {
+        switch phase {
+        case .waitingForAnchor, .trackingLost, .anchored, .confirming, .corners:
+            cornerError = nil
+            fitVersion += 1
+            phase = .fitting(nil)
+            return fitJob()
+        default:
+            return nil
+        }
+    }
+
+    /// The fit to run now, when fitting or choosing a turn and some wall is seen.
+    private func fitJob() -> FitJob? {
+        guard let room, !detectedWalls.isEmpty else { return nil }
+        switch phase {
+        case .fitting, .choosingTurn:
+            return FitJob(plan: AlignmentPlan(room: room), walls: detectedWalls, version: fitVersion)
+        default:
+            return nil
         }
     }
 

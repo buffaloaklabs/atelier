@@ -108,6 +108,106 @@ struct AlignmentSessionTests {
         #expect(session.phase == .confirming(alternatives[truthIndex], cornerCheck: nil))
     }
 
+    /// Two walls, one with the door, fit as well turned half round (the door falls on a wall not seen); once every wall
+    /// is seen the fit is sure, and the choice ends (decision 533).
+    @Test func aChoiceOfTurnsGoesOnFitting() throws {
+        let room = try Self.room()
+        var session = AlignmentSession()
+        session.received(room, rememberedAnchor: false)
+        session.detected(Self.seen(room, only: ["wall-4", "wall-1"]))
+        guard case .choosingTurn(let first, _) = session.phase else {
+            Issue.record("\(session.phase)")
+            return
+        }
+        #expect(first.count >= 2)
+        session.chooseNextTurn()
+        session.detected(Self.seen(room, only: ["wall-4", "wall-1"]))
+        if case .choosingTurn(let again, let index) = session.phase, again.count == first.count {
+            #expect(index == 1 % first.count)
+        }
+        session.detected(Self.seen(room))
+        guard case .fitting(let fit?) = session.phase else {
+            Issue.record("\(session.phase)")
+            return
+        }
+        #expect(fit.confidence == .confident)
+        #expect(Self.near(try #require(fit.best), Self.truth, in: room, within: 0.03))
+    }
+
+    /// A fit asked for before newer walls, another room or Align Again is dropped (decision 533).
+    @Test func aStaleFitIsDropped() throws {
+        let room = try Self.room()
+        var session = AlignmentSession()
+        session.received(room, rememberedAnchor: false)
+        let oldJob = session.record(Self.seen(room, only: ["wall-1"]))
+        let old = try #require(oldJob)
+        let newJob = session.record(Self.seen(room))
+        let new = try #require(newJob)
+        session.apply(old.run(), version: old.version)
+        #expect(session.phase == .fitting(nil))
+        session.apply(new.run(), version: new.version)
+        #expect(session.showsPieces)
+    }
+
+    /// Align Again goes back to the fit from anchored, confirming, waiting for an anchor and lost (decision 533).
+    @Test func alignAgainStartsTheFitOver() throws {
+        let room = try Self.room()
+        var session = AlignmentSession()
+        session.received(room, rememberedAnchor: true)
+        #expect(session.phase == .waitingForAnchor)
+        let noWalls = session.realign()
+        #expect(noWalls == nil)
+        #expect(session.phase == .fitting(nil))
+        session.detected(Self.seen(room))
+        session.accept()
+        guard case .confirming = session.phase else {
+            Issue.record("\(session.phase)")
+            return
+        }
+        session.useTwoCorners()
+        guard case .corners = session.phase else {
+            Issue.record("Use Two Corners is offered while confirming: \(session.phase)")
+            return
+        }
+        session.realign().map { session.apply($0.run(), version: $0.version) }
+        session.accept()
+        session.accept()
+        session.anchorTracked(false)
+        guard case .trackingLost = session.phase else {
+            Issue.record("\(session.phase)")
+            return
+        }
+        let again = session.realign()
+        let job = try #require(again)
+        #expect(session.phase == .fitting(nil))
+        session.apply(job.run(), version: job.version)
+        #expect(session.showsPieces)
+        session.accept()
+        session.accept()
+        let fromAnchored = session.realign()
+        #expect(fromAnchored != nil)
+    }
+
+    /// Another room keeps the walls seen, which are the world's, and fits them at once; the same room changed fits
+    /// again at once (decision 533).
+    @Test func anotherOrAChangedRoomFitsAtOnce() throws {
+        let room = try Self.room()
+        var session = AlignmentSession()
+        session.received(room, rememberedAnchor: false)
+        session.record(Self.seen(room, only: ["wall-1"]))
+        let walls = session.detectedWalls
+        let another = session.received(try Self.room("bedroom-rect"), rememberedAnchor: false)
+        #expect(another != nil)
+        #expect(session.detectedWalls == walls)
+        session.received(room, rememberedAnchor: false)
+        let same = session.received(room, rememberedAnchor: false)
+        #expect(same == nil)
+        var moved = room
+        moved.ceilingHeight += 0.1
+        let changed = session.received(moved, rememberedAnchor: false)
+        #expect(changed != nil)
+    }
+
     @Test func twoCornersAlignAndWarnOfAMismatch() throws {
         let room = try Self.room()
         var session = AlignmentSession()

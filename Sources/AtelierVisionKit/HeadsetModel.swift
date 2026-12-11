@@ -186,11 +186,32 @@ public final class HeadsetModel {
         missingModelsLine = nil
         let room = complete.message.room
         // The same room keeps the alignment's step; another aligns again, or waits for its remembered anchor.
-        alignment.received(room, rememberedAnchor: anchors.anchor(forRoom: room.id) != nil)
+        let job = alignment.received(room, rememberedAnchor: anchors.anchor(forRoom: room.id) != nil)
         if let previousRoomID, previousRoomID != room.id, alignment.phase != .waitingForAnchor {
             anotherRoomLine = AlignmentText.anotherRoom(room.name)
         } else if previousRoomID != room.id {
             anotherRoomLine = nil
+        }
+        runFit(job)
+    }
+
+    /// The walls the headset sees now, fitted off the main actor (decision 533).
+    public func wallsDetected(_ walls: [DetectedWall]) {
+        runFit(alignment.record(walls))
+    }
+
+    /// Align Again: the automatic fit from the start, over the walls already seen (decision 533).
+    public func realign() {
+        runFit(alignment.realign())
+    }
+
+    /// Runs `job`'s fit in a detached task and applies its result here, where `apply` drops it if anything changed
+    /// meanwhile.
+    private func runFit(_ job: AlignmentSession.FitJob?) {
+        guard let job else { return }
+        Task {
+            let fit = await Task.detached(priority: .userInitiated) { job.run() }.value
+            alignment.apply(fit, version: job.version)
         }
     }
 

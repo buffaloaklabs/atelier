@@ -10,6 +10,11 @@ struct AlignmentPanel: View {
     let model: HeadsetModel
     let tracking: RoomTracking
     @State private var failure: String?
+    /// Whether the room has waited long for its anchor, so Align Again is offered.
+    @State private var waitedLong = false
+
+    /// How long a room waits for its remembered anchor before Align Again is offered (decision 533).
+    static let anchorPatience: Duration = .seconds(10)
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -21,6 +26,20 @@ struct AlignmentPanel: View {
         .padding(24)
         .frame(width: 460)
         .glassBackgroundEffect()
+        .task(id: isWaitingForAnchor) {
+            waitedLong = false
+            guard isWaitingForAnchor else { return }
+            try? await Task.sleep(for: Self.anchorPatience)
+            if !Task.isCancelled { waitedLong = true }
+        }
+    }
+
+    private var isWaitingForAnchor: Bool {
+        model.alignment.phase == .waitingForAnchor
+    }
+
+    private var alignAgain: some View {
+        Button("Align Again") { model.realign() }
     }
 
     private var lines: [String] {
@@ -37,6 +56,7 @@ struct AlignmentPanel: View {
             Text("Send a room from Drawing Room on your Mac.")
         case .waitingForAnchor:
             Text("Looking for where you placed this room. Look around it.")
+            if waitedLong { alignAgain }
         case .fitting(let fit):
             Text(AlignmentText.fitWords(fit))
             HStack {
@@ -58,17 +78,26 @@ struct AlignmentPanel: View {
             }
             if let error = model.alignment.cornerError { Text(AlignmentText.cornerError(error)) }
             if let room = model.alignment.room { CornerPlan(room: room, pair: pair) }
+            alignAgain
         case .confirming(_, let check):
             if let check, let words = AlignmentText.cornerCheck(check) { Text(words) }
             Text("Nudge the room until it lines up, then Accept.")
             NudgePad { step in
                 model.alignment.nudge(step, facing: tracking.facing() ?? Vec2(x: 0, z: -1))
             }
-            Button("Accept") { Task { await anchor() } }
+            HStack {
+                Button("Accept") { Task { await anchor() } }
+                twoCorners
+                alignAgain
+            }
         case .anchored:
-            Button("Adjust") { adjust() }
+            HStack {
+                Button("Adjust") { adjust() }
+                alignAgain
+            }
         case .trackingLost:
             Text(AlignmentText.trackingLost)
+            alignAgain
         }
     }
 

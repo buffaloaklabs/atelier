@@ -151,7 +151,7 @@ final class RoomTracking {
             return
         }
         lastWallsSent = Date()
-        model.alignment.detected(Array(walls.values))
+        model.wallsDetected(Array(walls.values))
     }
 
     private func mesh(_ update: AnchorUpdate<MeshAnchor>) async {
