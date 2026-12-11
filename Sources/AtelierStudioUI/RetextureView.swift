@@ -71,7 +71,7 @@
                     picture(comparison.local, "Drawing Room's finish")
                     picture(comparison.retextured, "Tripo's texture")
                 }
-                Text("Tripo's cost \(comparison.record.cost.words). Keep one; the other is dropped.")
+                Text("Tripo charged \(comparison.record.cost.words). Keep one; the other is dropped.")
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             }
