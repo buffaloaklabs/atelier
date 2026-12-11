@@ -89,7 +89,7 @@
         var sessionEnded: (@MainActor (String?) -> Void)?
         /// When true, each send waits until `releaseSends()`.
         var holdsSends = false
-        private var heldSends: [CheckedContinuation<Void, Never>] = []
+        private var heldSends: [CheckedContinuation<Bool, Never>] = []
 
         init(_ mode: Mode) {
             self.mode = mode
@@ -124,15 +124,19 @@
         func send(_ payload: AnchoredPayload) async throws(AnchoredViewerError) {
             guard isConnected else { throw .failed("No session is open.") }
             sent.append(payload)
-            if holdsSends { await withCheckedContinuation { heldSends.append($0) } }
+            if holdsSends, await withCheckedContinuation({ heldSends.append($0) }) {
+                throw .failed(StandInAnchoredViewer.lateFailureWords)
+            }
         }
 
-        /// Lets every held send finish, and holds no more.
-        func releaseSends() {
+        static let lateFailureWords = "The made-up headset dropped a send."
+
+        /// Lets every held send finish, the first `failing` of them with `lateFailureWords`, and holds no more.
+        func releaseSends(failing: Int = 0) {
             holdsSends = false
             let held = heldSends
             heldSends = []
-            for send in held { send.resume() }
+            for (index, send) in held.enumerated() { send.resume(returning: index < failing) }
         }
 
         func stop() async {

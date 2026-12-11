@@ -241,6 +241,22 @@
             #expect(viewer.stops == 1)
         }
 
+        /// A send of an ended session that fails late ends nothing of the session after it (decision 532).
+        @Test func aLateFailureOfAnOldSendEndsNothingNow() async throws {
+            let (model, viewer) = try await onAir()
+            viewer.holdsSends = true
+            await nudge(model)
+            await model.stopAnchoredSession()
+            viewer.holdsSends = true
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .anchored(StandInAnchoredViewer.deviceWords))
+            viewer.releaseSends(failing: 1)
+            await model.waitForAnchoredSends()
+            try await Task.sleep(for: .milliseconds(50))
+            #expect(model.anchoredSession != nil)
+            #expect(model.sendState?.phase == .anchored(StandInAnchoredViewer.deviceWords))
+        }
+
         @Test func anchoredWordsAreTheSheets() {
             #expect(SendSheetText.applesViewer == "In Apple's viewer")
             #expect(SendSheetText.anchored == "Anchored in the room")

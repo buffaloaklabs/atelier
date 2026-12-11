@@ -183,8 +183,12 @@
             case .success(let name):
                 anchoredSession = AnchoredSessionInfo(
                     roomSlug: state.roomSlug, variant: state.variant, headsetName: name)
+                // The sender before, if any, sends nothing more (decision 532).
+                anchoredSender?.cancel()
+                anchoredSessionNumber += 1
+                let number = anchoredSessionNumber
                 anchoredSender = SendCoalescer { [weak self] payload in
-                    await self?.deliverAnchored(payload, through: viewer)
+                    await self?.deliverAnchored(payload, through: viewer, session: number)
                 }
                 lastAnchoredPayload = nil
                 sendState?.phase = .anchored(name)
@@ -201,8 +205,9 @@
                 room: session.room.room, layout: session.layout, name: "\(info.roomSlug) – \(info.variant)",
                 invalidSummary: VisionExport.invalidSummary(session.report),
                 pieceModels: VisionExport.pieceModels(for: session.layout, in: PieceCatalog(house: house)).models)
+            // A piece's model changed is sent again too (decision 532).
             if let last = lastAnchoredPayload, last.room == payload.room, last.layout == payload.layout,
-                last.name == payload.name
+                last.name == payload.name, last.pieceModels == payload.pieceModels
             {
                 return
             }
@@ -210,11 +215,14 @@
             anchoredSender.submit(payload)
         }
 
-        private func deliverAnchored(_ payload: AnchoredPayload, through viewer: any AnchoredViewerSending) async {
+        private func deliverAnchored(
+            _ payload: AnchoredPayload, through viewer: any AnchoredViewerSending, session number: Int
+        ) async {
             do throws(AnchoredViewerError) {
                 try await viewer.send(payload)
             } catch {
-                guard anchoredSession != nil else { return }
+                // A late failure of an older session's send ends nothing now (decision 532).
+                guard anchoredSession != nil, number == anchoredSessionNumber else { return }
                 anchoredSessionEnded(Self.words(for: error))
             }
         }
@@ -231,6 +239,7 @@
 
         /// Forgets the session here: no more sends, nothing waiting.
         private func endAnchoredSessionHere() {
+            anchoredSessionNumber += 1
             anchoredSender?.cancel()
             anchoredSender = nil
             anchoredSession = nil

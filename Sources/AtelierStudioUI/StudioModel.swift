@@ -557,6 +557,8 @@
         @ObservationIgnored var anchoredViewerIfMade: (any AnchoredViewerSending)?
         /// The session's sends: one in flight, the latest waiting.
         @ObservationIgnored var anchoredSender: SendCoalescer<AnchoredPayload>?
+        /// Bumped with each anchored session, so a late failure of an older session's send ends nothing now.
+        @ObservationIgnored var anchoredSessionNumber = 0
         /// The last payload submitted, so an unchanged layout is not sent again.
         @ObservationIgnored var lastAnchoredPayload: AnchoredPayload?
         /// The pairing or connection under way, which Cancel ends.
