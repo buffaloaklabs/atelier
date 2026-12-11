@@ -160,7 +160,7 @@ struct GroupOpensToEntryRuleTests {
         #expect(
             Set(Self.rule.constantsRead) == [
                 "groupClosedShareIdeal", "groupClosedShareAcceptable", "seatingFacingAngleIdeal",
-                "seatingFacingAngleAcceptable",
+                "seatingFacingAngleAcceptable", "walkableSillMaximum",
             ])
         #expect(Self.rule.severity == .soft(weight: 1))
         let ids = RuleCatalog.standard.rules.map(\.id)

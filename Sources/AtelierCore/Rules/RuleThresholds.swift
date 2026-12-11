@@ -59,6 +59,8 @@ public struct RuleThreshold: Codable, Sendable, Equatable {
 
 /// The `RuleConstants` properties `RuleContext` reads on a rule's behalf, for the rules' `constantsRead`.
 enum ContextConstants {
+    /// Which doors and passages are entries: those a person walks through (decision 631).
+    static let entries = ["walkableSillMaximum"]
     /// A sweep from an item's edge (`clearDistance`, `wallDistance`).
     static let sweeps = ["containmentTolerance", "sweepEndInsetShare", "sweepEndInsetMaximum"]
     /// The access points: where they stand, their use zones, a narrow bed's side, which a sweep chooses, and the bench at
@@ -66,7 +68,7 @@ enum ContextConstants {
     static let accessPoints =
         ["accessPointOffset", "accessZoneDepth", "wideBedWidth"] + sweeps + FootBench.constantsRead
     /// A route from an entry to an access point: the field, both stages of reaching an item, and the access points.
-    static let routes = ["gridCellSize", "minimumPassageWidth", "sidleWidth"] + accessPoints
+    static let routes = ["gridCellSize", "minimumPassageWidth", "sidleWidth"] + entries + accessPoints
     /// `RuleContext.wall(behind:)`.
     static let wallBehind = ["containmentTolerance", "contactGrazingAngle"]
 }

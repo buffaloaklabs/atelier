@@ -27,7 +27,7 @@ public struct DoorClearDepthRule: DesignRule {
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let constants = context.constants
         let room = context.room
-        let openings = room.openings.filter { [.door, .closetDoor, .passage].contains($0.kind) }
+        let openings = room.openings.filter { $0.isWalkable(maximumSill: constants.walkableSillMaximum) }
         guard !context.floorItems.isEmpty else { return [notApplicable("No item stands on the floor.")] }
         let findings = openings.compactMap { opening -> RuleFinding? in
             guard let span = opening.segment(in: room), let inward = opening.inwardNormal(in: room) else { return nil }
@@ -82,6 +82,6 @@ extension DoorClearDepthRule {
     }
 
     public var constantsRead: [String] {
-        ["doorClearDepthIdeal", "doorClearDepthAcceptable"] + ContextConstants.sweeps
+        ["doorClearDepthIdeal", "doorClearDepthAcceptable"] + ContextConstants.sweeps + ContextConstants.entries
     }
 }

@@ -17,11 +17,12 @@ public enum DoorText {
         hand == .right ? .nearStart : .nearEnd
     }
 
-    /// "Hinged, hinge on the right, opens into the room"; "Pocket door"; "Closet door, sliding"; "Window".
+    /// "Hinged, hinge on the right, opens into the room"; "Pocket door"; "Closet door, sliding"; "Window"; a passage set
+    /// above the floor, "Pass-through, above the floor" (decision 631).
     public static func describe(_ opening: Opening) -> String {
         switch opening.kind {
         case .window: return "Window"
-        case .passage: return "Passage"
+        case .passage: return opening.isWayIn() ? "Passage" : "Pass-through, above the floor"
         case .door:
             guard let swing = opening.swing else { return "Door, how it moves not yet given" }
             return describe(swing)

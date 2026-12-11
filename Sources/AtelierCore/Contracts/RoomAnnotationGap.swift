@@ -9,9 +9,10 @@ import Foundation
 public enum RoomAnnotationGap: Equatable, Sendable, CustomStringConvertible {
     /// The room's type is `unspecified`.
     case roomTypeUnspecified
-    /// The room has no door or passage, so there is no way in.
+    /// The room has no door or passage a person walks through, so there is no way in.
     case noDoorOrPassage
-    /// The room has more than one door or passage and no `mainEntryID`; `candidateIDs` lists them in file order.
+    /// The room has more than one door or passage a person walks through and no `mainEntryID`; `candidateIDs` lists
+    /// them in file order.
     case mainEntryUnchosen(candidateIDs: [String])
     /// A wall whose origin is `inferred`.
     case inferredWall(wallID: String)
@@ -60,13 +61,14 @@ extension Room {
     ///
     /// The order is stable: the room's type, a missing way in, an unchosen main entry, then each inferred wall, then
     /// each opening in file order (inferred, then without a swing), then each inferred fixed feature. Entries are
-    /// doors and passages; closet doors and windows are not.
+    /// the doors and passages a person walks through (`Opening.isWayIn`); closet doors, windows and pass-throughs are
+    /// not (decision 631).
     public var annotationGaps: [RoomAnnotationGap] {
         var gaps: [RoomAnnotationGap] = []
         if roomType == .unspecified {
             gaps.append(.roomTypeUnspecified)
         }
-        let entries = openings.filter { $0.kind == .door || $0.kind == .passage }
+        let entries = openings.filter { $0.isWayIn() }
         if entries.isEmpty {
             gaps.append(.noDoorOrPassage)
         } else if entries.count > 1 && mainEntryID == nil {

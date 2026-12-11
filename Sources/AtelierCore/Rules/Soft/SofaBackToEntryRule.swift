@@ -154,6 +154,6 @@ extension SofaBackToEntryRule {
         [
             "sofaBackEntryIdeal", "sofaBackEntryAcceptable", "edgeOverlapRamp", "seatingFacingAngleIdeal",
             "seatingFacingAngleAcceptable", "doorApproachDepth",
-        ]
+        ] + ContextConstants.entries
     }
 }

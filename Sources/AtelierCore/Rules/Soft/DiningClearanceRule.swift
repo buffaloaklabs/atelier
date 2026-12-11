@@ -171,6 +171,6 @@ extension DiningClearanceRule {
         [
             "diningClearanceIdeal", "diningClearanceAcceptable", "diningClearanceWalkwayIdeal", "twoTierKneeScore",
             "diningWalkwayRamp", "edgeOverlapRamp", "diningChairReach", "minimumPassageWidth", "gridCellSize",
-        ] + ContextConstants.sweeps
+        ] + ContextConstants.sweeps + ContextConstants.entries
     }
 }

@@ -38,7 +38,9 @@ extension SceneBuilder {
         case .closetDoor: said = "closet"
         }
         let first = opening.id.split(separator: "-").first.map(String.init)?.lowercased()
-        let name = first == said ? opening.id : "\(words(for: opening.kind)) \(opening.id)"
+        // A pass-through always says so, whatever its ID (decision 631).
+        let passThrough = opening.kind == .passage && !opening.isWayIn()
+        let name = first == said && !passThrough ? opening.id : "\(words(for: opening)) \(opening.id)"
         return "\(name) · \(Length.feetAndInches(opening.width))"
     }
 

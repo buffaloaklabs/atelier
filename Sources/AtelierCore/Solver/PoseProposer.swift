@@ -657,7 +657,8 @@ struct Proposer {
         for run in runs where run.length >= size.width - 1e-9 {
             guard let wall = room.room.wall(run.wallID) else { continue }
             centers.append(onWall(wall, along: (run.start + run.end) / 2))
-            for opening in room.room.openings where opening.wallID == wall.id && opening.kind != .window {
+            for opening in room.room.openings
+            where opening.wallID == wall.id && opening.isWalkable(maximumSill: c.walkableSillMaximum) {
                 for along in [opening.offset - clear - half, opening.offset + opening.width + clear + half]
                 where along - half >= run.start - 1e-9 && along + half <= run.end + 1e-9 {
                     doorways.append(onWall(wall, along: along))

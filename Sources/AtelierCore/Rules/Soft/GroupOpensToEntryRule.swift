@@ -161,6 +161,6 @@ extension GroupOpensToEntryRule {
         [
             "groupClosedShareIdeal", "groupClosedShareAcceptable", "seatingFacingAngleIdeal",
             "seatingFacingAngleAcceptable",
-        ]
+        ] + ContextConstants.entries
     }
 }

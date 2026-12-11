@@ -520,7 +520,16 @@ struct SceneBuilder {
                         subject: opening.id))
             }
         case .passage:
-            break
+            // A pass-through, set above the floor, keeps a low wall under it: drawn as that wall's two faces, so the
+            // plan never shows it as a way to walk (decision 631). A passage on the floor is a plain gap.
+            if !opening.isWayIn() {
+                for offset in [-half, half] {
+                    layers.walls.append(
+                        PlanScene.Element(
+                            .polyline([point(a + inward * offset), point(b + inward * offset)]), style: .opening,
+                            subject: opening.id))
+                }
+            }
         case .door, .closetDoor:
             let swing = opening.swing
             switch swing?.style {
@@ -903,7 +912,7 @@ struct SceneBuilder {
     mutating func addOpeningLabels() {
         for opening in room.openings {
             guard let span = opening.segment(in: room), let inward = opening.inwardNormal(in: room) else { continue }
-            let text = "\(SceneBuilder.words(for: opening.kind)) \(opening.id)"
+            let text = "\(SceneBuilder.words(for: opening)) \(opening.id)"
             placeOutside(
                 [text], subject: opening.id, middle: span.midpoint, along: span.direction, outward: -inward,
                 slides: [0, 0.25, -0.25, 0.5, -0.5, 0.8, -0.8, 1.2, -1.2])
@@ -1023,6 +1032,11 @@ struct SceneBuilder {
                 lines: lines, position: candidate.position, anchor: candidate.anchor, fontSize: size, cost: 0,
                 monospaced: isBlueprint)
         }
+    }
+
+    /// An opening's kind in the plan's words; a passage set above the floor is a pass-through (decision 631).
+    static func words(for opening: Opening) -> String {
+        opening.kind == .passage && !opening.isWayIn() ? "PASS-THROUGH" : words(for: opening.kind)
     }
 
     static func words(for kind: Opening.Kind) -> String {

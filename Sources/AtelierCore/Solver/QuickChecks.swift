@@ -60,7 +60,7 @@ public enum QuickChecks {
                 return "doorSwingClear"
             }
         }
-        for opening in room.room.openings where opening.kind != .window {
+        for opening in room.room.openings where opening.isWalkable(maximumSill: room.constants.walkableSillMaximum) {
             guard let area = room.approachAreas[opening.id], bounds.intersects(area.boundingBox, by: 0) else {
                 continue
             }

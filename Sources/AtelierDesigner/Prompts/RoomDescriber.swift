@@ -26,7 +26,8 @@ public enum RoomDescriber {
         ]
         lines += room.walls.map(wallLine)
         lines += ["", "Openings. Offsets run along each wall from its start; head is the top of the opening:"]
-        lines += room.openings.isEmpty ? ["- none"] : room.openings.map { openingLine($0, in: room) }
+        lines +=
+            room.openings.isEmpty ? ["- none"] : room.openings.map { openingLine($0, in: room, constants: constants) }
         if let mainEntryID = room.mainEntryID {
             lines.append("Main entry: \(mainEntryID).")
         }
@@ -63,7 +64,9 @@ public enum RoomDescriber {
                         + "\(PromptFormat.degrees(PromptFormat.yaw(facing: open))) (open); the quarter circle lies "
                         + "inside the square " + PromptFormat.points(square))
             }
-            if let area = DoorApproachClearRule.approachArea(of: opening, in: room, depth: constants.doorApproachDepth)
+            // A pass-through, set above the floor, is not walked through and has no approach (decision 631).
+            if opening.isWalkable(maximumSill: constants.walkableSillMaximum),
+                let area = DoorApproachClearRule.approachArea(of: opening, in: room, depth: constants.doorApproachDepth)
             {
                 lines.append(
                     "- \(opening.id) approach, \(PromptFormat.meters(constants.doorApproachDepth)) deep: "
@@ -94,12 +97,12 @@ public enum RoomDescriber {
             + "faces the room at yaw \(PromptFormat.degrees(PromptFormat.yaw(facing: wall.inwardNormal)))"
     }
 
-    private static func openingLine(_ opening: Opening, in room: Room) -> String {
+    private static func openingLine(_ opening: Opening, in room: Room, constants: RuleConstants) -> String {
         guard let span = opening.segment(in: room) else {
-            return "- \(opening.id), a \(words(opening.kind)) on unknown wall \(opening.wallID)"
+            return "- \(opening.id), a \(words(opening, constants: constants)) on unknown wall \(opening.wallID)"
         }
         var line =
-            "- \(opening.id), a \(words(opening.kind)) in \(opening.wallID): from \(PromptFormat.point(span.a)) to "
+            "- \(opening.id), a \(words(opening, constants: constants)) in \(opening.wallID): from \(PromptFormat.point(span.a)) to "
             + "\(PromptFormat.point(span.b)) (offset \(PromptFormat.meters(opening.offset)) from the start of "
             + "\(opening.wallID)), width \(PromptFormat.meters(opening.width)), sill "
             + "\(PromptFormat.meters(opening.sillHeight)), head \(PromptFormat.meters(opening.sillHeight + opening.height))"
@@ -144,6 +147,14 @@ public enum RoomDescriber {
         case .diningRoom: "dining room"
         case .other, .unspecified: "room"
         }
+    }
+
+    /// The opening's kind in words; a passage set above the floor is a pass-through (decision 631).
+    private static func words(_ opening: Opening, constants: RuleConstants) -> String {
+        if opening.kind == .passage, !opening.isWayIn(maximumSill: constants.walkableSillMaximum) {
+            return "pass-through (an opening with no door, above a stretch of wall; not a way in)"
+        }
+        return words(opening.kind)
     }
 
     private static func words(_ kind: Opening.Kind) -> String {
