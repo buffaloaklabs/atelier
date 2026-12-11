@@ -428,10 +428,9 @@ public struct EditSession: Sendable {
         }
         do throws(ProjectStoreError) {
             let stored = try store.layout(variant: variant)
-            for operation in operations {
-                try store.append(
-                    HistoryEntry(timestamp: date, variant: variant, operation: operation, actor: actor))
-            }
+            // One write for the step's lines, so a failure records none of them (decision 625).
+            try store.append(
+                operations.map { HistoryEntry(timestamp: date, variant: variant, operation: $0, actor: actor) })
             return stored
         } catch {
             // Put the earlier layout back, so the file matches the session that is left as it was.

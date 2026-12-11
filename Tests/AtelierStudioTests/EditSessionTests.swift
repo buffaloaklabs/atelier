@@ -204,6 +204,41 @@ final class EditSessionTests {
         #expect(try good.history().isEmpty)
     }
 
+    /// A step of several operations is recorded whole or not at all: a write that stops after the first line leaves
+    /// no line of the step in the history (decision 625).
+    @Test func aGroupStepWhoseHistoryFailsPartWayRecordsNothing() throws {
+        let good = try store()
+        let system = POSIXCalls.system
+        let calls = WriteCount()
+        let failing = ProjectStore(
+            url: good.url,
+            posix: POSIXCalls(
+                write: { descriptor, bytes, count in
+                    // The first call writes through the first line's newline; every later one fails.
+                    guard calls.next() == 0, let bytes else {
+                        errno = EIO
+                        return -1
+                    }
+                    let buffer = UnsafeRawBufferPointer(start: bytes, count: count)
+                    let end = (buffer.firstIndex(of: UInt8(ascii: "\n")) ?? (count - 1)) + 1
+                    return system.write(descriptor, bytes, end)
+                },
+                pread: { system.pread($0, $1, $2, $3) },
+                fsync: { system.fsync($0) },
+                ftruncate: { system.ftruncate($0, $1) }))
+        var session = try EditSession.open(
+            store: failing, variant: "good", room: try PreparedRoom(good.room()), profiles: [])
+        let original = session.layout
+        let operations = GroupMove.operations(
+            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original)
+        #expect(throws: EditSessionError.self) {
+            try session.apply(operations, named: "Move 2 items")
+        }
+        #expect(session.layout == original && !session.canUndo)
+        #expect(try good.layout(variant: "good") == original)
+        #expect(try good.history().isEmpty)
+    }
+
     /// When the earlier layout cannot be put back either, the edit is on disk and the error says so.
     @Test func aFailedRollbackIsReportedAsAnUnconfirmedSave() throws {
         let good = try store()
@@ -430,5 +465,19 @@ final class EditSessionTests {
         #expect(throws: EditSessionError.self) { try session.adoptRoom(try PreparedRoom(without.validated())) }
         #expect(session.report == report)
         #expect(session.room.room.opening("window-2") != nil)
+    }
+}
+
+/// Counts a test's write calls across threads.
+private final class WriteCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    /// The calls before this one.
+    func next() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        count += 1
+        return count - 1
     }
 }
