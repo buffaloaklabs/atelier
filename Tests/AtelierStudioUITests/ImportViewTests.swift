@@ -46,6 +46,11 @@
             layOut(StudioWindow(model: model))
             layOut(ImportView(model: model))
             layOut(AnnotationCanvas(model: model))
+            model.selectImportFurniture()
+            layOut(StudioWindow(model: model))
+            #expect(
+                FurnitureRow.summary(try #require(model.importFurniture).plan)
+                    == "16 pieces · 2 types with no kind · 4 left out")
             #expect(
                 FoundRooms.floors(try #require(model.importReview).record).map(\.name) == [
                     "Made-up Floor", "Floor 2", "Made-up Upstairs",
