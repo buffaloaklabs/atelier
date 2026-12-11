@@ -316,7 +316,12 @@
                 }
             }
             let swatch = try #require(FabricSwatch.fromImage(rgba, width: width, height: height, meters: nil))
-            #expect(swatch.side == FabricSwatch.side && swatch.meters == FabricSwatch.defaultSwatchMeters)
+            // The tile is the central crop, 0.8 of the short side, of an image whose width is the stated width
+            // (decision 556): 128 of 200 pixels.
+            #expect(swatch.side == FabricSwatch.side)
+            #expect(abs(swatch.meters - FabricSwatch.defaultSwatchMeters * 128 / 200) < 1e-9)
+            let stated = try #require(FabricSwatch.fromImage(rgba, width: width, height: height, meters: 0.25))
+            #expect(abs(stated.meters - 0.16) < 1e-9)
             let n = swatch.side
             var inside: Float = 0
             for y in 0..<n {

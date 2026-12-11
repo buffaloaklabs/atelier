@@ -48,8 +48,9 @@ public struct FabricSwatch: Sendable {
                 image[y * n + x] = top * (1 - ty) + bottom * ty
             }
         }
-        return FabricSwatch(
-            side: n, linear: madeToTile(image, side: n), meters: meters ?? defaultSwatchMeters)
+        // The stated width is the whole image's; the tile is the crop of it (decision 556).
+        let tileMeters = (meters ?? defaultSwatchMeters) * Double(crop) / Double(width)
+        return FabricSwatch(side: n, linear: madeToTile(image, side: n), meters: tileMeters)
     }
 
     /// `image` blended across each edge with the opposite edge, mirrored, so its wrapped seams match: a pixel `x`
