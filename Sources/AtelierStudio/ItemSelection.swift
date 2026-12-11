@@ -46,7 +46,7 @@ public struct ItemSelection: Sendable, Equatable {
 }
 
 /// What an edit of several selected items moves or removes (decision 621).
-public enum GroupMove {
+public enum GroupMove: Sendable {
     /// The items of `itemIDs` a group move or removal acts on, in `itemIDs`' order: those in `layout` that are not
     /// locked, carry no locked rider (`EditApplier` refuses those as `lockedItem`), and do not rest on another of them,
     /// directly or through other riders, since `EditApplier` carries a rider with its support and would otherwise move

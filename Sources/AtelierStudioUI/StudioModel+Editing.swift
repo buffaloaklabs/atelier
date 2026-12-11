@@ -693,20 +693,25 @@
                 return
             }
             let ids = selection.itemIDs
-            guard ids.count > 1, let layout = session?.layout, let tolerance = session?.room.constants.restingTolerance
-            else { return }
-            let removed = GroupMove.movers(of: ids, in: layout, tolerance: tolerance)
-            let held = GroupMove.held(of: ids, in: layout, tolerance: tolerance)
-            guard !removed.isEmpty else {
+            guard ids.count > 1, let session else { return }
+            let tolerance = session.room.constants.restingTolerance
+            guard !GroupMove.movers(of: ids, in: session.layout, tolerance: tolerance).isEmpty else {
                 notice = Notice(
                     message: "The selected items are locked, or carry a locked item. Unlock them to remove them.")
                 return
             }
-            let outcome = await apply(
-                removed.map { .remove(itemID: $0) }, named: GroupMove.stepName("Remove", count: removed.count))
-            guard case .applied = outcome else { return }
-            if !held.isEmpty {
-                notice = Notice(message: "Kept \(GroupMove.list(held)), locked or carrying a locked item.")
+            // What is removed and what is kept are read from the layout as it stands when the commit runs, after the
+            // edits queued before it, as a nudge is (decision 627).
+            let outcome = await apply(computingGroup: { session in
+                let removed = GroupMove.movers(of: ids, in: session.layout, tolerance: tolerance)
+                guard !removed.isEmpty else { return nil }
+                return (removed.map { .remove(itemID: $0) }, GroupMove.stepName("Remove", count: removed.count))
+            })
+            guard case .applied = outcome, let layout = self.session?.layout else { return }
+            // What was kept is still there: the locked items and those carrying one.
+            let kept = GroupMove.held(of: ids, in: layout, tolerance: tolerance)
+            if !kept.isEmpty {
+                notice = Notice(message: "Kept \(GroupMove.list(kept)), locked or carrying a locked item.")
             }
         }
 

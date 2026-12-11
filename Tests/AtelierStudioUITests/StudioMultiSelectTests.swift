@@ -251,6 +251,23 @@
             #expect(model.selection.itemIDs == ["sofa-1", "armchair-1"])
         }
 
+        /// Removing several items picks them from the layout as it stands when the commit runs: an item locked by an
+        /// edit queued just before is kept (decision 627).
+        @Test func aRemovalPicksItsItemsWhenItsCommitRuns() async throws {
+            let model = try await openLivingRect()
+            model.selection = ItemSelection(["sofa-1", "plant-1"])
+            let lock = Task { await model.apply(.lock(itemID: "plant-1")) }
+            // The lock is queued before the removal is asked for.
+            while model.queuedCommitCount == 0 { await Task.yield() }
+            await model.removeSelected()
+            await lock.value
+            let after = try #require(model.session?.layout)
+            #expect(after.item("sofa-1") == nil)
+            #expect(after.item("plant-1")?.locked == true)
+            #expect(model.selection.itemIDs == ["plant-1"])
+            #expect(model.notice?.message.contains("plant-1") == true)
+        }
+
         @Test func anUndoneAddLeavesTheSelection() async throws {
             let model = try await openLivingRect()
             await model.add(.plant)
