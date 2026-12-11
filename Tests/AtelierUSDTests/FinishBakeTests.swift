@@ -144,6 +144,18 @@
             #expect(same.factor == 1 && same.rgba == rgba)
         }
 
+        /// A canceled bake writes nothing (decision 551).
+        @Test func aCanceledBakeWritesNothing() {
+            let built = SyntheticFinishModel.build(.leggedStool(.init()))
+            let split = FinishSplit.split(built.mesh, texture: built.texture)
+            let cancellation = FinishCancellation()
+            cancellation.cancel()
+            let baked = FinishBake.bake(
+                built.texture, mesh: built.mesh, parts: split.parts, upholstery: nil,
+                legs: LabColor(l: 30, a: 10, b: 18), parallel: true, cancellation: cancellation)
+            #expect(baked.applied.isEmpty && baked.rgba == built.texture.rgba)
+        }
+
         @Test func theSwatchTilesAtItsRealScale() {
             let side = 256
             let mesh = Self.floor(side: side)

@@ -10,9 +10,37 @@
     /// The live finisher over a made-up sectional: the working and full models mirrored into the work folder, the
     /// catalog's files untouched (decision 545).
     struct ListingModelFinisherTests {
-        @Test func bothModelsAreMirroredIntoTheWorkFolder() async throws {
+        /// A canceled finish stops, and a work folder deleted meanwhile is not made again (decision 551).
+        @Test func aCanceledFinishStopsAndMakesNoFolder() async throws {
             let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let model = folder.appending(path: "stool.usdz")
+            try SyntheticFinishModel.write(.leggedStool(.init()), to: model)
+            let request = FinishRequest(
+                mirror: true, frontTurnDegrees: 0, legs: try #require(LabColor(srgbHex: "5D402B")))
+            let gone = folder.appending(path: "deleted")
+            let missing = ListingModelFinisher.finish(
+                working: model, full: nil, request: request, workFolder: gone, cancellation: FinishCancellation())
+            #expect(missing.failure == .canceled)
+            #expect(!FileManager.default.fileExists(atPath: gone.path))
+            let cancellation = FinishCancellation()
+            cancellation.cancel()
+            let canceled = ListingModelFinisher.finish(
+                working: model, full: nil, request: request, workFolder: folder, cancellation: cancellation)
+            #expect(canceled.failure == .canceled)
+            let task = Task {
+                try await ListingModelFinisher().finish(
+                    working: model, full: nil, request: request, workFolder: folder)
+            }
+            task.cancel()
+            await #expect(throws: ModelFinishError.canceled) { try await task.value }
+        }
+
+        @Test func bothModelsAreMirroredIntoTheWorkFolder() async throws {
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: "work"), withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }
             let working = folder.appending(path: "model.usdz")
             try SyntheticPieceModel.write(SyntheticPieceModel.sectional, to: working)
@@ -38,7 +66,8 @@
         /// gives its fabric's color to the weave (decision 547).
         @Test func aSwatchAndAPhotoAreReadForTheFabric() async throws {
             let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try FileManager.default.createDirectory(
+                at: folder.appending(path: "work"), withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }
             let model = folder.appending(path: "stool.usdz")
             try SyntheticFinishModel.write(.leggedStool(.init()), to: model)
@@ -75,6 +104,13 @@
                 workFolder: folder.appending(path: "work"))
             #expect(unread.recolored == [.legs])
             #expect(unread.notes == ["The page's swatch could not be read, so the model keeps its fabric."])
+        }
+    }
+
+    extension Result {
+        fileprivate var failure: Failure? {
+            if case .failure(let error) = self { return error }
+            return nil
         }
     }
 #endif

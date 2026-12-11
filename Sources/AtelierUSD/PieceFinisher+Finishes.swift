@@ -50,7 +50,8 @@
             let split = FinishSplit.split(target.mesh, texture: target.texture)
             let baked = FinishBake.bake(
                 target.texture, mesh: target.mesh, parts: split.parts, upholstery: request.upholstery,
-                legs: request.legs, parallel: true)
+                legs: request.legs, parallel: true, cancellation: request.cancellation)
+            if request.cancellation?.isCanceled == true { throw .canceled }
             // Say only what was asked for and not found.
             var notes = target.notes
             if request.legs != nil, !split.parts.contains(.legs) { notes.append(FinishSplit.noLegsSentence) }

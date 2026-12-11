@@ -12,6 +12,8 @@
         public var frontTurnDegrees: Double
         public var upholstery: FabricSwatch?
         public var legs: LabColor?
+        /// Set when the finish is no longer wanted; the bake stops at its next step (decision 551).
+        public var cancellation: FinishCancellation?
 
         public init(mirror: Bool, frontTurnDegrees: Double, upholstery: FabricSwatch? = nil, legs: LabColor? = nil) {
             self.mirror = mirror
@@ -51,12 +53,14 @@
         case unreadable(String)
         case noMeshes
         case unwritable(String)
+        case canceled
 
         public var description: String {
             switch self {
             case .unreadable(let reason): "The model could not be read: \(reason)"
             case .noMeshes: "The model has no meshes."
             case .unwritable(let reason): "The finished model could not be written: \(reason)"
+            case .canceled: "Canceled."
             }
         }
     }
@@ -86,6 +90,7 @@
                 }
                 if request.mirror { try mirror(layerAt: root, frontTurnDegrees: request.frontTurnDegrees) }
                 if request.finishes { finishing = try finish(layerAt: root, request: request) }
+                if request.cancellation?.isCanceled == true { throw .canceled }
                 do {
                     try ModelConverter.package(root: root, to: packaged)
                 } catch {

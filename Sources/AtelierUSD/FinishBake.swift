@@ -28,8 +28,9 @@ public enum FinishBake {
     /// With `parallel`, the per-texel passes run in row bands on at most half the cores.
     public static func bake(
         _ texture: FinishTexture, mesh: FinishMesh, parts: [AppliedFinish.Part?], upholstery: FabricSwatch?,
-        legs: LabColor?, parallel: Bool = false
+        legs: LabColor?, parallel: Bool = false, cancellation: FinishCancellation? = nil
     ) -> (rgba: [UInt8], applied: Set<AppliedFinish.Part>) {
+        let canceled = { cancellation?.isCanceled ?? false }
         let (width, height) = (texture.width, texture.height)
         var applied: Set<AppliedFinish.Part> = []
         if upholstery != nil, parts.contains(.upholstery) { applied.insert(.upholstery) }
@@ -74,17 +75,26 @@ public enum FinishBake {
         }
         let upholsteryShade =
             applied.contains(.upholstery)
-            ? smoothField(mesh, parts: parts, part: .upholstery, iterations: shadeIterations, parallel: parallel) {
+            ? smoothField(
+                mesh, parts: parts, part: .upholstery, iterations: shadeIterations, parallel: parallel,
+                canceled: canceled
+            ) {
                 SIMD3(repeating: FinishColor.luminance(sampleAt($0, corner: $1)))
             } : nil
         let woodShade =
             applied.contains(.legs)
-            ? smoothField(mesh, parts: parts, part: .legs, iterations: shadeIterations, parallel: parallel) {
+            ? smoothField(
+                mesh, parts: parts, part: .legs, iterations: shadeIterations, parallel: parallel,
+                canceled: canceled
+            ) {
                 FinishColor.lab(sampleAt($0, corner: $1))
             } : nil
         let woodLocal =
             applied.contains(.legs)
-            ? smoothField(mesh, parts: parts, part: .legs, iterations: grainIterations, parallel: parallel) {
+            ? smoothField(
+                mesh, parts: parts, part: .legs, iterations: grainIterations, parallel: parallel,
+                canceled: canceled
+            ) {
                 FinishColor.lab(sampleAt($0, corner: $1))
             } : nil
         let upholsteryMean = upholsteryShade.map { meanOver(mesh, parts: parts, part: .upholstery, field: $0).x } ?? 1
@@ -151,9 +161,11 @@ public enum FinishBake {
         }
         output.withUnsafeMutableBufferPointer { out in
             written.withUnsafeMutableBufferPointer { counts in
-                inBands(height, parallel: parallel) { rows($0, out, counts) }
+                inBands(height, parallel: parallel, canceled: canceled) { rows($0, out, counts) }
             }
         }
+        // A canceled bake writes nothing; the finisher throws on seeing it.
+        if canceled() { return (texture.rgba, []) }
         var upholsteryTexels = 0
         var legTexels = 0
         for y in 0..<height {
@@ -239,7 +251,7 @@ public enum FinishBake {
     /// `iterations` of `0.5 × self + 0.5 × the mean of its neighbors in the part`.
     static func smoothField(
         _ mesh: FinishMesh, parts: [AppliedFinish.Part?], part: AppliedFinish.Part, iterations: Int, parallel: Bool,
-        sample: (Int, Int) -> SIMD3<Float>
+        canceled: () -> Bool = { false }, sample: (Int, Int) -> SIMD3<Float>
     ) -> [SIMD3<Float>] {
         var sum = [SIMD3<Float>](repeating: .zero, count: mesh.weldedCount)
         var count = [Float](repeating: 0, count: mesh.weldedCount)
@@ -253,10 +265,10 @@ public enum FinishBake {
             }
         }
         var field = sum.indices.map { count[$0] > 0 ? sum[$0] / count[$0] : .zero }
-        for _ in 0..<iterations {
+        for _ in 0..<iterations where !canceled() {
             var next = field
             next.withUnsafeMutableBufferPointer { out in
-                inBands(mesh.weldedCount, parallel: parallel) { range in
+                inBands(mesh.weldedCount, parallel: parallel, canceled: canceled) { range in
                     for v in range where member[v] {
                         var s = SIMD3<Float>.zero
                         var n: Float = 0
@@ -367,16 +379,37 @@ public enum FinishBake {
     // MARK: Bands
 
     /// Runs `body` over `0..<count` whole, or with `parallel` in bands on at most half the cores.
-    static func inBands(_ count: Int, parallel: Bool, _ body: (Range<Int>) -> Void) {
-        let lanes = parallel ? max(1, ProcessInfo.processInfo.activeProcessorCount / 2) : 1
-        guard lanes > 1, count > lanes else {
-            body(0..<count)
-            return
+    /// Runs `body` over `0..<count` in bands of at most `bandSize`, on at most half the cores when `parallel`; a band
+    /// not yet started when `canceled` turns true is skipped (decision 551).
+    static func inBands(
+        _ count: Int, parallel: Bool, canceled: () -> Bool = { false }, _ body: (Range<Int>) -> Void
+    ) {
+        let bands = (count + bandSize - 1) / bandSize
+        let lanes = parallel ? min(bands, max(1, ProcessInfo.processInfo.activeProcessorCount / 2)) : 1
+        func run(_ lane: Int) {
+            for band in stride(from: lane, to: bands, by: max(1, lanes)) where !canceled() {
+                body((band * bandSize)..<min(count, (band + 1) * bandSize))
+            }
         }
-        let step = (count + lanes - 1) / lanes
-        DispatchQueue.concurrentPerform(iterations: lanes) { lane in
-            let start = lane * step
-            if start < count { body(start..<min(count, start + step)) }
+        if lanes > 1 {
+            DispatchQueue.concurrentPerform(iterations: lanes) { run($0) }
+        } else {
+            run(0)
         }
     }
+
+    /// The rows or vertices in one band.
+    static let bandSize = 64
+}
+
+/// A flag a finish reads between its steps, set when the task that asked for it is canceled (decision 551).
+public final class FinishCancellation: @unchecked Sendable {
+    private let lock = NSLock()
+    private var canceled = false
+
+    public init() {}
+
+    public func cancel() { lock.withLock { canceled = true } }
+
+    public var isCanceled: Bool { lock.withLock { canceled } }
 }
