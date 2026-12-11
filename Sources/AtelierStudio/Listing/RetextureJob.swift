@@ -4,7 +4,7 @@ import Foundation
 /// A paid retexture offered to the owner (decision 568): its price against the month's cap, what it asks for, and a
 /// retexture of the same piece with the same prompt paid for earlier and not yet downloaded, which is downloaded
 /// rather than paid for again, or, when it cannot be (its answer lost, or its model downloaded and unusable), shown
-/// with why and discarded before a new one is paid for (decision 570).
+/// with why and discarded before a new one is paid for (decision 600).
 public struct RetextureOffer: Sendable, Equatable {
     public var estimate: Money
     public var monthToDate: Money
@@ -108,7 +108,7 @@ public actor RetextureJob {
             throw .modelUnusable("The piece's catalog entry has no model to retexture.")
         }
         let request = RetextureRequest(model: original, prompt: offer.prompt, quality: offer.quality)
-        // A model that cannot be sent is refused before any money is reserved (decision 575).
+        // A model that cannot be sent is refused before any money is reserved (decision 605).
         do throws(GenerationError) {
             try retexturer.checkUpload(original)
         } catch {
@@ -142,7 +142,7 @@ public actor RetextureJob {
 
     /// Gives up an earlier retexture the owner discards, as `ListingJob.discardPending` does a generation: its
     /// reservation, unless already settled with the task's cost, is settled at the estimate, since the service may
-    /// have charged it, and its record is removed (decision 570).
+    /// have charged it, and its record is removed (decision 600).
     public func discard(_ pending: PendingGeneration) async {
         if pending.settled != true, let id = pending.ledgerReservationID, let spending = services.spending {
             await spending.settle(

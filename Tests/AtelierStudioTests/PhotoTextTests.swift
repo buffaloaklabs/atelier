@@ -46,7 +46,7 @@ struct PhotoTextTests {
     }
 
     /// A material, a built-in finish or the selection's own values before the noun never name another product, so
-    /// this product's best photo is not sunk by its alt text (decision 571).
+    /// this product's best photo is not sunk by its alt text (decision 601).
     @Test func theProductsOwnFinishWordsNameNoOtherProduct() throws {
         let selection = try #require(ListingParser.parse(Self.page()).selection)
         #expect(!PhotoText.namesOtherProduct("Walnut Leg Sofa", productName: Self.name))
@@ -92,7 +92,7 @@ struct PhotoTextTests {
 
     /// A Shopify-style variant photo whose alt text is the variant's value stays a photo: named in the JSON-LD or
     /// og:image it is never a swatch, and elsewhere its value marks a swatch only on a square or small image
-    /// (decision 572).
+    /// (decision 602).
     @Test func aVariantPhotoNamedByItsValueStaysAPhoto() throws {
         var page = Self.page()
         let record = """

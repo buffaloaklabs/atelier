@@ -31,7 +31,7 @@ enum PhotoText {
     }
 
     /// A product's parts and finishes, which a photo's words name ("Walnut Leg Sofa") without naming another product
-    /// (decision 571).
+    /// (decision 601).
     static let partWords: Set<String> = [
         "leg", "legs", "base", "arm", "arms", "seat", "seats", "back", "cushion", "cushions", "feet", "foot", "finish",
         "upholstery", "fabric", "frame",
@@ -42,7 +42,7 @@ enum PhotoText {
     /// names it, and none of the product's own distinctive words appear.
     ///
     /// A word that names a material, a built-in finish or one of the selection's values never names another product,
-    /// so "Walnut Leg Sofa" or "<the chosen fabric> Sofa" stays this product's photo (decision 571).
+    /// so "Walnut Leg Sofa" or "<the chosen fabric> Sofa" stays this product's photo (decision 601).
     static func namesOtherProduct(_ described: String, productName: String?, selection: ProductSelection? = nil)
         -> Bool
     {
@@ -105,7 +105,7 @@ enum PhotoText {
         guard image.width > 0, image.height > 0 else { return false }
         let square = abs(Double(image.width) / Double(image.height) - 1) <= 0.05
         // A selection's value as alt text marks a swatch only on a square or small image: a variant's photo often
-        // carries its value too (decision 572).
+        // carries its value too (decision 602).
         if let selection, square || max(image.width, image.height) <= smallestPhotoSide,
             selection.options.contains(where: { ListingParser.words($0.value) == alt })
         {

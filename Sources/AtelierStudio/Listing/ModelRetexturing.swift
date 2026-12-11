@@ -22,7 +22,7 @@ public struct RetexturePrompt: Sendable, Equatable, Codable {
     public init(text: String, image: URL? = nil, imageRole: ImageRole? = nil, imageSource: String? = nil) {
         self.text = text
         self.image = image
-        // Kept while only the address is known, so the download keeps how it is sent (decision 573).
+        // Kept while only the address is known, so the download keeps how it is sent (decision 603).
         self.imageRole = image == nil && imageSource == nil ? nil : imageRole
         self.imageSource = imageSource
     }
@@ -85,7 +85,7 @@ public protocol ModelRetexturing: Sendable {
     var service: String { get }
     /// What one retexture at `quality` costs.
     func estimate(_ quality: GenerationOptions.TextureQuality) -> Money
-    /// Refuses, before any money is reserved, a model the service cannot be sent (decision 575).
+    /// Refuses, before any money is reserved, a model the service cannot be sent (decision 605).
     func checkUpload(_ model: URL) throws(GenerationError)
     /// Uploads the model and the image and starts the task; from here it is charged.
     func submit(_ request: RetextureRequest) async throws(GenerationError) -> SubmittedGeneration
@@ -108,7 +108,7 @@ public final class StandInRetexturer: ModelRetexturing {
         case losingAnswer
         /// Every task is accepted and waiting for it times out, so it stays pending.
         case timingOut
-        /// Every model is too large to send (decision 575).
+        /// Every model is too large to send (decision 605).
         case tooLarge
     }
 

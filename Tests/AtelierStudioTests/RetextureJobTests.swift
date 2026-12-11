@@ -68,7 +68,7 @@ final class RetextureJobTests {
         #expect(RetexturePrompt.noun(.tvStand) == "tv stand")
     }
 
-    /// A photo stays a view while only its address is known, so a retry sends it as it was sent (decision 573).
+    /// A photo stays a view while only its address is known, so a retry sends it as it was sent (decision 603).
     @Test func theImagesRoleIsKeptBeforeItsDownload() {
         let prompt = RetexturePrompt(text: "A sofa.", imageRole: .view, imageSource: "https://img.example.com/p.jpg")
         #expect(prompt.imageRole == .view)
@@ -115,7 +115,7 @@ final class RetextureJobTests {
         #expect(catalog.pendingGenerations(now: Date()).isEmpty)
     }
 
-    /// A model the service cannot be sent is refused before any money is reserved (decision 575).
+    /// A model the service cannot be sent is refused before any money is reserved (decision 605).
     @Test func aModelTooLargeReservesNothing() async throws {
         let spending = StandInSpending()
         let (job, retexturer) = try job(try entry(), .tooLarge, spending: spending)
@@ -136,7 +136,7 @@ final class RetextureJobTests {
     }
 
     /// After a lost answer the next offer shows the earlier retexture with why it cannot be downloaded, and refuses to
-    /// pay again until it is discarded, which settles it as charged; then a new one is offered (decision 570).
+    /// pay again until it is discarded, which settles it as charged; then a new one is offered (decision 600).
     @Test func aLostAnswerIsShownAndDiscardedBeforePayingAgain() async throws {
         let spending = StandInSpending()
         let entry = try entry()

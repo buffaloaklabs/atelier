@@ -90,7 +90,7 @@ struct SelectionReaderTests {
     }
 
     /// The fabric's fallback skips a size or a kind of product, so "Queen" or "3-Seat Sofa" is never the fabric
-    /// (decision 574).
+    /// (decision 604).
     @Test(arguments: ["Queen", "Large", "3-Seat Sofa"])
     func aSizeIsNeverTheFabric(_ size: String) {
         #expect(!SelectionReader.mayBeFabric(size))

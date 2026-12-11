@@ -144,7 +144,7 @@ public struct RetextureRecord: Codable, Sendable, Equatable {
     public var prompt: String
     public var imageURL: String?
     /// How the image went with the words: a swatch as the style beside them, or a photo of the product in their
-    /// place, so a later retry sends it the same way (decision 573). Absent with no image, and in a record written
+    /// place, so a later retry sends it the same way (decision 603). Absent with no image, and in a record written
     /// before it, read as `style`.
     public var imageRole: ImageRole?
 

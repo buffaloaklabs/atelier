@@ -20,7 +20,7 @@
         }
 
         /// The largest OBJ sent through the one-request upload; a larger model is refused before any money is
-        /// reserved, not sent by Tripo's multi-part route, which this client does not use (decision 575).
+        /// reserved, not sent by Tripo's multi-part route, which this client does not use (decision 605).
         public static let maximumUploadModelBytes = 60 * 1024 * 1024
 
         public func checkUpload(_ model: URL) throws(GenerationError) {

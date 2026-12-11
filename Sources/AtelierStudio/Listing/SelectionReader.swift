@@ -205,14 +205,14 @@ enum SelectionReader {
         return []
     }
 
-    /// Words of a size, a bed's or a seat count's, which never name a fabric (decision 574).
+    /// Words of a size, a bed's or a seat count's, which never name a fabric (decision 604).
     static let sizeWords: Set<String> = [
         "twin", "full", "queen", "king", "california", "small", "medium", "large", "xl", "xxl", "petite", "oversized",
         "standard", "seat", "seats", "seater", "piece", "pieces",
     ]
 
     /// Whether `value` may be the fabric the fallback takes (decision 564): not a code or a grade, and naming no kind
-    /// of product and no size ("Queen", "Large", "3-Seat Sofa"; decision 574).
+    /// of product and no size ("Queen", "Large", "3-Seat Sofa"; decision 604).
     static func mayBeFabric(_ value: String) -> Bool {
         guard !isCode(value), value.firstMatch(of: #/(?i)^grade\b/#) == nil else { return false }
         let words = Set(ListingParser.words(value).split(separator: " ").map(String.init))

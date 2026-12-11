@@ -156,7 +156,7 @@
         }
 
         /// Discards the earlier retexture the offer stopped at, counted as charged unless already settled, and asks
-        /// for the price again (decision 570).
+        /// for the price again (decision 600).
         func discardEarlierRetexture() {
             guard let state = retexture, case .offering(let offer) = state.phase, let earlier = offer.earlier,
                 let job = retextureJob

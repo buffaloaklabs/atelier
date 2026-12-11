@@ -430,7 +430,7 @@ public enum ListingParser {
         var seen: Set<String> = []
         var photos: [URL] = []
         var texts: [String: String] = [:]
-        // The product's own photos, in its JSON-LD and og:image, are never taken for swatches (decision 572).
+        // The product's own photos, in its JSON-LD and og:image, are never taken for swatches (decision 602).
         let named = Set((product + openGraph).compactMap(key))
         for raw in product + openGraph + large.map(\.url) {
             guard let absolute = absolute(raw, base: base), let url = URL(string: absolute), let key = key(raw)

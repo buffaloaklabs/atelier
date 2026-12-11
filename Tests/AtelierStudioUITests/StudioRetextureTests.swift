@@ -156,7 +156,7 @@
             let saved = try #require(model.pieces.first { $0.id == piece.id })
             #expect(saved.retexture?.requestID == comparison.record.requestID)
             #expect(saved.finishes == nil && saved.retexture?.imageRole == .style)
-            // A retry sends the image as the kept retexture did (decision 573).
+            // A retry sends the image as the kept retexture did (decision 603).
             model.openPiece(piece.id)
             model.retexturePiece(piece.id)
             await model.waitForRetexture()

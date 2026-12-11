@@ -54,7 +54,7 @@
             return (uploads, body)
         }
 
-        /// A model too large as OBJ is refused with its size, before anything is sent (decision 575).
+        /// A model too large as OBJ is refused with its size, before anything is sent (decision 605).
         @Test func aModelTooLargeIsRefusedBeforeSending() throws {
             let model = try original()
             #expect(throws: GenerationError.self) { _ = try TripoClient.uploadableModel(from: model, limit: 16) }
