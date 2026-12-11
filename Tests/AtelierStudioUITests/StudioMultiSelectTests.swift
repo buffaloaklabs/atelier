@@ -237,6 +237,20 @@
             #expect(try history().isEmpty)
         }
 
+        /// Reading the variant again after it changed on disk drops selected items the file no longer holds
+        /// (decision 627).
+        @Test func readingTheVariantAgainPrunesTheSelection() async throws {
+            let model = try await openLivingRect()
+            let store = try house.store(forRoom: "living-rect")
+            var changed = try store.layout(variant: "good")
+            changed.items.removeAll { $0.id == "plant-1" }
+            try store.save(layout: changed, variant: "good")
+            model.selection = ItemSelection(["sofa-1", "plant-1", "armchair-1"])
+            model.reloadActiveVariant()
+            #expect(model.session?.layout.item("plant-1") == nil)
+            #expect(model.selection.itemIDs == ["sofa-1", "armchair-1"])
+        }
+
         @Test func anUndoneAddLeavesTheSelection() async throws {
             let model = try await openLivingRect()
             await model.add(.plant)

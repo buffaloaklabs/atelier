@@ -32,8 +32,11 @@
                             StyleFitSection(model: model)
                             if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
                                 SelectedItemView(model: model, item: item)
-                            } else if model.selection.count > 1, let layout = model.displayedLayout {
-                                SelectionSummaryView(model: model, layout: layout)
+                            } else if let layout = model.displayedLayout,
+                                case let ids = model.selection.itemIDs.filter({ layout.item($0) != nil }), ids.count > 1
+                            {
+                                // The count shown is the count checked: the selected items the layout holds.
+                                SelectionSummaryView(model: model, layout: layout, ids: ids)
                             }
                         }
                         .padding(14)
@@ -309,15 +312,14 @@
         }
     }
 
-    /// The selected item: its ID, kind, size and position in feet and inches, yaw and lock, with its size editable, a
     /// Several items selected: how many, which, how many stay put, and Remove; one item's fields are not shown, and
-    /// the single-item commands are off (decision 620).
+    /// the single-item commands are off (decision 620). `ids` are the selected items the layout drawn holds.
     struct SelectionSummaryView: View {
         @Bindable var model: StudioModel
         let layout: AtelierCore.Layout
+        let ids: [String]
 
         var body: some View {
-            let ids = model.selection.itemIDs.filter { layout.item($0) != nil }
             let held = GroupMove.held(
                 of: ids, in: layout,
                 tolerance: model.session?.room.constants.restingTolerance ?? RuleConstants.standard.restingTolerance)
@@ -357,6 +359,7 @@
         }
     }
 
+    /// The selected item: its ID, kind, size and position in feet and inches, yaw and lock, with its size editable, a
     /// Lock toggle, turns and Remove.
     struct SelectedItemView: View {
         @Bindable var model: StudioModel

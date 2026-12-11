@@ -721,6 +721,8 @@
             pendingReleases.removeAll { $0.key == key }
             cancelDrag()
             showLatestRelease()
+            // The file read again may lack items that were selected (decision 627).
+            if let session = sessions[key] { selection.keep(in: session.layout) }
             lastDelta = nil
             notice = nil
             if let session = sessions[key] { updateEntry(from: session, room: openRoom.slug) }
