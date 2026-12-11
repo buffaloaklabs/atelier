@@ -114,12 +114,14 @@
             "you’ve hit your limit",
         ]
 
-        /// Lowercased phrases of an `agy` usage limit, matched in a failed result's error and on stderr. None has been
-        /// observed from a real call; they are `agy` 1.5.29's own wordings, read from its binary and release notes:
-        /// "You have exhausted your quota on this model.", the `NON_RETRYABLE_QUOTA_EXCEEDED` status, and the
-        /// "Quota exhausted" its usage panel shows.
+        /// Lowercased phrases of an `agy` usage limit, matched in a failed result's error and on stderr. Seen in a real
+        /// eval run on 2026-12-11: "Individual quota reached. Please upgrade your subscription to increase your limit…"
+        /// (decision 717). The others are `agy` 1.5.29's own wordings, read from its binary and release notes: "You
+        /// have exhausted your quota on this model.", the `NON_RETRYABLE_QUOTA_EXCEEDED` status, and the "Quota
+        /// exhausted" its usage panel shows. "Quota" alone is not enough: "disc quota exceeded" is a full disk.
         static let agyLimitPhrases = [
-            "you have exhausted your quota", "non_retryable_quota_exceeded", "quota exhausted",
+            "quota reached", "you have exhausted your quota", "non_retryable_quota_exceeded", "quota exhausted",
+            "upgrade your subscription to increase your limit",
         ]
 
         /// Whether `message` holds one of `phrases`, ignoring case.

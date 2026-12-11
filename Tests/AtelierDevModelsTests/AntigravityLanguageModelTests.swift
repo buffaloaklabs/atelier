@@ -225,6 +225,13 @@
 
         @Test func failedResultsAreClassifiedDespiteTheExitStatus() async throws {
             let cases: [(String, String, GenerationRecord.Failure.Kind)] = [
+                // What `agy` reported when the plan's quota was reached in an eval run (decision 717).
+                (
+                    #""status":"ERROR","error":"Individual quota reached. Please upgrade your subscription to increase your limit.""#,
+                    "", .limit
+                ),
+                // A full disk is not a usage limit.
+                (#""status":"ERROR","error":"write failed: disc quota exceeded""#, "", .transport),
                 // `agy` 1.5.29's own words for a spent quota, from its binary.
                 (#""status":"ERROR","error":"You have exhausted your quota on this model.""#, "", .limit),
                 (#""status":"ERROR","error":"model request failed""#, "NON_RETRYABLE_QUOTA_EXCEEDED\n", .limit),
