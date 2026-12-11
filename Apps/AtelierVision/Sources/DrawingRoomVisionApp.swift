@@ -18,7 +18,9 @@ struct DrawingRoomVisionApp: App {
             initialValue: HeadsetModel(
                 identity: HeadsetIdentity.advert(in: support, name: UIDevice.current.name),
                 sessionListener: NetworkLinkListener(), pairingListener: NetworkLinkListener(),
-                keys: KeychainLinkKeyStore.headset, cacheFolder: support.appending(path: "models"),
+                keys: KeychainLinkKeyStore.headset,
+                // The models' cache lives in Caches (decision 525); the system may empty it, and the Mac sends again.
+                cacheFolder: URL.cachesDirectory.appending(path: "DrawingRoomModels"),
                 supportFolder: support, random: { UInt64.random(in: 0...UInt64.max) }))
     }
 
