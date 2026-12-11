@@ -13,14 +13,14 @@ struct AlignmentSessionTests {
         try visionFixtures.room(name).validated()
     }
 
-    /// The room's walls as the headset would see them through `truth`: each cut at door and passage spans when
-    /// `gapsAtDoors`, and only the walls named when `only` is given.
+    /// The room's walls as the headset would see them through `truth`: each cut at the spans of openings that reach
+    /// the floor when `gapsAtDoors`, and only the walls named when `only` is given.
     static func seen(_ room: Room, gapsAtDoors: Bool = true, only: Set<String>? = nil) -> [DetectedWall] {
         var walls: [DetectedWall] = []
         for wall in room.walls where only?.contains(wall.id) ?? true {
             var spans: [ClosedRange<Double>] = [0...wall.length]
             if gapsAtDoors {
-                for opening in room.openings where opening.wallID == wall.id && opening.kind != .window {
+                for opening in room.openings where opening.wallID == wall.id && opening.reachesFloor() {
                     let cut = opening.offset...(opening.offset + opening.width)
                     spans = spans.flatMap { span -> [ClosedRange<Double>] in
                         guard span.overlaps(cut) else { return [span] }

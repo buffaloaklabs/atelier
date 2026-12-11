@@ -1,8 +1,9 @@
 import Foundation
 
 /// What the automatic fit compares with detected walls: a validated room's walls, the spans where the room has no wall
-/// to see (its doors, closet doors and passages; never its windows, whose wall is seen around them), and its centroid
-/// (decision 521).
+/// to see (its openings that run down to the floor, `Opening.reachesFloor`), and its centroid (decision 521). An
+/// opening of any kind whose sill is above one stair step, a window or a pass-through, keeps the wall below it, which
+/// the headset sees, so it is no gap (decision 690).
 public struct AlignmentPlan: Sendable, Equatable {
     public struct PlanWall: Sendable, Equatable {
         public var id: String
@@ -15,14 +16,15 @@ public struct AlignmentPlan: Sendable, Equatable {
     }
 
     public var walls: [PlanWall]
-    /// The spans of `.door`, `.passage` and `.closetDoor` openings.
+    /// The spans of the openings whose sill is at most `maximumSill` above the floor, whatever their kind.
     public var gaps: [Segment]
     public var centroid: Vec2
 
-    /// The plan of a validated room.
-    public init(room: Room) {
+    /// The plan of a validated room; an opening is a gap when it reaches the floor, its sill at most `maximumSill`
+    /// (`RuleConstants.walkableSillMaximum`) above it.
+    public init(room: Room, maximumSill: Double = RuleConstants.standard.walkableSillMaximum) {
         walls = room.walls.map { PlanWall(id: $0.id, segment: $0.segment) }
-        gaps = room.openings.filter { $0.kind != .window }.compactMap { $0.segment(in: room) }
+        gaps = room.openings.filter { $0.reachesFloor(maximumSill: maximumSill) }.compactMap { $0.segment(in: room) }
         centroid = room.outlinePolygon.centroid
     }
 

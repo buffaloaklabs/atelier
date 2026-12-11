@@ -537,12 +537,13 @@ decisions 520 and 521). An `AlignmentTransform` turns the plan about +y by `yawD
 and then slides it by `translation`, room meters to world floor meters.
 
 - **The automatic fit.** `RoomAlignment.fit(plan:detected:)` places an `AlignmentPlan` (the room's walls, the spans of
-  its doors, closet doors and passages, and its centroid) on the walls the headset detected, as floor segments
+  its openings that reach the floor, any kind with a sill at most `walkableSillMaximum` up, so never a raised window
+  or a pass-through, whose wall below is seen (decision 690), and its centroid) on the walls the headset detected, as floor segments
   (`DetectedWall`, fitted to a wall plane's points dropped onto the floor; points spreading more than 3 cm across
   their line are not a wall). Each long detected segment paired with a plan wall fixes the yaw and one line, and a
   second segment at least 30° from it fixes the slide; at most 5,000 hypotheses are scored. A score samples each plan
   wall every 5 cm and counts a sample matched within 5 cm and 2° of a detected segment it projects inside; detected
-  wall over a door's span counts against it. The 16 best are refined once by least squares and scored again.
+  wall over such an opening's span counts against it. The 16 best are refined once by least squares and scored again.
 - **Confidence.** `noWallsSeen` (no segment of 0.3 m), `tooFewWalls` (under two walls with 1 m matched),
   `onlyParallelWalls`, `ambiguous` (a rival more than 10 cm or 3° away scores within 0.5 m of the best; up to three
   rivals are offered as turns), else `confident`. The thresholds are first guesses, to be tuned on the owner's rooms.
