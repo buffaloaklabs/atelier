@@ -4,6 +4,13 @@
     /// The SF Symbol a piece's row shows for its kind (decision 606): seats, tables, storage, lamps and the rest each
     /// look like what they are, so the sidebar's PIECES reads at a glance.
     enum FurnitureKindSymbol {
+        /// `kinds` in alphabetical order of their names as shown (decision 607), for the kind menus.
+        static func alphabetized(_ kinds: [FurnitureKind]) -> [FurnitureKind] {
+            kinds.sorted {
+                InspectorText.kind($0).localizedStandardCompare(InspectorText.kind($1)) == .orderedAscending
+            }
+        }
+
         static func name(for kind: FurnitureKind) -> String {
             switch kind {
             case .sofa, .loveseat: "sofa"

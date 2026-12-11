@@ -18,5 +18,12 @@
                 [FurnitureKind.sofa, .armchair, .coffeeTable, .dresser, .bed].map(FurnitureKindSymbol.name))
             #expect(names.count == 5)
         }
+
+        /// The kind menus list kinds alphabetically by their shown names (decision 607).
+        @Test func kindsAreAlphabetizedByShownName() {
+            let names = FurnitureKindSymbol.alphabetized(FurnitureKind.allCases).map(InspectorText.kind)
+            #expect(names == names.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+            #expect(names.count == FurnitureKind.allCases.count)
+        }
     }
 #endif

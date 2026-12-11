@@ -486,13 +486,17 @@
 
         var body: some View {
             Menu {
-                ForEach(ItemFactory.addableKinds, id: \.self) { kind in
-                    Button(InspectorText.kind(kind)) { Task { await model.beginAdding(kind) } }
+                ForEach(FurnitureKindSymbol.alphabetized(ItemFactory.addableKinds), id: \.self) { kind in
+                    Button(InspectorText.kind(kind), systemImage: FurnitureKindSymbol.name(for: kind)) {
+                        Task { await model.beginAdding(kind) }
+                    }
                 }
                 Divider()
                 Section("On a Wall, a Piece or the Ceiling") {
-                    ForEach(ItemFactory.mountedKinds, id: \.self) { kind in
-                        Button(InspectorText.kind(kind) + "…") { Task { await model.beginAdding(kind) } }
+                    ForEach(FurnitureKindSymbol.alphabetized(ItemFactory.mountedKinds), id: \.self) { kind in
+                        Button(InspectorText.kind(kind) + "…", systemImage: FurnitureKindSymbol.name(for: kind)) {
+                            Task { await model.beginAdding(kind) }
+                        }
                     }
                 }
             } label: {
