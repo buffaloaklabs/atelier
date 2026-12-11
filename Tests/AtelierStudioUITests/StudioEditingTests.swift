@@ -379,8 +379,8 @@
                 room: session.room.room, layout: layout, report: report, options: StudioModel.planOptions)
             model.pendingReleases.append(
                 StudioModel.PendingRelease(
-                    token: 999, key: "living-rect/good", itemID: "armchair-1", position: position, layout: layout,
-                    report: report, scene: scene))
+                    token: 999, key: "living-rect/good", operations: [.move(itemID: "armchair-1", position: position)],
+                    layout: layout, report: report, scene: scene))
             model.showLatestRelease()
         }
 

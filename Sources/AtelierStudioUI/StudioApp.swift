@@ -175,6 +175,7 @@
                 let model = try StudioLaunch.open(options)
                 self.model = model
                 if let itemID = options.selectItem { model.selectedItemID = itemID }
+                if let itemIDs = options.selectItems { model.selection = ItemSelection(itemIDs) }
                 if let move = options.move {
                     model.selectedItemID = move.itemID
                     pendingEdit = Task { await model.apply(.move(itemID: move.itemID, position: move.position)) }

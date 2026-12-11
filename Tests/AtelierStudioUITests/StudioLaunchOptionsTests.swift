@@ -63,6 +63,23 @@
             #expect(options.selectItem == "armchair-1")
         }
 
+        @Test func selectItemsTakesSeveralIDs() throws {
+            let options = try StudioLaunchOptions.parse(
+                ["app", "--layout", "good", "--select-items", "armchair-1,side-table-1"])
+            #expect(options.selectItems == ["armchair-1", "side-table-1"])
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--select-items", "armchair-1")) {
+                try StudioLaunchOptions.parse(["app", "--layout", "good", "--select-items", "armchair-1"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--select-items", "without --layout")) {
+                try StudioLaunchOptions.parse(["app", "--select-items", "a,b"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--select-item", "--select-items")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--layout", "good", "--select-item", "a", "--select-items", "a,b",
+                ])
+            }
+        }
+
         @Test func selectItemConflictsWithCompareAll() {
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--select-item", "--compare-all")) {
                 try StudioLaunchOptions.parse(["app", "--layout", "good", "--select-item", "a", "--compare-all"])

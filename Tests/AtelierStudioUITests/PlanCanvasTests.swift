@@ -268,7 +268,7 @@
             let scene = try blueprintScene()
             let size = CGSize(width: 800, height: 600)
             let image = try renderRetina(
-                PlanCanvas(scene: scene, selectedItemID: "sofa-1"), width: size.width, height: size.height)
+                PlanCanvas(scene: scene, selectedItemIDs: ["sofa-1"]), width: size.width, height: size.height)
             let point = try viewPoint(Vec2(x: 4 * 0.3048, z: 15 * 0.3048), scene: scene, size: size)
             #expect(distance(try color(image, at: point), PlanTheme.Color(hex: 0xDCE8FC)) <= 3)
         }
@@ -281,7 +281,7 @@
                 room: room, layout: layout, report: RuleCatalog.standard.evaluate(room: room, layout: layout),
                 options: PlanOptions(look: .blueprint))
             let painter = PlanPainter(
-                scene: scene, detail: .full, theme: .blueprintLight, drag: nil, selectedItemID: "ceiling-light-1")
+                scene: scene, detail: .full, theme: .blueprintLight, drag: nil, selectedItemIDs: ["ceiling-light-1"])
             let fixture = scene.elements.filter { $0.subject == "ceiling-light-1" && $0.style == .ceilingFixture }
             #expect(!fixture.isEmpty)
             #expect(
@@ -296,7 +296,7 @@
         @Test func aSelectedItemsLabelHaloesInTheSelectionFill() throws {
             let scene = try blueprintScene()
             let painter = PlanPainter(
-                scene: scene, detail: .full, theme: .blueprintDark, drag: nil, selectedItemID: "sofa-1")
+                scene: scene, detail: .full, theme: .blueprintDark, drag: nil, selectedItemIDs: ["sofa-1"])
             let label = try #require(scene.elements.first { $0.subject == "sofa-1" && $0.shape.textLines != nil })
             #expect(label.halo == .item)
             #expect(painter.halo(of: label) == PlanTheme.Color(hex: 0x3370B2))
@@ -309,7 +309,7 @@
             let size = CGSize(width: 800, height: 600)
             let drag = PlanCanvas.Drag(itemIDs: ["sofa-1"], translation: Vec2(x: 0, z: -1.2))
             let image = try renderRetina(
-                PlanCanvas(scene: scene, drag: drag, selectedItemID: "sofa-1"), width: size.width,
+                PlanCanvas(scene: scene, drag: drag, selectedItemIDs: ["sofa-1"]), width: size.width,
                 height: size.height)
             // The sofa's selected fill, 1.2 m up the page from where it stands.
             let point = try viewPoint(Vec2(x: 0.85, z: 15 * 0.3048 - 1.2), scene: scene, size: size)

@@ -32,6 +32,11 @@
                             StyleFitSection(model: model)
                             if let id = model.selectedItemID, let item = model.displayedLayout?.item(id) {
                                 SelectedItemView(model: model, item: item)
+                            } else if let layout = model.displayedLayout,
+                                case let ids = model.selection.itemIDs.filter({ layout.item($0) != nil }), ids.count > 1
+                            {
+                                // The count shown is the count checked: the selected items the layout holds.
+                                SelectionSummaryView(model: model, layout: layout, ids: ids)
                             }
                         }
                         .padding(14)
@@ -304,6 +309,53 @@
             }
             .padding(8)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+        }
+    }
+
+    /// Several items selected: how many, which, how many stay put, and Remove; one item's fields are not shown, and
+    /// the single-item commands are off (decision 620). `ids` are the selected items the layout drawn holds.
+    struct SelectionSummaryView: View {
+        @Bindable var model: StudioModel
+        let layout: AtelierCore.Layout
+        let ids: [String]
+
+        var body: some View {
+            let held = GroupMove.held(
+                of: ids, in: layout,
+                tolerance: model.session?.room.constants.restingTolerance ?? RuleConstants.standard.restingTolerance)
+            VStack(alignment: .leading, spacing: 8) {
+                SectionHeading("Selected")
+                Card {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(InspectorText.selectionTitle(count: ids.count)).font(.system(size: 13, weight: .semibold))
+                        VStack(alignment: .leading, spacing: 2) {
+                            ForEach(ids, id: \.self) { id in
+                                HStack(spacing: 6) {
+                                    Text(id).font(.system(size: 12, design: .monospaced))
+                                    if let item = layout.item(id) {
+                                        Text(InspectorText.kind(item.kind)).foregroundStyle(.secondary)
+                                    }
+                                    if held.contains(id) {
+                                        Image(systemName: "lock.fill").foregroundStyle(.secondary)
+                                            .help("Stays put: locked, or carrying a locked item")
+                                    }
+                                }
+                            }
+                        }
+                        if let note = InspectorText.heldNote(count: held.count) {
+                            Text(note).foregroundStyle(.secondary)
+                        }
+                        Text(InspectorText.selectionHint).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            Spacer()
+                            Button("Remove", role: .destructive) { Task { await model.removeSelected() } }
+                                .disabled(!model.canRemoveSelection)
+                                .help("Remove the selected items and anything resting on them (Delete)")
+                        }
+                    }
+                }
+            }
         }
     }
 
