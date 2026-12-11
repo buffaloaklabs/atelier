@@ -170,7 +170,7 @@ enum SelectionReader {
             let line = lines[index]
             for mark in [" · ", " • ", " | "] where line.contains(mark) {
                 let parts = line.components(separatedBy: mark).map { $0.trimmingCharacters(in: .whitespaces) }
-                    .filter { !$0.isEmpty }
+                    .filter { !$0.isEmpty && isOption($0) }
                 if parts.count >= 2 { return parts }
             }
             if !isSeparator(line), index + 2 < lines.count, isSeparator(lines[index + 1]) {
@@ -180,11 +180,22 @@ enum SelectionReader {
                     run.append(lines[next + 1])
                     next += 2
                 }
+                run = run.filter(isOption)
                 if run.count >= 2 { return run }
             }
             index += 1
         }
         return []
+    }
+
+    /// Whether a selection line's part can be an option: not a bare number, a price, or a count of reviews or stars
+    /// (decision 562).
+    static func isOption(_ part: String) -> Bool {
+        let lower = part.lowercased()
+        if lower.firstMatch(of: #/^[\d\s.,/]+$/#) != nil { return false }
+        if lower.firstMatch(of: #/[$€£¥]\s*\d|\d\s*(usd|eur|gbp)\b/#) != nil { return false }
+        if lower.firstMatch(of: #/\b(reviews?|ratings?|stars?|out of \d)\b/#) != nil { return false }
+        return true
     }
 
     // MARK: The address

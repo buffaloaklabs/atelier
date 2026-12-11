@@ -56,6 +56,25 @@ struct SelectionReaderTests {
         #expect(listing.notes.contains { $0.contains("unlike the options checked") })
     }
 
+    /// A selection line keeps its options and drops numbers, prices and review counts (decision 562).
+    @Test func theSelectionLineDropsNumbersPricesAndReviews() {
+        let line = SelectionReader.selectionLine(
+            titleBlock: "Made-Up Chair\nMade-Up Fern · Walnut · 4.8 out of 5 stars · 132 reviews · $899 · 2",
+            visibleText: "", name: "Made-Up Chair")
+        #expect(line == ["Made-Up Fern", "Walnut"])
+    }
+
+    /// A swatch is the fabric's by its whole name: "Made-Up Snow White" is not "Made-Up Snow" (decision 562).
+    @Test func aSwatchIsMatchedByItsWholeName() throws {
+        var page = try Self.sectional(finalURL: "https://www.example.com/products/made-up-sectional?variant=900008")
+        page.images.append(
+            ProductPage.PageImage(
+                url: "https://img.example.com/swatches/made-up-snow-white.jpg", width: 728, height: 728,
+                alt: "Made-Up Snow White", inControl: true))
+        let swatches = ListingParser.parse(page).swatches ?? []
+        #expect(swatches.map(\.lastPathComponent) == ["made-up-snow.jpg"])
+    }
+
     @Test func unknownVariantIsNotGuessed() throws {
         let page = try Self.sectional(finalURL: "https://www.example.com/products/made-up-sectional?variant=999")
         let listing = ListingParser.parse(page)

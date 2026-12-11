@@ -439,9 +439,13 @@ public enum ListingParser {
                 guard abs(ratio - 1) <= 0.05, let key = key(image.url), let url = URL(string: key),
                     image.inControl == true || !seen.contains(key)
                 else { continue }
-                let named = [image.alt, url.deletingPathExtension().lastPathComponent].contains {
-                    (" " + words($0) + " ").contains(" " + fabric + " ")
-                }
+                // The whole name, not a part of it: "Made-Up Snow" is not "Made-Up Snow White" (decision 562). A file
+                // name may add "swatch" before or after it.
+                let file = words(url.deletingPathExtension().lastPathComponent)
+                let named =
+                    words(image.alt) == fabric
+                    || [file, file.replacing(#/^swatch /#, with: ""), file.replacing(#/ swatch$/#, with: "")]
+                        .contains(fabric)
                 if named, !swatches.contains(url) { swatches.append(url) }
             }
         }
