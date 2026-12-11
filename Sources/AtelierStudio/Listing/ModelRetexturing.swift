@@ -22,7 +22,8 @@ public struct RetexturePrompt: Sendable, Equatable, Codable {
     public init(text: String, image: URL? = nil, imageRole: ImageRole? = nil, imageSource: String? = nil) {
         self.text = text
         self.image = image
-        self.imageRole = image == nil ? nil : imageRole
+        // Kept while only the address is known, so the download keeps how it is sent (decision 573).
+        self.imageRole = image == nil && imageSource == nil ? nil : imageRole
         self.imageSource = imageSource
     }
 

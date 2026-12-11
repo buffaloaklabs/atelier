@@ -68,6 +68,17 @@ final class RetextureJobTests {
         #expect(RetexturePrompt.noun(.tvStand) == "tv stand")
     }
 
+    /// A photo stays a view while only its address is known, so a retry sends it as it was sent (decision 573).
+    @Test func theImagesRoleIsKeptBeforeItsDownload() {
+        let prompt = RetexturePrompt(text: "A sofa.", imageRole: .view, imageSource: "https://img.example.com/p.jpg")
+        #expect(prompt.imageRole == .view)
+        #expect(RetexturePrompt(text: "A sofa.", imageRole: .view).imageRole == nil)
+        let record = RetextureRecord(
+            service: "tripo", requestID: "t", cost: Money(amount: 1, currency: "USD"), at: Date(), prompt: "A sofa.",
+            imageRole: .view)
+        #expect(record.imageRole == nil)
+    }
+
     @Test func thePromptNamesTheFabricAndTheLegs() {
         let prompt = RetexturePrompt.make(finishes: Self.finishes, kind: .sofa, imageFile: URL(filePath: "/tmp/s.jpg"))
         #expect(prompt.text == "A sofa upholstered in Fennel Snow fabric, with walnut legs.")
@@ -90,7 +101,7 @@ final class RetextureJobTests {
         #expect(model.working.lastPathComponent == "working.usdz" && model.full != nil)
         #expect(model.frontTurnDegrees == 90)
         #expect(model.record.prompt == "A sofa upholstered in Fennel Snow fabric, with walnut legs.")
-        #expect(model.record.imageURL == "https://img.example.com/swatch.jpg")
+        #expect(model.record.imageURL == "https://img.example.com/swatch.jpg" && model.record.imageRole == .style)
         #expect(try catalog.pendingRetextures(of: entry.id, now: Date()).isEmpty)
         // The catalog's original is untouched.
         #expect(try catalog.entries().map(\.modelFile) == [entry.modelFile])

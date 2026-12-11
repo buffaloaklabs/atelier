@@ -143,13 +143,27 @@ public struct RetextureRecord: Codable, Sendable, Equatable {
     public var at: Date
     public var prompt: String
     public var imageURL: String?
+    /// How the image went with the words: a swatch as the style beside them, or a photo of the product in their
+    /// place, so a later retry sends it the same way (decision 573). Absent with no image, and in a record written
+    /// before it, read as `style`.
+    public var imageRole: ImageRole?
 
-    public init(service: String, requestID: String, cost: Money, at: Date, prompt: String, imageURL: String? = nil) {
+    /// How a retexture's image is sent.
+    public enum ImageRole: String, Codable, Sendable, CaseIterable {
+        case style
+        case view
+    }
+
+    public init(
+        service: String, requestID: String, cost: Money, at: Date, prompt: String, imageURL: String? = nil,
+        imageRole: ImageRole? = nil
+    ) {
         self.service = service
         self.requestID = requestID
         self.cost = cost
         self.at = at
         self.prompt = prompt
         self.imageURL = imageURL
+        self.imageRole = imageURL == nil ? nil : imageRole
     }
 }

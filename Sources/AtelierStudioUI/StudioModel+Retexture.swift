@@ -106,7 +106,8 @@
             var prompt = RetexturePrompt.make(finishes: finishes, kind: piece.kind)
             if finishes.isEmpty, let earlier = piece.retexture {
                 prompt = RetexturePrompt(
-                    text: earlier.prompt, imageRole: earlier.imageURL == nil ? nil : .style,
+                    text: earlier.prompt,
+                    imageRole: earlier.imageURL == nil ? nil : (earlier.imageRole == .view ? .view : .style),
                     imageSource: earlier.imageURL)
             }
             let folder = FileManager.default.temporaryDirectory

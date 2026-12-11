@@ -207,7 +207,8 @@ public actor RetextureJob {
         }
         let record = RetextureRecord(
             service: retexturer.service, requestID: pending.taskID, cost: model.cost, at: now(),
-            prompt: pending.prompt ?? prompt.text, imageURL: prompt.imageSource)
+            prompt: pending.prompt ?? prompt.text, imageURL: prompt.imageSource,
+            imageRole: prompt.imageRole.map { $0 == .view ? .view : .style })
         return RetexturedModel(
             working: prepared.working, full: prepared.full,
             frontTurnDegrees: Angle.normalized(entry.frontTurnDegrees + model.frontTurnDegrees), record: record)

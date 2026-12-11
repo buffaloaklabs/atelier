@@ -155,7 +155,16 @@
             await model.waitForPendingAttach()
             let saved = try #require(model.pieces.first { $0.id == piece.id })
             #expect(saved.retexture?.requestID == comparison.record.requestID)
-            #expect(saved.finishes == nil)
+            #expect(saved.finishes == nil && saved.retexture?.imageRole == .style)
+            // A retry sends the image as the kept retexture did (decision 573).
+            model.openPiece(piece.id)
+            model.retexturePiece(piece.id)
+            await model.waitForRetexture()
+            guard case .offering(let again)? = model.retexture?.phase else {
+                Issue.record("expected the price again")
+                return
+            }
+            #expect(again.prompt.imageRole == .style && again.prompt.text == saved.retexture?.prompt)
             #expect(!model.canRetexturePiece(piece.id) || saved.retexture != nil)
         }
 

@@ -327,6 +327,13 @@
         "cost" : {
           "$ref" : "#/$defs/Money"
         },
+        "imageRole" : {
+          "enum" : [
+            "style",
+            "view"
+          ],
+          "type" : "string"
+        },
         "imageURL" : {
           "type" : "string"
         },

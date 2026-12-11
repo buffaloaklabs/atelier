@@ -942,9 +942,9 @@ extension RetextureRecord: SchemaDescribed {
         .record(
             [
                 "service": .text, "requestID": .text, "cost": Money.reference, "at": .date, "prompt": .text,
-                "imageURL": .text,
+                "imageURL": .text, "imageRole": JSONSchema.cases(of: RetextureRecord.ImageRole.self),
             ],
-            optional: ["imageURL"],
+            optional: ["imageURL", "imageRole"],
             description: "A piece's model retextured by a paid service, kept in place of the Mac's own finish.")
     }
 }
