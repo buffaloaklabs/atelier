@@ -149,7 +149,7 @@ let package = Package(
         .testTarget(
             name: "AtelierCLIKitTests",
             dependencies: [
-                "AtelierCLIKit", "AtelierDesignerTestSupport",
+                "AtelierCLIKit", "AtelierDesignerTestSupport", "AtelierUSD",
                 // For `eval run` against stand-in CLIs; macOS only.
                 .target(name: "AtelierDevModels", condition: .when(platforms: [.macOS])),
             ]
