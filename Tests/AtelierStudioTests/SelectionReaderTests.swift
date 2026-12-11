@@ -40,6 +40,9 @@ struct SelectionReaderTests {
         #expect(!selection.sources.contains(.variant))
         #expect(listing.price?.value == Money(amount: 4613, currency: "USD"))  // the lowest
         #expect(!listing.identifiers.contains { if case .retailerID = $0 { true } else { false } })
+        // No variant was matched, so the note does not claim one (decision 560).
+        #expect(!listing.notes.contains { $0.contains("read the one selected") })
+        #expect(listing.notes.contains { $0.contains("read the options shown") })
     }
 
     @Test func unknownVariantIsNotGuessed() throws {

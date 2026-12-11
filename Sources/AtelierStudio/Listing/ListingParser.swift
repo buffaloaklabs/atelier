@@ -101,10 +101,15 @@ public enum ListingParser {
             mpn = text(variant["mpn"]) ?? mpn
         }
         if variantCount > 0 {
-            if let selection, variant != nil || selection.sources.contains(.selectionLine) {
+            // "The one selected" only when the address's variant was found in the record (decision 560).
+            if let selection, variant != nil {
                 notes.append(
                     "The page offers \(variantCount) variants; Drawing Room read the one selected, "
                         + "\(selection.summary).")
+            } else if let selection, selection.sources.contains(.selectionLine) {
+                notes.append(
+                    "The page offers \(variantCount) variants; Drawing Room read the options shown, "
+                        + "\(selection.summary), and the price and sizes they share, which may differ.")
             } else {
                 notes.append(
                     "The page offers \(variantCount) variants; Drawing Room read the product they share, and their "
