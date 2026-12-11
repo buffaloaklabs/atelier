@@ -53,6 +53,7 @@ public struct RetexturePrompt: Sendable, Equatable, Codable {
 
     /// A kind in the words of a prompt: "sofa", "armchair".
     static func noun(_ kind: FurnitureKind) -> String {
+        if kind == .other { return "piece of furniture" }
         var words = ""
         for character in kind.rawValue {
             if character.isUppercase { words += " " }

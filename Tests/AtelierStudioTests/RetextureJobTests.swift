@@ -62,6 +62,12 @@ final class RetextureJobTests {
         return (job, retexturer)
     }
 
+    /// A kind with no name of its own is "a piece of furniture", never "an other".
+    @Test func anOtherKindIsAPieceOfFurniture() {
+        #expect(RetexturePrompt.noun(.other) == "piece of furniture")
+        #expect(RetexturePrompt.noun(.tvStand) == "tv stand")
+    }
+
     @Test func thePromptNamesTheFabricAndTheLegs() {
         let prompt = RetexturePrompt.make(finishes: Self.finishes, kind: .sofa, imageFile: URL(filePath: "/tmp/s.jpg"))
         #expect(prompt.text == "A sofa upholstered in Fennel Snow fabric, with walnut legs.")
