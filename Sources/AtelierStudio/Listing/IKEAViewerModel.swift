@@ -28,8 +28,8 @@ public enum IKEAViewerModel {
         return host == "ikea.com" || host.hasSuffix(".ikea.com")
     }
 
-    /// The product of the IKEA page at `pageURL`: the country and language are the path's first two parts, two
-    /// letters each, and the item number the eight digits that end the last part (`…-made-up-oak-10203040`), else
+    /// The product of the IKEA page at `pageURL`, whose path must be a product page's, `/<country>/<language>/p/…`:
+    /// the country and language are the path's first two parts, two letters each, and the item number the eight digits that end the last part (`…-made-up-oak-10203040`), else
     /// the page's maker part number with its dots taken out (`102.030.40`). `nil` for any other page.
     public static func product(pageURL: String, identifiers: [ProductIdentifier] = []) -> Product? {
         guard let url = URL(string: pageURL), url.scheme == "https", isIKEA(host: url.host()) else { return nil }
@@ -38,7 +38,8 @@ public enum IKEAViewerModel {
         let country = parts[0].lowercased()
         let language = parts[1].lowercased()
         let letters = { (text: String) in text.count == 2 && text.allSatisfy { $0.isASCII && $0.isLetter } }
-        guard letters(country), letters(language) else { return nil }
+        // A product page's path is `/<country>/<language>/p/<name-and-number>/`; any other page is not a product's.
+        guard letters(country), letters(language), parts.count >= 4, parts[2] == "p" else { return nil }
         var item: String?
         if let last = parts.last, let digits = trailingItemNumber(last) {
             item = digits

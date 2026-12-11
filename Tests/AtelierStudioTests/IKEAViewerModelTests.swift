@@ -28,6 +28,13 @@ struct IKEAViewerModelTests {
         #expect(IKEAViewerModel.product(pageURL: "https://shop.example.com/us/en/p/made-up-10203040/") == nil)
         #expect(IKEAViewerModel.product(pageURL: "https://notikea.com/us/en/p/made-up-10203040/") == nil)
         #expect(IKEAViewerModel.product(pageURL: "http://www.ikea.com/us/en/p/made-up-10203040/") == nil)
+        // Only a product page's path, `/<country>/<language>/p/…`, for the address's number and the part number alike.
+        #expect(IKEAViewerModel.product(pageURL: "https://www.ikea.com/us/en/cat/made-up-10203040/") == nil)
+        #expect(
+            IKEAViewerModel.product(
+                pageURL: "https://www.ikea.com/us/en/rooms/",
+                identifiers: [.makerPart(maker: "IKEA", mpn: "102.030.40")])
+                == nil)
         // No number in the address: the page's maker part number, its dots taken out.
         let fromRecord = IKEAViewerModel.product(
             pageURL: "https://www.ikea.com/us/en/p/madeuppa/",
