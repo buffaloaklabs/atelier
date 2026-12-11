@@ -67,6 +67,21 @@ struct PiecesMagicPlanCommandTests {
         #expect(text.contains("Left out:"))
     }
 
+    @Test func theSummaryCountsWhatAnotherImportAddedMeanwhile() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try synthesize(into: directory)
+        let plan = FurnitureImportPlan(furniture: try MagicPlanFurniture.read(at: directory), catalog: [])
+        let catalog = PieceCatalog(url: directory.appending(path: "pieces"))
+        try catalog.addFurniture(plan)
+        let addition = try catalog.addFurniture(plan)
+        let text = PiecesCommand.Magicplan.lines(
+            plan, added: addition.added, skipped: addition.skipped, dryRun: false
+        ).joined(separator: "\n")
+        #expect(text.contains("Added 0 owned pieces, each height unconfirmed:\nAlready added by another import: 9."))
+        #expect(!PiecesCommand.Magicplan.lines(plan, added: plan.additions, dryRun: true).joined().contains("another"))
+    }
+
     @Test func aPlanThatCannotBeReadFails() throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

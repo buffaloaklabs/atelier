@@ -45,20 +45,24 @@ extension PiecesCommand {
                 throw ExitCode.failure
             }
             var added = plan.additions
+            var skipped = 0
             if !dryRun {
                 do {
-                    added = try catalog.addFurniture(plan).added
+                    let addition = try catalog.addFurniture(plan)
+                    added = addition.added
+                    skipped = addition.skipped
                 } catch {
                     print(error.description, to: &standardError)
                     throw ExitCode.failure
                 }
             }
-            for line in Self.lines(plan, added: added, dryRun: dryRun) { print(line) }
+            for line in Self.lines(plan, added: added, skipped: skipped, dryRun: dryRun) { print(line) }
         }
 
         /// The summary: the pieces added (or to add), those already in the catalog, the types with no matching kind
-        /// and those that are not furniture with their counts, and the furniture left out.
-        static func lines(_ plan: FurnitureImportPlan, added: [Piece], dryRun: Bool) -> [String] {
+        /// and those that are not furniture with their counts, and the furniture left out. `skipped` counts the pieces
+        /// another import added between reading the catalog and writing it (decisions 575 and 579).
+        static func lines(_ plan: FurnitureImportPlan, added: [Piece], skipped: Int = 0, dryRun: Bool) -> [String] {
             var lines: [String] = []
             let total = plan.furnitureCount
             lines.append("\(total) piece\(total == 1 ? "" : "s") of furniture in the plan.")
@@ -70,6 +74,7 @@ extension PiecesCommand {
                 let id = piece.id.isEmpty ? "" : " (\(piece.id))"
                 lines.append("  \(piece.name)\(id): \(piece.kind.rawValue), \(size)")
             }
+            if skipped > 0 { lines.append("Already added by another import: \(skipped).") }
             if plan.alreadyInCatalog > 0 {
                 lines.append("Already in the catalog, left as they are: \(plan.alreadyInCatalog).")
             }
