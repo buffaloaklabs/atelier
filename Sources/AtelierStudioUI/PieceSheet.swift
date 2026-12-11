@@ -116,6 +116,17 @@
                                 .help("Proposed by the model from the description; confirm it, or type over it")
                         }
                     }
+                    if field == .height, form.heightUnconfirmed {
+                        HStack(spacing: 6) {
+                            Text("Not measured yet; measure it.")
+                                .font(.caption)
+                                .foregroundStyle(colors.soft)
+                            Button("Confirm") { model.updateForm { $0.confirmHeight() } }
+                                .controlSize(.small)
+                                .help(
+                                    "The height was never measured; confirm it as it stands, or type the measured one")
+                        }
+                    }
                     if let problem = problems[field], !(problem == PieceFormProblems.confirmProposed) {
                         Text(problem).font(.caption).foregroundStyle(colors.hard)
                     } else if let warning = form.warnings[field] {

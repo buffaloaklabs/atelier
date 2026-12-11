@@ -78,6 +78,10 @@
         var addFound: FoundChoice?
         /// `--annotate <slug>`: show that house room's checklist.
         var annotate: String?
+        /// `--select-furniture`: select the Furniture row of the MagicPlan import shown (decision 577).
+        var selectFurniture = false
+        /// `--add-furniture`: add the furniture of the MagicPlan import shown as owned pieces, and show its row.
+        var addFurniture = false
         /// `--answer-row <row-id>`: select a checklist row, opening its editor.
         var answerRow: String?
         /// `--preview-swing <hinged|sliding|pocket|bifold>[,<left|right>,<in|out>]`: with `--answer-row` on a door,
@@ -265,6 +269,13 @@
             if selectFound != nil && importPath == nil { throw .conflicting("--select-found", "without --import") }
             if addFound != nil && importPath == nil { throw .conflicting("--add-found", "without --import") }
             if selectFound != nil && addFound != nil { throw .conflicting("--select-found", "--add-found") }
+            for (isSet, name) in [(selectFurniture, "--select-furniture"), (addFurniture, "--add-furniture")]
+            where isSet {
+                if importPath == nil { throw .conflicting(name, "without --import") }
+                if selectFound != nil { throw .conflicting(name, "--select-found") }
+                if addFound != nil { throw .conflicting(name, "--add-found") }
+            }
+            if selectFurniture && addFurniture { throw .conflicting("--select-furniture", "--add-furniture") }
             if answerRow != nil && annotate == nil && addFound == nil {
                 throw .conflicting("--answer-row", "without --annotate or --add-found")
             }
@@ -508,6 +519,8 @@
                     }
                     options.addFound = FoundChoice(index: index, name: parts[1])
                 case "--annotate": options.annotate = try value(for: argument)
+                case "--select-furniture": options.selectFurniture = true
+                case "--add-furniture": options.addFurniture = true
                 case "--answer-row": options.answerRow = try value(for: argument)
                 case "--preview-swing":
                     let text = try value(for: argument)

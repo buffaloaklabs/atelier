@@ -373,8 +373,17 @@
             captureSheet = CaptureSheetState(
                 source: .model(working), phase: .finishing, returnTo: returnTo, workFolder: folder, listing: attachment)
             beginPlacing(
-                working: working, full: full, isPhoneModel: false, skippedPhotos: 0, startingYaw: entry.frontTurnDegrees
-            )
+                working: working, full: full, isPhoneModel: false, skippedPhotos: 0,
+                startingYaw: Self.startingYaw(for: entry))
+        }
+
+        /// The turn the placing step opens at (decision 599): `nil`, so the footprint's own `startingTurn()` squares the
+        /// model up, for a page's or a library's model never placed (no plan outline yet), which may be drawn at any
+        /// angle, as Article's side table is, diagonally; else the entry's saved turn, which the owner set, or for a
+        /// generated model the generator's front (decision 441).
+        nonisolated static func startingYaw(for entry: CatalogEntry) -> Double? {
+            if case .generated = entry.provenance { return entry.frontTurnDegrees }
+            return entry.planOutline == nil ? nil : entry.frontTurnDegrees
         }
 
         /// Saves the owner's turn and the outline traced in the turned frame back to the listing's entry.

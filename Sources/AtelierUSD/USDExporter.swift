@@ -17,7 +17,7 @@ import USDKit
 ///   kind with a front (`FurnitureKind.hasFront`), a darker `Front` strip across the top of its front face. A rug is `rugHeight` high.
 ///   An item whose piece has a model in `USDExportOptions.pieceModels` holds `Model` instead: a transform that scales
 ///   and moves the model so its bounds fill the item's size from y = 0 up, centered on the item (turning a Z-up model
-///   to Y up), over `Asset`, which references the model's `defaultPrim`, or its first root prim with a note. A model
+///   to Y up), over `Asset`, which references the model's `defaultPrim`, or its first root prim with a mesh, with a note. A model
 ///   that cannot be measured is drawn as the box, with a note (decision 312).
 /// - `Looks/<material>`: matte `UsdPreviewSurface` materials, neutral for the shell and one color per group of kinds
 ///   (`Palette`).
@@ -84,7 +84,7 @@ public enum USDExporter {
         return try makeStage(room: room, layout: layout, options: options, notes: &notes)
     }
 
-    /// The stage, noting each model drawn as a box and why, and each referenced through its first root prim.
+    /// The stage, noting each model drawn as a box and why, and each referenced through its first root prim with a mesh.
     static func makeStage(
         room: Room, layout: Layout?, options: USDExportOptions, notes: inout [String]
     ) throws -> USDStage {
@@ -236,7 +236,7 @@ public enum USDExporter {
         }
         return .success(
             usedRoot
-                ? "\(item.id): its model has no default prim, so its first root prim, \(target.description), is used"
+                ? "\(item.id): its model has no default prim, so its first root prim with a mesh, \(target.description), is used"
                 : nil)
     }
 
@@ -245,7 +245,7 @@ public enum USDExporter {
     }
 }
 
-/// What an export noted: a model drawn as a box and why, a model referenced through its first root prim for want of a
+/// What an export noted: a model drawn as a box and why, a model referenced through its first root prim with a mesh for want of a
 /// `defaultPrim`.
 public struct USDExportResult: Sendable, Equatable {
     public var notes: [String]

@@ -476,7 +476,7 @@ public struct ListingCommand: AsyncParsableCommand {
                     throw ExitCode(1)
                 }
                 for note in prepared.notes {
-                    console.output("Refused: \(note.replacingOccurrences(of: "https://file.invalid/", with: ""))")
+                    console.output("Note: \(note.replacingOccurrences(of: "https://file.invalid/", with: ""))")
                 }
                 let working = folder.appending(path: "working.usdz")
                 try? FileManager.default.removeItem(at: working)

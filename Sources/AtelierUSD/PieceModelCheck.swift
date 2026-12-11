@@ -57,7 +57,7 @@ public struct PieceModelCheck: Sendable, Equatable {
         PieceModelCheck(try measurement(modelAt: url), against: size)
     }
 
-    /// Reads the meshes under the prim the export references (the `defaultPrim`, else the first root prim), their
+    /// Reads the meshes under the prim the export references (the `defaultPrim`, else the first root prim with a mesh), their
     /// points through every ancestor's transform as USD composes its `xformOp`s, honoring `metersPerUnit` and
     /// `upAxis`. Refuses a model that refers to any file outside its own folder or package (decision 315), and a
     /// time-sampled transform, which cannot be measured.
@@ -122,13 +122,16 @@ public struct PieceModelCheck: Sendable, Equatable {
         return meshes
     }
 
-    /// The prim a model is referenced through: its `defaultPrim`, else its first root prim (`true`).
+    /// The prim a model is referenced through: its `defaultPrim`, else its first root prim with a mesh under it, else
+    /// its first root prim (`true` for either fallback). A root prim of materials alone is passed over (decision 595).
     static func referencedPrim(in stage: USDStage) throws(PieceModelError) -> (USDLayer.Path, Bool) {
         if let prim = stage.defaultPrim { return (prim.path, false) }
-        guard let first = stage.allDescendants.first(where: { $0.parent?.path == .absoluteRoot }) else {
-            throw .noMeshes
-        }
-        return (first.path, true)
+        let descendants = stage.allDescendants
+        let roots = descendants.filter { $0.parent?.path == .absoluteRoot }
+        guard let first = roots.first else { throw .noMeshes }
+        let meshes = descendants.filter { $0.isSchema(USDToken("Mesh")) }.map(\.path)
+        let withMesh = roots.first { root in meshes.contains { $0.hasPrefix(root.path) } }
+        return ((withMesh ?? first).path, true)
     }
 
     // MARK: Files outside the model

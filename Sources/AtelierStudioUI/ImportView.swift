@@ -112,14 +112,55 @@
                     .padding(.top, 10)
                     .padding(.bottom, 2)
                 ForEach(floor.indices, id: \.self) { index in
-                    FoundRoomRow(found: review.record.rooms[index], isSelected: index == review.selectedRoom)
-                        .contentShape(Rectangle())
-                        .onTapGesture { model.selectFoundRoom(index) }
+                    FoundRoomRow(
+                        found: review.record.rooms[index], isSelected: index == review.selectedRoom && !showsFurniture
+                    )
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.selectFoundRoom(index) }
+                    .contextMenu { menu(for: index) }
                 }
             }
+            // A MagicPlan import's furniture, as owned pieces (decision 577).
+            if let furniture {
+                SectionHeading("Furniture")
+                    .padding(.horizontal, 12)
+                    .padding(.top, 10)
+                    .padding(.bottom, 2)
+                FurnitureRow(plan: furniture.plan, isSelected: furniture.isShown)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.selectImportFurniture() }
+            }
             Divider().padding(.top, 8)
-            selected
+            if let furniture, furniture.isShown {
+                FurnitureDetails(model: model, plan: furniture.plan, catalogProblem: furniture.catalogProblem)
+            } else {
+                selected
+            }
         }
+
+        /// A found room's menu on a right click: Add to House… and Skip for that room, which it selects first
+        /// (decision 590).
+        @ViewBuilder
+        private func menu(for index: Int) -> some View {
+            let found = review.record.rooms[index]
+            Button("Add to House…") {
+                model.selectFoundRoom(index)
+                adding = AddRoomForm(index: index, found: found)
+            }
+            .disabled(!found.canAdd || model.isAnswering)
+            Button("Skip") {
+                model.selectFoundRoom(index)
+                model.skipFoundRoom(index)
+            }
+            .disabled(found.isAdded || found.status == .skipped)
+        }
+
+        /// The furniture of the import shown, when it is a MagicPlan plan with furniture.
+        private var furniture: StudioModel.ImportFurniture? {
+            model.importFurniture.flatMap { $0.recordID == review.record.id ? $0 : nil }
+        }
+
+        private var showsFurniture: Bool { furniture?.isShown == true }
 
         @ViewBuilder
         private var selected: some View {
@@ -198,6 +239,156 @@
                 }
             }
             return floors
+        }
+    }
+
+    /// The Furniture row: how many pieces of furniture the plan holds and how many would be added (decision 577).
+    struct FurnitureRow: View {
+        @Environment(\.studioColors) private var colors
+        let plan: FurnitureImportPlan
+        let isSelected: Bool
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 1) {
+                HStack {
+                    Text("Furniture as owned pieces").font(.callout.weight(.medium))
+                    Spacer()
+                    Text(plan.additions.isEmpty ? "Added" : "\(plan.additions.count) to add")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                Text(FurnitureRow.summary(plan))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 5)
+            .background(isSelected ? colors.accent.opacity(0.18) : Color.clear)
+        }
+
+        /// "16 pieces · 2 types with no kind · 4 left out".
+        static func summary(_ plan: FurnitureImportPlan) -> String {
+            var parts = ["\(plan.furnitureCount) piece\(plan.furnitureCount == 1 ? "" : "s")"]
+            if plan.alreadyInCatalog > 0 { parts.append("\(plan.alreadyInCatalog) in the catalog") }
+            if !plan.unmapped.isEmpty {
+                parts.append("\(plan.unmapped.count) type\(plan.unmapped.count == 1 ? "" : "s") with no kind")
+            }
+            if !plan.problems.isEmpty { parts.append("\(plan.problems.count) left out") }
+            return parts.joined(separator: " · ")
+        }
+    }
+
+    /// The furniture's details: the pieces to add with Add as Owned Pieces, then what is already in the catalog, the
+    /// types with no matching kind, those that are not furniture, and the furniture left out (decisions 573 and 577).
+    struct FurnitureDetails: View {
+        @Environment(\.studioColors) private var colors
+        @Bindable var model: StudioModel
+        let plan: FurnitureImportPlan
+        var catalogProblem: String?
+        @State private var showsProblems = false
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Button(FurnitureDetails.addTitle(plan.additions.count)) {
+                        Task { await model.addImportFurniture() }
+                    }
+                    .disabled(plan.additions.isEmpty || catalogProblem != nil || model.isAnswering)
+                    Spacer()
+                }
+                if let catalogProblem {
+                    Text("\(catalogProblem) Nothing is added until it can be read.")
+                        .font(.callout)
+                        .foregroundStyle(colors.problem)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if !plan.additions.isEmpty {
+                    Text("Each takes MagicPlan's width and depth; measure its height.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if plan.alreadyInCatalog > 0 {
+                    Text(
+                        plan.alreadyInCatalog == 1
+                            ? "1 piece is already in the catalog and is left as it is."
+                            : "\(plan.alreadyInCatalog) pieces are already in the catalog and are left as they are."
+                    )
+                    .font(.callout)
+                }
+                if !plan.unmapped.isEmpty {
+                    group(
+                        "No matching kind, not added", plan.unmapped,
+                        note: "Nothing is guessed: these are added once the type table names them.")
+                }
+                if !plan.notFurniture.isEmpty {
+                    group("Not furniture, not added", plan.notFurniture, note: nil)
+                }
+                if !plan.problems.isEmpty {
+                    DisclosureGroup("\(plan.problems.count) left out", isExpanded: $showsProblems) {
+                        ForEach(Array(plan.problems.enumerated()), id: \.offset) { _, problem in
+                            Text(problem)
+                                .font(.caption)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .font(.callout)
+                    .foregroundStyle(colors.problem)
+                }
+                if !plan.additions.isEmpty {
+                    Text("To add").font(.callout.weight(.medium))
+                    ForEach(Array(plan.additions.enumerated()), id: \.offset) { _, piece in
+                        HStack {
+                            Text(piece.name).font(.callout)
+                            Spacer()
+                            Text(
+                                "\(Length.feetAndInches(piece.size.width)) × \(Length.feetAndInches(piece.size.depth))"
+                            )
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .padding(12)
+        }
+
+        /// "Add 9 as Owned Pieces", "Add 1 as an Owned Piece", or "Nothing to Add".
+        static func addTitle(_ count: Int) -> String {
+            switch count {
+            case 0: "Nothing to Add"
+            case 1: "Add 1 as an Owned Piece"
+            default: "Add \(count) as Owned Pieces"
+            }
+        }
+
+        private func group(_ title: String, _ types: [FurnitureImportPlan.TypeCount], note: String?) -> some View {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.callout.weight(.medium))
+                ForEach(types) { type in
+                    HStack(alignment: .firstTextBaseline) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(type.type)
+                                .font(.caption)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if let note = FurnitureDetails.note(type) {
+                                Text(note).font(.caption2).foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Text("× \(type.count)").font(.caption.monospacedDigit())
+                    }
+                }
+                if let note {
+                    Text(note).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+
+        /// What a type is, under it: "Named only in MagicPlan" for a library symbol, the table's words for a fixture.
+        static func note(_ type: FurnitureImportPlan.TypeCount) -> String? {
+            if type.isLibrarySymbol { return "Named only in MagicPlan" }
+            return type.words
         }
     }
 

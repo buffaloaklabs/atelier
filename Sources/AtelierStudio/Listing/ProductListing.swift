@@ -44,6 +44,9 @@ public struct PageModelLink: Codable, Sendable, Equatable, Hashable {
         case modelViewer
         /// A JSON-LD `3DModel`'s `encoding`.
         case jsonLD3DModel
+        /// IKEA's 3D viewer's model for the product, asked of IKEA's viewer service when the page lists none
+        /// (`IKEAViewerModel`, decision 597).
+        case ikeaViewer
     }
 
     public var url: String

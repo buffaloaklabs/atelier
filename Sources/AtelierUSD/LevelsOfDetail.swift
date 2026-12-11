@@ -18,6 +18,8 @@
             public var full: URL?
             public var workingTriangles: Int
             public var fullTriangles: Int?
+            /// What preparation left as it was, as sentences (decision 595).
+            public var notes: [String] = []
         }
 
         /// Prepares `candidates` (GLB or USDZ files of the same product, such as a page's levels of detail): the one
@@ -27,8 +29,11 @@
         public static func prepare(candidates: [URL], workFolder: URL) throws(ModelConversionError) -> PreparedModels {
             guard !candidates.isEmpty else { throw .notAModel }
             var extracted: [(root: URL, triangles: Int)] = []
+            var notes: [String] = []
             for (index, candidate) in candidates.enumerated() {
-                let root = try ModelConverter.extract(candidate, into: workFolder.appending(path: "candidate-\(index)"))
+                let (root, settled) = try ModelConverter.extractNoting(
+                    candidate, into: workFolder.appending(path: "candidate-\(index)"))
+                notes += settled
                 let summary: ModelStatistics.Summary
                 do {
                     summary = try ModelStatistics.summary(modelAt: root)
@@ -62,13 +67,14 @@
             try ModelConverter.package(root: working.root, to: workingFile)
             guard largest.triangles > working.triangles else {
                 return PreparedModels(
-                    working: workingFile, full: nil, workingTriangles: working.triangles, fullTriangles: nil)
+                    working: workingFile, full: nil, workingTriangles: working.triangles, fullTriangles: nil,
+                    notes: notes)
             }
             let fullFile = workFolder.appending(path: "full.usdz")
             try ModelConverter.package(root: largest.root, to: fullFile)
             return PreparedModels(
                 working: workingFile, full: fullFile, workingTriangles: working.triangles,
-                fullTriangles: largest.triangles)
+                fullTriangles: largest.triangles, notes: notes)
         }
     }
 #endif
