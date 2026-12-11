@@ -24,9 +24,8 @@ struct SelectionReaderTests {
         #expect(selection.legs?.value == "Walnut")
         #expect(selection.sources == [.variant, .selectionLine, .controls, .address])
         #expect(listing.price?.value == Money(amount: 5213, currency: "USD"))
-        #expect(
-            listing.identifiers.contains(
-                .retailerID(retailer: "example.com", id: "made-up-sectional-right-245-regular-g20")))
+        // The SKU stays on the selection and is never an identifier (decision 553).
+        #expect(!listing.identifiers.contains { if case .retailerID = $0 { true } else { false } })
         #expect(listing.notes.contains { $0.contains("read the one selected") })
         #expect(!listing.notes.contains { $0.contains("read the product they share") })
     }

@@ -254,7 +254,20 @@ final class ListingJobTests {
         let entry = try await job.generate(consent)
         #expect(entry.selection == selection)
         #expect(try catalog.entry(id: entry.id).selection == selection)
-        #expect(entry.productIdentifiers.contains { $0.key.hasPrefix("retailer:example.com:") })
+        #expect(!entry.productIdentifiers.contains { $0.key.hasPrefix("retailer:example.com:") })
+        #expect(entry.selection?.variantSKU == "made-up-sectional-right-245-regular-g20")
+
+        // Another fabric of the same page is offered the model to reuse and recolor, not a second generation
+        // (decision 553).
+        var other = page
+        other.finalURL = "https://www.example.com/products/made-up-sectional?variant=900007"
+        let again = self.job(try self.setup(page: .success(other)), url: other.finalURL)
+        _ = try await again.read(extractionModel: nil)
+        guard case .samePageEntry(let found) = await again.findModel().result else {
+            Issue.record("expected the entry offered from the same page")
+            return
+        }
+        #expect(found.id == entry.id)
     }
 
     // MARK: The photo's hand (decision 543)

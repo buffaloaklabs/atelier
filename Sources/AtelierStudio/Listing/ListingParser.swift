@@ -94,6 +94,11 @@ public enum ListingParser {
             dimensions.width = length(variant["width"]) ?? dimensions.width
             dimensions.depth = length(variant["depth"]) ?? dimensions.depth
             dimensions.height = length(variant["height"]) ?? dimensions.height
+            // The variant's own GTIN and part number, when it has them, name it in place of the group's; its SKU is
+            // the retailer's, kept on the selection and never an identifier (decision 553).
+            let variantGTINs = ["gtin14", "gtin13", "gtin12", "gtin8", "gtin"].compactMap { text(variant[$0]) }
+            if !variantGTINs.isEmpty { gtinTexts = variantGTINs }
+            mpn = text(variant["mpn"]) ?? mpn
         }
         if variantCount > 0 {
             if let selection, variant != nil || selection.sources.contains(.selectionLine) {
@@ -131,9 +136,6 @@ public enum ListingParser {
         }
         if makerIsBrand, let maker, let mpn, let identifier = ProductIdentifier.makerPart(maker: maker, mpn: mpn) {
             identifiers.insert(identifier)
-        }
-        if let sku = selection?.variantSKU.map(clean), !sku.isEmpty {
-            identifiers.insert(.retailerID(retailer: ProductPage.site(of: page.finalURL), id: sku))
         }
         if let url = URL(string: page.finalURL), let asin = ProductIdentifier.amazonASIN(from: url) {
             identifiers.insert(asin)
