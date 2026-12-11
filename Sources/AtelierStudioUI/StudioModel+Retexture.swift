@@ -215,7 +215,8 @@
                 $0.stashedRetexture = running
                 $0.phase = .retexturing(GenerationProgress(fraction: 0, status: "submitting"))
             }
-            // The sheet goes down; its work folder stays, since the placing step comes back.
+            // The sheet goes down into the row (decision 700); its work folder stays, since the placing step comes back.
+            importSheetWentDown(.setAside, row: rowID)
             capturePlacingTask?.cancel()
             capturePreviewTask?.cancel()
             captureSheet = nil

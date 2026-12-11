@@ -23,7 +23,23 @@
                     TextEditor(text: binding(\.brief, in: sheet))
                         .font(.body)
                         .frame(height: 72)
+                        .overlay(alignment: .topLeading) {
+                            // An example while the brief is empty (decision 704).
+                            if sheet.brief.isEmpty {
+                                Text(DesignerText.briefPlaceholder)
+                                    .font(.body)
+                                    .foregroundStyle(.tertiary)
+                                    .padding(.horizontal, 5)
+                                    .allowsHitTesting(false)
+                                    .accessibilityHidden(true)
+                            }
+                        }
                         .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.quaternary))
+                        .accessibilityLabel("Brief")
+                        .accessibilityHint(DesignerText.briefPlaceholder)
+                    Text(DesignerText.briefCaption)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     label("Styles")
@@ -106,6 +122,14 @@
 
     /// The Designer's and the run cards' words.
     enum DesignerText {
+        /// The brief's example while it is empty, in the voice of the eval cases' briefs (decision 704).
+        static let briefPlaceholder =
+            "Say what the room is for and what matters to you — e.g. “Movie nights for four, a reading chair by the "
+            + "window, and keep the piano where it is.”"
+
+        /// The line under the brief.
+        static let briefCaption = "Write the brief in plain words; the styles below steer the look."
+
         /// "Keep the 1 locked piece of good".
         static func keepLine(count: Int, layout: String) -> String {
             "Keep the \(count) locked piece\(count == 1 ? "" : "s") of \(layout)"

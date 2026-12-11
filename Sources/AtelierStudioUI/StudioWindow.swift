@@ -91,6 +91,8 @@
             .background { WindowCloseGuardInstaller() }
             // Whether the window is key, which the Edit menu reads (decision 670).
             .background { KeyWindowObserver(model: model) }
+            // A sheet over an import shrinks into its row as it goes down (decision 701).
+            .background { ImportShrinkInstaller(model: model) }
             .navigationTitle(model.windowTitle)
             .navigationSubtitle(model.windowSubtitle ?? "")
             .sheet(isPresented: repairPresented) {

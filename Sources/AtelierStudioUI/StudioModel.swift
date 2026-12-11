@@ -484,6 +484,11 @@
         var openListingRowID: UUID?
         /// The address sheet; `nil` when it is down.
         var listingAddress: ListingAddressState?
+        /// The import row highlighted once its sheet has shrunk into it (decision 700); `nil` when none is.
+        var highlightedImportRowID: UUID?
+        /// Draws a sheet shrinking into its row: set by the window, `nil` in tests, where the row is highlighted at once.
+        @ObservationIgnored var importSheetShrinker: (any ImportSheetShrinking)?
+        @ObservationIgnored var importHighlightTask: Task<Void, Never>?
         /// The services a listing uses: `nil` until the app's launch sets the live ones or `--listing-script`'s
         /// scripted ones, so no test reaches a real page, download or generation by forgetting to set them.
         @ObservationIgnored var listingServices: ListingServices?

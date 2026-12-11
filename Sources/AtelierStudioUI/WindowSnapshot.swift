@@ -48,7 +48,7 @@
 
         /// The window's frame view, drawn by its layers at `scale`.
         @MainActor
-        private static func picture(of window: NSWindow, scale: CGFloat) throws -> CGImage {
+        static func picture(of window: NSWindow, scale: CGFloat) throws -> CGImage {
             // The frame view holds the content, the toolbar and the sidebar's list; `cacheDisplay` leaves out what
             // draws in layers of its own, such as a sidebar's rows, so the layer tree is rendered instead.
             guard let view = window.contentView?.superview ?? window.contentView, let layer = view.layer else {
