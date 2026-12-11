@@ -166,7 +166,8 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           result, the critic's words set apart), `ModelCallsView` (the session's calls, the ledger's
                           counts and the models), `StudioCommands` (the Edit menu's Undo, Redo and Delete, the View
                           menu's sidebar item, File > Import… and Export USDZ…, the Layout menu and the Designer
-                          menu),
+                          menu), `KeyWindowObserver` (whether the window is key, which the Edit menu reads;
+                          decision 670),
                           `StudioPlaybook`, `ScreenshotWatchdog` (a `--screenshot` launch ended after 180 s, started
                           before any scene; decisions 378 and 380), `StudioLaunchOptions` (the command line) and
                           `WindowSnapshot`

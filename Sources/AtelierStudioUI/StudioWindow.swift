@@ -81,6 +81,8 @@
             .toolbar { StudioToolbar(model: model) }
             // Closing the window during a run asks first (decision 376).
             .background { WindowCloseGuardInstaller() }
+            // Whether the window is key, which the Edit menu reads (decision 670).
+            .background { KeyWindowObserver(model: model) }
             .navigationTitle(model.windowTitle)
             .navigationSubtitle(model.windowSubtitle ?? "")
             .sheet(isPresented: repairPresented) {

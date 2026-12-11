@@ -619,12 +619,49 @@
         }
 
         /// Whether Delete removes the selection: an item is selected in the edited layout, no inspector text field has
-        /// focus, no drag is under way, no repair or improvement sheet is up, and the window is not in Compare All.
+        /// focus, no drag is under way, no sheet is up (`isPresentingSheet`, decision 670), and the window is not in
+        /// Compare All.
         var canRemoveSelection: Bool {
+            if isPresentingSheet { return false }
             guard let id = selectedItemID, mode == .edit, !isEditingText, !isDragging, repairProposal == nil,
                 improvementProposal == nil, sendState == nil
             else { return false }
             return session?.layout.item(id) != nil
+        }
+
+        /// Whether any sheet of the window is up, or a dialog or Quick Look over it: the piece, capture and listing
+        /// sheets, the style gallery, the piece picker, the repair and improve sheets, the designer's, critique's and
+        /// Model Calls sheets, Send, Rename House, Settings' generation sheet, a layout's deletion question and Quick
+        /// Look. Nothing the Edit menu does then reaches the layout behind it (decision 670).
+        var isPresentingSheet: Bool {
+            pieceSheet != nil || captureSheet != nil || listingSheet != nil || showsStyleGallery || piecePicker != nil
+                || repairProposal != nil || improvementProposal != nil || designerSheet != nil || critiqueSheet != nil
+                || showsCritiqueResult || showsModelCalls || sendState != nil || houseRename != nil
+                || showsGenerationSettings || pendingVariantDeletion != nil || quickLookURL != nil
+        }
+
+        /// Whether the Edit menu's Undo, Redo and Delete act on the layout: the studio's window is key (no sheet, not
+        /// Settings), no sheet is up and no inspector text field has focus. Otherwise they go to the text that has
+        /// focus, through the responder chain (decision 670).
+        var editMenuReachesLayout: Bool {
+            studioWindowIsKey && !isPresentingSheet && !isEditingText
+        }
+
+        /// Whether the Edit menu's Delete is on: only when it removes the selection, so the key otherwise reaches the
+        /// text being typed in, in a sheet, Settings or the inspector (decision 670).
+        var menuDeleteIsOn: Bool {
+            editMenuReachesLayout && canRemoveSelection
+        }
+
+        /// Whether the Edit menu's Undo is on: always while it goes to text, else when the layout has a step to undo
+        /// and edits are on (decisions 259 and 670).
+        var menuUndoIsOn: Bool {
+            !editMenuReachesLayout || (session?.canUndo == true && !editsAreOff)
+        }
+
+        /// Whether the Edit menu's Redo is on, as `menuUndoIsOn`.
+        var menuRedoIsOn: Bool {
+            !editMenuReachesLayout || (session?.canRedo == true && !editsAreOff)
         }
 
         /// Removes the selection (and what rests on it); the selection clears when the removal applies.

@@ -108,6 +108,9 @@
         var showsSidebar = true
         /// Whether a text field of the inspector has focus, so the Edit menu's Undo and Redo go to its text.
         var isEditingText = false
+        /// Whether the studio's window is the key window, which `KeyWindowObserver` keeps; a sheet or Settings being
+        /// key makes it false, so the Edit menu leaves the layout alone (decision 670).
+        var studioWindowIsKey = true
         /// The house's name, for the window's title; Rename House changes it (decision 417).
         internal(set) var houseName: String
         /// The rename sheet's starting name while it is up; `nil` otherwise (decision 417).

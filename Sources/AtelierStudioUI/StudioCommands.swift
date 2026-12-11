@@ -6,8 +6,8 @@
     /// The menu bar's commands: the Edit menu's Undo and Redo in place of the standard items (decision 259), its Delete,
     /// which removes the selected item (decision 268), the View menu's sidebar item (decision 269) and the Layout menu
     /// (decisions 270 and 271). Undo and Redo undo the active layout's steps, named for them ("Undo Move armchair-1");
-    /// while one of the inspector's text fields has focus they go to the field's text instead, through the responder
-    /// chain, so ⌘Z still undoes typing.
+    /// while text has focus, or a sheet or Settings is key, they go to the text instead, through the responder chain,
+    /// so ⌘Z still undoes typing (decisions 259 and 670).
     struct StudioCommands: Commands {
         let launch: StudioLaunch
 
@@ -15,10 +15,10 @@
             CommandGroup(replacing: .undoRedo) {
                 Button(title("Undo", launch.model?.session?.undoName)) { perform(undo: true) }
                     .keyboardShortcut("z", modifiers: .command)
-                    .disabled(!isEditingText && (launch.model?.session?.canUndo != true || isComparing))
+                    .disabled(launch.model?.menuUndoIsOn != true)
                 Button(title("Redo", launch.model?.session?.redoName)) { perform(undo: false) }
                     .keyboardShortcut("z", modifiers: [.command, .shift])
-                    .disabled(!isEditingText && (launch.model?.session?.canRedo != true || isComparing))
+                    .disabled(launch.model?.menuRedoIsOn != true)
             }
             // The layout edited and the one drawn beside it, chosen here rather than in the toolbar (decision 270).
             CommandGroup(after: .newItem) {
@@ -77,47 +77,53 @@
                 .disabled(launch.model == nil)
             }
             // The pasteboard group, so Delete is one item: the system's own Delete would stand beside it. Cut, Copy,
-            // Paste and Select All go to the inspector's text fields, the only text the window edits.
+            // Paste and Select All are always on and go down the key window's responder chain, so they reach the text
+            // that has focus in the window, any sheet or Settings (decision 670).
             CommandGroup(replacing: .pasteboard) {
                 textCommand("Cut", "cut:", key: "x")
                 textCommand("Copy", "copy:", key: "c")
                 textCommand("Paste", "paste:", key: "v")
-                // Off while a text field has focus, so the key reaches the field and deletes a character there.
+                // On only when it removes the selection, so the key otherwise reaches the text being typed in; should
+                // it fire with text first responder all the same, it deletes there (decision 670).
                 Button("Delete") {
-                    guard let model = launch.model, model.canRemoveSelection else { return }
+                    if let text = NSApp.keyWindow?.firstResponder as? NSTextView {
+                        Self.deleteInText(text)
+                        return
+                    }
+                    guard let model = launch.model, model.menuDeleteIsOn else { return }
                     Task { await model.removeSelected() }
                 }
                 .keyboardShortcut(.delete, modifiers: [])
-                .disabled(launch.model?.canRemoveSelection != true)
+                .disabled(launch.model?.menuDeleteIsOn != true)
                 textCommand("Select All", "selectAll:", key: "a")
             }
         }
 
-        /// A standard text command sent through the responder chain, on while a text field has focus.
+        /// A standard text command sent through the key window's responder chain; nothing takes it without text that
+        /// can, so it beeps then, as a disabled item would (decision 670).
         private func textCommand(_ title: String, _ action: String, key: KeyEquivalent) -> some View {
-            Button(title) { NSApp.sendAction(Selector(action), to: nil, from: nil) }
-                .keyboardShortcut(key, modifiers: .command)
-                .disabled(!isEditingText)
+            Button(title) {
+                if !NSApp.sendAction(Selector(action), to: nil, from: nil) { NSSound.beep() }
+            }
+            .keyboardShortcut(key, modifiers: .command)
         }
 
-        /// Compare All edits nothing, so its table cannot go stale under it; nor does the piece picker, whose cells
-        /// describe the layouts it opened over (decision 316), nor the Send sheet, which names the layout it sent
-        /// (decision 398).
-        private var isComparing: Bool {
-            launch.model?.editsAreOff ?? false
-        }
-
-        private var isEditingText: Bool {
-            launch.model?.isEditingText == true
+        /// The Delete key handed to the text it was pressed in, or the menu's Delete clicked: the selection deleted.
+        private static func deleteInText(_ text: NSTextView) {
+            if let event = NSApp.currentEvent, event.type == .keyDown {
+                text.interpretKeyEvents([event])
+            } else {
+                text.delete(nil)
+            }
         }
 
         private func title(_ verb: String, _ step: String?) -> String {
-            guard !isEditingText, let step else { return verb }
+            guard launch.model?.editMenuReachesLayout == true, let step else { return verb }
             return "\(verb) \(step)"
         }
 
         private func perform(undo: Bool) {
-            if NSApp.keyWindow?.firstResponder is NSTextView {
+            if NSApp.keyWindow?.firstResponder is NSTextView || launch.model?.editMenuReachesLayout == false {
                 NSApp.sendAction(Selector(undo ? "undo:" : "redo:"), to: nil, from: nil)
                 return
             }
