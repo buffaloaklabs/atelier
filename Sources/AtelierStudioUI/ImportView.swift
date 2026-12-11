@@ -131,7 +131,7 @@
             }
             Divider().padding(.top, 8)
             if let furniture, furniture.isShown {
-                FurnitureDetails(model: model, plan: furniture.plan)
+                FurnitureDetails(model: model, plan: furniture.plan, catalogProblem: furniture.catalogProblem)
             } else {
                 selected
             }
@@ -266,6 +266,7 @@
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
         let plan: FurnitureImportPlan
+        var catalogProblem: String?
         @State private var showsProblems = false
 
         var body: some View {
@@ -274,8 +275,14 @@
                     Button(FurnitureDetails.addTitle(plan.additions.count)) {
                         Task { await model.addImportFurniture() }
                     }
-                    .disabled(plan.additions.isEmpty || model.isAnswering)
+                    .disabled(plan.additions.isEmpty || catalogProblem != nil || model.isAnswering)
                     Spacer()
+                }
+                if let catalogProblem {
+                    Text("\(catalogProblem) Nothing is added until it can be read.")
+                        .font(.callout)
+                        .foregroundStyle(colors.problem)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if !plan.additions.isEmpty {
                     Text("Each takes MagicPlan's width and depth; measure its height.")

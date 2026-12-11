@@ -373,6 +373,8 @@
         var importReview: ImportReview?
         /// The furniture of the MagicPlan import shown, as owned pieces (decision 577).
         var importFurniture: ImportFurniture?
+        /// The furniture read `openImport` started (decision 582).
+        @ObservationIgnored var importFurnitureRead: Task<Void, Never>?
         /// The house room whose checklist the import mode shows.
         var annotation: AnnotationState?
         /// Whether an import is being read.

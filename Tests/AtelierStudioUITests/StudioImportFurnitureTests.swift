@@ -70,6 +70,23 @@
             #expect(model.pieces.count == before + 9)
         }
 
+        @Test func anUnreadableCatalogIsShownAsAProblemAndNothingIsAdded() async throws {
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            let catalogFile = model.pieceCatalog.catalogURL
+            try FileManager.default.createDirectory(
+                at: catalogFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("not a catalog".utf8).write(to: catalogFile)
+            await model.importFile(at: try plan())
+            let furniture = try #require(model.importFurniture)
+            #expect(furniture.catalogProblem?.hasPrefix("The pieces catalog could not be read") == true)
+            #expect(furniture.plan.additions.count == 9)
+            model.selectImportFurniture()
+            await model.addImportFurniture()
+            #expect(try Data(contentsOf: catalogFile) == Data("not a catalog".utf8))
+        }
+
         @Test func thePieceSheetKeepsTheMarkUntilTheHeightIsTypedOrConfirmed() async throws {
             let model = try await importing()
             await model.addImportFurniture()
