@@ -49,33 +49,60 @@ public enum SyntheticPieceModel {
     /// `offset`, so a test or a made-up capture has something to turn back and center. One mesh per box, each bound to
     /// a matte material of its color, or with `texture` (an image file, which the package carries), of that image read
     /// through the box's `st` coordinates, as a photogrammetry model's materials are.
+    ///
+    /// With `splitRoots`, the model is laid out as some product pages' models are (decision 595), and `yawDegrees` and
+    /// `offset` are ignored: no `defaultPrim`, `metersPerUnit` or `upAxis` authored, points in centimeters (USD's
+    /// fallback unit), a root prim `/Materials` of the materials first, then a root prim `/Untitled` holding one
+    /// `Scope` per box with its mesh, each mesh bound to its material across the two root prims without
+    /// `MaterialBindingAPI`; with `texture`, the shading quirks `ModelRoot` rewrites: `diffuseColor` typed `float3`, a token
+    /// `varname`, and a normal map with no color space, scale or bias.
     public static func write(
         _ boxes: [Box], turnedBy yawDegrees: Double = 0, movedBy offset: SIMD3<Double> = .zero, texture: URL? = nil,
-        to url: URL
+        splitRoots: Bool = false, to url: URL
     ) throws {
         let stage = USDStage()
-        stage.upAxis = USDToken("Y")
-        stage.metersPerUnit = 1
-        let root = stage.definePrim(at: USDLayer.Path("/Capture"), type: USDToken("Xform"))
-        stage.defaultPrim = root
-        root.addTransformOperation(type: .translate)
-        root.addTransformOperation(type: .rotateY)
-        root.attribute(named: USDToken("xformOp:translate")).setValue(USDValue.Vec3d(offset.x, offset.y, offset.z))
-        root.attribute(named: USDToken("xformOp:rotateY")).setValue(yawDegrees)
-        _ = stage.definePrim(at: USDLayer.Path("/Capture/Looks"), type: USDToken("Scope"))
+        let looks: String
+        let unit: Double
+        if splitRoots {
+            looks = "/Materials"
+            unit = 100
+            _ = stage.definePrim(at: USDLayer.Path(looks), type: USDToken("Scope"))
+            _ = stage.definePrim(at: USDLayer.Path("/Untitled"), type: USDToken(""))
+        } else {
+            looks = "/Capture/Looks"
+            unit = 1
+            stage.upAxis = USDToken("Y")
+            stage.metersPerUnit = 1
+            let root = stage.definePrim(at: USDLayer.Path("/Capture"), type: USDToken("Xform"))
+            stage.defaultPrim = root
+            root.addTransformOperation(type: .translate)
+            root.addTransformOperation(type: .rotateY)
+            root.attribute(named: USDToken("xformOp:translate"))
+                .setValue(USDValue.Vec3d(offset.x, offset.y, offset.z))
+            root.attribute(named: USDToken("xformOp:rotateY")).setValue(yawDegrees)
+            _ = stage.definePrim(at: USDLayer.Path(looks), type: USDToken("Scope"))
+        }
         for (index, box) in boxes.enumerated() {
-            let look = "/Capture/Looks/Color\(index)"
+            let look = "\(looks)/Color\(index)"
             let material = stage.definePrim(at: USDLayer.Path(look), type: USDToken("Material"))
             let shader = stage.definePrim(at: USDLayer.Path("\(look)/Surface"), type: USDToken("Shader"))
             shader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
                 .setValue(USDToken("UsdPreviewSurface"))
-            let diffuse = shader.makeAttribute(named: USDToken("inputs:diffuseColor"), as: .color3f, custom: false)
+            // A page's model may type the color `float3`, the coordinates' name a token and its normal map's reading
+            // unset, each of which Apple's check refuses (decision 595).
+            let diffuse = shader.makeAttribute(
+                named: USDToken("inputs:diffuseColor"), as: splitRoots ? .float3 : .color3f, custom: false)
             if let texture {
                 let reader = stage.definePrim(at: USDLayer.Path("\(look)/Coordinates"), type: USDToken("Shader"))
                 reader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
                     .setValue(USDToken("UsdPrimvarReader_float2"))
-                reader.makeAttribute(named: USDToken("inputs:varname"), as: .string, custom: false)
-                    .setValue("st")
+                if splitRoots {
+                    reader.makeAttribute(named: USDToken("inputs:varname"), as: .token, custom: false)
+                        .setValue(USDToken("st"))
+                } else {
+                    reader.makeAttribute(named: USDToken("inputs:varname"), as: .string, custom: false)
+                        .setValue("st")
+                }
                 reader.makeAttribute(named: USDToken("outputs:result"), as: .float2, custom: false)
                 let image = stage.definePrim(at: USDLayer.Path("\(look)/Image"), type: USDToken("Shader"))
                 image.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
@@ -87,6 +114,20 @@ public enum SyntheticPieceModel {
                 ]
                 image.makeAttribute(named: USDToken("outputs:rgb"), as: .float3, custom: false)
                 diffuse.connections = [USDLayer.Path("\(look)/Image.outputs:rgb")]
+                if splitRoots {
+                    let normal = stage.definePrim(at: USDLayer.Path("\(look)/Normal"), type: USDToken("Shader"))
+                    normal.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
+                        .setValue(USDToken("UsdUVTexture"))
+                    normal.makeAttribute(named: USDToken("inputs:file"), as: .asset, custom: false)
+                        .setValue(USDLayer.AssetPath(texture.path))
+                    normal.makeAttribute(named: USDToken("inputs:st"), as: .float2, custom: false).connections = [
+                        USDLayer.Path("\(look)/Coordinates.outputs:result")
+                    ]
+                    normal.makeAttribute(named: USDToken("outputs:rgb"), as: .float3, custom: false)
+                    shader.makeAttribute(named: USDToken("inputs:normal"), as: .normal3f, custom: false).connections = [
+                        USDLayer.Path("\(look)/Normal.outputs:rgb")
+                    ]
+                }
             } else {
                 diffuse.setValue(USDValue.Vec3f(Float(box.color.x), Float(box.color.y), Float(box.color.z)))
             }
@@ -102,9 +143,20 @@ public enum SyntheticPieceModel {
                 Vec2(x: box.min.x, z: box.min.z),
             ]
             mesh.addPrism(Prism(base: corners, bottom: box.min.y, top: box.max.y))
-            let prim = stage.definePrim(at: USDLayer.Path("/Capture/Box\(index)"), type: USDToken("Mesh"))
+            let meshPath: String
+            if splitRoots {
+                _ = stage.definePrim(at: USDLayer.Path("/Untitled/Part\(index)"), type: USDToken("Scope"))
+                meshPath = "/Untitled/Part\(index)/Box\(index)"
+            } else {
+                meshPath = "/Capture/Box\(index)"
+            }
+            let prim = stage.definePrim(at: USDLayer.Path(meshPath), type: USDToken("Mesh"))
             prim.makeAttribute(named: USDToken("points"), as: .point3f.array, custom: false)
-                .setValue(USDArray(mesh.points.map { USDValue.Vec3f(Float($0.x), Float($0.y), Float($0.z)) }))
+                .setValue(
+                    USDArray(
+                        mesh.points.map {
+                            USDValue.Vec3f(Float($0.x * unit), Float($0.y * unit), Float($0.z * unit))
+                        }))
             let normals = prim.makeAttribute(named: USDToken("normals"), as: .normal3f.array, custom: false)
             normals.setValue(USDArray(mesh.normals.map { USDValue.Vec3f(Float($0.x), Float($0.y), Float($0.z)) }))
             try normals.setMetadata(USDToken("interpolation"), value: USDToken("vertex"))
@@ -122,7 +174,7 @@ public enum SyntheticPieceModel {
                 coordinates.setValue(USDArray(mesh.faceVertexIndices.indices.map { corners[$0 % 4] }))
                 try coordinates.setMetadata(USDToken("interpolation"), value: USDToken("faceVarying"))
             }
-            try prim.applyAPISchema(USDToken("MaterialBindingAPI"))
+            if !splitRoots { try prim.applyAPISchema(USDToken("MaterialBindingAPI")) }
             prim.makeRelationship(named: USDToken("material:binding"), custom: false).targets = [USDLayer.Path(look)]
         }
         try FileManager.default.createDirectory(

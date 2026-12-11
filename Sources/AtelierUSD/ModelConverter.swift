@@ -25,8 +25,8 @@
         }
 
         /// Unpacks `source` (a GLB or a USDZ, told by its first bytes, not its name) into `folder` with `usdextract`,
-        /// and returns the root layer, its textures written beside it. Refuses a root layer that refers to anything
-        /// outside the folder.
+        /// and returns the root layer, its textures written beside it, settled by `ModelRoot.settle(layerAt:)`. Refuses a
+        /// root layer that refers to anything outside the folder.
         public static func extract(_ source: URL, into given: URL) throws(ModelConversionError) -> URL {
             guard let kind = kind(of: source) else { throw .notAModel }
             do {
@@ -81,6 +81,12 @@
             let root = folder.appending(path: name)
             let outside = PieceModelCheck.outsideReferences(of: root)
             if !outside.isEmpty { throw .referencesOutside(outside) }
+            // A default prim holding the whole model, and the units and up axis written (decision 595).
+            do {
+                try ModelRoot.settle(layerAt: root)
+            } catch {
+                throw .toolFailed(tool: "usdextract", reason: "its model could not be given a default prim: \(error)")
+            }
             return root
         }
 
