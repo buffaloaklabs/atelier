@@ -118,6 +118,9 @@ public struct PieceForm: Sendable, Equatable {
     public var status: Piece.Status = .considering
     /// Fields a model proposed and the owner has not confirmed or typed over.
     public private(set) var proposed: Set<Field> = []
+    /// Whether the height is one nobody measured, such as MagicPlan's (decision 576): shown beside the field, cleared
+    /// by typing a height or by `confirmHeight()`, and never blocking a save.
+    public private(set) var heightUnconfirmed = false
 
     public init(unit: Unit = .inches) {
         self.unit = unit
@@ -136,6 +139,12 @@ public struct PieceForm: Sendable, Equatable {
         height = PieceForm.format(piece.size.height, in: unit)
         price = piece.price?.words ?? ""
         status = piece.status
+        heightUnconfirmed = piece.heightUnconfirmed == true
+    }
+
+    /// Marks the height measured, as it stands.
+    public mutating func confirmHeight() {
+        heightUnconfirmed = false
     }
 
     /// Fills each field the proposal holds and marks it proposed; fields it lacks keep what was there.
@@ -173,6 +182,7 @@ public struct PieceForm: Sendable, Equatable {
             setText(field, text)
         }
         proposed.remove(field)
+        if field == .height { heightUnconfirmed = false }
     }
 
     /// Sets the kind as the owner chose it, which confirms it.
