@@ -12,18 +12,23 @@
     struct EditMenuTests {
         /// A sheet the window can present, and how a test puts it up.
         enum Sheet: String, CaseIterable, CustomTestStringConvertible {
-            case pieceSheet, listingSheet, styleGallery, repair, designer, critique, critiqueResult, modelCalls
-            case generationSettings, renameHouse, variantDeletion, quickLook
+            case pieceSheet, listingRowSheet, listingAddress, styleGallery, repair, designer, critique
+            case critiqueResult, modelCalls, generationSettings, renameHouse, variantDeletion, quickLook
 
             var testDescription: String { rawValue }
 
             @MainActor func present(on model: StudioModel) async {
                 switch self {
                 case .pieceSheet: model.openNewPiece()
-                case .listingSheet:
-                    model.listingSheet = StudioModel.ListingSheetState(
-                        url: URL(string: "https://example.com")!, phase: .entering,
-                        workFolder: FileManager.default.temporaryDirectory)
+                case .listingRowSheet:
+                    // A row's sheet, as opening a row from PIECES puts it up (decision 670).
+                    let row = StudioModel.ListingRow(
+                        url: URL(string: "https://shop.example.com/p/made-up-lamp/")!, name: "Made-up Lamp",
+                        phase: .reading, workFolder: FileManager.default.temporaryDirectory)
+                    model.listingRows.append(row)
+                    model.openListingRowID = row.id
+                    #expect(model.listingSheet != nil)
+                case .listingAddress: model.listingAddress = StudioModel.ListingAddressState()
                 case .styleGallery: model.showsStyleGallery = true
                 case .repair: await model.proposeRepair()
                 case .designer: model.openDesigner()

@@ -629,12 +629,12 @@
             return session?.layout.item(id) != nil
         }
 
-        /// Whether any sheet of the window is up, or a dialog or Quick Look over it: the piece, capture and listing
-        /// sheets, the style gallery, the piece picker, the repair and improve sheets, the designer's, critique's and
+        /// Whether any sheet of the window is up, or a dialog or Quick Look over it: those `isAnySheetOpen` counts (a
+        /// listing row's sheet, the address sheet, the capture and piece sheets and a retexture), the style gallery, the piece picker, the repair and improve sheets, the designer's, critique's and
         /// Model Calls sheets, Send, Rename House, Settings' generation sheet, a layout's deletion question and Quick
         /// Look. Nothing the Edit menu does then reaches the layout behind it (decision 670).
         var isPresentingSheet: Bool {
-            pieceSheet != nil || captureSheet != nil || listingSheet != nil || showsStyleGallery || piecePicker != nil
+            isAnySheetOpen || showsStyleGallery || piecePicker != nil
                 || repairProposal != nil || improvementProposal != nil || designerSheet != nil || critiqueSheet != nil
                 || showsCritiqueResult || showsModelCalls || sendState != nil || houseRename != nil
                 || showsGenerationSettings || pendingVariantDeletion != nil || quickLookURL != nil
