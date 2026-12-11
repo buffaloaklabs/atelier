@@ -36,23 +36,40 @@
                 catalogURL: directory.appending(path: "catalog"))
             let model = StudioModel(house: house, playbook: nil)
             model.listingServices = scripted.services
-            model.startListing(url: Self.url)
+            let id = try #require(model.startListing(url: Self.url))
             await model.waitForListing()
-            guard case .review(_, let search?)? = model.listingSheet?.phase, let entry = search.entry,
-                let photo = model.listingSheet?.review?.listing.photos.first
+            guard case .review(_, let search?)? = model.listingRow(id)?.phase, let entry = search.entry,
+                let photo = model.listingRow(id)?.review?.listing.photos.first
             else {
                 Issue.record("expected the page's model")
                 return nil
             }
-            model.listingSheet?.review?.listing.selection = ProductSelection(
-                options: [
-                    SelectedOption(name: "Pick your cover", value: "Made-Up Snow", role: .fabric),
-                    SelectedOption(name: "Pick your legs", value: "Walnut", role: .legs),
-                ], handedness: nil, variantSKU: nil, variantURL: nil, sources: [.controls])
-            model.listingSheet?.review?.listing.swatches = [photo]
+            model.updateListingRow(id) {
+                $0.review?.listing.selection = ProductSelection(
+                    options: [
+                        SelectedOption(name: "Pick your cover", value: "Made-Up Snow", role: .fabric),
+                        SelectedOption(name: "Pick your legs", value: "Walnut", role: .legs),
+                    ], handedness: nil, variantSKU: nil, variantURL: nil, sources: [.controls])
+                $0.review?.listing.swatches = [photo]
+            }
+            model.openListingRow(id)
             model.continueToPlacing()
             await model.waitForCapture()
             return (model, scripted, entry)
+        }
+
+        /// Confirms the placing step's retexture, which runs on the import's row with the sheet down, then opens the
+        /// row again at the comparison (decision 615).
+        private func confirmInBackground(_ model: StudioModel) async throws {
+            let row = try #require(model.captureSheet?.returnTo?.listingRowID)
+            model.confirmRetexture()
+            #expect(model.captureSheet == nil && model.retexture == nil)
+            await model.waitForListing()
+            let stopped = try #require(model.listingRow(row))
+            #expect(model.importStatus(stopped) == .needsYou(.compareRetexture))
+            model.openListingRow(row)
+            await model.waitForCapture()
+            #expect(model.listingRow(row)?.phase == .placing)
         }
 
         private func save(_ model: StudioModel) async throws {
@@ -87,8 +104,7 @@
             #expect(offer.prompt.imageRole == .style && offer.prompt.image != nil)
             #expect(retexturer.submitCount == 0)
 
-            model.confirmRetexture()
-            await model.waitForRetexture()
+            try await confirmInBackground(model)
             guard case .comparing(let comparison)? = model.retexture?.phase else {
                 Issue.record("expected the comparison")
                 return
@@ -121,8 +137,7 @@
             let before = try #require(model.captureSheet?.listing)
             model.retexturePlacingModel()
             await model.waitForRetexture()
-            model.confirmRetexture()
-            await model.waitForRetexture()
+            try await confirmInBackground(model)
             model.dismissRetexture()
             #expect(model.retexture == nil && model.captureSheet?.listing == before)
         }

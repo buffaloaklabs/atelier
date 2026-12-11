@@ -5,24 +5,36 @@
     import Foundation
 
     extension StudioModel {
-        /// Add from Product Page… (decision 448): the page read, its model found or made, then the capture sheet's
-        /// placing step and the piece sheet with the page's proposal.
-        struct ListingSheetState: Equatable {
+        /// One import from a product page, a row of "Waiting to import" (decision 610): the page read, its model found
+        /// or made, each step running in the background, and the sheet opened only for the owner's decisions.
+        struct ListingRow: Identifiable, Equatable {
             enum Phase: Equatable {
-                /// Waiting for the product page's address.
-                case entering
                 case reading
                 /// The page read, and the model search's result once it is done.
                 case review(ListingReview, ModelSearch?)
                 case findingModel(String)
                 /// A paid generation offered: the photo chosen, `nil` when none is.
                 case offer(GenerationOffer, selected: Int?)
-                case generating(GenerationProgress, canCancel: Bool)
-                case failed(String)
+                /// Confirmed, and waiting for a place in the generation line (decision 611).
+                case waitingToGenerate
+                /// Waiting for another row working on the same product (decision 612).
+                case waitingForOther
+                case generating(GenerationProgress)
+                /// Tripo retexturing the placing step's model in the background (decision 615).
+                case retexturing(GenerationProgress)
+                /// Tripo's retexture is back, for the owner to compare in the placing step.
+                case retextured
+                /// The placing step or the piece sheet is open on the row.
+                case placing
+                case failed(hint: String, reason: String)
             }
 
             var id = UUID()
             var url: URL
+            /// The product's name once the page is read, else the waiting product's, else the page's site.
+            var name: String
+            /// When the row was added, which orders pasted rows among the waiting products.
+            var createdAt = Date()
             var phase: Phase
             /// The page's review, kept through the later phases.
             var review: ListingReview?
@@ -32,8 +44,28 @@
             var notes: [String] = []
             var workFolder: URL
             var problem: String?
-            /// The waiting product the sheet reads, from Send to Drawing Room's queue; `nil` for a pasted address.
+            /// The waiting product the row reads, from Send to Drawing Room's queue; `nil` for a pasted address.
             var queuedID: UUID?
+            /// The product's identifier keys, which tell two rows of one product apart (decision 612).
+            var productKeys: Set<String> = []
+            /// The phase the row returns to when placing ends without a piece saved.
+            var readyPhase: Phase?
+            /// The placing step and the retexture, set aside while Tripo retextures (decision 615).
+            var stashedCapture: CaptureSheetState?
+            var stashedRetexture: RetextureState?
+
+            /// Whether the row waits on the owner or has stopped: nothing runs for it.
+            var isIdle: Bool {
+                switch phase {
+                case .review(_, _?), .offer, .failed, .retextured, .placing: true
+                default: false
+                }
+            }
+        }
+
+        /// The address sheet of Add from Product Page… (decision 610): only the address, and why one is refused.
+        struct ListingAddressState: Equatable {
+            var problem: String?
         }
 
         /// What a piece made from a listing keeps of it: the catalog entry, its models and the owner's turn; the house
@@ -70,91 +102,344 @@
         /// The prefix of every listing's work folder in the temporary directory, removed and swept as a capture's are.
         nonisolated static let listingFolderPrefix = "DrawingRoom-listing-"
 
-        /// Whether Add from Product Page… may start: services are set and no other sheet holds the window.
-        var canAddFromProductPage: Bool {
-            listingServices != nil && listingSheet == nil && canImportCapture && pieceSheet == nil
+        // MARK: Rows
+
+        /// The row the listing sheet shows; `nil` when the sheet is down.
+        var listingSheet: ListingRow? {
+            openListingRowID.flatMap { id in listingRows.first { $0.id == id } }
         }
 
-        /// Opens the listing sheet, asking for the product page's address.
+        func listingRow(_ id: UUID) -> ListingRow? {
+            listingRows.first { $0.id == id }
+        }
+
+        /// Changes row `id`, when it is still there.
+        func updateListingRow(_ id: UUID, _ change: (inout ListingRow) -> Void) {
+            guard let index = listingRows.firstIndex(where: { $0.id == id }) else { return }
+            change(&listingRows[index])
+        }
+
+        /// Whether any sheet holds the window, so a row's sheet or the address sheet waits.
+        var isAnySheetOpen: Bool {
+            openListingRowID != nil || listingAddress != nil || captureSheet != nil || pieceSheet != nil
+                || retexture != nil
+        }
+
+        /// Whether Add from Product Page… may start: services are set and no sheet holds the window.
+        var canAddFromProductPage: Bool {
+            listingServices != nil && !isAnySheetOpen && canImportCapture
+        }
+
+        /// What row `id` is doing, for its icon and hint (decision 610).
+        func importStatus(_ row: ListingRow) -> ImportRowStatus {
+            switch row.phase {
+            case .reading: return .working("Reading the page…")
+            case .findingModel(let step): return .working(step)
+            case .review(_, nil): return .working("Looking for a model…")
+            case .review(_, let search?):
+                switch search.result {
+                case .inCatalog, .generatedEarlier, .generated, .fromPage: return .needsYou(.readyToPlace)
+                case .samePageEntry: return .needsYou(.samePageEntry)
+                case .libraryMatch: return .needsYou(.libraryMatch)
+                case .pendingGeneration: return .needsYou(.pendingGeneration)
+                case .offerGeneration: return .needsYou(.choosePhoto)
+                case .none: return .needsYou(.noModel)
+                }
+            case .offer: return .needsYou(.choosePhoto)
+            case .waitingToGenerate: return .waitingToGenerate
+            case .waitingForOther: return .working("Waiting for another import of this product…")
+            case .generating(let progress):
+                return .generating(fraction: progress.fraction > 0 ? progress.fraction : nil)
+            case .retexturing(let progress):
+                return .retexturing(fraction: progress.fraction > 0 ? progress.fraction : nil)
+            case .retextured: return .needsYou(.compareRetexture)
+            case .placing: return .placing
+            case .failed(let hint, let reason): return .failed(hint: hint, reason: reason)
+            }
+        }
+
+        /// Opens the address sheet.
         func openListing() {
             guard canAddFromProductPage else { return }
-            let folder = FileManager.default.temporaryDirectory
-                .appending(path: StudioModel.listingFolderPrefix + UUID().uuidString, directoryHint: .isDirectory)
-            listingSheet = ListingSheetState(
-                url: URL(string: "https://example.com")!, phase: .entering, workFolder: folder)
+            listingAddress = ListingAddressState()
         }
 
-        /// Reads the address typed into the sheet; one that is not a web address says so.
-        func readListing(address: String) {
+        /// Reads the address typed into the address sheet, which closes, and adds its row; one that is not a web address
+        /// says so in the sheet.
+        @discardableResult
+        func readListing(address: String) -> UUID? {
             let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let url = URL(string: trimmed), url.scheme == "https" || url.scheme == "http", url.host() != nil
             else {
-                listingSheet?.problem = PageLoadError.notAWebAddress.description
-                return
+                if listingAddress != nil {
+                    listingAddress?.problem = PageLoadError.notAWebAddress.description
+                } else {
+                    notice = Notice(message: PageLoadError.notAWebAddress.description)
+                }
+                return nil
             }
-            if case .entering? = listingSheet?.phase { listingSheet = nil }
-            startListing(url: url)
+            listingAddress = nil
+            return startListing(url: url)
         }
 
-        /// The piece sheet's Read Page: closes the sheet and reads the page, whose proposal fills a new one.
+        func cancelListingAddress() {
+            listingAddress = nil
+        }
+
+        /// The piece sheet's Read Page: closes the sheet and adds the page's row.
         func readListingFromPieceSheet(address: String) {
             guard listingServices != nil, pieceSheet?.pieceID == nil else { return }
+            dismissPieceSheet()
             readListing(address: address)
         }
 
-        /// Opens the listing sheet over `url` and reads the page; given a `pageLoader` for a page captured in Safari
-        /// (`SnapshotPageLoader`), reads that page and never loads it again, keeping the waiting product's `queuedID`
-        /// (decision 506).
-        func startListing(url: URL, pageLoader: (any ProductPageLoading)? = nil, queuedID: UUID? = nil) {
-            guard var services = listingServices, listingSheet == nil, captureSheet == nil else { return }
+        /// Adds a row for `url` and reads the page in the background; given a `pageLoader` for a page captured in
+        /// Safari (`SnapshotPageLoader`), reads that page and never loads it again, keeping the waiting product's
+        /// `queuedID` (decision 506). A waiting product already started is not started twice. `services` stands in for
+        /// the model's own, for a scripted launch's rows (decision 616).
+        @discardableResult
+        func startListing(
+            url: URL, pageLoader: (any ProductPageLoading)? = nil, queuedID: UUID? = nil, name: String? = nil,
+            services given: ListingServices? = nil
+        ) -> UUID? {
+            guard var services = given ?? listingServices else { return nil }
             if let pageLoader { services.pageLoader = pageLoader }
             guard url.scheme == "https" || url.scheme == "http", url.host() != nil else {
                 notice = Notice(message: PageLoadError.notAWebAddress.description)
-                return
+                return nil
             }
-            if pieceSheet != nil { dismissPieceSheet() }
+            if let queuedID, let existing = listingRows.first(where: { $0.queuedID == queuedID }) { return existing.id }
+            let folder = Self.newListingFolder()
+            let row = ListingRow(
+                url: url, name: name ?? url.host() ?? url.absoluteString, phase: .reading, workFolder: folder,
+                queuedID: queuedID)
+            listingRows.insert(row, at: 0)
+            listingRowServices[row.id] = services
+            let job = ListingJob(url: url, services: services, workFolder: folder)
+            listingJobs[row.id] = job
+            let id = row.id
+            let model = pieceExtractor?.modelNames.first
+            runListing(id) { studio in
+                do throws(ListingFailure) {
+                    let review = try await job.read(extractionModel: model)
+                    guard studio.listingRow(id) != nil else { return }
+                    studio.updateListingRow(id) {
+                        $0.review = review
+                        $0.name = review.proposal.name ?? review.listing.name ?? $0.name
+                        $0.productKeys = Self.keys(review: review, url: url)
+                    }
+                    await studio.searchListing(id)
+                } catch {
+                    studio.fail(id, error)
+                }
+            }
+            return id
+        }
+
+        nonisolated static func newListingFolder() -> URL {
             let folder = FileManager.default.temporaryDirectory
                 .appending(path: StudioModel.listingFolderPrefix + UUID().uuidString, directoryHint: .isDirectory)
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let state = ListingSheetState(url: url, phase: .reading, workFolder: folder, queuedID: queuedID)
-            listingSheet = state
-            let job = ListingJob(url: url, services: services, workFolder: folder)
-            listingJob = job
-            let id = state.id
-            let model = pieceExtractor?.modelNames.first
-            listingTask = Task {
-                do throws(ListingFailure) {
-                    let review = try await job.read(extractionModel: model)
-                    guard listingSheet?.id == id else { return }
-                    listingSheet?.review = review
-                    listingSheet?.phase = .findingModel("Looking for a model…")
-                    let search = await job.findModel { [weak self] step in
-                        Task { @MainActor in
-                            guard let self, self.listingSheet?.id == id, case .findingModel = self.listingSheet?.phase
-                            else { return }
-                            self.listingSheet?.phase = .findingModel(step)
-                        }
-                    }
-                    guard listingSheet?.id == id else { return }
-                    show(search, review: review)
-                } catch {
-                    guard listingSheet?.id == id else { return }
-                    listingSheet?.phase = .failed(error.description)
+            return folder
+        }
+
+        /// The identifier keys a row's product is known by: the page's, else the address's canonical form.
+        nonisolated static func keys(review: ListingReview?, url: URL) -> Set<String> {
+            if let found = review?.listing.identifiers, !found.isEmpty { return Set(found.map(\.key)) }
+            return Set(ProductIdentifier.canonicalURL(url.absoluteString).map { [$0.key] } ?? [])
+        }
+
+        /// Runs `work` as row `id`'s task, in place of any before it; the task is forgotten when it ends.
+        func runListing(_ id: UUID, _ work: @escaping @MainActor (StudioModel) async -> Void) {
+            listingTaskSerial += 1
+            let serial = listingTaskSerial
+            listingTaskSerials[id] = serial
+            listingTasks[id] = Task { [weak self] in
+                guard let self else { return }
+                await work(self)
+                if self.listingTaskSerials[id] == serial {
+                    self.listingTasks[id] = nil
+                    self.listingTaskSerials[id] = nil
                 }
-                if listingSheet?.id == id { listingTask = nil }
             }
         }
 
-        private func show(_ search: ModelSearch, review: ListingReview) {
-            // Each note once, and none saying the page has no model once one was found (decision 614).
-            listingSheet?.notes = ListingNotes.shown(review: review, search: search)
-            listingSheet?.entry = search.entry
-            if case .offerGeneration(let offer) = search.result {
-                listingSheet?.phase = .offer(offer, selected: offer.preselected)
-            } else {
-                listingSheet?.phase = .review(review, search)
+        /// Whether another row is working on, or generating, the same product as row `id` (decision 612).
+        private func productBusyElsewhere(_ id: UUID) -> Bool {
+            guard let row = listingRow(id), !row.productKeys.isEmpty else { return false }
+            return listingRows.contains { other in
+                guard other.id != id, !other.productKeys.isDisjoint(with: row.productKeys) else { return false }
+                switch other.phase {
+                case .findingModel, .waitingToGenerate, .generating: return true
+                case .review(_, nil): return true
+                default: return false
+                }
             }
         }
+
+        /// Looks for row `id`'s model; when another row works on the same product, the row waits for it and looks
+        /// again when it is done (decision 612).
+        func searchListing(_ id: UUID, pastSamePage: Bool = false) async {
+            guard let job = listingJobs[id], let row = listingRow(id) else { return }
+            _ = row
+            if productBusyElsewhere(id) {
+                updateListingRow(id) { $0.phase = .waitingForOther }
+                return
+            }
+            updateListingRow(id) { $0.phase = .findingModel("Looking for a model…") }
+            let search = await job.findModel(
+                pastSamePage: pastSamePage,
+                progress: { [weak self] step in
+                    Task { @MainActor in
+                        guard let self, case .findingModel? = self.listingRow(id)?.phase else { return }
+                        self.updateListingRow(id) { $0.phase = .findingModel(step) }
+                    }
+                },
+                generationProgress: { [weak self] progress in
+                    Task { @MainActor in
+                        guard let self, let phase = self.listingRow(id)?.phase else { return }
+                        switch phase {
+                        case .findingModel, .generating: self.updateListingRow(id) { $0.phase = .generating(progress) }
+                        default: break
+                        }
+                    }
+                })
+            guard let row = listingRow(id) else { return }
+            show(search, review: row.review ?? Self.minimalReview(url: row.url, name: row.name), in: id)
+            rowLeftWork(id)
+        }
+
+        private func show(_ search: ModelSearch, review: ListingReview, in id: UUID) {
+            updateListingRow(id) { row in
+                row.notes = Self.notes(review: review, search: search)
+                row.entry = search.entry
+                if case .offerGeneration(let offer) = search.result {
+                    row.phase = .offer(offer, selected: offer.preselected)
+                } else {
+                    row.phase = .review(review, search)
+                }
+            }
+        }
+
+        /// The notes under the model line: the page's reading and the search's, each once, since both may say the
+        /// same thing ("The page has no 3D model.").
+        nonisolated static func notes(review: ListingReview, search: ModelSearch) -> [String] {
+            ListingNotes.shown(review: review, search: search)
+        }
+
+        /// A review made from what a pending generation or a waiting product says, for a row with no page read.
+        nonisolated static func minimalReview(
+            url: URL, name: String?, maker: String? = nil, identifiers: [ProductIdentifier] = []
+        ) -> ListingReview {
+            ListingReview(
+                listing: ProductListing(
+                    name: name, maker: maker, identifiers: identifiers, productURL: url.absoluteString),
+                proposal: PieceFormProposal(name: name, maker: maker, productURL: url.absoluteString), notes: [])
+        }
+
+        /// Row `id` stopped with `failure`: a short hint on the row, the whole reason in the sheet.
+        func fail(_ id: UUID, _ failure: ListingFailure) {
+            guard listingRow(id) != nil else { return }
+            updateListingRow(id) {
+                $0.phase = .failed(hint: ImportRowText.failureHint(failure), reason: failure.description)
+            }
+            rowLeftWork(id)
+        }
+
+        /// Called when row `id` stops working on its product: rows waiting for the same product look again.
+        func rowLeftWork(_ id: UUID) {
+            let keys = listingRow(id)?.productKeys ?? []
+            for row in listingRows where row.id != id {
+                guard row.phase == .waitingForOther,
+                    keys.isEmpty || !row.productKeys.isDisjoint(with: keys)
+                else { continue }
+                let waiting = row.id
+                runListing(waiting) { studio in await studio.searchListing(waiting) }
+            }
+        }
+
+        // MARK: Opening and stopping rows
+
+        /// Opens row `id`'s sheet at its step: a decision, its progress or its failure (decision 610). A row placing
+        /// has its own sheet open already; one retextured brings back the placing step with the comparison.
+        func openListingRow(_ id: UUID) {
+            guard let row = listingRow(id), !isAnySheetOpen else { return }
+            switch row.phase {
+            case .placing: return
+            case .retextured: reopenRetexture(id)
+            default: openListingRowID = id
+            }
+        }
+
+        /// Close: the sheet goes down and the row goes on.
+        func closeListingSheet() {
+            openListingRowID = nil
+        }
+
+        /// Cancel in the sheet: stops the row the sheet shows.
+        func cancelListing() {
+            guard let id = openListingRowID else { return }
+            stopListingRow(id)
+        }
+
+        /// Stops row `id` (decision 610): its work canceled (a generation already submitted stays pending and is
+        /// charged, P8), its files removed, and the row gone; a waiting product from Safari is waiting again.
+        func stopListingRow(_ id: UUID) {
+            guard let row = listingRow(id) else { return }
+            if case .placing = row.phase { return }
+            if openListingRowID == id { openListingRowID = nil }
+            let task = listingTasks[id]
+            task?.cancel()
+            switch row.phase {
+            case .generating, .retexturing:
+                // The generation's own task says what was kept, once the cancel reaches it.
+                if task != nil {
+                    listingStopping.insert(id)
+                    return
+                }
+            default: break
+            }
+            endListingRow(id)
+        }
+
+        /// Forgets row `id` and removes its work folder, unless the placing step or the piece sheet holds it.
+        func endListingRow(_ id: UUID) {
+            guard let row = listingRow(id) else { return }
+            listingRows.removeAll { $0.id == id }
+            if openListingRowID == id { openListingRowID = nil }
+            listingJobs[id] = nil
+            listingTasks[id] = nil
+            listingTaskSerials[id] = nil
+            listingConsents[id] = nil
+            listingRowServices[id] = nil
+            listingStopping.remove(id)
+            for next in generationLine.finish(id) { startGeneration(next) }
+            if row.phase != .placing, FileManager.default.fileExists(atPath: row.workFolder.path) {
+                try? FileManager.default.removeItem(at: row.workFolder)
+            }
+            rowLeftWork(id)
+        }
+
+        /// Waits for every row's work under way, for tests and screenshots.
+        func waitForListing() async {
+            while let (id, task) = listingTasks.first {
+                await task.value
+                if listingTasks[id] == task {
+                    listingTasks[id] = nil
+                    listingTaskSerials[id] = nil
+                }
+            }
+        }
+
+        /// Waits for row `id`'s work under way.
+        func waitForListing(_ id: UUID) async {
+            while let task = listingTasks[id] {
+                await task.value
+                if listingTasks[id] == task { break }
+            }
+        }
+
+        // MARK: Decisions
 
         /// Takes the catalog's entry from the same page as this product's model, as the owner judged it the same; its
         /// identifiers are not merged (decision 453).
@@ -162,235 +447,271 @@
             guard let sheet = listingSheet, let review = sheet.review, case .review(_, let search?) = sheet.phase,
                 case .samePageEntry(let entry) = search.result
             else { return }
-            listingSheet?.entry = entry
-            listingSheet?.phase = .review(review, ModelSearch(result: .inCatalog(entry), notes: search.notes))
-        }
-
-        /// Passes over the catalog's entry from the same page and goes on looking.
-        func lookPastSamePageEntry() {
-            guard let job = listingJob, let sheet = listingSheet, let review = sheet.review,
-                case .review(_, let search?) = sheet.phase, case .samePageEntry = search.result
-            else { return }
-            let id = sheet.id
-            listingSheet?.phase = .findingModel("Looking for a model…")
-            listingTask = Task {
-                let search = await job.findModel(pastSamePage: true)
-                guard listingSheet?.id == id else { return }
-                show(search, review: review)
-                if listingSheet?.id == id { listingTask = nil }
+            updateListingRow(sheet.id) {
+                $0.entry = entry
+                $0.phase = .review(review, ModelSearch(result: .inCatalog(entry), notes: search.notes))
             }
         }
 
-        /// Downloads the pending generation the search stopped at again (decision 453).
-        func retryPendingGeneration() {
-            guard let job = listingJob, let sheet = listingSheet, let review = sheet.review,
-                case .review(_, let search?) = sheet.phase, case .pendingGeneration(let pending, _) = search.result,
-                pending.canRetry
+        /// Passes over the catalog's entry from the same page and goes on looking, in the background.
+        func lookPastSamePageEntry() {
+            guard let sheet = listingSheet, case .review(_, let search?) = sheet.phase,
+                case .samePageEntry = search.result
             else { return }
             let id = sheet.id
-            listingSheet?.phase = .generating(GenerationProgress(fraction: 0, status: "Downloading"), canCancel: true)
-            listingTask = Task {
+            openListingRowID = nil
+            updateListingRow(id) { $0.phase = .findingModel("Looking for a model…") }
+            runListing(id) { studio in await studio.searchListing(id, pastSamePage: true) }
+        }
+
+        /// Downloads the pending generation the search stopped at again (decision 453), in the background.
+        func retryPendingGeneration() {
+            guard let sheet = listingSheet, case .review(_, let search?) = sheet.phase,
+                case .pendingGeneration(let pending, _) = search.result, pending.canRetry
+            else { return }
+            openListingRowID = nil
+            resumePending(pending, in: sheet.id)
+        }
+
+        /// Waits for a pending generation's model in row `id`, paying nothing (decisions 453 and 613).
+        func resumePending(_ pending: PendingGeneration, in id: UUID) {
+            guard let job = listingJobs[id], let row = listingRow(id) else { return }
+            let review = row.review ?? Self.minimalReview(url: row.url, name: row.name)
+            updateListingRow(id) { $0.phase = .generating(GenerationProgress(fraction: 0, status: "Downloading")) }
+            runListing(id) { studio in
                 do throws(ListingFailure) {
-                    let entry = try await job.retryPending(pending) { [weak self] progress in
-                        Task { @MainActor in
-                            guard let self, self.listingSheet?.id == id, case .generating = self.listingSheet?.phase
-                            else { return }
-                            self.listingSheet?.phase = .generating(progress, canCancel: true)
-                        }
+                    let entry = try await job.retryPending(pending) { [weak studio] progress in
+                        Task { @MainActor in studio?.showGenerationProgress(progress, in: id) }
                     }
-                    guard listingSheet?.id == id else { return }
-                    listingSheet?.entry = entry
-                    listingSheet?.phase = .review(review, ModelSearch(result: .generatedEarlier(entry), notes: []))
+                    guard studio.listingRow(id) != nil else { return }
+                    studio.updateListingRow(id) {
+                        $0.entry = entry
+                        $0.phase = .review(review, ModelSearch(result: .generatedEarlier(entry), notes: []))
+                    }
                 } catch {
-                    guard listingSheet?.id == id else { return }
+                    guard studio.listingRow(id) != nil else { return }
                     if error == .canceledAfterCharge || error == .canceled {
-                        closeListingSheet()
+                        studio.endListingRow(id)
                         return
                     }
                     var still = pending
                     if case .modelUnusable = error { still.settled = true }
                     let reason = await job.pendingReason(still, "It could not be finished: \(error.description)")
-                    guard listingSheet?.id == id else { return }
-                    listingSheet?.phase = .review(
-                        review,
-                        ModelSearch(
-                            result: .pendingGeneration(still, reason: reason),
-                            notes: []))
+                    studio.updateListingRow(id) {
+                        $0.phase = .review(
+                            review, ModelSearch(result: .pendingGeneration(still, reason: reason), notes: []))
+                    }
                 }
-                if listingSheet?.id == id { listingTask = nil }
+                studio.rowLeftWork(id)
             }
         }
 
+        private func showGenerationProgress(_ progress: GenerationProgress, in id: UUID) {
+            guard case .generating? = listingRow(id)?.phase else { return }
+            updateListingRow(id) { $0.phase = .generating(progress) }
+        }
+
         /// Discards the pending generation the search stopped at, counted as charged unless already settled, and
-        /// looks for a model again (decision 453).
+        /// looks for a model again in the background (decision 453).
         func discardPendingGeneration() {
-            guard let job = listingJob, let sheet = listingSheet, let review = sheet.review,
-                case .review(_, let search?) = sheet.phase, case .pendingGeneration(let pending, _) = search.result
+            guard let sheet = listingSheet, let job = listingJobs[sheet.id], case .review(_, let search?) = sheet.phase,
+                case .pendingGeneration(let pending, _) = search.result
             else { return }
             let id = sheet.id
-            listingSheet?.phase = .findingModel("Looking for a model…")
-            listingTask = Task {
+            openListingRowID = nil
+            updateListingRow(id) { $0.phase = .findingModel("Looking for a model…") }
+            runListing(id) { studio in
                 await job.discardPending(pending)
-                let search = await job.findModel()
-                guard listingSheet?.id == id else { return }
-                show(search, review: review)
-                if listingSheet?.id == id { listingTask = nil }
+                await studio.searchListing(id)
             }
         }
 
         /// Chooses photo `index` of the offer to generate from.
         func selectListingPhoto(_ index: Int) {
-            guard case .offer(let offer, _)? = listingSheet?.phase, offer.photos.indices.contains(index) else { return }
-            listingSheet?.phase = .offer(offer, selected: index)
+            guard let sheet = listingSheet, case .offer(let offer, _) = sheet.phase,
+                offer.photos.indices.contains(index)
+            else { return }
+            updateListingRow(sheet.id) { $0.phase = .offer(offer, selected: index) }
         }
 
         /// The owner's own photos, dropped on the sheet when the page gave none or could not be read: offered for a
         /// generation.
         func dropListingPhotos(_ urls: [URL]) {
-            guard let job = listingJob, let id = listingSheet?.id else { return }
-            listingTask = Task {
+            guard let id = openListingRowID, let job = listingJobs[id] else { return }
+            runListing(id) { studio in
                 let offer = await job.offer(droppedPhotos: urls)
-                guard listingSheet?.id == id else { return }
-                if let offer {
-                    listingSheet?.problem = nil
-                    listingSheet?.phase = .offer(offer, selected: offer.preselected ?? 0)
-                } else {
-                    listingSheet?.problem = "None of the dropped files could be used to generate a model."
+                guard studio.listingRow(id) != nil else { return }
+                studio.updateListingRow(id) {
+                    if let offer {
+                        $0.problem = nil
+                        $0.phase = .offer(offer, selected: offer.preselected ?? 0)
+                    } else {
+                        $0.problem = "None of the dropped files could be used to generate a model."
+                    }
                 }
-                listingTask = nil
             }
         }
 
-        /// Generates from the chosen photo at the offer's price: the owner's consent.
+        /// Generates from the chosen photo at the offer's price: the owner's consent. The sheet closes, and the
+        /// generation starts when the line has a place for it (decision 611).
         func confirmGeneration() {
-            guard let job = listingJob, let sheet = listingSheet, case .offer(_, let selected?) = sheet.phase else {
-                return
-            }
+            guard let sheet = listingSheet, let job = listingJobs[sheet.id], case .offer(_, let selected?) = sheet.phase
+            else { return }
             let id = sheet.id
-            listingSheet?.phase = .generating(GenerationProgress(fraction: 0, status: "Submitting"), canCancel: true)
-            listingTask = Task {
+            let offerPhase = sheet.phase
+            openListingRowID = nil
+            updateListingRow(id) { $0.phase = .waitingToGenerate }
+            runListing(id) { studio in
                 guard let consent = await job.confirm(photo: selected) else {
-                    // The offer no longer holds the photo: back to the offer, so the sheet is never left submitting.
-                    if listingSheet?.id == id { listingSheet?.phase = sheet.phase }
-                    if listingSheet?.id == id { listingTask = nil }
+                    // The offer no longer holds the photo: back to the offer, so the row is never left waiting.
+                    studio.updateListingRow(id) { $0.phase = offerPhase }
                     return
                 }
-                do throws(ListingFailure) {
-                    let entry = try await job.generate(consent) { [weak self] progress in
-                        Task { @MainActor in
-                            guard let self, self.listingSheet?.id == id, case .generating = self.listingSheet?.phase
-                            else { return }
-                            self.listingSheet?.phase = .generating(progress, canCancel: true)
-                        }
-                    }
-                    guard listingSheet?.id == id else { return }
-                    listingSheet?.entry = entry
-                    if let review = listingSheet?.review {
-                        listingSheet?.phase = .review(review, ModelSearch(result: .generated(entry), notes: []))
-                    } else {
-                        listingSheet?.phase = .review(
-                            ListingReview(
-                                listing: ProductListing(productURL: sheet.url.absoluteString),
-                                proposal: PieceFormProposal(productURL: sheet.url.absoluteString), notes: []),
-                            ModelSearch(result: .generated(entry), notes: []))
-                    }
-                } catch {
-                    guard listingSheet?.id == id else { return }
-                    if error == .canceledAfterCharge {
-                        closeListingSheet()
-                        notice = Notice(message: error.description)
-                    } else if error == .canceled {
-                        closeListingSheet()
-                    } else {
-                        listingSheet?.phase = .failed(error.description)
-                    }
-                }
-                if listingSheet?.id == id { listingTask = nil }
+                guard studio.listingRow(id) != nil else { return }
+                studio.listingConsents[id] = consent
+                if studio.generationLine.request(id) { studio.startGeneration(id) }
             }
         }
 
-        /// Downloads the library's model the owner accepted.
+        /// Starts row `id`'s consented generation, which has a place in the line.
+        func startGeneration(_ id: UUID) {
+            guard let job = listingJobs[id], let consent = listingConsents[id], let row = listingRow(id) else {
+                for next in generationLine.finish(id) { startGeneration(next) }
+                return
+            }
+            let url = row.url
+            updateListingRow(id) { $0.phase = .generating(GenerationProgress(fraction: 0, status: "Submitting")) }
+            runListing(id) { studio in
+                defer {
+                    studio.listingConsents[id] = nil
+                    for next in studio.generationLine.finish(id) { studio.startGeneration(next) }
+                }
+                do throws(ListingFailure) {
+                    let entry = try await job.generate(consent) { [weak studio] progress in
+                        Task { @MainActor in studio?.showGenerationProgress(progress, in: id) }
+                    }
+                    guard let row = studio.listingRow(id) else { return }
+                    let review =
+                        row.review
+                        ?? ListingReview(
+                            listing: ProductListing(productURL: url.absoluteString),
+                            proposal: PieceFormProposal(productURL: url.absoluteString), notes: [])
+                    studio.updateListingRow(id) {
+                        $0.entry = entry
+                        $0.phase = .review(review, ModelSearch(result: .generated(entry), notes: []))
+                    }
+                    if studio.listingStopping.contains(id) { studio.listingStopping.remove(id) }
+                    studio.rowLeftWork(id)
+                } catch {
+                    guard studio.listingRow(id) != nil else { return }
+                    switch error {
+                    case .canceledAfterCharge:
+                        studio.endListingRow(id)
+                        studio.notice = Notice(message: error.description)
+                    case .canceled:
+                        studio.endListingRow(id)
+                    case .alreadyGenerating:
+                        // Another row paid first: wait for its model (decision 612).
+                        await studio.searchListing(id)
+                    default:
+                        studio.fail(id, error)
+                    }
+                }
+            }
+        }
+
+        /// Downloads the library's model the owner accepted, in the background.
         func acceptLibraryOffer() {
-            guard let job = listingJob, let sheet = listingSheet,
+            guard let sheet = listingSheet, let job = listingJobs[sheet.id],
                 case .review(let review, let search?) = sheet.phase, case .libraryMatch(let offer) = search.result
             else { return }
             let id = sheet.id
-            listingSheet?.phase = .findingModel("Downloading the library's model…")
-            listingTask = Task {
+            openListingRowID = nil
+            updateListingRow(id) { $0.phase = .findingModel("Downloading the library's model…") }
+            runListing(id) { studio in
                 do throws(ListingFailure) {
                     let entry = try await job.acceptLibrary(offer)
-                    guard listingSheet?.id == id else { return }
-                    listingSheet?.entry = entry
-                    listingSheet?.phase = .review(review, ModelSearch(result: .fromPage(entry), notes: search.notes))
+                    guard studio.listingRow(id) != nil else { return }
+                    studio.updateListingRow(id) {
+                        $0.entry = entry
+                        $0.phase = .review(review, ModelSearch(result: .fromPage(entry), notes: search.notes))
+                    }
+                    studio.rowLeftWork(id)
                 } catch {
-                    guard listingSheet?.id == id else { return }
-                    listingSheet?.phase = .failed(error.description)
+                    studio.fail(id, error)
                 }
-                if listingSheet?.id == id { listingTask = nil }
             }
         }
 
-        /// Cancel: stops what runs (a generation already submitted stays pending and is charged, P8) and closes the
-        /// sheet, removing its files.
-        func cancelListing() {
-            let task = listingTask
-            task?.cancel()
-            if let sheet = listingSheet, case .generating = sheet.phase {
-                // The generation's own task says what was kept, once the cancel reaches it.
-                return
+        // MARK: Durability
+
+        /// Every generation pending in the catalog that is not a retexture becomes a row at launch (decision 613): one
+        /// whose task is known resumes as Generating and pays nothing; one that cannot be finished asks for Retry
+        /// Download or Discard. A row already waiting on the task is not added twice.
+        func resumePendingGenerations(now: Date = Date()) {
+            guard let services = listingServices else { return }
+            for pending in services.catalog.pendingGenerations(now: now) where !pending.isRetexture {
+                guard !listingRows.contains(where: { $0.productKeys.contains(where: pending.identifiers.contains) })
+                else { continue }
+                guard let url = URL(string: pending.productURL), url.scheme == "https" || url.scheme == "http"
+                else { continue }
+                let folder = Self.newListingFolder()
+                let identifiers = pending.identifiers.compactMap(ProductIdentifier.init(key:))
+                let review = Self.minimalReview(
+                    url: url, name: pending.name, maker: pending.maker, identifiers: identifiers)
+                var row = ListingRow(url: url, name: pending.name, phase: .reading, workFolder: folder)
+                row.review = review
+                row.productKeys = Set(pending.identifiers)
+                listingRows.insert(row, at: 0)
+                listingRowServices[row.id] = services
+                listingJobs[row.id] = ListingJob(url: url, services: services, workFolder: folder)
+                if pending.canRetry && services.generator != nil {
+                    resumePending(pending, in: row.id)
+                } else {
+                    let reason = ListingJob.unfinishableReason(pending)
+                    updateListingRow(row.id) {
+                        $0.phase = .review(
+                            review, ModelSearch(result: .pendingGeneration(pending, reason: reason), notes: []))
+                    }
+                }
             }
-            closeListingSheet()
         }
 
-        func closeListingSheet() {
-            guard let sheet = listingSheet else { return }
-            listingSheet = nil
-            listingJob = nil
-            listingTask = nil
-            if FileManager.default.fileExists(atPath: sheet.workFolder.path) {
-                try? FileManager.default.removeItem(at: sheet.workFolder)
-            }
-        }
-
-        /// Waits for the listing's work under way, for tests and screenshots.
-        func waitForListing() async {
-            while let task = listingTask {
-                await task.value
-                if listingTask == task { break }
-            }
-        }
+        // MARK: Placing
 
         /// The piece sheet with the page's proposal applied, and the product page; it keeps the waiting product the
-        /// listing read, which saving the piece removes (decision 506).
-        private func pieceSheetProposing(_ review: ListingReview?, url: URL, queuedID: UUID?) -> PieceSheetState {
+        /// listing read, which saving the piece removes (decision 506), and the row, which saving ends (decision 610).
+        private func pieceSheetProposing(_ row: ListingRow) -> PieceSheetState {
             var form = PieceForm(unit: preferredPieceUnit)
-            if let review { form.apply(review.proposal) }
+            if let review = row.review { form.apply(review.proposal) }
             if form.text(.productURL).isEmpty {
-                form.set(.productURL, to: review?.listing.productURL ?? url.absoluteString)
+                form.set(.productURL, to: row.review?.listing.productURL ?? row.url.absoluteString)
             }
-            return PieceSheetState(
-                pieceID: nil, form: form, extractionNotes: review?.proposal.dropped ?? [], queuedListingID: queuedID,
-                selection: review?.listing.selection)
+            var state = PieceSheetState(
+                pieceID: nil, form: form, extractionNotes: row.review?.proposal.dropped ?? [],
+                queuedListingID: row.queuedID, selection: row.review?.listing.selection)
+            state.listingRowID = row.id
+            return state
         }
 
         /// Confirm Fields…: with a model, the capture sheet's placing step over the entry's models at its turn,
         /// finished first to the page's selection (mirrored to the hand chosen; decision 545); without one, the piece
-        /// sheet with the proposal.
+        /// sheet with the proposal. The row shows Placing… until the piece is saved or the sheets are canceled.
         func continueToPlacing() {
             guard let sheet = listingSheet else { return }
-            let returnTo = pieceSheetProposing(sheet.review, url: sheet.url, queuedID: sheet.queuedID)
-            guard let entry = sheet.entry, let services = listingServices,
-                let working = services.catalog.modelURL(for: entry)
-            else {
-                closeListingSheet()
+            let returnTo = pieceSheetProposing(sheet)
+            let id = sheet.id
+            openListingRowID = nil
+            updateListingRow(id) {
+                $0.readyPhase = $0.phase
+                $0.phase = .placing
+            }
+            let services = listingRowServices[id] ?? listingServices
+            guard let entry = sheet.entry, let services, let working = services.catalog.modelURL(for: entry) else {
                 pieceSheet = returnTo
                 return
             }
             let full = services.catalog.fullModelURL(for: entry)
-            let folder = sheet.workFolder
-            listingSheet = nil
-            listingJob = nil
-            listingTask = nil
             let selection = sheet.review?.listing.selection
             let kind = returnTo.form.kind
             let attachment = ListingAttachment(
@@ -399,8 +720,28 @@
                 selection: selection, modelHand: entry.modelHand, kind: kind, entry: entry,
                 listing: sheet.review?.listing)
             captureSheet = CaptureSheetState(
-                source: .model(working), phase: .finishing, returnTo: returnTo, workFolder: folder, listing: attachment)
+                source: .model(working), phase: .finishing, returnTo: returnTo, workFolder: sheet.workFolder,
+                listing: attachment)
             refinishPlacingModel(mirror: nil, parts: attachment.parts, yaw: Self.startingYaw(for: entry))
+        }
+
+        /// The placing step and the piece sheet over row `id` ended: with a piece saved the row is done; otherwise it
+        /// is ready to place again, in a fresh work folder, since the sheets removed theirs (decision 610).
+        func listingPlacingEnded(_ id: UUID, saved: Bool) {
+            guard let row = listingRow(id), row.phase == .placing else { return }
+            if saved {
+                endListingRow(id)
+                return
+            }
+            let folder = Self.newListingFolder()
+            updateListingRow(id) {
+                $0.phase = $0.readyPhase ?? .review(Self.minimalReview(url: $0.url, name: $0.name), nil)
+                $0.readyPhase = nil
+                $0.workFolder = folder
+            }
+            if let services = listingRowServices[id] ?? listingServices, listingJobs[id] == nil {
+                listingJobs[id] = ListingJob(url: row.url, services: services, workFolder: folder)
+            }
         }
 
         /// Mirror in the placing step: the catalog's models finished again with the mirror turned over, so mirroring

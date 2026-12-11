@@ -146,6 +146,9 @@
         var listingInbox: URL?
         /// `--open-waiting <n>`: open the n-th waiting product, newest first, after collecting.
         var openWaiting: Int?
+        /// `--listing-rows <file.json>`: several made-up imports at once, each a listing script, an address and the
+        /// step it stops at, so a shot shows rows in different states (decision 616).
+        var listingRows: URL?
 
         enum ListingStop: String, Sendable, Equatable, CaseIterable {
             case reading
@@ -377,6 +380,10 @@
             if listingInbox != nil && (house != nil || fixtureHouse == nil) {
                 throw .conflicting("--listing-inbox", house != nil ? "--house" : "without --fixture-house")
             }
+            if listingRows != nil {
+                if house != nil || fixtureHouse == nil { throw .listingScriptNeedsFixtureHouse }
+                if listingScript != nil { throw .conflicting("--listing-rows", "--listing-script") }
+            }
             if openWaiting != nil {
                 if listingInbox == nil { throw .conflicting("--open-waiting", "without --listing-inbox") }
                 if listingScript == nil { throw .conflicting("--open-waiting", "without --listing-script") }
@@ -576,6 +583,7 @@
                     else { throw .invalidValue(argument, text) }
                     options.listingURL = url
                 case "--listing-inbox": options.listingInbox = try fileURL(for: argument)
+                case "--listing-rows": options.listingRows = try fileURL(for: argument)
                 case "--open-waiting":
                     let text = try value(for: argument)
                     guard let index = Int(text), index >= 0 else { throw .invalidValue(argument, text) }

@@ -4,24 +4,55 @@
     import SwiftUI
     import UniformTypeIdentifiers
 
-    /// Add from Product Page (decision 448): the address, the page read, where the model comes from, the photo and
-    /// price for a generation the owner confirms, its progress, and what failed with the ways on (paste the description,
-    /// drop photos).
+    /// Add from Product Page's address (decisions 448 and 610): only the address; reading it adds a row to "Waiting to
+    /// import", which goes on in the background.
+    struct ListingAddressSheet: View {
+        @Environment(\.studioColors) private var colors
+        @Bindable var model: StudioModel
+        let state: StudioModel.ListingAddressState
+        @State private var address = ""
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Add from Product Page").font(.title2.weight(.semibold))
+                TextField("Product page", text: $address, prompt: Text("https://"))
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { model.readListing(address: address) }
+                Text("Drawing Room reads the page in the background; it waits in PIECES under Waiting to import.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let problem = state.problem {
+                    Text(problem).font(.callout).foregroundStyle(colors.hard).fixedSize(
+                        horizontal: false, vertical: true)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel", role: .cancel) { model.cancelListingAddress() }.keyboardShortcut(.cancelAction)
+                    Button("Add") { model.readListing(address: address) }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
+            .padding(20)
+            .frame(width: 560, alignment: .leading)
+        }
+    }
+
+    /// One import's sheet (decisions 448 and 610), opened from its row at its step: the page read, where the model
+    /// comes from, the photo and price for a generation the owner confirms, the progress of work under way, and what
+    /// failed with the ways on (paste the description, drop photos). Confirming starts the next step in the background
+    /// and closes the sheet; Close leaves the row as it is, and Cancel stops it.
     struct ListingSheet: View {
         @Environment(\.studioColors) private var colors
         @Bindable var model: StudioModel
-        let state: StudioModel.ListingSheetState
-        @State private var address = ""
+        let state: StudioModel.ListingRow
         @State private var isTargeted = false
 
         var body: some View {
             VStack(alignment: .leading, spacing: 14) {
                 Text("Add from Product Page").font(.title2.weight(.semibold))
-                if case .entering = state.phase {
-                } else {
-                    Text(state.url.absoluteString).font(.callout).foregroundStyle(.secondary).lineLimit(1)
-                        .truncationMode(.middle)
-                }
+                Text(state.url.absoluteString).font(.callout).foregroundStyle(.secondary).lineLimit(1)
+                    .truncationMode(.middle)
                 content
                 ForEach(state.notes, id: \.self) { note in
                     Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
@@ -43,10 +74,6 @@
 
         @ViewBuilder private var content: some View {
             switch state.phase {
-            case .entering:
-                TextField("Product page", text: $address, prompt: Text("https://"))
-                    .textFieldStyle(.roundedBorder)
-                    .onSubmit { model.readListing(address: address) }
             case .reading:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
@@ -69,11 +96,28 @@
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Text(ListingSheetText.footer(offer)).font(.caption).foregroundStyle(.secondary)
-            case .generating(let progress, _):
-                ProgressView(value: progress.fraction) {
-                    Text(ListingSheetText.generating(progress))
+            case .waitingToGenerate:
+                if let review = state.review { reviewLines(review) }
+                Label(ListingSheetText.waitingToGenerate, systemImage: "clock").foregroundStyle(.secondary)
+            case .generating(let progress), .retexturing(let progress):
+                if let review = state.review { reviewLines(review) }
+                if progress.fraction > 0 {
+                    ProgressView(value: progress.fraction) { Text(ListingSheetText.progress(state.phase, progress)) }
+                } else {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(ListingSheetText.progress(state.phase, progress)).foregroundStyle(.secondary)
+                    }
                 }
-            case .failed(let reason):
+            case .waitingForOther:
+                if let review = state.review { reviewLines(review) }
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text(ListingSheetText.waitingForOther).foregroundStyle(.secondary)
+                }
+            case .retextured, .placing:
+                if let review = state.review { reviewLines(review) }
+            case .failed(_, let reason):
                 Label(reason, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(colors.hard)
                     .fixedSize(horizontal: false, vertical: true)
@@ -111,15 +155,12 @@
             HStack {
                 Spacer()
                 switch state.phase {
-                case .entering:
-                    Button("Cancel", role: .cancel) { model.cancelListing() }.keyboardShortcut(.cancelAction)
-                    Button("Read Page") { model.readListing(address: address) }
-                        .keyboardShortcut(.defaultAction)
-                        .disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
-                case .reading, .findingModel:
-                    Button("Cancel", role: .cancel) { model.cancelListing() }.keyboardShortcut(.cancelAction)
+                case .reading, .findingModel, .waitingToGenerate, .waitingForOther, .retextured, .placing:
+                    Button("Stop Importing", role: .destructive) { model.cancelListing() }
+                    Button("Close") { model.closeListingSheet() }.keyboardShortcut(.cancelAction)
                 case .review(_, let search):
-                    Button("Cancel", role: .cancel) { model.cancelListing() }.keyboardShortcut(.cancelAction)
+                    Button("Stop Importing", role: .destructive) { model.cancelListing() }
+                    Button("Close") { model.closeListingSheet() }.keyboardShortcut(.cancelAction)
                     if case .libraryMatch? = search?.result {
                         Button("Use This Model") { model.acceptLibraryOffer() }
                     }
@@ -136,17 +177,19 @@
                     Button(state.entry == nil ? "Add Piece" : "Confirm Fields…") { model.continueToPlacing() }
                         .keyboardShortcut(.defaultAction)
                 case .offer(let offer, let selected):
-                    Button("Cancel", role: .cancel) { model.cancelListing() }.keyboardShortcut(.cancelAction)
+                    Button("Stop Importing", role: .destructive) { model.cancelListing() }
+                    Button("Close") { model.closeListingSheet() }.keyboardShortcut(.cancelAction)
                     Button("Add Piece Without a Model") { model.continueToPlacing() }
                     Button("Generate for \(offer.estimate.words)") { model.confirmGeneration() }
                         .keyboardShortcut(.defaultAction)
                         .disabled(selected == nil)
-                case .generating:
-                    Button("Cancel", role: .cancel) { model.cancelListing() }
-                        .keyboardShortcut(.cancelAction)
+                case .generating, .retexturing:
+                    Button("Stop Waiting", role: .destructive) { model.cancelListing() }
                         .help(ListingFailure.canceledAfterCharge.description)
+                    Button("Close") { model.closeListingSheet() }.keyboardShortcut(.defaultAction)
                 case .failed:
-                    Button("Cancel", role: .cancel) { model.cancelListing() }.keyboardShortcut(.cancelAction)
+                    Button("Stop Importing", role: .destructive) { model.cancelListing() }
+                    Button("Close") { model.closeListingSheet() }.keyboardShortcut(.cancelAction)
                     Button("Paste a Description…") { model.continueToPlacing() }
                         .keyboardShortcut(.defaultAction)
                 }
@@ -216,8 +259,15 @@
             "This month: \(offer.monthToDate.words) of \(offer.cap.words)"
         }
 
-        static func generating(_ progress: GenerationProgress) -> String {
-            "Generating… \(Int((progress.fraction * 100).rounded()))%"
+        static let waitingToGenerate =
+            "Confirmed. It starts when one of the generations under way ends; at most three run at once."
+        static let waitingForOther =
+            "Waiting for another import of this product, so its model is not generated or downloaded twice."
+
+        static func progress(_ phase: StudioModel.ListingRow.Phase, _ progress: GenerationProgress) -> String {
+            let verb = if case .retexturing = phase { "Retexturing" } else { "Generating" }
+            guard progress.fraction > 0 else { return "\(verb)…" }
+            return "\(verb)… \(ImportRowText.percent(progress.fraction))"
         }
 
         static func sizeAndPrice(_ proposal: PieceFormProposal) -> String {

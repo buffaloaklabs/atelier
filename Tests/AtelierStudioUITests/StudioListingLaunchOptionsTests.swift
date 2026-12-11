@@ -30,6 +30,38 @@
             #expect(StudioApp.servicesForLaunch(services, arguments: ["x"]).listingInbox == services.listingInbox)
         }
 
+        // MARK: Several rows (decision 616)
+
+        @Test func listingRowsNeedTheFixtureHouseAndNoScript() throws {
+            let rows = ["--listing-rows", "Fixtures/studio/listing-rows.json"]
+            #expect(throws: StudioLaunchOptions.ParseError.listingScriptNeedsFixtureHouse) {
+                try StudioLaunchOptions.parse(["app"] + rows)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--listing-rows", "--listing-script")) {
+                try StudioLaunchOptions.parse(["app"] + house + rows + script)
+            }
+            let options = try StudioLaunchOptions.parse(["app"] + house + rows)
+            #expect(options.listingRows?.lastPathComponent == "listing-rows.json")
+            // A launch with made-up rows reads no Keychain.
+            let services = StudioServices(listingInbox: URL(fileURLWithPath: "/made-up/inbox"))
+            #expect(StudioApp.servicesForLaunch(services, arguments: ["x"] + rows).listingInbox == nil)
+        }
+
+        /// The shots' rows file reads, every script it names reads, and every stop is one the launch knows.
+        @Test func theShotsRowsFileReads() throws {
+            let fixtures = try FixtureCatalog()
+            let rows = try ContractCoding.decoder.decode(
+                ListingRowsScript.self,
+                from: Data(contentsOf: fixtures.root.appending(path: "studio/listing-rows.json")))
+            #expect(rows.rows.count >= 4)
+            for row in rows.rows {
+                #expect(["reading", "review", "offer", "generating", "failed"].contains(row.stop))
+                _ = try ContractCoding.decoder.decode(
+                    ListingScript.self, from: Data(contentsOf: fixtures.root.appending(path: row.script)))
+                #expect(URL(string: row.url)?.host()?.hasSuffix("example.com") == true)
+            }
+        }
+
         // MARK: Made-up waiting products (decision 507)
 
         private let inbox = ["--listing-inbox", "/made-up/inbox"]
