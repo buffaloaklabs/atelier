@@ -59,6 +59,18 @@
             /// Set when the model came from a product page: the placing step's title asks for the front, and the turn
             /// is saved back to the catalog entry (decision 448).
             var listing: ListingAttachment?
+
+            /// The size a listing's piece is saved at, which its models are scaled to when it is (decision 439): the
+            /// piece sheet's width, depth and height where it has them, the page's, else the model's at the turn shown,
+            /// as saving fills them (decision 681). `nil` off a listing, whose model keeps its own size.
+            func pieceSize(for placing: Placing) -> ItemSize? {
+                guard listing != nil else { return nil }
+                let measured = placing.size
+                let form = returnTo?.form
+                return ItemSize(
+                    width: form?.meters(.width) ?? measured.width, depth: form?.meters(.depth) ?? measured.depth,
+                    height: form?.meters(.height) ?? measured.height)
+            }
         }
 
         /// A model imported for the piece sheet, attached when the piece is saved (decision 427).

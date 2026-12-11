@@ -211,6 +211,58 @@
             #expect(piece.finishes?.first?.optionValue == "Made-Up Snow")
         }
 
+        /// The placing step's size is the piece's, which its models are scaled to on saving, not the model's own: a
+        /// catalog hit whose model is not to scale (as a generated one is not), finished to the page's fabric and legs,
+        /// reads the page's width, depth and height, and says the model's size apart (decision 681).
+        @Test func thePlacingStepGivesThePiecesSizeNotTheModels() async throws {
+            var small = assets
+            small.model = directory.appending(path: "small-chair.usdz")
+            try SyntheticPieceModel.write(
+                SyntheticPieceModel.chair.map { box in
+                    var box = box
+                    box.min *= 0.43
+                    box.max *= 0.43
+                    return box
+                }, to: small.model)
+            let scripted = try ScriptedListingServices(
+                script: ListingScript(page: StudioListingTests.page, cataloged: true), fixtures: try FixtureCatalog(),
+                assets: small, catalogURL: directory.appending(path: "catalog"))
+            let model = StudioModel(house: house, playbook: nil)
+            model.listingServices = scripted.services
+            try await scripted.primeCatalog(url: StudioListingTests.url, workFolder: directory.appending(path: "prime"))
+            model.startListing(url: StudioListingTests.url)
+            await model.waitForListing()
+            guard case .review(let review, let search?)? = model.listingSheet?.phase, case .inCatalog = search.result,
+                let photo = review.listing.photos.first
+            else {
+                Issue.record("expected the catalog's entry")
+                return
+            }
+            model.listingSheet?.review?.listing.selection = ProductSelection(
+                options: [
+                    SelectedOption(name: "Pick your cover", value: "Made-Up Snow", role: .fabric),
+                    SelectedOption(name: "Pick your legs", value: "Walnut", role: .legs),
+                ], handedness: nil, variantSKU: nil, variantURL: nil, sources: [.controls])
+            model.listingSheet?.review?.listing.swatches = [photo]
+            model.continueToPlacing()
+            await model.waitForCapture()
+            let state = try #require(model.captureSheet)
+            guard case .placing(let placing) = state.phase else {
+                Issue.record("expected the placing step")
+                return
+            }
+            #expect(state.listing?.applied.isEmpty == false)
+            let page = ItemSize(
+                width: try #require(review.proposal.width?.meters), depth: try #require(review.proposal.depth?.meters),
+                height: try #require(review.proposal.height?.meters))
+            let lines = CaptureSheetText.sizeLines(state, placing)
+            #expect(lines.line.contains(PieceText.size(page)))
+            #expect(!lines.line.contains(PieceText.size(placing.size)))
+            #expect(lines.note?.contains(PieceText.size(placing.size)) == true)
+            // The model as made is under half the page's height; the line is not.
+            #expect(placing.size.height < page.height / 2)
+        }
+
         /// Finishing writes copies; the catalog's model is never changed.
         @Test func theOriginalStaysInTheCatalog() async throws {
             guard let (model, scripted, entry) = try await finishedPlacing() else { return }
