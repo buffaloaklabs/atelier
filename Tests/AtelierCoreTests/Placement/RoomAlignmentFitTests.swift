@@ -21,6 +21,17 @@ struct RoomAlignmentFitTests {
             Opening(id: "door-1", kind: .door, wallID: "wall-4", offset: 0.5, width: 0.9, sillHeight: 0, height: 2.03)
         ])
 
+    /// A made-up 4 × 5 m room with a door, 0.9 m wide, near one end of a short wall, and on the opposite wall a
+    /// pass-through as wide, 0.87 m off the floor, where the door would land were the room turned 180° (decision 690).
+    static let rectangleWithAPassThrough = makeRoom(
+        outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 5), Vec2(x: 4, z: 5), Vec2(x: 4, z: 0)],
+        openings: [
+            Opening(id: "door-1", kind: .door, wallID: "wall-4", offset: 0.5, width: 0.9, sillHeight: 0, height: 2.03),
+            Opening(
+                id: "passage-1", kind: .passage, wallID: "wall-2", offset: 0.5, width: 0.9, sillHeight: 0.87,
+                height: 1.27),
+        ])
+
     static func expectWithin(
         _ fit: AlignmentFit, of truth: AlignmentTransform = truth, in room: Room, meters: Double, degrees: Double,
         sourceLocation: SourceLocation = #_sourceLocation
@@ -69,7 +80,7 @@ struct RoomAlignmentFitTests {
         #expect(fit.confidence == .confident, "\(name): \(fit.confidence)")
         Self.expectWithin(fit, in: room, meters: 0.001, degrees: 0.01)
         let seenWalls = room.walls.filter { wall in
-            let gaps = room.openings.filter { $0.wallID == wall.id && $0.kind != .window }.map(\.width).reduce(0, +)
+            let gaps = room.openings.filter { $0.wallID == wall.id && $0.reachesFloor() }.map(\.width).reduce(0, +)
             return wall.length - gaps >= RoomAlignment.matchedWallLength - 1e-9
         }
         #expect(fit.matchedWallCount == seenWalls.count, "\(name): \(fit.matches)")
@@ -122,6 +133,50 @@ struct RoomAlignmentFitTests {
             plan: AlignmentPlan(room: room), detected: DetectedWalls.seen(room, through: Self.truth))
         #expect(fit.confidence == .confident, "\(fit.confidence)")
         Self.expectWithin(fit, in: room, meters: 0.001, degrees: 0.01)
+    }
+
+    /// Only openings that run down to the floor are gaps, whatever their kind: a door, passage or closet door set above
+    /// one stair step, like a window, keeps the wall below its sill, and a window down to the floor leaves none
+    /// (decision 690).
+    @Test func gapsAreTheOpeningsThatReachTheFloor() throws {
+        let walkable = RuleConstants.standard.walkableSillMaximum
+        let openings = [
+            Opening(id: "door-1", kind: .door, wallID: "wall-4", offset: 0.5, width: 0.9, sillHeight: 0, height: 2.03),
+            Opening(
+                id: "door-2", kind: .door, wallID: "wall-1", offset: 0.5, width: 0.8, sillHeight: walkable,
+                height: 2.03),
+            Opening(
+                id: "passage-1", kind: .passage, wallID: "wall-2", offset: 0.5, width: 1.5, sillHeight: 0.87,
+                height: 1.27),
+            Opening(
+                id: "closet-1", kind: .closetDoor, wallID: "wall-1", offset: 2.5, width: 0.8, sillHeight: 0.6,
+                height: 1.4),
+            Opening(
+                id: "window-1", kind: .window, wallID: "wall-3", offset: 0.5, width: 1.2, sillHeight: 0.9, height: 1.2),
+            Opening(id: "window-2", kind: .window, wallID: "wall-3", offset: 3, width: 1.2, sillHeight: 0, height: 2.1),
+        ]
+        let room = makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 5), Vec2(x: 4, z: 5), Vec2(x: 4, z: 0)], openings: openings)
+        let expected = try ["door-1", "door-2", "window-2"].map { id in
+            try #require(openings.first { $0.id == id }?.segment(in: room))
+        }
+        #expect(AlignmentPlan(room: room).gaps == expected)
+    }
+
+    /// The headset sees the wall below a pass-through's sill, so that wall matches the plan rather than contradicting
+    /// a gap, and the pass-through tells the turns apart as a window would: turned 180°, the door's gap lands on it
+    /// (decision 690).
+    @Test func aPassThroughSeenAsWallTellsTheTurnsApart() throws {
+        let room = Self.rectangleWithAPassThrough
+        let seen = DetectedWalls.seen(room, through: Self.truth)
+        let plan = AlignmentPlan(room: room)
+        let fit = RoomAlignment.fit(plan: plan, detected: seen)
+        #expect(fit.confidence == .confident, "\(fit.confidence)")
+        Self.expectWithin(fit, in: room, meters: 0.001, degrees: 0.01)
+        let passThroughWall = try #require(room.walls.firstIndex { $0.id == "wall-2" })
+        let truthScore = FitScorer(plan: plan, detected: seen.map(\.segment)).score(Self.truth)
+        #expect(truthScore.contradicted == 0)
+        #expect(abs(truthScore.matched[passThroughWall] - room.walls[passThroughWall].length) < 1e-9)
     }
 
     @Test func aRectangleWithoutGapsIsAmbiguous() {

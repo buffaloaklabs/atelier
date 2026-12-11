@@ -61,7 +61,15 @@ public struct Opening: Codable, Sendable, Equatable {
     /// above the floor (`RuleConstants.walkableSillMaximum`, one stair step). A window never is; a door, passage or
     /// closet door set higher is a pass-through, open above a stretch of wall (decision 631).
     public func isWalkable(maximumSill: Double = RuleConstants.standard.walkableSillMaximum) -> Bool {
-        kind != .window && sillHeight <= maximumSill + 1e-9
+        kind != .window && reachesFloor(maximumSill: maximumSill)
+    }
+
+    /// Whether this opening, of any kind, runs down to the floor: its sill is at most `maximumSill` above it
+    /// (`RuleConstants.walkableSillMaximum`, one stair step), so no wall worth seeing stands under it. A window, door,
+    /// passage or closet door set higher keeps a stretch of wall below its sill, as `ShellGeometry` builds it (decisions
+    /// 630 and 690).
+    public func reachesFloor(maximumSill: Double = RuleConstants.standard.walkableSillMaximum) -> Bool {
+        sillHeight <= maximumSill + 1e-9
     }
 
     /// Whether this opening is a way into the room: a door or passage a person walks through (`isWalkable`). Closet

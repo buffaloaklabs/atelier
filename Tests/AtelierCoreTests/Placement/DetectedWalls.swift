@@ -13,9 +13,9 @@ enum DetectedWalls {
         static let none = Noise(meters: 0, degrees: 0)
     }
 
-    /// Each plan wall, cut at door, passage and closet door spans when `gapsAtDoors`, with a `hidden` fraction removed
-    /// in random chunks (one per meter of wall or part of one), each piece moved and turned by up to `noise`, mapped
-    /// through `truth`; plus false segments parallel to the named walls, `inset` inside them, centered on them and
+    /// Each plan wall, cut at the spans of openings that reach the floor when `gapsAtDoors`, with a `hidden` fraction
+    /// removed in random chunks (one per meter of wall or part of one), each piece moved and turned by up to `noise`,
+    /// mapped through `truth`; plus false segments parallel to the named walls, `inset` inside them, centered on them and
     /// `length` long; plus `clutter` short random segments (0.3 to 1.2 m) inside the room. All drawn from `seed`.
     static func seen(
         _ room: Room, through truth: AlignmentTransform, noise: Noise = .none, hidden: Double = 0,
@@ -28,7 +28,7 @@ enum DetectedWalls {
             let length = wall.length
             var spans: [ClosedRange<Double>] = [0...length]
             if gapsAtDoors {
-                for opening in room.openings where opening.wallID == wall.id && opening.kind != .window {
+                for opening in room.openings where opening.wallID == wall.id && opening.reachesFloor() {
                     spans = cut(spans, opening.offset...(opening.offset + opening.width))
                 }
             }
