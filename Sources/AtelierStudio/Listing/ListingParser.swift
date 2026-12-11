@@ -411,6 +411,11 @@ public enum ListingParser {
             let parts = [image?.alt, image?.caption, url.lastPathComponent].compactMap { $0.map(clean) }
             return parts.filter { !$0.isEmpty }.joined(separator: " | ")
         }
+        // A swatch, by any of its images on the page, is never offered as a photo (decision 566).
+        var swatchKeys: Set<String> = []
+        for image in images where PhotoText.looksLikeSwatch(image, productName: productName, selection: selection) {
+            if let key = key(image.url) { swatchKeys.insert(key) }
+        }
         var large = images.filter { isLarge($0) && $0.inControl != true }
         if let hand = selection?.handedness {
             let named = large.filter { Handedness.read([$0.alt, $0.caption ?? ""].joined(separator: " ; ")) == hand }
@@ -427,7 +432,7 @@ public enum ListingParser {
         for raw in product + openGraph + large.map(\.url) {
             guard let absolute = absolute(raw, base: base), let url = URL(string: absolute), let key = key(raw)
             else { continue }
-            guard seen.insert(key).inserted else { continue }
+            guard !swatchKeys.contains(key), seen.insert(key).inserted else { continue }
             photos.append(url)
             texts[url.absoluteString] = text(of: imagesByKey[key], url: url)
             if photos.count == ProductListing.maximumPhotos { break }

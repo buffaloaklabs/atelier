@@ -1,8 +1,8 @@
 import AtelierCore
 import Foundation
 
-/// What a product photo's words say of it beyond the selection (decision 565): whether its alt text or caption names
-/// another product.
+/// What a product photo's words say of it beyond the selection (decisions 565 and 566): whether its alt text or
+/// caption names another product, and whether it is a fabric swatch rather than a photo of the product.
 enum PhotoText {
     /// The nouns that name a kind of product. "Chaise" is not one: a configuration names it.
     static let productNouns: Set<String> = [
@@ -51,5 +51,23 @@ enum PhotoText {
     static func described(_ photoText: String) -> String {
         let parts = photoText.components(separatedBy: " | ")
         return parts.dropLast().joined(separator: " ; ")
+    }
+
+    /// Whether an image is a fabric swatch, not a photo of the product: inside a control when that is known, else
+    /// square, with alt text of at most four words that names no kind of product, no hand and none of the product's
+    /// own words ("Arezzo Forest"), or alt text that is one of the selection's values.
+    static func looksLikeSwatch(
+        _ image: ProductPage.PageImage, productName: String?, selection: ProductSelection?
+    ) -> Bool {
+        if image.inControl == true { return true }
+        let alt = ListingParser.words(image.alt)
+        guard !alt.isEmpty else { return false }
+        if let selection, selection.options.contains(where: { ListingParser.words($0.value) == alt }) { return true }
+        guard image.width > 0, image.height > 0,
+            abs(Double(image.width) / Double(image.height) - 1) <= 0.05
+        else { return false }
+        let words = alt.split(separator: " ").map(String.init)
+        return words.count <= 4 && !words.contains(where: productNouns.contains)
+            && Handedness.read(image.alt) == nil && distinctive(productName).isDisjoint(with: words)
     }
 }

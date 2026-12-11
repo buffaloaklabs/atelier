@@ -59,4 +59,17 @@ struct PhotoTextTests {
         #expect(ProductPhotoRanking.rank([stats, stats], matches: [other, plain]) == [1, 0])
         #expect(listing.photos.last?.lastPathComponent == "quillet-sectional-walnut-table.jpg")
     }
+
+    /// A swatch is never offered as a photo, by any of its images, and the selected fabric's stays a swatch
+    /// (decision 566).
+    @Test func aSwatchIsNotAPhoto() {
+        let listing = ListingParser.parse(Self.page())
+        let photos = listing.photos.map(\.lastPathComponent)
+        #expect(photos == ["front.jpg", "plain.jpg", "quillet-sectional-walnut-table.jpg"])
+        #expect(listing.swatches?.map(\.lastPathComponent) == ["swatch-1.jpg"])
+        #expect(
+            !PhotoText.looksLikeSwatch(
+                ProductPage.PageImage(url: Self.img + "a.jpg", width: 1000, height: 1000, alt: "Zorvane Sofa"),
+                productName: Self.name, selection: nil))
+    }
 }
