@@ -314,7 +314,38 @@ install-capture which:
         phone) scheme=PhoneCapture; platform=iOS; products=Release-iphoneos; variable=ATELIER_PHONE_DEVICE ;;
         *) echo "Use 'vision' or 'phone'." >&2; exit 2 ;;
     esac
-    # The device identifier: the environment variable, or else its line in the gitignored `.atelier-devices`.
+    # The device first, so a missing one stops before the build.
+    device=$(just --quiet --justfile "{{ justfile() }}" _device "$variable" "{{ which }}")
+
+    # Build, so the device is needed only at the end. A generic build is signed for every device registered to the
+    # team. The build number is the time in seconds since 1970: ten digits, higher than any earlier build's so the
+    # install upgrades, and below 2^31 until 2038, so no installer that reads it as a 32-bit integer can overflow.
+    build_number=$(date +%s)
+    xcodegen generate --spec Spikes/M1Capture/project.yml
+    xcodebuild -project Spikes/M1Capture/M1Capture.xcodeproj -scheme "$scheme" -configuration Release -destination "generic/platform=$platform" -derivedDataPath Spikes/M1Capture/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration CURRENT_PROJECT_VERSION="$build_number" build
+    app="Spikes/M1Capture/build/Build/Products/$products/$scheme.app"
+    just --quiet --justfile "{{ justfile() }}" _install-built-app "$device" "$variable" "$app" "$build_number" "Copy captures off the device first (runbook step 3 or 4). Then uninstall the app by hand and run this recipe again; uninstalling deletes the app's files."
+
+# Build Drawing Room for Vision Pro with the current time as its build number and install (not launch) it on the
+# owner's Vision Pro, whose UDID is in ATELIER_VISION_DEVICE or `.atelier-devices` (decision 529). Installing upgrades
+# the app in place and keeps its saved room and anchors. Only the owner runs it.
+install-vision-app:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    device=$(just --quiet --justfile "{{ justfile() }}" _device ATELIER_VISION_DEVICE vision)
+    build_number=$(date +%s)
+    xcodegen generate --spec Apps/AtelierVision/project.yml
+    xcodebuild -project Apps/AtelierVision/AtelierVision.xcodeproj -scheme AtelierVision -configuration Release -destination 'generic/platform=visionOS' -derivedDataPath Apps/AtelierVision/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration CURRENT_PROJECT_VERSION="$build_number" build
+    app="Apps/AtelierVision/build/Build/Products/Release-xros/DrawingRoomVision.app"
+    just --quiet --justfile "{{ justfile() }}" _install-built-app "$device" ATELIER_VISION_DEVICE "$app" "$build_number" "Uninstall Drawing Room from the Vision Pro by hand and run this recipe again; uninstalling deletes its saved room and anchor."
+
+# The device identifier in `variable`: the environment variable, or else its line in the gitignored
+# `.atelier-devices`. Prints it, or says how to set it and exits 2.
+[private]
+_device variable label:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    variable="{{ variable }}"
     device="${!variable:-}"
     if [ -z "$device" ] && [ -f .atelier-devices ]; then
         while IFS='=' read -r key value || [ -n "$key" ]; do
@@ -325,7 +356,7 @@ install-capture which:
         done < .atelier-devices
     fi
     if [ -z "$device" ]; then
-        echo "No device is set for {{ which }}. Find its UDID in the Identifier column of the list this prints (the" >&2
+        echo "No device is set for {{ label }}. Find its UDID in the Identifier column of the list this prints (the" >&2
         echo "value before \"(UDID)\"):" >&2
         echo "  xcrun devicectl list devices" >&2
         echo "Then either run: export $variable=<identifier>" >&2
@@ -333,16 +364,20 @@ install-capture which:
         exit 2
     fi
 
+    echo "$device"
+
+# Install a built app on a device and check that the device lists the build just made: the device's availability, a
+# lock, the install, and the installed version. `hint` is said when the install did not replace the app.
+[private]
+_install-built-app device variable app build_number hint:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    device="{{ device }}"
+    variable="{{ variable }}"
+    app="{{ app }}"
+    build_number="{{ build_number }}"
     work=$(mktemp -d)
     trap 'rm -rf "$work"' EXIT
-
-    # Build first, so the device is needed only at the end. A generic build is signed for every device registered to
-    # the team. The build number is the time in seconds since 1970: ten digits, higher than any earlier build's so the
-    # install upgrades, and below 2^31 until 2038, so no installer that reads it as a 32-bit integer can overflow.
-    build_number=$(date +%s)
-    xcodegen generate --spec Spikes/M1Capture/project.yml
-    xcodebuild -project Spikes/M1Capture/M1Capture.xcodeproj -scheme "$scheme" -configuration Release -destination "generic/platform=$platform" -derivedDataPath Spikes/M1Capture/build -allowProvisioningUpdates -allowProvisioningDeviceRegistration CURRENT_PROJECT_VERSION="$build_number" build
-    app="Spikes/M1Capture/build/Build/Products/$products/$scheme.app"
     bundle_id=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$app/Info.plist")
     built_version=$(/usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$app/Info.plist")
     if [ "$built_version" != "$build_number" ]; then
@@ -408,7 +443,7 @@ install-capture which:
         exit 1
     elif [ "$installed_version" != "$built_version" ]; then
         echo "The device reports $bundle_id at build $installed_version, not the $built_version just built: the install did not replace the app." >&2
-        echo "Copy captures off the device first (runbook step 3 or 4). Then uninstall the app by hand and run this recipe again; uninstalling deletes the app's files." >&2
+        echo "{{ hint }}" >&2
         exit 1
     else
         echo "Installed $bundle_id build $installed_version on $device."
