@@ -50,7 +50,7 @@ public struct SelectionPhotoMatch: Sendable, Equatable {
     public static func match(text: String, selection: ProductSelection, productName: String? = nil)
         -> SelectionPhotoMatch
     {
-        if PhotoText.namesOtherProduct(PhotoText.described(text), productName: productName) {
+        if PhotoText.namesOtherProduct(PhotoText.described(text), productName: productName, selection: selection) {
             return SelectionPhotoMatch(hand: .unknown, namesOtherProduct: true)
         }
         if PhotoText.showsDetail(text, productName: productName) {

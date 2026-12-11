@@ -30,10 +30,22 @@ enum PhotoText {
             })
     }
 
+    /// A product's parts and finishes, which a photo's words name ("Walnut Leg Sofa") without naming another product
+    /// (decision 571).
+    static let partWords: Set<String> = [
+        "leg", "legs", "base", "arm", "arms", "seat", "seats", "back", "cushion", "cushions", "feet", "foot", "finish",
+        "upholstery", "fabric", "frame",
+    ]
+
     /// Whether `described` (a photo's alt text and caption, not its file name) names a product other than
     /// `productName`: it names a kind of product, a capitalized word before that noun that is not a describing word
     /// names it, and none of the product's own distinctive words appear.
-    static func namesOtherProduct(_ described: String, productName: String?) -> Bool {
+    ///
+    /// A word that names a material, a built-in finish or one of the selection's values never names another product,
+    /// so "Walnut Leg Sofa" or "<the chosen fabric> Sofa" stays this product's photo (decision 571).
+    static func namesOtherProduct(_ described: String, productName: String?, selection: ProductSelection? = nil)
+        -> Bool
+    {
         let own = distinctive(productName)
         guard !own.isEmpty else { return false }
         let tokens = described.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init)
@@ -41,9 +53,13 @@ enum PhotoText {
         guard own.isDisjoint(with: lower), let noun = lower.firstIndex(where: productNouns.contains) else {
             return false
         }
+        let chosen = Set(
+            (selection?.options ?? []).flatMap { ListingParser.words($0.value).split(separator: " ").map(String.init) })
         return tokens[..<noun].contains { token in
-            token.first?.isUppercase == true && !describing.contains(token.lowercased())
-                && token.firstMatch(of: #/^\d/#) == nil
+            let word = token.lowercased()
+            return token.first?.isUppercase == true && !describing.contains(word)
+                && token.firstMatch(of: #/^\d/#) == nil && !chosen.contains(word)
+                && !partWords.contains(word) && !SelectionReader.namesMaterial(word) && BuiltInFinish.match(word) == nil
         }
     }
 

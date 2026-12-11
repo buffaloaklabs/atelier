@@ -45,6 +45,23 @@ struct PhotoTextTests {
         #expect(!PhotoText.namesOtherProduct("", productName: Self.name))
     }
 
+    /// A material, a built-in finish or the selection's own values before the noun never name another product, so
+    /// this product's best photo is not sunk by its alt text (decision 571).
+    @Test func theProductsOwnFinishWordsNameNoOtherProduct() throws {
+        let selection = try #require(ListingParser.parse(Self.page()).selection)
+        #expect(!PhotoText.namesOtherProduct("Walnut Leg Sofa", productName: Self.name))
+        #expect(!PhotoText.namesOtherProduct("Velvet Sectional Sofa", productName: Self.name))
+        #expect(!PhotoText.namesOtherProduct("White Oak Sofa", productName: Self.name))
+        #expect(PhotoText.namesOtherProduct("Fennel Snow Sofa", productName: Self.name))
+        #expect(!PhotoText.namesOtherProduct("Fennel Snow Sofa", productName: Self.name, selection: selection))
+        #expect(
+            PhotoText.namesOtherProduct(
+                "Quillet 3-Piece Sectional Sofa With Corner Seat", productName: Self.name, selection: selection))
+        let match = SelectionPhotoMatch.match(
+            text: "Fennel Snow Sofa | front.jpg", selection: selection, productName: Self.name)
+        #expect(!match.namesOtherProduct)
+    }
+
     /// A photo naming another product matches nothing, whatever its file name says, and ranks below a photo naming
     /// nothing (decision 565).
     @Test func anotherProductsPhotoMatchesNothingAndRanksLast() throws {

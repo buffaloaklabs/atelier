@@ -423,7 +423,8 @@ public enum ListingParser {
         }
         // Photos of other products come after the rest (decision 565).
         let others = large.filter {
-            PhotoText.namesOtherProduct([$0.alt, $0.caption ?? ""].joined(separator: " ; "), productName: productName)
+            PhotoText.namesOtherProduct(
+                [$0.alt, $0.caption ?? ""].joined(separator: " ; "), productName: productName, selection: selection)
         }
         large = large.filter { image in !others.contains { $0.url == image.url } } + others
         var seen: Set<String> = []
