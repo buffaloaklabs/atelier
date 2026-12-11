@@ -143,8 +143,8 @@
         }
     }
 
-    /// A room in the house folder that the house does not list, as Finder's Put Back leaves a deleted room: "Not in the
-    /// house: <name>" with Add Back (decision 726).
+    /// A room in the house folder that the house does not list, as Finder's Put Back leaves a deleted room: its name
+    /// over "Not in the house", with Add Back (decision 726).
     struct UnlistedRoomRow: View {
         let name: String
         let canAddBack: Bool
@@ -156,9 +156,17 @@
             HStack(spacing: 6) {
                 Image(systemName: "arrow.uturn.backward.circle")
                     .foregroundStyle(colors.secondaryText)
-                Text("Not in the house: \(name)")
-                    .foregroundStyle(colors.secondaryText)
-                    .lineLimit(2)
+                // The name on its own line, so the sidebar's width truncates it rather than the label.
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .foregroundStyle(colors.text)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text("Not in the house")
+                        .font(.caption)
+                        .foregroundStyle(colors.secondaryText)
+                }
+                .help("Not in the house: \(name)")
                 Spacer(minLength: 4)
                 Button("Add Back", action: addBack)
                     .controlSize(.small)
