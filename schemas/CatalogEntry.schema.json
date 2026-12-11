@@ -182,7 +182,7 @@
     },
     "ProductSelection" : {
       "additionalProperties" : false,
-      "description" : "The variant chosen on a product page: its options, its hand, and its SKU and address.",
+      "description" : "The variant chosen on a product page: its options, its hand, and its SKU, GTIN, part number and address.",
       "properties" : {
         "handedness" : {
           "enum" : [
@@ -208,6 +208,12 @@
             "type" : "string"
           },
           "type" : "array"
+        },
+        "variantGTIN" : {
+          "type" : "string"
+        },
+        "variantMPN" : {
+          "type" : "string"
         },
         "variantSKU" : {
           "type" : "string"

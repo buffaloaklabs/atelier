@@ -81,7 +81,12 @@ enum SelectionReader {
         let selection = ProductSelection(
             options: options, handedness: Handedness.read(handText),
             variantSKU: variant.flatMap { ListingParser.text($0["sku"]) },
-            variantURL: variant.flatMap(variantAddress), sources: sources)
+            variantURL: variant.flatMap(variantAddress), sources: sources,
+            // Kept with the selection and never an identifier: only the group's identifiers match (decision 553).
+            variantGTIN: variant.flatMap { node in
+                ["gtin14", "gtin13", "gtin12", "gtin8", "gtin"].lazy.compactMap { ListingParser.text(node[$0]) }.first
+            },
+            variantMPN: variant.flatMap { ListingParser.text($0["mpn"]) })
         return (selection, variant, conflicting)
     }
 

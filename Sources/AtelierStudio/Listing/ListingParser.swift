@@ -99,11 +99,6 @@ public enum ListingParser {
             dimensions.width = length(variant["width"]) ?? dimensions.width
             dimensions.depth = length(variant["depth"]) ?? dimensions.depth
             dimensions.height = length(variant["height"]) ?? dimensions.height
-            // The variant's own GTIN and part number, when it has them, name it in place of the group's; its SKU is
-            // the retailer's, kept on the selection and never an identifier (decision 553).
-            let variantGTINs = ["gtin14", "gtin13", "gtin12", "gtin8", "gtin"].compactMap { text(variant[$0]) }
-            if !variantGTINs.isEmpty { gtinTexts = variantGTINs }
-            mpn = text(variant["mpn"]) ?? mpn
         }
         if variantCount > 0 {
             // "The one selected" only when the address's variant was found in the record (decision 560).

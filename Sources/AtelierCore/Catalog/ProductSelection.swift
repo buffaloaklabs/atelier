@@ -83,18 +83,23 @@ public enum SelectionSource: String, Codable, Sendable, CaseIterable {
 }
 
 /// The variant a person chose on a product page before sending or reading it (decision 541): its options, its hand,
-/// and the variant's SKU and address when the page's record names it.
+/// and the variant's SKU, GTIN, part number and address when the page's record names them. None of them is an
+/// identifier of the product: another fabric of a model already cataloged is offered for recoloring (decision 553).
 public struct ProductSelection: Codable, Sendable, Equatable {
     public var options: [SelectedOption]
     public var handedness: Handedness?
     public var variantSKU: String?
     public var variantURL: String?
+    public var variantGTIN: String?
+    public var variantMPN: String?
     public var sources: [SelectionSource]
 
     public init(
         options: [SelectedOption], handedness: Handedness?, variantSKU: String?, variantURL: String?,
-        sources: [SelectionSource]
+        sources: [SelectionSource], variantGTIN: String? = nil, variantMPN: String? = nil
     ) {
+        self.variantGTIN = variantGTIN
+        self.variantMPN = variantMPN
         self.options = options
         self.handedness = handedness
         self.variantSKU = variantSKU

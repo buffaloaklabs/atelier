@@ -893,10 +893,14 @@ extension ProductSelection: SchemaDescribed {
                 "handedness": .cases(of: Handedness.self),
                 "variantSKU": .text,
                 "variantURL": .text,
+                "variantGTIN": .text,
+                "variantMPN": .text,
                 "sources": .array(items: .cases(of: SelectionSource.self), minItems: nil),
             ],
-            optional: ["handedness", "variantSKU", "variantURL"],
-            description: "The variant chosen on a product page: its options, its hand, and its SKU and address.")
+            optional: ["handedness", "variantSKU", "variantURL", "variantGTIN", "variantMPN"],
+            description:
+                "The variant chosen on a product page: its options, its hand, and its SKU, GTIN, part number and address."
+        )
     }
 }
 

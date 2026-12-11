@@ -241,7 +241,17 @@ final class ListingJobTests {
 
     /// The selection read from the page is kept on the entry generated for it (decision 542).
     @Test func aGeneratedEntryKeepsTheSelection() async throws {
-        let page = try Self.page("sectional-variants")
+        // Each fabric variant carries its own made-up GTIN, as most retailers publishing GTINs give (decision 553).
+        var page = try Self.page("sectional-variants")
+        page.jsonLD = page.jsonLD.map {
+            $0.replacingOccurrences(
+                of: #""sku": "made-up-sectional-right-245-regular-g20""#,
+                with: #""sku": "made-up-sectional-right-245-regular-g20", "gtin13": "2000000000206""#
+            ).replacingOccurrences(
+                of: #""sku": "made-up-sectional-right-245-regular-g10""#,
+                with: #""sku": "made-up-sectional-right-245-regular-g10", "gtin13": "2000000000107""#)
+        }
+        #expect(page.jsonLD.contains { $0.contains("2000000000206") && $0.contains("2000000000107") })
         let setup = try setup(page: .success(page))
         let job = job(setup, url: page.finalURL)
         let review = try await job.read(extractionModel: nil)
@@ -256,9 +266,11 @@ final class ListingJobTests {
         #expect(try catalog.entry(id: entry.id).selection == selection)
         #expect(!entry.productIdentifiers.contains { $0.key.hasPrefix("retailer:example.com:") })
         #expect(entry.selection?.variantSKU == "made-up-sectional-right-245-regular-g20")
+        #expect(entry.selection?.variantGTIN == "2000000000206")
+        #expect(!entry.productIdentifiers.contains { $0.key.hasPrefix("gtin:") })
 
-        // Another fabric of the same page is offered the model to reuse and recolor, not a second generation
-        // (decision 553).
+        // Another fabric of the same page, with another GTIN, is offered the model to reuse and recolor, not a second
+        // generation (decision 553).
         var other = page
         other.finalURL = "https://www.example.com/products/made-up-sectional?variant=900007"
         let again = self.job(try self.setup(page: .success(other)), url: other.finalURL)
