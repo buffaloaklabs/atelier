@@ -197,6 +197,20 @@ public actor HeadsetLinkServer {
         await stopPairingListener()
     }
 
+    /// Forgets the paired Mac: its key, its session and the session listener.
+    public func unpair() async {
+        restartTask?.cancel()
+        restartTask = nil
+        await lockListeners()
+        defer { unlockListeners() }
+        try? keys.forget()
+        if sessionEpoch != nil {
+            sessionEpoch = nil
+            await sessionListener.stop()
+        }
+        await closeSession()
+    }
+
     /// Stops both listeners and the session; `start()` starts again.
     public func stop() async {
         running = false
