@@ -69,9 +69,33 @@ public enum FinishPlan {
     /// The finishes `selection` asks for (decision 547): its fabric from the page's first swatch of it, else from the
     /// first photo whose words name it; its legs from the built-in finish its value names. A fabric option with
     /// neither, a leg finish Drawing Room does not know, and a selection naming no fabric are said, not guessed.
-    public static func finishes(selection: ProductSelection?, listing: ProductListing?) -> Choice {
+    ///
+    /// A fabric is offered only for a kind that may be upholstered (decision 555); on another kind, a "Color" option
+    /// naming a built-in finish is its legs' finish.
+    public static func finishes(selection: ProductSelection?, listing: ProductListing?, kind: FurnitureKind? = nil)
+        -> Choice
+    {
         var choice = Choice(sentences: [])
-        guard let selection else { return choice }
+        guard var selection else { return choice }
+        if let kind, !mayBeUpholstered(kind) {
+            if let index = selection.options.firstIndex(where: { $0.role == .fabric }) {
+                let option = selection.options[index]
+                let named = option.name?.lowercased()
+                let isColor = named.map { $0.contains("color") || $0.contains("colour") } ?? true
+                let finish = SelectionReader.namesMaterial(option.value) ? nil : BuiltInFinish.match(option.value)
+                selection.options[index].role = isColor && selection.legs == nil && finish != nil ? .legs : .other
+            }
+            if let legs = selection.legs {
+                choice.legsValue = legs.value
+                choice.legs = BuiltInFinish.match(legs.value)
+                if choice.legs == nil {
+                    choice.sentences.append(
+                        "The page's leg finish, \(legs.value), is not one Drawing Room knows; the legs keep the model's color."
+                    )
+                }
+            }
+            return choice
+        }
         if let fabric = selection.fabric {
             choice.fabricValue = fabric.value
             if let swatch = listing?.swatches?.first {
@@ -102,6 +126,15 @@ public enum FinishPlan {
             }
         }
         return choice
+    }
+
+    /// Whether a kind may be upholstered, so a fabric can be offered for it: seating, ottomans, beds and anything
+    /// unnamed.
+    public static func mayBeUpholstered(_ kind: FurnitureKind) -> Bool {
+        switch kind {
+        case .sofa, .loveseat, .sectional, .armchair, .ottoman, .bench, .bed, .deskChair, .diningChair, .other: true
+        default: false
+        }
     }
 
     /// The line beside a part's toggle.
@@ -178,7 +211,7 @@ extension ListingJob {
         workFolder: URL, placement: FinishRequest.Placement? = nil
     ) async -> ListingFinish {
         let plan = FinishPlan.mirror(selectionHand: selection?.handedness, modelHand: entry.modelHand, kind: kind)
-        let choice = FinishPlan.finishes(selection: selection, listing: listing)
+        let choice = FinishPlan.finishes(selection: selection, listing: listing, kind: kind)
         var result = ListingFinish(model: nil, notes: [], choice: choice, available: choice.parts, applied: [])
         if mirror == nil, let sentence = plan.sentence { result.notes.append(sentence) }
         result.notes += choice.sentences

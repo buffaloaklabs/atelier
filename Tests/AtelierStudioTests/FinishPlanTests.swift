@@ -115,6 +115,32 @@ struct FinishPlanTests {
         #expect(FinishPlan.finishes(selection: nil, listing: nil) == FinishPlan.Choice(sentences: []))
     }
 
+    /// A fabric is offered only for a kind that may be upholstered; a table's "Color" naming a built-in finish is its
+    /// legs' (decision 555).
+    @Test func aTableIsOfferedNoFabric() {
+        let table = ProductSelection(
+            options: [SelectedOption(name: "Color", value: "Walnut", role: .fabric)], handedness: nil,
+            variantSKU: nil, variantURL: nil, sources: [.controls])
+        let choice = FinishPlan.finishes(
+            selection: table, listing: Self.listing(swatches: [Self.swatch]), kind: .coffeeTable)
+        #expect(choice.parts == [.legs] && choice.fabric == nil && choice.legsValue == "Walnut")
+        #expect(choice.sentences.isEmpty)
+        let sofa = FinishPlan.finishes(
+            selection: Self.right, listing: Self.listing(swatches: [Self.swatch]), kind: .sofa)
+        #expect(sofa.parts == [.upholstery, .legs])
+        let named = ProductSelection(
+            options: [SelectedOption(name: "Color", value: "Made-Up Moss", role: .fabric)], handedness: nil,
+            variantSKU: nil, variantURL: nil, sources: [.controls])
+        #expect(FinishPlan.finishes(selection: named, listing: nil, kind: .sideTable) == FinishPlan.Choice())
+    }
+
+    /// A value naming a fabric or a material never takes the legs' role (decision 555).
+    @Test func aMaterialIsNeverTheLegs() {
+        #expect(SelectionReader.role(name: nil, value: "Walnut Velvet") != .legs)
+        #expect(SelectionReader.role(name: "Finish", value: "Ebony Bouclé") != .legs)
+        #expect(SelectionReader.role(name: nil, value: "Walnut") == .legs)
+    }
+
     @Test func theFinishesSavedAreThoseBaked() throws {
         let choice = FinishPlan.finishes(selection: Self.right, listing: Self.listing(swatches: [Self.swatch]))
         let model = URL(fileURLWithPath: "/made-up/working.usdz")

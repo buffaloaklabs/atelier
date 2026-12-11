@@ -180,8 +180,10 @@ enum SelectionReader {
     /// What an option chooses: by its name, else by its value (a hand is a configuration, a built-in wood or metal
     /// finish is legs, a length is a size), else `other`.
     static func role(name: String?, value: String) -> OptionRole {
+        // A value naming a fabric or a material ("Walnut Velvet", "Ebony Bouclé") is never the legs' (decision 555).
+        let material = namesMaterial(value)
         if let name = name?.lowercased() {
-            if name.firstMatch(of: #/\b(legs?|base|feet|foot|finish)\b/#) != nil { return .legs }
+            if name.firstMatch(of: #/\b(legs?|base|feet|foot|finish)\b/#) != nil { return material ? .other : .legs }
             if name.firstMatch(of: #/(cover|fabric|upholster|colou?r|leather|material|textile)/#) != nil {
                 return .fabric
             }
@@ -191,8 +193,16 @@ enum SelectionReader {
             }
         }
         if Handedness.read(value) != nil { return .configuration }
-        if let finish = BuiltInFinish.match(value), !finish.isPlainColor { return .legs }
+        if !material, let finish = BuiltInFinish.match(value), !finish.isPlainColor { return .legs }
         if value.firstMatch(of: #/\d+(\.\d+)?\s*("|”|″|in\b|inch|cm\b|mm\b|ft\b|')/#) != nil { return .size }
         return .other
+    }
+
+    /// Whether `value` names a fabric or an upholstery material.
+    static func namesMaterial(_ value: String) -> Bool {
+        value.lowercased().firstMatch(
+            of:
+                #/\b(velvet|boucl[eé]|linen|leather|chenille|tweed|wool|cotton|fabric|weave|woven|twill|canvas|suede|mohair|corduroy|microfiber|polyester|sherpa|felt|performance|upholster\w*)\b/#
+        ) != nil
     }
 }
