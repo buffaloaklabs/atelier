@@ -105,19 +105,36 @@ struct AlignmentPanel: View {
         Button("Use Two Corners") { model.alignment.useTwoCorners() }
     }
 
-    /// Accept while confirming: a world anchor at the room's place, remembered for the room, replacing its last.
+    /// Accept while confirming: a world anchor at the room's place, remembered for the room. The new anchor is added
+    /// before the old one is removed, and kept only if the same room is still confirming the same place once it is
+    /// added; else it is removed and nothing changes (decision 533).
     private func anchor() async {
-        guard case .confirming(let transform, _) = model.alignment.phase else { return }
+        guard case .confirming(let transform, _) = model.alignment.phase,
+            let roomID = model.alignment.roomID
+        else { return }
+        let old = model.rememberedAnchorID
+        let id: UUID
         do {
-            if let old = model.rememberedAnchorID { await tracking.removeAnchor(old) }
-            let id = try await tracking.addAnchor(
-                at: AnchorPose.matrix(transform, floorHeight: tracking.floorHeight))
-            try model.anchorAccepted(id)
-            failure = nil
-            model.alignment.accept()
+            id = try await tracking.addAnchor(at: AnchorPose.matrix(transform, floorHeight: tracking.floorHeight))
         } catch {
             failure = "The room could not be anchored (\(error.localizedDescription)). Try Accept again."
+            return
         }
+        guard model.alignment.roomID == roomID, case .confirming(let now, _) = model.alignment.phase, now == transform
+        else {
+            await tracking.removeAnchor(id)
+            return
+        }
+        do {
+            try model.anchorAccepted(id)
+        } catch {
+            await tracking.removeAnchor(id)
+            failure = "The room could not be remembered (\(error.localizedDescription)). Try Accept again."
+            return
+        }
+        failure = nil
+        model.alignment.accept()
+        if let old, old != id { await tracking.removeAnchor(old) }
     }
 
     /// Adjust from where the room's anchor is in the world.

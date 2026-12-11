@@ -67,7 +67,11 @@ struct RoomImmersiveView: View {
     /// World from room: the room's anchor when it is anchored and the anchor is known, else where the alignment puts it.
     private func rootMatrix() -> simd_float4x4? {
         switch model.alignment.phase {
-        case .anchored, .trackingLost:
+        case .trackingLost:
+            // Nothing shows while lost; with the anchor gone there is no place to draw the room (decision 533).
+            guard let id = model.rememberedAnchorID, let anchor = tracking.anchors[id] else { return nil }
+            return anchor.transform
+        case .anchored:
             if let id = model.rememberedAnchorID, let anchor = tracking.anchors[id] { return anchor.transform }
         default:
             break

@@ -180,6 +180,8 @@ final class RoomTracking {
             anchors[anchor.id] = (anchor.originFromAnchorTransform, anchor.isTracked)
         case .removed:
             anchors[anchor.id] = nil
+            // The room's own anchor gone: lost, never drawn at the world's origin (decision 533).
+            if anchor.id == model.rememberedAnchorID { model.alignment.anchorTracked(false) }
         }
         syncAnchor(model: model)
     }
