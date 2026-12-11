@@ -28,6 +28,14 @@
         /// and returns the root layer, its textures written beside it, settled by `ModelRoot.settle(layerAt:)`. Refuses a
         /// root layer that refers to anything outside the folder.
         public static func extract(_ source: URL, into given: URL) throws(ModelConversionError) -> URL {
+            try extractNoting(source, into: given).root
+        }
+
+        /// `extract(_:into:)`, with a sentence for each thing `ModelRoot.settle(layerAt:)` left as it was, and for a
+        /// layer it could not settle, which is then used as `usdextract` wrote it (decision 595).
+        public static func extractNoting(_ source: URL, into given: URL) throws(ModelConversionError) -> (
+            root: URL, notes: [String]
+        ) {
             guard let kind = kind(of: source) else { throw .notAModel }
             do {
                 try FileManager.default.createDirectory(at: given, withIntermediateDirectories: true)
@@ -81,13 +89,13 @@
             let root = folder.appending(path: name)
             let outside = PieceModelCheck.outsideReferences(of: root)
             if !outside.isEmpty { throw .referencesOutside(outside) }
-            // A default prim holding the whole model, and the units and up axis written (decision 595).
+            // A default prim holding the model, and the units and up axis written (decision 595). A layer that cannot be
+            // settled is used as it is, which the check and Apple's tools then judge.
             do {
-                try ModelRoot.settle(layerAt: root)
+                return (root, try ModelRoot.settle(layerAt: root).notes)
             } catch {
-                throw .toolFailed(tool: "usdextract", reason: "its model could not be given a default prim: \(error)")
+                return (root, ["The model was used as it is, since it could not be given a default prim: \(error)"])
             }
-            return root
         }
 
         /// Packs `root` and everything it uses into `usdz` with `usdzip --arkitAsset`, then checks it with `usdchecker

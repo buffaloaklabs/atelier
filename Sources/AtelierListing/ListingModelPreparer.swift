@@ -76,7 +76,7 @@
                         return PreparedPageModel(
                             working: prepared.working, full: prepared.full, source: link,
                             workingTriangles: prepared.workingTriangles, fullTriangles: prepared.fullTriangles,
-                            notes: notes)
+                            notes: notes + prepared.notes)
                     } catch {
                         notes.append("\(Self.what(link)) (\(name)) could not be prepared: \(error.description)")
                     }
@@ -93,7 +93,7 @@
                     return PreparedPageModel(
                         working: prepared.working, full: prepared.full, source: first.link,
                         workingTriangles: prepared.workingTriangles, fullTriangles: prepared.fullTriangles,
-                        notes: notes)
+                        notes: notes + prepared.notes)
                 } catch {
                     notes.append("The page's GLB models could not be prepared: \(error.description)")
                 }
