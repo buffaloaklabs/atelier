@@ -72,7 +72,7 @@ struct PieceTests {
                 "/pieces/0/id", "/pieces/2/id", "/pieces/3/name", "/pieces/4/size/width", "/pieces/5/size/depth",
                 "/pieces/6/modelFile", "/pieces/7/modelFile", "/pieces/8/productURL", "/pieces/9/productURL",
             ])
-        #expect(issues(PieceList(schemaVersion: 2, pieces: [])).map(\.path) == ["/schemaVersion"])
+        #expect(issues(PieceList(schemaVersion: 3, pieces: [])).map(\.path) == ["/schemaVersion"])
         #expect(issues(PieceList(schemaVersion: 0, pieces: [])).map(\.path) == ["/schemaVersion"])
     }
 
@@ -140,6 +140,56 @@ struct PieceTests {
         for id in ["", "Harbor", "../x", "a b", String(repeating: "a", count: 81)] {
             #expect(!Piece.isValidID(id), "\(id)")
         }
+    }
+
+    // MARK: A rug's image (decision 821)
+
+    static let rug = Piece(
+        id: "made-up-rug", name: "Made-up Rug", kind: .rug, size: ItemSize(width: 2.4, depth: 1.7, height: 0.01),
+        status: .considering,
+        surfaceImage: SurfaceImage(digest: String(repeating: "5e", count: 32), fileExtension: .jpg, quarterTurns: 2))
+
+    @Test func aRugsImageRoundTrips() throws {
+        let list = PieceList(pieces: [PieceTests.harbor, PieceTests.rug])
+        #expect(list.schemaVersion == 2)
+        let data = try ContractCoding.encoder.encode(list)
+        #expect(try ContractCoding.decoder.decode(PieceList.self, from: data) == list)
+        #expect(try list.validated() == list)
+        #expect(
+            JSONSchemaValidator.validate(data, against: PieceList.jsonSchema, definitions: ContractSchemas.definitions)
+                == [])
+    }
+
+    @Test func anImageOnASofaIsRefused() {
+        var sofa = PieceTests.harbor
+        sofa.surfaceImage = PieceTests.rug.surfaceImage
+        #expect(issues(PieceList(pieces: [sofa])).map(\.path) == ["/pieces/0/surfaceImage"])
+        var bad = PieceTests.rug
+        bad.surfaceImage?.quarterTurns = 5
+        #expect(issues(PieceList(pieces: [bad])).map(\.path) == ["/pieces/0/surfaceImage/quarterTurns"])
+    }
+
+    @Test func aCatalogWithAnImageIsVersionTwo() throws {
+        #expect(PieceList.currentSchemaVersion == 2)
+        #expect(PieceList.schemaVersion(for: [PieceTests.harbor]) == 1)
+        #expect(PieceList.schemaVersion(for: [PieceTests.harbor, PieceTests.rug]) == 2)
+        var cleared = PieceTests.rug
+        cleared.surfaceImage = nil
+        let plain = PieceList(pieces: [cleared])
+        #expect(plain.schemaVersion == 1)
+        #expect(!String(decoding: try ContractCoding.encoder.encode(plain), as: UTF8.self).contains("surfaceImage"))
+        #expect(!issues(PieceList(schemaVersion: 3, pieces: [])).isEmpty)
+    }
+
+    @Test func theFixtureCatalogEncodesAsBefore() throws {
+        let url = fixturesRoot.appending(path: "pieces/catalog.json")
+        let data = try Data(contentsOf: url)
+        let list = try ContractCoding.decoder.decode(PieceList.self, from: data)
+        #expect(list.schemaVersion == 1)
+        #expect(list.pieces.allSatisfy { $0.surfaceImage == nil })
+        #expect(PieceList(pieces: list.pieces) == list)
+        let encoded = try ContractCoding.encoder.encode(list)
+        #expect(!String(decoding: encoded, as: UTF8.self).contains("surfaceImage"))
     }
 
     private func issues(_ list: PieceList) -> [ValidationIssue] {

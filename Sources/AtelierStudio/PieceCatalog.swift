@@ -133,7 +133,8 @@ public struct PieceCatalog: Sendable {
             id: id, name: draft.name, maker: draft.maker, productURL: draft.productURL, kind: draft.kind,
             size: draft.size, modelFile: nil, notes: draft.notes, status: draft.status,
             catalogEntryID: draft.catalogEntryID, price: draft.price, selection: draft.selection,
-            finishes: draft.finishes, mirrored: draft.mirrored, retexture: draft.retexture)
+            finishes: draft.finishes, mirrored: draft.mirrored, retexture: draft.retexture,
+            surfaceImage: draft.surfaceImage)
         list.pieces.append(piece)
         try write(list)
         return piece
@@ -173,6 +174,17 @@ public struct PieceCatalog: Sendable {
             var list = try list()
             guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
             list.pieces[index].status = status
+            try write(list)
+        }
+    }
+
+    /// Sets a rug piece's image, or clears it with `nil` (decision 821): a catalog edit, with no undo. Refused for an
+    /// unknown piece, and through validation for a piece that is not a rug, leaving the catalog as it was.
+    public func setSurfaceImage(_ image: SurfaceImage?, of id: String) throws(PieceCatalogError) {
+        try withLock { () throws(PieceCatalogError) in
+            var list = try list()
+            guard let index = list.pieces.firstIndex(where: { $0.id == id }) else { throw .unknownPiece(id) }
+            list.pieces[index].surfaceImage = image
             try write(list)
         }
     }
@@ -380,10 +392,15 @@ public struct PieceCatalog: Sendable {
         return try body()
     }
 
-    /// Writes `list` whole, validated, through a temporary file and a rename, creating `pieces/` when needed.
+    /// Writes `list` whole, validated, through a temporary file and a rename, creating `pieces/` when needed; at the
+    /// lowest version that holds it (decision 821).
     func write(_ list: PieceList) throws(PieceCatalogError) {
         if ![.missing, .directory].contains(FileKind.of(url)) {
             throw .unwritable(path: url.path, reason: "pieces/ is not a real folder")
+        }
+        var list = list
+        if (1...PieceList.currentSchemaVersion).contains(list.schemaVersion) {
+            list.schemaVersion = PieceList.schemaVersion(for: list.pieces)
         }
         let valid: PieceList
         do {
@@ -499,12 +516,16 @@ public struct PieceDraft: Sendable, Equatable {
     public var finishes: [AppliedFinish]?
     /// The paid retexture kept in place of the Mac's finish (decision 568).
     public var retexture: RetextureRecord?
+    /// A rug's image (decision 821).
+    public var surfaceImage: SurfaceImage?
 
     public init(
         name: String, maker: String? = nil, productURL: String? = nil, kind: FurnitureKind, size: ItemSize,
         notes: String? = nil, status: Piece.Status = .considering, price: Money? = nil, catalogEntryID: String? = nil,
-        selection: ProductSelection? = nil, mirrored: Bool? = nil, finishes: [AppliedFinish]? = nil
+        selection: ProductSelection? = nil, mirrored: Bool? = nil, finishes: [AppliedFinish]? = nil,
+        surfaceImage: SurfaceImage? = nil
     ) {
+        self.surfaceImage = surfaceImage
         self.finishes = finishes
         self.name = name
         self.maker = maker

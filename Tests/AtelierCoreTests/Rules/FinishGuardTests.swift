@@ -4,7 +4,7 @@ import Testing
 @testable import AtelierCore
 
 /// No rule, plan, solver, repair, improve or prompt reads a finish; designer and solver results start "as the room",
-/// and repair and improve keep a layout's proposals (decision 765).
+/// and repair and improve keep a layout's proposals (decision 765). No such reader names an image either (decision 821).
 struct FinishGuardTests {
     static let white = SurfaceFinish(
         kind: .paint, color: LabColor(l: 95, a: 0, b: 2), name: "Made-up White", source: .lab)
@@ -55,7 +55,9 @@ struct FinishGuardTests {
         "Sources/AtelierEvals",
         "Sources/AtelierStudio/Designer",
     ]
-    static let forbidden = ["RoomSurfaces", "SurfaceFinish", "proposedSurfaces", ".surfaces"]
+    static let forbidden = [
+        "RoomSurfaces", "SurfaceFinish", "proposedSurfaces", ".surfaces", "SurfaceImage", "surfaceImage",
+    ]
 
     @Test func noReaderNamesFinishes() throws {
         let repo = fixturesRoot.deletingLastPathComponent()

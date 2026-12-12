@@ -85,6 +85,9 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
     /// `true` while the height is one nobody measured: MagicPlan's, or the middle of the kind's typical range; absent
     /// once the owner types or confirms it (decision 576).
     public var heightUnconfirmed: Bool?
+    /// An image stretched over a rug's whole top (decision 821), for a rug only: every layout and room where the piece
+    /// stands shows it, and a rug with a model shows the model instead. No rule, plan or prompt reads it.
+    public var surfaceImage: SurfaceImage?
 
     public init(
         id: String,
@@ -105,7 +108,8 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         mirrored: Bool? = nil,
         retexture: RetextureRecord? = nil,
         magicPlan: MagicPlanOrigin? = nil,
-        heightUnconfirmed: Bool? = nil
+        heightUnconfirmed: Bool? = nil,
+        surfaceImage: SurfaceImage? = nil
     ) {
         self.id = id
         self.name = name
@@ -126,6 +130,7 @@ public struct Piece: Codable, Sendable, Equatable, Identifiable {
         self.retexture = retexture
         self.magicPlan = magicPlan
         self.heightUnconfirmed = heightUnconfirmed
+        self.surfaceImage = surfaceImage
     }
 }
 
@@ -181,14 +186,22 @@ extension Piece {
 }
 
 /// `<house>/pieces/catalog.json`: the house's catalog of pieces, in the order they were added (decision 305).
+///
+/// Version 2 adds a rug's `surfaceImage` (decision 821). A catalog is written at the lowest version that holds it
+/// (`schemaVersion(for:)`), so a catalog without images stays version 1.
 public struct PieceList: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
+
+    /// The lowest version that holds `pieces`: 2 when any has an image, else 1.
+    public static func schemaVersion(for pieces: [Piece]) -> Int {
+        pieces.contains { $0.surfaceImage != nil } ? 2 : 1
+    }
 
     public var schemaVersion: Int
     public var pieces: [Piece]
 
-    public init(schemaVersion: Int = PieceList.currentSchemaVersion, pieces: [Piece]) {
-        self.schemaVersion = schemaVersion
+    public init(schemaVersion: Int? = nil, pieces: [Piece]) {
+        self.schemaVersion = schemaVersion ?? PieceList.schemaVersion(for: pieces)
         self.pieces = pieces
     }
 
@@ -197,7 +210,8 @@ public struct PieceList: Codable, Sendable, Equatable {
     /// `http` or `https` with a host, a `catalogEntryID` that is not an entry ID, a price not above zero or not in a
     /// three-letter currency, a selection's empty option, a finish with no option value or a lightness outside
     /// 0 to 100, and a MagicPlan origin whose furniture ID is empty, longer than 200 characters or recorded by an
-    /// earlier piece, whose type or floor is empty, or whose floor or room is longer than 120 characters.
+    /// earlier piece, whose type or floor is empty, or whose floor or room is longer than 120 characters, and an image
+    /// on a piece that is not a rug or an image's own problems (decision 821).
     public func validated() throws(ValidationError) -> PieceList {
         var issues = IssueList()
         issues.checkSchemaVersion(schemaVersion, current: PieceList.currentSchemaVersion)
@@ -274,6 +288,10 @@ public struct PieceList: Codable, Sendable, Equatable {
             piece.selection?.check(at: "\(path)/selection", into: &issues)
             for (finishIndex, finish) in (piece.finishes ?? []).enumerated() {
                 finish.check(at: "\(path)/finishes/\(finishIndex)", into: &issues)
+            }
+            if let image = piece.surfaceImage {
+                if piece.kind != .rug { issues.add("\(path)/surfaceImage", "is set, but only a rug shows an image") }
+                image.check(at: "\(path)/surfaceImage", into: &issues)
             }
         }
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }

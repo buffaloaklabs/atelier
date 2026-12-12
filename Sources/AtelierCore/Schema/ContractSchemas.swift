@@ -610,11 +610,12 @@ extension Piece: SchemaDescribed {
                     optional: ["room"],
                     description: "The MagicPlan furniture the piece was imported from, as the plan read then."),
                 "heightUnconfirmed": .boolean,
+                "surfaceImage": SurfaceImage.reference,
             ],
             optional: [
                 "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
                 "selection", "finishes", "mirrored", "retexture",
-                "magicPlan", "heightUnconfirmed",
+                "magicPlan", "heightUnconfirmed", "surfaceImage",
             ],
             description: "A real product the owner may put in the house.")
     }
