@@ -113,6 +113,40 @@ mac-app:
     touch "$app"
     echo "$app"
 
+# Archive Drawing Room with the hardened runtime, export it with the team's Developer ID, and notarize it with the
+# owner's `atelier-notary` keychain profile. The owner's to run for a release, not part of `just check` (decision 740).
+# Build Drawing Room notarized for sharing, and print the path of the stapled app's `Drawing Room.zip`.
+mac-app-release:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    out="$PWD/Apps/AtelierMac/build/release"
+    rm -rf "$out"
+    mkdir -p "$out"
+    xcodegen generate --spec Apps/AtelierMac/project.yml >&2
+    # The hardened runtime only here, as an override: `just mac-app`'s dev build keeps it off (decision 740).
+    xcodebuild -project Apps/AtelierMac/AtelierMac.xcodeproj -scheme AtelierMac -configuration Release -destination 'generic/platform=macOS' -derivedDataPath "$out/derived" -archivePath "$out/Drawing Room.xcarchive" -allowProvisioningUpdates -quiet ENABLE_HARDENED_RUNTIME=YES archive >&2
+    xcodebuild -exportArchive -archivePath "$out/Drawing Room.xcarchive" -exportOptionsPlist Apps/AtelierMac/ExportOptions.plist -exportPath "$out/export" -allowProvisioningUpdates >&2
+    app="$out/export/Drawing Room.app"
+    codesign --verify --deep --strict "$app" >&2
+    ditto -c -k --keepParent "$app" "$out/submit.zip"
+    echo "Submitting to Apple's notary service; this takes a few minutes." >&2
+    xcrun notarytool submit "$out/submit.zip" --keychain-profile atelier-notary --wait --output-format json > "$out/submission.json" || true
+    id="$(plutil -extract id raw -o - "$out/submission.json" 2>/dev/null || true)"
+    status="$(plutil -extract status raw -o - "$out/submission.json" 2>/dev/null || true)"
+    if [[ "$status" != "Accepted" ]]; then
+        echo "Notarization failed (status: ${status:-none}, submission: ${id:-none})." >&2
+        cat "$out/submission.json" >&2
+        if [[ -n "$id" ]]; then
+            xcrun notarytool log "$id" --keychain-profile atelier-notary >&2 || true
+        fi
+        exit 1
+    fi
+    xcrun stapler staple "$app" >&2
+    xcrun stapler validate "$app" >&2
+    rm "$out/submit.zip"
+    ditto -c -k --keepParent "$app" "$out/Drawing Room.zip"
+    echo "$out/Drawing Room.zip"
+
 # Build the Mac app, open the made-up fixture house in it, and write screenshots to `build/screenshots/light/` and
 # `dark/`, and three accessibility shots to `build/screenshots/accessibility/`.
 mac-app-shots:
