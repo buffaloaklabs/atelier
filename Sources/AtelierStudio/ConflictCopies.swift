@@ -5,13 +5,14 @@ import Foundation
 /// `room.json`, `history 3.jsonl` beside `history.jsonl`, `good 2.json` beside `designs/good.json`. Nothing reads them
 /// as part of the house: every reader opens a file by its own name. They are listed so the person can look at them.
 public enum ConflictCopies {
-    /// The conflict copies among the files directly in `folder` and in its `designs/`: each file named
+    /// The conflict copies among the files directly in `folder` and in its `subfolders` (`designs/` by default): each
+    /// file named
     /// `<stem> <n>.<ext>`, a space then digits, whose `<stem>.<ext>` is beside it, and whose path relative to `folder`
     /// (`designs/good 2.json`) is not in `listed`, the files a manifest names. Hidden files are never copies. Sorted
     /// by path.
-    public static func find(in folder: URL, listed: Set<String>) -> [URL] {
+    public static func find(in folder: URL, listed: Set<String>, subfolders: [String] = ["designs"]) -> [URL] {
         var found: [URL] = []
-        for subfolder in ["", "designs"] {
+        for subfolder in [""] + subfolders {
             let directory = subfolder.isEmpty ? folder : folder.appending(path: subfolder)
             guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { continue }
             let present = Set(names)
@@ -52,6 +53,11 @@ extension House {
 
     /// The conflict copies of the house's own files, such as `house 2.json`. Room packages are folders, never copies.
     public func conflictCopies() -> [URL] {
-        ConflictCopies.find(in: url, listed: [])
+        ConflictCopies.find(in: url, listed: [], subfolders: [])
+    }
+
+    /// The conflict copies in the piece catalog: `pieces/catalog 2.json`, `pieces/models/<id> 2.usdz` (decision 757).
+    public func pieceConflictCopies() -> [URL] {
+        ConflictCopies.find(in: url.appending(path: "pieces"), listed: [], subfolders: ["models"])
     }
 }

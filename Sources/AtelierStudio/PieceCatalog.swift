@@ -23,15 +23,37 @@ public struct PieceCatalog: Sendable {
 
     /// The `pieces/` folder.
     public let url: URL
+    /// What every write of `catalog.json` and of a model runs inside: the house's, so a house shared through iCloud
+    /// Drive never uploads half a file (decision 757); `UncoordinatedFiles` for a folder given directly.
+    public let coordinator: any FileCoordinating
 
-    /// The catalog of `house`: its `pieces/` folder.
+    /// The catalog of `house`: its `pieces/` folder, written through the house's coordinator.
     public init(house: House) {
         url = house.url.appending(path: "pieces")
+        coordinator = house.coordinator
     }
 
     /// A `pieces/` folder given directly, as `atelier export usdz --pieces` gives it.
-    public init(url: URL) {
+    public init(url: URL, coordinator: any FileCoordinating = UncoordinatedFiles()) {
         self.url = url
+        self.coordinator = coordinator
+    }
+
+    /// Runs `body`, a write of `target`, inside the coordinator; a refusal is `unwritable` with its reason.
+    private func coordinated(_ target: URL, _ body: () throws(PieceCatalogError) -> Void) throws(PieceCatalogError) {
+        var failure: PieceCatalogError?
+        do {
+            try coordinator.coordinateWriting(at: target) { _ in
+                do throws(PieceCatalogError) {
+                    try body()
+                } catch {
+                    failure = error
+                }
+            }
+        } catch {
+            throw .unwritable(path: target.path, reason: error.localizedDescription)
+        }
+        if let failure { throw failure }
     }
 
     var catalogURL: URL { url.appending(path: PieceCatalog.catalogFile) }
@@ -207,10 +229,15 @@ public struct PieceCatalog: Sendable {
             try? FileManager.default.removeItem(at: temporary)
             throw .unwritable(path: target.path, reason: error.localizedDescription)
         }
-        guard rename(temporary.path, target.path) == 0 else {
-            let reason = String(cString: strerror(errno))
+        do throws(PieceCatalogError) {
+            try coordinated(target) { () throws(PieceCatalogError) in
+                guard rename(temporary.path, target.path) == 0 else {
+                    throw .unwritable(path: target.path, reason: String(cString: strerror(errno)))
+                }
+            }
+        } catch {
             try? FileManager.default.removeItem(at: temporary)
-            throw .unwritable(path: target.path, reason: reason)
+            throw error
         }
         // Read again after the copy, which can take seconds, so a piece saved meanwhile is kept (the review's M2); the
         // read and the write hold the catalog's lock (decision 579).
@@ -239,7 +266,7 @@ public struct PieceCatalog: Sendable {
     private func removeModelFile(_ name: String) {
         let target = modelsURL.appending(path: name)
         if FileKind.of(modelsURL) == .directory, [.regular, .other].contains(FileKind.of(target)) {
-            try? FileManager.default.removeItem(at: target)
+            try? coordinated(target) { () throws(PieceCatalogError) in try? FileManager.default.removeItem(at: target) }
         }
     }
 
@@ -255,10 +282,12 @@ public struct PieceCatalog: Sendable {
         let target = modelsURL.appending(path: Piece.modelFileName(for: id))
         // Only a file or a link is removed, never a folder put there.
         if FileKind.of(modelsURL) == .directory, [.regular, .other].contains(FileKind.of(target)) {
-            do {
-                try FileManager.default.removeItem(at: target)
-            } catch {
-                throw .unwritable(path: target.path, reason: error.localizedDescription)
+            try coordinated(target) { () throws(PieceCatalogError) in
+                do {
+                    try FileManager.default.removeItem(at: target)
+                } catch {
+                    throw .unwritable(path: target.path, reason: error.localizedDescription)
+                }
             }
         }
         removeModelFile(Piece.fullModelFileName(for: id))
@@ -376,9 +405,15 @@ public struct PieceCatalog: Sendable {
         }
         do {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-            try data.write(to: catalogURL, options: [.atomic])
         } catch {
             throw .unwritable(path: catalogURL.path, reason: error.localizedDescription)
+        }
+        try coordinated(catalogURL) { () throws(PieceCatalogError) in
+            do {
+                try data.write(to: catalogURL, options: [.atomic])
+            } catch {
+                throw .unwritable(path: catalogURL.path, reason: error.localizedDescription)
+            }
         }
     }
 

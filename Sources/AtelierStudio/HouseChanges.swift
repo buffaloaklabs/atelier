@@ -7,6 +7,8 @@ import Synchronization
 /// layout.
 public enum HouseChange: Sendable, Hashable {
     case roomList
+    /// The piece catalog: `pieces/catalog.json` or a model under `pieces/models/` (decision 757).
+    case pieces
     case room(slug: String)
     case variant(slug: String, variant: String)
 
@@ -23,7 +25,19 @@ public enum HouseChange: Sendable, Hashable {
         let name = relative.last ?? ""
         if name.hasPrefix(".") { return nil }
         if relative == [House.manifestFile] { return .roomList }
+        // iCloud's copy of `house.json`, which the sidebar shows (decision 757).
+        if relative.count == 1, ConflictCopies.originalName(of: name) == House.manifestFile { return .roomList }
         let package = relative[0]
+        if package == "pieces" {
+            guard relative.count > 1 else { return .pieces }
+            let folder = house.appending(path: relative.dropLast().joined(separator: "/"))
+            if let original = ConflictCopies.originalName(of: name),
+                FileManager.default.fileExists(atPath: folder.appending(path: original).path)
+            {
+                return nil
+            }
+            return .pieces
+        }
         guard package.hasSuffix(".\(House.packageExtension)") else { return nil }
         let slug = String(package.dropLast(House.packageExtension.count + 1))
         guard let room = rooms.first(where: { $0.slug == slug }) else {

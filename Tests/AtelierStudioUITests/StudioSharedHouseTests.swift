@@ -259,6 +259,38 @@
             #expect(model.canSwitchHouse)
         }
 
+        /// Another Mac's piece is read again once the window is idle (decision 757).
+        @Test func anotherMacsPieceIsReadAgain() async throws {
+            let model = try await openLivingRect()
+            let otherMac = PieceCatalog(house: try House.open(at: house.url))
+            let added = try otherMac.add(
+                PieceDraft(
+                    name: "Made-up Stool", maker: "Made-up Maker", kind: .sideTable,
+                    size: ItemSize(width: 0.4, depth: 0.4, height: 0.5)))
+            #expect(!model.pieces.contains { $0.id == added.id })
+            watcher.post(.pieces)
+            await Task.yield()
+            await model.waitForHouseChanges()
+            #expect(model.pieces.contains { $0.id == added.id })
+        }
+
+        /// The house's and the catalog's own conflict copies are shown too (decision 757).
+        @Test func theHousesAndThePiecesCopiesAreShown() async throws {
+            let model = try await openLivingRect()
+            #expect(model.houseConflictCopies.isEmpty && model.pieceConflictCopies.isEmpty)
+            try FileManager.default.copyItem(
+                at: house.url.appending(path: "house.json"), to: house.url.appending(path: "house 2.json"))
+            let pieces = house.url.appending(path: "pieces")
+            try FileManager.default.copyItem(
+                at: pieces.appending(path: "catalog.json"), to: pieces.appending(path: "catalog 2.json"))
+            watcher.post(.roomList)
+            watcher.post(.pieces)
+            await Task.yield()
+            await model.waitForHouseChanges()
+            #expect(model.houseConflictCopies.map(\.lastPathComponent) == ["house 2.json"])
+            #expect(model.pieceConflictCopies.map(\.lastPathComponent) == ["catalog 2.json"])
+        }
+
         @Test func conflictCopyIsShownUnderItsRoom() async throws {
             let model = try await openLivingRect()
             #expect(model.conflictCopies.isEmpty)

@@ -36,6 +36,10 @@
                 .padding(.horizontal, 8)
                 .padding(.top, 14)
                 .padding(.bottom, 8)
+                // iCloud's copies of the catalog or a model (decision 757).
+                if !model.pieceConflictCopies.isEmpty {
+                    ConflictCopyRow(copies: model.pieceConflictCopies)
+                }
                 Picker("Show", selection: $model.piecesFilter) {
                     Text("All").tag(StudioModel.PiecesFilter.all)
                     Text("Chosen").tag(StudioModel.PiecesFilter.chosen)

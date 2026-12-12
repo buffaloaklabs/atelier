@@ -35,7 +35,8 @@ final class HouseChangesTests {
         #expect(try classify("put-back.atelier") == .roomList)
         // Things the window does not read.
         #expect(try classify("living-rect.atelier/history.jsonl") == nil)
-        #expect(try classify("pieces/catalog.json") == nil)
+        // The piece catalog is read again too (decision 757).
+        #expect(try classify("pieces/catalog.json") == .pieces)
         #expect(HouseChange.classify(directory.appending(path: "elsewhere.json"), in: house.url, rooms: []) == nil)
     }
 
@@ -50,7 +51,8 @@ final class HouseChangesTests {
         #expect(try classify("living-rect.atelier/designs/.good.json.1234.tmp") == nil)
         #expect(try classify("living-rect.atelier/.lock") == nil)
         #expect(try classify(".house.json.tmp") == nil)
-        #expect(try classify("house 2.json") == nil)
+        // A copy of `house.json` is shown in the sidebar, so the room list is read again (decision 757).
+        #expect(try classify("house 2.json") == .roomList)
     }
 
     @Test func theStandInPostsToItsHandler() {

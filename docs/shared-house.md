@@ -1,6 +1,6 @@
 # Sharing the house through iCloud Drive
 
-These are the owner's steps for keeping the house in an iCloud Drive folder shared with a partner, so both Macs open the same rooms, layouts and pieces (decisions 750 to 755). Each Mac keeps its own local model catalog, call ledger, eval runs, style photos, Settings and Tripo key.
+These are the owner's steps for keeping the house in an iCloud Drive folder shared with a partner, so both Macs open the same rooms, layouts and pieces (decisions 750 to 757). Each Mac keeps its own local model catalog, call ledger, eval runs, style photos, Settings and Tripo key.
 
 ## On the owner's Mac
 
@@ -24,7 +24,8 @@ These are the owner's steps for keeping the house in an iCloud Drive folder shar
 - A change made on one Mac shows on the other once iCloud has synced it, without relaunching. The window says "Updated from another Mac." when it reads a room or layout again.
 - The window never reads the other Mac's change while something is being dragged or saved. It waits until the edit lands, then reads the change.
 - When both Macs change the same layout at once, the second save is refused and the layout is read again: "Updated from another Mac. Your last edit wasn't saved, because the layout had changed on the other Mac." Nothing is merged. Make the edit again.
-- When iCloud keeps both versions of a file, the room says "A copy from another Mac was found." Reveal in Finder shows the copy, such as `room 2.json`. Drawing Room never reads it. Compare it with the original and delete it once it is not needed.
+- A piece added or changed on one Mac shows in the other's PIECES once iCloud has synced it.
+- When iCloud keeps both versions of a file, the room says "A copy from another Mac was found." Reveal in Finder shows the copy, such as `room 2.json`. A copy of `house.json` shows under the house's name, and a copy of the piece catalog or a model, such as `catalog 2.json`, under PIECES. Drawing Room never reads it. Compare it with the original and delete it once it is not needed.
 
 ## The check
 

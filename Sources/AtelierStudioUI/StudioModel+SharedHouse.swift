@@ -74,6 +74,10 @@
                 switch change {
                 case .roomList:
                     roomListChanged()
+                case .pieces:
+                    // Read again without a notice: the window's own piece writes come back the same way.
+                    reloadPieces()
+                    pieceConflictCopies = house.pieceConflictCopies()
                 case .room(let slug):
                     if roomFilesChanged(slug) { updated = true }
                 case .variant(let slug, let variant):
@@ -171,6 +175,8 @@
                 if !copies.isEmpty { found[room.id] = copies }
             }
             conflictCopies = found
+            houseConflictCopies = house.conflictCopies()
+            pieceConflictCopies = house.pieceConflictCopies()
         }
 
         private func refreshConflictCopies(of slug: String) {

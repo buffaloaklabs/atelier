@@ -189,6 +189,9 @@
         @ObservationIgnored var houseUpdateNoticeTask: Task<Void, Never>?
         /// Each room's iCloud conflict copies (decision 752), by slug; a room with none is not listed.
         var conflictCopies: [String: [URL]] = [:]
+        /// The house's own conflict copies, such as `house 2.json`, and the piece catalog's (decision 757).
+        var houseConflictCopies: [URL] = []
+        var pieceConflictCopies: [URL] = []
         /// Where this Mac keeps the house (decision 751); `nil` until the app sets its defaults', so a test never
         /// writes the app's setting.
         @ObservationIgnored var houseLocation: HouseLocation?
