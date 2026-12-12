@@ -51,7 +51,9 @@ struct FinishGuardTests {
     static let guardedFolders = [
         "Sources/AtelierCore/Rules", "Sources/AtelierCore/Solver", "Sources/AtelierCore/Repair",
         "Sources/AtelierCore/Improve", "Sources/AtelierCore/Placement", "Sources/AtelierCore/Render",
-        "Sources/AtelierDesigner",
+        "Sources/AtelierDesigner", "Sources/AtelierCore/Critique", "Sources/AtelierCore/Profiles",
+        "Sources/AtelierEvals",
+        "Sources/AtelierStudio/Designer",
     ]
     static let forbidden = ["RoomSurfaces", "SurfaceFinish", "proposedSurfaces", ".surfaces"]
 

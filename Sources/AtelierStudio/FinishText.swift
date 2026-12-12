@@ -8,7 +8,7 @@ public enum FinishText {
 
     /// Under the L*a*b* entry.
     public static let labNote =
-        "CIELAB under illuminant D65 with the 10° observer. A Nix reading taken in that setting is entered as it reads."
+        "CIELAB under illuminant D65 with the 2° observer. A Nix reading taken in that setting is entered as it reads."
 
     /// Under the photo entry.
     public static let photoNote =

@@ -170,7 +170,7 @@
 
         /// Whether New Piece… may open its sheet: no piece sheet is up, nor the Send sheet (decision 398).
         var canOpenNewPiece: Bool {
-            pieceSheet == nil && sendState == nil
+            pieceSheet == nil && sendState == nil && finishSheet == nil
         }
 
         func openNewPiece() {

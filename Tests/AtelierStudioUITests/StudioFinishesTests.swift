@@ -35,7 +35,7 @@
         @Test func aRoomFinishIsWrittenAsAnAnswer() async throws {
             let model = try await openGood()
             model.referenceVariant = "no-lamps"
-            await model.setRoomSurfaces(surfaces)
+            await model.setRoomSurfaces(surfaces, replacing: model.roomSurfaces)
             let store = try house.store(forRoom: "living-rect")
             let data = try Data(contentsOf: store.url.appending(path: "room.json"))
             let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -51,14 +51,16 @@
         @Test func aRoomFinishIsNotOnTheUndoStack() async throws {
             let model = try await openGood()
             #expect(model.session?.canUndo == false)
-            await model.setRoomSurfaces(surfaces)
+            await model.setRoomSurfaces(surfaces, replacing: model.roomSurfaces)
             #expect(model.session?.canUndo == false)
-            await model.setRoomSurfaces(nil)
+            await model.setRoomSurfaces(nil, replacing: model.roomSurfaces)
             #expect(try house.store(forRoom: "living-rect").room().surfaces == nil)
             #expect(model.roomSurfaces == nil)
         }
 
-        @Test func aRoomChangedOnDiskIsReadAgain() async throws {
+        /// A room changed on disk in what the sheet does not touch, its ceiling here, takes the finishes on top of
+        /// the change, and the window takes both.
+        @Test func aFinishIsWrittenOverTheRoomOnDisk() async throws {
             let model = try await openGood()
             let store = try house.store(forRoom: "living-rect")
             var behind = try store.room()
@@ -67,17 +69,75 @@
                 with: behind, expecting: try store.room(),
                 recording: HistoryEntry(
                     timestamp: Date(), variant: "good", roomAnswer: .ceilingHeight(behind.ceilingHeight), actor: .user))
-            await model.setRoomSurfaces(surfaces)
-            #expect(model.notice?.message == ProjectStoreError.roomChanged.description)
+            await model.setRoomSurfaces(surfaces, replacing: model.roomSurfaces)
+            #expect(model.notice == nil)
+            #expect(try store.room().surfaces == surfaces)
+            #expect(try store.room().ceilingHeight == behind.ceilingHeight)
             #expect(model.session?.room.room == (try store.room()))
-            #expect(try store.room().surfaces == nil)
+        }
+
+        /// Another Mac changed the finishes while the sheet was up: nothing is written over them, the window takes
+        /// them, and the notice says so (the review's finding 3).
+        @Test func finishesChangedOnAnotherMacAreNotOverwritten() async throws {
+            let model = try await openGood()
+            model.openFinishSheet(.room, .floor)
+            let start = try #require(model.finishSheet).start
+            let store = try house.store(forRoom: "living-rect")
+            let theirs = RoomSurfaces(walls: sage)
+            let before = try store.room()
+            try store.replaceRoom(
+                with: try before.answering(.surfaces(theirs)), expecting: before,
+                recording: HistoryEntry(timestamp: Date(), variant: "good", roomAnswer: .surfaces(theirs), actor: .user)
+            )
+            model.closeFinishSheet()
+            await model.setRoomSurfaces(surfaces, replacing: start)
+            #expect(try store.room().surfaces == theirs)
+            #expect(model.roomSurfaces == theirs)
+            #expect(model.notice?.message == StudioModel.finishesChangedElsewhere)
+            #expect(StudioModel.finishesChangedElsewhere.hasPrefix(StudioModel.updatedFromAnotherMac))
+        }
+
+        /// A proposal changed while the sheet was up is not overwritten either.
+        @Test func aProposalChangedMeanwhileIsNotOverwritten() async throws {
+            let model = try await openGood()
+            model.openFinishSheet(.layout, .walls)
+            let start = try #require(model.finishSheet).start
+            model.closeFinishSheet()
+            let theirs = RoomSurfaces(floor: oak)
+            await model.setProposedSurfaces(theirs, replacing: model.proposedSurfaces)
+            await model.setProposedSurfaces(RoomSurfaces(walls: sage), replacing: start)
+            #expect(model.proposedSurfaces == theirs)
+            #expect(model.notice?.message == StudioModel.finishesChangedElsewhere)
+        }
+
+        /// ⌘] with the sheet up changes nothing, so the sheet's forms are never saved onto another layout, and choosing
+        /// a layout or a room closes the sheet (the review's findings 1 and 2).
+        @Test func theSheetHoldsTheLayoutItOpenedOver() async throws {
+            let model = try await openGood()
+            model.openFinishSheet(.layout, .walls)
+            #expect(!model.canChooseLayout && !model.canRepair && !model.canImport && !model.canOpenNewPiece)
+            #expect(!model.canRenameHouse && model.sheetBlock(besides: nil) != nil)
+            model.selectAdjacentVariant(1)
+            #expect(model.activeVariant == "good" && model.finishSheet != nil)
+            model.selectVariant("no-lamps")
+            #expect(model.finishSheet == nil)
+            model.selectVariant("good")
+            model.openFinishSheet(.room, .floor)
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            #expect(model.finishSheet == nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.openFinishSheet(.room, .floor)
+            model.clearRoomSelection()
+            #expect(model.finishSheet == nil)
         }
 
         @Test func aRoomFinishWaitsForQueuedCommits() async throws {
             let model = try await openGood()
             let move = Task { await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6))) }
             while model.queuedCommitCount == 0, model.session?.canUndo == false { await Task.yield() }
-            await model.setRoomSurfaces(surfaces)
+            await model.setRoomSurfaces(surfaces, replacing: model.roomSurfaces)
             _ = await move.value
             let history = try house.store(forRoom: "living-rect").history()
             let moveIndex = try #require(history.firstIndex { $0.operation != nil })
@@ -90,14 +150,14 @@
         @Test func proposalsUndoAndRedo() async throws {
             let model = try await openGood()
             // The first commit stamps the layout's provenance `edited`; still no score change shows.
-            await model.setProposedSurfaces(RoomSurfaces(floor: oak))
+            await model.setProposedSurfaces(RoomSurfaces(floor: oak), replacing: model.proposedSurfaces)
             #expect(model.lastDelta == nil)
             await model.undo()
             #expect(model.lastDelta == nil && model.proposedSurfaces == nil)
             await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
             let moved = try #require(model.lastDelta)
             let proposal = RoomSurfaces(wallFinishes: [WallFinish(wallID: "wall-3", finish: sage)])
-            await model.setProposedSurfaces(proposal)
+            await model.setProposedSurfaces(proposal, replacing: model.proposedSurfaces)
             #expect(model.proposedSurfaces == proposal)
             #expect(model.session?.undoName == "Proposed Finishes")
             #expect(model.lastDelta == moved)
@@ -108,7 +168,7 @@
             await model.redo()
             #expect(model.proposedSurfaces == proposal)
             #expect(model.lastDelta == moved)
-            await model.setProposedSurfaces(RoomSurfaces())
+            await model.setProposedSurfaces(RoomSurfaces(), replacing: model.proposedSurfaces)
             #expect(model.proposedSurfaces == nil)
         }
 
@@ -119,9 +179,9 @@
                 phase: .canceled, roomSlug: "living-rect", variant: "good", includeCeiling: false,
                 seeThroughWalls: false)
             #expect(!model.canChangeFinishes)
-            await model.setProposedSurfaces(RoomSurfaces(floor: oak))
+            await model.setProposedSurfaces(RoomSurfaces(floor: oak), replacing: model.proposedSurfaces)
             #expect(model.proposedSurfaces == nil)
-            await model.setRoomSurfaces(surfaces)
+            await model.setRoomSurfaces(surfaces, replacing: model.roomSurfaces)
             #expect(try house.store(forRoom: "living-rect").room().surfaces == nil)
             model.sendState = nil
 
@@ -130,7 +190,7 @@
             await model.proposeRepair()
             #expect(model.repairProposal != nil)
             #expect(!model.canChangeFinishes)
-            await model.setProposedSurfaces(RoomSurfaces(floor: oak))
+            await model.setProposedSurfaces(RoomSurfaces(floor: oak), replacing: model.proposedSurfaces)
             #expect(model.proposedSurfaces == nil)
         }
 

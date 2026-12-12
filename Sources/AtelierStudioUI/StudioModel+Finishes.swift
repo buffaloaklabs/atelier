@@ -5,7 +5,7 @@
     import Foundation
 
     /// The finish sheet's target while it is up (decision 767): the room's finishes or the layout's proposal, its floor
-    /// or its walls, and the wall whose row is selected, which the plan highlights.
+    /// or its walls, the wall whose row is selected, which the plan highlights, and the finishes it opened over.
     struct FinishSheetState: Equatable {
         enum Target: Equatable { case room, layout }
         enum Surface: Equatable { case floor, walls }
@@ -13,6 +13,8 @@
         var target: Target
         var surface: Surface
         var selectedWallID: String?
+        /// The finishes the sheet opened over, the room's or the layout's: Save refuses when they changed meanwhile.
+        var start: RoomSurfaces?
     }
 
     /// Floor and wall finishes (decision 767). The room's change through the answer path, saved to `room.json` with an
@@ -36,57 +38,77 @@
 
         func openFinishSheet(_ target: FinishSheetState.Target, _ surface: FinishSheetState.Surface) {
             guard canChangeFinishes else { return }
-            finishSheet = FinishSheetState(target: target, surface: surface, selectedWallID: nil)
+            finishSheet = FinishSheetState(
+                target: target, surface: surface, selectedWallID: nil,
+                start: target == .room ? roomSurfaces : proposedSurfaces)
         }
 
         func closeFinishSheet() {
             finishSheet = nil
         }
 
-        /// Gives the open room the finishes `surfaces` (`nil` or empty for none): after every commit queued before it,
-        /// `RoomAnswer.surfaces` is written through `ProjectStore.replaceRoom` off the main actor with a line naming the
-        /// active variant, then every open layout of the room takes the room. A room changed on disk is read again,
-        /// and the notice says so; any other refusal becomes the notice. Not on the undo stack.
-        func setRoomSurfaces(_ surfaces: RoomSurfaces?) async {
+        /// Gives the open room the finishes `surfaces` (`nil` or empty for none) in place of `start`, the finishes the
+        /// change was made over: after every commit queued before it, the room is read from disk off the main actor,
+        /// and when its finishes are no longer `start`, another Mac changed them, so nothing is written, the room read
+        /// is taken and the notice says so (decision 767). Otherwise `RoomAnswer.surfaces` is applied to the room on
+        /// disk and written through `ProjectStore.replaceRoom` with a line naming the active variant, and every open
+        /// layout of the room takes the room. A room changed between the read and the write is read again too; any
+        /// other refusal becomes the notice. Not on the undo stack.
+        func setRoomSurfaces(_ surfaces: RoomSurfaces?, replacing start: RoomSurfaces?) async {
             guard canChangeRoomType, !isWritingHouse, let slug = selectedRoom, let store = openRoom?.store else {
                 return
             }
             isWritingFinishes = true
             defer { isWritingFinishes = false }
             await waitForQueuedCommits()
-            guard let expected = openRoom?.room.room, openRoom?.slug == slug else { return }
+            guard openRoom?.slug == slug else { return }
             let answer = RoomAnswer.surfaces(surfaces)
-            let answered: Room
-            do {
-                answered = try expected.answering(answer)
-            } catch {
-                notice = Notice(message: error.description)
-                return
-            }
-            guard answered != expected else { return }
             let entry = HistoryEntry(
                 timestamp: Date(), variant: activeVariant ?? "main", roomAnswer: answer, actor: .user)
-            let result = await Task.detached(priority: .userInitiated) {
-                () -> Result<PreparedRoom, ProjectStoreError> in
+            let result = await Task.detached(priority: .userInitiated) { () -> FinishWrite in
                 do throws(ProjectStoreError) {
-                    try store.replaceRoom(with: answered, expecting: expected, recording: entry)
-                    return .success(try StudioModel.preparedRoom(in: store))
+                    let stored = try store.room()
+                    guard stored.surfaces == start else {
+                        return .changedElsewhere(try StudioModel.preparedRoom(in: store))
+                    }
+                    let answered: Room
+                    do {
+                        answered = try stored.answering(answer)
+                    } catch {
+                        return .refused(String(describing: error))
+                    }
+                    guard answered != stored else { return .unchanged }
+                    try store.replaceRoom(with: answered, expecting: stored, recording: entry)
+                    return .written(try StudioModel.preparedRoom(in: store))
+                } catch .roomChanged {
+                    return .changedElsewhere(try? StudioModel.preparedRoom(in: store))
                 } catch {
-                    return .failure(error)
+                    return .refused(error.description)
                 }
             }.value
             switch result {
-            case .success(let prepared):
+            case .written(let prepared):
                 await roomChanged(to: prepared, slug: slug)
-            case .failure(.roomChanged):
-                let reread = await Task.detached(priority: .userInitiated) {
-                    try? StudioModel.preparedRoom(in: store)
-                }.value
-                if let reread { await roomChanged(to: reread, slug: slug) }
-                notice = Notice(message: ProjectStoreError.roomChanged.description)
-            case .failure(let error):
-                notice = Notice(message: error.description)
+            case .unchanged:
+                break
+            case .changedElsewhere(let prepared):
+                if let prepared { await roomChanged(to: prepared, slug: slug) }
+                notice = Notice(message: StudioModel.finishesChangedElsewhere)
+            case .refused(let message):
+                notice = Notice(message: message)
             }
+        }
+
+        /// The words shown when finishes changed on another Mac while the sheet was up, so the change was not saved.
+        static let finishesChangedElsewhere =
+            "\(updatedFromAnotherMac) The finishes changed there while you were choosing, so yours were not saved."
+
+        /// What a room finish's write came to.
+        enum FinishWrite: Sendable {
+            case written(PreparedRoom)
+            case unchanged
+            case changedElsewhere(PreparedRoom?)
+            case refused(String)
         }
 
         /// The room in `store`, validated and prepared.
@@ -102,8 +124,16 @@
         /// Gives the active layout the proposal `surfaces` (`nil` or empty for none) as one undoable step, "Proposed
         /// Finishes". The commit's outcome is `nil`, as a room-type change's is: no rule reads a finish, so the
         /// inspector keeps the last layout edit's change. Nothing when the layout already proposes it.
-        func setProposedSurfaces(_ surfaces: RoomSurfaces?) async {
+        /// `start` is the proposal the change was made over: when the layout holds another by the change's turn, read
+        /// again from another Mac's change meanwhile, nothing is changed and the notice says so (decision 767).
+        func setProposedSurfaces(_ surfaces: RoomSurfaces?, replacing start: RoomSurfaces?) async {
             guard canChangeRoomType else { return }
+            await waitForQueuedCommits()
+            guard canChangeRoomType, let current = session else { return }
+            guard current.layout.proposedSurfaces == start?.nonEmptyProposal else {
+                notice = Notice(message: StudioModel.finishesChangedElsewhere)
+                return
+            }
             let wanted = surfaces?.nonEmptyProposal
             await commit { session throws(EditSessionError) in
                 guard session.layout.proposedSurfaces != wanted else { return nil }
@@ -115,8 +145,8 @@
         /// Gives the room and the active layout `script`'s finishes, as `--finishes` asks at launch (decision 768): the
         /// room's as an answer, then the layout's as an edit.
         func applyFinishScript(_ script: StudioLaunchOptions.FinishScript) async {
-            if script.room != roomSurfaces { await setRoomSurfaces(script.room) }
-            await setProposedSurfaces(script.layout)
+            if script.room != roomSurfaces { await setRoomSurfaces(script.room, replacing: roomSurfaces) }
+            await setProposedSurfaces(script.layout, replacing: proposedSurfaces)
         }
 
         /// The color of a photo's central 60%, read off the main actor; `nil` when the file is not an image. The photo

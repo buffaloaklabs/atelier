@@ -160,10 +160,11 @@
             guard case .success(let surfaces) = result else { return }
             let target = state.target
             model.closeFinishSheet()
+            let start = start
             Task {
                 switch target {
-                case .room: await model.setRoomSurfaces(surfaces)
-                case .layout: await model.setProposedSurfaces(surfaces)
+                case .room: await model.setRoomSurfaces(surfaces, replacing: start)
+                case .layout: await model.setProposedSurfaces(surfaces, replacing: start)
                 }
             }
         }
@@ -254,6 +255,24 @@
                     }
                 }
             }
+        }
+    }
+
+    /// What the finish sheet shows when the layout it opened over is no longer open: why, and Close.
+    struct FinishSheetGone: View {
+        let model: StudioModel
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("The layout these finishes were for is no longer open.")
+                HStack {
+                    Spacer()
+                    Button("Close") { model.closeFinishSheet() }
+                        .keyboardShortcut(.cancelAction)
+                }
+            }
+            .padding(20)
+            .frame(width: 360)
         }
     }
 
