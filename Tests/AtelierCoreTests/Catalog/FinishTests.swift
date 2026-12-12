@@ -16,6 +16,17 @@ struct FinishTests {
         #expect(abs(LabColor(red: 0.5, green: 0.5, blue: 0.5).a) < 0.01)
     }
 
+    /// Pure white and channels outside 0 to 1 give a lightness validation accepts (decision 728).
+    @Test func whiteAndOutOfRangeChannelsStayInsideTheLightnessRange() throws {
+        for color in [
+            try #require(LabColor(srgbHex: "FFFFFF")), LabColor(red: 1, green: 1, blue: 1),
+            LabColor(red: 1.08, green: 1.02, blue: 1.1), LabColor(red: -0.05, green: 0, blue: 0),
+        ] {
+            #expect((0...100).contains(color.l))
+        }
+        #expect(LabColor(red: 1, green: 1, blue: 1).l == 100)
+    }
+
     @Test(arguments: ["", "12345", "GGGGGG", "#5D402B0"])
     func badHexIsRefused(hex: String) {
         #expect(LabColor(srgbHex: hex) == nil)

@@ -15,10 +15,13 @@ public struct LabColor: Codable, Sendable, Equatable {
 
     private static let white = (x: 0.95047, y: 1.0, z: 1.08883)
 
-    /// The color of an sRGB value, each channel from 0 to 1.
+    /// The color of an sRGB value, each channel from 0 to 1; a channel outside that range is clamped to it. Lightness
+    /// is clamped to 0 to 100: the luminance row sums to 1.0000001, so pure white would otherwise come out a hair above
+    /// 100, which validation refuses (decision 728).
     public init(red: Double, green: Double, blue: Double) {
         func linear(_ value: Double) -> Double {
-            value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+            let value = min(1, max(0, value))
+            return value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
         }
         func f(_ t: Double) -> Double { t > 216.0 / 24389.0 ? cbrt(t) : (24389.0 / 27.0 * t + 16) / 116 }
         let r = linear(red)
@@ -27,7 +30,7 @@ public struct LabColor: Codable, Sendable, Equatable {
         let x = (0.4124564 * r + 0.3575761 * g + 0.1804375 * bl) / Self.white.x
         let y = (0.2126729 * r + 0.7151522 * g + 0.0721750 * bl) / Self.white.y
         let z = (0.0193339 * r + 0.1191920 * g + 0.9503041 * bl) / Self.white.z
-        self.init(l: 116 * f(y) - 16, a: 500 * (f(x) - f(y)), b: 200 * (f(y) - f(z)))
+        self.init(l: min(100, max(0, 116 * f(y) - 16)), a: 500 * (f(x) - f(y)), b: 200 * (f(y) - f(z)))
     }
 
     /// The color of six hexadecimal digits, `RRGGBB`, with or without a leading `#`; `nil` for anything else.
