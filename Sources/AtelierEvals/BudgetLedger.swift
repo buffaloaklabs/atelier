@@ -32,6 +32,9 @@ public actor BudgetLedger {
         public var estimateUSD: Decimal?
         /// A paid generation's cost when it settled, in US dollars.
         public var costUSD: Decimal?
+        /// How many calls the entry stands for: a pass's summary counts many (decision 781); nil, as in every entry
+        /// written before passes existed, is one.
+        public var calls: Int?
     }
 
     /// A reserved call, to settle when it finishes.
@@ -47,16 +50,31 @@ public actor BudgetLedger {
         var subscriptionCalls = 0
         var privateCloudComputeCalls = 0
         var apiCalls = 0
+        var onDeviceCalls = 0
         var entries: [Entry] = []
 
+        init() {}
+
+        /// Reads a file written before `onDeviceCalls` existed, whose counter is then derived on the next write.
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            schemaVersion = try container.decode(Int.self, forKey: .schemaVersion)
+            subscriptionCalls = try container.decodeIfPresent(Int.self, forKey: .subscriptionCalls) ?? 0
+            privateCloudComputeCalls = try container.decodeIfPresent(Int.self, forKey: .privateCloudComputeCalls) ?? 0
+            apiCalls = try container.decodeIfPresent(Int.self, forKey: .apiCalls) ?? 0
+            onDeviceCalls = try container.decodeIfPresent(Int.self, forKey: .onDeviceCalls) ?? 0
+            entries = try container.decode([Entry].self, forKey: .entries)
+        }
+
         func count(_ billing: Billing) -> Int {
-            entries.filter { $0.billing == billing }.count
+            entries.filter { $0.billing == billing }.reduce(0) { $0 + ($1.calls ?? 1) }
         }
 
         mutating func recount() {
             subscriptionCalls = count(.subscription)
             privateCloudComputeCalls = count(.privateCloudCompute)
             apiCalls = count(.api)
+            onDeviceCalls = count(.onDevice)
         }
     }
 
@@ -74,6 +92,7 @@ public actor BudgetLedger {
     public var subscriptionCallsUsed: Int { get throws { try read().count(.subscription) } }
     public var privateCloudComputeCallsUsed: Int { get throws { try read().count(.privateCloudCompute) } }
     public var apiCallsUsed: Int { get throws { try read().count(.api) } }
+    public var onDeviceCallsUsed: Int { get throws { try read().count(.onDevice) } }
     /// Every counted call, oldest first.
     public var entries: [Entry] { get throws { try read().entries } }
 
@@ -172,6 +191,28 @@ public actor BudgetLedger {
                 Entry(
                     id: UUID(), model: model, billing: billing, reservedAt: date, outcome: .succeeded, note: note,
                     estimateUSD: nil, costUSD: nil))
+        }
+    }
+
+    /// Counts a pass of `calls` calls made outside the runner, `failed` of them failed, as one succeeded entry and one
+    /// failed entry (left out when none failed), each carrying its count (decision 781). Like `recordManual`, it is
+    /// counted even past the cap: the calls were made.
+    public func recordPass(
+        model: String, billing: Billing, calls: Int, failed: Int, note: String, at date: Date = Date()
+    ) throws {
+        let failed = min(max(failed, 0), max(calls, 0))
+        let succeeded = max(calls, 0) - failed
+        try update { file in
+            file.entries.append(
+                Entry(
+                    id: UUID(), model: model, billing: billing, reservedAt: date, outcome: .succeeded, note: note,
+                    estimateUSD: nil, costUSD: nil, calls: succeeded))
+            if failed > 0 {
+                file.entries.append(
+                    Entry(
+                        id: UUID(), model: model, billing: billing, reservedAt: date, outcome: .failed, note: note,
+                        estimateUSD: nil, costUSD: nil, calls: failed))
+            }
         }
     }
 

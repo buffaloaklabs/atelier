@@ -54,6 +54,18 @@
             }
         }
 
+        /// The on-device model is free, runs one call at a time and is listed after `pcc`; `make()` is not called, so no
+        /// test reaches the system model (decision 781).
+        @Test func onDeviceIsFreeAndSerial() throws {
+            let onDevice = try ModelRegistry.descriptor(named: "on-device", environment: [:])
+            #expect(onDevice.name == "on-device")
+            #expect(onDevice.billing == .onDevice)
+            #expect(onDevice.concurrency == 1)
+            #expect(ModelRegistry.knownNames.contains("on-device"))
+            let pcc = try #require(ModelRegistry.knownNames.firstIndex(of: "pcc"))
+            #expect(ModelRegistry.knownNames.firstIndex(of: "on-device") == pcc + 1)
+        }
+
         @Test func registryExplainsMissingAPIKey() {
             #expect {
                 _ = try ModelRegistry.descriptor(named: "claude-api:claude-sonnet-5-5", environment: [:])

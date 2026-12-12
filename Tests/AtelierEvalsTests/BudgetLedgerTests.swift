@@ -147,4 +147,76 @@ struct BudgetLedgerTests {
             _ = try await accounting.begin("critic", .subscription)
         }
     }
+
+    /// A pass of calls is two entries, succeeded and failed, each counting its calls (decision 781).
+    @Test func aPassEntryCountsItsCalls() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let ledger = BudgetLedger(url: directory.appending(path: "ledger.json"), cap: 1)
+        try await ledger.recordPass(
+            model: "pcc", billing: .privateCloudCompute, calls: 240, failed: 3, note: "bakeoff arm1-c2")
+        #expect(try await ledger.privateCloudComputeCallsUsed == 240)
+        let entries = try await ledger.entries
+        #expect(entries.count == 2)
+        #expect(entries.map(\.outcome) == [.succeeded, .failed])
+        #expect(entries.map(\.calls) == [237, 3])
+        #expect(entries.allSatisfy { $0.note == "bakeoff arm1-c2" })
+
+        // No failed entry when nothing failed, and the subscription cap does not refuse a pass.
+        try await ledger.recordPass(model: "pcc", billing: .privateCloudCompute, calls: 10, failed: 0, note: "x")
+        #expect(try await ledger.entries.count == 3)
+        #expect(try await ledger.privateCloudComputeCallsUsed == 250)
+    }
+
+    /// A ledger written before `calls` existed reads back with every entry counting one.
+    @Test func entriesWithoutCallsCountOne() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "ledger.json")
+        let old = """
+            {
+              "apiCalls" : 0,
+              "entries" : [
+                {
+                  "billing" : "privateCloudCompute",
+                  "id" : "8C5F3C3E-62B5-4C49-9E2A-4A1D4F7B2A10",
+                  "model" : "pcc",
+                  "outcome" : "succeeded",
+                  "reservedAt" : "2026-12-01T10:00:00.000Z"
+                },
+                {
+                  "billing" : "subscription",
+                  "id" : "0E6C2B71-4D8E-4C5B-8B51-6B5B0E3B9F21",
+                  "model" : "codex:gpt-6-astra",
+                  "outcome" : "failed",
+                  "reservedAt" : "2026-12-01T10:01:00.000Z"
+                }
+              ],
+              "privateCloudComputeCalls" : 1,
+              "schemaVersion" : 1,
+              "subscriptionCalls" : 1
+            }
+            """
+        try Data(old.utf8).write(to: url)
+        let ledger = BudgetLedger(url: url, cap: nil)
+        #expect(try await ledger.privateCloudComputeCallsUsed == 1)
+        #expect(try await ledger.subscriptionCallsUsed == 1)
+        #expect(try await ledger.entries.map(\.calls) == [nil, nil])
+        // A new write keeps the old entries' counts.
+        try await ledger.recordManual(model: "pcc", billing: .privateCloudCompute, note: "probe")
+        #expect(try await ledger.privateCloudComputeCallsUsed == 2)
+    }
+
+    @Test func onDeviceCallsAreCountedApart() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let url = directory.appending(path: "ledger.json")
+        let ledger = BudgetLedger(url: url, cap: 1)
+        try await ledger.recordPass(model: "on-device", billing: .onDevice, calls: 1240, failed: 0, note: "arm3")
+        #expect(try await ledger.onDeviceCallsUsed == 1240)
+        #expect(try await ledger.privateCloudComputeCallsUsed == 0)
+        #expect(try await ledger.subscriptionCallsUsed == 0)
+        let written = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any]
+        #expect(written?["onDeviceCalls"] as? Int == 1240)
+    }
 }

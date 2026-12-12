@@ -1106,12 +1106,14 @@ public struct EvalCommand: AsyncParsableCommand {
             print(
                 "\(try await ledger.subscriptionCallsUsed) of \(ledger.cap.map(String.init) ?? "no cap") "
                     + "subscription calls, \(try await ledger.privateCloudComputeCallsUsed) Private Cloud Compute "
-                    + "calls, \(try await ledger.apiCallsUsed) API calls (\(ledger.url.path)).")
+                    + "calls, \(try await ledger.apiCallsUsed) API calls, \(try await ledger.onDeviceCallsUsed) on-device "
+                    + "calls (\(ledger.url.path)).")
             guard verbose else { return }
             for entry in try await ledger.entries {
                 print(
                     "\(entry.reservedAt.formatted(.iso8601))  \(entry.model)  \(entry.billing.rawValue)  "
-                        + "\(entry.outcome.rawValue)\(entry.note.map { "  \($0)" } ?? "")")
+                        + "\(entry.outcome.rawValue)\(entry.calls.map { "  ×\($0)" } ?? "")"
+                        + "\(entry.note.map { "  \($0)" } ?? "")")
             }
         }
     }

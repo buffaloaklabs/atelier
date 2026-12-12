@@ -38,4 +38,9 @@ struct CallSettlementTests {
         #expect(Billing.privateCloudCompute.words == "Private Cloud Compute")
         #expect(Billing.none.words == "free")
     }
+
+    @Test func onDeviceBillingWords() {
+        #expect(Billing.onDevice.words == "on-device")
+        #expect(Billing.onDevice.rawValue == "onDevice")
+    }
 }
