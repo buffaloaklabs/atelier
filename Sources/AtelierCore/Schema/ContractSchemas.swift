@@ -504,6 +504,7 @@ extension EditOperation: SchemaDescribed {
             .tagged(
                 Tag.setPiece.rawValue, ["itemID": .identifier, "piece": PieceAssignment.reference],
                 optional: ["piece"]),
+            .tagged(Tag.setSurfaces.rawValue, ["surfaces": RoomSurfaces.reference], optional: ["surfaces"]),
         ])
     }
 }
@@ -704,6 +705,7 @@ extension RoomAnswer: SchemaDescribed {
                 optional: ["sillHeight", "height"]),
             .tagged(Tag.ceilingHeight.rawValue, ["height": .positiveMeters]),
             .tagged(Tag.ceilingPeak.rawValue, ["height": .positiveMeters], optional: ["height"]),
+            .tagged(Tag.surfaces.rawValue, ["surfaces": RoomSurfaces.reference], optional: ["surfaces"]),
         ])
     }
 }

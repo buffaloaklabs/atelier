@@ -55,19 +55,22 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// A line holds exactly one of `operation` for a layout edit, `roomType` for a change of the room's type and
 /// `roomAnswer` for an answer. A line is written at the lowest version that holds it: a layout edit's line keeps
 /// `schemaVersion` 1, as before room-type lines existed, so an older build still reads it; a room-type line is version
-/// 2, a `setPiece` line version 3 (decision 306) and an answer's line version 4, so an older build refuses any of them
-/// as written by a newer version rather than as malformed.
+/// 2, a `setPiece` line version 3 (decision 306), an answer's line version 4, and a finishes line (a `surfaces` answer
+/// or a `setSurfaces` edit) version 5 (decision 763), so an older build refuses any of them as written by a newer
+/// version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = 4
-    /// The version a layout edit's line is written at, other than a `setPiece`'s.
+    public static let currentSchemaVersion = 5
+    /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
     public static let pieceSchemaVersion = 3
     /// The version a room-type line is written at.
     public static let roomTypeSchemaVersion = 2
-    /// The version an answer's line is written at.
+    /// The version an answer's line is written at, other than a `surfaces` answer's.
     public static let roomAnswerSchemaVersion = 4
+    /// The version a finishes line is written at: a `surfaces` answer or a `setSurfaces` edit (decision 763).
+    public static let roomSurfacesSchemaVersion = 5
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -138,25 +141,33 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         self.actor = actor
     }
 
-    /// An answer's line.
+    /// An answer's line, at `schemaVersion` when given, else the lowest version that holds `roomAnswer`.
     public init(
-        schemaVersion: Int = HistoryEntry.roomAnswerSchemaVersion,
+        schemaVersion: Int? = nil,
         timestamp: Date,
         variant: String,
         roomAnswer: RoomAnswer,
         actor: Actor
     ) {
-        self.schemaVersion = schemaVersion
+        self.schemaVersion = schemaVersion ?? HistoryEntry.schemaVersion(for: roomAnswer)
         self.timestamp = timestamp
         self.variant = variant
         self.change = .roomAnswer(roomAnswer)
         self.actor = actor
     }
 
-    /// The lowest version that holds `operation`: `pieceSchemaVersion` for a `setPiece` and for a `place` whose item
-    /// names a piece (decision 316), else `editSchemaVersion`.
+    /// The lowest version that holds `answer`: `roomSurfacesSchemaVersion` for `surfaces`, else
+    /// `roomAnswerSchemaVersion`.
+    public static func schemaVersion(for answer: RoomAnswer) -> Int {
+        if case .surfaces = answer { roomSurfacesSchemaVersion } else { roomAnswerSchemaVersion }
+    }
+
+    /// The lowest version that holds `operation`: `roomSurfacesSchemaVersion` for a `setSurfaces`,
+    /// `pieceSchemaVersion` for a `setPiece` and for a `place` whose item names a piece (decision 316), else
+    /// `editSchemaVersion`.
     public static func schemaVersion(for operation: EditOperation) -> Int {
         switch operation {
+        case .setSurfaces: roomSurfacesSchemaVersion
         case .setPiece: pieceSchemaVersion
         case .place(let item) where item.pieceID != nil: pieceSchemaVersion
         default: editSchemaVersion

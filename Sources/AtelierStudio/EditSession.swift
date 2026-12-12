@@ -478,6 +478,7 @@ public struct EditSession: Sendable {
         case .setProfile: "Change Style"
         case .setPiece(let itemID, let piece):
             piece == nil ? "Clear Piece from \(itemID)" : "Choose Piece for \(itemID)"
+        case .setSurfaces: "Proposed Finishes"
         }
     }
 }

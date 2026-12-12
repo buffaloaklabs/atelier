@@ -176,6 +176,8 @@ enum Samples {
             piece: PieceAssignment(
                 pieceID: "harbor-sofa", kind: .sofa, size: ItemSize(width: 2.134, depth: 0.94, height: 0.838))),
         .setPiece(itemID: "sofa-1", piece: nil),
+        .setSurfaces(RoomSurfaces(floor: SurfaceFinish(kind: .tile, source: .lab))),
+        .setSurfaces(nil),
     ]
 
     static let house = HouseManifest(name: "Maple Street", rooms: ["living", "primary-bedroom", "office-2"])

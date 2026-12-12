@@ -388,6 +388,21 @@
             "type"
           ],
           "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "surfaces" : {
+              "$ref" : "#/$defs/RoomSurfaces"
+            },
+            "type" : {
+              "const" : "setSurfaces"
+            }
+          },
+          "required" : [
+            "type"
+          ],
+          "type" : "object"
         }
       ]
     },
@@ -496,6 +511,32 @@
         "depth",
         "height",
         "width"
+      ],
+      "type" : "object"
+    },
+    "LabColor" : {
+      "additionalProperties" : false,
+      "description" : "A color in CIE L*a*b* under the D65 white.",
+      "properties" : {
+        "a" : {
+          "description" : "Green to red.",
+          "type" : "number"
+        },
+        "b" : {
+          "description" : "Blue to yellow.",
+          "type" : "number"
+        },
+        "l" : {
+          "description" : "Lightness, 0 to 100.",
+          "maximum" : 100,
+          "minimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "a",
+        "b",
+        "l"
       ],
       "type" : "object"
     },
@@ -892,8 +933,42 @@
             "type"
           ],
           "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
+            "surfaces" : {
+              "$ref" : "#/$defs/RoomSurfaces"
+            },
+            "type" : {
+              "const" : "surfaces"
+            }
+          },
+          "required" : [
+            "type"
+          ],
+          "type" : "object"
         }
       ]
+    },
+    "RoomSurfaces" : {
+      "additionalProperties" : false,
+      "description" : "A room's floor and wall finishes: on a room what is there, on a layout what it proposes instead. `walls` covers every wall without its own entry in `wallFinishes`, which lists walls in wall order.",
+      "properties" : {
+        "floor" : {
+          "$ref" : "#/$defs/SurfaceFinish"
+        },
+        "wallFinishes" : {
+          "items" : {
+            "$ref" : "#/$defs/WallFinish"
+          },
+          "type" : "array"
+        },
+        "walls" : {
+          "$ref" : "#/$defs/SurfaceFinish"
+        }
+      },
+      "type" : "object"
     },
     "RoomTypeChange" : {
       "additionalProperties" : false,
@@ -928,6 +1003,107 @@
       ],
       "type" : "object"
     },
+    "SurfaceFinish" : {
+      "additionalProperties" : false,
+      "description" : "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means the kind's default), a light reflectance value, a label, and where the color came from.",
+      "properties" : {
+        "color" : {
+          "$ref" : "#/$defs/LabColor"
+        },
+        "kind" : {
+          "enum" : [
+            "paint",
+            "wood",
+            "tile",
+            "carpet",
+            "concrete",
+            "other"
+          ],
+          "type" : "string"
+        },
+        "lrv" : {
+          "description" : "Light reflectance value, 0 to 100.",
+          "maximum" : 100,
+          "minimum" : 0,
+          "type" : "number"
+        },
+        "name" : {
+          "description" : "1 to 100 characters after trimming; a label only.",
+          "pattern" : "\\S",
+          "type" : "string"
+        },
+        "source" : {
+          "oneOf" : [
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "lab"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "hex"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "photo"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "from" : {
+                  "enum" : [
+                    "magicPlan"
+                  ],
+                  "type" : "string"
+                },
+                "type" : {
+                  "const" : "imported"
+                },
+                "value" : {
+                  "description" : "1 to 100 characters after trimming; a label only.",
+                  "pattern" : "\\S",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "from",
+                "type",
+                "value"
+              ],
+              "type" : "object"
+            }
+          ]
+        }
+      },
+      "required" : [
+        "kind",
+        "source"
+      ],
+      "type" : "object"
+    },
     "Vec2" : {
       "additionalProperties" : false,
       "description" : "A point on the floor plane in meters: +x points right and +z points down the page.",
@@ -944,6 +1120,24 @@
       "required" : [
         "x",
         "z"
+      ],
+      "type" : "object"
+    },
+    "WallFinish" : {
+      "additionalProperties" : false,
+      "description" : "One wall's own finish, where it differs from the walls as a whole.",
+      "properties" : {
+        "finish" : {
+          "$ref" : "#/$defs/SurfaceFinish"
+        },
+        "wallID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "finish",
+        "wallID"
       ],
       "type" : "object"
     }
