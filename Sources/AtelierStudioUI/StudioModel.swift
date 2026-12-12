@@ -84,7 +84,10 @@
         /// Each variant's plan for the strip, built at `PlanCanvas.Detail.thumbnail`'s options off the main actor with
         /// the room's variants, and again after a commit changes that variant's layout.
         private(set) var thumbnails: [String: PlanScene] = [:]
-        var mode: Mode = .edit
+        var mode: Mode = .edit {
+            // The 3D view belongs to the edit mode: Compare All and the import mode put the plan back (decision 834).
+            didSet { if mode != .edit, showsRoom3D { hideRoom3D() } }
+        }
         /// The items selected on the edited plan, in the order selected (decision 620).
         var selection = ItemSelection()
         /// The one selected item, which the inspector shows and the single-item commands act on; `nil` when nothing
@@ -680,6 +683,30 @@
         @ObservationIgnored var sendTask: Task<SendState.Phase, Never>?
         /// Bumped by each export and send, so a result that lands after a newer one started is dropped.
         @ObservationIgnored var sendGeneration = 0
+
+        // MARK: The room in 3D (`StudioModel+Room3D`, decision 834)
+
+        /// Whether the canvas shows the room in 3D in place of the plan: window state, never saved to the house. Set it
+        /// through `showRoom3D()` and `hideRoom3D()`, which start and stop its exports.
+        internal(set) var showsRoom3D = false
+        /// The 3D view's scene, its export under way and why the last one failed.
+        var room3D = Room3DState()
+        /// The debounced export under way, which a newer change cancels.
+        @ObservationIgnored var room3DTask: Task<Void, Never>?
+        /// Bumped by each export asked for and by hiding the view, so a result that lands late is dropped.
+        @ObservationIgnored var room3DGeneration = 0
+        /// Bumped when the view hides, so a change watched before then asks for nothing.
+        @ObservationIgnored var room3DWatch = 0
+        /// How many exports the 3D view has started, which the tests read.
+        @ObservationIgnored var room3DExportCount = 0
+        /// How long a change waits for the next before the 3D view exports again.
+        @ObservationIgnored var room3DDebounce: Duration = .milliseconds(350)
+        /// The temporary folder the 3D view's exports go in, never the house's `exports/`.
+        @ObservationIgnored var room3DFolder: URL?
+        /// The input the scene shown was exported from.
+        @ObservationIgnored var lastRoom3DInput: Room3DInput?
+        /// The file the 3D view has drawn, which the view sets once SceneKit has loaded it.
+        @ObservationIgnored var room3DDrawnFile: URL?
 
         /// A quit or close the person confirmed: `.stopping` while `stopEverything` runs, `.stopped` once it has.
         enum QuitStop: Sendable {

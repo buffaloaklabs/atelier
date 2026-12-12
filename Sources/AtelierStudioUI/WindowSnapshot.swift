@@ -1,6 +1,7 @@
 #if os(macOS)
     import AppKit
     import Foundation
+    import SceneKit
 
     /// A window's content as a PNG, drawn by the window itself, so it needs no screen-recording permission.
     enum WindowSnapshot {
@@ -68,9 +69,32 @@
                 context.translateBy(x: 0, y: view.bounds.height)
                 context.scaleBy(x: 1, y: -1)
             }
-            layer.render(in: context)
+            withSceneViewPictures(under: view) { layer.render(in: context) }
             guard let image = context.makeImage() else { throw SnapshotError.encoding }
             return image
+        }
+
+        /// Lays each SceneKit view's own snapshot under `root` over its view as a layer of its own while `draw` runs: a
+        /// layer's render leaves out what Metal draws, and a layer added to the view's own draws under the overlays
+        /// above it, such as the 3D view's pills (decision 834).
+        @MainActor
+        static func withSceneViewPictures<T>(under root: NSView, _ draw: () throws -> T) rethrows -> T {
+            var added: [CALayer] = []
+            var stack = [root]
+            while let view = stack.popLast() {
+                stack.append(contentsOf: view.subviews)
+                guard let scene = view as? SCNView, !scene.isHiddenOrHasHiddenAncestor, let host = scene.layer,
+                    let picture = scene.snapshot().cgImage(forProposedRect: nil, context: nil, hints: nil)
+                else { continue }
+                let layer = CALayer()
+                layer.frame = host.bounds
+                layer.contents = picture
+                layer.contentsGravity = .resize
+                host.addSublayer(layer)
+                added.append(layer)
+            }
+            defer { for layer in added { layer.removeFromSuperlayer() } }
+            return try draw()
         }
     }
 #endif

@@ -1,0 +1,190 @@
+#if os(macOS)
+    import AppKit
+    import SceneKit
+    import SwiftUI
+
+    /// The room in 3D in the canvas's place (decision 834): the scene the model exported, drawn by SceneKit with its own
+    /// camera control (orbit, pan, zoom), read-only, with Send to Vision Pro in its top-right corner, a spinner while an
+    /// export runs and the reason when one fails.
+    struct Room3DView: View {
+        @Bindable var model: StudioModel
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            ZStack {
+                if let scene = model.room3D.scene {
+                    RoomSceneCanvas(scene: scene, background: NSColor(colors.card)) { file in
+                        model.room3DDrawnFile = file
+                    }
+                    .accessibilityLabel("The room in 3D")
+                } else {
+                    colors.card
+                    if model.room3D.isGenerating {
+                        VStack(spacing: 10) {
+                            ProgressView()
+                            Text("Drawing the room in 3D…").foregroundStyle(colors.secondaryText)
+                        }
+                    } else if let failure = model.room3D.failure {
+                        Text(failure)
+                            .foregroundStyle(colors.secondaryText)
+                            .multilineTextAlignment(.center)
+                            .padding(40)
+                    }
+                }
+            }
+            .overlay(alignment: .topLeading) {
+                if let active = model.activeVariant {
+                    PaneTitle(title: active, caption: "3D").padding(14)
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    Task { await model.sendToVisionPro() }
+                } label: {
+                    CanvasPill {
+                        Label("Send to Vision Pro", systemImage: "visionpro")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(colors.text)
+                    }
+                }
+                .buttonStyle(.plain)
+                .disabled(!model.canSend)
+                .opacity(model.canSend ? 1 : 0.5)
+                .help("See the layout at full size on Apple Vision Pro")
+                .padding(14)
+            }
+            .overlay(alignment: .bottomLeading) {
+                if model.room3D.scene != nil, model.room3D.isGenerating || model.room3D.failure != nil {
+                    CanvasPill {
+                        HStack(spacing: 8) {
+                            if model.room3D.isGenerating {
+                                ProgressView().controlSize(.small)
+                                Text("Drawing the changes…").font(.callout)
+                            } else if let failure = model.room3D.failure {
+                                Text(failure).font(.callout).lineLimit(2)
+                            }
+                        }
+                    }
+                    .padding(14)
+                    .allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if model.room3D.scene != nil {
+                    CanvasPill {
+                        Text("Drag to orbit · Scroll to zoom")
+                            .font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(colors.secondaryText)
+                    }
+                    .padding(14)
+                    .allowsHitTesting(false)
+                }
+            }
+        }
+    }
+
+    /// The scene in an `SCNView` with SceneKit's camera control. A new file is loaded off the main actor; the camera
+    /// stays where the person put it when the scene says so, else starts from a three-quarter view from above.
+    struct RoomSceneCanvas: NSViewRepresentable {
+        let scene: StudioModel.Room3DScene
+        let background: NSColor
+        /// Told each file once SceneKit has loaded and shows it.
+        let drawn: @MainActor (URL) -> Void
+
+        func makeCoordinator() -> Coordinator { Coordinator() }
+
+        func makeNSView(context: Context) -> SCNView {
+            let view = SCNView(frame: .zero)
+            view.allowsCameraControl = true
+            view.defaultCameraController.interactionMode = .orbitTurntable
+            view.defaultCameraController.inertiaEnabled = true
+            view.autoenablesDefaultLighting = false
+            view.antialiasingMode = .multisampling4X
+            view.backgroundColor = background
+            return view
+        }
+
+        func updateNSView(_ view: SCNView, context: Context) {
+            view.backgroundColor = background
+            context.coordinator.show(scene, in: view, drawn: drawn)
+        }
+
+        static func dismantleNSView(_ view: SCNView, coordinator: Coordinator) {
+            coordinator.loading?.cancel()
+        }
+
+        @MainActor
+        final class Coordinator {
+            private var file: URL?
+            var loading: Task<Void, Never>?
+
+            func show(_ scene: StudioModel.Room3DScene, in view: SCNView, drawn: @escaping @MainActor (URL) -> Void) {
+                guard scene.file != file else { return }
+                file = scene.file
+                loading?.cancel()
+                let url = scene.file
+                loading = Task { [weak view] in
+                    let loaded = await Task.detached { LoadedScene(scene: try? SCNScene(url: url, options: nil)) }.value
+                    guard !Task.isCancelled, let view, let room = loaded.scene else { return }
+                    RoomSceneCanvas.stage(room, in: view, keepingCamera: scene.keepsCamera)
+                    drawn(url)
+                }
+            }
+        }
+
+        /// Lights `room`, points a camera at it and shows it in `view`, the camera where `view`'s was when
+        /// `keepingCamera` and it had one.
+        static func stage(_ room: SCNScene, in view: SCNView, keepingCamera: Bool) {
+            let ambient = SCNNode()
+            ambient.light = SCNLight()
+            ambient.light?.type = .ambient
+            ambient.light?.intensity = 550
+            room.rootNode.addChildNode(ambient)
+            let key = SCNNode()
+            key.light = SCNLight()
+            key.light?.type = .directional
+            key.light?.intensity = 750
+            key.eulerAngles = SCNVector3(-1.0, 0.6, 0)
+            room.rootNode.addChildNode(key)
+
+            let (low, high) = room.rootNode.boundingBox
+            let center = SCNVector3((low.x + high.x) / 2, 0, (low.z + high.z) / 2)
+            let camera = SCNNode()
+            camera.camera = SCNCamera()
+            camera.camera?.zNear = 0.05
+            camera.camera?.zFar = 200
+            camera.camera?.fieldOfView = 40
+            let previous = view.pointOfView
+            let previousTarget = view.defaultCameraController.target
+            if keepingCamera, let previous {
+                camera.simdTransform = previous.simdWorldTransform
+                if let fieldOfView = previous.camera?.fieldOfView { camera.camera?.fieldOfView = fieldOfView }
+            } else {
+                camera.position = threeQuarterPosition(low: low, high: high)
+                camera.look(at: center)
+            }
+            room.rootNode.addChildNode(camera)
+            view.scene = room
+            view.pointOfView = camera
+            view.defaultCameraController.target = keepingCamera && previous != nil ? previousTarget : center
+        }
+
+        /// A three-quarter view from above: off the room's +x and +z corner, looking into the room from twice its
+        /// height, far enough that the whole room shows.
+        static func threeQuarterPosition(low: SCNVector3, high: SCNVector3) -> SCNVector3 {
+            let width = Double(high.x - low.x)
+            let depth = Double(high.z - low.z)
+            let reach = max(width, depth, 1)
+            let center = (x: Double(low.x + high.x) / 2, z: Double(low.z + high.z) / 2)
+            let distance = reach * 1.15
+            return SCNVector3(
+                CGFloat(center.x + distance * 0.55), CGFloat(Double(high.y) + reach * 0.95),
+                CGFloat(center.z + distance * 0.85))
+        }
+    }
+
+    /// A scene handed from the loading task to the main actor, which alone touches it after.
+    private struct LoadedScene: @unchecked Sendable {
+        let scene: SCNScene?
+    }
+#endif

@@ -1,0 +1,169 @@
+#if os(macOS)
+    import AtelierCore
+    import AtelierStudio
+    import Foundation
+    import Testing
+
+    @testable import AtelierStudioUI
+
+    /// The room in 3D (decision 834) over a fixture house in a temporary folder: the toolbar's toggle, the exports it
+    /// asks for while it shows and only then, debounced, and Send to Vision Pro from it to a stand-in headset.
+    @MainActor
+    final class StudioRoom3DTests {
+        private let house: House
+
+        init() throws {
+            house = try smallFixtureHouse()
+        }
+
+        private func open(_ variant: String = "good") async -> (StudioModel, StandInSpatialPreview) {
+            let model = StudioModel(house: house, playbook: nil)
+            let sender = StandInSpatialPreview(.connected)
+            model.makeSpatialSender = { sender }
+            model.room3DDebounce = .milliseconds(150)
+            model.selectRoom("living-rect")
+            model.selectVariant(variant)
+            await model.waitForVariants()
+            return (model, sender)
+        }
+
+        private func moved(_ model: StudioModel, by step: Double) async {
+            guard let sofa = model.session?.layout.items.first(where: { $0.id == "sofa-1" })?.position else {
+                Issue.record("No sofa-1 in the layout")
+                return
+            }
+            _ = await model.apply(.move(itemID: "sofa-1", position: Vec2(x: sofa.x + step, z: sofa.z)))
+        }
+
+        @Test func theToggleShowsTheRoomIn3DAndPutsThePlanBack() async throws {
+            let (model, _) = await open()
+            #expect(!model.showsRoom3D)
+            #expect(model.canShowRoom3D)
+            model.toggleRoom3D()
+            #expect(model.showsRoom3D)
+            await model.waitForRoom3D()
+            let scene = try #require(model.room3D.scene)
+            #expect(model.room3D.failure == nil)
+            #expect(!model.room3D.isGenerating)
+            #expect(!scene.keepsCamera)
+            #expect(FileManager.default.fileExists(atPath: scene.file.path))
+            // A temporary file, never the house's exports.
+            #expect(!scene.file.path.hasPrefix(house.url.path))
+            #expect(!FileManager.default.fileExists(atPath: house.url.appending(path: "exports").path))
+            #expect(model.room3DExportCount == 1)
+
+            model.toggleRoom3D()
+            #expect(!model.showsRoom3D)
+            #expect(model.room3D.scene == nil)
+            #expect(StudioToolbar.room3DHelp(showing: true) == "Back to the plan")
+            #expect(StudioToolbar.room3DHelp(showing: false) == "Show the room in 3D")
+        }
+
+        @Test func editsUndoAndAnotherLayoutExportAgainWhileItShows() async throws {
+            let (model, _) = await open()
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            let first = try #require(model.room3D.scene)
+
+            await moved(model, by: 0.1)
+            await model.waitForRoom3D()
+            #expect(model.room3DExportCount == 2)
+            let afterEdit = try #require(model.room3D.scene)
+            #expect(afterEdit.file != first.file)
+            // The same room, so the camera stays where the person put it.
+            #expect(afterEdit.keepsCamera)
+
+            await model.undo()
+            await model.waitForRoom3D()
+            #expect(model.room3DExportCount == 3)
+
+            model.selectVariant("no-lamps")
+            await model.waitForVariants()
+            await model.waitForRoom3D()
+            #expect(model.room3DExportCount == 4)
+            #expect(model.room3D.scene?.keepsCamera == true)
+        }
+
+        @Test func nothingIsExportedWhileThePlanShows() async throws {
+            let (model, _) = await open()
+            await moved(model, by: 0.1)
+            model.selectVariant("no-lamps")
+            await model.waitForVariants()
+            await model.waitForRoom3D()
+            #expect(model.room3DExportCount == 0)
+            #expect(model.room3DTask == nil)
+
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            model.hideRoom3D()
+            await moved(model, by: 0.1)
+            await model.undo()
+            await model.waitForRoom3D()
+            #expect(model.room3DExportCount == 1)
+        }
+
+        @Test func aBurstOfEditsMakesOneExport() async throws {
+            let (model, _) = await open()
+            // Long enough that the edits, each evaluated in a debug build on a busy machine, land inside it.
+            model.room3DDebounce = .seconds(3)
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            #expect(model.room3DExportCount == 1)
+            await moved(model, by: 0.05)
+            await moved(model, by: 0.05)
+            await moved(model, by: 0.05)
+            await model.waitForRoom3D()
+            #expect(model.room3DExportCount == 2)
+        }
+
+        @Test func sendingFromThe3DViewReachesTheHeadset() async throws {
+            let (model, sender) = await open()
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            #expect(model.canSend)
+            await model.sendToVisionPro()
+            #expect(model.sendState?.phase == .sent(SendResult(route: .usdStage, device: "Made-up Vision Pro")))
+            #expect(sender.sent.count == 1)
+            // The send's file is the house's export, with its ceiling, not the 3D view's.
+            #expect(sender.sent.first?.file == house.url.appending(path: "exports/living-rect/good.usdz"))
+            #expect(sender.sent.first?.options.includeCeiling == true)
+            model.dismissSend()
+            #expect(model.showsRoom3D)
+            await model.closeSendSession()
+        }
+
+        @Test func the3DViewOutlivesASheet() async throws {
+            let (model, _) = await open()
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            model.openFinishSheet(.room, .walls)
+            #expect(model.finishSheet != nil)
+            #expect(model.showsRoom3D)
+            model.closeFinishSheet()
+            #expect(model.finishSheet == nil)
+            #expect(model.showsRoom3D)
+            #expect(model.room3D.scene != nil)
+        }
+
+        @Test func compareAllPutsThePlanBack() async throws {
+            let (model, _) = await open()
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            await model.enterCompareAll()
+            #expect(!model.showsRoom3D)
+            #expect(!model.canShowRoom3D)
+            model.leaveCompareAll()
+            #expect(!model.showsRoom3D)
+        }
+
+        @Test func theLaunchFlagNeedsARoom() throws {
+            #expect(throws: StudioLaunchOptions.ParseError.self) {
+                try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/house", "--show-3d"])
+            }
+            let options = try StudioLaunchOptions.parse([
+                "app", "--fixture-house", "/tmp/house", "--room", "living-rect", "--show-3d",
+            ])
+            #expect(options.showsRoom3D)
+        }
+    }
+#endif

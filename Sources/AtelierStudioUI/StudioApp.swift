@@ -509,11 +509,23 @@
                     if options.critiqueResult { model.showCritiqueResult() }
                 }
             }
+            if options.showsRoom3D && !options.sendToVisionPro {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    model.showRoom3D()
+                    await model.waitForRoom3D()
+                }
+            }
             if options.sendToVisionPro {
                 let previous = pendingEdit
                 pendingEdit = Task {
                     await previous?.value
                     await model.waitForVariants()
+                    // The send starts from the 3D view, where its button is (decision 834).
+                    model.showRoom3D()
+                    await model.waitForRoom3D()
                     await model.sendToVisionPro()
                     await model.waitForAnchoredSends()
                     if options.dismissSend { model.dismissSend() }
@@ -900,6 +912,9 @@
             await model?.waitForPieceSheetPreview()
             StudioLaunch.watchdog?.reached("decoding the walls' and rugs' images")
             await model?.prepareSurfaceImages()
+            StudioLaunch.watchdog?.reached("drawing the room in 3D")
+            await model?.waitForRoom3D()
+            await model?.waitForRoom3DDrawn()
             // The window draws its plans once more, at the text scale its canvas was fitted at (decision 420).
             StudioLaunch.watchdog?.reached("choosing the canvas's text scale")
             if let problem = await model?.waitForFirstCanvasTextScale() {

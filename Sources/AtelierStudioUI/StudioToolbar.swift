@@ -3,7 +3,7 @@
     import SwiftUI
 
     /// The window's toolbar: the sidebar's button; then Undo and Redo, Compare All, Repair, Designer… (decision 376) and
-    /// Send to Vision Pro (decision 392). The sidebar picks the
+    /// the 3D view's toggle (decision 834), whose view holds Send to Vision Pro (decision 392). The sidebar picks the
     /// room and the Layout menu the layouts edited and drawn beside it (decision 270).
     struct StudioToolbar: ToolbarContent {
         @Bindable var model: StudioModel
@@ -63,9 +63,14 @@
                 Button("Designer…", systemImage: "wand.and.stars") { model.openDesigner() }
                     .disabled(!model.canDesign)
                     .help(model.designBlock ?? "Ask a model for new layouts of the room, one per style")
-                Button("Send to Vision Pro", systemImage: "visionpro") { Task { await model.sendToVisionPro() } }
-                    .disabled(!model.canSend)
-                    .help("See the layout at full size on Apple Vision Pro")
+                // The room in 3D in the canvas's place, where Send to Vision Pro now is; pressed while it shows
+                // (decision 834).
+                Toggle(isOn: room3D) {
+                    Label("3D", systemImage: "cube")
+                }
+                .toggleStyle(.button)
+                .disabled(!model.showsRoom3D && !model.canShowRoom3D)
+                .help(StudioToolbar.room3DHelp(showing: model.showsRoom3D))
             }
         }
 
@@ -79,6 +84,15 @@
         /// Repair stands out while the layout edited is invalid (decision 413).
         static func repairStyle(isValid: Bool?) -> RepairStyle {
             isValid == false ? .prominent : .plain
+        }
+
+        /// The 3D toggle's help: what pressing it does.
+        static func room3DHelp(showing: Bool) -> String {
+            showing ? "Back to the plan" : "Show the room in 3D"
+        }
+
+        private var room3D: Binding<Bool> {
+            Binding(get: { model.showsRoom3D }, set: { on in if on != model.showsRoom3D { model.toggleRoom3D() } })
         }
 
         private var compareAll: Binding<Bool> {

@@ -239,8 +239,15 @@
                 CompareAllView(model: model)
             } else if model.selectedRoom != nil {
                 VStack(spacing: 0) {
-                    CanvasArea(model: model)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    Group {
+                        // The room in 3D in the plan's place, the strip and inspector kept (decision 834).
+                        if model.showsRoom3D {
+                            Room3DView(model: model)
+                        } else {
+                            CanvasArea(model: model)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     Rectangle().fill(colors.border).frame(height: 1)
                     LayoutStrip(model: model)
                 }
