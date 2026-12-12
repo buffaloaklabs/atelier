@@ -234,4 +234,38 @@ struct ProjectStoreTests {
         }
         #expect(try store.room().roomType == original)
     }
+    /// A save carries the layout it was read as; a file that changed since is refused and left as it is (decision 750).
+    @Test func saveRefusesALayoutChangedOnDisk() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        var a = Samples.layout
+        a.provenance.createdAt = date
+        try store.save(layout: a, variant: "main")
+        let readA = try store.layout(variant: "main")
+        var b = readA
+        b.items.removeAll { $0.id == "lamp-1" }
+        try store.save(layout: b, variant: "main", expecting: readA)
+        var c = readA
+        c.items.removeAll { $0.id == "tv-1" }
+        #expect(throws: ProjectStoreError.layoutChanged(variant: "main")) {
+            try store.save(layout: c, variant: "main", expecting: readA)
+        }
+        #expect(try store.layout(variant: "main") == b)
+    }
+
+    /// Expecting no layout means the variant must not exist yet (decision 750).
+    @Test func saveExpectingNilRefusesAnExistingVariant() throws {
+        let (directory, package) = try scratch()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try ProjectStore.create(at: package, name: "Living room", room: Samples.room)
+        var layout = Samples.layout
+        layout.provenance.createdAt = date
+        #expect(throws: ProjectStoreError.layoutChanged(variant: "main")) {
+            try store.save(layout: layout, variant: "main", expecting: nil)
+        }
+        #expect(try store.layout(variant: "main").items.isEmpty)
+        try store.save(layout: layout, variant: "second", expecting: nil)
+        #expect(try store.layout(variant: "second") == layout)
+    }
 }

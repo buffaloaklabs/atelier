@@ -170,14 +170,40 @@ public struct ProjectStore: Sendable {
 
     /// Writes `layout` as the variant named `variant`, adding the variant when the project has none of that name.
     /// Refuses a layout for another room, and one that fails validation, so nothing is stored that
-    /// `layout(variant:)` would refuse.
+    /// `layout(variant:)` would refuse. Checks nothing about what the file held before; a writer that read the layout
+    /// first uses `save(layout:variant:expecting:)`.
     public func save(layout: Layout, variant: String) throws(ProjectStoreError) {
+        try save(layout: layout, variant: variant, check: nil)
+    }
+
+    /// Writes `layout` as the variant named `variant` when the file still holds `expected`, the layout as the writer
+    /// read it (validated, as `layout(variant:)` returns it), as a compare-and-swap under the manifest lock (decision
+    /// 750). `expected == nil` means the variant must not exist yet. Throws `layoutChanged` when the variant holds
+    /// anything else, or is missing when a layout was expected, writing nothing; so a writer never overwrites a layout
+    /// another window, process or Mac saved since it read.
+    public func save(layout: Layout, variant: String, expecting expected: Layout?) throws(ProjectStoreError) {
+        try save(layout: layout, variant: variant, check: .some(expected))
+    }
+
+    /// `check` is `nil` for an unchecked save, else the layout expected on disk (itself `nil` for none).
+    private func save(layout: Layout, variant: String, check: Layout??) throws(ProjectStoreError) {
         // The room is read inside the lock, so a save racing `replaceRoom` never validates against the room being
         // replaced (decision 352).
         try withManifestLock { () throws(ProjectStoreError) in
             let room = try room()
             guard layout.roomID == room.id else { throw .wrongRoom(layoutRoom: layout.roomID, projectRoom: room.id) }
             var manifest = try manifest()
+            if let check {
+                let exists = manifest.variants.contains { $0.name == variant }
+                switch (check, exists) {
+                case (nil, false): break
+                case (nil, true), (.some, false): throw .layoutChanged(variant: variant)
+                case (.some(let expected), true):
+                    // Read as `layout(variant:)` reads it; a file that no longer reads or validates has changed too.
+                    let current = try? self.layout(variant: variant)
+                    guard current == expected else { throw .layoutChanged(variant: variant) }
+                }
+            }
             let info: VariantInfo
             if let existing = manifest.variants.first(where: { $0.name == variant }) {
                 info = existing
@@ -748,6 +774,8 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     case roomChanged
     /// A replacement room carries another `id` than the project's room.
     case roomIDChanged(expected: String, found: String)
+    /// The variant's file no longer holds the layout a save expected: someone else saved it since (decision 750).
+    case layoutChanged(variant: String)
     /// Under a replacement room, the layout of `variant` would no longer validate; nothing was written.
     case layoutInvalidated(variant: String, reason: String)
     /// The room was written but its history line was not, and the earlier room could not be put back; the error is the
@@ -795,6 +823,8 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
             "The room changed since; read it again and answer once more."
         case .roomIDChanged(let expected, let found):
             "The replacement room's id is '\(found)', but this project's room is '\(expected)'."
+        case .layoutChanged(let variant):
+            "The layout of variant '\(variant)' changed on disk since it was read; open it again to see the change."
         case .layoutInvalidated(let variant, let reason):
             "The change would leave the layout of variant '\(variant)' invalid, so nothing was written: \(reason)"
         case .unconfirmedSave(let error):
