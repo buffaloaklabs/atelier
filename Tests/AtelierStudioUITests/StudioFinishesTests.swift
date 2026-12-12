@@ -89,6 +89,11 @@
 
         @Test func proposalsUndoAndRedo() async throws {
             let model = try await openGood()
+            // The first commit stamps the layout's provenance `edited`; still no score change shows.
+            await model.setProposedSurfaces(RoomSurfaces(floor: oak))
+            #expect(model.lastDelta == nil)
+            await model.undo()
+            #expect(model.lastDelta == nil && model.proposedSurfaces == nil)
             await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
             let moved = try #require(model.lastDelta)
             let proposal = RoomSurfaces(wallFinishes: [WallFinish(wallID: "wall-3", finish: sage)])
@@ -165,7 +170,7 @@
         @Test func aFinishScriptAppliesAtLaunch() async throws {
             let script = try StudioLaunchOptions.FinishScript.read(
                 from: repoRoot.appending(path: "Fixtures/studio/finishes.json"))
-            #expect(script.room?.wallFinishes.map(\.wallID) == ["wall-2"])
+            #expect(script.room?.wallFinishes.map(\.wallID) == ["wall-4"])
             let model = try await openGood()
             await model.applyFinishScript(script)
             let store = try house.store(forRoom: "living-rect")

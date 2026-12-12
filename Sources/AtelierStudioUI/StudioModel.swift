@@ -1808,6 +1808,17 @@
             reloadRooms()
         }
 
+        /// `layout` without its proposed finishes and, when `reference` is given, with `reference`'s provenance but its
+        /// own profile: what an undo or a redo can change that a score reads.
+        nonisolated static func scoredPart(of layout: Layout, like reference: Layout? = nil) -> Layout {
+            var part = layout.withoutProposedSurfaces()
+            if let reference {
+                part.provenance = reference.provenance
+                part.provenance.profileID = layout.provenance.profileID
+            }
+            return part
+        }
+
         private func finish(
             _ result: Result<EditOutcome?, EditSessionError>, before: EditSession, after: EditSession
         ) {
@@ -1822,8 +1833,12 @@
                 notice = nil
             case .success(nil):
                 // An undo or a redo: what changed, when anything did. A proposal of finishes changes no score, so a
-                // change of it alone leaves the last change shown (decision 767).
-                guard before.layout.withoutProposedSurfaces() != after.layout.withoutProposedSurfaces() else { return }
+                // change of it alone, with the provenance every commit stamps, leaves the last change shown (decision
+                // 767).
+                guard
+                    StudioModel.scoredPart(of: before.layout)
+                        != StudioModel.scoredPart(of: after.layout, like: before.layout)
+                else { return }
                 lastDelta = ReportDelta(before: before.report, after: after.report)
                 notice = nil
             case .failure(let error):

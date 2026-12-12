@@ -236,8 +236,11 @@
                 VStack(alignment: .leading, spacing: 8) {
                     FinishFormView(
                         form: Binding(get: { form }, set: { binding.wrappedValue = $0 }), photoProblem: $photoProblem)
-                    Button(isWallRow ? "Same as the Walls" : "Clear") { binding.wrappedValue = nil }
-                        .controlSize(.small)
+                    Button(
+                        isWallRow
+                            ? (inheritedText == "Same as the walls" ? "Same as the Walls" : "As the Room") : "Clear"
+                    ) { binding.wrappedValue = nil }
+                    .controlSize(.small)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
@@ -275,7 +278,7 @@
                     ForEach(SurfaceKind.allCases, id: \.self) { Text(FinishText.kind($0)).tag($0) }
                 }
                 Picker("Color", selection: $form.entry) {
-                    Text("L*a*b*").tag(FinishForm.Entry.lab)
+                    Text(verbatim: "L*a*b*").tag(FinishForm.Entry.lab)
                     Text("Hex").tag(FinishForm.Entry.hex)
                     Text("From a Photo").tag(FinishForm.Entry.photo)
                 }
@@ -283,9 +286,9 @@
                 switch form.entry {
                 case .lab:
                     HStack(spacing: 6) {
-                        TextField("L*", text: $form.l, prompt: Text("L*"))
-                        TextField("a*", text: $form.a, prompt: Text("a*"))
-                        TextField("b*", text: $form.b, prompt: Text("b*"))
+                        TextField("L*", text: $form.l, prompt: Text(verbatim: "L*"))
+                        TextField("a*", text: $form.a, prompt: Text(verbatim: "a*"))
+                        TextField("b*", text: $form.b, prompt: Text(verbatim: "b*"))
                     }
                     .labelsHidden()
                     note(FinishText.labNote)

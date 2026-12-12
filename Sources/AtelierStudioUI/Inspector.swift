@@ -271,7 +271,7 @@
                     enabled: model.canChangeFinishes
                 ) { model.openFinishSheet(.room, .floor) }
                 FinishRow(
-                    title: "Walls", color: room.surfaces?.walls?.shownColor,
+                    title: "Walls", color: FinishRow.wallsColor(room.surfaces),
                     text: FinishText.walls(room.surfaces, wallCount: room.walls.count), enabled: model.canChangeFinishes
                 ) { model.openFinishSheet(.room, .walls) }
                 Text(FinishText.approximate)
@@ -309,7 +309,7 @@
                     enabled: model.canChangeFinishes
                 ) { model.openFinishSheet(.layout, .floor) }
                 FinishRow(
-                    title: "Proposed walls", color: proposal?.walls?.shownColor,
+                    title: "Proposed walls", color: FinishRow.wallsColor(proposal),
                     text: FinishText.proposedWalls(proposal, room: room.surfaces, wallCount: room.walls.count),
                     enabled: model.canChangeFinishes
                 ) { model.openFinishSheet(.layout, .walls) }
@@ -326,6 +326,11 @@
         let enabled: Bool
         let change: () -> Void
         @Environment(\.studioColors) private var colors
+
+        /// The walls' chip: their own finish, else the first wall's that differs.
+        static func wallsColor(_ surfaces: RoomSurfaces?) -> LabColor? {
+            surfaces?.walls?.shownColor ?? surfaces?.wallFinishes.first?.finish.shownColor
+        }
 
         var body: some View {
             VStack(spacing: 0) {
