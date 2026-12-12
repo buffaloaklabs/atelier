@@ -16,7 +16,7 @@ struct FinishTests {
         #expect(abs(LabColor(red: 0.5, green: 0.5, blue: 0.5).a) < 0.01)
     }
 
-    /// Pure white and channels outside 0 to 1 give a lightness validation accepts (decision 728).
+    /// Pure white and channels outside 0 to 1 give a lightness validation accepts (decision 730).
     @Test func whiteAndOutOfRangeChannelsStayInsideTheLightnessRange() throws {
         for color in [
             try #require(LabColor(srgbHex: "FFFFFF")), LabColor(red: 1, green: 1, blue: 1),

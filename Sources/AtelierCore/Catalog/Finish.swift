@@ -17,7 +17,7 @@ public struct LabColor: Codable, Sendable, Equatable {
 
     /// The color of an sRGB value, each channel from 0 to 1; a channel outside that range is clamped to it. Lightness
     /// is clamped to 0 to 100: the luminance row sums to 1.0000001, so pure white would otherwise come out a hair above
-    /// 100, which validation refuses (decision 728).
+    /// 100, which validation refuses (decision 730).
     public init(red: Double, green: Double, blue: Double) {
         func linear(_ value: Double) -> Double {
             let value = min(1, max(0, value))
