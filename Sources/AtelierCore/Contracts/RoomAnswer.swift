@@ -259,7 +259,7 @@ extension Room {
                 }
             }
             room.ceilingPeakHeight = peak
-            room.schemaVersion = Room.schemaVersion(forPeak: peak)
+            room.schemaVersion = Room.schemaVersion(forPeak: peak, surfaces: room.surfaces)
         }
         return room
     }

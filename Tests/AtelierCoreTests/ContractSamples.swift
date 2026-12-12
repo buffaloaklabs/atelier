@@ -32,6 +32,26 @@ enum Samples {
         ]
     )
 
+    /// `room` with a floor, walls and one wall of its own, every kind of source among them (decision 761).
+    static let roomWithSurfaces: Room = {
+        var copy = room
+        copy.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(
+                kind: .wood, lrv: 30, name: "White oak", source: .imported(from: .magicPlan, value: "Hardwood")),
+            walls: SurfaceFinish(
+                kind: .paint, color: LabColor(l: 94.2, a: -0.4, b: 3.1), lrv: 88, name: "Made-up White", source: .lab),
+            wallFinishes: [
+                WallFinish(
+                    wallID: "wall-2",
+                    finish: SurfaceFinish(kind: .tile, color: LabColor(l: 70, a: -12, b: 8), source: .photo)),
+                WallFinish(
+                    wallID: "wall-4",
+                    finish: SurfaceFinish(kind: .paint, color: LabColor(l: 50, a: -20, b: 10), source: .hex)),
+            ])
+        copy.schemaVersion = 3
+        return copy
+    }()
+
     static let style = StyleDirection(
         name: "Warm modern",
         palette: Palette(

@@ -89,14 +89,30 @@ extension Room {
             issues.add("/mainEntryID", "names unknown door or passage '\(mainEntryID)'")
         }
 
+        surfaces?.check(at: "/surfaces", walls: walls, into: &issues)
+        if let surfaces, polygon != nil {
+            let rebuiltIDs = Set(rebuiltWalls.map(\.id))
+            let writtenIDs = Set(walls.map(\.id))
+            for (index, entry) in surfaces.wallFinishes.enumerated()
+            where writtenIDs.contains(entry.wallID) && !rebuiltIDs.contains(entry.wallID) {
+                issues.add(
+                    "/surfaces/wallFinishes/\(index)/wallID",
+                    "names wall '\(entry.wallID)', which is no longer a wall of the room once its outline is "
+                        + "normalized")
+            }
+        }
+
         guard let polygon else { return (self, issues.items) }
         var room = self
-        // Written at the lowest version that holds it (decision 364), once a too-new version has been reported.
+        // Written at the lowest version that holds it (decisions 364 and 761), once a too-new version has been
+        // reported.
         if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
-            room.schemaVersion = Room.schemaVersion(forPeak: ceilingPeakHeight)
+            room.schemaVersion = Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces)
         }
         room.outline = polygon.vertices
         room.walls = rebuiltWalls
+        // Each finish stays on the wall it names, in the rebuilt walls' order (decision 761).
+        room.surfaces = surfaces?.sorted(by: rebuiltWalls)
         room.openings = movedOpenings
         room.fixedFeatures = features
         return (room, issues.items)

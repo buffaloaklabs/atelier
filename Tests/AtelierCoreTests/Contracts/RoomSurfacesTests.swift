@@ -1,0 +1,143 @@
+import Foundation
+import Testing
+
+@testable import AtelierCore
+
+/// A room's floor and wall finishes, version 3 (decision 761).
+struct RoomSurfacesTests {
+    static let paint = SurfaceFinish(
+        kind: .paint, color: LabColor(l: 94, a: 0, b: 3), name: "Made-up White", source: .lab)
+    static let green = SurfaceFinish(kind: .paint, color: LabColor(l: 55, a: -20, b: 15), source: .hex)
+    static let oak = SurfaceFinish(kind: .wood, source: .imported(from: .magicPlan, value: "Hardwood"))
+
+    @Test(arguments: FixtureCatalog(root: fixturesRoot).rooms())
+    func aRoomWithoutSurfacesEncodesAsBefore(name: String) throws {
+        let catalog = FixtureCatalog(root: fixturesRoot)
+        let data = try Data(contentsOf: catalog.roomURL(name))
+        let room = try ContractCoding.decoder.decode(Room.self, from: data)
+        #expect(room.surfaces == nil)
+        // The fixtures are hand-formatted and write dates without milliseconds, so the encoding is compared as JSON
+        // with the capture date set aside: the same keys and values, and no `surfaces` key.
+        func object(_ data: Data) throws -> NSDictionary {
+            var object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            var provenance = try #require(object["provenance"] as? [String: Any])
+            provenance["capturedAt"] = nil
+            object["provenance"] = provenance
+            return object as NSDictionary
+        }
+        let encoded = try object(ContractCoding.encoder.encode(room))
+        #expect(encoded == (try object(data)))
+        #expect(encoded["surfaces"] == nil)
+        let validated = try room.validated()
+        #expect(validated.schemaVersion == room.schemaVersion)
+        #expect(validated.schemaVersion == (room.ceilingPeakHeight == nil ? 1 : 2))
+    }
+
+    @Test func aRoomWithSurfacesIsVersionThree() throws {
+        var room = Samples.room
+        room.surfaces = RoomSurfaces(floor: Self.oak)
+        #expect(try room.validated().schemaVersion == 3)
+        room.ceilingPeakHeight = 3.2
+        #expect(try room.validated().schemaVersion == 3)
+        #expect(Room.schemaVersion(forPeak: 3.2, surfaces: nil) == 2)
+        #expect(Room.schemaVersion(forPeak: nil, surfaces: nil) == 1)
+        #expect(
+            Room(
+                id: "r", name: "R", roomType: .other, outline: [], ceilingHeight: 2.4, walls: [], openings: [],
+                fixedFeatures: [], provenance: Samples.provenance, surfaces: RoomSurfaces(walls: Self.paint)
+            ).schemaVersion == 3)
+        let data = try ContractCoding.encoder.encode(try room.validated())
+        #expect(try ContractCoding.decoder.decode(Room.self, from: data).surfaces == room.surfaces)
+    }
+
+    @Test func aVersionTwoBuildRefusesSurfaces() {
+        var room = Samples.room
+        room.surfaces = RoomSurfaces(floor: Self.oak)
+        room.schemaVersion = 4
+        #expect(
+            room.normalized().issues.contains {
+                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 3")
+            })
+    }
+
+    @Test func surfacesValidation() {
+        func paths(_ surfaces: RoomSurfaces) -> [String] {
+            var room = Samples.room
+            room.surfaces = surfaces
+            return room.normalized().issues.map(\.path)
+        }
+        #expect(
+            paths(RoomSurfaces(wallFinishes: [WallFinish(wallID: "wall-9", finish: Self.green)])) == [
+                "/surfaces/wallFinishes/0/wallID"
+            ])
+        #expect(
+            paths(
+                RoomSurfaces(wallFinishes: [
+                    WallFinish(wallID: "wall-2", finish: Self.green), WallFinish(wallID: "wall-2", finish: Self.paint),
+                ])) == ["/surfaces/wallFinishes/1/wallID"])
+        #expect(
+            paths(
+                RoomSurfaces(wallFinishes: [
+                    WallFinish(wallID: "wall-3", finish: Self.green), WallFinish(wallID: "wall-1", finish: Self.paint),
+                ])) == ["/surfaces/wallFinishes"])
+        #expect(paths(RoomSurfaces()) == ["/surfaces"])
+        var bright = Self.paint
+        bright.lrv = 140
+        #expect(paths(RoomSurfaces(floor: bright)) == ["/surfaces/floor/lrv"])
+        #expect(
+            paths(
+                RoomSurfaces(
+                    floor: Self.oak, walls: Self.paint,
+                    wallFinishes: [
+                        WallFinish(wallID: "wall-1", finish: Self.green),
+                        WallFinish(wallID: "wall-3", finish: Self.green),
+                    ])
+            ).isEmpty)
+    }
+
+    @Test func aReversedOutlineKeepsEachFinishOnItsWall() throws {
+        // Clockwise as seen from above: validation turns it, and the walls come back in another order.
+        let room = makeRoom(outline: [Vec2(x: 0, z: 0), Vec2(x: 4, z: 0), Vec2(x: 4, z: 5), Vec2(x: 0, z: 5)])
+        var painted = room
+        painted.surfaces = RoomSurfaces(
+            walls: Self.paint,
+            wallFinishes: [
+                WallFinish(wallID: "wall-2", finish: Self.green), WallFinish(wallID: "wall-4", finish: Self.oak),
+            ])
+        let validated = try painted.validated()
+        #expect(validated.outlinePolygon.signedArea != room.outlinePolygon.signedArea)
+        #expect(validated.surfaces?.finish(ofWall: "wall-2") == Self.green)
+        #expect(validated.surfaces?.finish(ofWall: "wall-4") == Self.oak)
+        #expect(validated.surfaces?.finish(ofWall: "wall-1") == Self.paint)
+        let order = validated.walls.map(\.id)
+        let entries = try #require(validated.surfaces).wallFinishes.map(\.wallID)
+        #expect(entries.sorted { order.firstIndex(of: $0)! < order.firstIndex(of: $1)! } == entries)
+        // Validating again changes nothing.
+        #expect(try validated.validated() == validated)
+    }
+
+    @Test func aMergedWallsFinishIsReported() {
+        var room = makeRoom(outline: [
+            Vec2(x: 0, z: 0), Vec2(x: 0, z: 2.5), Vec2(x: 0, z: 5), Vec2(x: 4, z: 5), Vec2(x: 4, z: 0),
+        ])
+        room.surfaces = RoomSurfaces(wallFinishes: [WallFinish(wallID: "wall-2", finish: Self.green)])
+        let issues = room.normalized().issues
+        #expect(issues.map(\.path) == ["/surfaces/wallFinishes/0/wallID"])
+    }
+
+    @Test func ceilingPeakAnswerKeepsVersionThree() throws {
+        var room = Samples.room
+        room.surfaces = RoomSurfaces(floor: Self.oak)
+        let answered = try room.validated().answering(.ceilingPeak(nil))
+        #expect(answered.schemaVersion == 3)
+        #expect(try room.validated().answering(.ceilingPeak(3.3)).schemaVersion == 3)
+    }
+
+    @Test func roomWithSurfacesMatchesItsSchema() throws {
+        let data = try ContractCoding.encoder.encode(Samples.roomWithSurfaces)
+        let issues = JSONSchemaValidator.validate(
+            data, against: Room.jsonSchema, definitions: ContractSchemas.definitions)
+        #expect(issues.isEmpty, "\(issues)")
+        #expect(try Samples.roomWithSurfaces.validated() == Samples.roomWithSurfaces)
+    }
+}

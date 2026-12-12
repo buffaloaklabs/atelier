@@ -32,7 +32,7 @@ public enum ContractSchemas {
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
-            SurfaceFinish.self,
+            SurfaceFinish.self, WallFinish.self, RoomSurfaces.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -233,8 +233,9 @@ extension Room: SchemaDescribed {
                 "fixedFeatures": .array(items: FixedFeature.reference, minItems: nil),
                 "provenance": CaptureProvenance.reference,
                 "mainEntryID": .identifier,
+                "surfaces": RoomSurfaces.reference,
             ],
-            optional: ["mainEntryID", "ceilingPeakHeight"],
+            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces"],
             description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
     }
 }
@@ -972,6 +973,31 @@ extension SurfaceFinish: SchemaDescribed {
             description:
                 "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means "
                 + "the kind's default), a light reflectance value, a label, and where the color came from.")
+    }
+}
+
+extension WallFinish: SchemaDescribed {
+    public static let schemaName = "WallFinish"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["wallID": .identifier, "finish": SurfaceFinish.reference],
+            description: "One wall's own finish, where it differs from the walls as a whole.")
+    }
+}
+
+extension RoomSurfaces: SchemaDescribed {
+    public static let schemaName = "RoomSurfaces"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "floor": SurfaceFinish.reference,
+                "walls": SurfaceFinish.reference,
+                "wallFinishes": .array(items: WallFinish.reference, minItems: nil),
+            ],
+            optional: ["floor", "walls", "wallFinishes"],
+            description:
+                "A room's floor and wall finishes: on a room what is there, on a layout what it proposes instead. "
+                + "`walls` covers every wall without its own entry in `wallFinishes`, which lists walls in wall order.")
     }
 }
 
