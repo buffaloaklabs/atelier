@@ -92,34 +92,49 @@
         /// The custom agent's file: front matter that opts out of the default prompt sections, skills, rules,
         /// subagents, plugins and every built-in tool but `finish`, then the instructions as its prompt. `agy` ends a
         /// turn, and returns a `--json-schema` answer, through `finish`; an agent without it is reminded to call it
-        /// turn after turn (decision 715). `finish` reads and writes nothing.
-        static func agentDefinition(instructions: String) -> String {
-            """
-            ---
-            name: \(agentName)
-            description: Answers one prompt from its instructions, then finishes.
-            excludeDefaultComponents: true
-            tools: [finish]
-            skills: []
-            rules: []
-            agents: []
-            plugins: []
-            ---
-            \(instructions.isEmpty ? "You are a helpful assistant." : instructions)
+        /// turn after turn (decision 715). `finish` reads and writes nothing. With a schema, the prompt ends with it, since
+        /// Gemini answered `finish` in a shape of its own when only the tool carried it (decision 720).
+        static func agentDefinition(instructions: String, schema: String? = nil) -> String {
+            var prompt = instructions.isEmpty ? "You are a helpful assistant." : instructions
+            if let schema {
+                prompt += """
 
-            """
+
+                    Answer by calling `finish` once with arguments that match this JSON Schema, using exactly its \
+                    property names and shape:
+
+                    ```json
+                    \(schema)
+                    ```
+                    """
+            }
+            return """
+                ---
+                name: \(agentName)
+                description: Answers one prompt from its instructions, then finishes.
+                excludeDefaultComponents: true
+                tools: [finish]
+                skills: []
+                rules: []
+                agents: []
+                plugins: []
+                ---
+                \(prompt)
+
+                """
         }
 
         /// Writes the files `arguments(for:scratch:)` names into `scratch`.
         static func writeFiles(for request: CLIRequest, into scratch: URL) throws {
             let agents = scratch.appending(path: ".agents/agents")
             try FileManager.default.createDirectory(at: agents, withIntermediateDirectories: true)
-            try Data(agentDefinition(instructions: request.instructions).utf8)
+            // A lenient schema, which `finish` cannot refuse for a missing or null field: each refusal costs a whole
+            // turn (decision 718). `completed(_:schema:)` fills the answer in afterward.
+            let schema = request.schema.map(LenientSchema.lenient)
+            try Data(agentDefinition(instructions: request.instructions, schema: schema).utf8)
                 .write(to: agents.appending(path: "\(agentName).md"))
-            // A lenient schema, which `finish` cannot refuse for a missing, null or extra field: each refusal costs a
-            // whole turn (decision 718). `completed(_:schema:)` fills the answer in afterward.
-            if let schema = request.schema {
-                try Data(LenientSchema.lenient(schema).utf8).write(to: scratch.appending(path: "schema.json"))
+            if let schema {
+                try Data(schema.utf8).write(to: scratch.appending(path: "schema.json"))
             }
         }
 

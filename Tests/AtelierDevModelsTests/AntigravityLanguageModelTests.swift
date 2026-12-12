@@ -126,6 +126,15 @@
                 AntigravityLanguageModel.agentDefinition(instructions: "").contains("You are a helpful assistant."))
         }
 
+        /// The prompt ends with the schema `finish` checks, so the model answers in its names (decision 720).
+        @Test func theAgentsPromptEndsWithTheSchema() {
+            let schema = #"{"properties":{"color":{"type":["string","null"]}},"type":"object"}"#
+            let definition = AntigravityLanguageModel.agentDefinition(instructions: "You name colors.", schema: schema)
+            #expect(definition.contains("You name colors.\n\nAnswer by calling `finish` once"))
+            #expect(definition.hasSuffix("```json\n\(schema)\n```\n"))
+            #expect(!AntigravityLanguageModel.agentDefinition(instructions: "You name colors.").contains("```json"))
+        }
+
         @Test func imagesAreRefusedBeforeTheCLIRuns() async throws {
             let runner = FakeSubprocess(stdout: output(structured))
             let model = AntigravityLanguageModel(model: "gemini-4-neon-high", runner: runner, environment: [:])
