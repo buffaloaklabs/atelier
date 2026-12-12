@@ -151,16 +151,40 @@ public actor BakeoffCallLog {
         try append(line: Self.lineEncoder.encode(judgment), to: judgmentsURL)
     }
 
-    /// Appends `line` and a newline in one write.
+    /// Appends `line` and a newline in one write. A last line cut short by a crash is truncated away first, so the
+    /// new line never joins it.
     private func append(line: Data, to url: URL) throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         if !FileManager.default.fileExists(atPath: url.path) {
             FileManager.default.createFile(atPath: url.path, contents: nil)
         }
-        let handle = try FileHandle(forWritingTo: url)
+        let handle = try FileHandle(forUpdating: url)
         defer { try? handle.close() }
-        try handle.seekToEnd()
+        let end = try handle.seekToEnd()
+        if end > 0 {
+            try handle.seek(toOffset: end - 1)
+            if try handle.read(upToCount: 1) != Data("\n".utf8) {
+                try handle.seek(toOffset: 0)
+                let data = try handle.readToEnd() ?? Data()
+                let keep = data.lastIndex(of: UInt8(ascii: "\n")).map { UInt64($0 - data.startIndex) + 1 } ?? 0
+                try handle.truncate(atOffset: keep)
+            }
+            try handle.seekToEnd()
+        }
         try handle.write(contentsOf: line + Data("\n".utf8))
+    }
+
+    /// Holds an exclusive lock on the run's `.lock` file until the returned descriptor is closed; nil when another
+    /// invocation holds it.
+    public nonisolated func lock() throws -> Int32? {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let descriptor = open(folder.appending(path: ".lock").path, O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard descriptor >= 0 else { throw CocoaError(.fileWriteUnknown) }
+        guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
+            close(descriptor)
+            return nil
+        }
+        return descriptor
     }
 
     public nonisolated func calls() throws -> [BakeoffCall] { try Self.lines(callsURL) }

@@ -20,16 +20,19 @@ struct BakeoffReportTests {
         let arm3Precision = Dictionary(uniqueKeysWithValues: shipped.map { ($0, rate(arm3)) })
         var calls: [BakeoffCall] = []
         let base = Date(timeIntervalSince1970: 1_796_000_000)
+        let invocation = UUID()
         for index in 0..<Int(perHour) {
             let start = base.addingTimeInterval(Double(index) * 3600 / perHour)
             let id = UUID()
             calls.append(
                 BakeoffCall(
-                    id: id, invocation: id, phase: .started, itemID: "x\(index)", arm: .photoAndText, model: "pcc",
+                    id: id, invocation: invocation, phase: .started, itemID: "x\(index)", arm: .photoAndText,
+                    model: "pcc",
                     concurrency: 2, startedAt: start))
             calls.append(
                 BakeoffCall(
-                    id: id, invocation: id, phase: .ended, itemID: "x\(index)", arm: .photoAndText, model: "pcc",
+                    id: id, invocation: invocation, phase: .ended, itemID: "x\(index)", arm: .photoAndText,
+                    model: "pcc",
                     concurrency: 2, startedAt: start, endedAt: start, latencySeconds: 3))
         }
         // The last call ends an hour after the first started.

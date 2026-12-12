@@ -141,12 +141,14 @@ public enum BakeoffReport {
                 met: abo.flatMap { abo in models.isEmpty ? nil : models.allSatisfy { abo > $0 } },
                 numbers: "ABO's agreement with the owner \(format(abo)); the model arms' best-fit agreement "
                     + "\(models.map { format($0) }.joined(separator: ", "))"))
-        let pooled = [1, 2, 3].compactMap { results.arms[$0]?.pooledPrecision(over: shipped).value }
+        // An arm that judged but called nothing typical has no precision, and does not reach the bar either.
+        let pooled = [1, 2, 3].compactMap { results.arms[$0] }.map { $0.pooledPrecision(over: shipped).value }
         tests.append(
             GoTest(
                 name: "Stop and ask the owner",
-                met: pooled.isEmpty ? nil : pooled.allSatisfy { $0 < stopBar },
-                numbers: "pooled precision of typical by arm: \(pooled.map { format($0) }.joined(separator: ", ")); "
+                met: pooled.isEmpty ? nil : pooled.allSatisfy { ($0 ?? 0) < stopBar },
+                numbers: "pooled precision of typical by arm: "
+                    + "\(pooled.map { $0 == nil ? "none called typical" : format($0) }.joined(separator: ", ")); "
                     + "the bar \(format(stopBar))"))
         let taste = results.arms[5]?.taste?.value
         tests.append(
@@ -257,8 +259,12 @@ extension BakeoffResults {
     public static func compute(folder: BakeoffFolder, profiles: [DesignProfile]) throws -> BakeoffResults {
         let sample = try BakeoffSample.load(folder)
         let labels = try BakeoffLabels.load(folder)
-        let order = profiles.map(\.id)
-        let shipped = profiles.filter { $0.kind != .personal }.map(\.id)
+        // Each profile once: a personal profile that reuses a shipped profile's ID is that profile.
+        var seen: Set<String> = []
+        let order = profiles.map(\.id).filter { seen.insert($0).inserted }
+        // The four shipped profiles the design's go tests name (the style table's), not any profile an override adds.
+        let tableProfiles = Set(ABOStyleTable.entries.compactMap(\.profileID))
+        let shipped = profiles.filter { $0.kind != .personal && tableProfiles.contains($0.id) }.map(\.id)
         let personal = profiles.first { $0.kind == .personal }?.id
         let runNames = (try? FileManager.default.contentsOfDirectory(atPath: folder.runs.path))?.sorted() ?? []
         var runs: [(name: String, info: BakeoffRunInfo, log: BakeoffCallLog)] = []
@@ -298,9 +304,9 @@ extension BakeoffResults {
                 bestFit: BakeoffMetrics.bestFitAgreement(sets: sets, labels: labels),
                 kappa: BakeoffMetrics.kappa(pairs),
                 precision: Dictionary(
-                    uniqueKeysWithValues: order.map {
+                    order.map {
                         ($0, BakeoffMetrics.precisionOfTypical(profile: $0, typical: typical, labels: labels))
-                    }),
+                    }, uniquingKeysWith: { first, _ in first }),
                 aboAgreement: BakeoffMetrics.aboAgreement(sets: sets, sample: sample),
                 kind: BakeoffMetrics.kindAccuracy(judgments: found, sample: sample),
                 taste: number == 1
@@ -319,9 +325,9 @@ extension BakeoffResults {
             title: "Arm 4: ABO's labels", judged: aboSets.count,
             bestFit: BakeoffMetrics.bestFitAgreement(sets: aboSets, labels: labels),
             precision: Dictionary(
-                uniqueKeysWithValues: order.map {
+                order.map {
                     ($0, BakeoffMetrics.precisionOfTypical(profile: $0, typical: aboSets, labels: labels))
-                }))
+                }, uniquingKeysWith: { first, _ in first }))
         if FileManager.default.fileExists(atPath: folder.prints.path) {
             let prints = try ContractCoding.decoder.decode(BakeoffPrints.self, from: Data(contentsOf: folder.prints))
             arms[5] = ArmResult(

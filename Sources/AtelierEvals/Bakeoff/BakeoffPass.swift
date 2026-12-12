@@ -33,6 +33,8 @@ public struct BakeoffPassSummary: Sendable, Equatable {
     public var status: BakeoffPassStatus
     /// Products of the set still to judge.
     public var remaining: Int
+    /// Products of a photo arm skipped without a call because their photo did not read.
+    public var missingPhotos: Int = 0
 }
 
 public enum BakeoffPassError: Error, Equatable, CustomStringConvertible {
@@ -42,6 +44,10 @@ public enum BakeoffPassError: Error, Equatable, CustomStringConvertible {
     case noSampleRun(arm: BakeoffArm)
     /// `repeat` waits twenty hours after the `sample` run ended.
     case repeatTooSoon(until: Date)
+    /// Another invocation holds the run.
+    case runInUse(name: String)
+    /// The run was judged under another prompt: a profile, the override or the personal profile changed.
+    case changedPrompt(name: String)
     case unusable(path: String, reason: String)
 
     public var description: String {
@@ -52,6 +58,9 @@ public enum BakeoffPassError: Error, Equatable, CustomStringConvertible {
             "The repeat needs a finished sample run of the \(arm.rawValue) arm first."
         case .repeatTooSoon(let until):
             "The repeat waits 20 hours after the sample run ended: until \(until.formatted(.iso8601))."
+        case .runInUse(let name): "Another invocation is judging the run \(name); wait for it to end."
+        case .changedPrompt(let name):
+            "The run \(name) was judged under another prompt, since a profile changed; name a new run."
         case .unusable(let path, let reason): "\(path) cannot be used: \(reason)"
         }
     }
@@ -127,6 +136,14 @@ public struct BakeoffPass: Sendable {
     public func run() async throws -> BakeoffPassSummary {
         let log = self.log
         let promptHash = StyleJudgePrompt.hash(profiles: profiles)
+        let lock: Int32?
+        do {
+            lock = try log.lock()
+        } catch {
+            throw BakeoffPassError.unusable(path: log.folder.path, reason: String(describing: error))
+        }
+        guard let lock else { throw BakeoffPassError.runInUse(name: name) }
+        defer { close(lock) }
         var info: BakeoffRunInfo
         do {
             if let existing = try log.info() {
@@ -135,6 +152,7 @@ public struct BakeoffPass: Sendable {
                         name: name,
                         existing: "\(existing.arm.rawValue) on \(existing.model) over \(existing.set.rawValue)")
                 }
+                guard existing.promptHash == promptHash else { throw BakeoffPassError.changedPrompt(name: name) }
                 info = existing
             } else {
                 info = BakeoffRunInfo(
@@ -202,7 +220,13 @@ public struct BakeoffPass: Sendable {
                     while inFlight > 0 {
                         guard let (listing, outcome) = try await group.next() else { break }
                         inFlight -= 1
-                        guard let outcome else { continue }
+                        guard let outcome else {
+                            state.withLock {
+                                $0.missingPhotos += 1
+                                $0.calls -= 1
+                            }
+                            continue
+                        }
                         if let kind = outcome.errorKind {
                             state.withLock { $0.failed[kind, default: 0] += 1 }
                             if kind.isThrottle {
@@ -238,7 +262,7 @@ public struct BakeoffPass: Sendable {
         }
 
         // This invocation's calls go into the ledger, and the invocation is marked as counted.
-        let mine = (try? log.calls().filter { $0.invocation == invocation }) ?? []
+        let mine = try log.calls().filter { $0.invocation == invocation }
         let startedCalls = mine.filter { $0.phase == .started }
         let succeededIDs = Set(mine.filter { $0.phase == .ended && $0.errorKind == nil }.map(\.id))
         if !startedCalls.isEmpty {
@@ -258,16 +282,17 @@ public struct BakeoffPass: Sendable {
         let final = state.withLock { $0 }
         return BakeoffPassSummary(
             calls: startedCalls.count, succeeded: final.succeeded, failed: final.failed, status: status,
-            remaining: remaining)
+            remaining: remaining, missingPhotos: final.missingPhotos)
     }
 
-    /// One product's call: its `started` line, the judgment, its `ended` line and any judgment line. Nil when canceled
-    /// before the call began.
+    /// One product's call: its `started` line, the judgment, its `ended` line and any judgment line. Nil, with no call
+    /// and no line, when a photo arm's photo does not read: a photo arm never judges without its photo.
     private func judge(_ listing: BakeoffListing, invocation: UUID, log: BakeoffCallLog) async throws
         -> StyleJudgeOutcome?
     {
         try Task.checkCancellation()
         let photo = arm.withPhoto ? Self.photo(at: folder.photo(of: listing)) : nil
+        if arm.withPhoto && photo == nil { return nil }
         let product = JudgeProduct(
             itemID: listing.itemID, name: listing.name ?? "", brand: listing.brand ?? "",
             bulletText: listing.bulletPoints.joined(separator: " "), photo: photo?.image)
@@ -282,14 +307,16 @@ public struct BakeoffPass: Sendable {
         call.latencySeconds = outcome.record.latencySeconds
         call.inputTokens = outcome.record.inputTokens
         call.outputTokens = outcome.record.outputTokens
-        call.errorKind = Task.isCancelled && outcome.judgment == nil ? (outcome.errorKind ?? .other) : outcome.errorKind
+        // A call cut short by Ctrl-C is retried on resume, never refused as an answer failure.
+        call.errorKind = Task.isCancelled && outcome.judgment == nil ? .other : outcome.errorKind
         try await log.append(call)
         if let judgment = outcome.judgment {
             try await log.append(
                 BakeoffJudgmentLine(
                     itemID: listing.itemID, judgment: judgment, promptVersion: StyleJudgePrompt.version,
                     promptHash: StyleJudgePrompt.hash(profiles: profiles),
-                    profileVersions: Dictionary(uniqueKeysWithValues: profiles.map { ($0.id, $0.version) }),
+                    profileVersions: Dictionary(
+                        profiles.map { ($0.id, $0.version) }, uniquingKeysWith: { first, _ in first }),
                     photoSHA256: photo?.digest, model: modelName, date: call.endedAt ?? now()))
         }
         if Task.isCancelled { throw CancellationError() }
@@ -327,6 +354,7 @@ private struct PassState {
     var calls = 0
     var succeeded = 0
     var failed: [JudgeErrorKind: Int] = [:]
+    var missingPhotos = 0
 }
 
 extension Duration {

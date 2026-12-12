@@ -35,15 +35,17 @@ struct BakeoffPassTests {
             clock = Shared(Date(timeIntervalSince1970: 1_796_000_000))
             try folder.write(BakeoffTestSupport.sample, to: folder.sample)
             try folder.write(Array(BakeoffTestSupport.sample.products.prefix(5).map(\.listing)), to: folder.throughput)
+            try BakeoffTestSupport.drawPhotos(in: folder)
         }
 
         func pass(
             _ model: ScriptedLanguageModel, name: String = "run", set: BakeoffSet = .sample, concurrency: Int = 1,
+            profiles: [DesignProfile] = BakeoffTestSupport.profiles,
             limit: Int? = nil, maximumDuration: Duration? = nil, advance: TimeInterval = 0
         ) -> BakeoffPass {
             BakeoffPass(
                 folder: folder, name: name, arm: .photoAndText, set: set, model: model, modelName: "pcc",
-                billing: .privateCloudCompute, concurrency: concurrency, profiles: BakeoffTestSupport.profiles,
+                billing: .privateCloudCompute, concurrency: concurrency, profiles: profiles,
                 ledger: ledger, limit: limit, maximumDuration: maximumDuration,
                 sleep: { [sleeps] duration in sleeps.withLock { $0.append(duration) } },
                 now: { [clock] in
@@ -83,7 +85,7 @@ struct BakeoffPassTests {
         let judgments = try log.judgments()
         #expect(Set(judgments.map(\.itemID)).count == 240)
         #expect(judgments.count == 240)
-        #expect(judgments.allSatisfy { $0.photoSHA256 == nil && $0.promptHash.count == 64 })
+        #expect(judgments.allSatisfy { $0.photoSHA256?.count == 64 && $0.promptHash.count == 64 })
         #expect(try log.calls().count == 480)
         #expect(try log.info()?.finishedAt != nil)
         // Run again: nothing left to judge.
@@ -195,6 +197,58 @@ struct BakeoffPassTests {
         // Never again.
         _ = try await setup.pass(Self.always { _ in .text(Self.answer) }, limit: 1).run()
         #expect(try await setup.ledger.privateCloudComputeCallsUsed == 6)
+    }
+
+    @Test func missingPhotoIsSkippedWithoutACall() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let first = BakeoffTestSupport.sample.products.min { $0.labelOrder < $1.labelOrder }!.listing
+        try FileManager.default.removeItem(at: setup.folder.photo(of: first))
+        let model = Self.always { _ in .text(Self.answer) }
+        let summary = try await setup.pass(model).run()
+        #expect(summary.missingPhotos == 1)
+        #expect(summary.calls == 239)
+        #expect(summary.status == .incomplete)
+        #expect(model.requests.allSatisfy { $0.imageCount == 1 })
+        #expect(try setup.pass(model).log.calls().allSatisfy { $0.itemID != first.itemID })
+    }
+
+    @Test func aTornLastLineIsCutBeforeTheNextAppend() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let log = setup.pass(Self.always { _ in .text(Self.answer) }).log
+        _ = try await setup.pass(Self.always { _ in .text(Self.answer) }, limit: 2).run()
+        let handle = try FileHandle(forWritingTo: log.callsURL)
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data(#"{"id": "cut sho"#.utf8))
+        try handle.close()
+        _ = try await setup.pass(Self.always { _ in .text(Self.answer) }, limit: 2).run()
+        #expect(try log.calls().count == 8)
+        #expect(try await setup.ledger.privateCloudComputeCallsUsed == 4)
+        _ = try await setup.pass(Self.always { _ in .text(Self.answer) }, limit: 1).run()
+        #expect(try log.calls().count == 10)
+    }
+
+    @Test func aSecondInvocationOfARunIsRefused() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let log = setup.pass(Self.always { _ in .text(Self.answer) }).log
+        let held = try #require(try log.lock())
+        defer { close(held) }
+        await #expect(throws: BakeoffPassError.runInUse(name: "run")) {
+            _ = try await setup.pass(Self.always { _ in .text(Self.answer) }).run()
+        }
+    }
+
+    @Test func aChangedPromptIsRefusedOnResume() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        _ = try await setup.pass(Self.always { _ in .text(Self.answer) }, limit: 1).run()
+        var changed = BakeoffTestSupport.profiles
+        changed[0].version += 1
+        await #expect(throws: BakeoffPassError.changedPrompt(name: "run")) {
+            _ = try await setup.pass(Self.always { _ in .text(Self.answer) }, profiles: changed).run()
+        }
     }
 
     @Test func limitAndHoursStopThePass() async throws {

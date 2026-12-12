@@ -96,6 +96,17 @@ struct BakeoffMetricsTests {
         #expect(BakeoffMetrics.tasteTopThird(scores: scores, labels: labels) == Rate(successes: 1, trials: 2))
     }
 
+    @Test func tiesAtTheEdgeShareTheTopThird() {
+        // Six products, two places; four tie at the top, two of them "would consider": one expected in the top third.
+        let scores = ["a": 1.0, "b": 1.0, "c": 1.0, "d": 1.0, "e": 0.0, "f": 0.0]
+        let labels = [
+            "a": Self.label("a", nil, taste: .wouldConsider), "b": Self.label("b", nil, taste: .neutral),
+            "c": Self.label("c", nil, taste: .neutral), "d": Self.label("d", nil, taste: .wouldConsider),
+            "e": Self.label("e", nil, taste: .wouldNot), "f": Self.label("f", nil, taste: .wouldNot),
+        ]
+        #expect(BakeoffMetrics.tasteTopThird(scores: scores, labels: labels) == Rate(successes: 1, trials: 2))
+    }
+
     @Test func printScoresLeaveOneOut() {
         let prints: [String: [Float]] = ["1": [0, 0], "2": [0, 1], "3": [5, 5]]
         let labels = [
@@ -109,12 +120,13 @@ struct BakeoffMetricsTests {
     }
 
     static func call(
-        _ index: Int, start: TimeInterval, latency: Double, error: JudgeErrorKind? = nil
+        _ index: Int, start: TimeInterval, latency: Double, error: JudgeErrorKind? = nil, invocation: Int = 1
     ) -> [BakeoffCall] {
         let id = UUID()
         let base = Date(timeIntervalSince1970: 1_796_000_000)
         let started = BakeoffCall(
-            id: id, invocation: UUID(uuidString: "00000000-0000-0000-0000-000000000001")!, phase: .started,
+            id: id, invocation: UUID(uuidString: String(format: "00000000-0000-0000-0000-%012d", invocation))!,
+            phase: .started,
             itemID: "item-\(index)", arm: .photoAndText, model: "pcc", concurrency: 1,
             startedAt: base.addingTimeInterval(start))
         var ended = started
@@ -133,7 +145,8 @@ struct BakeoffMetricsTests {
         #expect(throughput.judged == 20)
         #expect(throughput.medianLatency == 10)
         #expect(throughput.p95Latency == 19)
-        #expect(throughput.callsPerHourByWindow == [80])
+        // One window, cut short at 210 s, scaled by its own length.
+        #expect(throughput.callsPerHourByWindow == [20 / (210.0 / 3600)])
         #expect(throughput.recovered == nil)
     }
 
@@ -156,6 +169,18 @@ struct BakeoffMetricsTests {
         let throughput = BakeoffMetrics.throughput(calls)
         #expect(abs((throughput.sustainedPerHour ?? 0) - 120) < 1e-9)
         #expect(abs((throughput.projectedHours(for: 10_000) ?? 0) - 10_000.0 / 120) < 1e-9)
-        #expect(throughput.callsPerHourByWindow.count == 5)
+        #expect(throughput.callsPerHourByWindow.count == 4)
+    }
+
+    @Test func theGapBetweenInvocationsIsNotRunningTime() {
+        // Two invocations of 60 judgments in half an hour each, ten hours apart: 120 an hour, not about 11.
+        var calls: [BakeoffCall] = []
+        for index in 0..<60 { calls += Self.call(index, start: Double(index) * 30, latency: 30) }
+        for index in 0..<60 {
+            calls += Self.call(60 + index, start: 36_000 + Double(index) * 30, latency: 30, invocation: 2)
+        }
+        let throughput = BakeoffMetrics.throughput(calls)
+        #expect(abs((throughput.sustainedPerHour ?? 0) - 120) < 1e-9)
+        #expect(throughput.callsPerHourByWindow == [120, 120, 120, 120])
     }
 }

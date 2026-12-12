@@ -404,6 +404,11 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                     "\(name): \(summary.calls) calls, \(summary.succeeded) judged, "
                         + "\(failures.isEmpty ? "no failures" : failures); \(summary.remaining) products left. "
                         + "Status: \(summary.status.rawValue).")
+                if summary.missingPhotos > 0 {
+                    console.output(
+                        "\(summary.missingPhotos) products skipped without a call: their photo under "
+                            + "\(folder.photos.path) does not read. They stay unjudged until their photos read again.")
+                }
                 switch summary.status {
                 case .finished, .stoppedAtLimit, .stoppedAtTime, .incomplete: return
                 case .throttled: throw ExitCode(3)

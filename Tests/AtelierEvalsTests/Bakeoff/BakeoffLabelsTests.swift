@@ -86,6 +86,23 @@ struct BakeoffLabelsTests {
         #expect(try BakeoffLabels.load(folder).isEmpty)
     }
 
+    @Test func importRefusesATasteMarkWithoutABestFit() throws {
+        let folder = try BakeoffTestSupport.folder()
+        defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
+        #expect(throws: BakeoffLabelsError.self) {
+            try Self.importing(
+                [
+                    {
+                        var damaged = LabelExport(
+                            itemID: item(0), bestFit: "japandi", taste: .neutral, notes: "", labeledAt: Date())
+                        damaged.bestFit = nil
+                        return damaged
+                    }()
+                ], folder: folder, sample: sample)
+        }
+        #expect(try BakeoffLabels.load(folder).isEmpty)
+    }
+
     @Test func importRefusesAnUnknownProfile() throws {
         let folder = try BakeoffTestSupport.folder()
         defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }

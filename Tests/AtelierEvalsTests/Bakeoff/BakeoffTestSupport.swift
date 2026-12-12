@@ -1,5 +1,8 @@
 import AtelierCore
+import CoreGraphics
 import Foundation
+import ImageIO
+import UniformTypeIdentifiers
 
 @testable import AtelierEvals
 
@@ -30,5 +33,25 @@ enum BakeoffTestSupport {
     /// A fresh bake-off folder in a temporary data directory; the caller removes `folder.dataDirectory`.
     static func folder() throws -> BakeoffFolder {
         BakeoffFolder(dataDirectory: try temporaryDirectory())
+    }
+
+    /// A small made-up photo, drawn as a PNG.
+    static let photoData: Data = {
+        let context = CGContext(
+            data: nil, width: 8, height: 8, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        context.setFillColor(red: 0.4, green: 0.6, blue: 0.3, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: 8, height: 8))
+        let data = NSMutableData()
+        let destination = CGImageDestinationCreateWithData(data, UTType.png.identifier as CFString, 1, nil)!
+        CGImageDestinationAddImage(destination, context.makeImage()!, nil)
+        CGImageDestinationFinalize(destination)
+        return data as Data
+    }()
+
+    /// Writes `photoData` as each sampled product's photo in `folder`.
+    static func drawPhotos(in folder: BakeoffFolder) throws {
+        try FileManager.default.createDirectory(at: folder.photos, withIntermediateDirectories: true)
+        for product in sample.products { try photoData.write(to: folder.photo(of: product.listing)) }
     }
 }

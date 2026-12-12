@@ -181,13 +181,24 @@ public enum BakeoffMetrics {
         return rate
     }
 
-    /// Of the owner's "would consider" products with a score, the share in the top third by score (ties by item ID).
+    /// Of the owner's "would consider" products with a score, the share in the top third by score. Products tied at the
+    /// edge of the top third share its last places: each counts by the share of the tie that fits, the expected count
+    /// under a random order of the ties, rounded to a whole product, so the result never depends on item IDs.
     public static func tasteTopThird(scores: [String: Double], labels: [String: OwnerLabel]) -> Rate {
         let scored = labels.values.filter { $0.taste != nil && scores[$0.itemID] != nil }
-            .sorted { (scores[$0.itemID]!, $1.itemID) > (scores[$1.itemID]!, $0.itemID) }
-        let top = Set(scored.prefix(Int((Double(scored.count) / 3).rounded(.up))).map(\.itemID))
         let considered = scored.filter { $0.taste == .wouldConsider }
-        return Rate(successes: considered.filter { top.contains($0.itemID) }.count, trials: considered.count)
+        let places = Int((Double(scored.count) / 3).rounded(.up))
+        guard places > 0 else { return Rate(successes: 0, trials: considered.count) }
+        let ranked = scored.map { scores[$0.itemID]! }.sorted(by: >)
+        let edge = ranked[places - 1]
+        let above = ranked.filter { $0 > edge }.count
+        let tied = ranked.filter { $0 == edge }.count
+        let share = Double(places - above) / Double(tied)
+        let expected = considered.reduce(0.0) { total, label in
+            let score = scores[label.itemID]!
+            return total + (score > edge ? 1 : score == edge ? share : 0)
+        }
+        return Rate(successes: Int(expected.rounded()), trials: considered.count)
     }
 
     /// Arm 1's taste score: the personal profile's verdict when there is one, else the best verdict across the
@@ -246,16 +257,31 @@ public enum BakeoffMetrics {
             callsPerHourByWindow: [], sustainedPerHour: nil, errorsPerHundred: [:], firstThrottleAfter: nil,
             throttleLasted: nil, recovered: nil)
         guard let first = started.map(\.startedAt).min() else { return throughput }
-        let last = ended.compactMap(\.endedAt).max() ?? first
+        // Each invocation's own span, so the idle time between a stop and its resume is not counted as running.
         let window: TimeInterval = 15 * 60
-        let windows = Int((last.timeIntervalSince(first) / window).rounded(.down)) + 1
-        var counts = Array(repeating: 0, count: max(windows, 1))
-        for call in started {
-            let index = min(Int(call.startedAt.timeIntervalSince(first) / window), counts.count - 1)
-            counts[index] += 1
+        var activeSeconds: TimeInterval = 0
+        let byInvocation = Dictionary(grouping: calls, by: \.invocation).values.sorted {
+            ($0.map(\.startedAt).min() ?? first) < ($1.map(\.startedAt).min() ?? first)
         }
-        throughput.callsPerHourByWindow = counts.map { Double($0) * 4 }
-        let hours = last.timeIntervalSince(first) / 3600
+        for invocationCalls in byInvocation {
+            let starts = invocationCalls.filter { $0.phase == .started }.map(\.startedAt)
+            guard let start = starts.min() else { continue }
+            let end = max(invocationCalls.compactMap(\.endedAt).max() ?? start, starts.max() ?? start)
+            let span = end.timeIntervalSince(start)
+            activeSeconds += span
+            // Calls per hour in each 15-minute window; a last window cut short is scaled by its own length.
+            let windows = max(Int((span / window).rounded(.up)), 1)
+            var counts = Array(repeating: 0, count: windows)
+            for begun in starts {
+                counts[min(Int(begun.timeIntervalSince(start) / window), windows - 1)] += 1
+            }
+            for (index, count) in counts.enumerated() {
+                let length = min(window, span - Double(index) * window)
+                let hours = (index == windows - 1 && length > 0 ? length : window) / 3600
+                throughput.callsPerHourByWindow.append(Double(count) / hours)
+            }
+        }
+        let hours = activeSeconds / 3600
         if hours > 0 { throughput.sustainedPerHour = Double(judged.count) / hours }
         if !started.isEmpty {
             var kinds: [JudgeErrorKind: Int] = [:]

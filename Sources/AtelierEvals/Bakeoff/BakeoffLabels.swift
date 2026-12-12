@@ -113,6 +113,10 @@ public enum BakeoffLabels {
         let sampled = Set(sample.products.map(\.listing.itemID))
         for entry in entries {
             guard sampled.contains(entry.itemID) else { throw .unknownProduct(itemID: entry.itemID) }
+            // The page writes "none" for None of these; a taste mark without a best fit is a damaged file.
+            if entry.taste != nil, entry.bestFit == nil {
+                throw .unreadable(path: url.path, reason: "\(entry.itemID) has a taste mark but no best fit")
+            }
             if let bestFit = entry.bestFit, bestFit != LabelExport.noneOfThese, !profileIDs.contains(bestFit) {
                 throw .unknownProfile(id: bestFit)
             }
