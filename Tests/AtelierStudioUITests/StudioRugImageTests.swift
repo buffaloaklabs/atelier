@@ -199,5 +199,54 @@
             #expect(model.pieceSheetImageNote == "The rug's model is drawn, so this image is kept but not shown.")
             #expect(try catalogPiece(piece.id)?.surfaceImage != nil)
         }
+
+        // MARK: The canvas (decision 828)
+
+        @Test func rugImagesSkipsAPieceWithAModel() async throws {
+            let model = try await openGood()
+            let piece = try await rugWithAPiece(model, model: true)
+            await model.setRugImage(from: .file(try drawnPNG()))
+            #expect(try catalogPiece(piece.id)?.surfaceImage != nil)
+            let layout = try #require(model.session?.layout)
+            #expect(model.rugImages(for: layout).isEmpty)
+        }
+
+        @Test func everyLayoutWithThePieceShowsIt() async throws {
+            let model = try await openGood()
+            let piece = try await rugWithAPiece(model)
+            await model.setRugImage(from: .file(try drawnPNG()))
+            let image = try #require(model.selectedRugImage)
+            let store = try house.store(forRoom: "living-rect")
+            for variant in ["good", "no-lamps"] {
+                var layout = try store.layout(variant: variant)
+                let index = try #require(layout.items.firstIndex { $0.id == "rug-1" })
+                layout.items[index].pieceID = piece.id
+                #expect(model.rugImages(for: layout) == ["rug-1": image], "\(variant)")
+            }
+        }
+
+        @Test func aMissingImageAsksTheCloudOnce() async throws {
+            let model = try await openGood()
+            let cloud = StandInCloudFiles()
+            model.houseCloud = cloud
+            let piece = try await rugWithAPiece(model)
+            let absent = SurfaceImage(digest: String(repeating: "5", count: 64), fileExtension: .png)
+            try PieceCatalog(house: house).setSurfaceImage(absent, of: piece.id)
+            model.reloadPieces(readingPlacements: false)
+            for _ in 0..<3 {
+                #expect(model.canvasRugImages().isEmpty)
+                await model.waitForSurfaceImages()
+            }
+            #expect(cloud.downloaded == [house.url.appending(path: "images")])
+        }
+
+        @Test func aStoredImageIsDrawnOnTheCanvas() async throws {
+            let model = try await openGood()
+            _ = try await rugWithAPiece(model)
+            await model.setRugImage(from: .file(try drawnPNG()))
+            await model.prepareSurfaceImages()
+            let drawn = try #require(model.canvasRugImages()["rug-1"])
+            #expect(drawn.image.width == 8 && drawn.quarterTurns == 0 && drawn.item.id == "rug-1")
+        }
     }
 #endif

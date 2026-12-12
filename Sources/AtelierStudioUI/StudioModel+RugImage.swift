@@ -93,6 +93,81 @@
             reloadPieces(readingPlacements: false)
         }
 
+        // MARK: The canvas (decision 828)
+
+        /// Each rug item's image in `layout`, by item ID: the image of the piece it names, when that piece has one and
+        /// no model, since a model is drawn in its place.
+        func rugImages(for layout: Layout) -> [String: SurfaceImage] {
+            let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            var images: [String: SurfaceImage] = [:]
+            for item in layout.items where item.kind == .rug {
+                guard let pieceID = item.pieceID, let piece = byID[pieceID], piece.modelFile == nil,
+                    let image = piece.surfaceImage
+                else { continue }
+                images[item.id] = image
+            }
+            return images
+        }
+
+        /// The rugs' images the main canvas draws, for the layout the drawn scene shows: each decoded one; one still
+        /// decoding is left out until it is, and a missing one draws its rug plainly and asks iCloud Drive for
+        /// `images/` once per file this launch, then is tried again.
+        func canvasRugImages() -> [String: PlanCanvas.RugImage] {
+            guard let layout = dragSceneLayout ?? session?.layout else { return [:] }
+            var drawn: [String: PlanCanvas.RugImage] = [:]
+            for (id, image) in rugImages(for: layout) {
+                guard let item = layout.item(id) else { continue }
+                if let decoded = surfaceImageCache.image(for: image, in: surfaceImageLibrary) {
+                    drawn[id] = PlanCanvas.RugImage(image: decoded, quarterTurns: image.quarterTurns, item: item)
+                } else if surfaceImageCache.isMissing(image) {
+                    askForImage(image)
+                }
+            }
+            return drawn
+        }
+
+        /// Asks iCloud Drive for `images/` when `image` was not asked for this launch, then lets the cache try it again.
+        private func askForImage(_ image: SurfaceImage) {
+            guard imagesAskedFor.insert(image.fileName).inserted else { return }
+            let cloud = houseCloud
+            let folder = surfaceImageLibrary.url
+            imageDownloads.append(
+                Task {
+                    try? await cloud.download(folder)
+                    surfaceImageCache.forgetMissing(image)
+                })
+        }
+
+        /// Waits for the images' decodes and iCloud asks started so far, and the decodes those lead to.
+        func waitForSurfaceImages() async {
+            while true {
+                await surfaceImageCache.waitForDecodes()
+                guard !imageDownloads.isEmpty else { return }
+                let started = imageDownloads
+                imageDownloads = []
+                for download in started { await download.value }
+            }
+        }
+
+        /// Starts decoding every image the window shows now, the canvas's rugs and the open sheets', and waits for
+        /// them, for `--screenshot`.
+        func prepareSurfaceImages() async {
+            var shown: [SurfaceImage] = []
+            if let state = finishSheet {
+                let surfaces = state.target == .room ? roomSurfaces : proposedSurfaces
+                shown += [surfaces?.walls?.image].compactMap { $0 }
+                shown += surfaces?.wallFinishes.compactMap(\.finish.image) ?? []
+            }
+            if let image = pieceSheet?.surfaceImage { shown.append(image) }
+            if let image = selectedRugImage { shown.append(image) }
+            for image in shown { _ = surfaceImageCache.image(for: image, in: surfaceImageLibrary) }
+            _ = canvasRugImages()
+            await waitForSurfaceImages()
+            // A missing file asked for again after the download: its second look.
+            _ = canvasRugImages()
+            await waitForSurfaceImages()
+        }
+
         // MARK: The piece sheet
 
         /// What the piece sheet says under its image: the rug's model is drawn in its place.

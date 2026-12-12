@@ -877,6 +877,8 @@
             await pendingEdit?.value
             StudioLaunch.watchdog?.reached("drawing the piece sheet's model")
             await model?.waitForPieceSheetPreview()
+            StudioLaunch.watchdog?.reached("decoding the walls' and rugs' images")
+            await model?.prepareSurfaceImages()
             // The window draws its plans once more, at the text scale its canvas was fitted at (decision 420).
             StudioLaunch.watchdog?.reached("choosing the canvas's text scale")
             if let problem = await model?.waitForFirstCanvasTextScale() {
