@@ -58,6 +58,11 @@
                     if let model = launch.model { HouseFolderPanel.open(model) }
                 }
                 .disabled(launch.model?.canSwitchHouse != true)
+                // The house folders opened on this Mac, and the house on this Mac (decision 812).
+                Menu("Open Recent House") {
+                    if let model = launch.model { RecentHouseMenu(model: model) }
+                }
+                .disabled(launch.model == nil)
                 // The selected room, after its confirmation (decision 720).
                 Button("Delete Room…") { launch.model?.requestSelectedRoomDeletion() }
                     .disabled(launch.model?.canDeleteSelectedRoom != true)
@@ -211,6 +216,37 @@
                 get: { model.activeVariant },
                 set: { name in
                     if let name, name != model.activeVariant { model.selectVariant(name) }
+                })
+        }
+    }
+
+    /// File > Open Recent House (decision 812): each house folder opened on this Mac by its house's name, most recent
+    /// first, the path in its tooltip, the house shown checked; one that can't be opened now is off, its tooltip saying
+    /// why. Then "This Mac's House", then Clear Menu, which empties the list and keeps the house shown.
+    struct RecentHouseMenu: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            ForEach(model.recentHouseEntries) { entry in
+                let current = model.isCurrentHouse(entry)
+                Toggle(entry.name, isOn: chosen(current) { await model.openRecentHouse(entry) })
+                    .disabled(current || !entry.isAvailable || !model.canSwitchHouse)
+                    .help(entry.unavailableReason.map { "\(entry.path)\n\($0)" } ?? entry.path)
+            }
+            if !model.recentHouseEntries.isEmpty { Divider() }
+            Toggle("This Mac's House", isOn: chosen(model.showsThisMacsHouse) { await model.openThisMacsHouse() })
+                .disabled(model.showsThisMacsHouse || model.thisMacsHouseURL == nil || !model.canSwitchHouse)
+            Divider()
+            Button("Clear Menu") { model.clearRecentHouses() }
+                .disabled(model.recentHouseEntries.isEmpty)
+        }
+
+        /// A checkmark on the house shown; choosing another runs `open`.
+        private func chosen(_ isCurrent: Bool, _ open: @escaping @MainActor () async -> Void) -> Binding<Bool> {
+            Binding(
+                get: { isCurrent },
+                set: { isOn in
+                    if isOn && !isCurrent { Task { await open() } }
                 })
         }
     }

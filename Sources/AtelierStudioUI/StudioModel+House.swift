@@ -65,6 +65,7 @@
                 houseName = written
                 houseRenameError = nil
                 houseRename = nil
+                rememberRecentHouse()
                 return true
             case .failure(let error):
                 // In the sheet, which covers the inspector's notices (the review's M2).

@@ -1,6 +1,6 @@
 # Sharing the house through iCloud Drive
 
-These are the owner's steps for keeping the house in an iCloud Drive folder shared with a partner, so both Macs open the same rooms, layouts and pieces (decisions 750 to 757 and 810). Each Mac keeps its own local model catalog, call ledger, eval runs, style photos, Settings and Tripo key.
+These are the owner's steps for keeping the house in an iCloud Drive folder shared with a partner, so both Macs open the same rooms, layouts and pieces (decisions 750 to 757, 810 and 812). Each Mac keeps its own local model catalog, call ledger, eval runs, style photos, Settings and Tripo key.
 
 ## On the owner's Mac
 
@@ -17,6 +17,10 @@ The first launch of a build with this container can take a moment before iCloud 
 2. Right-click the folder and choose **Keep Downloaded**.
 3. Install Drawing Room from the build the owner shared, and open it. It opens an empty house of its own first.
 4. Choose **File > Open House Folder…** and pick the shared folder. The window says "Downloading from iCloud…" until every file is on the Mac, then opens the house. Drawing Room remembers the folder on this Mac.
+
+## Switching houses
+
+- **File > Open Recent House** lists the house folders opened on this Mac, most recent first, by the house's name; hover over one to see its folder. Choosing one opens it as Open House Folder… does. **This Mac's House** opens the house kept in `~/Library/Application Support/Atelier/house` and makes it the one Drawing Room opens at launch. A folder that can't be found stays in the menu, dimmed, until **Clear Menu**, which empties the list and leaves the house that is open (decision 812).
 
 ## How the two Macs work together
 

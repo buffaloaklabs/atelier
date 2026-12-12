@@ -98,7 +98,7 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           house), `PieceDeletion` and `PieceDeletionText` (a piece deleted, its items made plain, and the
                           confirmation's words; decisions 660 to 665), `RoomDeletion` (`House.removeRoom`'s seam to the Trash, `Trashing`,
                           `SystemTrash` and `StandInTrash`, and `RoomDeletionText`; decisions 720 to 724), the shared house (decisions 750 to
-                          755): `HouseLocation` (the house's folder chosen per Mac, a bookmark in the app's defaults), `HouseMove`
+                          755): `HouseLocation` (the house's folder chosen per Mac, a bookmark in the app's defaults), `RecentHouses` (the house folders opened on this Mac, for File > Open Recent House; decision 812), `HouseMove`
                           (the house copied into an empty folder, verified), `AppCloudContainer` (Drawing Room's own iCloud
                           Drive folder, `SystemAppCloudContainer` and `StandInAppCloudContainer`, and `HouseFolderPanelStart`,
                           where Move House to Folder… opens; decision 810), `ConflictCopies` (iCloud's `<stem> <n>.<ext>` copies,
@@ -148,8 +148,8 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           question; `StudioModel+Vision`, Send to Vision Pro and Export USDZ…; `StudioModel+House`,
                           Rename House, with `RenameHouseSheet`; `StudioModel+DeleteRoom`, Delete Room…, with
                           `RoomDeletionDialog` in `Sidebar`; `StudioModel+SharedHouse`, another Mac's changes read again,
-                          Move House to Folder… and Open House Folder…, with `ConflictCopyRow` in `Sidebar` and
-                          `HouseFolderPanel` in `ImportsSection`), `SendSheet` (the Send sheet and Export USDZ…'s panel), `SpatialPreviewSending` (the send's seam:
+                          Move House to Folder…, Open House Folder… and Open Recent House, with `ConflictCopyRow` in
+                          `Sidebar`, `HouseFolderPanel` in `ImportsSection` and `RecentHouseMenu` in `StudioCommands`), `SendSheet` (the Send sheet and Export USDZ…'s panel), `SpatialPreviewSending` (the send's seam:
                           `LiveSpatialPreview`, the remembered Vision Pro, and `StandInSpatialPreview`),
                           `StudioAppDelegate` (quitting or closing the window during a run, the one public
                           type besides `StudioApp` and `StudioServices`), `PiecesSection` (the
