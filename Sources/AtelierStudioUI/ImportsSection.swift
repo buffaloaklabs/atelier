@@ -97,4 +97,39 @@
             Task { await model.importFile(at: url) }
         }
     }
+
+    /// The folder panels of File > Move House to Folder… and Open House Folder… (decision 755).
+    enum HouseFolderPanel {
+        /// An empty folder for the house, which the panel can make.
+        @MainActor static func move(_ model: StudioModel) {
+            guard model.canSwitchHouse else { return }
+            let panel = NSOpenPanel()
+            panel.title = "Move House to Folder"
+            panel.message =
+                "Choose an empty folder for the house, such as one shared in iCloud Drive. The house is copied there, "
+                + "and its old folder is left for you to delete."
+            panel.prompt = "Move House"
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = true
+            panel.allowsMultipleSelection = false
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            Task { await model.moveHouse(to: url) }
+        }
+
+        /// A folder holding a house, such as one another Mac shares in iCloud Drive.
+        @MainActor static func open(_ model: StudioModel) {
+            guard model.canSwitchHouse else { return }
+            let panel = NSOpenPanel()
+            panel.title = "Open House Folder"
+            panel.message = "Choose a folder holding a house, such as one shared with you in iCloud Drive."
+            panel.prompt = "Open House"
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.canCreateDirectories = false
+            panel.allowsMultipleSelection = false
+            guard panel.runModal() == .OK, let url = panel.url else { return }
+            Task { await model.openHouseFolder(url) }
+        }
+    }
 #endif

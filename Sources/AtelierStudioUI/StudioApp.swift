@@ -32,6 +32,12 @@
         /// Makes the anchored viewer over the link, from `AtelierStudioModels` (decision 526); `nil` leaves the
         /// stand-in that refuses.
         public var makeAnchoredViewer: (@MainActor @Sendable () -> any AnchoredViewerSending)?
+        /// A shared house's live parts (decisions 753 to 755): iCloud's downloads, the file coordinator every write into
+        /// the house goes through, and the watcher of the house's folder. `nil` downloads nothing, coordinates nothing
+        /// and watches nothing.
+        public var cloudFiles: (any CloudFiles)?
+        public var fileCoordinator: (any FileCoordinating)?
+        public var makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -40,8 +46,13 @@
             killChildProcesses: @escaping @Sendable () -> Void = {},
             captureProcessor: (any CaptureProcessing)? = nil, listing: ListingServices? = nil,
             secrets: (any SecretStore)? = nil, listingInbox: URL? = nil,
-            makeAnchoredViewer: (@MainActor @Sendable () -> any AnchoredViewerSending)? = nil
+            makeAnchoredViewer: (@MainActor @Sendable () -> any AnchoredViewerSending)? = nil,
+            cloudFiles: (any CloudFiles)? = nil, fileCoordinator: (any FileCoordinating)? = nil,
+            makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil
         ) {
+            self.cloudFiles = cloudFiles
+            self.fileCoordinator = fileCoordinator
+            self.makeHouseWatcher = makeHouseWatcher
             self.makeAnchoredViewer = makeAnchoredViewer
             self.secrets = secrets
             self.listingInbox = listingInbox
@@ -171,239 +182,301 @@
             if options.screenshot != nil {
                 StudioLaunch.watchdog?.reached("opening the house, before the window opened")
             }
+            let location = HouseLocation(defaults: .standard)
+            let source = options.houseSource(location: location)
+            if case .chosen(let url) = source {
+                // A house in a chosen folder may be in iCloud: downloaded first, the window saying so (decision 755).
+                isDownloading = true
+                Task { await self.openChosen(url, location: location) }
+                return
+            }
             do {
-                let model = try StudioLaunch.open(options)
-                self.model = model
-                if let itemID = options.selectItem { model.selectedItemID = itemID }
-                if let itemIDs = options.selectItems { model.selection = ItemSelection(itemIDs) }
-                if let move = options.move {
-                    model.selectedItemID = move.itemID
-                    pendingEdit = Task { await model.apply(.move(itemID: move.itemID, position: move.position)) }
-                }
-                if let drag = options.drag, let item = model.session?.layout.item(drag.itemID) {
-                    model.beginDrag(itemID: drag.itemID, at: item.position)
-                    model.drag(to: drag.position)
-                    // Until a live check's scene is drawn, or two seconds pass.
-                    pendingEdit = Task {
-                        for _ in 0..<200 where model.dragScene == nil {
-                            try? await Task.sleep(for: .milliseconds(10))
-                        }
-                    }
-                }
-                if let choice = options.setPiece {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        model.selectedItemID = choice.itemID
-                        await model.usePiece(choice.pieceID)
-                        await model.waitForPlacements()
-                    }
-                }
-                if let pieceID = options.pieceModel {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.attachMadeUpTexturedModel(to: pieceID)
-                    }
-                }
-                if let itemID = options.piecePicker {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        model.selectedItemID = itemID
-                        model.openPiecePicker()
-                        await model.waitForPiecePicker()
-                    }
-                }
-                if let add = options.add {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.beginAdding(add.kind)
-                        await model.placePending(at: add.position)
-                    }
-                }
-                if let drop = options.dropPiece {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.dropPiece(drop.pieceID, at: drop.position)
-                        await model.waitForPlacements()
-                    }
-                }
-                if let hover = options.hoverPiece {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        model.beginPieceDrag(hover.pieceID)
-                        model.pieceHovered(at: hover.position)
-                    }
-                }
-                if let pieceID = options.addToRoom {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.addPieceToRoom(pieceID)
-                        await model.waitForPlacements()
-                    }
-                }
-                if let pieceID = options.deletePiece {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.waitForPlacements()
-                        model.requestPieceDeletion(pieceID)
-                    }
-                }
-                if let slug = options.deleteRoom {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        model.requestRoomDeletion(slug)
-                    }
-                }
-                if let roomType = options.roomType {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.setRoomType(roomType)
-                    }
-                }
-                if options.styleGallery {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        model.openStyleGallery()
-                        await model.waitForGallery()
-                    }
-                }
-                if options.improve {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.proposeImprovement()
-                    }
-                }
-                if let path = options.importPath {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.importFile(at: path)
-                        if let index = options.selectFound { model.selectFoundRoom(index) }
-                        if options.selectFurniture || options.addFurniture { model.selectImportFurniture() }
-                        if options.addFurniture { await model.addImportFurniture() }
-                        if let choice = options.addFound, let rooms = model.importReview?.record.rooms,
-                            rooms.indices.contains(choice.index)
-                        {
-                            await model.addFoundRoom(
-                                choice.index, name: choice.name, ceilingHeight: rooms[choice.index].room.ceilingHeight,
-                                roomType: .unspecified)
-                        }
-                        StudioLaunch.answerRow(options, model: model)
-                    }
-                }
-                if let slug = options.annotate {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        model.annotateRoom(slug)
-                        StudioLaunch.answerRow(options, model: model)
-                    }
-                }
-                if options.designerSheet || options.design {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.waitForVariants()
-                        model.openDesigner()
-                        await model.refreshTally()
-                        StudioLaunch.fillDesigner(options, model: model)
-                        if options.design {
-                            await model.startDesign()
-                            await model.waitForRunToSettle()
-                        }
-                    }
-                }
-                if let variants = options.critique {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.waitForVariants()
-                        model.openCritique()
-                        await model.refreshTally()
-                        if model.critiqueSheet != nil {
-                            for index in model.critiqueSheet!.candidates.indices {
-                                let variant = model.critiqueSheet!.candidates[index].variant
-                                model.critiqueSheet!.candidates[index].isChecked = variants.contains(variant)
-                            }
-                            if model.critiqueSheet!.brief.isEmpty {
-                                model.critiqueSheet!.brief = "A reading corner by the window, and movies at night."
-                            }
-                        }
-                        await model.startCritique()
-                        await model.waitForRun()
-                        if options.critiqueResult { model.showCritiqueResult() }
-                    }
-                }
-                if options.sendToVisionPro {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.waitForVariants()
-                        await model.sendToVisionPro()
-                        await model.waitForAnchoredSends()
-                        if options.dismissSend { model.dismissSend() }
-                    }
-                }
-                if let path = options.importCapture {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        model.importCapture(from: path)
-                        if options.captureProcessor == .processing {
-                            await model.waitForCaptureProgress()
-                            return
-                        }
-                        await model.waitForCapture()
-                        if let turn = options.captureTurn {
-                            model.turnCapture(by: turn)
-                            await model.waitForCapture()
-                        }
-                        if options.captureContinue { await model.finishCapture() }
-                    }
-                }
-                if let url = options.listingURL {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await StudioLaunch.runListing(url, options: options, model: model)
-                    }
-                }
-                if options.listingRows != nil {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await StudioLaunch.runListingRows(model: model)
-                    }
-                }
-                if let index = options.openWaiting {
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await StudioLaunch.runListing(nil, options: options, model: model, waiting: index)
-                    }
-                }
-                if options.compareAll {
-                    let rule = options.rule.map(RuleID.init(rawValue:))
-                    let previous = pendingEdit
-                    pendingEdit = Task {
-                        await previous?.value
-                        await model.enterCompareAll()
-                        if let rule { model.selectedRule = rule }
-                    }
-                }
+                let model = try StudioLaunch.open(options, source: source)
+                start(model, location: location)
             } catch {
                 failure = "The house could not be opened: \(error)"
+            }
+        }
+
+        /// Whether the house in the chosen folder is being downloaded from iCloud before the window opens over it.
+        private(set) var isDownloading = false
+
+        /// Opens the house in the folder chosen on this Mac once iCloud has downloaded it (decisions 753 and 755).
+        private func openChosen(_ url: URL, location: HouseLocation) async {
+            defer { isDownloading = false }
+            do {
+                let services = StudioLaunch.services
+                let house = try await House.open(
+                    at: url, cloud: services.cloudFiles ?? StandInCloudFiles(),
+                    coordinator: services.fileCoordinator ?? UncoordinatedFiles())
+                start(try StudioLaunch.open(options, house: house), location: location)
+            } catch {
+                // The window opens over the standard house, so File > Open House Folder… can choose again.
+                let reason = "The house in \(url.path) could not be opened, so the one on this Mac is open: \(error)"
+                do {
+                    let model = try StudioLaunch.open(options, source: .standard(House.standardURL()))
+                    start(model, location: location)
+                    model.notice = .init(message: reason)
+                } catch {
+                    failure = reason
+                }
+            }
+        }
+
+        /// Opens the window over `house` in place of the one it shows, after Move House to Folder… or Open House
+        /// Folder… (decision 755): the old window's model stops watching its folder and is let go.
+        private func switchHouse(to house: House, location: HouseLocation) {
+            model?.stopWatchingHouse()
+            do {
+                var plain = options
+                plain.room = nil
+                plain.layout = nil
+                plain.reference = nil
+                start(try StudioLaunch.open(plain, house: house), location: location)
+            } catch {
+                model?.notice = .init(message: "The house could not be opened: \(error)")
+            }
+        }
+
+        /// Takes `model` as the window's and does what the command line asked of it at launch. A plain launch's
+        /// window watches its house's folder for another Mac's changes and may move or switch the house (decisions
+        /// 754 and 755); a launch that names a house or takes a screenshot does neither.
+        private func start(_ model: StudioModel, location: HouseLocation) {
+            self.model = model
+            if options.readsHouseLocation {
+                let services = StudioLaunch.services
+                model.houseLocation = location
+                if let cloud = services.cloudFiles { model.houseCloud = cloud }
+                model.switchHouse = { [weak self] house in self?.switchHouse(to: house, location: location) }
+                if let make = services.makeHouseWatcher { model.watchHouse(with: make(model.house)) }
+            }
+            if let itemID = options.selectItem { model.selectedItemID = itemID }
+            if let itemIDs = options.selectItems { model.selection = ItemSelection(itemIDs) }
+            if let move = options.move {
+                model.selectedItemID = move.itemID
+                pendingEdit = Task { await model.apply(.move(itemID: move.itemID, position: move.position)) }
+            }
+            if let drag = options.drag, let item = model.session?.layout.item(drag.itemID) {
+                model.beginDrag(itemID: drag.itemID, at: item.position)
+                model.drag(to: drag.position)
+                // Until a live check's scene is drawn, or two seconds pass.
+                pendingEdit = Task {
+                    for _ in 0..<200 where model.dragScene == nil {
+                        try? await Task.sleep(for: .milliseconds(10))
+                    }
+                }
+            }
+            if let choice = options.setPiece {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    model.selectedItemID = choice.itemID
+                    await model.usePiece(choice.pieceID)
+                    await model.waitForPlacements()
+                }
+            }
+            if let pieceID = options.pieceModel {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.attachMadeUpTexturedModel(to: pieceID)
+                }
+            }
+            if let itemID = options.piecePicker {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    model.selectedItemID = itemID
+                    model.openPiecePicker()
+                    await model.waitForPiecePicker()
+                }
+            }
+            if let add = options.add {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.beginAdding(add.kind)
+                    await model.placePending(at: add.position)
+                }
+            }
+            if let drop = options.dropPiece {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.dropPiece(drop.pieceID, at: drop.position)
+                    await model.waitForPlacements()
+                }
+            }
+            if let hover = options.hoverPiece {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    model.beginPieceDrag(hover.pieceID)
+                    model.pieceHovered(at: hover.position)
+                }
+            }
+            if let pieceID = options.addToRoom {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.addPieceToRoom(pieceID)
+                    await model.waitForPlacements()
+                }
+            }
+            if let pieceID = options.deletePiece {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForPlacements()
+                    model.requestPieceDeletion(pieceID)
+                }
+            }
+            if let slug = options.deleteRoom {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    model.requestRoomDeletion(slug)
+                }
+            }
+            if let roomType = options.roomType {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.setRoomType(roomType)
+                }
+            }
+            if options.styleGallery {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    model.openStyleGallery()
+                    await model.waitForGallery()
+                }
+            }
+            if options.improve {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.proposeImprovement()
+                }
+            }
+            if let path = options.importPath {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.importFile(at: path)
+                    if let index = options.selectFound { model.selectFoundRoom(index) }
+                    if options.selectFurniture || options.addFurniture { model.selectImportFurniture() }
+                    if options.addFurniture { await model.addImportFurniture() }
+                    if let choice = options.addFound, let rooms = model.importReview?.record.rooms,
+                        rooms.indices.contains(choice.index)
+                    {
+                        await model.addFoundRoom(
+                            choice.index, name: choice.name, ceilingHeight: rooms[choice.index].room.ceilingHeight,
+                            roomType: .unspecified)
+                    }
+                    StudioLaunch.answerRow(options, model: model)
+                }
+            }
+            if let slug = options.annotate {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    model.annotateRoom(slug)
+                    StudioLaunch.answerRow(options, model: model)
+                }
+            }
+            if options.designerSheet || options.design {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    model.openDesigner()
+                    await model.refreshTally()
+                    StudioLaunch.fillDesigner(options, model: model)
+                    if options.design {
+                        await model.startDesign()
+                        await model.waitForRunToSettle()
+                    }
+                }
+            }
+            if let variants = options.critique {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    model.openCritique()
+                    await model.refreshTally()
+                    if model.critiqueSheet != nil {
+                        for index in model.critiqueSheet!.candidates.indices {
+                            let variant = model.critiqueSheet!.candidates[index].variant
+                            model.critiqueSheet!.candidates[index].isChecked = variants.contains(variant)
+                        }
+                        if model.critiqueSheet!.brief.isEmpty {
+                            model.critiqueSheet!.brief = "A reading corner by the window, and movies at night."
+                        }
+                    }
+                    await model.startCritique()
+                    await model.waitForRun()
+                    if options.critiqueResult { model.showCritiqueResult() }
+                }
+            }
+            if options.sendToVisionPro {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    await model.sendToVisionPro()
+                    await model.waitForAnchoredSends()
+                    if options.dismissSend { model.dismissSend() }
+                }
+            }
+            if let path = options.importCapture {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    model.importCapture(from: path)
+                    if options.captureProcessor == .processing {
+                        await model.waitForCaptureProgress()
+                        return
+                    }
+                    await model.waitForCapture()
+                    if let turn = options.captureTurn {
+                        model.turnCapture(by: turn)
+                        await model.waitForCapture()
+                    }
+                    if options.captureContinue { await model.finishCapture() }
+                }
+            }
+            if let url = options.listingURL {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await StudioLaunch.runListing(url, options: options, model: model)
+                }
+            }
+            if options.listingRows != nil {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await StudioLaunch.runListingRows(model: model)
+                }
+            }
+            if let index = options.openWaiting {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await StudioLaunch.runListing(nil, options: options, model: model, waiting: index)
+                }
+            }
+            if options.compareAll {
+                let rule = options.rule.map(RuleID.init(rawValue:))
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.enterCompareAll()
+                    if let rule { model.selectedRule = rule }
+                }
             }
         }
 
@@ -560,15 +633,25 @@
             options.screenshot == nil ? SendOptionMemory(defaults: defaults) : SendOptionMemory()
         }
 
-        private static func open(_ options: StudioLaunchOptions) throws -> StudioModel {
+        /// The model over the house `source` names. A plain launch's house is written through the services' file
+        /// coordinator (decision 753).
+        private static func open(_ options: StudioLaunchOptions, source: StudioLaunchOptions.HouseSource) throws
+            -> StudioModel
+        {
+            let coordinator: any FileCoordinating =
+                options.readsHouseLocation ? services.fileCoordinator ?? UncoordinatedFiles() : UncoordinatedFiles()
             let house: House
-            switch options.houseSource(location: HouseLocation(defaults: .standard)) {
+            switch source {
             case .fixture(let url): house = try FixtureHouse.build(at: url, catalog: try FixtureCatalog())
-            case .existing(let url), .chosen(let url): house = try House.open(at: url)
+            case .existing(let url), .chosen(let url): house = try House.open(at: url, coordinator: coordinator)
             case .standard(let url):
                 // The first launch makes the owner's house; "My House" is a placeholder the owner can rename later.
-                house = try House.openOrCreate(at: url, name: "My House")
+                house = try House.openOrCreate(at: url, name: "My House", coordinator: coordinator)
             }
+            return try open(options, house: house)
+        }
+
+        private static func open(_ options: StudioLaunchOptions, house: House) throws -> StudioModel {
             let loaded = StudioPlaybook.load()
             var services = StudioLaunch.services
             if let script = options.designScript {
@@ -786,6 +869,9 @@
             Group {
                 if let model = launch.model {
                     StudioWindow(model: model)
+                } else if launch.isDownloading {
+                    // A house in a chosen folder, still coming from iCloud (decision 755).
+                    ProgressView(StudioModel.downloadingFromICloud)
                 } else {
                     ContentUnavailableView(
                         "The House Could Not Be Opened", systemImage: "house",

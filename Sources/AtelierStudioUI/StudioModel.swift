@@ -189,6 +189,17 @@
         @ObservationIgnored var houseUpdateNoticeTask: Task<Void, Never>?
         /// Each room's iCloud conflict copies (decision 752), by slug; a room with none is not listed.
         var conflictCopies: [String: [URL]] = [:]
+        /// Where this Mac keeps the house (decision 751); `nil` until the app sets its defaults', so a test never
+        /// writes the app's setting.
+        @ObservationIgnored var houseLocation: HouseLocation?
+        /// What downloads a house folder before Open House Folder… reads it (decision 753); one that does nothing until
+        /// the app sets the live one.
+        @ObservationIgnored var houseCloud: any CloudFiles = StandInCloudFiles()
+        /// Opens the window over another house, after Move House to Folder… or Open House Folder… (decision 755); the
+        /// app sets it, and with none the house is not switched.
+        @ObservationIgnored var switchHouse: (@MainActor (House) -> Void)?
+        /// Whether the house is being moved or another house folder opened (decision 755).
+        var isMovingHouse = false
 
         /// The active variant's session.
         var session: EditSession? {

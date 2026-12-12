@@ -1,0 +1,32 @@
+# Sharing the house through iCloud Drive
+
+These are the owner's steps for keeping the house in an iCloud Drive folder shared with a partner, so both Macs open the same rooms, layouts and pieces (decisions 750 to 755). Each Mac keeps its own local model catalog, call ledger, eval runs, style photos, Settings and Tripo key.
+
+## On the owner's Mac
+
+1. In Finder, make a folder in iCloud Drive for the house, such as `iCloud Drive/Drawing Room House`. Leave it empty.
+2. Right-click the folder and choose **Keep Downloaded**, so its files are always on this Mac.
+3. In Drawing Room, choose **File > Move House to Folder…** and pick the folder. The house is copied there, checked file by file, and the window switches to it. Drawing Room remembers the folder on this Mac.
+4. The old folder (`~/Library/Application Support/Atelier/house` unless `ATELIER_DATA_DIR` says otherwise) is left as it was. Delete it once the house opens from the new folder.
+5. In Finder, right-click the folder, choose **Share > Share Folder…** (or **Collaborate**), and invite the partner with permission to make changes.
+
+## On the partner's Mac
+
+1. Accept the invitation. The folder appears in iCloud Drive.
+2. Right-click the folder and choose **Keep Downloaded**.
+3. Install Drawing Room from the build the owner shared, and open it. It opens an empty house of its own first.
+4. Choose **File > Open House Folder…** and pick the shared folder. The window says "Downloading from iCloud…" until every file is on the Mac, then opens the house. Drawing Room remembers the folder on this Mac.
+
+## How the two Macs work together
+
+- A change made on one Mac shows on the other once iCloud has synced it, without relaunching. The window says "Updated from another Mac." when it reads a room or layout again.
+- The window never reads the other Mac's change while something is being dragged or saved. It waits until the edit lands, then reads the change.
+- When both Macs change the same layout at once, the second save is refused and the layout is read again: "Updated from another Mac. Your last edit wasn't saved, because the layout had changed on the other Mac." Nothing is merged. Make the edit again.
+- When iCloud keeps both versions of a file, the room says "A copy from another Mac was found." Reveal in Finder shows the copy, such as `room 2.json`. Drawing Room never reads it. Compare it with the original and delete it once it is not needed.
+
+## The check
+
+1. Move the house into the shared folder on the owner's Mac, and open it on the partner's.
+2. On the owner's Mac, move an item in a layout. Within a minute the partner's window shows the move, with "Updated from another Mac."
+3. On the partner's Mac, move another item. The owner's window shows it.
+4. With the same layout open on both Macs, disconnect one Mac from the network, move an item on each, and reconnect. One Mac's save is refused and named, or iCloud keeps a copy, which the room lists. Neither Mac's edit disappears without a word.

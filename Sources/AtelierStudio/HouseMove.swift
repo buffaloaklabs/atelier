@@ -5,7 +5,8 @@ import Foundation
 /// place, so a move that fails leaves no half house where the person asked for it. The old folder is left as it was,
 /// for the person to delete once the new one has been opened.
 public enum HouseMove {
-    /// Copies `house` into `destination`, verifies the copy and returns the house opened there. Refuses a destination
+    /// Copies `house` into `destination`, verifies the copy and returns the house opened there, with `house`'s
+    /// coordinator. Refuses a destination
     /// that holds anything but `.DS_Store`, and one at or inside the house, changing nothing.
     public static func move(_ house: House, to destination: URL) throws(HouseMoveError) -> House {
         let manager = FileManager.default
@@ -48,7 +49,7 @@ public enum HouseMove {
             throw .copyFailed(path: destination.path, reason: error.localizedDescription)
         }
         do {
-            return try House.open(at: destination)
+            return try House.open(at: destination, coordinator: house.coordinator)
         } catch {
             throw .verifyFailed(path: destination.path)
         }

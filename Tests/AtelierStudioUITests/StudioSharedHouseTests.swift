@@ -137,6 +137,82 @@
             #expect(model.notice?.message == StudioModel.updatedFromAnotherMac)
         }
 
+        /// A house location in a defaults suite of its own, and a closure that removes the suite.
+        private func madeUpLocation() throws -> (HouseLocation, () -> Void) {
+            let suite = "StudioSharedHouseTests-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            return (HouseLocation(defaults: defaults), { defaults.removePersistentDomain(forName: suite) })
+        }
+
+        @Test func moveHouseSwitchesAndRemembersTheFolder() async throws {
+            let (location, cleanup) = try madeUpLocation()
+            defer { cleanup() }
+            let model = try await openLivingRect()
+            model.houseLocation = location
+            var switched: House?
+            model.switchHouse = { switched = $0 }
+            let destination = house.url.deletingLastPathComponent().appending(path: "Shared/Our House")
+            await model.moveHouse(to: destination)
+            #expect(model.notice == nil)
+            #expect(switched?.url == destination)
+            #expect(try switched?.rooms().map(\.slug) == house.rooms().map(\.slug))
+            #expect(location.chosenURL?.resolvingSymlinksInPath() == destination.resolvingSymlinksInPath())
+            // The window that moved stops watching the old folder; the new window watches the new one.
+            #expect(!watcher.isStarted)
+            #expect(!model.isMovingHouse)
+        }
+
+        @Test func moveHouseRefusalIsANotice() async throws {
+            let (location, cleanup) = try madeUpLocation()
+            defer { cleanup() }
+            let model = try await openLivingRect()
+            model.houseLocation = location
+            var switched: House?
+            model.switchHouse = { switched = $0 }
+            let destination = house.url.deletingLastPathComponent().appending(path: "Full")
+            try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+            try Data("keep".utf8).write(to: destination.appending(path: "notes.txt"))
+            await model.moveHouse(to: destination)
+            #expect(model.notice?.message == HouseMoveError.destinationNotEmpty(path: destination.path).description)
+            #expect(switched == nil)
+            #expect(location.chosenURL == nil)
+            // Still watching the house it stayed on.
+            #expect(watcher.isStarted)
+        }
+
+        @Test func openHouseFolderRefusesAFolderThatIsNotAHouse() async throws {
+            let (location, cleanup) = try madeUpLocation()
+            defer { cleanup() }
+            let model = try await openLivingRect()
+            model.houseLocation = location
+            let cloud = StandInCloudFiles()
+            model.houseCloud = cloud
+            var switched: House?
+            model.switchHouse = { switched = $0 }
+            let folder = house.url.deletingLastPathComponent().appending(path: "Not a house")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            await model.openHouseFolder(folder)
+            #expect(model.notice?.message == HouseError.notAHouse(path: folder.path).description)
+            #expect(cloud.downloaded == [folder])
+            #expect(switched == nil)
+            #expect(location.chosenURL == nil)
+            // A real house is opened, after its download.
+            await model.openHouseFolder(house.url)
+            #expect(switched?.url == house.url)
+            #expect(location.chosenURL?.resolvingSymlinksInPath() == house.url.resolvingSymlinksInPath())
+        }
+
+        @Test func switchingWaitsForTheWindowToBeIdle() async throws {
+            let model = try await openLivingRect()
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            model.beginDrag(itemID: "armchair-1", at: start)
+            #expect(!model.canSwitchHouse)
+            await model.moveHouse(to: house.url.deletingLastPathComponent().appending(path: "Elsewhere"))
+            #expect(model.notice?.message == StudioModel.houseBusy)
+            model.cancelDrag()
+            #expect(model.canSwitchHouse)
+        }
+
         @Test func conflictCopyIsShownUnderItsRoom() async throws {
             let model = try await openLivingRect()
             #expect(model.conflictCopies.isEmpty)

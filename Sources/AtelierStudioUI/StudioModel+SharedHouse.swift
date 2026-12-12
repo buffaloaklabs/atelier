@@ -177,4 +177,77 @@
             conflictCopies[slug] = copies.isEmpty ? nil : copies
         }
     }
+
+    /// Moving the house to another folder, or opening a house folder another Mac shares (decision 755).
+    extension StudioModel {
+        /// Whether File > Move House to Folder… and Open House Folder… are on: as Rename House is, with no edit or
+        /// drag's release still landing and no designer or critique run.
+        var canSwitchHouse: Bool {
+            canRenameHouse && queuedCommitCount == 0 && pendingReleases.isEmpty && runTask == nil
+        }
+
+        /// Copies the house into `url`, which must be empty, verified file by file, then remembers the folder on
+        /// this Mac and opens the window over it. The old folder is left as it was. A refusal is a notice, and the
+        /// window carries on over the old house.
+        func moveHouse(to url: URL) async {
+            guard canSwitchHouse else {
+                notice = Notice(message: StudioModel.houseBusy)
+                return
+            }
+            isMovingHouse = true
+            defer { isMovingHouse = false }
+            let watcher = houseWatcher
+            stopWatchingHouse()
+            let house = house
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<House, HouseMoveError> in
+                Result { () throws(HouseMoveError) -> House in try HouseMove.move(house, to: url) }
+            }.value
+            switch result {
+            case .success(let moved):
+                switchTo(moved, watcher: watcher)
+            case .failure(let error):
+                notice = Notice(message: error.description)
+                if let watcher { watchHouse(with: watcher) }
+            }
+        }
+
+        /// Opens the house in `url`, once iCloud has downloaded it, then remembers the folder on this Mac and opens
+        /// the window over it. A folder that is not a house is refused with a notice.
+        func openHouseFolder(_ url: URL) async {
+            guard canSwitchHouse else {
+                notice = Notice(message: StudioModel.houseBusy)
+                return
+            }
+            isMovingHouse = true
+            defer { isMovingHouse = false }
+            notice = Notice(message: StudioModel.downloadingFromICloud)
+            do throws(HouseError) {
+                let opened = try await House.open(at: url, cloud: houseCloud, coordinator: house.coordinator)
+                notice = nil
+                let watcher = houseWatcher
+                stopWatchingHouse()
+                switchTo(opened, watcher: watcher)
+            } catch {
+                notice = Notice(message: error.description)
+            }
+        }
+
+        static let houseBusy = "The house is being changed. Let it finish, then try again."
+        static let downloadingFromICloud = "Downloading from iCloud…"
+
+        private func switchTo(_ next: House, watcher: (any HouseChangeWatching)?) {
+            do {
+                try houseLocation?.choose(next.url)
+            } catch {
+                notice = Notice(
+                    message: "The house is in \(next.url.path), but this Mac couldn't remember it: "
+                        + error.localizedDescription)
+            }
+            if let switchHouse {
+                switchHouse(next)
+            } else if let watcher {
+                watchHouse(with: watcher)
+            }
+        }
+    }
 #endif

@@ -10,8 +10,9 @@
 
     /// The app's `StudioServices` in one call, so its one source stays small (decision 376).
     public enum StudioAppSupport {
-        /// The piece extraction, the designer and the critic over the one launch budget, the budget's tally, and the
-        /// child processes ended on quit.
+        /// The piece extraction, the designer and the critic over the one launch budget, the budget's tally, the
+        /// child processes ended on quit, and a shared house's iCloud downloads, file coordination and folder watcher
+        /// (decisions 753 to 755).
         public static func services() -> StudioServices {
             StudioServices(
                 pieceExtractor: StudioPieceExtractor(budget: .shared), designer: StudioDesigner(),
@@ -19,7 +20,8 @@
                 killChildProcesses: { ProcessGroups.killEveryGroup() },
                 captureProcessor: PhotogrammetryCaptureProcessor(), listing: listingServices(),
                 secrets: KeychainSecretStore(), listingInbox: LiveListingInbox.url(),
-                makeAnchoredViewer: { anchoredViewer() })
+                makeAnchoredViewer: { anchoredViewer() }, cloudFiles: SystemCloudFiles(),
+                fileCoordinator: SystemFileCoordinator(), makeHouseWatcher: { SystemHouseWatcher(house: $0) })
         }
 
         /// The anchored viewer over the live link (decision 526): Bonjour, TLS over the local network and the login
