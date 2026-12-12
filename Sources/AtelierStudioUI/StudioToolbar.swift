@@ -14,6 +14,8 @@
                     model.toggleSidebar()
                 }
                 .help(model.showsSidebar ? "Hide the rooms" : "Show the rooms")
+                // Where a sheet over an import shrinks to while the sidebar is hidden (decision 701).
+                .importShrinkMarker(ImportShrinkMarkers.sidebarButton)
             }
             ToolbarItemGroup(placement: .primaryAction) {
                 ControlGroup {

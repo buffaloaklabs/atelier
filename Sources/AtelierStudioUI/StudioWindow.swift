@@ -91,6 +91,8 @@
             .background { WindowCloseGuardInstaller() }
             // Whether the window is key, which the Edit menu reads (decision 670).
             .background { KeyWindowObserver(model: model) }
+            // A sheet over an import shrinks into its row as it goes down (decision 701).
+            .background { ImportShrinkInstaller(model: model) }
             .navigationTitle(model.windowTitle)
             .navigationSubtitle(model.windowSubtitle ?? "")
             .sheet(isPresented: repairPresented) {
@@ -127,6 +129,10 @@
             }
             .background {
                 Color.clear.sheet(isPresented: $model.showsGenerationSettings) { GenerationSettingsSheet(model: model) }
+            }
+            // Delete Room…'s confirmation, from a room's row or the File menu (decision 722).
+            .background {
+                Color.clear.modifier(RoomDeletionDialog(model: model))
             }
             // Delete Piece…'s confirmation from a piece's row; the piece sheet shows its own (decision 665).
             .background {

@@ -14,7 +14,8 @@ import Foundation
 /// one too many). A refusal leaves the other operations to apply.
 ///
 /// - `move` puts the item's footprint center at the position, and what rests on it (`Resting.supports`, followed
-///   through stacks, as repair carries riders) moves by the same offset. It is refused as `outsideRoom` when the item's
+///   through stacks, as repair carries riders) moves by the same offset; a rider another item's move or turn already
+///   carried earlier in the batch is not carried again (decision 626). It is refused as `outsideRoom` when the item's
 ///   center, or a rider's, would lie outside the room's outline by more than `containmentTolerance`; an item that only
 ///   reaches past a wall is `containment`'s to judge.
 /// - `rotate` normalizes the yaw (`Angle.normalized(_:)`) and turns the item to the nearest of the yaws it may take,
@@ -144,6 +145,9 @@ private struct Editing {
     var movedBy: [String: Int] = [:]
     var turnedBy: [String: Int] = [:]
     var resizedBy: [String: Int] = [:]
+    /// Each rider a move or turn carried, with the item that carried it, so another item's move later in the batch
+    /// never carries it a second time (decision 626).
+    var carriedBy: [String: String] = [:]
     /// The profile the layout names, as the `setProfile` operations so far left it.
     var profileID: String?
 
@@ -170,6 +174,7 @@ private struct Editing {
             }
             move(item, to: position, turn: 0)
             movedBy[itemID] = index
+            carriedBy[itemID] = nil
         case .rotate(let itemID, let yawDegrees):
             guard let item = target(itemID, at: index, earlier: turnedBy, verb: "turned") else { return }
             guard yawDegrees.isFinite else {
@@ -178,9 +183,10 @@ private struct Editing {
             guard let yaw = allowedYaw(yawDegrees, for: item, at: index, asking: "turns '\(itemID)' to") else { return }
             move(item, to: item.position, turn: signedTurn(from: item.yawDegrees, to: yaw), yaw: yaw)
             turnedBy[itemID] = index
+            carriedBy[itemID] = nil
         case .remove(let itemID):
             guard target(itemID, at: index, earlier: [:], verb: "removed") != nil else { return }
-            let gone = Set([itemID] + riders(of: itemID))
+            let gone = Set([itemID] + carriedRiders(of: itemID))
             layout.items.removeAll { gone.contains($0.id) }
             for id in gone { removed[id] = index }
         case .lock(let itemID):
@@ -250,6 +256,7 @@ private struct Editing {
             for record in [\Editing.removed, \.movedBy, \.turnedBy, \.resizedBy] {
                 self[keyPath: record][item.id] = nil
             }
+            carriedBy[item.id] = nil
         case .setProfile(let id):
             if let id, !DesignProfile.isValidID(id) {
                 return refuse(index, .invalidProfileID, "names the profile '\(id)', an ID no design profile can have")
@@ -332,6 +339,13 @@ private struct Editing {
         RepairSession.stacks(in: layout, tolerance: room.constants.restingTolerance).carried[itemID] ?? []
     }
 
+    /// What `itemID` carries when it moves, turns or is removed: its riders as the layout now stands, less any that
+    /// another item's move or turn already carried in this batch. A rider carried onto a second support is not carried
+    /// again by it, so each item moves at most once with a support, as a group move needs (decision 626).
+    private func carriedRiders(of itemID: String) -> [String] {
+        riders(of: itemID).filter { carriedBy[$0].map { $0 == itemID } ?? true }
+    }
+
     /// The yaws `item` may take, or `nil` for any yaw: a rug under a profile that allows rugs off the room's
     /// directions.
     private func allowedYaws(for item: PlacedItem) -> [Double]? {
@@ -362,7 +376,7 @@ private struct Editing {
             !outline.contains(point) && outline.distanceToBoundary(from: point) > tolerance + 1e-9
         }
         if outside(position) { return item.id }
-        return riders(of: item.id).first { id in
+        return carriedRiders(of: item.id).first { id in
             layout.item(id).map { outside(position + ($0.position - item.position)) } ?? false
         }
     }
@@ -378,7 +392,7 @@ private struct Editing {
     /// yaws, whether or not it stood on one before. Repair differs here: when it snaps a support, a rider that was
     /// already square keeps its turn (entry 97).
     private mutating func move(_ item: PlacedItem, to position: Vec2, turn: Double, yaw: Double? = nil) {
-        let carried = riders(of: item.id)
+        let carried = carriedRiders(of: item.id)
         let before = layout
         for id in carried {
             guard let index = layout.items.firstIndex(where: { $0.id == id }) else { continue }
@@ -392,6 +406,7 @@ private struct Editing {
                 rider.yawDegrees = ProfileYaws.nearest(to: turned, in: yaws) ?? turned
             }
             layout.items[index] = rider
+            carriedBy[id] = item.id
         }
         guard let index = layout.items.firstIndex(where: { $0.id == item.id }) else { return }
         layout.items[index].position = position

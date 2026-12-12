@@ -4,7 +4,8 @@
     import SwiftUI
 
     /// The house's rooms, each with how many things it still needs from a person, its pieces (`PiecesSection`) and its
-    /// imports (`ImportsSection`). A room with things to fill in offers Fill In Room Details… on a secondary click.
+    /// imports (`ImportsSection`). A room with things to fill in offers Fill In Room Details… on a secondary click, and every
+    /// room Delete Room… (decision 720).
     struct Sidebar: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -36,6 +37,16 @@
                         .contextMenu {
                             Button("Fill In Room Details…") { model.annotateRoom(room.id) }
                                 .disabled(room.problem != nil)
+                            Divider()
+                            // Asks first; the room goes to the Trash (decisions 720 and 722).
+                            Button("Delete Room…", role: .destructive) { model.requestRoomDeletion(room.id) }
+                                .disabled(!model.canDeleteRoom(room.id))
+                        }
+                    }
+                    // Rooms put back from the Trash, never listed again without asking (decision 726).
+                    ForEach(model.unlistedRooms, id: \.slug) { room in
+                        UnlistedRoomRow(name: room.name, canAddBack: model.canAddBackRoom) {
+                            model.addBackRoom(room.slug)
                         }
                     }
                     PiecesSection(model: model)
@@ -43,6 +54,8 @@
                 }
                 .padding(.horizontal, 8)
             }
+            // The sidebar's visible area, which tells whether an import's row is in view (decision 701).
+            .importShrinkMarker(ImportShrinkMarkers.sidebar)
             .background(colors.sidebar)
         }
     }
@@ -129,6 +142,62 @@
             .frame(minHeight: 44)
             .background(
                 RoundedRectangle(cornerRadius: 7).fill(isSelected ? colors.selection : Color.clear))
+        }
+    }
+
+    /// A room in the house folder that the house does not list, as Finder's Put Back leaves a deleted room: its name
+    /// over "Not in the house", with Add Back (decision 726).
+    struct UnlistedRoomRow: View {
+        let name: String
+        let canAddBack: Bool
+        let addBack: () -> Void
+
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.uturn.backward.circle")
+                    .foregroundStyle(colors.secondaryText)
+                // The name on its own line, so the sidebar's width truncates it rather than the label.
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(name)
+                        .foregroundStyle(colors.text)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text("Not in the house")
+                        .font(.caption)
+                        .foregroundStyle(colors.secondaryText)
+                }
+                .help("Not in the house: \(name)")
+                Spacer(minLength: 4)
+                Button("Add Back", action: addBack)
+                    .controlSize(.small)
+                    .disabled(!canAddBack)
+            }
+            .padding(.horizontal, 8)
+            .frame(minHeight: 36)
+        }
+    }
+
+    /// Delete Room…'s confirmation (decision 722): the question names the room, the message counts its layouts and says
+    /// it moves to the Trash and Drawing Room cannot undo it, and Delete Room is destructive.
+    struct RoomDeletionDialog: ViewModifier {
+        @Bindable var model: StudioModel
+
+        private var isPresented: Binding<Bool> {
+            Binding(get: { model.pendingRoomDeletion != nil }, set: { if !$0 { model.pendingRoomDeletion = nil } })
+        }
+
+        func body(content: Content) -> some View {
+            content.confirmationDialog(
+                model.pendingRoomDeletion?.question ?? "", isPresented: isPresented,
+                presenting: model.pendingRoomDeletion
+            ) { request in
+                Button("Delete Room", role: .destructive) { Task { await model.deleteRoom(request.slug) } }
+                Button("Cancel", role: .cancel) {}
+            } message: { request in
+                Text(request.message)
+            }
         }
     }
 #endif

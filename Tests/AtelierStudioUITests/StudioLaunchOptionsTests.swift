@@ -63,6 +63,23 @@
             #expect(options.selectItem == "armchair-1")
         }
 
+        @Test func selectItemsTakesSeveralIDs() throws {
+            let options = try StudioLaunchOptions.parse(
+                ["app", "--layout", "good", "--select-items", "armchair-1,side-table-1"])
+            #expect(options.selectItems == ["armchair-1", "side-table-1"])
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--select-items", "armchair-1")) {
+                try StudioLaunchOptions.parse(["app", "--layout", "good", "--select-items", "armchair-1"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--select-items", "without --layout")) {
+                try StudioLaunchOptions.parse(["app", "--select-items", "a,b"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--select-item", "--select-items")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--layout", "good", "--select-item", "a", "--select-items", "a,b",
+                ])
+            }
+        }
+
         @Test func selectItemConflictsWithCompareAll() {
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--select-item", "--compare-all")) {
                 try StudioLaunchOptions.parse(["app", "--layout", "good", "--select-item", "a", "--compare-all"])
@@ -187,6 +204,13 @@
                 try StudioLaunchOptions.parse(["app", "--delete-piece", "harbor-sofa"]).deletePiece == "harbor-sofa")
             #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--delete-piece")) {
                 try StudioLaunchOptions.parse(["app", "--import", "/tmp/plan.xml", "--delete-piece", "harbor-sofa"])
+            }
+            #expect(try StudioLaunchOptions.parse(["app", "--delete-room", "living-rect"]).deleteRoom == "living-rect")
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--delete-room")) {
+                try StudioLaunchOptions.parse(["app", "--import", "/tmp/plan.xml", "--delete-room", "living-rect"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--delete-room", "--delete-piece")) {
+                try StudioLaunchOptions.parse(["app", "--delete-room", "living-rect", "--delete-piece", "harbor-sofa"])
             }
         }
 

@@ -178,8 +178,11 @@
                 }
                 return nil
             }
+            let id = startListing(url: url)
+            // Shrunk while the address sheet is still up, so its picture can be taken (decision 700).
+            importSheetWentDown(.added, row: id)
             listingAddress = nil
-            return startListing(url: url)
+            return id
         }
 
         func cancelListingAddress() {
@@ -384,6 +387,7 @@
 
         /// Close: the sheet goes down and the row goes on.
         func closeListingSheet() {
+            importSheetWentDown(.closed, row: openListingRowID)
             openListingRowID = nil
         }
 
@@ -470,6 +474,7 @@
                 case .samePageEntry = search.result
             else { return }
             let id = sheet.id
+            importSheetWentDown(.continued, row: sheet.id)
             openListingRowID = nil
             updateListingRow(id) { $0.phase = .findingModel("Looking for a model…") }
             runListing(id) { studio in await studio.searchListing(id, pastSamePage: true) }
@@ -480,6 +485,7 @@
             guard let sheet = listingSheet, case .review(_, let search?) = sheet.phase,
                 case .pendingGeneration(let pending, _) = search.result, pending.canRetry
             else { return }
+            importSheetWentDown(.continued, row: sheet.id)
             openListingRowID = nil
             resumePending(pending, in: sheet.id)
         }
@@ -550,6 +556,7 @@
                 case .pendingGeneration(let pending, _) = search.result
             else { return }
             let id = sheet.id
+            importSheetWentDown(.continued, row: sheet.id)
             openListingRowID = nil
             updateListingRow(id) { $0.phase = .findingModel("Looking for a model…") }
             runListing(id) { studio in
@@ -594,6 +601,7 @@
             else { return }
             let id = sheet.id
             let offerPhase = sheet.phase
+            importSheetWentDown(.continued, row: sheet.id)
             openListingRowID = nil
             if productBusyElsewhere(id) {
                 // Another row of the product is generating or about to: this one waits for its model (decision 642).
@@ -679,6 +687,7 @@
                 case .review(let review, let search?) = sheet.phase, case .libraryMatch(let offer) = search.result
             else { return }
             let id = sheet.id
+            importSheetWentDown(.continued, row: sheet.id)
             openListingRowID = nil
             updateListingRow(id) { $0.phase = .findingModel("Downloading the library's model…") }
             runListing(id) { studio in

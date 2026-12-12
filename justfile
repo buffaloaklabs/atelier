@@ -160,6 +160,9 @@ mac-app-shots:
         shot living-rect-invalid --fixture-house "$house" --room living-rect --layout chair-in-door-swing
         shot living-rect-dragging --fixture-house "$house" --room living-rect --layout good --reference no-lamps --drag armchair-1@3.35,0.75
         shot living-rect-improve --fixture-house "$house" --room living-rect --layout no-lamps --improve
+        # Several items selected (decision 624): the inspector's summary, and a drag moving two together.
+        shot living-rect-multi-select --fixture-house "$house" --room living-rect --layout good --select-items sofa-1,coffee-table-1,armchair-1
+        shot living-rect-group-drag --fixture-house "$house" --room living-rect --layout good --select-items armchair-1,side-table-1 --drag armchair-1@3.35,2.5
         shot living-rect-compare --fixture-house "$house" --room living-rect --layout good --compare-all --rule primaryWalkway
         shot living-l-shaped-style --fixture-house "$house" --room living-l-shaped --layout style-classical-symmetry --reference style-none
         shot living-rect-room-type --fixture-house "$house" --room living-rect --layout good --room-type unspecified
@@ -180,6 +183,9 @@ mac-app-shots:
         shot living-rect-piece-picker --fixture-house "$house" --room living-rect --layout good --piece-picker sofa-1
         # Delete Piece…'s confirmation over the piece chosen for sofa-1, which names where it stands (decision 665).
         shot living-rect-delete-piece --fixture-house "$house" --room living-rect --layout good --set-piece sofa-1=harbor-sofa --delete-piece harbor-sofa
+        # Delete Room…'s confirmation over living-rect, which counts its layouts and says it goes to the Trash; nothing is
+        # deleted (decision 722).
+        shot living-rect-delete-room --fixture-house "$house" --room living-rect --layout good --delete-room living-rect
         # Import Capture…: processing, the failure with the phone's model offered, turning to the front, and the piece
         # sheet with the model pending (decision 427). `living-rect-piece-chosen` draws harbor-sofa's made-up outline.
         capture="$PWD/build/capture-shot/Made-up Chair.objcap"
@@ -247,6 +253,8 @@ mac-app-shots:
         # directory is under `build/`, so no personal profile of the owner's reaches the style list, and the time zone
         # is fixed, so the names read `…-1432`.
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designer --fixture-house "$house" --room living-rect --layout style-japandi --design-script "$script" --designer-sheet --design-brief "$brief" --design-styles japandi,mid-century-modern,none
+        # The same with no brief: its example and the line under it (decision 704).
+        ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designer-empty --fixture-house "$house" --room living-rect --layout style-japandi --design-script "$script" --designer-sheet --design-styles japandi,mid-century-modern,none
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designing --fixture-house "$house" --room living-rect --layout good --design-script "$script" --design --design-brief "$brief" --design-styles japandi,mid-century-modern,classical-symmetry,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-designed --fixture-house "$house" --room living-rect --layout good --design-script "$script" --design --design-brief "$brief" --design-styles japandi,none --now 2026-12-05T22:32:00Z
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z

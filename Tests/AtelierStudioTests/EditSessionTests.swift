@@ -41,6 +41,43 @@ final class EditSessionTests {
 
     private enum Failure: Error { case notApplied }
 
+    @Test func severalMovesAreOneStep() throws {
+        var session = try openGood()
+        let original = session.layout
+        let offset = Vec2(x: -0.1, z: -0.2)
+        let operations = GroupMove.operations(moving: ["sofa-1", "armchair-1"], by: offset, in: original)
+        let date = Date(timeIntervalSince1970: 1_800_000_000)
+        _ = try requireApplied(try session.apply(operations, named: "Move 2 items", at: date))
+        #expect(session.undoName == "Move 2 items")
+        let history = try store().history()
+        #expect(history.compactMap(\.operation) == operations)
+        #expect(Set(history.map(\.timestamp)).count == 1)
+        for id in ["sofa-1", "armchair-1"] {
+            let before = try #require(original.item(id)).position
+            #expect((try #require(session.layout.item(id)).position - (before + offset)).length < 1e-9)
+        }
+        #expect(try session.undo())
+        #expect(session.layout == original)
+        #expect(session.undoName == nil)
+    }
+
+    @Test func aRefusedMoveRefusesTheWholeGroup() throws {
+        var session = try openGood()
+        let original = session.layout
+        let operations: [EditOperation] = [
+            .move(itemID: "sofa-1", position: Vec2(x: 1.7, z: 4.3)),
+            .move(itemID: "armchair-1", position: Vec2(x: -5, z: -5)),
+        ]
+        guard case .refused(let refusal) = try session.apply(operations, named: "Move 2 items") else {
+            Issue.record("not refused")
+            return
+        }
+        #expect(refusal.reason == .outsideRoom)
+        #expect(session.layout == original)
+        #expect(try store().history().isEmpty)
+        #expect(session.undoName == nil)
+    }
+
     @Test func undoReturnsTheExactLayout() throws {
         var session = try openGood()
         let original = session.layout
@@ -164,6 +201,41 @@ final class EditSessionTests {
         #expect(session.layout == original && !session.canUndo)
         #expect(try good.layout(variant: "good") == original)
         #expect(try Data(contentsOf: variantFile()) == before)
+        #expect(try good.history().isEmpty)
+    }
+
+    /// A step of several operations is recorded whole or not at all: a write that stops after the first line leaves
+    /// no line of the step in the history (decision 625).
+    @Test func aGroupStepWhoseHistoryFailsPartWayRecordsNothing() throws {
+        let good = try store()
+        let system = POSIXCalls.system
+        let calls = WriteCount()
+        let failing = ProjectStore(
+            url: good.url,
+            posix: POSIXCalls(
+                write: { descriptor, bytes, count in
+                    // The first call writes through the first line's newline; every later one fails.
+                    guard calls.next() == 0, let bytes else {
+                        errno = EIO
+                        return -1
+                    }
+                    let buffer = UnsafeRawBufferPointer(start: bytes, count: count)
+                    let end = (buffer.firstIndex(of: UInt8(ascii: "\n")) ?? (count - 1)) + 1
+                    return system.write(descriptor, bytes, end)
+                },
+                pread: { system.pread($0, $1, $2, $3) },
+                fsync: { system.fsync($0) },
+                ftruncate: { system.ftruncate($0, $1) }))
+        var session = try EditSession.open(
+            store: failing, variant: "good", room: try PreparedRoom(good.room()), profiles: [])
+        let original = session.layout
+        let operations = GroupMove.operations(
+            moving: ["sofa-1", "armchair-1"], by: Vec2(x: -0.1, z: -0.2), in: original)
+        #expect(throws: EditSessionError.self) {
+            try session.apply(operations, named: "Move 2 items")
+        }
+        #expect(session.layout == original && !session.canUndo)
+        #expect(try good.layout(variant: "good") == original)
         #expect(try good.history().isEmpty)
     }
 
@@ -393,5 +465,19 @@ final class EditSessionTests {
         #expect(throws: EditSessionError.self) { try session.adoptRoom(try PreparedRoom(without.validated())) }
         #expect(session.report == report)
         #expect(session.room.room.opening("window-2") != nil)
+    }
+}
+
+/// Counts a test's write calls across threads.
+private final class WriteCount: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    /// The calls before this one.
+    func next() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        count += 1
+        return count - 1
     }
 }

@@ -369,13 +369,23 @@ public struct ProjectStore: Sendable {
     /// that fails part way, or whose flush to disk fails, is undone by truncating the file back to its size before,
     /// and throws, so a retry never records the entry twice.
     public func append(_ entry: HistoryEntry) throws(ProjectStoreError) {
-        var line: Data
+        try append([entry])
+    }
+
+    /// Adds `entries` as the last lines of `history.jsonl`, in order, in one appending write, as `append(_:)` adds one:
+    /// a write that fails part way, or whose flush fails, is truncated back to the size before, so the lines of one
+    /// step are recorded whole or not at all (decision 625). An empty list writes nothing.
+    public func append(_ entries: [HistoryEntry]) throws(ProjectStoreError) {
+        guard !entries.isEmpty else { return }
+        var line = Data()
         do {
-            line = try ProjectStore.lineEncoder.encode(entry)
+            for entry in entries {
+                line.append(try ProjectStore.lineEncoder.encode(entry))
+                line.append(UInt8(ascii: "\n"))
+            }
         } catch {
             throw .unwritable(path: path(ProjectStore.historyFile), reason: String(describing: error))
         }
-        line.append(UInt8(ascii: "\n"))
         let target = path(ProjectStore.historyFile)
         func failure(_ code: Int32) -> ProjectStoreError {
             .unwritable(path: target, reason: String(cString: strerror(code)))

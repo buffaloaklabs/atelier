@@ -68,6 +68,8 @@
         }
 
         private(set) var rooms: [RoomEntry] = []
+        /// Rooms in the house folder that `house.json` does not list, offered for Add Back (decision 726).
+        var unlistedRooms: [HouseRoom] = []
         private(set) var selectedRoom: String?
         /// The selected room's variants in the project's order, once evaluated; empty until then.
         private(set) var variants: [VariantEntry] = []
@@ -83,11 +85,21 @@
         /// the room's variants, and again after a commit changes that variant's layout.
         private(set) var thumbnails: [String: PlanScene] = [:]
         var mode: Mode = .edit
-        var selectedItemID: String?
+        /// The items selected on the edited plan, in the order selected (decision 620).
+        var selection = ItemSelection()
+        /// The one selected item, which the inspector shows and the single-item commands act on; `nil` when nothing
+        /// or several items are selected, so those commands are off for a multi-selection. Setting it selects only
+        /// that item, or clears the selection with `nil` (decision 620).
+        var selectedItemID: String? {
+            get { selection.single }
+            set { selection.select(only: newValue) }
+        }
         /// The latest live check during a drag; `nil` outside one.
         var liveCheck: LiveChecker.Check?
-        /// The item being dragged; `nil` outside a drag.
+        /// The item grabbed by the drag; `nil` outside a drag.
         var draggedItemID: String?
+        /// The items the drag moves (decision 621); empty outside a drag.
+        var draggedItemIDs: [String] = []
         /// The drag's last accepted preview, drawn in place of the session's layout until the drag's commit lands.
         var dragPreview: Layout?
         /// The scene last rebuilt during a drag, with a live check's overlays (decision 256).
@@ -231,14 +243,16 @@
             /// Which drag this is, so its release, landing late, touches only its own drawing.
             var token: Int
             var key: String
+            /// The item grabbed.
             var itemID: String
-            /// The layout the drag moves the item in: the one drawn when it began, which holds the last drag's move
+            /// The items the drag moves, each by the pointer's offset from `grab`: the grabbed item, or with several
+            /// selected, `GroupMove.movers` of the selection (decision 621).
+            var movers: [String]
+            /// The layout the drag moves the items in: the one drawn when it began, which holds the last drag's move
             /// while that one's commit is still landing.
             var base: Layout
             /// The room point where the pointer went down.
             var grab: Vec2
-            /// The item's position then.
-            var start: Vec2
             var checker: LiveChecker
             var listener: Task<Void, Never>
             var preview: Layout?
@@ -252,15 +266,15 @@
             var pointer: Vec2?
 
             init(
-                token: Int, key: String, itemID: String, base: Layout, grab: Vec2, start: Vec2, checker: LiveChecker,
-                listener: Task<Void, Never>
+                token: Int, key: String, itemID: String, movers: [String], base: Layout, grab: Vec2,
+                checker: LiveChecker, listener: Task<Void, Never>
             ) {
                 self.token = token
                 self.key = key
                 self.itemID = itemID
+                self.movers = movers
                 self.base = base
                 self.grab = grab
-                self.start = start
                 self.checker = checker
                 self.listener = listener
             }
@@ -270,12 +284,11 @@
         struct PendingRelease {
             var token: Int
             var key: String
-            var itemID: String
-            var position: Vec2
+            /// One `move` per item the drag moved, to where it was released.
+            var operations: [EditOperation]
             var layout: Layout
             var report: RuleReport
             var scene: PlanScene
-
         }
 
         var isDragging: Bool { draggedItemID != nil }
@@ -409,6 +422,13 @@
         var pendingPieceDeletion: String?
         /// Whether a piece is being deleted: its layouts cleared, then its entry and models removed.
         var isDeletingPiece = false
+        /// The room Delete Room… asked about, with its confirmation's words (decision 722); `nil` when none is.
+        var pendingRoomDeletion: RoomDeletionRequest?
+        /// A room is being taken out of the house (decision 720).
+        var isDeletingRoom = false
+        /// Moves a deleted room's package to the Trash. `nil` refuses every deletion until the app sets the live
+        /// `SystemTrash`; tests set a `StandInTrash` (decision 720).
+        @ObservationIgnored var roomTrash: (any Trashing)?
         /// Each piece's model check, run off the main actor when the house opens and after each attach.
         var modelChecks: [String: Result<PieceModelCheck, PieceModelError>] = [:]
         /// The piece extraction the app gave, or `nil` (tests, and no models linked).
@@ -458,7 +478,7 @@
         /// The piece sheet's drawing of its model, the pending one or the piece's (decision 682).
         var pieceSheetPreview: PieceSheetPreview?
         @ObservationIgnored var pieceSheetPreviewTask: Task<Void, Never>?
-        /// Retry with Tripo…, shown in place of the placing step or a piece's sheet (decision 568).
+        /// Retexture with Tripo…, shown in place of the placing step or a piece's sheet (decision 568).
         var retexture: RetextureState?
         @ObservationIgnored var retextureTask: Task<Void, Never>?
         @ObservationIgnored var retextureJob: RetextureJob?
@@ -473,6 +493,11 @@
         var openListingRowID: UUID?
         /// The address sheet; `nil` when it is down.
         var listingAddress: ListingAddressState?
+        /// The import row highlighted once its sheet has shrunk into it (decision 700); `nil` when none is.
+        var highlightedImportRowID: UUID?
+        /// Draws a sheet shrinking into its row: set by the window, `nil` in tests, where the row is highlighted at once.
+        @ObservationIgnored var importSheetShrinker: (any ImportSheetShrinking)?
+        @ObservationIgnored var importHighlightTask: Task<Void, Never>?
         /// The services a listing uses: `nil` until the app's launch sets the live ones or `--listing-script`'s
         /// scripted ones, so no test reaches a real page, download or generation by forgetting to set them.
         @ObservationIgnored var listingServices: ListingServices?
@@ -633,6 +658,7 @@
                 rooms = []
                 notice = Notice(message: error.description)
             }
+            unlistedRooms = house.unlistedRooms()
         }
 
         private static func entry(_ room: HouseRoom) -> RoomEntry {
@@ -694,6 +720,42 @@
             selectVariant(remembered ?? manifest.activeVariant)
             evaluateVariants(names, store: store, room: prepared, slug: slug)
             if comparing { Task { await enterCompareAll() } }
+        }
+
+        /// Shows no room, as an empty house does: after the last room is deleted (decision 723).
+        func clearRoomSelection() {
+            variantsTask?.cancel()
+            closePiecePicker()
+            cancelDrag()
+            cancelAdding()
+            dismissRepair()
+            cancelImprovement()
+            dismissImprovement()
+            cancelFindingRoom()
+            if mode == .compareAll { leaveCompareAll() }
+            openRoom = nil
+            selectedRoom = nil
+            variants = []
+            thumbnails = [:]
+            referenceVariant = nil
+            selectedItemID = nil
+            liveCheck = nil
+            lastDelta = nil
+            activeVariant = nil
+            anchoredSelectionChanged()
+        }
+
+        /// Drops everything the window holds of the room `slug`, which the house no longer lists: its sessions, their
+        /// drawings and releases, and the variant last active in it. A commit to one of its sessions still running is
+        /// dropped when it lands, as after a variant is deleted (decision 723).
+        func forgetRoom(_ slug: String) {
+            for key in Array(sessions.keys) + Array(scenes.keys) where key.hasPrefix("\(slug)/") {
+                sessions[key] = nil
+                scenes[key] = nil
+                sessionGenerations[key, default: 0] += 1
+            }
+            pendingReleases.removeAll { $0.key.hasPrefix("\(slug)/") }
+            lastVariant[slug] = nil
         }
 
         func selectVariant(_ name: String) {
@@ -760,6 +822,8 @@
             pendingReleases.removeAll { $0.key == key }
             cancelDrag()
             showLatestRelease()
+            // The file read again may lack items that were selected (decision 627).
+            if let session = sessions[key] { selection.keep(in: session.layout) }
             lastDelta = nil
             notice = nil
             if let session = sessions[key] { updateEntry(from: session, room: openRoom.slug) }
@@ -1236,6 +1300,27 @@
             await commit(to: target) { session throws(EditSessionError) in try session.apply(operation) }
         }
 
+        /// Applies several operations to the active variant as one undoable step named `name`, all or nothing
+        /// (`EditSession.apply(_:named:)`, decision 622); as `apply(_:to:)` otherwise.
+        @discardableResult
+        func apply(_ operations: [EditOperation], named name: String, to target: CommitTarget? = nil) async
+            -> EditOutcome?
+        {
+            await commit(to: target) { session throws(EditSessionError) in try session.apply(operations, named: name) }
+        }
+
+        /// Applies the operations `make` builds from the active variant's session as it stands when the commit runs,
+        /// as one step under the name it gives; as `apply(computing:)` for one.
+        @discardableResult
+        func apply(
+            computingGroup make: @escaping @Sendable (EditSession) -> (operations: [EditOperation], name: String)?
+        ) async -> EditOutcome? {
+            await commit { session throws(EditSessionError) in
+                guard let group = make(session) else { return nil }
+                return try session.apply(group.operations, named: group.name)
+            }
+        }
+
         /// A room and one of its variants, which a commit is made to.
         struct CommitTarget: Equatable, Sendable {
             var room: String
@@ -1547,6 +1632,10 @@
                 }.value
                 guard self.sessionGenerations[key, default: 0] == generation else { return nil }
                 self.sessions[key] = updated
+                // The selection never names an item the layout shown no longer holds (decision 620).
+                if self.selectedRoom == selectedRoom && self.activeVariant == activeVariant {
+                    self.selection.keep(in: updated.layout)
+                }
                 self.anchoredLayoutChanged(room: selectedRoom, variant: activeVariant)
                 // A room type changed, undone or redone here is the room's, so every session of the room takes it, with
                 // the step on its undo (decision 291).
@@ -1651,9 +1740,9 @@
         }
 
         /// Whether the Edit menu's Undo and Redo and the layout's edits are off: in Compare All, the import mode, or
-        /// while the piece picker or the Send sheet is up (decision 398).
+        /// while the piece picker or the Send sheet is up (decision 398), or a room is being deleted (decision 724).
         var editsAreOff: Bool {
-            mode != .edit || piecePicker != nil || sendState != nil
+            mode != .edit || piecePicker != nil || sendState != nil || isDeletingRoom
         }
 
         private func roomTypeChanged(

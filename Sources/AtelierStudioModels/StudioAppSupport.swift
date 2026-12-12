@@ -48,7 +48,7 @@
             environment: [String: String] = ProcessInfo.processInfo.environment
         ) -> ListingServices {
             let transport = URLSessionTransport()
-            // One client generates and retextures (Retry with Tripo…; decision 569).
+            // One client generates and retextures (Retexture with Tripo…; decision 569).
             let tripo = TripoClient.live()
             return ListingServices(
                 pageLoader: OffscreenPageLoader.live, transport: transport,

@@ -6,6 +6,24 @@
     /// The inspector's text, apart from the views so it can be tested. Every number is Core's own; lengths are feet and
     /// inches.
     enum InspectorText {
+        /// The multi-selection's heading: "3 items selected" (decision 620).
+        static func selectionTitle(count: Int) -> String {
+            "\(count) items selected"
+        }
+
+        /// How many of a multi-selection stay put when it moves or is removed, or `nil` for none (decision 621).
+        static func heldNote(count: Int) -> String? {
+            switch count {
+            case 0: nil
+            case 1: "1 is locked or carries a locked item, and stays put."
+            default: "\(count) are locked or carry a locked item, and stay put."
+            }
+        }
+
+        /// What a multi-selection takes: a drag, the arrow keys and Delete.
+        static let selectionHint =
+            "Drag any of them, or use the arrow keys, to move them together. Shift-click or ⌘-click adds or removes "
+            + "an item."
         /// A score to two decimals.
         static func score(_ value: Double) -> String {
             String(format: "%.2f", value)

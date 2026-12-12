@@ -300,6 +300,11 @@ public struct ImportLibrary: Sendable {
         !id.isEmpty && id.count <= 40 && id.allSatisfy { $0.isASCII && ($0.isNumber || $0 == "-") }
     }
 
+    /// Writes `record` back, as every change here does.
+    func save(_ record: ImportRecord) throws(ImportLibraryError) {
+        try write(record)
+    }
+
     private func write(_ record: ImportRecord) throws(ImportLibraryError) {
         let file = url.appending(path: record.id).appending(path: Self.recordFile)
         do {

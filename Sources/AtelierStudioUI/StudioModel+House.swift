@@ -9,7 +9,8 @@
         /// working, nothing else is writing the house (decision 418), and the window is not in the import mode, whose
         /// Add sheet the view keeps to itself (the review's M3).
         var canRenameHouse: Bool {
-            houseRename == nil && !isWritingHouse && mode != .importing && pendingVariantDeletion == nil && !isDragging
+            houseRename == nil && !isWritingHouse && mode != .importing && pendingVariantDeletion == nil
+                && pendingRoomDeletion == nil && !isDragging
                 && repairProposal == nil && improvementProposal == nil
                 && piecePicker == nil && pieceSheet == nil && !showsStyleGallery && sendState == nil
                 && designerSheet == nil && critiqueSheet == nil && !showsModelCalls && !showsCritiqueResult
@@ -17,10 +18,10 @@
         }
 
         /// Whether a write that reaches the house is under way: an import being read, a found room being added or an
-        /// answer written, or a rename. Its writers in the app never overlap (decision 418), so a second write is
+        /// answer written, a rename, or a room being deleted (decision 724). Its writers in the app never overlap (decision 418), so a second write is
         /// refused rather than queued; `house.json`'s lock (decision 472) keeps writers in other processes apart.
         var isWritingHouse: Bool {
-            isAnswering || isReadingImport || isRenamingHouse
+            isAnswering || isReadingImport || isRenamingHouse || isDeletingRoom
         }
 
         /// Why Rename House is off, for its tooltip, when the reason is not plain from the window: the import mode,

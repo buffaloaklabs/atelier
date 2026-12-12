@@ -2,7 +2,7 @@ import Foundation
 import Testing
 
 /// The app's live listing services pass every service `ListingServices` can take, so a feature behind a seam is not
-/// left off in the app while its tests pass over stand-ins (decision 569, after Retry with Tripo… shipped without its
+/// left off in the app while its tests pass over stand-ins (decision 569, after Retexture with Tripo… shipped without its
 /// retexturer). Read from the sources, so no test builds a live service.
 struct LiveListingServicesTests {
     private static let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

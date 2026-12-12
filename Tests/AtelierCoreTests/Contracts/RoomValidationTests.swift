@@ -41,6 +41,18 @@ struct RoomValidationTests {
         #expect(valid.openings[0].swing?.hinge == .nearEnd)
     }
 
+    /// A door flush with the far end of its wall, its end a rounding error past it, still validates when the outline
+    /// is reversed: its new offset is zero, not a hair below (decision 706).
+    @Test func reversingAnOpeningFlushWithItsWallsEndLeavesNoNegativeOffset() throws {
+        let clockwise = Array(square.reversed())
+        let offset = 3.1000000000000005
+        #expect(4 - offset - 0.9 < 0)
+        let room = makeRoom(outline: clockwise, openings: [door(on: "wall-2", offset: offset)])
+        let valid = try room.validated()
+        #expect(valid.openings[0].offset == 0)
+        #expect(isClose(valid.openings[0].width, 0.9))
+    }
+
     @Test func repeatedClosingVertexIsDropped() throws {
         var room = makeRoom(outline: square)
         room.outline.append(square[0])

@@ -300,7 +300,7 @@
                         HStack(spacing: 8) {
                             Button("Remove Model") { try? model.detachModel(from: id) }
                             if model.canRetexturePiece(id) {
-                                Button("Retry with Tripo…") { model.retexturePiece(id) }
+                                Button("Retexture with Tripo…") { model.retexturePiece(id) }
                                     .help("Not right? Have Tripo paint the textures instead, paid, and compare the two")
                             }
                         }
