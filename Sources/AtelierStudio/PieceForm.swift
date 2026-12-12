@@ -172,6 +172,12 @@ public struct PieceForm: Sendable, Equatable {
         proposed.remove(field)
     }
 
+    /// Confirms every proposed field at once, as each field's own Confirm does (decision 705). An unmeasured height is
+    /// a different question, a measurement still to take, and stays for its own Confirm.
+    public mutating func confirmAll() {
+        proposed.removeAll()
+    }
+
     /// Sets a field's text as the owner typed it, which confirms it. For `.kind` the text is a `FurnitureKind` raw
     /// value; any other text leaves the kind as it was.
     public mutating func set(_ field: Field, to text: String) {

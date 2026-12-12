@@ -141,4 +141,19 @@ struct PieceFormTests {
         piece.heightUnconfirmed = nil
         #expect(!PieceForm(piece: piece, unit: .inches).heightUnconfirmed)
     }
+
+    /// Confirm All clears every proposed mark and keeps each value as proposed; an unmeasured height stays for its own
+    /// Confirm (decision 705).
+    @Test func confirmAllConfirmsEveryProposedFieldAndKeepsTheirValues() {
+        let piece = Piece(
+            id: "sofa", name: "Sofa · Made-up Hall", kind: .sofa, size: ItemSize(width: 2.1, depth: 0.9, height: 0.85),
+            status: .owned, heightUnconfirmed: true)
+        var form = PieceForm(piece: piece, unit: .inches)
+        form.apply(PieceFormProposal(name: "Made-up Sofa", maker: "Made-up Maker", kind: .loveseat))
+        #expect(form.proposed == [.name, .maker, .kind])
+        form.confirmAll()
+        #expect(form.proposed.isEmpty)
+        #expect(form.text(.name) == "Made-up Sofa" && form.kind == .loveseat)
+        #expect(form.heightUnconfirmed)
+    }
 }
