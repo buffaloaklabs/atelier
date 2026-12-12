@@ -41,6 +41,14 @@ final class CloudFilesTests {
     }
 
     /// A folder without `house.json` is refused at once, before anything under it is downloaded (the review's I3).
+    /// A house is opened from its JSON and JSONL files; a send asks for `images/` itself, whose files are images
+    /// (decision 825).
+    @Test func theImagesFolderAsksForItsImages() {
+        let house = URL(fileURLWithPath: "/made-up/house")
+        #expect(SystemCloudFiles.requestedExtensions(under: house) == ["json", "jsonl"])
+        #expect(SystemCloudFiles.requestedExtensions(under: house.appending(path: "images")) == ["png", "jpg"])
+    }
+
     @Test func openRefusesAFolderWithNoManifestBeforeDownloading() async throws {
         let folder = directory.appending(path: "Documents")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

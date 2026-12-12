@@ -33,7 +33,8 @@ public enum CloudFilesError: Error, Sendable, Equatable, CustomStringConvertible
 /// most `timeout`. Those are what opening a house reads; models and photos are fetched when first read, so a large
 /// catalog does not hold the window. A file with a local copy (`downloaded`, a newer one possibly in the cloud) counts as
 /// on this Mac, so an offline Mac still opens what it has. Hidden files are passed over: none is part of a house's
-/// contents.
+/// contents. Asked for a house's `images/` alone, as a send is before it exports (decision 825), it asks for the PNG and
+/// JPEG files there instead.
 public struct SystemCloudFiles: CloudFiles {
     public var pollInterval: Duration
     public var timeout: Duration
@@ -47,7 +48,9 @@ public struct SystemCloudFiles: CloudFiles {
         guard (try? folder.resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true else { return }
         // The folder is walked once; after that only the files still missing are checked (decision 757).
         try await SystemCloudFiles.waitUntilDownloaded(
-            SystemCloudFiles.notDownloaded(under: folder), pollInterval: pollInterval, timeout: timeout,
+            SystemCloudFiles.notDownloaded(
+                under: folder, extensions: SystemCloudFiles.requestedExtensions(under: folder)),
+            pollInterval: pollInterval, timeout: timeout,
             isPending: { url in
                 var fresh = url
                 fresh.removeAllCachedResourceValues()
@@ -81,8 +84,15 @@ public struct SystemCloudFiles: CloudFiles {
         }
     }
 
-    /// Every JSON or JSONL file under `folder` that iCloud holds and this Mac has no copy of.
-    static func notDownloaded(under folder: URL) -> [URL] {
+    /// The files `download` asks for under `folder`, by extension: a house's JSON and JSONL, or in the house's
+    /// `images/` its images.
+    static func requestedExtensions(under folder: URL) -> Set<String> {
+        folder.lastPathComponent == SurfaceImageLibrary.folderName
+            ? Set(SurfaceImage.FileExtension.allCases.map(\.rawValue)) : ["json", "jsonl"]
+    }
+
+    /// Every file under `folder` with one of `extensions` that iCloud holds and this Mac has no copy of.
+    static func notDownloaded(under folder: URL, extensions: Set<String> = ["json", "jsonl"]) -> [URL] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
         guard
             let enumerator = FileManager.default.enumerator(
@@ -90,7 +100,7 @@ public struct SystemCloudFiles: CloudFiles {
         else { return [] }
         var pending: [URL] = []
         while let url = enumerator.nextObject() as? URL {
-            guard ["json", "jsonl"].contains(url.pathExtension),
+            guard extensions.contains(url.pathExtension),
                 let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
                 values.isUbiquitousItem == true, values.ubiquitousItemDownloadingStatus == .notDownloaded
             else { continue }
