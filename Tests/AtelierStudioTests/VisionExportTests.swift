@@ -107,4 +107,69 @@ struct VisionExportTests {
         let name = RuleCatalog.displayName(of: DoorSwingClearRule().id)
         #expect(export.invalidSummary == "fails 1 hard rule (\(name))")
     }
+
+    // MARK: Images (decision 825)
+
+    private func store(_ fill: UInt8) throws -> SurfaceImage {
+        try SurfaceImageLibrary(house: house).store(
+            PreparedSurfaceImage(
+                bytes: Data([0x89, 0x50, 0x4E, 0x47]) + Data(repeating: fill, count: 20), fileExtension: .png,
+                pixelWidth: 1, pixelHeight: 1))
+    }
+
+    private func roomAndRug(wall: SurfaceImage, rug: SurfaceImage, rugModel: Bool = false) throws -> (
+        Room, Layout, [Piece]
+    ) {
+        var room = try house.store(forRoom: "living-rect").room()
+        room.surfaces = RoomSurfaces(wallFinishes: [
+            WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .paint, source: .image, image: wall))
+        ])
+        var (layout, _) = try layout("good")
+        let index = try #require(layout.items.firstIndex { $0.id == "rug-1" })
+        layout.items[index].pieceID = "made-up-rug"
+        let piece = Piece(
+            id: "made-up-rug", name: "Made-up Rug", kind: .rug, size: layout.items[index].size,
+            modelFile: rugModel ? "made-up-rug.usdz" : nil, status: .considering, surfaceImage: rug)
+        return (room, layout, [piece])
+    }
+
+    @Test func surfaceImagesNamesEveryStoredImage() throws {
+        let wall = try store(1)
+        let rug = try store(2)
+        let (room, layout, pieces) = try roomAndRug(wall: wall, rug: rug)
+        let library = SurfaceImageLibrary(house: house)
+        let found = VisionExport.surfaceImages(room: room, layout: layout, pieces: pieces, library: library)
+        #expect(
+            found.files == [
+                wall.fileName: try library.fileURL(for: wall).get(), rug.fileName: try library.fileURL(for: rug).get(),
+            ])
+        #expect(found.rugImages == ["made-up-rug": rug])
+        #expect(VisionExport.namesImages(room: room, layout: layout, pieces: pieces))
+        let (plainLayout, _) = try self.layout("good")
+        #expect(
+            !VisionExport.namesImages(
+                room: try house.store(forRoom: "living-rect").room(), layout: plainLayout, pieces: []))
+    }
+
+    @Test func aMissingImageIsLeftOut() throws {
+        let wall = try store(1)
+        let absent = SurfaceImage(digest: String(repeating: "9", count: 64), fileExtension: .jpg)
+        let (room, layout, pieces) = try roomAndRug(wall: wall, rug: absent)
+        let found = VisionExport.surfaceImages(
+            room: room, layout: layout, pieces: pieces, library: SurfaceImageLibrary(house: house))
+        #expect(Set(found.files.keys) == [wall.fileName])
+        // The rug's image is still named, so the exporter says it drew the rug in its color.
+        #expect(found.rugImages == ["made-up-rug": absent])
+        #expect(VisionExport.surfaceImages(room: room, layout: layout, pieces: pieces, library: nil).files.isEmpty)
+    }
+
+    @Test func aRugPieceWithAModelIsLeftOut() throws {
+        let wall = try store(1)
+        let rug = try store(2)
+        let (room, layout, pieces) = try roomAndRug(wall: wall, rug: rug, rugModel: true)
+        let found = VisionExport.surfaceImages(
+            room: room, layout: layout, pieces: pieces, library: SurfaceImageLibrary(house: house))
+        #expect(found.rugImages.isEmpty)
+        #expect(Set(found.files.keys) == [wall.fileName])
+    }
 }

@@ -184,6 +184,42 @@
             #expect(!model.hasSendSession)
         }
 
+        /// A wall image another Mac added: the send asks iCloud Drive for `images/` before it writes the file, and a
+        /// download that fails still sends, the wall in its color with a note (decision 825).
+        @Test(arguments: [false, true])
+        func theSendAsksTheCloudForImagesFirst(failing: Bool) async throws {
+            let image = SurfaceImage(digest: String(repeating: "7", count: 64), fileExtension: .png)
+            let store = try house.store(forRoom: "living-rect")
+            let room = try store.room()
+            var imaged = room
+            imaged.surfaces = RoomSurfaces(walls: SurfaceFinish(kind: .paint, source: .image, image: image))
+            try store.replaceRoom(
+                with: imaged, expecting: room,
+                recording: HistoryEntry(
+                    timestamp: Date(), variant: "good", roomAnswer: .surfaces(imaged.surfaces), actor: .user))
+            let (model, sender) = await open()
+            let file = exported
+            let fileExisted = Mutex<Bool?>(nil)
+            let cloud = StandInCloudFiles(failure: failing ? .failed(path: "images", reason: "Made-up failure") : nil) {
+                _ in
+                fileExisted.withLock { $0 = FileManager.default.fileExists(atPath: file.path) }
+            }
+            model.houseCloud = cloud
+            await model.sendToVisionPro()
+            #expect(cloud.downloaded == [house.url.appending(path: "images")])
+            if !failing { #expect(fileExisted.withLock { $0 } == false) }
+            #expect(sender.sent.count == 1)
+            #expect(model.sendState?.notes.contains { $0.contains("is not on this Mac") } == true)
+        }
+
+        @Test func aSendWithoutImagesAsksNothing() async throws {
+            let (model, _) = await open()
+            let cloud = StandInCloudFiles()
+            model.houseCloud = cloud
+            await model.sendToVisionPro()
+            #expect(cloud.downloaded.isEmpty)
+        }
+
         @Test func aFailedExportSaysWhy() async throws {
             let (model, _) = await open()
             let url = try temporaryDirectory().appending(path: "missing/living-rect-good.usdz")

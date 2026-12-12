@@ -202,6 +202,10 @@
         /// What downloads a house folder before Open House Folder… reads it (decision 753); one that does nothing until
         /// the app sets the live one.
         @ObservationIgnored var houseCloud: any CloudFiles = StandInCloudFiles()
+        /// What turns an entered image upright, reduces and re-encodes it before it is stored (decisions 822 and 823).
+        @ObservationIgnored var surfaceImagePreparer: any SurfaceImagePreparing = SurfaceImagePreparer()
+        /// The house's images, `<house>/images/` (decision 822).
+        var surfaceImageLibrary: SurfaceImageLibrary { SurfaceImageLibrary(house: house) }
         /// Drawing Room's own iCloud Drive folder, where Move House to Folder… opens (decision 810); none until the app
         /// sets the live one.
         @ObservationIgnored var appCloudContainer: any AppCloudContainer = StandInAppCloudContainer()

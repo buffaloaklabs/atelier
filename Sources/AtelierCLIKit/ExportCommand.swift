@@ -24,7 +24,9 @@ public struct ExportUSDZCommand: ParsableCommand {
             Meters, Y up, in the room's own frame. Walls are 10 cm thick outside the wall line, so the room's inside \
             measures what the room file says. With --pieces, an item naming a piece of that catalog whose model passes \
             the catalog's checks is drawn as the model, scaled to the item's size; the export prints a note for each \
-            model drawn as a box. Exits 2 on a usage or load error.
+            model drawn as a box. With --images, a house's images folder, each wall image and rug piece's image is \
+            stretched over its wall or rug; without it, or for an image the folder lacks, the surface is drawn in its \
+            color with a note. Exits 2 on a usage or load error.
             """
     )
 
@@ -46,13 +48,16 @@ public struct ExportUSDZCommand: ParsableCommand {
     @Option(help: "A house's pieces folder, holding catalog.json and models/, whose models replace the pieces' boxes.")
     var pieces: String?
 
+    @Option(help: "A house's images folder, whose images cover the walls and rugs that name them.")
+    var images: String?
+
     /// Where fixture names are looked up; tests point it at the repo's fixtures.
     var fixturesRoot: URL?
 
     public init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case room, layout, output, ceiling, wallOpacity, pieces
+        case room, layout, output, ceiling, wallOpacity, pieces, images
     }
 
     public func validate() throws {
@@ -88,9 +93,9 @@ public struct ExportUSDZCommand: ParsableCommand {
 
         var models: [String: URL] = [:]
         var notes: [String] = []
+        var listed: [Piece] = []
         if let pieces {
             let catalog = PieceCatalog(url: URL(fileURLWithPath: pieces))
-            let listed: [Piece]
             do {
                 listed = try catalog.pieces()
             } catch {
@@ -106,13 +111,21 @@ public struct ExportUSDZCommand: ParsableCommand {
             }
         }
 
+        // Images (decision 825): the rugs' from the catalog, the files from --images; without it every image is drawn
+        // in its surface's color, and the exporter notes each.
+        let library = images.map { SurfaceImageLibrary(url: URL(fileURLWithPath: $0)) }
+        let found = VisionExport.surfaceImages(
+            room: loadedRoom, layout: loadedLayout, pieces: listed, library: library)
+
         let url = URL(fileURLWithPath: output)
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let result = try USDExporter.export(
                 room: loadedRoom, layout: loadedLayout, to: url,
-                options: USDExportOptions(includeCeiling: ceiling, wallOpacity: wallOpacity, pieceModels: models))
+                options: USDExportOptions(
+                    includeCeiling: ceiling, wallOpacity: wallOpacity, pieceModels: models, imageFiles: found.files,
+                    rugImages: found.rugImages))
             notes += result.notes
         } catch let error as USDExportError {
             print(error.description, to: &errors)

@@ -129,4 +129,55 @@ struct ExportCommandTests {
         #expect(result.output.hasSuffix("Wrote \(url.path)\n"))
         #expect(FileManager.default.fileExists(atPath: url.path))
     }
+
+    /// A room with a made-up image on wall-2, written beside an images folder holding it (decision 825).
+    private func roomWithWallImage(in directory: URL) throws -> (room: URL, images: URL, image: SurfaceImage) {
+        let images = directory.appendingPathComponent("images")
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + Data(repeating: 3, count: 40)
+        let image = try SurfaceImageLibrary(url: images).store(
+            PreparedSurfaceImage(bytes: bytes, fileExtension: .png, pixelWidth: 1, pixelHeight: 1))
+        var room = try FixtureCatalog(root: fixturesRoot).room("living-rect")
+        room.surfaces = RoomSurfaces(wallFinishes: [
+            WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .paint, source: .image, image: image))
+        ])
+        let roomURL = directory.appendingPathComponent("living-rect.room.json")
+        try ContractCoding.encoder.encode(try room.validated()).write(to: roomURL)
+        return (roomURL, images, image)
+    }
+
+    @Test func exportCommandDrawsImagesWithImagesFolder() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (room, images, _) = try roomWithWallImage(in: directory)
+        let url = directory.appendingPathComponent("imaged.usdz")
+        let result = try export([room.path, "--images", images.path, "--output", url.path])
+        #expect(result.errors.isEmpty)
+        #expect(result.output == "Wrote \(url.path)\n")
+        let listing = try zipEntries(url)
+        #expect(listing.contains { $0.hasSuffix(".png") })
+    }
+
+    @Test func exportCommandWithoutImagesFolderNotes() throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (room, _, image) = try roomWithWallImage(in: directory)
+        let url = directory.appendingPathComponent("plain.usdz")
+        let result = try export([room.path, "--output", url.path])
+        #expect(
+            result.output.contains(
+                "Note: wall-2: its image \(image.fileName) is not on this Mac, so it is drawn in its color."))
+        #expect(FileManager.default.fileExists(atPath: url.path))
+    }
+
+    private func zipEntries(_ url: URL) throws -> [String] {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/zipinfo")
+        process.arguments = ["-1", url.path]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        try process.run()
+        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return output.split(separator: "\n").map(String.init)
+    }
 }
