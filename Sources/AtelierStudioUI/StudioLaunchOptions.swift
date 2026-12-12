@@ -459,17 +459,30 @@
             if let other = others.first(where: \.0) { throw .conflicting("--listing-url", other.1) }
         }
 
-        /// The house a launch opens: `--fixture-house`'s, built; else `--house`'s; else the owner's,
-        /// `House.standardURL(environment:)`, made on the first launch (decision 403).
+        /// The house a launch opens: `--fixture-house`'s, built; else `--house`'s; else the folder chosen on this Mac
+        /// (`HouseLocation`, decision 751); else the owner's, `House.standardURL(environment:)`, made on the first
+        /// launch (decision 403).
         enum HouseSource: Sendable, Equatable {
             case fixture(URL)
             case existing(URL)
+            case chosen(URL)
             case standard(URL)
         }
 
-        func houseSource(environment: [String: String] = ProcessInfo.processInfo.environment) -> HouseSource {
+        /// Whether the launch may read the house folder chosen on this Mac: never with `--screenshot`,
+        /// `--fixture-house` or `--house`, so no shot or scripted launch opens the owner's shared house.
+        var readsHouseLocation: Bool {
+            screenshot == nil && fixtureHouse == nil && house == nil
+        }
+
+        /// `location` is read only when `readsHouseLocation`; the app passes its defaults' `HouseLocation`, and a test
+        /// one in a suite of its own.
+        func houseSource(
+            environment: [String: String] = ProcessInfo.processInfo.environment, location: HouseLocation? = nil
+        ) -> HouseSource {
             if let fixtureHouse { return .fixture(fixtureHouse) }
             if let house { return .existing(house) }
+            if readsHouseLocation, let chosen = location?.chosenURL { return .chosen(chosen) }
             return .standard(House.standardURL(environment: environment))
         }
 

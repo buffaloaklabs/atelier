@@ -1,0 +1,73 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// Each test builds the fixture house in a temporary folder of its own.
+final class HouseMoveTests {
+    private let directory: URL
+    private let house: House
+
+    init() throws {
+        directory = try temporaryDirectory()
+        house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Every regular file under `root`, by its path relative to `root`.
+    private func files(under root: URL) -> [String: Data] {
+        var found: [String: Data] = [:]
+        let base = root.resolvingSymlinksInPath().path + "/"
+        let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey])
+        while let url = enumerator?.nextObject() as? URL {
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else { continue }
+            let relative = String(url.resolvingSymlinksInPath().path.dropFirst(base.count))
+            found[relative] = FileManager.default.contents(atPath: url.path)
+        }
+        return found
+    }
+
+    @Test func moveCopiesAndVerifiesEveryFile() throws {
+        let destination = directory.appending(path: "iCloud/Shared House")
+        let before = files(under: house.url)
+        let moved = try HouseMove.move(house, to: destination)
+        #expect(moved.url == destination)
+        #expect(files(under: destination) == before)
+        #expect(!before.isEmpty)
+        #expect(try House.open(at: destination).rooms().map(\.slug) == house.rooms().map(\.slug))
+        // The old folder is left as it was, for the owner to delete.
+        #expect(files(under: house.url) == before)
+        // No temporary folder is left beside the destination.
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: destination.deletingLastPathComponent().path)
+        #expect(siblings == ["Shared House"])
+    }
+
+    @Test func moveIntoAnEmptyFolderUsesIt() throws {
+        let destination = directory.appending(path: "Empty")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try Data().write(to: destination.appending(path: ".DS_Store"))
+        let moved = try HouseMove.move(house, to: destination)
+        #expect(try moved.rooms().map(\.slug) == house.rooms().map(\.slug))
+    }
+
+    @Test func moveRefusesANonEmptyDestination() throws {
+        let destination = directory.appending(path: "Full")
+        try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
+        try Data("keep".utf8).write(to: destination.appending(path: "notes.txt"))
+        #expect(throws: HouseMoveError.destinationNotEmpty(path: destination.path)) {
+            try HouseMove.move(house, to: destination)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: destination.path) == ["notes.txt"])
+    }
+
+    @Test func moveRefusesADestinationInsideTheHouse() throws {
+        let inside = house.url.appending(path: "nested/house")
+        #expect(throws: HouseMoveError.insideHouse) { try HouseMove.move(self.house, to: inside) }
+        #expect(throws: HouseMoveError.insideHouse) { try HouseMove.move(self.house, to: self.house.url) }
+        #expect(!FileManager.default.fileExists(atPath: house.url.appending(path: "nested").path))
+    }
+}

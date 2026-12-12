@@ -297,6 +297,61 @@
             #expect(fixture.houseSource(environment: environment) == .fixture(URL(fileURLWithPath: "/tmp/h")))
         }
 
+        /// A launch that names a house or takes a screenshot never reads the house folder chosen on this Mac
+        /// (decision 751); a defaults suite of the test's own holds the made-up choice.
+        @Test func screenshotLaunchNeverReadsTheChosenFolder() throws {
+            let (location, _, cleanup) = try madeUpLocation()
+            defer { cleanup() }
+            let environment = ["ATELIER_DATA_DIR": "/made-up/data"]
+            let standard = StudioLaunchOptions.HouseSource.standard(URL(fileURLWithPath: "/made-up/data/house"))
+            let shot = try StudioLaunchOptions.parse(["app", "--screenshot", "/tmp/s.png"])
+            #expect(shot.houseSource(environment: environment, location: location) == standard)
+            let named = try StudioLaunchOptions.parse(["app", "--house", "/tmp/h"])
+            #expect(
+                named.houseSource(environment: environment, location: location)
+                    == .existing(URL(fileURLWithPath: "/tmp/h")))
+            let fixture = try StudioLaunchOptions.parse(["app", "--fixture-house", "/tmp/h"])
+            #expect(
+                fixture.houseSource(environment: environment, location: location)
+                    == .fixture(URL(fileURLWithPath: "/tmp/h")))
+            #expect(!shot.readsHouseLocation && !named.readsHouseLocation && !fixture.readsHouseLocation)
+        }
+
+        @Test func chosenFolderComesAfterHouseOptions() throws {
+            let (location, folder, cleanup) = try madeUpLocation()
+            defer { cleanup() }
+            let environment = ["ATELIER_DATA_DIR": "/made-up/data"]
+            let plain = try StudioLaunchOptions.parse(["app"])
+            #expect(plain.readsHouseLocation)
+            guard case .chosen(let url) = plain.houseSource(environment: environment, location: location) else {
+                Issue.record("not the chosen folder")
+                return
+            }
+            #expect(url.resolvingSymlinksInPath() == folder.resolvingSymlinksInPath())
+            // With nothing chosen, the standard house.
+            location.clear()
+            #expect(
+                plain.houseSource(environment: environment, location: location)
+                    == .standard(URL(fileURLWithPath: "/made-up/data/house")))
+        }
+
+        /// A house location in a defaults suite of its own, holding a temporary folder; the closure removes both.
+        private func madeUpLocation() throws -> (HouseLocation, URL, () -> Void) {
+            let suite = "StudioLaunchOptionsTests-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let location = HouseLocation(defaults: defaults)
+            try location.choose(folder)
+            return (
+                location, folder,
+                {
+                    defaults.removePersistentDomain(forName: suite)
+                    try? FileManager.default.removeItem(at: folder)
+                }
+            )
+        }
+
         @Test func aMissingHouseNamesBothOptions() {
             #expect(
                 StudioLaunchOptions.ParseError.missingHouse("--send-to-vision-pro").description
