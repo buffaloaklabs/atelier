@@ -8,8 +8,8 @@ public enum Taste: String, Codable, Sendable, CaseIterable {
     case wouldNot
 }
 
-/// The owner's label of one sampled product (decision 783): the one profile it best fits, or none of them, and a
-/// taste mark; and, for the attribute spot-check, whether a judge's attributes were right.
+/// The owner's label of one sampled product (decision 783): the one profile it best fits, or none of them, a taste
+/// mark and any style tags (decision 830); and, for the attribute spot-check, whether a judge's attributes were right.
 public struct OwnerLabel: Codable, Sendable, Equatable {
     public var itemID: String
     /// The best-fit profile's ID; nil is "None of these", or no style label yet when `taste` is nil.
@@ -23,10 +23,23 @@ public struct OwnerLabel: Codable, Sendable, Equatable {
     public var attributesRight: Bool?
     /// When the attributes were checked.
     public var attributesCheckedAt: Date?
+    /// The tags' storage: nil when there are none, so a label without tags is written as it was before tags existed.
+    private var storedStyleTags: [String]?
+
+    /// The style tags given with the style label (`StyleTag.all`'s IDs, in its order); empty when none.
+    public var styleTags: [String] {
+        get { storedStyleTags ?? [] }
+        set { storedStyleTags = newValue.isEmpty ? nil : StyleTag.ordered(newValue) }
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case itemID, bestFit, taste, notes, labeledAt, attributesRight, attributesCheckedAt
+        case storedStyleTags = "styleTags"
+    }
 
     public init(
         itemID: String, bestFit: String?, taste: Taste?, notes: String = "", labeledAt: Date,
-        attributesRight: Bool? = nil, attributesCheckedAt: Date? = nil
+        attributesRight: Bool? = nil, attributesCheckedAt: Date? = nil, styleTags: [String] = []
     ) {
         self.itemID = itemID
         self.bestFit = bestFit
@@ -35,28 +48,34 @@ public struct OwnerLabel: Codable, Sendable, Equatable {
         self.labeledAt = labeledAt
         self.attributesRight = attributesRight
         self.attributesCheckedAt = attributesCheckedAt
+        self.styleTags = styleTags
     }
 
     /// Whether the product's style label was given.
     public var hasStyleLabel: Bool { taste != nil }
 }
 
-/// One entry of the labeling page's `labels.json`: a style label (`bestFit`, `"none"` for "None of these", and
-/// `taste`) or an attribute check (`attributesRight`).
+/// One entry of the labeling page's `labels.json`: a style label (`bestFit`, `"none"` for "None of these", `taste`
+/// and any `styleTags`, decision 830) or an attribute check (`attributesRight`). An export from before tags has none.
 public struct LabelExport: Codable, Sendable, Equatable {
     public var itemID: String
     public var bestFit: String?
     public var taste: Taste?
     public var notes: String?
+    /// The style tags' IDs; nil or missing when none were given.
+    public var styleTags: [String]?
     public var attributesRight: Bool?
     public var labeledAt: Date
 
-    public init(itemID: String, bestFit: String, taste: Taste, notes: String, labeledAt: Date) {
+    public init(
+        itemID: String, bestFit: String, taste: Taste, notes: String, labeledAt: Date, styleTags: [String] = []
+    ) {
         self.itemID = itemID
         self.bestFit = bestFit
         self.taste = taste
         self.notes = notes
         self.labeledAt = labeledAt
+        self.styleTags = styleTags.isEmpty ? nil : styleTags
     }
 
     public init(itemID: String, attributesRight: Bool, labeledAt: Date) {
@@ -73,6 +92,7 @@ public enum BakeoffLabelsError: Error, Equatable, CustomStringConvertible {
     case unreadable(path: String, reason: String)
     case unknownProduct(itemID: String)
     case unknownProfile(id: String)
+    case unknownStyleTag(id: String)
 
     public var description: String {
         switch self {
@@ -80,12 +100,15 @@ public enum BakeoffLabelsError: Error, Equatable, CustomStringConvertible {
         case .unknownProduct(let itemID):
             "The labels name \(itemID), which is not in the sample; were they exported from another sample's page?"
         case .unknownProfile(let id): "The labels name the profile '\(id)', which is not loaded."
+        case .unknownStyleTag(let id):
+            "The labels name the style tag '\(id)', which is not in the list; was the page written by another build?"
         }
     }
 }
 
 /// The owner's labels, kept in `suggestions/bakeoff/labels.json` by item ID (decision 783). An import keeps the newer
-/// label of each product, and never drops a label a later export lacks, since the browser may have lost it.
+/// label of each product, its style tags with it (decision 830), and never drops a label a later export lacks, since
+/// the browser may have lost it. The file carries no version: a label without tags is written as before tags existed.
 public enum BakeoffLabels {
     public struct ImportSummary: Sendable, Equatable {
         public var added: Int
@@ -100,7 +123,7 @@ public enum BakeoffLabels {
     }
 
     /// Imports the page's export at `url` into `folder`'s labels. Refuses the whole file, writing nothing, when it does
-    /// not read or names a product outside `sample` or a profile outside `profileIDs`.
+    /// not read or names a product outside `sample`, a profile outside `profileIDs` or a tag outside `StyleTag.all`.
     public static func `import`(
         from url: URL, into folder: BakeoffFolder, sample: BakeoffSample, profileIDs: Set<String>
     ) throws(BakeoffLabelsError) -> ImportSummary {
@@ -119,6 +142,9 @@ public enum BakeoffLabels {
             }
             if let bestFit = entry.bestFit, bestFit != LabelExport.noneOfThese, !profileIDs.contains(bestFit) {
                 throw .unknownProfile(id: bestFit)
+            }
+            if let unknown = entry.styleTags?.first(where: { !StyleTag.ids.contains($0) }) {
+                throw .unknownStyleTag(id: unknown)
             }
         }
         var labels: [String: OwnerLabel]
@@ -139,6 +165,8 @@ public enum BakeoffLabels {
                     label.bestFit = bestFit
                     label.taste = taste
                     label.notes = notes
+                    // A newer label's tags replace the older's; an export from before tags has none.
+                    label.styleTags = entry.styleTags ?? []
                     label.labeledAt = entry.labeledAt
                 }
             }

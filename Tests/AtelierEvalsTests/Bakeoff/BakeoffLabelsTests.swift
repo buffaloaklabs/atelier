@@ -71,6 +71,130 @@ struct BakeoffLabelsTests {
         #expect(labels[item(2)]?.bestFit == "made-up-personal")
     }
 
+    @Test func styleTagsRoundTripThroughExportAndImport() throws {
+        let folder = try BakeoffTestSupport.folder()
+        defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
+        // The page's export, as its script writes it: tags only when given.
+        let json = """
+            [{"itemID": "\(item(0))", "bestFit": "none", "taste": "neutral", "notes": "",
+              "styleTags": ["rustic", "coastal"], "labeledAt": "2026-12-12T18:00:00.000Z"},
+             {"itemID": "\(item(1))", "bestFit": "japandi", "taste": "wouldNot", "notes": "",
+              "labeledAt": "2026-12-12T18:00:00.000Z"}]
+            """
+        let file = folder.dataDirectory.appending(path: "export.json")
+        try Data(json.utf8).write(to: file)
+        try BakeoffLabels.import(from: file, into: folder, sample: sample, profileIDs: Self.profileIDs)
+        let labels = try BakeoffLabels.load(folder)
+        // Kept in the list's order.
+        #expect(labels[item(0)]?.styleTags == ["coastal", "rustic"])
+        #expect(labels[item(1)]?.styleTags == [])
+        // Encoded, a label with tags carries them and one without carries no key at all.
+        let stored = try String(contentsOf: folder.labels, encoding: .utf8)
+        #expect(stored.components(separatedBy: "styleTags").count - 1 == 1)
+        // Exported again with the same date, nothing changes.
+        let again = try Self.importing(
+            [
+                LabelExport(
+                    itemID: item(0), bestFit: "none", taste: .neutral, notes: "",
+                    labeledAt: try #require(labels[item(0)]?.labeledAt), styleTags: ["coastal", "rustic"])
+            ], folder: folder, sample: sample)
+        #expect(again == .init(added: 0, replaced: 0, unchanged: 1))
+    }
+
+    @Test func labelsWithoutTagsAreWrittenAsBefore() throws {
+        let label = OwnerLabel(
+            itemID: "B0MADEUP01", bestFit: "japandi", taste: .neutral, labeledAt: Date(timeIntervalSince1970: 0))
+        let json = try String(decoding: ContractCoding.encoder.encode(label), as: UTF8.self)
+        #expect(!json.contains("styleTags"))
+        #expect(
+            json == """
+                {
+                  "bestFit" : "japandi",
+                  "itemID" : "B0MADEUP01",
+                  "labeledAt" : "1970-01-01T00:00:00.000Z",
+                  "notes" : "",
+                  "taste" : "neutral"
+                }
+                """)
+        var tagged = label
+        tagged.styleTags = ["art-deco"]
+        let decoded = try ContractCoding.decoder.decode(
+            OwnerLabel.self, from: ContractCoding.encoder.encode(tagged))
+        #expect(decoded == tagged)
+        tagged.styleTags = []
+        #expect(tagged == label)
+    }
+
+    @Test func anOldExportWithoutTagsImports() throws {
+        let folder = try BakeoffTestSupport.folder()
+        defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
+        // A pilot export from before tags existed.
+        let json = """
+            [{"itemID": "\(item(2))", "bestFit": "japandi", "taste": "wouldConsider", "notes": "made-up",
+              "labeledAt": "2026-12-11T18:00:00.000Z"}]
+            """
+        let file = folder.dataDirectory.appending(path: "old.json")
+        try Data(json.utf8).write(to: file)
+        let summary = try BakeoffLabels.import(
+            from: file, into: folder, sample: sample, profileIDs: Self.profileIDs)
+        #expect(summary == .init(added: 1, replaced: 0, unchanged: 0))
+        let label = try #require(try BakeoffLabels.load(folder)[item(2)])
+        #expect(label.bestFit == "japandi")
+        #expect(label.styleTags.isEmpty)
+    }
+
+    @Test func theNewerLabelsTagsWin() throws {
+        let folder = try BakeoffTestSupport.folder()
+        defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
+        let early = Date(timeIntervalSince1970: 1_796_000_000)
+        let late = early.addingTimeInterval(600)
+        try Self.importing(
+            [
+                LabelExport(
+                    itemID: item(0), bestFit: "japandi", taste: .neutral, notes: "", labeledAt: late,
+                    styleTags: ["industrial"])
+            ], folder: folder, sample: sample)
+        // An older export's tags do not replace the newer label's.
+        let older = try Self.importing(
+            [
+                LabelExport(
+                    itemID: item(0), bestFit: "japandi", taste: .neutral, notes: "", labeledAt: early,
+                    styleTags: ["farmhouse", "rustic"])
+            ], folder: folder, sample: sample)
+        #expect(older == .init(added: 0, replaced: 0, unchanged: 1))
+        #expect(try BakeoffLabels.load(folder)[item(0)]?.styleTags == ["industrial"])
+        // A newer one's do, and a newer one with none clears them.
+        try Self.importing(
+            [
+                LabelExport(
+                    itemID: item(0), bestFit: "japandi", taste: .neutral, notes: "",
+                    labeledAt: late.addingTimeInterval(60), styleTags: ["minimalist", "scandinavian"])
+            ], folder: folder, sample: sample)
+        #expect(try BakeoffLabels.load(folder)[item(0)]?.styleTags == ["scandinavian", "minimalist"])
+        let cleared = try Self.importing(
+            [
+                LabelExport(
+                    itemID: item(0), bestFit: "japandi", taste: .neutral, notes: "",
+                    labeledAt: late.addingTimeInterval(120))
+            ], folder: folder, sample: sample)
+        #expect(cleared == .init(added: 0, replaced: 1, unchanged: 0))
+        #expect(try BakeoffLabels.load(folder)[item(0)]?.styleTags == [])
+    }
+
+    @Test func importRefusesAnUnknownStyleTag() throws {
+        let folder = try BakeoffTestSupport.folder()
+        defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
+        #expect(throws: BakeoffLabelsError.unknownStyleTag(id: "made-up-tag")) {
+            try Self.importing(
+                [
+                    LabelExport(
+                        itemID: item(0), bestFit: "japandi", taste: .neutral, notes: "", labeledAt: Date(),
+                        styleTags: ["coastal", "made-up-tag"])
+                ], folder: folder, sample: sample)
+        }
+        #expect(try BakeoffLabels.load(folder).isEmpty)
+    }
+
     @Test func importRefusesAnUnknownProduct() throws {
         let folder = try BakeoffTestSupport.folder()
         defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }

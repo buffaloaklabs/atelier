@@ -51,8 +51,8 @@ public enum LabelingPageError: Error, Equatable, CustomStringConvertible {
 
 /// The owner's labeling page (decision 783): one self-contained HTML file in the eval rating page's pattern (decision
 /// 74), written beside the photos as `suggestions/bakeoff/label-<set>.html`. Per product its photo, name, brand, kind
-/// and size in feet and inches; one choice of the profiles by title or "None of these", one of three taste marks, and
-/// notes. Labels are kept in the browser's `localStorage` as each is given, and "Export labels" downloads
+/// and size in feet and inches; one choice of the profiles by title or "None of these", any of the style tags no
+/// profile covers (decision 830), one of three taste marks, and notes. Labels are kept in the browser's `localStorage` as each is given, and "Export labels" downloads
 /// `labels.json` for `bakeoff import-labels`. It names no absolute path: photos are relative.
 public enum LabelingPage {
     /// The page for `set`, from `sample`, offering `profiles` in order.
@@ -100,8 +100,8 @@ public enum LabelingPage {
     }
 
     static let styleIntro =
-        "For each product, choose the one style it fits best, or <strong>None of these</strong>, and whether you "
-        + "would consider it for your home."
+        "For each product, choose the one style it fits best, or <strong>None of these</strong>, any other styles "
+        + "it reads as, and whether you would consider it for your home."
 
     static let attributeIntro =
         "For each product, say whether the judge's materials, visual weight, legs and ornament are right, all of "
@@ -165,6 +165,14 @@ public enum LabelingPage {
         lines.append(
             "<label><input type=\"radio\" name=\"fit-\(item)\" value=\"\(LabelExport.noneOfThese)\"> "
                 + "<span>None of these</span></label>")
+        lines.append("</fieldset>")
+        // Styles no profile covers, any number of them (decision 830).
+        lines.append("<fieldset class=\"tags\"><legend>Also reads as</legend>")
+        for tag in StyleTag.all {
+            lines.append(
+                "<label class=\"chip\"><input type=\"checkbox\" name=\"tag-\(item)\" value=\"\(escape(tag.id))\"> "
+                    + "<span>\(escape(tag.title))</span></label>")
+        }
         lines.append("</fieldset>")
         lines.append("<fieldset><legend>For your home</legend>")
         for (taste, title) in [
@@ -257,6 +265,12 @@ public enum LabelingPage {
         fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 8px; }
         fieldset label { display: inline-block; margin-right: 14px; white-space: nowrap; }
         .notes { display: block; color: var(--muted); } .judged { margin: 0 0 8px; }
+        fieldset.tags label.chip { margin: 2px 4px 2px 0; padding: 1px 8px; border: 1px solid var(--border);
+          border-radius: 999px; font-size: 0.85rem; cursor: pointer; }
+        fieldset.tags label.chip input { position: absolute; opacity: 0; pointer-events: none; }
+        fieldset.tags label.chip:has(input:checked) { background: var(--accent); border-color: var(--accent);
+          color: var(--surface); }
+        fieldset.tags label.chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
         textarea { display: block; width: 100%; font: inherit; color: var(--text); background: var(--bg);
           border: 1px solid var(--border); border-radius: 8px; padding: 6px; box-sizing: border-box; }
         """
@@ -301,12 +315,23 @@ public enum LabelingPage {
               var field = fieldOf(radio.name);
               if (field && entry[field] !== undefined && String(entry[field]) === radio.value) { radio.checked = true; }
             });
+            card.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+              box.checked = Array.isArray(entry.styleTags) && entry.styleTags.indexOf(box.value) !== -1;
+            });
             if (notes) {
               notes.value = entry.notes || "";
               notes.addEventListener("input", function () { record(card, { notes: notes.value }); });
             }
             card.addEventListener("change", function (event) {
               var target = event.target;
+              if (target.type === "checkbox") {
+                var tags = [];
+                card.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+                  if (box.checked) { tags.push(box.value); }
+                });
+                record(card, { styleTags: tags });
+                return;
+              }
               var field = target.type === "radio" ? fieldOf(target.name) : null;
               if (!field) { return; }
               var change = {};
@@ -323,8 +348,10 @@ public enum LabelingPage {
                 labels.push({ itemID: card.dataset.item, attributesRight: entry.attributesRight,
                   labeledAt: entry.labeledAt });
               } else {
-                labels.push({ itemID: card.dataset.item, bestFit: entry.bestFit, taste: entry.taste,
-                  notes: entry.notes || "", labeledAt: entry.labeledAt });
+                var label = { itemID: card.dataset.item, bestFit: entry.bestFit, taste: entry.taste,
+                  notes: entry.notes || "", labeledAt: entry.labeledAt };
+                if (Array.isArray(entry.styleTags) && entry.styleTags.length > 0) { label.styleTags = entry.styleTags; }
+                labels.push(label);
               }
             });
             var blob = new Blob([JSON.stringify(labels, null, 2)], { type: "application/json" });

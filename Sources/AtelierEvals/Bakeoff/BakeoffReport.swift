@@ -59,12 +59,15 @@ public struct BakeoffResults: Sendable, Equatable {
     public var throughput: [String: Throughput]
     /// The sustained run's name.
     public var sustainedRun: String?
+    /// Per style tag's ID, how many labeled products carry it (decision 830); no metric reads it.
+    public var styleTagCounts: [String: Int]
 
     public init(
         shippedProfiles: [String], profiles: [String], labeled: Int, arms: [Int: ArmResult], aboOwner: Rate,
         consistency: Rate? = nil, attributes: Rate? = nil, throughput: [String: Throughput] = [:],
-        sustainedRun: String? = nil
+        sustainedRun: String? = nil, styleTagCounts: [String: Int] = [:]
     ) {
+        self.styleTagCounts = styleTagCounts
         self.shippedProfiles = shippedProfiles
         self.profiles = profiles
         self.labeled = labeled
@@ -222,6 +225,21 @@ public enum BakeoffReport {
             let verdict = test.met.map { $0 ? "met" : "not met" } ?? "not measured"
             lines.append("- **\(test.name): \(verdict).** \(test.numbers).")
         }
+        // The style tags, counts only and only once any is given (decision 830).
+        if results.styleTagCounts.values.contains(where: { $0 > 0 }) {
+            lines.append("")
+            lines.append("## Style tags")
+            lines.append("")
+            lines.append("Products the owner tagged with each style no profile covers. No metric reads them.")
+            lines.append("")
+            lines.append("| Tag | Products |")
+            lines.append("|---|---|")
+            let listed = StyleTag.all.map(\.id)
+            let others = results.styleTagCounts.keys.filter { !listed.contains($0) }.sorted()
+            for id in listed + others {
+                lines.append("| \(id) | \(results.styleTagCounts[id] ?? 0) |")
+            }
+        }
         return lines.joined(separator: "\n") + "\n"
     }
 
@@ -348,6 +366,8 @@ extension BakeoffResults {
             shippedProfiles: shipped, profiles: order, labeled: labels.values.filter(\.hasStyleLabel).count,
             arms: arms, aboOwner: BakeoffMetrics.aboOwnerAgreement(sample: sample, labels: labels),
             consistency: consistency, attributes: attributes.trials > 0 ? attributes : nil, throughput: throughput,
-            sustainedRun: sustained)
+            sustainedRun: sustained,
+            styleTagCounts: labels.values.filter(\.hasStyleLabel).flatMap(\.styleTags)
+                .reduce(into: [:]) { counts, id in counts[id, default: 0] += 1 })
     }
 }

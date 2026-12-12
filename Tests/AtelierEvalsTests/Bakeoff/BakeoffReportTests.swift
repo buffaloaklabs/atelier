@@ -99,6 +99,33 @@ struct BakeoffReportTests {
             if let name = product.listing.name { #expect(!markdown.contains(name)) }
         }
         #expect(!markdown.contains("Made-Up"))
+        // No label carries a tag, so the report has no tag section.
+        #expect(!markdown.contains("## Style tags"))
+    }
+
+    @Test func reportCountsStyleTags() throws {
+        let folder = try BakeoffTestSupport.folder()
+        defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
+        let sample = BakeoffTestSupport.sample
+        try folder.write(sample, to: folder.sample)
+        let tags: [[String]] = [["coastal", "rustic"], ["rustic"], [], ["art-deco"]]
+        let labels = Dictionary(
+            uniqueKeysWithValues: zip(sample.products.prefix(4), tags).map { product, tags in
+                (
+                    product.listing.itemID,
+                    OwnerLabel(
+                        itemID: product.listing.itemID, bestFit: nil, taste: .neutral, labeledAt: Date(),
+                        styleTags: tags)
+                )
+            })
+        try folder.write(labels, to: folder.labels)
+        let results = try BakeoffResults.compute(folder: folder, profiles: BakeoffTestSupport.profiles)
+        #expect(results.styleTagCounts == ["coastal": 1, "rustic": 2, "art-deco": 1])
+        let markdown = BakeoffReport.markdown(results)
+        #expect(markdown.contains("## Style tags"))
+        #expect(markdown.contains("| rustic | 2 |"))
+        #expect(markdown.contains("| scandinavian | 0 |"))
+        for product in sample.products { #expect(!markdown.contains(product.listing.itemID)) }
     }
 }
 

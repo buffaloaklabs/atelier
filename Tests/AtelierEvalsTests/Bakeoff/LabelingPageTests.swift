@@ -42,6 +42,32 @@ struct LabelingPageTests {
         #expect(html.contains("localStorage"))
     }
 
+    @Test func pageOffersEveryStyleTagOnEachCard() {
+        let html = LabelingPage.render(sample: sample, set: .pilot, profiles: BakeoffTestSupport.profiles)
+        let item = sample.products.first { $0.labelOrder == 0 }!.listing.itemID
+        #expect(html.components(separatedBy: "<fieldset class=\"tags\">").count - 1 == 20)
+        let positions = StyleTag.all.compactMap { tag in
+            html.range(of: "<input type=\"checkbox\" name=\"tag-\(item)\" value=\"\(tag.id)\">")?.lowerBound
+        }
+        // Every tag, in the list's order.
+        #expect(positions.count == StyleTag.all.count)
+        #expect(positions == positions.sorted())
+        for tag in StyleTag.all { #expect(html.contains("<span>\(LabelingPage.escape(tag.title))</span>")) }
+        #expect(html.contains("Retro (1960s–70s)"))
+        #expect(html.contains("Modern / contemporary"))
+        // The profile choice and the taste mark stand as they were.
+        #expect(html.contains("<legend>Fits best</legend>"))
+        #expect(html.contains("<legend>For your home</legend>"))
+        // The script keeps, restores and exports the tags, under the same storage key.
+        #expect(html.contains("styleTags"))
+        #expect(html.contains("\"atelier-bakeoff-labels:\" + document.body.dataset.sample"))
+    }
+
+    @Test func attributePageOffersNoTags() {
+        let html = LabelingPage.render(sample: sample, set: .attributes, profiles: BakeoffTestSupport.profiles)
+        #expect(!html.contains("<fieldset class=\"tags\">"))
+    }
+
     @Test func pageNamesNoAbsolutePath() throws {
         let folder = try BakeoffTestSupport.folder()
         defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
