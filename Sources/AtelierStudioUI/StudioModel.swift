@@ -176,6 +176,36 @@
         /// The style photos' thumbnails and larger images, cached for the window's life.
         let photoImages = StylePhotoImages()
 
+        // MARK: The shared house (`StudioModel+SharedHouse`, decision 754)
+
+        /// What tells the window of changes in the house's folder; `nil` until the app sets the live one, so no test
+        /// watches a real folder.
+        @ObservationIgnored var houseWatcher: (any HouseChangeWatching)?
+        /// Changes noticed while a drag, a commit or a run was under way, applied once none is, in the order noticed.
+        @ObservationIgnored var pendingHouseChanges: [HouseChange] = []
+        /// Waits for the window to be idle, then applies `pendingHouseChanges`.
+        @ObservationIgnored var houseChangeTask: Task<Void, Never>?
+        /// Takes "Updated from another Mac." down after a moment.
+        @ObservationIgnored var houseUpdateNoticeTask: Task<Void, Never>?
+        /// Each room's iCloud conflict copies (decision 752), by slug; a room with none is not listed.
+        var conflictCopies: [String: [URL]] = [:]
+        /// The house's own conflict copies, such as `house 2.json`, and the piece catalog's (decision 757).
+        var houseConflictCopies: [URL] = []
+        var pieceConflictCopies: [URL] = []
+        /// Where this Mac keeps the house (decision 751); `nil` until the app sets its defaults', so a test never
+        /// writes the app's setting.
+        @ObservationIgnored var houseLocation: HouseLocation?
+        /// What downloads a house folder before Open House Folder… reads it (decision 753); one that does nothing until
+        /// the app sets the live one.
+        @ObservationIgnored var houseCloud: any CloudFiles = StandInCloudFiles()
+        /// Opens the window over another house, after Move House to Folder… or Open House Folder… (decision 755); the
+        /// app sets it, and with none the house is not switched.
+        @ObservationIgnored var switchHouse: (@MainActor (House) -> Void)?
+        /// Whether the house is being moved or another house folder opened (decision 755).
+        var isMovingHouse = false
+        /// The app's notification observers for this window, removed when the window is let go for another house.
+        @ObservationIgnored var launchObservers: [any NSObjectProtocol] = []
+
         /// The active variant's session.
         var session: EditSession? {
             guard let selectedRoom, let activeVariant else { return nil }
@@ -659,6 +689,7 @@
                 notice = Notice(message: error.description)
             }
             unlistedRooms = house.unlistedRooms()
+            refreshConflictCopies()
         }
 
         private static func entry(_ room: HouseRoom) -> RoomEntry {
@@ -756,6 +787,21 @@
             }
             pendingReleases.removeAll { $0.key.hasPrefix("\(slug)/") }
             lastVariant[slug] = nil
+        }
+
+        /// Drops the window's sessions of the room `slug`, as `forgetRoom` does, but keeps the variant last active in
+        /// it, so the room read again opens on the same layout (decision 754).
+        func forgetSessions(ofRoom slug: String) {
+            let remembered = lastVariant[slug]
+            forgetRoom(slug)
+            lastVariant[slug] = remembered
+        }
+
+        /// Drops the session `key` and any commit of it still running, so the variant is read again when next opened.
+        func forgetSession(_ key: String) {
+            sessions[key] = nil
+            scenes[key] = nil
+            sessionGenerations[key, default: 0] += 1
         }
 
         func selectVariant(_ name: String) {
@@ -1136,7 +1182,7 @@
 
         /// Opens a variant's session, which takes the room-type steps of a session of the room already open, so Undo
         /// reaches a change of the room's type from every variant (decision 291).
-        private func openSession(_ variant: String, in room: OpenRoom) throws(EditSessionError) -> EditSession {
+        func openSession(_ variant: String, in room: OpenRoom) throws(EditSessionError) -> EditSession {
             var session = try EditSession.open(
                 store: room.store, variant: variant, room: room.room, profiles: StudioModel.profiles(in: playbook))
             // Another session of the room, never the one this replaces.
@@ -1278,7 +1324,7 @@
 
         /// Sets a variant's badge from its session's report; nothing when `room` is not the room shown, since
         /// `variants` holds the selected room's alone.
-        private func updateEntry(from session: EditSession, room: String) {
+        func updateEntry(from session: EditSession, room: String) {
             guard room == selectedRoom, let index = variants.firstIndex(where: { $0.id == session.variant }) else {
                 return
             }
@@ -1613,7 +1659,9 @@
             let task = Task<EditOutcome?, Never> { [weak self] in
                 await previous?.value
                 defer { self?.queuedCommitCount -= 1 }
-                guard let self, let resolved = resolve() else { return nil }
+                // Nothing is written while the house is moved, so no edit is left behind in its old folder
+                // (decision 755).
+                guard let self, !self.isMovingHouse, let resolved = resolve() else { return nil }
                 let (target, plan) = resolved
                 let selectedRoom = target.room
                 let activeVariant = target.variant
@@ -1742,7 +1790,7 @@
         /// Whether the Edit menu's Undo and Redo and the layout's edits are off: in Compare All, the import mode, or
         /// while the piece picker or the Send sheet is up (decision 398), or a room is being deleted (decision 724).
         var editsAreOff: Bool {
-            mode != .edit || piecePicker != nil || sendState != nil || isDeletingRoom
+            mode != .edit || piecePicker != nil || sendState != nil || isDeletingRoom || isMovingHouse
         }
 
         private func roomTypeChanged(

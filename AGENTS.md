@@ -47,7 +47,9 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
   Render/                 `PlanScene`, `PlanSceneBuilder`, `PlanFrame` (room meters to scene units), `SVGPlanWriter`,
                           `CGPlanRasterizer`, the themes (`PlanTheme`)
   Persistence/            `ProjectStore`: the `.atelier` project package; `Slug` (the slug rule a variant file's stem
-                          and a house room share); `DataDirectory` (`ATELIER_DATA_DIR`, else Application Support)
+                          and a house room share); `DataDirectory` (`ATELIER_DATA_DIR`, else Application Support);
+                          `FileCoordinating` (the seam every store write runs inside, `UncoordinatedFiles` by default;
+                          decision 753)
   Fixtures/               `FixtureCatalog`, which finds fixtures (rooms, layouts, intents) by name
   Profiles/               `DesignProfile`: a design direction's tendencies (targets on a layout) and guidance;
                           `TendencyReadings` and `ProfileFit`; `Deferral`; `ProfileYaws` (the yaws a profile allows)
@@ -95,7 +97,12 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           added where the rules find room; decisions 490 to 493), `PiecePlacements` (where each piece stands in the
                           house), `PieceDeletion` and `PieceDeletionText` (a piece deleted, its items made plain, and the
                           confirmation's words; decisions 660 to 665), `RoomDeletion` (`House.removeRoom`'s seam to the Trash, `Trashing`,
-                          `SystemTrash` and `StandInTrash`, and `RoomDeletionText`; decisions 720 to 724), `StylePhotoLibrary` (the owner's style photos in `ATELIER_DATA_DIR/style-photos/`,
+                          `SystemTrash` and `StandInTrash`, and `RoomDeletionText`; decisions 720 to 724), the shared house (decisions 750 to
+                          755): `HouseLocation` (the house's folder chosen per Mac, a bookmark in the app's defaults), `HouseMove`
+                          (the house copied into an empty folder, verified), `ConflictCopies` (iCloud's `<stem> <n>.<ext>` copies,
+                          never read), `CloudFiles` (`SystemCloudFiles` and `StandInCloudFiles`, a folder downloaded before it is
+                          read, and `SystemFileCoordinator`) and `HouseChanges` (`HouseChange`, `HouseChangeWatching`,
+                          `SystemHouseWatcher` and `StandInHouseWatcher`), `StylePhotoLibrary` (the owner's style photos in `ATELIER_DATA_DIR/style-photos/`,
                           read from `index.json`), `MagicPlan/` (`MagicPlanPlanFile`, MagicPlan's `plan.xml` read;
                           `MagicPlanDefaults`; `MagicPlanImporter`, its rooms found with proposals and unconfirmed
                           values; `SyntheticMagicPlanExport`, made-up plans for tests and screenshots; `MagicPlanFurniture`,
@@ -138,7 +145,9 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           `StudioModel+Designer`, designer and critique runs, their sheets' state and the quit
                           question; `StudioModel+Vision`, Send to Vision Pro and Export USDZ…; `StudioModel+House`,
                           Rename House, with `RenameHouseSheet`; `StudioModel+DeleteRoom`, Delete Room…, with
-                          `RoomDeletionDialog` in `Sidebar`), `SendSheet` (the Send sheet and Export USDZ…'s panel), `SpatialPreviewSending` (the send's seam:
+                          `RoomDeletionDialog` in `Sidebar`; `StudioModel+SharedHouse`, another Mac's changes read again,
+                          Move House to Folder… and Open House Folder…, with `ConflictCopyRow` in `Sidebar` and
+                          `HouseFolderPanel` in `ImportsSection`), `SendSheet` (the Send sheet and Export USDZ…'s panel), `SpatialPreviewSending` (the send's seam:
                           `LiveSpatialPreview`, the remembered Vision Pro, and `StandInSpatialPreview`),
                           `StudioAppDelegate` (quitting or closing the window during a run, the one public
                           type besides `StudioApp` and `StudioServices`), `PiecesSection` (the
@@ -268,6 +277,7 @@ docs/m1-capture-runbook.md  The owner's steps for the M1 capture spike: tape, bo
 docs/decisions.md         The decisions log: every decision, numbered in the order made
 docs/quick-look-checkpoint.md  The owner's steps for checking an exported room at true scale on Vision Pro
 docs/anchored-viewer.md   The owner's device check of the anchored viewer: install, pair, send, align, edit, relaunch
+docs/shared-house.md      The owner's steps for sharing the house through iCloud Drive, and the check on both Macs
 ```
 
 ## Architecture summary

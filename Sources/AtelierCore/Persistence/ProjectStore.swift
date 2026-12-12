@@ -14,13 +14,17 @@ import Foundation
 /// - A manifest may name only files `designs/<name>.json`, where `<name>` is 1 to 80 characters of `[a-z0-9-]`, and a
 ///   variant file that resolves outside `designs/` (through a symbolic link) is refused.
 ///
-/// This does not make the package safe under a sync service. iCloud Drive and its kind can still produce conflict
-/// copies of a file edited on two devices; this code neither detects nor resolves them.
+/// Every write, the history's appends included, runs inside the store's `coordinator` (decision 753), so a sync
+/// service such as iCloud Drive never takes a half-written file. The `flock`s guard writers on one Mac only; across
+/// Macs, a layout save is a compare-and-swap (decision 750), and iCloud Drive can still make conflict copies of a file
+/// two Macs wrote at once, which this store never reads (decision 752).
 public struct ProjectStore: Sendable {
     /// The package directory, such as `…/Living.atelier`.
     public let url: URL
     /// The system calls behind a history append and read, replaceable so tests can make them fail.
     let posix: POSIXCalls
+    /// What every write runs inside; `UncoordinatedFiles` unless the caller gives another (decision 753).
+    public let coordinator: any FileCoordinating
 
     static let manifestFile = "project.json"
     static let roomFile = "room.json"
@@ -32,13 +36,14 @@ public struct ProjectStore: Sendable {
     /// The longest variant file stem.
     static let maximumStemLength = 80
 
-    public init(url: URL) {
-        self.init(url: url, posix: .system)
+    public init(url: URL, coordinator: any FileCoordinating = UncoordinatedFiles()) {
+        self.init(url: url, posix: .system, coordinator: coordinator)
     }
 
-    init(url: URL, posix: POSIXCalls) {
+    init(url: URL, posix: POSIXCalls, coordinator: any FileCoordinating = UncoordinatedFiles()) {
         self.url = url
         self.posix = posix
+        self.coordinator = coordinator
     }
 
     /// Creates the package directory at `url` with the room, one empty variant named `main` (active), an empty
@@ -46,7 +51,9 @@ public struct ProjectStore: Sendable {
     /// one is an interrupted create, which this finishes when the directory holds nothing but files this store writes.
     /// Anything else at `url`, including a finished project, is refused with `alreadyExists`; of two concurrent
     /// creates, exactly one succeeds.
-    public static func create(at url: URL, name: String, room: Room) throws(ProjectStoreError) -> ProjectStore {
+    public static func create(
+        at url: URL, name: String, room: Room, coordinator: any FileCoordinating = UncoordinatedFiles()
+    ) throws(ProjectStoreError) -> ProjectStore {
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory) {
             guard isDirectory.boolValue, holdsOnlyStoreFiles(url) else { throw .alreadyExists(path: url.path) }
@@ -57,7 +64,7 @@ public struct ProjectStore: Sendable {
                 throw .unwritable(path: url.path, reason: error.localizedDescription)
             }
         }
-        let store = ProjectStore(url: url)
+        let store = ProjectStore(url: url, coordinator: coordinator)
         try store.withManifestLock { () throws(ProjectStoreError) in
             // Checked again under the lock: another create may have finished meanwhile.
             guard !FileManager.default.fileExists(atPath: store.path(manifestFile)), holdsOnlyStoreFiles(url) else {
@@ -170,14 +177,40 @@ public struct ProjectStore: Sendable {
 
     /// Writes `layout` as the variant named `variant`, adding the variant when the project has none of that name.
     /// Refuses a layout for another room, and one that fails validation, so nothing is stored that
-    /// `layout(variant:)` would refuse.
+    /// `layout(variant:)` would refuse. Checks nothing about what the file held before; a writer that read the layout
+    /// first uses `save(layout:variant:expecting:)`.
     public func save(layout: Layout, variant: String) throws(ProjectStoreError) {
+        try save(layout: layout, variant: variant, check: nil)
+    }
+
+    /// Writes `layout` as the variant named `variant` when the file still holds `expected`, the layout as the writer
+    /// read it (validated, as `layout(variant:)` returns it), as a compare-and-swap under the manifest lock (decision
+    /// 750). `expected == nil` means the variant must not exist yet. Throws `layoutChanged` when the variant holds
+    /// anything else, or is missing when a layout was expected, writing nothing; so a writer never overwrites a layout
+    /// another window, process or Mac saved since it read.
+    public func save(layout: Layout, variant: String, expecting expected: Layout?) throws(ProjectStoreError) {
+        try save(layout: layout, variant: variant, check: .some(expected))
+    }
+
+    /// `check` is `nil` for an unchecked save, else the layout expected on disk (itself `nil` for none).
+    private func save(layout: Layout, variant: String, check: Layout??) throws(ProjectStoreError) {
         // The room is read inside the lock, so a save racing `replaceRoom` never validates against the room being
         // replaced (decision 352).
         try withManifestLock { () throws(ProjectStoreError) in
             let room = try room()
             guard layout.roomID == room.id else { throw .wrongRoom(layoutRoom: layout.roomID, projectRoom: room.id) }
             var manifest = try manifest()
+            if let check {
+                let exists = manifest.variants.contains { $0.name == variant }
+                switch (check, exists) {
+                case (nil, false): break
+                case (nil, true), (.some, false): throw .layoutChanged(variant: variant)
+                case (.some(let expected), true):
+                    // Read as `layout(variant:)` reads it; a file that no longer reads or validates has changed too.
+                    let current = try? self.layout(variant: variant)
+                    guard current == expected else { throw .layoutChanged(variant: variant) }
+                }
+            }
             let info: VariantInfo
             if let existing = manifest.variants.first(where: { $0.name == variant }) {
                 info = existing
@@ -377,6 +410,12 @@ public struct ProjectStore: Sendable {
     /// step are recorded whole or not at all (decision 625). An empty list writes nothing.
     public func append(_ entries: [HistoryEntry]) throws(ProjectStoreError) {
         guard !entries.isEmpty else { return }
+        let target = url.appendingPathComponent(ProjectStore.historyFile)
+        try coordinated(target) { () throws(ProjectStoreError) in try appendUncoordinated(entries) }
+    }
+
+    /// `append(_:)`'s work, inside the coordinator.
+    private func appendUncoordinated(_ entries: [HistoryEntry]) throws(ProjectStoreError) {
         var line = Data()
         do {
             for entry in entries {
@@ -631,10 +670,33 @@ public struct ProjectStore: Sendable {
         try writeAtomically(data + Data("\n".utf8), to: file)
     }
 
-    /// Writes `data` to a hidden temporary file beside `file`, flushes it, renames it over `file`, and flushes the
-    /// directory so the rename survives a crash. A failure reports the `errno` of the call that failed.
+    /// Runs `body`, a write of `target`, inside the coordinator: a store error from `body` is thrown as it is, and a
+    /// coordinator's refusal as `unwritable` with its description.
+    private func coordinated(_ target: URL, _ body: () throws(ProjectStoreError) -> Void) throws(ProjectStoreError) {
+        var failure: ProjectStoreError?
+        do {
+            try coordinator.coordinateWriting(at: target) { _ in
+                do throws(ProjectStoreError) {
+                    try body()
+                } catch {
+                    failure = error
+                }
+            }
+        } catch {
+            throw .unwritable(path: target.path, reason: error.localizedDescription)
+        }
+        if let failure { throw failure }
+    }
+
+    /// Writes `data` over `file` through `writeUncoordinated`, inside the coordinator.
     private func writeAtomically(_ data: Data, to file: String) throws(ProjectStoreError) {
         let target = url.appendingPathComponent(file)
+        try coordinated(target) { () throws(ProjectStoreError) in try writeUncoordinated(data, to: target) }
+    }
+
+    /// Writes `data` to a hidden temporary file beside `target`, flushes it, renames it over `target`, and flushes the
+    /// directory so the rename survives a crash. A failure reports the `errno` of the call that failed.
+    private func writeUncoordinated(_ data: Data, to target: URL) throws(ProjectStoreError) {
         let directory = target.deletingLastPathComponent()
         let temporary = directory.appendingPathComponent(".\(target.lastPathComponent).\(UUID().uuidString).tmp")
         func failure(_ code: Int32) -> ProjectStoreError {
@@ -748,6 +810,8 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
     case roomChanged
     /// A replacement room carries another `id` than the project's room.
     case roomIDChanged(expected: String, found: String)
+    /// The variant's file no longer holds the layout a save expected: someone else saved it since (decision 750).
+    case layoutChanged(variant: String)
     /// Under a replacement room, the layout of `variant` would no longer validate; nothing was written.
     case layoutInvalidated(variant: String, reason: String)
     /// The room was written but its history line was not, and the earlier room could not be put back; the error is the
@@ -795,6 +859,8 @@ public enum ProjectStoreError: Error, Sendable, Equatable, CustomStringConvertib
             "The room changed since; read it again and answer once more."
         case .roomIDChanged(let expected, let found):
             "The replacement room's id is '\(found)', but this project's room is '\(expected)'."
+        case .layoutChanged(let variant):
+            "The layout of variant '\(variant)' changed on disk since it was read; open it again to see the change."
         case .layoutInvalidated(let variant, let reason):
             "The change would leave the layout of variant '\(variant)' invalid, so nothing was written: \(reason)"
         case .unconfirmedSave(let error):

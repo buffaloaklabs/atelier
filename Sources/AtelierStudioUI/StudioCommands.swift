@@ -49,6 +49,15 @@
                     Button("Rename House…") { launch.model?.openRenameHouse() }
                         .disabled(launch.model?.canRenameHouse != true)
                 }
+                // The house in a folder of the person's choosing, such as one shared through iCloud Drive (decision 755).
+                Button("Move House to Folder…") {
+                    if let model = launch.model { HouseFolderPanel.move(model) }
+                }
+                .disabled(launch.model?.canSwitchHouse != true)
+                Button("Open House Folder…") {
+                    if let model = launch.model { HouseFolderPanel.open(model) }
+                }
+                .disabled(launch.model?.canSwitchHouse != true)
                 // The selected room, after its confirmation (decision 720).
                 Button("Delete Room…") { launch.model?.requestSelectedRoomDeletion() }
                     .disabled(launch.model?.canDeleteSelectedRoom != true)

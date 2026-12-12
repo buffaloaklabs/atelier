@@ -21,7 +21,7 @@
         /// answer written, a rename, or a room being deleted (decision 724). Its writers in the app never overlap (decision 418), so a second write is
         /// refused rather than queued; `house.json`'s lock (decision 472) keeps writers in other processes apart.
         var isWritingHouse: Bool {
-            isAnswering || isReadingImport || isRenamingHouse || isDeletingRoom
+            isAnswering || isReadingImport || isRenamingHouse || isDeletingRoom || isMovingHouse
         }
 
         /// Why Rename House is off, for its tooltip, when the reason is not plain from the window: the import mode,

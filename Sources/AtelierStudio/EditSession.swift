@@ -4,9 +4,9 @@ import Foundation
 /// One variant of a room being edited: every edit goes through `EditApplier`, is saved with its `HistoryEntry` and is
 /// checked again in full, and undo and redo restore the stored layouts (decision 253).
 ///
-/// - Every commit (an applied edit, a replacement, an undo or a redo) reads the variant from the store first and throws
+/// - Every commit (an applied edit, a replacement, an undo or a redo) saves as a compare-and-swap, and throws
 ///   `changedOnDisk` unless the file still holds the layout this session last read or saved, so it never overwrites
-///   someone else's change. It then saves the layout and appends one history line per operation.
+///   someone else's change (decision 750). It then appends one history line per operation.
 /// - A refused or invalid edit writes nothing and pushes no step.
 /// - After the save, the session reads the layout back and keeps that as its layout and as what the file holds: the
 ///   store keeps dates to the millisecond, so a layout made now (a solver's `createdAt`) is stored a little rounded.
@@ -56,6 +56,9 @@ public struct EditSession: Sendable {
     let store: ProjectStore?
     /// The layout the store's file held when this session last read or saved it.
     private var persisted: Layout
+    /// The layout the store's file held when this session last read or saved it: a file that still holds it was not
+    /// changed by anyone else, which is how the window tells its own save from another Mac's (decision 754).
+    public var persistedLayout: Layout { persisted }
     private var undoSteps: [Step] = []
     private var redoSteps: [Step] = []
     /// `maximumUndoSteps`, smaller in tests.
@@ -414,15 +417,12 @@ public struct EditSession: Sendable {
     private func persist(
         _ next: Layout, operations: [EditOperation], actor: HistoryEntry.Actor, at date: Date, in store: ProjectStore
     ) throws(EditSessionError) -> Layout {
-        let current: Layout
+        // A compare-and-swap in the store, under its lock, so nothing can save between the check and the write
+        // (decision 750).
         do throws(ProjectStoreError) {
-            current = try store.layout(variant: variant)
-        } catch {
-            throw .store(error)
-        }
-        guard current == persisted else { throw .changedOnDisk(variant: variant) }
-        do throws(ProjectStoreError) {
-            try store.save(layout: next, variant: variant)
+            try store.save(layout: next, variant: variant, expecting: persisted)
+        } catch .layoutChanged {
+            throw .changedOnDisk(variant: variant)
         } catch {
             throw .store(error)
         }

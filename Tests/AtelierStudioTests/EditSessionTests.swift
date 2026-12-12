@@ -177,6 +177,20 @@ final class EditSessionTests {
         #expect(try store().history().isEmpty)
     }
 
+    /// Two sessions on one variant: the second to commit finds the first's save, and the store's refusal reaches it as
+    /// `changedOnDisk` (decision 750).
+    @Test func editSessionMapsLayoutChangedToChangedOnDisk() throws {
+        var first = try openGood()
+        var second = try openGood()
+        _ = try requireApplied(try first.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6))))
+        let saved = try store().layout(variant: "good")
+        #expect(throws: EditSessionError.changedOnDisk(variant: "good")) {
+            try second.apply(.remove(itemID: "plant-1"))
+        }
+        #expect(try store().layout(variant: "good") == saved)
+        #expect(try store().history().count == 1)
+    }
+
     /// A history that cannot be appended puts the earlier layout back and leaves the session as it was.
     @Test func aFailedHistoryAppendLeavesTheFileAndSessionAsTheyWere() throws {
         let good = try store()
