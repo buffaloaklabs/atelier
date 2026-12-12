@@ -108,6 +108,57 @@ public struct ProductPage: Codable, Sendable, Equatable {
         self.titleBlockText = titleBlockText.map { String($0.prefix(2000)) }
     }
 
+    /// A reading decoded from the reading script's JSON. A lone surrogate escape (`\ud83d` with no partner), which an
+    /// older script wrote when it cut a string inside an emoji, is read as U+FFFD, since Foundation refuses the whole
+    /// document over one (decision 803).
+    public static func decoded(from data: Data) throws -> ProductPage {
+        do {
+            return try JSONDecoder().decode(ProductPage.self, from: data)
+        } catch {
+            let repaired = repairingLoneSurrogates(data)
+            guard repaired != data else { throw error }
+            return try JSONDecoder().decode(ProductPage.self, from: repaired)
+        }
+    }
+
+    /// `data` with each `\u` escape of a surrogate that has no partner replaced by `\ufffd`; every other byte kept.
+    static func repairingLoneSurrogates(_ data: Data) -> Data {
+        let bytes = [UInt8](data)
+        let replacement = Array(#"\ufffd"#.utf8)
+        func unit(at index: Int) -> Int? {
+            guard index + 6 <= bytes.count, bytes[index] == UInt8(ascii: "\\"), bytes[index + 1] == UInt8(ascii: "u")
+            else { return nil }
+            return Int(String(decoding: bytes[(index + 2)..<(index + 6)], as: UTF8.self), radix: 16)
+        }
+        var out: [UInt8] = []
+        out.reserveCapacity(bytes.count)
+        var index = 0
+        while index < bytes.count {
+            guard bytes[index] == UInt8(ascii: "\\"), index + 1 < bytes.count else {
+                out.append(bytes[index])
+                index += 1
+                continue
+            }
+            guard let value = unit(at: index) else {
+                // Any other escape, its two bytes together, so an escaped backslash never starts one.
+                out.append(contentsOf: bytes[index...(index + 1)])
+                index += 2
+                continue
+            }
+            if (0xD800...0xDBFF).contains(value), let low = unit(at: index + 6), (0xDC00...0xDFFF).contains(low) {
+                out.append(contentsOf: bytes[index..<(index + 12)])
+                index += 12
+            } else if (0xD800...0xDFFF).contains(value) {
+                out.append(contentsOf: replacement)
+                index += 6
+            } else {
+                out.append(contentsOf: bytes[index..<(index + 6)])
+                index += 6
+            }
+        }
+        return Data(out)
+    }
+
     /// Words in a page's title that mark a bot wall's or a login's page shown in place of the product (decision 450).
     public static let refusalPhrases = [
         "access denied", "attention required", "just a moment", "are you a robot", "are you a human",

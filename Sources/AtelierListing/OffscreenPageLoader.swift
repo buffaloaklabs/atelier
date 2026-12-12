@@ -256,7 +256,7 @@
                 }
             }
             guard let json = value as? String, let data = json.data(using: .utf8),
-                let page = try? JSONDecoder().decode(ProductPage.self, from: data)
+                let page = try? ProductPage.decoded(from: data)
             else { return nil }
             return page.capped
         }

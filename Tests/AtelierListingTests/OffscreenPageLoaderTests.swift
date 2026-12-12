@@ -119,6 +119,31 @@ struct OffscreenPageLoaderTests {
         }
     }
 
+    /// An emoji across the 100,000-character cut of the visible text is not split, and a lone surrogate in the title is
+    /// written as U+FFFD, so the reading decodes (decision 803).
+    @Test func aCutNeverSplitsASurrogatePair() async throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "emoji.html")
+        try Data(
+            """
+            <!DOCTYPE html><!-- Made up: an emoji across the cut, and a title with a lone surrogate. -->
+            <html><head><title>Made-Up Lamp</title></head><body><p id="t"></p>
+            <script>
+              document.getElementById("t").textContent = "a".repeat(99999) + "\\uD83D\\uDE00 made-up tail";
+              document.title = "Made-Up Lamp \\uD83D";
+            </script>
+            </body></html>
+            """.utf8
+        ).write(to: file)
+        let page = try await OffscreenPageLoader(policy: .offline).load(file) { _ in }
+        #expect(page.title == "Made-Up Lamp \u{FFFD}")
+        #expect(page.visibleText.hasPrefix("aaaa"))
+        #expect(!page.visibleText.contains("\u{FFFD}"))
+        #expect(page.visibleText.utf16.count <= ProductPage.maximumVisibleText)
+        #expect(page.visibleText.utf16.count >= 99_999)
+    }
+
     @Test func runsPageScripts() async throws {
         let page = try await load("script-rendered")
         #expect(page.jsonLD.contains { $0.contains("Made-Up Floor Lamp") })
