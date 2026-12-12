@@ -127,6 +127,10 @@
         internal(set) var houseName: String
         /// The rename sheet's starting name while it is up; `nil` otherwise (decision 417).
         var houseRename: String?
+        /// The finish sheet's target while it is up; `nil` otherwise (decision 767).
+        var finishSheet: FinishSheetState?
+        /// Whether a room's finishes are being written to `room.json` (decision 767).
+        var isWritingFinishes = false
         /// Whether a new name is being written to `house.json`; Add to House waits for it (decision 418).
         var isRenamingHouse = false
         /// Why the last rename was refused, shown in the rename sheet itself (decision 417).
@@ -1817,8 +1821,9 @@
                 lastDelta = delta
                 notice = nil
             case .success(nil):
-                // An undo or a redo: what changed, when anything did.
-                guard before.layout != after.layout else { return }
+                // An undo or a redo: what changed, when anything did. A proposal of finishes changes no score, so a
+                // change of it alone leaves the last change shown (decision 767).
+                guard before.layout.withoutProposedSurfaces() != after.layout.withoutProposedSurfaces() else { return }
                 lastDelta = ReportDelta(before: before.report, after: after.report)
                 notice = nil
             case .failure(let error):
