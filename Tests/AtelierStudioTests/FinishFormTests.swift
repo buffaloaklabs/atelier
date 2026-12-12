@@ -110,4 +110,52 @@ struct FinishFormTests {
         #expect(form { $0.name = String(repeating: "x", count: 101) }.finish() == .failure(.nameTooLong))
         #expect((try? form { $0.name = "  " }.finish().get())?.name == nil)
     }
+
+    // MARK: An image (decision 826)
+
+    private static let image = SurfaceImage(digest: String(repeating: "c4", count: 32), fileExtension: .png)
+
+    @Test func anImageWithNoColorHasSourceImage() throws {
+        let finish = try form { $0.image = Self.image }.finish().get()
+        #expect(finish.source == .image)
+        #expect(finish.color == nil)
+        #expect(finish.image == Self.image)
+    }
+
+    @Test func anImageWithAColorKeepsItsEntry() throws {
+        let finish = try form {
+            $0.image = Self.image
+            $0.entry = .hex
+            $0.hex = "#336699"
+        }.finish().get()
+        #expect(finish.source == .hex)
+        #expect(finish.color != nil)
+        #expect(finish.image == Self.image)
+        let lab = try form {
+            $0.image = Self.image
+            $0.l = "50"
+            $0.a = "0"
+            $0.b = "0"
+        }.finish().get()
+        #expect(lab.source == .lab && lab.color == LabColor(l: 50, a: 0, b: 0) && lab.image == Self.image)
+    }
+
+    @Test func removingTheImageOfAnImageOnlyFinish() throws {
+        var form = FinishForm(SurfaceFinish(kind: .paint, source: .image, image: Self.image))
+        form.image = nil
+        let finish = try form.finish().get()
+        #expect(finish.source == .lab)
+        #expect(finish.color == nil)
+        #expect(finish.image == nil)
+    }
+
+    @Test func aFinishOpensWithItsImage() throws {
+        let original = SurfaceFinish(
+            kind: .tile, color: LabColor(l: 70, a: 1, b: 2), source: .lab, image: Self.image.turned())
+        let form = FinishForm(original)
+        #expect(form.image == Self.image.turned())
+        #expect(try form.finish().get() == original)
+        let imageOnly = SurfaceFinish(kind: .paint, source: .image, image: Self.image)
+        #expect(try FinishForm(imageOnly).finish().get() == imageOnly)
+    }
 }

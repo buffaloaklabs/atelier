@@ -206,6 +206,8 @@
         @ObservationIgnored var surfaceImagePreparer: any SurfaceImagePreparing = SurfaceImagePreparer()
         /// The house's images, `<house>/images/` (decision 822).
         var surfaceImageLibrary: SurfaceImageLibrary { SurfaceImageLibrary(house: house) }
+        /// The house's images decoded for the sheets and the canvas (decisions 826 and 828).
+        @ObservationIgnored let surfaceImageCache = SurfaceImageCache()
         /// Drawing Room's own iCloud Drive folder, where Move House to Folder… opens (decision 810); none until the app
         /// sets the live one.
         @ObservationIgnored var appCloudContainer: any AppCloudContainer = StandInAppCloudContainer()

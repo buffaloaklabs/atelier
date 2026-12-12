@@ -21,6 +21,8 @@ public struct FinishForm: Sendable, Equatable {
     public var lrv: String
     /// The color sampled from a photo; the photo itself is not kept.
     public var sampled: LabColor?
+    /// The image the finish shows, stored in the house's `images/` when it was entered (decision 826).
+    public var image: SurfaceImage?
     /// The finish the form was opened over, given back when an imported finish is saved unchanged.
     public let original: SurfaceFinish?
 
@@ -34,6 +36,7 @@ public struct FinishForm: Sendable, Equatable {
         b = ""
         hex = ""
         sampled = nil
+        image = finish?.image
         name = finish?.name ?? ""
         lrv = finish?.lrv.map(Self.text) ?? ""
         guard let finish, let color = finish.color else { return }
@@ -70,7 +73,8 @@ public struct FinishForm: Sendable, Equatable {
                 guard (0...100).contains(values[0]) else { return .failure(.lightnessOutOfRange) }
                 color = LabColor(l: values[0], a: values[1], b: values[2])
             }
-            source = .lab
+            // An image with no color is a finish entered as an image (decision 826).
+            source = color == nil && image != nil ? .image : .lab
         case .hex:
             let trimmed = hex.trimmingCharacters(in: .whitespaces)
             let digits = trimmed.hasPrefix("#") ? trimmed.dropFirst() : Substring(trimmed)
@@ -93,9 +97,10 @@ public struct FinishForm: Sendable, Equatable {
             reflectance = value
         }
         let made = SurfaceFinish(
-            kind: kind, color: color, lrv: reflectance, name: trimmedName.isEmpty ? nil : trimmedName, source: source)
+            kind: kind, color: color, lrv: reflectance, name: trimmedName.isEmpty ? nil : trimmedName, source: source,
+            image: image)
         if let original, case .imported = original.source, original.kind == made.kind, original.color == made.color,
-            original.lrv == made.lrv, original.name == made.name
+            original.lrv == made.lrv, original.name == made.name, original.image == made.image
         {
             return .success(original)
         }
