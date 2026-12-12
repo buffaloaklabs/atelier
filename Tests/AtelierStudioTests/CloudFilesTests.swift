@@ -41,17 +41,17 @@ final class CloudFilesTests {
     }
 
     /// A folder without `house.json` is refused at once, before anything under it is downloaded (the review's I3).
-    /// An export asks for its images by name (decision 825): files that are not in iCloud, or that this Mac does
-    /// not know of yet, ask for nothing and return at once, so no folder named `images` is ever taken for the house's.
-    @Test func filesOutsideICloudReturnAtOnce() async throws {
-        let directory = try temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let here = directory.appending(path: "here.png")
-        try Data([1]).write(to: here)
-        let start = ContinuousClock.now
-        try await SystemCloudFiles(pollInterval: .seconds(5)).download(
-            files: [here, directory.appending(path: "not-yet.png")], timeout: .seconds(30))
-        #expect(ContinuousClock.now - start < .seconds(2))
+    /// An export asks for its images by name (decision 825): only files iCloud holds and this Mac lacks; a file
+    /// outside iCloud, or one this Mac does not know of yet, asks for nothing.
+    @Test func onlyUndownloadedICloudFilesAreRequested() {
+        let folder = URL(fileURLWithPath: "/made-up/house/images")
+        let inCloud = folder.appending(path: "a.png")
+        let here = folder.appending(path: "b.png")
+        let local = folder.appending(path: "c.png")
+        let requested = SystemCloudFiles.filesToRequest(
+            [inCloud, here, local], isUbiquitous: { $0 != local }, isPending: { $0 == inCloud || $0 == local })
+        #expect(requested == [inCloud])
+        #expect(SystemCloudFiles.filesToRequest([], isUbiquitous: { _ in true }, isPending: { _ in true }).isEmpty)
     }
 
     @Test func openRefusesAFolderWithNoManifestBeforeDownloading() async throws {

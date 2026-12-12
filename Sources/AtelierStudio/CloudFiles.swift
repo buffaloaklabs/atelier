@@ -57,13 +57,21 @@ public struct SystemCloudFiles: CloudFiles {
     }
 
     public func download(files: [URL], timeout: Duration) async throws(CloudFilesError) {
-        let pending = files.filter { url in
-            let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey])
-            return values?.isUbiquitousItem == true && SystemCloudFiles.isPending(url)
-        }
+        let pending = SystemCloudFiles.filesToRequest(
+            files,
+            isUbiquitous: { (try? $0.resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true },
+            isPending: SystemCloudFiles.isPending)
         try await SystemCloudFiles.waitUntilDownloaded(
             pending, pollInterval: pollInterval, timeout: timeout, isPending: SystemCloudFiles.isPending,
             request: { try FileManager.default.startDownloadingUbiquitousItem(at: $0) })
+    }
+
+    /// Which of `files` an export asks for: those iCloud holds and this Mac has no copy of. A file this Mac does not
+    /// know of, or one outside iCloud, is passed over, so no folder is taken for the house's `images/` by its name.
+    static func filesToRequest(
+        _ files: [URL], isUbiquitous: (URL) -> Bool, isPending: (URL) -> Bool
+    ) -> [URL] {
+        files.filter { isUbiquitous($0) && isPending($0) }
     }
 
     /// Whether iCloud holds `url` and this Mac has no copy of it, read afresh.
