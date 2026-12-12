@@ -128,6 +128,45 @@ public enum USDExporter {
             }
         }
 
+        // Images last (decision 824): one material per distinct file, roughness and opacity, `Image`, `Image_2`, …,
+        // in wall order, then item order. An image whose file is not given is drawn in the surface's color, noted.
+        var imageKeys: [ImageMaterialKey] = []
+        func imageMaterial(_ key: ImageMaterialKey) -> String {
+            if !imageKeys.contains(key) { imageKeys.append(key) }
+            let index = imageKeys.firstIndex(of: key) ?? 0
+            return index == 0 ? "Image" : "Image_\(index + 1)"
+        }
+        func missing(_ subject: String, _ image: SurfaceImage) {
+            notes.append("\(subject): its image \(image.fileName) is not on this Mac, so it is drawn in its color.")
+        }
+        let wallImages: [SurfaceImageUse?] = room.walls.map { wall in
+            guard let finish = surfaces.finish(ofWall: wall.id), let image = finish.image else { return nil }
+            guard let file = options.imageFiles[image.fileName] else {
+                missing(wall.id, image)
+                return nil
+            }
+            let key = ImageMaterialKey(
+                file: file, roughness: Palette.roughness(of: finish.kind), opacity: options.wallOpacity)
+            return SurfaceImageUse(material: imageMaterial(key), quarterTurns: image.quarterTurns)
+        }
+        var rugImages: [String: SurfaceImageUse] = [:]
+        for item in items where item.kind == .rug {
+            guard let pieceID = item.pieceID, options.pieceModels[pieceID] == nil,
+                let image = options.rugImages[pieceID]
+            else { continue }
+            guard let file = options.imageFiles[image.fileName] else {
+                missing(item.id, image)
+                continue
+            }
+            let key = ImageMaterialKey(file: file, roughness: 1, opacity: 1)
+            rugImages[item.id] = SurfaceImageUse(material: imageMaterial(key), quarterTurns: image.quarterTurns)
+        }
+        for (index, key) in imageKeys.enumerated() {
+            writer.imageMaterial(
+                index == 0 ? "Image" : "Image_\(index + 1)", file: key.file, roughness: key.roughness,
+                opacity: key.opacity)
+        }
+
         var floor = MeshData()
         floor.addPolygon(room.outline, y: 0, facingUp: true)
         try writer.mesh("/Room/Floor", floor, material: "Floor")
@@ -140,11 +179,11 @@ public enum USDExporter {
         writer.define("/Room/Walls", type: "Xform")
         for (index, name) in USDNames.primNames(for: room.walls.map(\.id)).enumerated() {
             var mesh = MeshData()
-            for piece in ShellGeometry.wallPieces(of: index, in: room, thickness: wallThickness) {
-                mesh.addPrism(piece)
-            }
+            ShellGeometry.addWall(
+                index, in: room, thickness: wallThickness, image: wallImages[index]?.quarterTurns, to: &mesh)
             try writer.mesh(
-                "/Room/Walls/\(name)", mesh, material: wallMaterials[index], displayName: room.walls[index].id)
+                "/Room/Walls/\(name)", mesh, material: wallMaterials[index], displayName: room.walls[index].id,
+                imageMaterial: wallImages[index]?.material)
         }
 
         if !room.fixedFeatures.isEmpty {
@@ -159,7 +198,9 @@ public enum USDExporter {
         if let layout {
             writer.define("/Room/Items", type: "Xform")
             for (item, name) in zip(layout.items, USDNames.primNames(for: layout.items.map(\.id))) {
-                try addItem(item, at: "/Room/Items/\(name)", writer: writer, models: options.pieceModels, notes: &notes)
+                try addItem(
+                    item, at: "/Room/Items/\(name)", writer: writer, models: options.pieceModels,
+                    image: rugImages[item.id], notes: &notes)
             }
         }
         return stage
@@ -167,7 +208,8 @@ public enum USDExporter {
 
     /// An item's transform and its boxes, in its own frame: centered on the origin, front toward +z, from y = 0 up.
     private static func addItem(
-        _ item: PlacedItem, at path: String, writer: StageWriter, models: [String: URL], notes: inout [String]
+        _ item: PlacedItem, at path: String, writer: StageWriter, models: [String: URL], image: SurfaceImageUse?,
+        notes: inout [String]
     ) throws {
         let pose = ItemPose(item: item)
         let prim = writer.define(path, type: "Xform", displayName: item.id)
@@ -192,8 +234,20 @@ public enum USDExporter {
         let group = Palette.group(of: item.kind)
         var body = MeshData()
         guard item.kind.hasFront else {
-            body.addPrism(Prism(box(width: width, depth: depth, centerZ: 0), bottom: 0, top: height))
-            try writer.mesh("\(path)/Body", body, material: group.materialName)
+            // A rug's image covers its top: its top at the rug's back (local −z), its left at local −x, as seen from
+            // its front (decision 824).
+            let top: ((_ corners: [Vec3], _ normal: Vec3) -> [Vec2]?)? = image.map { image in
+                { corners, normal in
+                    guard normal.y > 0.5 else { return nil }
+                    return corners.map { corner in
+                        let st = SurfaceTexture.coordinate(
+                            u: corner.x / width + 0.5, v: 0.5 - corner.z / depth, quarterTurns: image.quarterTurns)
+                        return Vec2(x: st.s, z: st.t)
+                    }
+                }
+            }
+            body.addPrism(Prism(box(width: width, depth: depth, centerZ: 0), bottom: 0, top: height), image: top)
+            try writer.mesh("\(path)/Body", body, material: group.materialName, imageMaterial: image?.material)
             return
         }
         // The front slab, `strip` deep, is the body's color below a band across the top and the darker color in it,
@@ -262,6 +316,19 @@ public enum USDExporter {
     }
 }
 
+/// A wall's or rug's image as the stage draws it: its material's name and its turns.
+private struct SurfaceImageUse {
+    var material: String
+    var quarterTurns: Int
+}
+
+/// What makes two image materials the same: the file, and the surface's roughness and opacity.
+private struct ImageMaterialKey: Equatable {
+    var file: URL
+    var roughness: Double
+    var opacity: Double
+}
+
 /// What an export noted: a model drawn as a box and why, a model referenced through its first root prim with a mesh for want of a
 /// `defaultPrim`.
 public struct USDExportResult: Sendable, Equatable {
@@ -324,8 +391,53 @@ private struct StageWriter {
         ]
     }
 
-    /// A mesh at `path`, bound to the material `/Room/Looks/<material>`.
-    func mesh(_ path: String, _ data: MeshData, material: String, displayName: String? = nil) throws {
+    /// A material at `/Room/Looks/<name>` whose diffuse color is the image at `file`, stretched by the mesh's `st`
+    /// coordinates (decision 824): a `UsdUVTexture` in sRGB, clamped at its edges, reading `st` through a
+    /// `UsdPrimvarReader_float2`. The texture's alpha is not read.
+    func imageMaterial(_ name: String, file: URL, roughness: Double, opacity: Double) {
+        let path = "/Room/Looks/\(name)"
+        let material = define(path, type: "Material")
+        let reader = define("\(path)/Coordinates", type: "Shader")
+        reader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
+            .setValue(USDToken("UsdPrimvarReader_float2"))
+        // A string, as the shader's definition declares it, so the package passes `usdchecker --arkit`.
+        reader.makeAttribute(named: USDToken("inputs:varname"), as: .string, custom: false).setValue("st")
+        reader.makeAttribute(named: USDToken("outputs:result"), as: .float2, custom: false)
+        let texture = define("\(path)/Texture", type: "Shader")
+        texture.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
+            .setValue(USDToken("UsdUVTexture"))
+        texture.makeAttribute(named: USDToken("inputs:file"), as: .asset, custom: false)
+            .setValue(USDLayer.AssetPath(file.path))
+        texture.makeAttribute(named: USDToken("inputs:sourceColorSpace"), as: .token, custom: false)
+            .setValue(USDToken("sRGB"))
+        texture.makeAttribute(named: USDToken("inputs:wrapS"), as: .token, custom: false).setValue(USDToken("clamp"))
+        texture.makeAttribute(named: USDToken("inputs:wrapT"), as: .token, custom: false).setValue(USDToken("clamp"))
+        texture.makeAttribute(named: USDToken("inputs:st"), as: .float2, custom: false).connections = [
+            USDLayer.Path("\(path)/Coordinates.outputs:result")
+        ]
+        texture.makeAttribute(named: USDToken("outputs:rgb"), as: .float3, custom: false)
+        let shader = define("\(path)/Surface", type: "Shader")
+        shader.makeAttribute(named: USDToken("info:id"), as: .token, custom: false, variability: .uniform)
+            .setValue(USDToken("UsdPreviewSurface"))
+        shader.makeAttribute(named: USDToken("inputs:diffuseColor"), as: .color3f, custom: false).connections = [
+            USDLayer.Path("\(path)/Texture.outputs:rgb")
+        ]
+        shader.makeAttribute(named: USDToken("inputs:roughness"), as: .float, custom: false)
+            .setValue(Float(roughness))
+        shader.makeAttribute(named: USDToken("inputs:metallic"), as: .float, custom: false).setValue(Float(0))
+        shader.makeAttribute(named: USDToken("inputs:opacity"), as: .float, custom: false).setValue(Float(opacity))
+        shader.makeAttribute(named: USDToken("outputs:surface"), as: .token, custom: false)
+        material.makeAttribute(named: USDToken("outputs:surface"), as: .token, custom: false).connections = [
+            USDLayer.Path("\(path)/Surface.outputs:surface")
+        ]
+    }
+
+    /// A mesh at `path`, bound to the material `/Room/Looks/<material>`. With `imageMaterial` and faces that carry
+    /// the image, it also holds `primvars:st` and a `GeomSubset`, `ImageFaces`, of those faces bound to
+    /// `/Room/Looks/<imageMaterial>` (decision 824).
+    func mesh(
+        _ path: String, _ data: MeshData, material: String, displayName: String? = nil, imageMaterial: String? = nil
+    ) throws {
         let prim = define(path, type: "Mesh", displayName: displayName)
         let points = USDArray(data.points.map { USDValue.Vec3f(Float($0.x), Float($0.y), Float($0.z)) })
         prim.makeAttribute(named: USDToken("points"), as: .point3f.array, custom: false).setValue(points)
@@ -348,6 +460,24 @@ private struct StageWriter {
         try prim.applyAPISchema(USDToken("MaterialBindingAPI"))
         prim.makeRelationship(named: USDToken("material:binding"), custom: false).targets = [
             USDLayer.Path("/Room/Looks/\(material)")
+        ]
+        guard let imageMaterial, !data.imageFaces.isEmpty else { return }
+        let st = prim.makeAttribute(named: USDToken("primvars:st"), as: .float2.array, custom: false)
+        st.setValue(USDArray(data.textureCoordinates.map { USDValue.Vec2f(Float($0.x), Float($0.z)) }))
+        try st.setMetadata(USDToken("interpolation"), value: USDToken("vertex"))
+        prim.makeAttribute(
+            named: USDToken("subsetFamily:materialBind:familyType"), as: .token, custom: false, variability: .uniform
+        ).setValue(USDToken("nonOverlapping"))
+        let subset = define("\(path)/ImageFaces", type: "GeomSubset")
+        subset.makeAttribute(named: USDToken("elementType"), as: .token, custom: false, variability: .uniform)
+            .setValue(USDToken("face"))
+        subset.makeAttribute(named: USDToken("familyName"), as: .token, custom: false, variability: .uniform)
+            .setValue(USDToken("materialBind"))
+        subset.makeAttribute(named: USDToken("indices"), as: .int32.array, custom: false)
+            .setValue(USDArray(data.imageFaces))
+        try subset.applyAPISchema(USDToken("MaterialBindingAPI"))
+        subset.makeRelationship(named: USDToken("material:binding"), custom: false).targets = [
+            USDLayer.Path("/Room/Looks/\(imageMaterial)")
         ]
     }
 }

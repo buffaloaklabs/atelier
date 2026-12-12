@@ -1,3 +1,4 @@
+import AtelierCore
 import Foundation
 
 /// What `USDExporter` draws besides the room's shell and its items.
@@ -13,10 +14,23 @@ public struct USDExportOptions: Sendable, Equatable {
     /// place of its box; any other item is drawn as before (decision 312).
     public var pieceModels: [String: URL]
 
-    public init(includeCeiling: Bool = false, wallOpacity: Double = 1.0, pieceModels: [String: URL] = [:]) {
+    /// Image files by `SurfaceImage.fileName` (decision 824). A wall or rug whose image is not here is drawn in its
+    /// color, with a note.
+    public var imageFiles: [String: URL]
+
+    /// Rug pieces' images by piece ID (decision 824): an item naming one of these pieces, drawn as its box, carries
+    /// the image on its top.
+    public var rugImages: [String: SurfaceImage]
+
+    public init(
+        includeCeiling: Bool = false, wallOpacity: Double = 1.0, pieceModels: [String: URL] = [:],
+        imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:]
+    ) {
         self.includeCeiling = includeCeiling
         self.wallOpacity = wallOpacity
         self.pieceModels = pieceModels
+        self.imageFiles = imageFiles
+        self.rugImages = rugImages
     }
 
     /// No ceiling, opaque walls.
