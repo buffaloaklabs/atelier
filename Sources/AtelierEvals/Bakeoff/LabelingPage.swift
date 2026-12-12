@@ -10,6 +10,8 @@ public enum LabelingSet: String, Sendable, CaseIterable {
     case rest
     /// The first forty a run judged, each with the judge's attributes, marked right or wrong (decision 786).
     case attributes
+    /// All 120 on one page, the pilot's twenty first, then the rest (decision 831).
+    case labeling
 
     /// The `labelOrder`s the set covers.
     public var orders: Range<Int> {
@@ -17,8 +19,17 @@ public enum LabelingSet: String, Sendable, CaseIterable {
         case .pilot: 0..<20
         case .rest: 20..<120
         case .attributes: 0..<40
+        case .labeling: 0..<120
         }
     }
+
+    /// The set whose `localStorage` entry the page writes: the labeling page writes the pilot's, so labels given on
+    /// either show on both (decision 831).
+    var storageSet: LabelingSet { self == .labeling ? .pilot : self }
+
+    /// The sets whose entries a page reads, the newer label of each product kept: every style page reads the
+    /// pilot's and the rest's, so a label given on any of them shows on the others.
+    var readSets: [LabelingSet] { self == .attributes ? [.attributes] : [.pilot, .rest] }
 
     /// How long the set takes, from the suggestions design (section 4).
     var estimate: String {
@@ -26,6 +37,7 @@ public enum LabelingSet: String, Sendable, CaseIterable {
         case .pilot: "about 20 to 30 minutes"
         case .rest: "about 1.5 to 2 hours"
         case .attributes: "about 10 to 15 minutes"
+        case .labeling: "about 2 to 2.5 hours"
         }
     }
 }
@@ -52,8 +64,10 @@ public enum LabelingPageError: Error, Equatable, CustomStringConvertible {
 /// The owner's labeling page (decision 783): one self-contained HTML file in the eval rating page's pattern (decision
 /// 74), written beside the photos as `suggestions/bakeoff/label-<set>.html`. Per product its photo, name, brand, kind
 /// and size in feet and inches; one choice of the profiles by title or "None of these", any of the style tags no
-/// profile covers (decision 830), one of three taste marks, and notes. Labels are kept in the browser's `localStorage` as each is given, and "Export labels" downloads
-/// `labels.json` for `bakeoff import-labels`. It names no absolute path: photos are relative.
+/// profile covers (decision 830), one of three taste marks, and notes. Labels are kept in the browser's `localStorage`
+/// as each is given, under the sample's seed and the set, the labeling page's under the pilot's, and every style page
+/// reads the pilot's and the rest's (decision 831); "Export labels" downloads `labels.json` for
+/// `bakeoff import-labels`. It names no absolute path: photos are relative.
 public enum LabelingPage {
     /// The page for `set`, from `sample`, offering `profiles` in order.
     /// With `set` `attributes`, only the products `attributes` holds a judgment of, each shown with it.
@@ -73,7 +87,8 @@ public enum LabelingPage {
             <title>Drawing Room bake-off: label the \(set.rawValue) set</title>
             <style>\(style)</style>
             </head>
-            <body data-sample="\(sample.seed)" data-set="\(set.rawValue)">
+            <body data-sample="\(sample.seed)" data-set="\(set.rawValue)" data-store="\(set.storageSet.rawValue)" \
+            data-read="\(set.readSets.map(\.rawValue).joined(separator: ","))">
             <header>
             <h1>Label the \(set.rawValue) set</h1>
             <p class="summary">\(products.count) products, \(set.estimate). <span id="done">0 of \(products.count) \
@@ -277,9 +292,24 @@ public enum LabelingPage {
 
     static let script = """
         (function () {
-          var key = "atelier-bakeoff-labels:" + document.body.dataset.sample + ":" + document.body.dataset.set;
-          var saved = {};
-          try { saved = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (error) { saved = {}; }
+          var prefix = "atelier-bakeoff-labels:" + document.body.dataset.sample + ":";
+          var key = prefix + document.body.dataset.store;
+          function load(name) {
+            try { return JSON.parse(localStorage.getItem(name) || "{}") || {}; } catch (error) { return {}; }
+          }
+          var saved = load(key);
+          // Labels given on the other style pages, the newer of each product kept.
+          document.body.dataset.read.split(",").forEach(function (set) {
+            if (!set || prefix + set === key) { return; }
+            var other = load(prefix + set);
+            Object.keys(other).forEach(function (item) {
+              var mine = saved[item], theirs = other[item];
+              if (!theirs) { return; }
+              if (!mine || (theirs.labeledAt && (!mine.labeledAt || theirs.labeledAt > mine.labeledAt))) {
+                saved[item] = theirs;
+              }
+            });
+          });
           var cards = Array.prototype.slice.call(document.querySelectorAll("article.product"));
           function done(entry) {
             if (!entry) { return false; }

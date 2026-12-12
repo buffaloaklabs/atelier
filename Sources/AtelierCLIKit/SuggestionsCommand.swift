@@ -229,11 +229,12 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                     Writes suggestions/bakeoff/label-<set>.html, which shows the set's products from the sample with \
                     their photos and keeps each label in the browser; "Export labels" downloads labels.json for \
                     `bakeoff import-labels`. The pilot is the first 20; the rest, the next 100, waits until all 20 \
-                    pilot labels are imported. Exit 0; 2 without a sample or before the pilot is labeled.
+                    pilot labels are imported; labeling is all 120 on one page, the pilot first, sharing the pilot \
+                    page's labels in the browser. Exit 0; 2 without a sample or before the pilot is labeled.
                     """
             )
 
-            @Option(help: "The set: pilot, rest, or attributes (with --run).")
+            @Option(help: "The set: pilot, rest, labeling (all 120), or attributes (with --run).")
             var set: String = LabelingSet.pilot.rawValue
 
             @Option(help: "The run whose attributes the attributes set checks.")
@@ -245,7 +246,8 @@ public struct SuggestionsCommand: AsyncParsableCommand {
 
             func execute(console: Console) throws {
                 guard let labelingSet = LabelingSet(rawValue: set) else {
-                    throw ArgumentParser.ValidationError("--set must be pilot, rest or attributes, not '\(set)'.")
+                    throw ArgumentParser.ValidationError(
+                        "--set must be pilot, rest, labeling or attributes, not '\(set)'.")
                 }
                 let folder = Bakeoff.folder
                 let sample = try Bakeoff.sample(folder, console: console)
