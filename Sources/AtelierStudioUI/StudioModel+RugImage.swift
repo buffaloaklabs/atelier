@@ -41,7 +41,9 @@
         /// Stores the image `source` holds and gives it to the selected rug: to its piece, or, for a rug that names
         /// none, to a new rug piece the item is then given in one undoable step.
         func setRugImage(from source: SurfaceImageSource) async {
-            guard canSetRugImage, let item = selectedRug else { return }
+            guard canSetRugImage, let item = selectedRug, let variant = activeVariant, let room = selectedRoom else {
+                return
+            }
             let image: SurfaceImage
             switch await storeSurfaceImage(from: source) {
             case .success(let stored): image = stored
@@ -49,14 +51,22 @@
                 rugImageProblem = error.description
                 return
             }
-            // The selection may have changed while the image was prepared.
-            guard selectedRug?.id == item.id, canSetRugImage else { return }
-            if let pieceID = item.pieceID {
+            // The rug as it stands now, after every edit queued while the image was prepared (the review's finding
+            // 6): gone, nothing; given a piece meanwhile, that piece takes the image; still plain, a new piece.
+            await waitForQueuedCommits()
+            guard selectedRoom == room, activeVariant == variant, let current = session?.layout.item(item.id),
+                current.kind == .rug
+            else { return }
+            if let pieceID = current.pieceID {
                 setRugPieceImage(image, of: pieceID)
                 return
             }
+            guard !current.locked else {
+                rugImageProblem = Self.unlockToAddAnImage
+                return
+            }
             let draft = PieceDraft(
-                name: source.baseName ?? Self.unnamedRugImage, kind: .rug, size: item.size, status: .considering,
+                name: source.baseName ?? Self.unnamedRugImage, kind: .rug, size: current.size, status: .considering,
                 surfaceImage: image)
             let piece: Piece
             do {
@@ -118,6 +128,7 @@
             for (id, image) in rugImages(for: layout) {
                 guard let item = layout.item(id) else { continue }
                 if let decoded = surfaceImageCache.image(for: image, in: surfaceImageLibrary) {
+                    imagesAskedFor.remove(image.fileName)
                     drawn[id] = PlanCanvas.RugImage(image: decoded, quarterTurns: image.quarterTurns, item: item)
                 } else if surfaceImageCache.isMissing(image) {
                     askForImage(image)
@@ -126,16 +137,24 @@
             return drawn
         }
 
-        /// Asks iCloud Drive for `images/` when `image` was not asked for this launch, then lets the cache try it again.
+        /// Asks iCloud Drive for `image`'s file once while it is missing, then lets the cache try it again. A file
+        /// this Mac does not know of yet asks for nothing; the cache looks for it again until it arrives (the review's
+        /// finding 1), and once it is drawn it may be asked for again should it go missing.
         private func askForImage(_ image: SurfaceImage) {
             guard imagesAskedFor.insert(image.fileName).inserted else { return }
             let cloud = houseCloud
-            let folder = surfaceImageLibrary.url
+            let file = surfaceImageLibrary.url.appending(path: image.fileName)
             imageDownloads.append(
                 Task {
-                    try? await cloud.download(folder)
+                    try? await cloud.download(files: [file], timeout: Self.imageDownloadWait)
                     surfaceImageCache.forgetMissing(image)
                 })
+        }
+
+        /// What a sheet or the inspector shows for an image whose file is not on this Mac yet, in place of a spinner.
+        func surfaceImageProblem(_ image: SurfaceImage?) -> String? {
+            guard let image, surfaceImageCache.isMissing(image) else { return nil }
+            return SurfaceImageProblem.missing(fileName: image.fileName).description
         }
 
         /// Waits for the images' decodes and iCloud asks started so far, and the decodes those lead to.

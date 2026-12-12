@@ -82,7 +82,7 @@
                     thumbnail: state.surfaceImage.flatMap {
                         model.surfaceImageCache.image(for: $0, in: model.surfaceImageLibrary)
                     },
-                    problem: state.imageProblem,
+                    problem: state.imageProblem ?? model.surfaceImageProblem(state.surfaceImage),
                     isEnabled: !state.isAttaching,
                     onSource: { source in Task { await model.setPieceSheetImage(from: source) } },
                     onTurn: { model.turnPieceSheetImage() },

@@ -255,14 +255,20 @@
                 imageFiles: plan.imageFiles, rugImages: plan.rugImages)
         }
 
-        /// Asks iCloud Drive for the house's `images/` before an export reads it, when the room's walls or the layout's
-        /// rugs show an image (decision 825). A failure is ignored: an image still missing is drawn in its color, and
-        /// the exporter says so.
+        /// How long a send or Export USDZ… waits for the images it names before it draws the rest in their colors.
+        static let imageDownloadWait: Duration = .seconds(10)
+
+        /// Asks iCloud Drive for the images the room's walls and the layout's rugs show, by name, before an export reads
+        /// them, and waits at most `imageDownloadWait` (decision 825). A failure or a timeout is ignored: an image still
+        /// missing is drawn in its color, and the exporter says so.
         func downloadImages(room: Room, layout: Layout) async {
             let pieces =
                 layout.items.contains { $0.pieceID != nil } ? ((try? PieceCatalog(house: house).pieces()) ?? []) : []
-            guard VisionExport.namesImages(room: room, layout: layout, pieces: pieces) else { return }
-            try? await houseCloud.download(surfaceImageLibrary.url)
+            let named = VisionExport.namedImages(room: room, layout: layout, pieces: pieces)
+            guard !named.isEmpty else { return }
+            let folder = surfaceImageLibrary.url
+            try? await houseCloud.download(
+                files: named.map { folder.appending(path: $0.fileName) }, timeout: Self.imageDownloadWait)
         }
 
         /// Closes the send session, if one is open, waiting at most `bound` (decision 394).

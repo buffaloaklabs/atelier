@@ -9,6 +9,10 @@ import Synchronization
 public protocol CloudFiles: Sendable {
     /// Returns once every file under `folder` is downloaded; at once for a folder that is not in iCloud.
     func download(_ folder: URL) async throws(CloudFilesError)
+    /// Asks for each of `files` that iCloud holds and this Mac has no copy of, and returns once they are here or
+    /// `timeout` has passed (decision 825): the images an export names, never a whole folder. A file this Mac does not
+    /// know of yet is passed over.
+    func download(files: [URL], timeout: Duration) async throws(CloudFilesError)
 }
 
 public enum CloudFilesError: Error, Sendable, Equatable, CustomStringConvertible {
@@ -33,8 +37,7 @@ public enum CloudFilesError: Error, Sendable, Equatable, CustomStringConvertible
 /// most `timeout`. Those are what opening a house reads; models and photos are fetched when first read, so a large
 /// catalog does not hold the window. A file with a local copy (`downloaded`, a newer one possibly in the cloud) counts as
 /// on this Mac, so an offline Mac still opens what it has. Hidden files are passed over: none is part of a house's
-/// contents. Asked for a house's `images/` alone, as a send is before it exports (decision 825), it asks for the PNG and
-/// JPEG files there instead.
+/// contents. An export's images are asked for by name, with `download(files:timeout:)` (decision 825).
 public struct SystemCloudFiles: CloudFiles {
     public var pollInterval: Duration
     public var timeout: Duration
@@ -48,16 +51,27 @@ public struct SystemCloudFiles: CloudFiles {
         guard (try? folder.resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true else { return }
         // The folder is walked once; after that only the files still missing are checked (decision 757).
         try await SystemCloudFiles.waitUntilDownloaded(
-            SystemCloudFiles.notDownloaded(
-                under: folder, extensions: SystemCloudFiles.requestedExtensions(under: folder)),
-            pollInterval: pollInterval, timeout: timeout,
-            isPending: { url in
-                var fresh = url
-                fresh.removeAllCachedResourceValues()
-                let status = try? fresh.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
-                return status?.ubiquitousItemDownloadingStatus == .notDownloaded
-            },
+            SystemCloudFiles.notDownloaded(under: folder), pollInterval: pollInterval, timeout: timeout,
+            isPending: SystemCloudFiles.isPending,
             request: { try FileManager.default.startDownloadingUbiquitousItem(at: $0) })
+    }
+
+    public func download(files: [URL], timeout: Duration) async throws(CloudFilesError) {
+        let pending = files.filter { url in
+            let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey])
+            return values?.isUbiquitousItem == true && SystemCloudFiles.isPending(url)
+        }
+        try await SystemCloudFiles.waitUntilDownloaded(
+            pending, pollInterval: pollInterval, timeout: timeout, isPending: SystemCloudFiles.isPending,
+            request: { try FileManager.default.startDownloadingUbiquitousItem(at: $0) })
+    }
+
+    /// Whether iCloud holds `url` and this Mac has no copy of it, read afresh.
+    static func isPending(_ url: URL) -> Bool {
+        var fresh = url
+        fresh.removeAllCachedResourceValues()
+        let status = try? fresh.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+        return status?.ubiquitousItemDownloadingStatus == .notDownloaded
     }
 
     /// Asks for each of `files` to be downloaded, then checks only those still pending every `pollInterval` until
@@ -84,15 +98,8 @@ public struct SystemCloudFiles: CloudFiles {
         }
     }
 
-    /// The files `download` asks for under `folder`, by extension: a house's JSON and JSONL, or in the house's
-    /// `images/` its images.
-    static func requestedExtensions(under folder: URL) -> Set<String> {
-        folder.lastPathComponent == SurfaceImageLibrary.folderName
-            ? Set(SurfaceImage.FileExtension.allCases.map(\.rawValue)) : ["json", "jsonl"]
-    }
-
-    /// Every file under `folder` with one of `extensions` that iCloud holds and this Mac has no copy of.
-    static func notDownloaded(under folder: URL, extensions: Set<String> = ["json", "jsonl"]) -> [URL] {
+    /// Every JSON or JSONL file under `folder` that iCloud holds and this Mac has no copy of.
+    static func notDownloaded(under folder: URL) -> [URL] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
         guard
             let enumerator = FileManager.default.enumerator(
@@ -100,7 +107,7 @@ public struct SystemCloudFiles: CloudFiles {
         else { return [] }
         var pending: [URL] = []
         while let url = enumerator.nextObject() as? URL {
-            guard extensions.contains(url.pathExtension),
+            guard ["json", "jsonl"].contains(url.pathExtension),
                 let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
                 values.isUbiquitousItem == true, values.ubiquitousItemDownloadingStatus == .notDownloaded
             else { continue }
@@ -117,6 +124,7 @@ public final class StandInCloudFiles: CloudFiles {
     private let failure: CloudFilesError?
     private let materializing: (@Sendable (URL) -> Void)?
     private let asked = Mutex<[URL]>([])
+    private let askedFiles = Mutex<[[URL]]>([])
 
     public init(
         delay: Duration = .zero, failure: CloudFilesError? = nil, materializing: (@Sendable (URL) -> Void)? = nil
@@ -134,6 +142,16 @@ public final class StandInCloudFiles: CloudFiles {
         if delay > .zero { try? await Task.sleep(for: delay) }
         if let failure { throw failure }
         materializing?(folder)
+    }
+
+    /// The files asked for by name, one list per ask, in order.
+    public var downloadedFiles: [[URL]] { askedFiles.withLock { $0 } }
+
+    public func download(files: [URL], timeout: Duration) async throws(CloudFilesError) {
+        askedFiles.withLock { $0.append(files) }
+        if delay > .zero { try? await Task.sleep(for: delay) }
+        if let failure { throw failure }
+        for file in files { materializing?(file) }
     }
 }
 

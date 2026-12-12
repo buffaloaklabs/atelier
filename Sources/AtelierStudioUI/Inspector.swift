@@ -631,7 +631,7 @@
                 SurfaceImageControl(
                     image: image,
                     thumbnail: image.flatMap { model.surfaceImageCache.image(for: $0, in: model.surfaceImageLibrary) },
-                    problem: model.rugImageProblem,
+                    problem: model.rugImageProblem ?? model.surfaceImageProblem(image),
                     isEnabled: model.canSetRugImage,
                     onSource: { source in Task { await model.setRugImage(from: source) } },
                     onTurn: { Task { await model.turnRugImage() } },

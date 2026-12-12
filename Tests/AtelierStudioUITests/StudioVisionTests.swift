@@ -184,7 +184,7 @@
             #expect(!model.hasSendSession)
         }
 
-        /// A wall image another Mac added: the send asks iCloud Drive for `images/` before it writes the file, and a
+        /// A wall image another Mac added: the send asks iCloud Drive for that image by name before it writes the file, and a
         /// download that fails still sends, the wall in its color with a note (decision 825).
         @Test(arguments: [false, true])
         func theSendAsksTheCloudForImagesFirst(failing: Bool) async throws {
@@ -206,7 +206,9 @@
             }
             model.houseCloud = cloud
             await model.sendToVisionPro()
-            #expect(cloud.downloaded == [house.url.appending(path: "images")])
+            // Only the image the export names, never the whole folder (the review's finding 2).
+            #expect(cloud.downloadedFiles == [[house.url.appending(path: "images").appending(path: image.fileName)]])
+            #expect(cloud.downloaded.isEmpty)
             if !failing { #expect(fileExisted.withLock { $0 } == false) }
             #expect(sender.sent.count == 1)
             #expect(model.sendState?.notes.contains { $0.contains("is not on this Mac") } == true)
@@ -217,7 +219,7 @@
             let cloud = StandInCloudFiles()
             model.houseCloud = cloud
             await model.sendToVisionPro()
-            #expect(cloud.downloaded.isEmpty)
+            #expect(cloud.downloaded.isEmpty && cloud.downloadedFiles.isEmpty)
         }
 
         @Test func aFailedExportSaysWhy() async throws {

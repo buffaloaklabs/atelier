@@ -101,14 +101,23 @@ public struct VisionExport: Sendable, Equatable {
         return (files, rugImages)
     }
 
-    /// Whether the room's or layout's walls, or a rug piece the layout names, show an image: when a send asks iCloud
-    /// Drive for the house's `images/` first.
-    public static func namesImages(room: Room, layout: Layout, pieces: [Piece]) -> Bool {
-        if RoomSurfaces.effective(room: room, layout: layout).hasImage { return true }
+    /// Every image the room's or layout's walls, or a rug piece without a model the layout names, show, each once:
+    /// what a send asks iCloud Drive for by name before it exports (decision 825).
+    public static func namedImages(room: Room, layout: Layout, pieces: [Piece]) -> [SurfaceImage] {
+        var named = RoomSurfaces.effective(room: room, layout: layout).wallFinishes.compactMap(\.finish.image)
         let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return layout.items.contains { item in
-            item.kind == .rug && item.pieceID.flatMap { byID[$0]?.surfaceImage } != nil
+        for item in layout.items where item.kind == .rug {
+            if let piece = item.pieceID.flatMap({ byID[$0] }), piece.modelFile == nil, let image = piece.surfaceImage {
+                named.append(image)
+            }
         }
+        var seen: Set<String> = []
+        return named.filter { seen.insert($0.fileName).inserted }
+    }
+
+    /// Whether the export shows any image.
+    public static func namesImages(room: Room, layout: Layout, pieces: [Piece]) -> Bool {
+        !namedImages(room: room, layout: layout, pieces: pieces).isEmpty
     }
 
     /// `<house>/exports`.

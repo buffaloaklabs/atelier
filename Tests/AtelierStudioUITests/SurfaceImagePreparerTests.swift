@@ -92,6 +92,46 @@
 
         // MARK: Size
 
+        /// A real PNG of `width` × `height` black pixels, one bit each, written by hand: a few kilobytes that would
+        /// decode to `width × height` pixels.
+        private static func hugePNG(width: Int, height: Int) throws -> Data {
+            func crc32(_ bytes: Data) -> UInt32 {
+                var crc: UInt32 = 0xFFFF_FFFF
+                for byte in bytes {
+                    crc ^= UInt32(byte)
+                    for _ in 0..<8 { crc = crc & 1 == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1 }
+                }
+                return ~crc
+            }
+            func bigEndian(_ value: UInt32) -> Data { withUnsafeBytes(of: value.bigEndian) { Data($0) } }
+            func chunk(_ type: String, _ body: Data) -> Data {
+                let typed = Data(type.utf8) + body
+                return bigEndian(UInt32(body.count)) + typed + bigEndian(crc32(typed))
+            }
+            // Each row: a filter byte and the row's bits, all zero.
+            let raw = Data(count: height * (1 + (width + 7) / 8))
+            let deflated = try (raw as NSData).compressed(using: .zlib) as Data
+            // A zlib stream around the raw deflate data: its header, then the Adler-32 of all-zero bytes.
+            let adler = (UInt32(raw.count % 65521) << 16) | 1
+            let zlib = Data([0x78, 0x01]) + deflated + bigEndian(adler)
+            let header =
+                bigEndian(UInt32(width)) + bigEndian(UInt32(height)) + Data([1, 0, 0, 0, 0])
+            return Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) + chunk("IHDR", header)
+                + chunk("IDAT", zlib) + chunk("IEND", Data())
+        }
+
+        /// Refused from its header, before any decode (the review's finding 4).
+        @Test func anImageOfTooManyPixelsIsRefusedBeforeDecoding() throws {
+            let data = try Self.hugePNG(width: 12_000, height: 12_000)
+            #expect(data.count < 200_000)
+            #expect(throws: SurfaceImageError.tooManyPixels(name: "huge.png", width: 12_000, height: 12_000)) {
+                try preparer.prepare(.data(data, name: "huge.png"))
+            }
+            // The same kind of file within the bound is read.
+            let small = try preparer.prepare(.data(try Self.hugePNG(width: 300, height: 200), name: "small.png"))
+            #expect(small.pixelWidth == 300 && small.pixelHeight == 200)
+        }
+
         @Test func aLargeImageIsReducedTo4096() throws {
             let url = try write([Self.image(width: 6000, height: 3000)], as: .png, named: "large.png")
             let prepared = try preparer.prepare(.file(url))

@@ -237,7 +237,9 @@
                 #expect(model.canvasRugImages().isEmpty)
                 await model.waitForSurfaceImages()
             }
-            #expect(cloud.downloaded == [house.url.appending(path: "images")])
+            // The file itself, once, never the folder.
+            #expect(cloud.downloadedFiles == [[house.url.appending(path: "images").appending(path: absent.fileName)]])
+            #expect(cloud.downloaded.isEmpty)
         }
 
         @Test func aStoredImageIsDrawnOnTheCanvas() async throws {
@@ -280,6 +282,35 @@
             #expect(try PieceCatalog(house: house).pieces() == before)
             await model.applyLaunchImages(wall: "wall-9", rug: nil)
             #expect(model.notice?.message == "--wall-image: the room has no wall wall-9.")
+        }
+
+        /// A preparer that takes a while, so an edit lands while an image is being prepared.
+        private struct SlowPreparer: SurfaceImagePreparing {
+            func prepare(_ source: SurfaceImageSource) throws(SurfaceImageError) -> PreparedSurfaceImage {
+                Thread.sleep(forTimeInterval: 0.3)
+                return try SurfaceImagePreparer().prepare(source)
+            }
+        }
+
+        /// The rug is read again after the image is prepared (the review's finding 6): given a piece meanwhile, that
+        /// piece takes the image and no second piece is made.
+        @Test func aRugGivenAPieceMeanwhileTakesTheImageOnIt() async throws {
+            let model = try await openGood()
+            model.surfaceImagePreparer = SlowPreparer()
+            let rug = try #require(model.session?.layout.item("rug-1"))
+            let piece = try PieceCatalog(house: house).add(
+                PieceDraft(name: "Made-up Wool Rug", kind: .rug, size: rug.size))
+            model.reloadPieces(readingPlacements: false)
+            model.selectedItemID = "rug-1"
+            let url = try drawnPNG()
+            let entering = Task { await model.setRugImage(from: .file(url)) }
+            try await Task.sleep(for: .milliseconds(50))
+            await model.apply(.setPiece(itemID: "rug-1", piece: PieceAssignment(piece)))
+            await entering.value
+            await model.waitForQueuedCommits()
+            #expect(model.session?.layout.item("rug-1")?.pieceID == piece.id)
+            #expect(try catalogPiece(piece.id)?.surfaceImage != nil)
+            #expect(try PieceCatalog(house: house).pieces().filter { $0.kind == .rug }.count == 1)
         }
     }
 #endif

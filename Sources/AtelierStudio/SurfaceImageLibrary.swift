@@ -67,6 +67,8 @@ public enum SurfaceImageError: Error, Sendable, Equatable, CustomStringConvertib
     case unreadable(name: String, reason: String)
     case notAnImage(name: String)
     case tooLarge(name: String, bytes: Int)
+    /// More pixels than `SurfaceImageLibrary.maximumSourcePixels`, refused before it is decoded.
+    case tooManyPixels(name: String, width: Int, height: Int)
     case unwritable(path: String, reason: String)
 
     public var description: String {
@@ -76,6 +78,9 @@ public enum SurfaceImageError: Error, Sendable, Equatable, CustomStringConvertib
         case .tooLarge(let name, let bytes):
             "\(name) is \(bytes / (1024 * 1024)) MB, larger than the \(SurfaceImageLibrary.maximumSourceBytes / (1024 * 1024)) MB "
                 + "an image may be."
+        case .tooManyPixels(let name, let width, let height):
+            "\(name) is \(width) × \(height) pixels, more than the \(SurfaceImageLibrary.maximumSourcePixels / 1_000_000) "
+                + "megapixels an image may be."
         case .unwritable(let path, let reason): "The image couldn't be saved at \(path): \(reason)"
         }
     }
@@ -104,6 +109,9 @@ public enum SurfaceImageProblem: Error, Sendable, Equatable, CustomStringConvert
 /// the file itself, not followed through a link, is a regular file, as `PieceCatalog.modelURL(for:)` checks a model.
 public struct SurfaceImageLibrary: Sendable {
     /// The largest source file a preparer reads before decoding: 200 MiB.
+    /// The most pixels an entered image may have, read from its header before it is decoded (decision 823), so a
+    /// small file that would decode to gigabytes is refused first.
+    public static let maximumSourcePixels = 100_000_000
     public static let maximumSourceBytes = 200 * 1024 * 1024
     static let folderName = "images"
 

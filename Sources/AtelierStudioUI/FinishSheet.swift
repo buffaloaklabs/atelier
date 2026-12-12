@@ -225,6 +225,18 @@
             .padding(.vertical, 2)
         }
 
+        /// Gives the walls' form (`row` `nil`) or a wall's own form `image`, as the forms stand now; a row whose form
+        /// was cleared meanwhile takes nothing.
+        static func applying(
+            _ image: SurfaceImage, toRow row: String?, walls: inout FinishForm?, own: inout [String: FinishForm]
+        ) {
+            if let row {
+                own[row]?.image = image
+            } else {
+                walls?.image = image
+            }
+        }
+
         private func made(_ form: FinishForm) -> SurfaceFinish? {
             try? form.finish().get()
         }
@@ -254,9 +266,15 @@
             let binding = editedForm
             if let form = binding.wrappedValue {
                 VStack(alignment: .leading, spacing: 8) {
+                    // The row the image is entered for, fixed now: the image lands on that row's form as it stands when
+                    // the image is stored, never on a copy from before (the review's finding 3).
+                    let row = model.finishSheet?.selectedWallID
                     FinishFormView(
                         form: Binding(get: { form }, set: { binding.wrappedValue = $0 }), photoProblem: $photoProblem,
-                        model: state.surface == .walls ? model : nil)
+                        model: state.surface == .walls ? model : nil,
+                        enterImage: { image in
+                            FinishSheet.applying(image, toRow: row, walls: &walls, own: &own)
+                        })
                     Button(
                         isWallRow
                             ? (inheritedText == "Same as the walls" ? "Same as the Walls" : "As the Room") : "Clear"
@@ -310,6 +328,8 @@
         @Binding var photoProblem: String?
         /// The window, when the form takes an image: walls only, never the floor.
         let model: StudioModel?
+        /// Puts a stored image on the form's row as it stands then.
+        var enterImage: (SurfaceImage) -> Void = { _ in }
         @State private var isTargeted = false
         @State private var imageProblem: String?
         @Environment(\.studioColors) private var colors
@@ -380,7 +400,7 @@
         private func enter(_ source: SurfaceImageSource, model: StudioModel) async {
             switch await model.storeSurfaceImage(from: source) {
             case .success(let image):
-                form.image = image
+                enterImage(image)
                 imageProblem = nil
             case .failure(let error):
                 imageProblem = error.description

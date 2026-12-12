@@ -32,6 +32,10 @@
             let width = (properties[kCGImagePropertyPixelWidth] as? Int) ?? 0
             let height = (properties[kCGImagePropertyPixelHeight] as? Int) ?? 0
             guard width > 0, height > 0 else { throw .notAnImage(name: name) }
+            // Refused from the header, before any decode (the review's finding 4).
+            guard width * height <= SurfaceImageLibrary.maximumSourcePixels else {
+                throw .tooManyPixels(name: name, width: width, height: height)
+            }
             let options: [CFString: Any] = [
                 kCGImageSourceCreateThumbnailFromImageAlways: true,
                 kCGImageSourceCreateThumbnailWithTransform: true,

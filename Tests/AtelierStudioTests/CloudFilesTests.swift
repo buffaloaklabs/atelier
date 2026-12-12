@@ -41,12 +41,17 @@ final class CloudFilesTests {
     }
 
     /// A folder without `house.json` is refused at once, before anything under it is downloaded (the review's I3).
-    /// A house is opened from its JSON and JSONL files; a send asks for `images/` itself, whose files are images
-    /// (decision 825).
-    @Test func theImagesFolderAsksForItsImages() {
-        let house = URL(fileURLWithPath: "/made-up/house")
-        #expect(SystemCloudFiles.requestedExtensions(under: house) == ["json", "jsonl"])
-        #expect(SystemCloudFiles.requestedExtensions(under: house.appending(path: "images")) == ["png", "jpg"])
+    /// An export asks for its images by name (decision 825): files that are not in iCloud, or that this Mac does
+    /// not know of yet, ask for nothing and return at once, so no folder named `images` is ever taken for the house's.
+    @Test func filesOutsideICloudReturnAtOnce() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let here = directory.appending(path: "here.png")
+        try Data([1]).write(to: here)
+        let start = ContinuousClock.now
+        try await SystemCloudFiles(pollInterval: .seconds(5)).download(
+            files: [here, directory.appending(path: "not-yet.png")], timeout: .seconds(30))
+        #expect(ContinuousClock.now - start < .seconds(2))
     }
 
     @Test func openRefusesAFolderWithNoManifestBeforeDownloading() async throws {
