@@ -56,6 +56,9 @@ public struct EditSession: Sendable {
     let store: ProjectStore?
     /// The layout the store's file held when this session last read or saved it.
     private var persisted: Layout
+    /// The layout the store's file held when this session last read or saved it: a file that still holds it was not
+    /// changed by anyone else, which is how the window tells its own save from another Mac's (decision 754).
+    public var persistedLayout: Layout { persisted }
     private var undoSteps: [Step] = []
     private var redoSteps: [Step] = []
     /// `maximumUndoSteps`, smaller in tests.

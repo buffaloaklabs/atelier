@@ -176,6 +176,20 @@
         /// The style photos' thumbnails and larger images, cached for the window's life.
         let photoImages = StylePhotoImages()
 
+        // MARK: The shared house (`StudioModel+SharedHouse`, decision 754)
+
+        /// What tells the window of changes in the house's folder; `nil` until the app sets the live one, so no test
+        /// watches a real folder.
+        @ObservationIgnored var houseWatcher: (any HouseChangeWatching)?
+        /// Changes noticed while a drag, a commit or a run was under way, applied once none is, in the order noticed.
+        @ObservationIgnored var pendingHouseChanges: [HouseChange] = []
+        /// Waits for the window to be idle, then applies `pendingHouseChanges`.
+        @ObservationIgnored var houseChangeTask: Task<Void, Never>?
+        /// Takes "Updated from another Mac." down after a moment.
+        @ObservationIgnored var houseUpdateNoticeTask: Task<Void, Never>?
+        /// Each room's iCloud conflict copies (decision 752), by slug; a room with none is not listed.
+        var conflictCopies: [String: [URL]] = [:]
+
         /// The active variant's session.
         var session: EditSession? {
             guard let selectedRoom, let activeVariant else { return nil }
@@ -659,6 +673,7 @@
                 notice = Notice(message: error.description)
             }
             unlistedRooms = house.unlistedRooms()
+            refreshConflictCopies()
         }
 
         private static func entry(_ room: HouseRoom) -> RoomEntry {
@@ -756,6 +771,21 @@
             }
             pendingReleases.removeAll { $0.key.hasPrefix("\(slug)/") }
             lastVariant[slug] = nil
+        }
+
+        /// Drops the window's sessions of the room `slug`, as `forgetRoom` does, but keeps the variant last active in
+        /// it, so the room read again opens on the same layout (decision 754).
+        func forgetSessions(ofRoom slug: String) {
+            let remembered = lastVariant[slug]
+            forgetRoom(slug)
+            lastVariant[slug] = remembered
+        }
+
+        /// Drops the session `key` and any commit of it still running, so the variant is read again when next opened.
+        func forgetSession(_ key: String) {
+            sessions[key] = nil
+            scenes[key] = nil
+            sessionGenerations[key, default: 0] += 1
         }
 
         func selectVariant(_ name: String) {
@@ -1136,7 +1166,7 @@
 
         /// Opens a variant's session, which takes the room-type steps of a session of the room already open, so Undo
         /// reaches a change of the room's type from every variant (decision 291).
-        private func openSession(_ variant: String, in room: OpenRoom) throws(EditSessionError) -> EditSession {
+        func openSession(_ variant: String, in room: OpenRoom) throws(EditSessionError) -> EditSession {
             var session = try EditSession.open(
                 store: room.store, variant: variant, room: room.room, profiles: StudioModel.profiles(in: playbook))
             // Another session of the room, never the one this replaces.
@@ -1278,7 +1308,7 @@
 
         /// Sets a variant's badge from its session's report; nothing when `room` is not the room shown, since
         /// `variants` holds the selected room's alone.
-        private func updateEntry(from session: EditSession, room: String) {
+        func updateEntry(from session: EditSession, room: String) {
             guard room == selectedRoom, let index = variants.firstIndex(where: { $0.id == session.variant }) else {
                 return
             }

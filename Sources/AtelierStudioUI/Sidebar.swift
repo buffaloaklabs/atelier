@@ -42,6 +42,10 @@
                             Button("Delete Room…", role: .destructive) { model.requestRoomDeletion(room.id) }
                                 .disabled(!model.canDeleteRoom(room.id))
                         }
+                        // iCloud's copies of a file both Macs wrote at once, never read (decisions 752 and 754).
+                        if let copies = model.conflictCopies[room.id], !copies.isEmpty {
+                            ConflictCopyRow(copies: copies)
+                        }
                     }
                     // Rooms put back from the Trash, never listed again without asking (decision 726).
                     ForEach(model.unlistedRooms, id: \.slug) { room in
@@ -176,6 +180,32 @@
             }
             .padding(.horizontal, 8)
             .frame(minHeight: 36)
+        }
+    }
+
+    /// Under a room whose package holds iCloud conflict copies: "A copy from another Mac was found." with Reveal in
+    /// Finder, which selects the copies there, so the person can compare them (decision 754).
+    struct ConflictCopyRow: View {
+        let copies: [URL]
+
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            HStack(spacing: 6) {
+                Image(systemName: "doc.on.doc")
+                    .foregroundStyle(colors.secondaryText)
+                Text(StudioModel.conflictCopyFound)
+                    .font(.caption)
+                    .foregroundStyle(colors.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(copies.map(\.lastPathComponent).joined(separator: ", "))
+                Spacer(minLength: 4)
+                Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting(copies) }
+                    .controlSize(.small)
+            }
+            .padding(.leading, 30)
+            .padding(.trailing, 8)
+            .padding(.bottom, 4)
         }
     }
 
