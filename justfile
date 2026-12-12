@@ -347,6 +347,16 @@ eval *ARGS:
     executable="$(just signed-cli)"
     "$executable" eval "$@"
 
+# Run `atelier suggestions` with the given arguments through the signed CLI, so `pcc` can judge (decisions 780 to 787).
+# The playbook defaults to the repo's, as `eval` does.
+[positional-arguments]
+suggestions *ARGS:
+    #!/usr/bin/env bash
+    set -o errexit -o nounset -o pipefail
+    export ATELIER_PLAYBOOK_DIR="${ATELIER_PLAYBOOK_DIR:-{{ justfile_directory() }}/Playbook}"
+    executable="$(just signed-cli)"
+    "$executable" suggestions "$@"
+
 # Run `atelier eval` with the given arguments from a release build, without the signed CLI (so not `pcc`): the intent
 # path's solves run about twenty times slower in a debug build, so its solver times are only comparable in release.
 # Each argument reaches it as given, spaces and all. `ATELIER_PLAYBOOK_DIR` defaults to the repo's `Playbook/`, as in

@@ -8,15 +8,18 @@ public enum Billing: String, Codable, Sendable, CaseIterable {
     case api
     /// Apple's Private Cloud Compute. Counted separately and not capped.
     case privateCloudCompute
+    /// Apple's on-device model, run on this Mac. Counted separately and not capped (decision 781).
+    case onDevice
     /// Nothing, such as a scripted test model.
     case none
 
-    /// `subscription`, `API`, `Private Cloud Compute` or `free`, as `atelier models list` prints them.
+    /// `subscription`, `API`, `Private Cloud Compute`, `on-device` or `free`, as `atelier models list` prints them.
     public var words: String {
         switch self {
         case .subscription: "subscription"
         case .api: "API"
         case .privateCloudCompute: "Private Cloud Compute"
+        case .onDevice: "on-device"
         case .none: "free"
         }
     }

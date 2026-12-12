@@ -116,8 +116,9 @@
         public func tally() async throws(CallTallyError) -> CallTally {
             do {
                 let entries = try await ledger.entries
+                // A pass's summary entry stands for its calls (decision 781).
                 func count(_ billing: Billing) -> Int {
-                    entries.filter { $0.billing == billing }.count
+                    entries.filter { $0.billing == billing }.reduce(0) { $0 + ($1.calls ?? 1) }
                 }
                 return CallTally(
                     subscription: count(.subscription), privateCloudCompute: count(.privateCloudCompute),

@@ -71,7 +71,7 @@
 
         /// A language-tagged field's value: `en_US` first, then any English, then the first; ABO gives each as an
         /// array of `{language_tag, value}`.
-        static func english(_ value: Any?) -> String? {
+        package static func english(_ value: Any?) -> String? {
             guard let entries = value as? [[String: Any]] else { return nil }
             func tagged(_ test: (String) -> Bool) -> String? {
                 entries.first { test(($0["language_tag"] as? String) ?? "") }.flatMap { $0["value"] as? String }
@@ -81,7 +81,7 @@
         }
 
         /// The file's lines, decompressed by the system's `gzip`.
-        static func decompressedLines(_ file: URL) throws -> [Data] {
+        package static func decompressedLines(_ file: URL) throws -> [Data] {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/gzip")
             process.arguments = ["--decompress", "--stdout", file.path]

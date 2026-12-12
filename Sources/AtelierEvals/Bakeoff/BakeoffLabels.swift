@@ -1,0 +1,173 @@
+import AtelierCore
+import Foundation
+
+/// The owner's mark of whether they would buy a product.
+public enum Taste: String, Codable, Sendable, CaseIterable {
+    case wouldConsider
+    case neutral
+    case wouldNot
+}
+
+/// The owner's label of one sampled product (decision 783): the one profile it best fits, or none of them, and a
+/// taste mark; and, for the attribute spot-check, whether a judge's attributes were right.
+public struct OwnerLabel: Codable, Sendable, Equatable {
+    public var itemID: String
+    /// The best-fit profile's ID; nil is "None of these", or no style label yet when `taste` is nil.
+    public var bestFit: String?
+    /// The taste mark; nil until the product's style label is given (an attribute check alone).
+    public var taste: Taste?
+    public var notes: String
+    /// When the style label was given.
+    public var labeledAt: Date
+    /// Whether the judge's materials, weight, legs and ornament were right; nil until checked.
+    public var attributesRight: Bool?
+    /// When the attributes were checked.
+    public var attributesCheckedAt: Date?
+
+    public init(
+        itemID: String, bestFit: String?, taste: Taste?, notes: String = "", labeledAt: Date,
+        attributesRight: Bool? = nil, attributesCheckedAt: Date? = nil
+    ) {
+        self.itemID = itemID
+        self.bestFit = bestFit
+        self.taste = taste
+        self.notes = notes
+        self.labeledAt = labeledAt
+        self.attributesRight = attributesRight
+        self.attributesCheckedAt = attributesCheckedAt
+    }
+
+    /// Whether the product's style label was given.
+    public var hasStyleLabel: Bool { taste != nil }
+}
+
+/// One entry of the labeling page's `labels.json`: a style label (`bestFit`, `"none"` for "None of these", and
+/// `taste`) or an attribute check (`attributesRight`).
+public struct LabelExport: Codable, Sendable, Equatable {
+    public var itemID: String
+    public var bestFit: String?
+    public var taste: Taste?
+    public var notes: String?
+    public var attributesRight: Bool?
+    public var labeledAt: Date
+
+    public init(itemID: String, bestFit: String, taste: Taste, notes: String, labeledAt: Date) {
+        self.itemID = itemID
+        self.bestFit = bestFit
+        self.taste = taste
+        self.notes = notes
+        self.labeledAt = labeledAt
+    }
+
+    public init(itemID: String, attributesRight: Bool, labeledAt: Date) {
+        self.itemID = itemID
+        self.attributesRight = attributesRight
+        self.labeledAt = labeledAt
+    }
+
+    /// The page's word for "None of these".
+    public static let noneOfThese = "none"
+}
+
+public enum BakeoffLabelsError: Error, Equatable, CustomStringConvertible {
+    case unreadable(path: String, reason: String)
+    case unknownProduct(itemID: String)
+    case unknownProfile(id: String)
+
+    public var description: String {
+        switch self {
+        case .unreadable(let path, let reason): "The labels at \(path) cannot be read: \(reason)"
+        case .unknownProduct(let itemID):
+            "The labels name \(itemID), which is not in the sample; were they exported from another sample's page?"
+        case .unknownProfile(let id): "The labels name the profile '\(id)', which is not loaded."
+        }
+    }
+}
+
+/// The owner's labels, kept in `suggestions/bakeoff/labels.json` by item ID (decision 783). An import keeps the newer
+/// label of each product, and never drops a label a later export lacks, since the browser may have lost it.
+public enum BakeoffLabels {
+    public struct ImportSummary: Sendable, Equatable {
+        public var added: Int
+        public var replaced: Int
+        public var unchanged: Int
+
+        public init(added: Int, replaced: Int, unchanged: Int) {
+            self.added = added
+            self.replaced = replaced
+            self.unchanged = unchanged
+        }
+    }
+
+    /// Imports the page's export at `url` into `folder`'s labels. Refuses the whole file, writing nothing, when it does
+    /// not read or names a product outside `sample` or a profile outside `profileIDs`.
+    public static func `import`(
+        from url: URL, into folder: BakeoffFolder, sample: BakeoffSample, profileIDs: Set<String>
+    ) throws(BakeoffLabelsError) -> ImportSummary {
+        let entries: [LabelExport]
+        do {
+            entries = try ContractCoding.decoder.decode([LabelExport].self, from: Data(contentsOf: url))
+        } catch {
+            throw .unreadable(path: url.path, reason: String(describing: error))
+        }
+        let sampled = Set(sample.products.map(\.listing.itemID))
+        for entry in entries {
+            guard sampled.contains(entry.itemID) else { throw .unknownProduct(itemID: entry.itemID) }
+            // The page writes "none" for None of these; a taste mark without a best fit is a damaged file.
+            if entry.taste != nil, entry.bestFit == nil {
+                throw .unreadable(path: url.path, reason: "\(entry.itemID) has a taste mark but no best fit")
+            }
+            if let bestFit = entry.bestFit, bestFit != LabelExport.noneOfThese, !profileIDs.contains(bestFit) {
+                throw .unknownProfile(id: bestFit)
+            }
+        }
+        var labels: [String: OwnerLabel]
+        do {
+            labels = try load(folder)
+        } catch {
+            throw .unreadable(path: folder.labels.path, reason: String(describing: error))
+        }
+        var summary = ImportSummary(added: 0, replaced: 0, unchanged: 0)
+        for entry in entries {
+            let existing = labels[entry.itemID]
+            var label =
+                existing ?? OwnerLabel(itemID: entry.itemID, bestFit: nil, taste: nil, labeledAt: entry.labeledAt)
+            if let taste = entry.taste {
+                let bestFit = entry.bestFit == LabelExport.noneOfThese ? nil : entry.bestFit
+                let notes = entry.notes ?? ""
+                if existing?.hasStyleLabel != true || label.labeledAt < entry.labeledAt {
+                    label.bestFit = bestFit
+                    label.taste = taste
+                    label.notes = notes
+                    label.labeledAt = entry.labeledAt
+                }
+            }
+            if let right = entry.attributesRight,
+                label.attributesCheckedAt.map({ $0 < entry.labeledAt }) ?? true
+            {
+                label.attributesRight = right
+                label.attributesCheckedAt = entry.labeledAt
+            }
+            if existing == nil {
+                summary.added += 1
+            } else if existing == label {
+                summary.unchanged += 1
+            } else {
+                summary.replaced += 1
+            }
+            labels[entry.itemID] = label
+        }
+        do {
+            try folder.write(labels, to: folder.labels)
+        } catch {
+            throw .unreadable(path: folder.labels.path, reason: String(describing: error))
+        }
+        return summary
+    }
+
+    /// The labels in `folder`, by item ID; empty before the first import.
+    public static func load(_ folder: BakeoffFolder) throws -> [String: OwnerLabel] {
+        guard FileManager.default.fileExists(atPath: folder.labels.path) else { return [:] }
+        return try ContractCoding.decoder.decode([String: OwnerLabel].self, from: Data(contentsOf: folder.labels))
+    }
+}
