@@ -197,7 +197,9 @@ enum FinishColor {
         let x = (0.4124564 * c.x + 0.3575761 * c.y + 0.1804375 * c.z) / 0.95047
         let y = 0.2126729 * c.x + 0.7151522 * c.y + 0.0721750 * c.z
         let z = (0.0193339 * c.x + 0.1191920 * c.y + 0.9503041 * c.z) / 1.08883
-        return SIMD3(116 * f(y) - 16, 500 * (f(x) - f(y)), 200 * (f(y) - f(z)))
+        // Lightness clamped to 0 to 100, as `LabColor(red:green:blue:)` does: white would come out a hair above 100
+        // (decision 730).
+        return SIMD3(min(100, max(0, 116 * f(y) - 16)), 500 * (f(x) - f(y)), 200 * (f(y) - f(z)))
     }
 
     static func linear(lab l: SIMD3<Float>) -> SIMD3<Float> {
