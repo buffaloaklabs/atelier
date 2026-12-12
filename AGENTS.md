@@ -99,7 +99,9 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           confirmation's words; decisions 660 to 665), `RoomDeletion` (`House.removeRoom`'s seam to the Trash, `Trashing`,
                           `SystemTrash` and `StandInTrash`, and `RoomDeletionText`; decisions 720 to 724), the shared house (decisions 750 to
                           755): `HouseLocation` (the house's folder chosen per Mac, a bookmark in the app's defaults), `HouseMove`
-                          (the house copied into an empty folder, verified), `ConflictCopies` (iCloud's `<stem> <n>.<ext>` copies,
+                          (the house copied into an empty folder, verified), `AppCloudContainer` (Drawing Room's own iCloud
+                          Drive folder, `SystemAppCloudContainer` and `StandInAppCloudContainer`, and `HouseFolderPanelStart`,
+                          where Move House to Folder… opens; decision 810), `ConflictCopies` (iCloud's `<stem> <n>.<ext>` copies,
                           never read), `CloudFiles` (`SystemCloudFiles` and `StandInCloudFiles`, a folder downloaded before it is
                           read, and `SystemFileCoordinator`) and `HouseChanges` (`HouseChange`, `HouseChangeWatching`,
                           `SystemHouseWatcher` and `StandInHouseWatcher`), `StylePhotoLibrary` (the owner's style photos in `ATELIER_DATA_DIR/style-photos/`,

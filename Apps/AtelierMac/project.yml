@@ -9,6 +9,11 @@
 # to the app group's `listing-queue/`, which the app collects (decisions 501 and 502). Its reading script is the
 # hidden view's own `Sources/AtelierListing/ExtractProductPage.js`, referenced in place and never copied (decision 500).
 # The app and the extension share the app group, which only `LiveListingInbox` and the extension's handler name in code.
+#
+# The app has its own iCloud Drive container, `iCloud.com.buffaloak.Atelier.Studio`, shown in iCloud Drive as "Drawing
+# Room" with the app's icon, where Move House to Folder… opens (decision 810); only `SystemAppCloudContainer` names it
+# in code. iCloud Drive reads `NSUbiquitousContainers` again only when `CFBundleVersion` changes. The extension gets no
+# iCloud entitlement.
 name: AtelierMac
 options:
   bundleIdPrefix: com.buffaloak
@@ -63,12 +68,28 @@ targets:
             UTTypeDescription: Drawing Room piece
             UTTypeConformsTo:
               - public.data
+        # The container's `Documents` folder shown in iCloud Drive as "Drawing Room", folders in it at any depth
+        # (decision 810).
+        NSUbiquitousContainers:
+          iCloud.com.buffaloak.Atelier.Studio:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: Drawing Room
+            NSUbiquitousContainerSupportedFolderLevels: Any
     entitlements:
       path: Sources/AtelierMac.entitlements
       properties:
         com.apple.security.app-sandbox: false
         com.apple.security.application-groups:
           - 2T9N6267MP.com.buffaloak.Atelier
+        # iCloud Documents in the app's own container (decision 810). Production, as a Developer ID build must be, and
+        # as the development build is too, so both reach the same container.
+        com.apple.developer.icloud-services:
+          - CloudDocuments
+        com.apple.developer.icloud-container-identifiers:
+          - iCloud.com.buffaloak.Atelier.Studio
+        com.apple.developer.ubiquity-container-identifiers:
+          - iCloud.com.buffaloak.Atelier.Studio
+        com.apple.developer.icloud-container-environment: Production
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.Studio

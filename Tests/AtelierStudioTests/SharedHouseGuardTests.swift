@@ -2,9 +2,13 @@ import Foundation
 import Testing
 
 /// No test reaches iCloud, a real file coordinator or a real file presenter (decisions 753 and 754): tests use
-/// `StandInCloudFiles`, `UncoordinatedFiles` or a coordinator of their own, and `StandInHouseWatcher`.
+/// `StandInCloudFiles`, `UncoordinatedFiles` or a coordinator of their own, and `StandInHouseWatcher`. Nor does a test
+/// look for the app's iCloud container (decision 810): `StandInAppCloudContainer` stands in for it.
 struct SharedHouseGuardTests {
-    static let forbidden = ["SystemCloudFiles" + "(", "SystemFileCoordinator" + "(", "SystemHouseWatcher" + "("]
+    static let forbidden = [
+        "SystemCloudFiles" + "(", "SystemFileCoordinator" + "(", "SystemHouseWatcher" + "(",
+        "SystemAppCloudContainer" + "(", "forUbiquityContainerIdentifier" + ":",
+    ]
 
     @Test func noTestNamesALiveCloudOrCoordinator() throws {
         let testsRoot = repoRoot.appending(path: "Tests")

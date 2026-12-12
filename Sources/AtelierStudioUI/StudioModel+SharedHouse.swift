@@ -253,6 +253,12 @@
             }
         }
 
+        /// Where Move House to Folder…'s panel starts: inside a new `House` folder in Drawing Room's iCloud Drive
+        /// folder when the container is available, else the panel's default (decision 810).
+        func moveHousePanelStart() async -> HouseFolderPanelStart {
+            await HouseFolderPanelStart.resolve(appCloudContainer)
+        }
+
         static let houseBusy = "The house is being changed. Let it finish, then try again."
         static let downloadingFromICloud = "Downloading from iCloud…"
 

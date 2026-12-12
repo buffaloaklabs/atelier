@@ -198,6 +198,9 @@
         /// What downloads a house folder before Open House Folder… reads it (decision 753); one that does nothing until
         /// the app sets the live one.
         @ObservationIgnored var houseCloud: any CloudFiles = StandInCloudFiles()
+        /// Drawing Room's own iCloud Drive folder, where Move House to Folder… opens (decision 810); none until the app
+        /// sets the live one.
+        @ObservationIgnored var appCloudContainer: any AppCloudContainer = StandInAppCloudContainer()
         /// Opens the window over another house, after Move House to Folder… or Open House Folder… (decision 755); the
         /// app sets it, and with none the house is not switched.
         @ObservationIgnored var switchHouse: (@MainActor (House) -> Void)?

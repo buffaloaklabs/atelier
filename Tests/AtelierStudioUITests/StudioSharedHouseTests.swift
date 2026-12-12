@@ -41,6 +41,25 @@
             return try other.layout(variant: "good")
         }
 
+        @Test func moveHousePanelStartsAsBeforeWithoutTheContainer() async {
+            let model = StudioModel(house: house, playbook: nil)
+            let start = await model.moveHousePanelStart()
+            #expect(start.directory == nil)
+            #expect(start.madeFolder == nil)
+        }
+
+        @Test func moveHousePanelStartsInTheAppsICloudFolder() async throws {
+            let documents = FileManager.default.temporaryDirectory.appending(path: "container-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: documents) }
+            let model = StudioModel(house: house, playbook: nil)
+            model.appCloudContainer = StandInAppCloudContainer(documents: documents)
+            let start = await model.moveHousePanelStart()
+            #expect(start.directory?.lastPathComponent == "House")
+            #expect(start.directory?.deletingLastPathComponent().lastPathComponent == documents.lastPathComponent)
+            start.finish(chosen: nil)
+        }
+
         @Test func theModelNeverWatchesUntilItIsGivenAWatcher() {
             let model = StudioModel(house: house, playbook: nil)
             #expect(model.houseWatcher == nil)
