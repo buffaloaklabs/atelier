@@ -518,6 +518,7 @@
                 }
                 .font(.callout)
                 PieceInspectorRow(model: model, item: item)
+                if item.kind == .rug { RugImageRow(model: model, item: item) }
                 HStack {
                     Spacer()
                     Button("Remove", role: .destructive) { Task { await model.removeSelected() } }
@@ -613,6 +614,41 @@
             guard let id = item.pieceID else { return "Generic" }
             guard let piece = model.pieces.first(where: { $0.id == id }) else { return "Unknown piece \(id)" }
             return [piece.name, piece.maker].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+
+    /// The selected rug's image, its piece's (decision 827): entered by drop, paste or Choose Image…, turned and
+    /// removed in the catalog. A rug that names no piece is made one when an image is entered, and says so first.
+    struct RugImageRow: View {
+        let model: StudioModel
+        let item: PlacedItem
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            let image = model.selectedRugImage
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Image").foregroundStyle(.secondary)
+                SurfaceImageControl(
+                    image: image,
+                    thumbnail: image.flatMap { model.surfaceImageCache.image(for: $0, in: model.surfaceImageLibrary) },
+                    problem: model.rugImageProblem ?? model.surfaceImageProblem(image),
+                    isEnabled: model.canSetRugImage,
+                    onSource: { source in Task { await model.setRugImage(from: source) } },
+                    onTurn: { Task { await model.turnRugImage() } },
+                    onRemove: { Task { await model.removeRugImage() } })
+                if let note {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .font(.callout)
+        }
+
+        private var note: String? {
+            guard item.pieceID == nil else { return nil }
+            return item.locked ? StudioModel.unlockToAddAnImage : StudioModel.rugImageMakesAPiece
         }
     }
 

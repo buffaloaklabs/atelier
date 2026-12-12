@@ -65,7 +65,7 @@ struct EditApplierSurfacesTests {
 
     @Test func historyLinesForSurfacesAreVersionFive() throws {
         let date = Date(timeIntervalSince1970: 1_790_000_000)
-        #expect(HistoryEntry.currentSchemaVersion == 5)
+        #expect(HistoryEntry.currentSchemaVersion == 6)
         let answer = HistoryEntry(
             timestamp: date, variant: "main", roomAnswer: .surfaces(RoomSurfaces(floor: Self.oak)), actor: .user)
         #expect(answer.schemaVersion == 5)
@@ -91,7 +91,7 @@ struct EditApplierSurfacesTests {
         }
     }
 
-    @Test func aVersionSixLineIsRefusedAsNewer() throws {
+    @Test func aVersionSevenLineIsRefusedAsNewer() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -102,9 +102,9 @@ struct EditApplierSurfacesTests {
             actor: .user)
         try store.append(line)
         #expect(try store.history() == [line])
-        line.schemaVersion = 6
+        line.schemaVersion = 7
         try store.append(line)
-        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 6, supported: 5)) {
+        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 7, supported: 6)) {
             try store.history()
         }
     }

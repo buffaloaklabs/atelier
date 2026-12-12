@@ -71,14 +71,14 @@ struct CeilingPeakTests {
 
     @Test func aPeakRoundTripsAndIsVersionTwo() throws {
         let room = try vaulted(peak: 3.35).validated()
-        #expect(room.schemaVersion == 2 && Room.currentSchemaVersion == 3)
+        #expect(room.schemaVersion == 2 && Room.currentSchemaVersion == 4)
         let data = try ContractCoding.encoder.encode(room)
         #expect(try ContractCoding.decoder.decode(Room.self, from: data) == room)
         #expect(
             JSONSchemaValidator.validate(data, against: Room.jsonSchema, definitions: ContractSchemas.definitions)
                 .isEmpty)
         var newer = room
-        newer.schemaVersion = 4
+        newer.schemaVersion = 5
         #expect(throws: ValidationError.self) { try newer.validated() }
         let flat = try ContractCoding.encoder.encode(try vaulted(peak: nil).answering(.ceilingHeight(3.0)))
         #expect(!String(decoding: flat, as: UTF8.self).contains("ceilingPeakHeight"))

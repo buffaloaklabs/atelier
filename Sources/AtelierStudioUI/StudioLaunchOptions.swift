@@ -32,6 +32,12 @@
         /// `--finish-sheet <floor|walls|proposed-floor|proposed-walls>[@<wall-id>]`: open the finish sheet at launch,
         /// the wall's row selected and highlighted (decision 768). Needs `--room`.
         var finishSheet: FinishSheetLaunch?
+        /// `--wall-image <walls|wall-id>`: give the room's walls, or one wall, a made-up wallpaper drawn at launch
+        /// (decision 829). Needs `--room`.
+        var wallImage: String?
+        /// `--rug-image <item-id>`: give that rug a made-up rug image drawn at launch, which makes it the piece
+        /// `made-up-rug` (decision 829). Needs `--room`.
+        var rugImage: String?
         /// `--style-gallery`: open the style gallery at launch, so a screenshot shows it.
         var styleGallery = false
         /// `--hide-sidebar`: open with the sidebar collapsed.
@@ -297,6 +303,7 @@
                     (dropPiece != nil, "--drop-piece"),
                     (hoverPiece != nil, "--hover-piece"), (addToRoom != nil, "--add-to-room"),
                     (finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet"),
+                    (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
             }
@@ -558,6 +565,8 @@
                     let text = try value(for: argument)
                     guard let sheet = FinishSheetLaunch(text) else { throw .invalidValue(argument, text) }
                     options.finishSheet = sheet
+                case "--wall-image": options.wallImage = try value(for: argument)
+                case "--rug-image": options.rugImage = try value(for: argument)
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
                 case "--piece-model": options.pieceModel = try value(for: argument)
@@ -743,10 +752,14 @@
     }
 
     extension StudioLaunchOptions {
-        /// The finish options (decision 768): each needs `--room`, the room whose finishes they show, and they exclude
-        /// Compare All, whose inspector has no Room section.
+        /// The finish options (decisions 768 and 829): each needs `--room`, the room whose finishes they show, and they
+        /// exclude Compare All, whose inspector has no Room section.
         func checkFinishOptions() throws(ParseError) {
-            for (isSet, name) in [(finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet")] where isSet {
+            let flags = [
+                (finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet"),
+                (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
+            ]
+            for (isSet, name) in flags where isSet {
                 if room == nil { throw .conflicting(name, "without --room") }
                 if compareAll { throw .conflicting(name, "--compare-all") }
             }

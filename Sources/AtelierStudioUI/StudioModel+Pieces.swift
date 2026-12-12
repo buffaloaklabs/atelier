@@ -36,6 +36,10 @@
             var selection: ProductSelection?
             /// The import this piece is placed from, which saving ends and canceling makes ready again (decision 610).
             var listingRowID: UUID?
+            /// A rug's image, stored when entered and written to the piece on Save (decision 827).
+            var surfaceImage: SurfaceImage?
+            /// Why the last image entered could not be stored.
+            var imageProblem: String?
         }
 
         /// The sidebar's groups, owned first, then chosen, then considering, each by name, filtered by `piecesFilter`.
@@ -181,6 +185,7 @@
         func openPiece(_ id: String) {
             guard let piece = pieces.first(where: { $0.id == id }) else { return }
             var state = PieceSheetState(pieceID: id, form: PieceForm(piece: piece, unit: preferredPieceUnit))
+            state.surfaceImage = piece.surfaceImage
             state.modelCheck = try? modelChecks[id]?.get()
             if case .failure(let error) = modelChecks[id] { state.modelProblem = error.description }
             if piece.modelFile != nil, case .failure(let problem) = pieceCatalog.modelURL(for: piece) {
@@ -287,6 +292,7 @@
             // A piece made from a product page keeps its catalog entry (decision 431).
             if let entryID = state.pendingModel?.listing?.entryID { draft.catalogEntryID = entryID }
             if state.pieceID == nil { draft.selection = state.selection }
+            draft.surfaceImage = state.surfaceImage
             // A model mirrored to the hand chosen says so on the piece (decision 545).
             if state.pendingModel?.listing?.mirrored == true { draft.mirrored = true }
             // So do the finishes baked onto it (decision 547).
@@ -309,6 +315,7 @@
                     piece.status = draft.status
                     piece.price = draft.price
                     piece.heightUnconfirmed = state.form.heightUnconfirmed ? true : nil
+                    piece.surfaceImage = state.surfaceImage
                     if let entryID = draft.catalogEntryID { piece.catalogEntryID = entryID }
                     // A new model replaces what the old one's mirror and finishes said (decisions 545 and 547): a
                     // capture or a plain model clears them, a page's model sets its own.

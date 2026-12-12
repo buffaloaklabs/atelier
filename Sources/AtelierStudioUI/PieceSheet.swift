@@ -41,6 +41,8 @@
                     VStack(alignment: .leading, spacing: 12) {
                         if model.canExtract { pasteArea }
                         modelArea
+                        // A rug's image (decision 827), and any image left on a piece whose kind changed.
+                        if form.kind == .rug || state.surfaceImage != nil { imageArea }
                     }
                     .frame(width: 300)
                 }
@@ -68,6 +70,30 @@
             }
             .padding(20)
             .modifier(PieceDeletionDialog(model: model, onPieceSheet: true))
+        }
+
+        // MARK: Image
+
+        private var imageArea: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionHeading("IMAGE")
+                SurfaceImageControl(
+                    image: state.surfaceImage,
+                    thumbnail: state.surfaceImage.flatMap {
+                        model.surfaceImageCache.image(for: $0, in: model.surfaceImageLibrary)
+                    },
+                    problem: state.imageProblem ?? model.surfaceImageProblem(state.surfaceImage),
+                    isEnabled: !state.isAttaching,
+                    onSource: { source in Task { await model.setPieceSheetImage(from: source) } },
+                    onTurn: { model.turnPieceSheetImage() },
+                    onRemove: { model.removePieceSheetImage() })
+                if let note = model.pieceSheetImageNote {
+                    Text(note)
+                        .font(.caption)
+                        .foregroundStyle(colors.secondaryText)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
 
         // MARK: Fields

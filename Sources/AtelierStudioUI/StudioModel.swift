@@ -202,6 +202,17 @@
         /// What downloads a house folder before Open House Folder… reads it (decision 753); one that does nothing until
         /// the app sets the live one.
         @ObservationIgnored var houseCloud: any CloudFiles = StandInCloudFiles()
+        /// What turns an entered image upright, reduces and re-encodes it before it is stored (decisions 822 and 823).
+        @ObservationIgnored var surfaceImagePreparer: any SurfaceImagePreparing = SurfaceImagePreparer()
+        /// The house's images, `<house>/images/` (decision 822).
+        var surfaceImageLibrary: SurfaceImageLibrary { SurfaceImageLibrary(house: house) }
+        /// The house's images decoded for the sheets and the canvas (decisions 826 and 828).
+        @ObservationIgnored let surfaceImageCache = SurfaceImageCache()
+        /// Why the selected rug's image could not be set (decision 827).
+        var rugImageProblem: String?
+        /// The images iCloud Drive was asked for once this launch, by file name, and the asks under way (decision 828).
+        @ObservationIgnored var imagesAskedFor: Set<String> = []
+        @ObservationIgnored var imageDownloads: [Task<Void, Never>] = []
         /// Drawing Room's own iCloud Drive folder, where Move House to Folder… opens (decision 810); none until the app
         /// sets the live one.
         @ObservationIgnored var appCloudContainer: any AppCloudContainer = StandInAppCloudContainer()

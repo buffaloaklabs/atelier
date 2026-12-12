@@ -33,7 +33,7 @@ struct ProposedSurfacesTests {
     }
 
     @Test func aLayoutWithProposalsIsVersionTwo() throws {
-        #expect(Layout.currentSchemaVersion == 2)
+        #expect(Layout.currentSchemaVersion == 3)
         let base = Samples.layout
         #expect(base.schemaVersion == 1)
         let proposed = Layout(
@@ -44,7 +44,7 @@ struct ProposedSurfacesTests {
         set.proposedSurfaces = RoomSurfaces(floor: Self.oak)
         #expect(try set.validated(in: Samples.room).schemaVersion == 2)
         var newer = set
-        newer.schemaVersion = 3
+        newer.schemaVersion = 4
         #expect(throws: ValidationError.self) { try newer.validated(in: Samples.room) }
     }
 
@@ -136,5 +136,22 @@ struct ProposedSurfacesTests {
         #expect(issues.isEmpty, "\(issues)")
         #expect(try ContractCoding.decoder.decode(Layout.self, from: data) == Samples.layoutWithProposals)
         #expect(try Samples.layoutWithProposals.validated(in: Samples.room) == Samples.layoutWithProposals)
+    }
+
+    @Test func aProposedImageIsVersionThree() throws {
+        var layout = Samples.layout
+        layout.proposedSurfaces = RoomSurfaces(
+            walls: SurfaceFinish(kind: .paint, source: .image, image: Samples.wallImage))
+        let validated = try layout.validated(in: Samples.room)
+        #expect(validated.schemaVersion == 3)
+        #expect(validated.withoutProposedSurfaces().schemaVersion == 1)
+        let data = try ContractCoding.encoder.encode(validated)
+        #expect(try ContractCoding.decoder.decode(Layout.self, from: data) == validated)
+        #expect(
+            JSONSchemaValidator.validate(data, against: Layout.jsonSchema, definitions: ContractSchemas.definitions)
+                .isEmpty)
+        var colorOnly = validated
+        colorOnly.proposedSurfaces = RoomSurfaces(walls: Self.white)
+        #expect(try colorOnly.validated(in: Samples.room).schemaVersion == 2)
     }
 }

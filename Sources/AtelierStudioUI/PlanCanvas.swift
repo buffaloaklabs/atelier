@@ -28,6 +28,13 @@
             static let thumbnail: Detail = []
         }
 
+        /// A rug's image, decoded, with its quarter turns and the rug as the drawn scene has it (decision 828).
+        struct RugImage {
+            let image: CGImage
+            let quarterTurns: Int
+            let item: PlacedItem
+        }
+
         /// Items whose drawing moves with a drag: the dragged item and anything resting on it.
         struct Drag: Sendable, Equatable {
             var itemIDs: Set<String>
@@ -44,6 +51,8 @@
         let region: PlanScene.Rect?
         /// The selected items, drawn in the selection style (decision 620).
         let selectedItemIDs: Set<String>
+        /// The rugs' images, by item ID, drawn over their rugs in the blueprint look only (decision 828).
+        let rugImages: [String: RugImage]
 
         @Environment(\.colorScheme) private var colorScheme
         @Environment(\.studioAppearance) private var appearance
@@ -53,8 +62,9 @@
 
         init(
             scene: PlanScene, detail: Detail = .full, zoom: Double = 1, pan: CGSize = .zero, drag: Drag? = nil,
-            region: PlanScene.Rect? = nil, selectedItemIDs: Set<String> = []
+            region: PlanScene.Rect? = nil, selectedItemIDs: Set<String> = [], rugImages: [String: RugImage] = [:]
         ) {
+            self.rugImages = rugImages
             self.scene = scene
             self.detail = detail
             self.zoom = zoom
@@ -75,7 +85,7 @@
             let theme = PlanCanvas.theme(for: scene, colorScheme: colorScheme, appearance: appearance)
             let painter = PlanPainter(
                 scene: scene, detail: detail, theme: theme, drag: drag, fitted: region,
-                selectedItemIDs: selectedItemIDs,
+                selectedItemIDs: selectedItemIDs, rugImages: rugImages,
                 tiles: tiles, backingScale: displayScale)
             Canvas { context, size in
                 context.fill(Path(CGRect(origin: .zero, size: size)), with: .color(PlanPainter.color(theme.background)))
@@ -100,12 +110,15 @@
         let tiles: GridTileCache?
         /// The window's backing scale, at which the grid's tile is made.
         let backingScale: Double
+        /// The rugs' images by item ID; drawn only in the blueprint look.
+        let rugImages: [String: PlanCanvas.RugImage]
 
         init(
             scene: PlanScene, detail: PlanCanvas.Detail, theme: PlanTheme, drag: PlanCanvas.Drag?,
-            fitted: PlanScene.Rect? = nil, selectedItemIDs: Set<String> = [], tiles: GridTileCache? = nil,
-            backingScale: Double = 2
+            fitted: PlanScene.Rect? = nil, selectedItemIDs: Set<String> = [],
+            rugImages: [String: PlanCanvas.RugImage] = [:], tiles: GridTileCache? = nil, backingScale: Double = 2
         ) {
+            self.rugImages = scene.look == .blueprint ? rugImages : [:]
             self.scene = scene
             self.detail = detail
             self.theme = theme
@@ -273,7 +286,19 @@
                     PlanPainter.lines(points, closed: false), with: .color(PlanPainter.color(color)), style: stroke)
             case .polygon(let points):
                 guard points.count >= 3 else { return }
-                fillAndStroke(PlanPainter.lines(points, closed: true), style: style, stroke: stroke, in: &context)
+                let path = PlanPainter.lines(points, closed: true)
+                if element.style == .rug, let subject = element.subject, let rug = rugImages[subject],
+                    let frame = scene.frame
+                {
+                    // The fill, the image clipped to the rug's own outline, then the stroke over its edge (decision 828).
+                    if let fill = style.fill { context.fill(path, with: .color(PlanPainter.color(fill))) }
+                    PlanPainter.drawRugImage(rug, clippedTo: path, frame: frame, in: context)
+                    if let color = style.stroke {
+                        context.stroke(path, with: .color(PlanPainter.color(color)), style: stroke)
+                    }
+                } else {
+                    fillAndStroke(path, style: style, stroke: stroke, in: &context)
+                }
             case .circle(let center, let radius):
                 let path = Path(
                     ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius)
@@ -308,6 +333,24 @@
                         color: color, halo: halo, haloWidth: haloWidth, monospaced: monospaced, in: cg)
                 }
             }
+        }
+
+        /// `rug`'s image stretched over the rug as `RugImagePlacement` lays it, inside `path`: the unit square mapped to
+        /// the image's three corners, so the drag's translation already in `context` moves it with the rug.
+        static func drawRugImage(
+            _ rug: PlanCanvas.RugImage, clippedTo path: Path, frame: PlanFrame, in context: GraphicsContext
+        ) {
+            let corners = RugImagePlacement.corners(of: rug.item, quarterTurns: rug.quarterTurns, in: frame)
+            var drawing = context
+            drawing.clip(to: path)
+            drawing.concatenate(
+                CGAffineTransform(
+                    a: corners.topRight.x - corners.topLeft.x, b: corners.topRight.y - corners.topLeft.y,
+                    c: corners.bottomLeft.x - corners.topLeft.x, d: corners.bottomLeft.y - corners.topLeft.y,
+                    tx: corners.topLeft.x, ty: corners.topLeft.y))
+            drawing.draw(
+                Image(decorative: rug.image, scale: 1).interpolation(.medium),
+                in: CGRect(x: 0, y: 0, width: 1, height: 1))
         }
 
         /// A text's halo: the surface beneath, or the selection's fill on a selected item (decision 411).

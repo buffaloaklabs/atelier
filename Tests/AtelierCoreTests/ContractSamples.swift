@@ -52,6 +52,26 @@ enum Samples {
         return copy
     }()
 
+    /// A made-up image's name: a digest no real file has (decision 820).
+    static let wallImage = SurfaceImage(
+        digest: String(repeating: "ab", count: 32), fileExtension: .png, quarterTurns: 1)
+
+    /// `room` with an image on its walls and on one wall of its own, over a kept color, version 4 (decision 820).
+    static let roomWithWallImage: Room = {
+        var copy = room
+        copy.surfaces = RoomSurfaces(
+            walls: SurfaceFinish(kind: .paint, source: .image, image: wallImage),
+            wallFinishes: [
+                WallFinish(
+                    wallID: "wall-2",
+                    finish: SurfaceFinish(
+                        kind: .other, color: LabColor(l: 70, a: -12, b: 8), source: .hex,
+                        image: SurfaceImage(digest: String(repeating: "cd", count: 32), fileExtension: .jpg)))
+            ])
+        copy.schemaVersion = 4
+        return copy
+    }()
+
     static let style = StyleDirection(
         name: "Warm modern",
         palette: Palette(

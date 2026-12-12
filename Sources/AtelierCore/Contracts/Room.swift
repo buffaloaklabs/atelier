@@ -2,15 +2,15 @@ import Foundation
 
 /// A room as captured or hand-authored: the geometric truth that nothing in a design may move.
 public struct Room: Codable, Sendable, Equatable {
-    /// Version 2 adds `ceilingPeakHeight` (decision 364) and version 3 `surfaces` (decision 761); a build refuses a
-    /// room newer than it reads. A room is written at the lowest version that holds it
+    /// Version 2 adds `ceilingPeakHeight` (decision 364), version 3 `surfaces` (decision 761) and version 4 a wall's
+    /// image in them (decision 820); a build refuses a room newer than it reads. A room is written at the lowest version that holds it
     /// (`schemaVersion(forPeak:surfaces:)`), so a flat room without finishes stays version 1.
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
 
-    /// The lowest version that holds a room with this peak and these finishes: 3 with finishes, else 2 with a peak,
-    /// else 1.
+    /// The lowest version that holds a room with this peak and these finishes: 4 with an image among them, 3 with
+    /// finishes, else 2 with a peak, else 1.
     public static func schemaVersion(forPeak peak: Double?, surfaces: RoomSurfaces?) -> Int {
-        surfaces != nil ? 3 : peak != nil ? 2 : 1
+        surfaces?.hasImage == true ? 4 : surfaces != nil ? 3 : peak != nil ? 2 : 1
     }
 
     public var schemaVersion: Int

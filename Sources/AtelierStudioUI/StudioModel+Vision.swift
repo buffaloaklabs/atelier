@@ -225,14 +225,14 @@
         @discardableResult
         func exportUSDZ(to url: URL) async -> Bool {
             guard let session, let selectedRoom else { return false }
-            let plan = VisionExport.plan(
-                house: house, roomSlug: selectedRoom, variant: session.variant, layout: session.layout,
-                report: session.report, catalog: PieceCatalog(house: house), includeCeiling: rememberedCeiling,
-                seeThroughWalls: rememberedSeeThrough)
-            let options = USDExportOptions(
-                includeCeiling: plan.includeCeiling, wallOpacity: plan.wallOpacity, pieceModels: plan.pieceModels)
             let room = session.room.room
             let layout = session.layout
+            await downloadImages(room: room, layout: layout)
+            let plan = VisionExport.plan(
+                house: house, roomSlug: selectedRoom, variant: session.variant, layout: layout,
+                report: session.report, catalog: PieceCatalog(house: house), room: room,
+                includeCeiling: rememberedCeiling, seeThroughWalls: rememberedSeeThrough)
+            let options = Self.exportOptions(plan)
             let result = await Task.detached {
                 StudioModel.write(room: room, layout: layout, to: url, options: options)
             }
@@ -246,6 +246,29 @@
                 notice = Notice(message: "The USDZ file could not be written: \(failure.words)")
                 return false
             }
+        }
+
+        /// The exporter's options for `plan`: its ceiling, walls, models and images.
+        static func exportOptions(_ plan: VisionExport) -> USDExportOptions {
+            USDExportOptions(
+                includeCeiling: plan.includeCeiling, wallOpacity: plan.wallOpacity, pieceModels: plan.pieceModels,
+                imageFiles: plan.imageFiles, rugImages: plan.rugImages)
+        }
+
+        /// How long a send or Export USDZ… waits for the images it names before it draws the rest in their colors.
+        static let imageDownloadWait: Duration = .seconds(10)
+
+        /// Asks iCloud Drive for the images the room's walls and the layout's rugs show, by name, before an export reads
+        /// them, and waits at most `imageDownloadWait` (decision 825). A failure or a timeout is ignored: an image still
+        /// missing is drawn in its color, and the exporter says so.
+        func downloadImages(room: Room, layout: Layout) async {
+            let pieces =
+                layout.items.contains { $0.pieceID != nil } ? ((try? PieceCatalog(house: house).pieces()) ?? []) : []
+            let named = VisionExport.namedImages(room: room, layout: layout, pieces: pieces)
+            guard !named.isEmpty else { return }
+            let folder = surfaceImageLibrary.url
+            try? await houseCloud.download(
+                files: named.map { folder.appending(path: $0.fileName) }, timeout: Self.imageDownloadWait)
         }
 
         /// Closes the send session, if one is open, waiting at most `bound` (decision 394).
@@ -306,14 +329,14 @@
                 sendState?.phase = .exportFailed("The layout is no longer open.")
                 return
             }
-            let plan = VisionExport.plan(
-                house: house, roomSlug: state.roomSlug, variant: state.variant, layout: session.layout,
-                report: session.report, catalog: PieceCatalog(house: house), includeCeiling: state.includeCeiling,
-                seeThroughWalls: state.seeThroughWalls)
-            let options = USDExportOptions(
-                includeCeiling: plan.includeCeiling, wallOpacity: plan.wallOpacity, pieceModels: plan.pieceModels)
             let room = session.room.room
             let layout = session.layout
+            await downloadImages(room: room, layout: layout)
+            let plan = VisionExport.plan(
+                house: house, roomSlug: state.roomSlug, variant: state.variant, layout: layout,
+                report: session.report, catalog: PieceCatalog(house: house), room: room,
+                includeCeiling: state.includeCeiling, seeThroughWalls: state.seeThroughWalls)
+            let options = Self.exportOptions(plan)
             let file = plan.file
             sendGeneration += 1
             let generation = sendGeneration

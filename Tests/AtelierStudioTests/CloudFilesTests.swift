@@ -41,6 +41,19 @@ final class CloudFilesTests {
     }
 
     /// A folder without `house.json` is refused at once, before anything under it is downloaded (the review's I3).
+    /// An export asks for its images by name (decision 825): only files iCloud holds and this Mac lacks; a file
+    /// outside iCloud, or one this Mac does not know of yet, asks for nothing.
+    @Test func onlyUndownloadedICloudFilesAreRequested() {
+        let folder = URL(fileURLWithPath: "/made-up/house/images")
+        let inCloud = folder.appending(path: "a.png")
+        let here = folder.appending(path: "b.png")
+        let local = folder.appending(path: "c.png")
+        let requested = SystemCloudFiles.filesToRequest(
+            [inCloud, here, local], isUbiquitous: { $0 != local }, isPending: { $0 == inCloud || $0 == local })
+        #expect(requested == [inCloud])
+        #expect(SystemCloudFiles.filesToRequest([], isUbiquitous: { _ in true }, isPending: { _ in true }).isEmpty)
+    }
+
     @Test func openRefusesAFolderWithNoManifestBeforeDownloading() async throws {
         let folder = directory.appending(path: "Documents")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

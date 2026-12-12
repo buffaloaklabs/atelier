@@ -95,8 +95,80 @@ final class PieceCatalogTests {
     }
 
     @Test func aNewerCatalogIsRefused() throws {
-        try writeCatalogText(#"{"schemaVersion": 2, "pieces": [], "somethingNew": true}"#)
-        #expect(throws: PieceCatalogError.newerSchemaVersion(found: 2, supported: 1)) { try self.catalog().pieces() }
+        try writeCatalogText(#"{"schemaVersion": 3, "pieces": [], "somethingNew": true}"#)
+        #expect(throws: PieceCatalogError.newerSchemaVersion(found: 3, supported: 2)) { try self.catalog().pieces() }
+    }
+
+    // MARK: A rug's image (decision 821)
+
+    private static let image = SurfaceImage(digest: String(repeating: "5e", count: 32), fileExtension: .png)
+
+    private func catalogBytes() throws -> Data {
+        try Data(contentsOf: directory.appending(path: "pieces/catalog.json"))
+    }
+
+    @Test func setSurfaceImageSetsAndClears() throws {
+        let catalog = catalog()
+        try catalog.add(draft("Made-up Rug", kind: .rug))
+        let before = try catalogBytes()
+        try catalog.setSurfaceImage(Self.image, of: "made-up-rug")
+        #expect(try catalog.piece("made-up-rug")?.surfaceImage == Self.image)
+        #expect(try ContractCoding.decoder.decode(PieceList.self, from: catalogBytes()).schemaVersion == 2)
+        try catalog.setSurfaceImage(nil, of: "made-up-rug")
+        #expect(try catalog.piece("made-up-rug")?.surfaceImage == nil)
+        #expect(try catalogBytes() == before)
+    }
+
+    @Test func setSurfaceImageOnAnUnknownPieceIsRefused() throws {
+        #expect(throws: PieceCatalogError.unknownPiece("nothing")) {
+            try self.catalog().setSurfaceImage(Self.image, of: "nothing")
+        }
+    }
+
+    @Test func setSurfaceImageOnASofaIsRefused() throws {
+        let catalog = catalog()
+        try catalog.add(draft("Harbor Sofa"))
+        let before = try catalogBytes()
+        #expect {
+            try catalog.setSurfaceImage(Self.image, of: "harbor-sofa")
+        } throws: { error in
+            guard case .invalid(let issues) = error as? PieceCatalogError else { return false }
+            return issues.map(\.path) == ["/pieces/0/surfaceImage"]
+        }
+        #expect(try catalogBytes() == before)
+    }
+
+    @Test func aKindChangeAwayFromRugWithAnImageIsRefused() throws {
+        let catalog = catalog()
+        try catalog.add(draft("Made-up Rug", kind: .rug))
+        try catalog.setSurfaceImage(Self.image, of: "made-up-rug")
+        let before = try catalogBytes()
+        var piece = try #require(try catalog.piece("made-up-rug"))
+        piece.kind = .sofa
+        #expect {
+            try catalog.update(piece)
+        } throws: { error in
+            guard case .invalid(let issues) = error as? PieceCatalogError else { return false }
+            return issues.map(\.path) == ["/pieces/0/surfaceImage"]
+        }
+        #expect(try catalogBytes() == before)
+    }
+
+    @Test func updateWritesThePiecesImage() throws {
+        let catalog = catalog()
+        try catalog.add(draft("Made-up Rug", kind: .rug))
+        var piece = try #require(try catalog.piece("made-up-rug"))
+        piece.surfaceImage = Self.image.turned()
+        try catalog.update(piece)
+        #expect(try catalog.piece("made-up-rug")?.surfaceImage?.quarterTurns == 1)
+    }
+
+    @Test func addKeepsTheDraftsImage() throws {
+        let catalog = catalog()
+        var rug = draft("Made-up Rug", kind: .rug)
+        rug.surfaceImage = Self.image
+        #expect(try catalog.add(rug).surfaceImage == Self.image)
+        #expect(try catalog.piece("made-up-rug")?.surfaceImage == Self.image)
     }
 
     @Test func aCatalogBelowVersionOneIsUnreadable() throws {

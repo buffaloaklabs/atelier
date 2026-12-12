@@ -1005,10 +1005,13 @@
     },
     "SurfaceFinish" : {
       "additionalProperties" : false,
-      "description" : "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means the kind's default), a light reflectance value, a label, and where the color came from.",
+      "description" : "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means the kind's default), a light reflectance value, a label, where the color came from, and on a wall an image stretched over it.",
       "properties" : {
         "color" : {
           "$ref" : "#/$defs/LabColor"
+        },
+        "image" : {
+          "$ref" : "#/$defs/SurfaceImage"
         },
         "kind" : {
           "enum" : [
@@ -1073,6 +1076,18 @@
             {
               "additionalProperties" : false,
               "properties" : {
+                "type" : {
+                  "const" : "image"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
                 "from" : {
                   "enum" : [
                     "magicPlan"
@@ -1101,6 +1116,36 @@
       "required" : [
         "kind",
         "source"
+      ],
+      "type" : "object"
+    },
+    "SurfaceImage" : {
+      "additionalProperties" : false,
+      "description" : "An image in the house's `images/` folder, `<digest>.<fileExtension>`, stretched over a whole wall or a rug's top.",
+      "properties" : {
+        "digest" : {
+          "description" : "The SHA-256 digest of the stored file's bytes: its name in `images/`.",
+          "pattern" : "^[0-9a-f]{64}$",
+          "type" : "string"
+        },
+        "fileExtension" : {
+          "enum" : [
+            "png",
+            "jpg"
+          ],
+          "type" : "string"
+        },
+        "quarterTurns" : {
+          "description" : "Whole quarter turns clockwise, 0 to 3.",
+          "maximum" : 3,
+          "minimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "digest",
+        "fileExtension",
+        "quarterTurns"
       ],
       "type" : "object"
     },

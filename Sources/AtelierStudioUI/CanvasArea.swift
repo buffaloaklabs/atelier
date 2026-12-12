@@ -114,7 +114,8 @@
                     ZStack {
                         PlanCanvas(
                             scene: scene, zoom: PlanMapping.zoom, pan: PlanMapping.pan, drag: model.canvasDrag,
-                            region: model.canvasRegion, selectedItemIDs: Set(model.selection.itemIDs))
+                            region: model.canvasRegion, selectedItemIDs: Set(model.selection.itemIDs),
+                            rugImages: model.canvasRugImages())
                         ScaleNote(scene: scene, region: model.canvasRegion, size: geometry.size)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         // The finish sheet's selected wall, drawn over the plan, never by the renderer (decision 768).

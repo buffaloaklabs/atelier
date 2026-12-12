@@ -46,21 +46,35 @@ struct Prism: Equatable, Sendable {
 
 /// A polygon mesh as USD stores it: points, one normal per point, and faces as counts and indices. Every face has
 /// points of its own, so each face is shaded flat whatever the renderer does with the normals.
+///
+/// A face may carry an image (decision 824): its points then have texture coordinates, and its index is in
+/// `imageFaces`; every other point's coordinate is zero.
 struct MeshData: Equatable, Sendable {
     var points: [Vec3] = []
     var normals: [Vec3] = []
     var faceVertexCounts: [Int32] = []
     var faceVertexIndices: [Int32] = []
+    /// One per point, `x` the image's `s` and `z` its `t`; zero for a face without the image.
+    var textureCoordinates: [Vec2] = []
+    /// The faces that carry the image, in order.
+    var imageFaces: [Int32] = []
 
     var isEmpty: Bool { faceVertexCounts.isEmpty }
 
     /// Adds one planar face whose front faces `normal`. The corners are reordered, if need be, so they run
-    /// counterclockwise seen from the front, as USD's default right-handed orientation reads them.
-    mutating func addFace(_ corners: [Vec3], normal: Vec3) {
+    /// counterclockwise seen from the front, as USD's default right-handed orientation reads them. With
+    /// `textureCoordinates`, one per corner, the face carries the image.
+    mutating func addFace(_ corners: [Vec3], normal: Vec3, textureCoordinates: [Vec2]? = nil) {
         guard corners.count >= 3 else { return }
         var ordered = corners
+        var coordinates = textureCoordinates ?? Array(repeating: Vec2.zero, count: corners.count)
         let winding = (corners[1] - corners[0]).cross(corners[2] - corners[0])
-        if winding.dot(normal) < 0 { ordered.reverse() }
+        if winding.dot(normal) < 0 {
+            ordered.reverse()
+            coordinates.reverse()
+        }
+        if textureCoordinates != nil { imageFaces.append(Int32(faceVertexCounts.count)) }
+        self.textureCoordinates += coordinates
         let first = Int32(points.count)
         points += ordered
         // Adding 0 turns a negative zero into 0, so the file never reads `-0`.
@@ -70,13 +84,17 @@ struct MeshData: Equatable, Sendable {
         faceVertexIndices += (0..<Int32(ordered.count)).map { first + $0 }
     }
 
-    /// Adds the six (or more) faces of a prism with a convex base.
-    mutating func addPrism(_ prism: Prism) {
+    /// Adds the six (or more) faces of a prism with a convex base. `image` gives a face's texture coordinates, one per
+    /// corner, from its corners and its normal, or `nil` for a face without the image.
+    mutating func addPrism(_ prism: Prism, image: ((_ corners: [Vec3], _ normal: Vec3) -> [Vec2]?)? = nil) {
         let base = prism.base
         guard base.count >= 3, prism.top - prism.bottom > 1e-9 else { return }
         let center = base.reduce(Vec2.zero, +) * (1 / Double(base.count))
-        addFace(base.map { Vec3($0, y: prism.top) }, normal: Vec3(x: 0, y: 1, z: 0))
-        addFace(base.map { Vec3($0, y: prism.bottom) }, normal: Vec3(x: 0, y: -1, z: 0))
+        func add(_ corners: [Vec3], normal: Vec3) {
+            addFace(corners, normal: normal, textureCoordinates: image?(corners, normal))
+        }
+        add(base.map { Vec3($0, y: prism.top) }, normal: Vec3(x: 0, y: 1, z: 0))
+        add(base.map { Vec3($0, y: prism.bottom) }, normal: Vec3(x: 0, y: -1, z: 0))
         for index in base.indices {
             let a = base[index]
             let b = base[(index + 1) % base.count]
@@ -84,7 +102,7 @@ struct MeshData: Equatable, Sendable {
             guard edge.length > 1e-9 else { continue }
             var outward = Vec2(x: edge.z, z: -edge.x).normalized
             if outward.dot(a - center) < 0 { outward = -outward }
-            addFace(
+            add(
                 [Vec3(a, y: prism.bottom), Vec3(b, y: prism.bottom), Vec3(b, y: prism.top), Vec3(a, y: prism.top)],
                 normal: Vec3(x: outward.x, y: 0, z: outward.z))
         }
@@ -164,6 +182,54 @@ enum ShellGeometry {
         }
         if let solid = piece(from: cursor, to: length + endExtension, bottom: 0, top: height) { pieces.append(solid) }
         return pieces
+    }
+
+    /// Adds wall `index`'s pieces to `mesh`. With `quarterTurns`, the wall carries an image (decision 824): each
+    /// piece is split at the wall's ends, so the parts past a corner carry none, and every face on the wall line
+    /// facing into the room carries the image stretched over the wall's whole rectangle: `u` from the wall's `end`
+    /// (0) to its `start` (1), so it reads unmirrored from inside the room, `v` from the floor (0) to the wall's
+    /// height (1), turned `quarterTurns` clockwise. An opening's gap has no face, so it shows no image; a sill's and
+    /// a lintel's inside faces show the part of the image that would be there.
+    static func addWall(
+        _ index: Int, in room: Room, thickness: Double, image quarterTurns: Int?, to mesh: inout MeshData
+    ) {
+        let pieces = wallPieces(of: index, in: room, thickness: thickness)
+        guard let quarterTurns else {
+            for piece in pieces { mesh.addPrism(piece) }
+            return
+        }
+        let wall = room.walls[index]
+        let length = wall.length
+        let direction = wall.segment.direction
+        let inward = wall.inwardNormal
+        func along(_ point: Vec2) -> Double { (point - wall.start).dot(direction) }
+        func image(_ corners: [Vec3], _ normal: Vec3) -> [Vec2]? {
+            guard abs(normal.x - inward.x) < 1e-9, abs(normal.z - inward.z) < 1e-9, abs(normal.y) < 1e-9,
+                corners.allSatisfy({ abs((Vec2(x: $0.x, z: $0.z) - wall.start).dot(inward)) < 1e-9 })
+            else { return nil }
+            return corners.map { corner in
+                let u = 1 - along(Vec2(x: corner.x, z: corner.z)) / length
+                let v = corner.y / wall.height
+                let st = SurfaceTexture.coordinate(u: u, v: v, quarterTurns: quarterTurns)
+                return Vec2(x: st.s, z: st.t)
+            }
+        }
+        for piece in pieces {
+            // A wall piece's base runs a, b along the wall line, then out: split it at 0 and `length`.
+            let a = piece.base[0]
+            let b = piece.base[1]
+            let outward = piece.base[3] - a
+            let start = along(a)
+            let end = along(b)
+            let cuts = [start, max(start, min(end, 0)), max(start, min(end, length)), end]
+            for (from, to) in zip(cuts, cuts.dropFirst()) where to - from > 1e-9 {
+                let p = wall.start + direction * from
+                let q = wall.start + direction * to
+                let part = Prism(base: [p, q, q + outward, p + outward], bottom: piece.bottom, top: piece.top)
+                let inside = from >= -1e-9 && to <= length + 1e-9
+                mesh.addPrism(part, image: inside ? image : nil)
+            }
+        }
     }
 
     /// How far a wall's band runs past a corner so it meets the next wall's band: `thickness × tan(turn / 2)` at a

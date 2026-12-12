@@ -32,7 +32,7 @@ public enum ContractSchemas {
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
-            SurfaceFinish.self, WallFinish.self, RoomSurfaces.self,
+            SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -610,11 +610,12 @@ extension Piece: SchemaDescribed {
                     optional: ["room"],
                     description: "The MagicPlan furniture the piece was imported from, as the plan read then."),
                 "heightUnconfirmed": .boolean,
+                "surfaceImage": SurfaceImage.reference,
             ],
             optional: [
                 "maker", "productURL", "modelFile", "fullModelFile", "planOutline", "notes", "catalogEntryID", "price",
                 "selection", "finishes", "mirrored", "retexture",
-                "magicPlan", "heightUnconfirmed",
+                "magicPlan", "heightUnconfirmed", "surfaceImage",
             ],
             description: "A real product the owner may put in the house.")
     }
@@ -968,15 +969,36 @@ extension SurfaceFinish: SchemaDescribed {
                     .tagged(FinishSource.Tag.lab.rawValue),
                     .tagged(FinishSource.Tag.hex.rawValue),
                     .tagged(FinishSource.Tag.photo.rawValue),
+                    .tagged(FinishSource.Tag.image.rawValue),
                     .tagged(
                         FinishSource.Tag.imported.rawValue,
                         ["from": .cases(of: ImportSource.self), "value": label]),
                 ]),
+                "image": SurfaceImage.reference,
             ],
-            optional: ["color", "lrv", "name"],
+            optional: ["color", "lrv", "name", "image"],
             description:
                 "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means "
-                + "the kind's default), a light reflectance value, a label, and where the color came from.")
+                + "the kind's default), a light reflectance value, a label, where the color came from, and on a wall an "
+                + "image stretched over it.")
+    }
+}
+
+extension SurfaceImage: SchemaDescribed {
+    public static let schemaName = "SurfaceImage"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "digest": .string(
+                    enum: nil, pattern: SurfaceImage.digestPattern,
+                    description: "The SHA-256 digest of the stored file's bytes: its name in `images/`."),
+                "fileExtension": .cases(of: FileExtension.self),
+                "quarterTurns": .number(
+                    minimum: 0, maximum: 3, description: "Whole quarter turns clockwise, 0 to 3."),
+            ],
+            description:
+                "An image in the house's `images/` folder, `<digest>.<fileExtension>`, stretched over a whole wall "
+                + "or a rug's top.")
     }
 }
 

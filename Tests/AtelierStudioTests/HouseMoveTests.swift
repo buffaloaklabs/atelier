@@ -46,6 +46,17 @@ final class HouseMoveTests {
         #expect(siblings == ["Shared House"])
     }
 
+    /// The images folder is part of the house and moves with it, byte for byte (decision 822).
+    @Test func moveCarriesTheImagesFolder() throws {
+        let bytes = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3, 4])
+        let image = try SurfaceImageLibrary(house: house).store(
+            PreparedSurfaceImage(bytes: bytes, fileExtension: .png, pixelWidth: 2, pixelHeight: 2))
+        let destination = directory.appending(path: "Moved House")
+        let moved = try HouseMove.move(house, to: destination)
+        let file = try SurfaceImageLibrary(house: moved).fileURL(for: image).get()
+        #expect(try Data(contentsOf: file) == bytes)
+    }
+
     @Test func moveIntoAnEmptyFolderUsesIt() throws {
         let destination = directory.appending(path: "Empty")
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)

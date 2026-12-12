@@ -36,6 +36,9 @@ public enum FinishSource: Sendable, Equatable {
     case photo
     /// Read from an import, with the source's own word for it ("Hardwood").
     case imported(from: ImportSource, value: String)
+    /// Entered as an image with no color yet (decision 820): the finish is drawn as its image, and its kind's
+    /// default color where the image is not drawn.
+    case image
 }
 
 /// An import a surface finish may come from.
@@ -49,7 +52,7 @@ extension FinishSource: Codable {
     }
 
     enum Tag: String, Codable, CaseIterable {
-        case lab, hex, photo, imported
+        case lab, hex, photo, imported, image
     }
 
     public init(from decoder: any Decoder) throws {
@@ -58,6 +61,7 @@ extension FinishSource: Codable {
         case .lab: self = .lab
         case .hex: self = .hex
         case .photo: self = .photo
+        case .image: self = .image
         case .imported:
             self = .imported(
                 from: try container.decode(ImportSource.self, forKey: .from),
@@ -71,6 +75,7 @@ extension FinishSource: Codable {
         case .lab: try container.encode(Tag.lab, forKey: .type)
         case .hex: try container.encode(Tag.hex, forKey: .type)
         case .photo: try container.encode(Tag.photo, forKey: .type)
+        case .image: try container.encode(Tag.image, forKey: .type)
         case .imported(let from, let value):
             try container.encode(Tag.imported, forKey: .type)
             try container.encode(from, forKey: .from)
@@ -91,18 +96,23 @@ public struct SurfaceFinish: Codable, Sendable, Equatable {
     /// The owner's or the source's words, a paint code included. A label only.
     public var name: String?
     public var source: FinishSource
+    /// An image stretched over the whole surface (decision 820), on a wall only: the room's or a proposal's `walls`
+    /// entry, or a wall's own. It covers the color, which is kept for when the image is removed.
+    public var image: SurfaceImage?
 
     /// The longest `name` or imported value, after trimming.
     public static let maximumTextLength = 100
 
     public init(
-        kind: SurfaceKind, color: LabColor? = nil, lrv: Double? = nil, name: String? = nil, source: FinishSource
+        kind: SurfaceKind, color: LabColor? = nil, lrv: Double? = nil, name: String? = nil, source: FinishSource,
+        image: SurfaceImage? = nil
     ) {
         self.kind = kind
         self.color = color
         self.lrv = lrv
         self.name = name
         self.source = source
+        self.image = image
     }
 
     /// The color the finish is drawn in: its own, else its kind's default.
@@ -116,6 +126,10 @@ public struct SurfaceFinish: Codable, Sendable, Equatable {
         }
         if let name { Self.checkText(name, at: "\(path)/name", into: &issues) }
         if case .imported(_, let value) = source { Self.checkText(value, at: "\(path)/source/value", into: &issues) }
+        image?.check(at: "\(path)/image", into: &issues)
+        if source == .image && image == nil {
+            issues.add("\(path)/source", "is image, but the finish has no image")
+        }
     }
 
     private static func checkText(_ text: String, at path: String, into issues: inout IssueList) {

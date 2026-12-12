@@ -40,4 +40,12 @@ struct FinishTextTests {
                 RoomSurfaces(wallFinishes: [WallFinish(wallID: "wall-3", finish: oak)]), room: room, wallCount: 4)
                 == "1 wall differs")
     }
+
+    @Test func chipNamesTheImage() {
+        let image = SurfaceImage(digest: String(repeating: "c4", count: 32), fileExtension: .png)
+        #expect(
+            FinishText.chip(SurfaceFinish(kind: .paint, name: "Chantilly Lace", source: .lab, image: image))
+                == "Paint · Chantilly Lace · image")
+        #expect(FinishText.chip(SurfaceFinish(kind: .paint, source: .image, image: image)) == "Paint · image")
+    }
 }

@@ -157,4 +157,15 @@ struct LayoutDiffTests {
                 .setProfile(profileID: "japandi"), .setSurfaces(proposal),
             ])
     }
+
+    /// A proposal that changes only its image is a `setSurfaces` too, so undo and redo carry it (decision 826).
+    @Test func anImageOnlyChangeIsASetSurfaces() throws {
+        let finish = SurfaceFinish(kind: .paint, color: LabColor(l: 80, a: 0, b: 0), source: .lab)
+        var before = try good()
+        before.proposedSurfaces = RoomSurfaces(walls: finish)
+        var after = before
+        after.proposedSurfaces?.walls?.image = SurfaceImage(
+            digest: String(repeating: "c4", count: 32), fileExtension: .jpg)
+        #expect(LayoutDiff.operations(from: before, to: after) == [.setSurfaces(after.proposedSurfaces)])
+    }
 }

@@ -53,10 +53,10 @@ struct RoomSurfacesTests {
     @Test func aVersionTwoBuildRefusesSurfaces() {
         var room = Samples.room
         room.surfaces = RoomSurfaces(floor: Self.oak)
-        room.schemaVersion = 4
+        room.schemaVersion = 5
         #expect(
             room.normalized().issues.contains {
-                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 3")
+                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 4")
             })
     }
 
@@ -139,5 +139,56 @@ struct RoomSurfacesTests {
             data, against: Room.jsonSchema, definitions: ContractSchemas.definitions)
         #expect(issues.isEmpty, "\(issues)")
         #expect(try Samples.roomWithSurfaces.validated() == Samples.roomWithSurfaces)
+    }
+
+    @Test func aWallsImageIsVersionFour() throws {
+        var room = Samples.room
+        room.surfaces = RoomSurfaces(walls: SurfaceFinish(kind: .paint, source: .image, image: Samples.wallImage))
+        #expect(try room.validated().schemaVersion == 4)
+        room.surfaces?.walls?.image = nil
+        room.surfaces?.walls?.source = .lab
+        #expect(try room.validated().schemaVersion == 3)
+    }
+
+    @Test func aWallsOwnImageIsVersionFour() throws {
+        var room = Samples.room
+        room.surfaces = RoomSurfaces(wallFinishes: [
+            WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .paint, source: .image, image: Samples.wallImage))
+        ])
+        let validated = try room.validated()
+        #expect(validated.schemaVersion == 4)
+        #expect(validated.surfaces?.hasImage == true)
+        let data = try ContractCoding.encoder.encode(validated)
+        #expect(try ContractCoding.decoder.decode(Room.self, from: data) == validated)
+    }
+
+    @Test func aFloorImageIsRefused() {
+        var room = Samples.room
+        room.surfaces = RoomSurfaces(floor: SurfaceFinish(kind: .wood, source: .image, image: Samples.wallImage))
+        #expect(room.normalized().issues.map(\.path) == ["/surfaces/floor/image"])
+        #expect(throws: ValidationError.self) { try room.validated() }
+        var layout = Samples.layout
+        layout.proposedSurfaces = room.surfaces
+        #expect(
+            throws: ValidationError(issues: [
+                ValidationIssue(
+                    path: "/proposedSurfaces/floor/image", problem: "is set; an image may finish a wall, not the floor")
+            ])
+        ) { try layout.validated(in: Samples.room) }
+    }
+
+    @Test func roomWithWallImageMatchesItsSchema() throws {
+        let data = try ContractCoding.encoder.encode(Samples.roomWithWallImage)
+        let issues = JSONSchemaValidator.validate(
+            data, against: Room.jsonSchema, definitions: ContractSchemas.definitions)
+        #expect(issues.isEmpty, "\(issues)")
+        #expect(try Samples.roomWithWallImage.validated() == Samples.roomWithWallImage)
+        var turned = Samples.roomWithWallImage
+        turned.surfaces?.walls?.image?.quarterTurns = 4
+        let turnedData = try ContractCoding.encoder.encode(turned)
+        #expect(
+            !JSONSchemaValidator.validate(
+                turnedData, against: Room.jsonSchema, definitions: ContractSchemas.definitions
+            ).isEmpty)
     }
 }

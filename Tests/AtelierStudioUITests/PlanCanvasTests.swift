@@ -264,6 +264,47 @@
             #expect(turned.allSatisfy { !painter.includes($0) })
         }
 
+        /// A solid green image, as a rug's image.
+        private func greenImage() throws -> CGImage {
+            let space = try #require(CGColorSpace(name: CGColorSpace.sRGB))
+            let context = try #require(
+                CGContext(
+                    data: nil, width: 4, height: 4, bitsPerComponent: 8, bytesPerRow: 16, space: space,
+                    bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.setFillColor(CGColor(srgbRed: 0, green: 1, blue: 0, alpha: 1))
+            context.fill(CGRect(x: 0, y: 0, width: 4, height: 4))
+            return try #require(context.makeImage())
+        }
+
+        private func rugImages(_ variant: String = "good") throws -> [String: PlanCanvas.RugImage] {
+            let rug = try #require(try fixtureCatalog.layout(room: "living-rect", variant: variant).item("rug-1"))
+            return ["rug-1": PlanCanvas.RugImage(image: try greenImage(), quarterTurns: 0, item: rug)]
+        }
+
+        /// Open rug, clear of the coffee table, the armchair and every label.
+        private let onTheRug = Vec2(x: 0.9, z: 2.25)
+
+        @Test func theBlueprintCanvasDrawsTheImage() throws {
+            let scene = try blueprintScene()
+            let size = CGSize(width: 800, height: 600)
+            let image = try renderRetina(
+                PlanCanvas(scene: scene, rugImages: try rugImages()), width: size.width, height: size.height)
+            let point = try viewPoint(onTheRug, scene: scene, size: size)
+            #expect(distance(try color(image, at: point), PlanTheme.Color(hex: 0x00FF00)) <= 6)
+            // Outside the rug, the floor.
+            let outside = try viewPoint(Vec2(x: 0.9, z: 1.9), scene: scene, size: size)
+            #expect(distance(try color(image, at: outside), PlanTheme.Color(hex: 0x00FF00)) > 100)
+        }
+
+        @Test func theClassicLookDrawsNoImage() throws {
+            let scene = try goodScene()
+            let size = CGSize(width: 800, height: 600)
+            let plain = try renderRetina(PlanCanvas(scene: scene), width: size.width, height: size.height)
+            let given = try renderRetina(
+                PlanCanvas(scene: scene, rugImages: try rugImages()), width: size.width, height: size.height)
+            #expect(try pixels(plain).bytes == pixels(given).bytes)
+        }
+
         @Test func theSelectedItemIsFilledInTheSelectionColor() throws {
             let scene = try blueprintScene()
             let size = CGSize(width: 800, height: 600)

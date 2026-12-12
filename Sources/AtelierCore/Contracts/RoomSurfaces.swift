@@ -49,6 +49,11 @@ public struct RoomSurfaces: Codable, Sendable, Equatable {
     /// Nothing in it: written as absent instead.
     public var isEmpty: Bool { floor == nil && walls == nil && wallFinishes.isEmpty }
 
+    /// Whether any finish here carries an image (decision 820): what raises a room's or a layout's version.
+    public var hasImage: Bool {
+        floor?.image != nil || walls?.image != nil || wallFinishes.contains { $0.finish.image != nil }
+    }
+
     /// `nil` when empty, else these surfaces: how an answer or an edit stores them.
     var nonEmpty: RoomSurfaces? { isEmpty ? nil : self }
 
@@ -62,6 +67,9 @@ public struct RoomSurfaces: Codable, Sendable, Equatable {
     func check(at path: String, walls: [Wall], into issues: inout IssueList) {
         if isEmpty { issues.add(path, "is empty; leave it out instead") }
         floor?.check(at: "\(path)/floor", into: &issues)
+        if floor?.image != nil {
+            issues.add("\(path)/floor/image", "is set; an image may finish a wall, not the floor")
+        }
         self.walls?.check(at: "\(path)/walls", into: &issues)
         let order = Dictionary(walls.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         var seen = Set<String>()

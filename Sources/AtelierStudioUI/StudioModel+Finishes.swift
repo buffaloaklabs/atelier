@@ -149,6 +149,21 @@
             await setProposedSurfaces(script.layout, replacing: proposedSurfaces)
         }
 
+        /// Prepares the image `source` holds and stores it in the house's `images/`, off the main actor (decision 826):
+        /// the image a finish or a rug shows from then on, stored when it is entered, before any Save. The same image
+        /// entered twice is one file.
+        func storeSurfaceImage(from source: SurfaceImageSource) async -> Result<SurfaceImage, SurfaceImageError> {
+            let preparer = surfaceImagePreparer
+            let library = surfaceImageLibrary
+            return await Task.detached(priority: .userInitiated) { () -> Result<SurfaceImage, SurfaceImageError> in
+                do throws(SurfaceImageError) {
+                    return .success(try library.store(try preparer.prepare(source)))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+        }
+
         /// The color of a photo's central 60%, read off the main actor; `nil` when the file is not an image. The photo
         /// is not kept.
         nonisolated static func sampleColor(from url: URL) async -> LabColor? {

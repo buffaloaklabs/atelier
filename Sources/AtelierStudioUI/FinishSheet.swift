@@ -5,18 +5,31 @@
     import SwiftUI
     import UniformTypeIdentifiers
 
-    /// A finish's color as a small rounded swatch, bordered so a white wall still shows (decision 768).
+    /// A finish's color as a small rounded swatch, bordered so a white wall still shows (decision 768); with a
+    /// thumbnail, the finish's image in its place, turned as it lies (decision 826).
     struct FinishChip: View {
         let color: LabColor?
         var size: CGFloat = 14
+        var thumbnail: CGImage?
+        var quarterTurns = 0
         @Environment(\.studioColors) private var colors
 
         var body: some View {
             RoundedRectangle(cornerRadius: 3)
                 .fill(color.map(FinishChip.swatch) ?? Color.clear)
                 .overlay {
+                    if let thumbnail {
+                        Image(decorative: thumbnail, scale: 1)
+                            .resizable()
+                            .scaledToFill()
+                            .rotationEffect(.degrees(Double(90 * quarterTurns)))
+                            .frame(width: size, height: size)
+                            .clipShape(RoundedRectangle(cornerRadius: 3))
+                    }
+                }
+                .overlay {
                     RoundedRectangle(cornerRadius: 3).strokeBorder(colors.border, lineWidth: 1)
-                    if color == nil {
+                    if color == nil, thumbnail == nil {
                         // No finish: a slash through an empty chip.
                         Path { path in
                             path.move(to: CGPoint(x: size - 3, y: 3))
@@ -37,7 +50,8 @@
     }
 
     /// The finish sheet (decision 768): the room's floor or walls, or the layout's proposal for them. One form edits
-    /// a finish's kind, its color as L*a*b*, hex or a photo's sample, its name and its LRV. For walls a list of every
+    /// a finish's kind, its color as L*a*b*, hex or a photo's sample, its name and its LRV, and for walls an image
+    /// (decision 826). For walls a list of every
     /// wall by ID and length sits beside it, the walls' own finish first; selecting a wall's row highlights it on the
     /// plan, and the wall is "Same as the walls" until given its own. Save is off while a form holds a mistake, which
     /// shows under it. One Save is one change: one answer for the room, one undoable step for the layout.
@@ -197,13 +211,30 @@
 
         private func row(title: String, detail: String, form: FinishForm?) -> some View {
             HStack(spacing: 8) {
-                FinishChip(color: form.flatMap(made)?.shownColor)
+                FinishChip(
+                    color: form.flatMap(made)?.shownColor,
+                    thumbnail: form?.image.flatMap {
+                        model.surfaceImageCache.image(for: $0, in: model.surfaceImageLibrary)
+                    },
+                    quarterTurns: form?.image?.quarterTurns ?? 0)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title).font(.callout)
                     Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             .padding(.vertical, 2)
+        }
+
+        /// Gives the walls' form (`row` `nil`) or a wall's own form `image`, as the forms stand now; a row whose form
+        /// was cleared meanwhile takes nothing.
+        static func applying(
+            _ image: SurfaceImage, toRow row: String?, walls: inout FinishForm?, own: inout [String: FinishForm]
+        ) {
+            if let row {
+                own[row]?.image = image
+            } else {
+                walls?.image = image
+            }
         }
 
         private func made(_ form: FinishForm) -> SurfaceFinish? {
@@ -235,8 +266,15 @@
             let binding = editedForm
             if let form = binding.wrappedValue {
                 VStack(alignment: .leading, spacing: 8) {
+                    // The row the image is entered for, fixed now: the image lands on that row's form as it stands when
+                    // the image is stored, never on a copy from before (the review's finding 3).
+                    let row = model.finishSheet?.selectedWallID
                     FinishFormView(
-                        form: Binding(get: { form }, set: { binding.wrappedValue = $0 }), photoProblem: $photoProblem)
+                        form: Binding(get: { form }, set: { binding.wrappedValue = $0 }), photoProblem: $photoProblem,
+                        model: state.surface == .walls ? model : nil,
+                        enterImage: { image in
+                            FinishSheet.applying(image, toRow: row, walls: &walls, own: &own)
+                        })
                     Button(
                         isWallRow
                             ? (inheritedText == "Same as the walls" ? "Same as the Walls" : "As the Room") : "Clear"
@@ -284,11 +322,16 @@
         var description: String { "\(row): \(error.description)" }
     }
 
-    /// One finish's fields: kind, color entry, name and LRV.
+    /// One finish's fields: kind, color entry, name and LRV, and with a model, a wall's image (decision 826).
     private struct FinishFormView: View {
         @Binding var form: FinishForm
         @Binding var photoProblem: String?
+        /// The window, when the form takes an image: walls only, never the floor.
+        let model: StudioModel?
+        /// Puts a stored image on the form's row as it stands then.
+        var enterImage: (SurfaceImage) -> Void = { _ in }
         @State private var isTargeted = false
+        @State private var imageProblem: String?
         @Environment(\.studioColors) private var colors
 
         var body: some View {
@@ -329,8 +372,39 @@
                 }
                 TextField("Name", text: $form.name, prompt: Text("Chantilly Lace"))
                 TextField("LRV", text: $form.lrv, prompt: Text("0 to 100"))
+                if let model {
+                    LabeledContent("Image") { imageArea(model) }
+                }
             }
             .formStyle(.columns)
+        }
+
+        /// The wall's image: entered by drop, paste or Choose Image…, stored at once, turned or removed here.
+        private func imageArea(_ model: StudioModel) -> some View {
+            let image = form.image
+            let cache = model.surfaceImageCache
+            let thumbnail = image.flatMap { cache.image(for: $0, in: model.surfaceImageLibrary) }
+            let missing = image.flatMap {
+                cache.isMissing($0) ? SurfaceImageProblem.missing(fileName: $0.fileName) : nil
+            }
+            return SurfaceImageControl(
+                image: image, thumbnail: thumbnail, problem: imageProblem ?? missing?.description,
+                onSource: { source in Task { await enter(source, model: model) } },
+                onTurn: { form.image = form.image?.turned() },
+                onRemove: {
+                    form.image = nil
+                    imageProblem = nil
+                })
+        }
+
+        private func enter(_ source: SurfaceImageSource, model: StudioModel) async {
+            switch await model.storeSurfaceImage(from: source) {
+            case .success(let image):
+                enterImage(image)
+                imageProblem = nil
+            case .failure(let error):
+                imageProblem = error.description
+            }
         }
 
         private func note(_ text: String) -> some View {

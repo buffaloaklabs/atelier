@@ -283,6 +283,9 @@
             "owned"
           ],
           "type" : "string"
+        },
+        "surfaceImage" : {
+          "$ref" : "#/$defs/SurfaceImage"
         }
       },
       "required" : [
@@ -407,6 +410,36 @@
       "required" : [
         "role",
         "value"
+      ],
+      "type" : "object"
+    },
+    "SurfaceImage" : {
+      "additionalProperties" : false,
+      "description" : "An image in the house's `images/` folder, `<digest>.<fileExtension>`, stretched over a whole wall or a rug's top.",
+      "properties" : {
+        "digest" : {
+          "description" : "The SHA-256 digest of the stored file's bytes: its name in `images/`.",
+          "pattern" : "^[0-9a-f]{64}$",
+          "type" : "string"
+        },
+        "fileExtension" : {
+          "enum" : [
+            "png",
+            "jpg"
+          ],
+          "type" : "string"
+        },
+        "quarterTurns" : {
+          "description" : "Whole quarter turns clockwise, 0 to 3.",
+          "maximum" : 3,
+          "minimum" : 0,
+          "type" : "number"
+        }
+      },
+      "required" : [
+        "digest",
+        "fileExtension",
+        "quarterTurns"
       ],
       "type" : "object"
     },
