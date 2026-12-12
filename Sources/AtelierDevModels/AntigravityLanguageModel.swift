@@ -93,7 +93,7 @@
         /// subagents, plugins and every built-in tool but `finish`, then the instructions as its prompt. `agy` ends a
         /// turn, and returns a `--json-schema` answer, through `finish`; an agent without it is reminded to call it
         /// turn after turn (decision 715). `finish` reads and writes nothing. With a schema, the prompt ends with it, since
-        /// Gemini answered `finish` in a shape of its own when only the tool carried it (decision 720).
+        /// Gemini answered `finish` in a shape of its own when only the tool carried it (decision 728).
         static func agentDefinition(instructions: String, schema: String? = nil) -> String {
             var prompt = instructions.isEmpty ? "You are a helpful assistant." : instructions
             if let schema {

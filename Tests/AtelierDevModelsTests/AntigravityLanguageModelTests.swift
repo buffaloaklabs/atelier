@@ -126,7 +126,7 @@
                 AntigravityLanguageModel.agentDefinition(instructions: "").contains("You are a helpful assistant."))
         }
 
-        /// The prompt ends with the schema `finish` checks, so the model answers in its names (decision 720).
+        /// The prompt ends with the schema `finish` checks, so the model answers in its names (decision 728).
         @Test func theAgentsPromptEndsWithTheSchema() {
             let schema = #"{"properties":{"color":{"type":["string","null"]}},"type":"object"}"#
             let definition = AntigravityLanguageModel.agentDefinition(instructions: "You name colors.", schema: schema)
