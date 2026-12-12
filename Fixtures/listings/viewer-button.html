@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<!-- Made up for Drawing Room's tests: no text, markup, URL, name or image comes from a real retailer. It models a page
+     whose 3D viewer downloads its model only when its button is clicked, hands it to an empty model-viewer as a blob:
+     address, and then tries to navigate away (decision 800). Its brand is a code the site's name spells out
+     (decision 801). -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Made-Up Stool | Larkspur Supply</title>
+<meta property="og:site_name" content="Larkspur Supply">
+<link rel="canonical" href="https://shop.example.com/p/made-up-stool">
+<script type="application/ld+json">
+{"@context": "https://schema.org", "@type": "Product", "name": "Made-Up Stool", "brand": {"@type": "Brand", "name": "ls"},
+ "offers": {"@type": "Offer", "price": "89.00", "priceCurrency": "USD"}}
+</script>
+</head>
+<body>
+<h1>Made-Up Stool</h1>
+<a href="made-up-room-planner.html">Plan your room</a>
+<button type="button" id="ar">View in AR</button>
+<button type="button" id="viewer">See in 3D</button>
+<model-viewer id="model" alt="Made-Up Stool in 3D"></model-viewer>
+<p>Width 16", Depth 16", Height 18"</p>
+<script>
+  document.getElementById("ar").addEventListener("click", function () { window.__madeUpBeacon = "ar"; });
+  document.getElementById("viewer").addEventListener("click", function () {
+    window.__madeUpBeacon = "viewer";
+    fetch("https://models.example.com/jobs/made-up-stool/packaging/mesh.glb?version=1").catch(function () {}).then(function () {
+      document.getElementById("model").setAttribute("src", URL.createObjectURL(new Blob(["made-up"])));
+      location.href = "made-up-room-planner.html";
+    });
+  });
+</script>
+</body>
+</html>

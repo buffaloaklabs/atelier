@@ -9,6 +9,27 @@ public enum ListingNotes {
     /// What the model line says of a model IKEA's 3D viewer gave (decision 597).
     public static let fromIKEAViewer = "From IKEA's 3D viewer"
 
+    /// The longest reason a skipped reading's note quotes: 160 characters.
+    public static let maximumReasonLength = 160
+
+    /// The one line a listing shows when its extraction call gave no proposal (decision 802): short, whatever the model
+    /// wrote, since its reply goes to the log and not the sheet. A reason longer than one line or 160 characters is cut
+    /// to its first line and the limit.
+    public static func readingSkipped(_ error: PieceExtractionError) -> String {
+        let prefix = "The model's reading was skipped: "
+        switch error {
+        case .unexpectedAnswer: return prefix + "it didn't return the expected fields."
+        case .failed(let reason):
+            let line = reason.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let cut =
+                trimmed.count > maximumReasonLength || line.count < reason.count
+                ? String(trimmed.prefix(maximumReasonLength)).trimmingCharacters(in: .whitespaces) + "…" : trimmed
+            return prefix + (cut.isEmpty ? "the call failed." : cut)
+        default: return prefix + error.description
+        }
+    }
+
     /// `review`'s notes and `search`'s, each once, since both may say the same thing; with a model found, a note that
     /// the page has none is left out, since it reads as a failure beside the model (decision 614).
     public static func shown(review: ListingReview?, search: ModelSearch?) -> [String] {

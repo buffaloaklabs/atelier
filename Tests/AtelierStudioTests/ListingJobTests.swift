@@ -89,6 +89,23 @@ final class ListingJobTests {
     }
 
     /// An IKEA page that lists no model: IKEA's 3D viewer is asked once, and its model is cataloged (decision 597).
+    /// An extraction that answered without the fields asked for leaves one short note, not the model's reply
+    /// (decision 802).
+    @Test func aProseAnswerIsOneShortNote() async throws {
+        struct ProseExtractor: PieceExtracting {
+            var modelNames: [String] { ["made-up-model"] }
+            func propose(from description: String, modelName: String) async throws(PieceExtractionError)
+                -> PieceFormProposal
+            {
+                throw .unexpectedAnswer
+            }
+        }
+        var setup = try setup(page: .success(try pageWithoutModel()))
+        setup.services.extractor = ProseExtractor()
+        let review = try await job(setup).read(extractionModel: "made-up-model")
+        #expect(review.notes.contains("The model's reading was skipped: it didn't return the expected fields."))
+    }
+
     @Test func anIKEAPageWithoutAModelAsksIKEAsViewer() async throws {
         let page = try Self.page("ikea-like")
         #expect(ListingParser.parse(page).pageModels.isEmpty)

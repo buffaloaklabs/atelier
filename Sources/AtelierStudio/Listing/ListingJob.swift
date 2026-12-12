@@ -208,7 +208,7 @@ public actor ListingJob {
                 extracted = try await extractor.propose(
                     from: ListingProposal.description(for: listing), modelName: extractionModel)
             } catch {
-                notes.append("The model's reading was skipped: \(error.description)")
+                notes.append(ListingNotes.readingSkipped(error))
             }
         }
         let review = ListingReview(

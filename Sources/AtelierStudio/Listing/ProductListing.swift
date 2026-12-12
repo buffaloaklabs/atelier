@@ -47,6 +47,9 @@ public struct PageModelLink: Codable, Sendable, Equatable, Hashable {
         /// IKEA's 3D viewer's model for the product, asked of IKEA's viewer service when the page lists none
         /// (`IKEAViewerModel`, decision 597).
         case ikeaViewer
+        /// A model file the page downloaded itself, read from its network log: a viewer that fetches its model only
+        /// when opened, often once the hidden view clicked its 3D button (decision 800).
+        case loadedByPage
     }
 
     public var url: String

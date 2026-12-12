@@ -43,4 +43,20 @@ struct ListingNotesTests {
         #expect(!ListingNotes.isFromIKEAViewer(Self.entry(.pageModel(url: "https://www.ikea.com/made-up/chair.glb"))))
         #expect(!ListingNotes.isFromIKEAViewer(Self.entry(.pageModel(url: "https://shop.example.com/chair.usdz"))))
     }
+
+    /// A reading the model answered in prose is one short line, whatever it wrote (decision 802).
+    @Test func aSkippedReadingIsOneShortLine() {
+        #expect(
+            ListingNotes.readingSkipped(.unexpectedAnswer)
+                == "The model's reading was skipped: it didn't return the expected fields.")
+        let reply = "CLI exited 1: " + String(repeating: "made-up words ", count: 40) + "\n## Heading\n- more"
+        let note = ListingNotes.readingSkipped(.failed(reply))
+        #expect(!note.contains("\n"))
+        #expect(!note.contains("## Heading"))
+        #expect(note.hasSuffix("…"))
+        #expect(note.count <= "The model's reading was skipped: ".count + ListingNotes.maximumReasonLength + 1)
+        #expect(
+            ListingNotes.readingSkipped(.failed("The model gave no answer."))
+                == "The model's reading was skipped: The model gave no answer.")
+    }
 }

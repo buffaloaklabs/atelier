@@ -1,0 +1,24 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/p/made-up-stool",
+  "finalURL": "https://shop.example.com/p/made-up-stool",
+  "images": [],
+  "jsonLD": [
+    "{\"@context\": \"https://schema.org\", \"@type\": \"Product\", \"name\": \"Made-Up Stool\", \"brand\": {\"@type\": \"Brand\", \"name\": \"ls\"}, \"offers\": {\"@type\": \"Offer\", \"price\": \"89.00\", \"priceCurrency\": \"USD\"}}"
+  ],
+  "loadedModels": [
+    "https://models.example.com/jobs/made-up-stool/packaging/mesh.glb?version=1"
+  ],
+  "microdata": [],
+  "modelViewers": [
+    {
+      "src": "blob:https://shop.example.com/0b7c1a52-made-up"
+    }
+  ],
+  "openGraphImages": [],
+  "selectedControls": [],
+  "siteName": "Larkspur Supply",
+  "title": "Made-Up Stool | Larkspur Supply",
+  "viewerControl": "See in 3D",
+  "visibleText": "Made-Up Stool\nPlan your room\nView in AR\nSee in 3D\nWidth 16\", Depth 16\", Height 18\""
+}

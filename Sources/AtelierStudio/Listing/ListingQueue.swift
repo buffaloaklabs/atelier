@@ -20,7 +20,7 @@ public struct QueueReceipt: Sendable, Equatable {
 
 /// Why a page was not queued.
 public enum ListingQueueError: Error, Sendable, Equatable, CustomStringConvertible {
-    /// The JSON is not a `ProductPage`.
+    /// The JSON is not a `ProductPage`; the reason is for the log, and the sentence shown leaves it out (decision 803).
     case notAPage(String)
     /// The page's address is not `http` or `https`.
     case notAWebPage
@@ -30,7 +30,7 @@ public enum ListingQueueError: Error, Sendable, Equatable, CustomStringConvertib
 
     public var description: String {
         switch self {
-        case .notAPage(let reason): "The page's reading is not one Drawing Room understands: \(reason)"
+        case .notAPage: "The page's reading is not one Drawing Room understands."
         case .notAWebPage: "Drawing Room keeps only web pages, whose addresses start http:// or https://."
         case .tooLarge(let bytes):
             "The page is too large to keep: \(ListingQueue.kilobytes(Int64(bytes))), over the limit of "
@@ -77,7 +77,7 @@ public struct ListingQueue: Sendable {
         }
         let decoded: ProductPage
         do {
-            decoded = try JSONDecoder().decode(ProductPage.self, from: pageJSON)
+            decoded = try ProductPage.decoded(from: pageJSON)
         } catch {
             throw .notAPage(String(describing: error))
         }
@@ -352,6 +352,7 @@ extension ProductPage {
             finalURL: finalURL, canonicalURL: canonicalURL, title: title, jsonLD: jsonLD, microdata: microdata,
             arLinks: arLinks, modelViewers: modelViewers, images: images, openGraphImages: openGraphImages,
             visibleText: visibleText, detailsText: detailsText, selectedControls: selectedControls,
-            titleBlockText: titleBlockText)
+            titleBlockText: titleBlockText, loadedModels: loadedModels, viewerControl: viewerControl,
+            siteName: siteName)
     }
 }

@@ -3,6 +3,16 @@
 // The same file is the Safari extension's reader (decision 500): one expression whose value is the page's JSON, run
 // by the hidden view's `evaluateJavaScript` and injected by the extension's `scripting.executeScript`.
 (() => {
+  // A string cut to `limit` UTF-16 units without splitting a surrogate pair, and every string made well formed before
+  // it is written, since a lone surrogate is JSON Foundation refuses (decision 803).
+  const cut = (value, limit) => {
+    if (value.length <= limit) { return value; }
+    const last = value.charCodeAt(limit - 1);
+    return value.slice(0, last >= 0xD800 && last <= 0xDBFF ? limit - 1 : limit);
+  };
+  const wellFormed = (value) => (typeof value.toWellFormed === "function"
+    ? value.toWellFormed()
+    : value.replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, "\uFFFD"));
   const absolute = (value) => {
     try { return new URL(value, document.baseURI).href; } catch (error) { return null; }
   };
@@ -49,6 +59,19 @@
     src: viewer.getAttribute("src") ? absolute(viewer.getAttribute("src")) : null,
     iosSrc: viewer.getAttribute("ios-src") ? absolute(viewer.getAttribute("ios-src")) : null,
   }));
+  // Model files the page downloaded itself, from its network log, the query kept for the download: a viewer that
+  // fetches its model only when opened and hands it to `<model-viewer>` as a `blob:` address leaves it nowhere else
+  // (decision 800).
+  const modelFile = /\.(glb|gltf|usdz|reality)$/i;
+  const resources = typeof performance !== "undefined" && performance.getEntriesByType
+    ? performance.getEntriesByType("resource") : [];
+  const loadedModels = resources
+    .map((entry) => entry.name)
+    .filter((name) => { try { return modelFile.test(new URL(name).pathname); } catch (error) { return false; } })
+    .filter((name, index, all) => all.indexOf(name) === index)
+    .slice(0, 20);
+  const siteName = text(document.querySelector('meta[property="og:site_name"]'))
+    || text(document.querySelector('meta[name="application-name"]'));
   const squeeze = (value) => (value || "").replace(/\s+/g, " ").trim();
   const images = Array.from(document.images)
     .slice(0, 400)
@@ -73,7 +96,7 @@
       const figure = image.closest("figure");
       const figcaption = figure ? figure.querySelector("figcaption") : null;
       const caption = squeeze(figcaption ? figcaption.textContent : image.getAttribute("title"));
-      if (caption) { read.caption = caption.slice(0, 300); }
+      if (caption) { read.caption = cut(caption, 300); }
       if (width === 0 && declaredWidth > 0) { read.declaredWidth = Math.round(declaredWidth); }
       if (image.closest('button, label, [role="radio"], [role="option"]')) { read.inControl = true; }
       return read;
@@ -82,7 +105,7 @@
   const openGraphImages = Array.from(document.querySelectorAll('meta[property="og:image"]'))
     .map((meta) => absolute(meta.getAttribute("content") || ""))
     .filter((value) => value);
-  const visibleText = (document.body ? document.body.innerText : "").slice(0, 100000);
+  const visibleText = cut(document.body ? document.body.innerText : "", 100000);
   // The dimensions and specifications sections, read from the DOM even while collapsed, since innerText leaves hidden
   // text out (decision 450): each heading, tab or toggle named for them, and the panel it opens.
   const blockTags = new Set(["P", "DIV", "LI", "TR", "DT", "DD", "H1", "H2", "H3", "H4", "H5", "H6", "SECTION", "UL", "OL",
@@ -111,7 +134,7 @@
     if (!panel) { panel = toggle.nextElementSibling; }
     if (panel && !panels.includes(panel)) { panels.push(panel); }
   });
-  const detailsText = panels.map(linesOf).join("\n").slice(0, 100000);
+  const detailsText = cut(panels.map(linesOf).join("\n"), 100000);
   // The choice a person made on the page before sending it (decision 542): each checked control with its group's
   // name, and the text around the product's name, where pages spell out the selection.
   const labelText = (control) => {
@@ -170,7 +193,7 @@
   const ours = (control) => scope.contains(control) && !showsOtherProducts(control);
   const selectedControls = [];
   const addControl = (group, value) => {
-    if (value && selectedControls.length < 40) { selectedControls.push({ group: group, value: value.slice(0, 200) }); }
+    if (value && selectedControls.length < 40) { selectedControls.push({ group: group, value: cut(value, 200) }); }
   };
   document.querySelectorAll('input[type="radio"]:checked, input[type="checkbox"]:checked').forEach((input) => {
     if (!ours(input) || (input.type === "checkbox" && !namedGroup(input))) { return; }
@@ -202,7 +225,7 @@
     let block = heading.parentElement;
     for (let level = 0; block && level < 3; level += 1, block = block.parentElement) {
       const lines = linesOf(block);
-      if (lines.split("\n").length >= 3) { titleBlockText = lines.slice(0, 2000); break; }
+      if (lines.split("\n").length >= 3) { titleBlockText = cut(lines, 2000); break; }
     }
   }
   const result = {
@@ -219,6 +242,8 @@
     selectedControls: selectedControls,
   };
   if (titleBlockText) { result.titleBlockText = titleBlockText; }
+  if (loadedModels.length > 0) { result.loadedModels = loadedModels; }
+  if (siteName) { result.siteName = cut(siteName, 200); }
   if (canonical && canonical.getAttribute("href")) { result.canonicalURL = absolute(canonical.getAttribute("href")); }
-  return JSON.stringify(result);
+  return JSON.stringify(result, (key, value) => (typeof value === "string" ? wellFormed(value) : value));
 })();

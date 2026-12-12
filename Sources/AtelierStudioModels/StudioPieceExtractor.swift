@@ -6,6 +6,7 @@
     import AtelierStudio
     import Foundation
     import FoundationModels
+    import os
 
     /// The piece extraction as the studio makes it: a model looked up in `ModelRegistry` by name, `PieceExtractor`'s
     /// one call counted against the launch's budget and in the ledger (`StudioCallBudget`, decisions 310 and 371), and
@@ -42,10 +43,19 @@
                 accounting: budget.accounting, classifyFailure: model.classifyFailure)
             if let refusal = result.refusal { throw .refused(refusal) }
             guard let proposal = result.proposal else {
-                throw .failed(result.record.failure?.message ?? "The model gave no answer.")
+                let failure = result.record.failure
+                // The whole reply goes to the log, never the sheet: a model answering in prose writes pages of it
+                // (decision 802).
+                Self.log.error(
+                    "Piece extraction with \(model.name, privacy: .public) failed: \(failure?.message ?? "no answer", privacy: .public)"
+                )
+                if failure?.kind == .answer { throw .unexpectedAnswer }
+                throw .failed(failure?.message ?? "The model gave no answer.")
             }
             return StudioPieceExtractor.formProposal(proposal)
         }
+
+        private static var log: Logger { Logger(subsystem: "com.buffaloak.Atelier", category: "extraction") }
 
         static func formProposal(_ proposal: PieceProposal) -> PieceFormProposal {
             func dimension(_ value: PieceProposal.Dimension?) -> PieceFormProposal.Dimension? {

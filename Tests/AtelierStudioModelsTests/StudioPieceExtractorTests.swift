@@ -85,6 +85,16 @@
             #expect(try await entries().map(\.outcome) == [.failed])
         }
 
+        /// An answer in prose in place of the fields is `unexpectedAnswer`, which carries none of the reply, and is
+        /// counted (decision 802).
+        @Test func aProseAnswerIsAnUnexpectedAnswer() async throws {
+            let model = ScriptedLanguageModel([.text("## Made-up reading\n\nThe loveseat is **64 inches** wide.")])
+            await #expect(throws: PieceExtractionError.unexpectedAnswer) {
+                _ = try await self.extractor(model).propose(from: Self.description, modelName: "scripted")
+            }
+            #expect(try await entries().count == 1)
+        }
+
         /// The ledger's past does not refuse a call: the cap is per launch.
         @Test func aFullLedgerStillAllowsACall() async throws {
             let ledger = BudgetLedger(url: ledgerURL, cap: nil)

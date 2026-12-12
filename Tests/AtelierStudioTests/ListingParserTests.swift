@@ -169,4 +169,61 @@ struct ListingParserTests {
         let listing = ListingParser.parse(try ListingParserTests.page("jsonld-product-3dmodel"))
         #expect(listing.swatches == nil)
     }
+
+    /// A model the page's viewer downloaded once its button was clicked is a page model, with the query kept for the
+    /// download, and the `blob:` address the viewer was given is not (decision 800).
+    @Test func aModelLoadedByTheViewerIsAPageModel() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("viewer-button"))
+        #expect(
+            listing.pageModels == [
+                PageModelLink(
+                    url: "https://models.example.com/jobs/made-up-stool/packaging/mesh.glb?version=1", format: .glb,
+                    source: .loadedByPage)
+            ])
+        #expect(!listing.notes.contains(ListingNotes.noPageModel))
+        #expect(
+            listing.notes.contains(
+                "The page showed its model only once its \"See in 3D\" button was clicked; Drawing Room clicked it."))
+    }
+
+    /// Only the formats the preparer takes are kept of the files the page downloaded, and a click that brought no model
+    /// says so (decision 800).
+    @Test func aClickThatBroughtNoModelSaysSo() throws {
+        var page = try ListingParserTests.page("viewer-button")
+        page.loadedModels = [
+            "https://models.example.com/made-up/stool.gltf", "https://models.example.com/made-up/a.reality",
+        ]
+        let listing = ListingParser.parse(page)
+        #expect(listing.pageModels.isEmpty)
+        #expect(listing.notes.contains("Drawing Room clicked the page's \"See in 3D\" button and no model arrived."))
+        #expect(listing.notes.contains(ListingNotes.noPageModel))
+    }
+
+    /// A file the page downloaded comes after the page's own links of its format (decision 800).
+    @Test func aLoadedModelRanksAfterThePagesOwnLinks() {
+        let loaded = PageModelLink(url: "https://models.example.com/a.glb", format: .glb, source: .loadedByPage)
+        let viewer = PageModelLink(url: "https://models.example.com/b.glb", format: .glb, source: .modelViewer)
+        let usdz = PageModelLink(url: "https://models.example.com/c.usdz", format: .usdz, source: .loadedByPage)
+        #expect(PageModelLink.preferred([loaded, viewer, usdz]) == [usdz, viewer, loaded])
+    }
+
+    /// A brand given as a code the site's name spells out reads as that name; a code nothing spells out, and a brand
+    /// that is no code, stay (decision 801).
+    @Test func aBrandCodeReadsAsTheSitesName() throws {
+        #expect(ListingParser.parse(try ListingParserTests.page("viewer-button")).maker == "Larkspur Supply")
+        #expect(ListingParser.spelledOut("ls", by: ["Larkspur Supply"]) == "Larkspur Supply")
+        #expect(ListingParser.spelledOut("LSC", by: ["Larkspur & Supply"]) == "LSC")
+        #expect(ListingParser.spelledOut("lasc", by: ["Larkspur & Supply Co"]) == "Larkspur & Supply Co")
+        #expect(ListingParser.spelledOut("mupc", by: ["MuPC"]) == "MuPC")
+        #expect(ListingParser.spelledOut("madeupco", by: ["Made Up Co"]) == "madeupco")
+        #expect(ListingParser.spelledOut("hx", by: ["Larkspur Supply"]) == "hx")
+        #expect(ListingParser.spelledOut("ls", by: []) == "ls")
+        #expect(ListingParser.spelledOut("Ls", by: ["Larkspur Supply"]) == "Ls")
+        #expect(ListingParser.spelledOut("Made-Up Works", by: ["Made Up Works"]) == "Made-Up Works")
+        var page = try ListingParserTests.page("viewer-button")
+        page.siteName = nil
+        #expect(ListingParser.parse(page).maker == "ls")
+        page.jsonLD.append(#"{"@type": "Organization", "name": "Larkspur Supply"}"#)
+        #expect(ListingParser.parse(page).maker == "Larkspur Supply")
+    }
 }

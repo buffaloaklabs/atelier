@@ -66,6 +66,31 @@ struct ListingQueueTests {
         #expect(receipt.message == "No product found on this page; sent it anyway")
     }
 
+    /// A reading whose text holds a lone surrogate escape, as a cut inside an emoji wrote it, is kept, the surrogate
+    /// read as U+FFFD; a whole pair and an escaped backslash before a `u` are left alone (decision 803).
+    @Test func aLoneSurrogateDoesNotRefuseThePage() throws {
+        let url = fixtureCatalog.root.appending(path: "listings/pages/ar-links.page.json")
+        var page = try JSONDecoder().decode(ProductPage.self, from: Data(contentsOf: url))
+        page.visibleText = "MADE-UP-PLACEHOLDER"
+        let json = String(decoding: try JSONEncoder().encode(page), as: UTF8.self)
+        let broken = json.replacingOccurrences(
+            of: "MADE-UP-PLACEHOLDER", with: #"Made-up \\ud83d text \ud83d\ude00 ends \ud83d"#)
+        #expect(broken.contains(#"ends \ud83d""#))
+        #expect(throws: (any Error).self) { try JSONDecoder().decode(ProductPage.self, from: Data(broken.utf8)) }
+        let receipt = try ListingQueue.send(
+            pageJSON: Data(broken.utf8), to: try temporaryDirectory(), now: Self.fixedDate)
+        let queued = try ContractCoding.decoder.decode(QueuedProductPage.self, from: Data(contentsOf: receipt.file))
+        #expect(queued.page.visibleText == "Made-up \\ud83d text \u{1F600} ends \u{FFFD}")
+        #expect(ProductPage.repairingLoneSurrogates(Data(#"\udc00\u0041"#.utf8)) == Data(#"\ufffd\u0041"#.utf8))
+    }
+
+    /// What the extension is told of a reading it cannot keep is one plain sentence, not the decoder's error.
+    @Test func anUnreadableReadingIsOnePlainSentence() {
+        #expect(
+            ListingQueueError.notAPage("DecodingError.dataCorrupted").description
+                == "The page's reading is not one Drawing Room understands.")
+    }
+
     @Test func sendRefusesWhatIsNotAWebPage() throws {
         let inbox = try temporaryDirectory()
         #expect(throws: ListingQueueError.notAWebPage) {
