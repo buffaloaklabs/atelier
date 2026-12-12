@@ -1,0 +1,113 @@
+import AtelierCore
+import Testing
+
+@testable import AtelierStudio
+
+/// The finish sheet's fields read as people type them (decision 766).
+struct FinishFormTests {
+    private func form(_ change: (inout FinishForm) -> Void) -> FinishForm {
+        var form = FinishForm(nil)
+        change(&form)
+        return form
+    }
+
+    @Test func formReadsLabAsTyped() throws {
+        let made = try form {
+            $0.l = " 52.3 "
+            $0.a = "-1.5"
+            $0.b = "20"
+        }.finish().get()
+        #expect(made.color == LabColor(l: 52.3, a: -1.5, b: 20))
+        #expect(made.source == .lab && made.kind == .paint)
+    }
+
+    @Test func formRefusesACommaDecimal() {
+        let result = form {
+            $0.l = "52,3"
+            $0.a = "0"
+            $0.b = "0"
+        }.finish()
+        #expect(result == .failure(.notANumber(field: "L*")))
+        #expect(FinishFormError.notANumber(field: "L*").description.contains("period"))
+    }
+
+    @Test func formReadsHexInEveryCase() throws {
+        let colors = try ["#f2efe6", "F2EFE6", " #F2EFE6 "].map { text in
+            try form {
+                $0.entry = .hex
+                $0.hex = text
+            }.finish().get()
+        }
+        #expect(colors.allSatisfy { $0 == colors[0] && $0.source == .hex })
+        #expect(colors[0].color == LabColor(srgbHex: "F2EFE6"))
+        for bad in ["#FFF", "#F2EFE", "#F2EFEG", "+F2EFE6", ""] {
+            let result = form {
+                $0.entry = .hex
+                $0.hex = bad
+            }.finish()
+            #expect(result == .failure(.hexNotSixDigits), "\(bad)")
+        }
+        #expect(FinishFormError.hexNotSixDigits.description == "Six hex digits, like #F2EFE6.")
+    }
+
+    @Test func formWithEmptyLabHasNoColor() throws {
+        let made = try form { $0.kind = .wood }.finish().get()
+        #expect(made == SurfaceFinish(kind: .wood, source: .lab))
+        #expect(made.shownColor == SurfaceKind.wood.defaultColor)
+        let partial = form {
+            $0.l = "50"
+            $0.b = " "
+        }
+        #expect(partial.finish() == .failure(.labIncomplete))
+        let dark = form {
+            $0.l = "101"
+            $0.a = "0"
+            $0.b = "0"
+        }
+        #expect(dark.finish() == .failure(.lightnessOutOfRange))
+    }
+
+    @Test func formNeedsASampleForPhoto() throws {
+        var photo = form { $0.entry = .photo }
+        #expect(photo.finish() == .failure(.noPhotoSample))
+        photo.sampled = LabColor(l: 80, a: 2, b: 9)
+        let made = try photo.finish().get()
+        #expect(made.color == LabColor(l: 80, a: 2, b: 9) && made.source == .photo)
+    }
+
+    @Test func anImportedFinishKeepsItsSource() throws {
+        let imported = SurfaceFinish(
+            kind: .wood, color: LabColor(l: 60, a: 7, b: 25), name: "Oak",
+            source: .imported(from: .magicPlan, value: "Hardwood"))
+        #expect(try FinishForm(imported).finish().get() == imported)
+        var changed = FinishForm(imported)
+        changed.name = "White oak"
+        let made = try changed.finish().get()
+        #expect(made.source == .lab && made.name == "White oak" && made.color == imported.color)
+    }
+
+    @Test func aFormOpenedOverAFinishGivesItBack() throws {
+        let finishes = [
+            SurfaceFinish(kind: .tile, color: LabColor(l: 82.5, a: -0.5, b: 2), lrv: 61.5, name: "Gray", source: .lab),
+            SurfaceFinish(kind: .paint, source: .lab),
+            SurfaceFinish(kind: .carpet, color: LabColor(l: 70, a: 3, b: 12), source: .photo),
+        ]
+        for finish in finishes {
+            #expect(try FinishForm(finish).finish().get() == finish)
+        }
+        let hex = try form {
+            $0.entry = .hex
+            $0.hex = "#F2EFE6"
+        }.finish().get()
+        let reopened = FinishForm(hex)
+        #expect(reopened.entry == .hex && reopened.hex == "#F2EFE6")
+        #expect(try reopened.finish().get() == hex)
+    }
+
+    @Test func lrvAndNameAreChecked() {
+        #expect(form { $0.lrv = "101" }.finish() == .failure(.lrvOutOfRange))
+        #expect(form { $0.lrv = "7,5" }.finish() == .failure(.notANumber(field: "LRV")))
+        #expect(form { $0.name = String(repeating: "x", count: 101) }.finish() == .failure(.nameTooLong))
+        #expect((try? form { $0.name = "  " }.finish().get())?.name == nil)
+    }
+}
