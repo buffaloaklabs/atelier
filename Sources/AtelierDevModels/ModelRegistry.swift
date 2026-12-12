@@ -6,8 +6,9 @@
 
     /// Maps a model name to a `ModelDescriptor`.
     ///
-    /// Names: `pcc` (Private Cloud Compute), `claude-code:<model-id>` and `codex:<model-id>` (the CLIs, billed to
-    /// subscriptions), and `claude-api:<model-id>` (the Claude API, which needs `ANTHROPIC_API_KEY`).
+    /// Names: `pcc` (Private Cloud Compute), `claude-code:<model-id>`, `codex:<model-id>` and `antigravity:<model-id>`
+    /// (the CLIs, billed to subscriptions), and `claude-api:<model-id>` (the Claude API, which needs
+    /// `ANTHROPIC_API_KEY`).
     public enum ModelRegistry {
         /// The Claude API models this build knows, by ID.
         static let claudeAPIModels: [String: ClaudeModel] = [
@@ -21,12 +22,16 @@
         static let fableFivePointTwo = ClaudeModel(
             id: "claude-fable-5-2", capabilities: ClaudeModel.fable5_1.capabilities)
 
-        /// Names worth listing: every form, with the latest model IDs. `claude-code:` and `codex:` accept other model
-        /// IDs too, such as the earlier ones recorded runs name.
+        /// Names worth listing: every form, with the latest model IDs. `claude-code:`, `codex:` and `antigravity:`
+        /// accept other model IDs too, such as the earlier ones recorded runs name, or a Gemini model at low effort
+        /// (`agy models` lists them). Gemini's high and medium efforts are both listed (decision 729).
         public static let knownNames: [String] =
             ["pcc"]
             + ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"].map { "claude-code:\($0)" }
             + ["codex:gpt-6-astra"]
+            + ["neon", "carbon", "hydrogen"].flatMap { family in
+                ["high", "medium"].map { "antigravity:gemini-4-\(family)-\($0)" }
+            }
             + claudeAPIModels.keys.sorted().map { "claude-api:\($0)" }
 
         /// The descriptor for `name`, or an error that says what to do instead.
@@ -51,6 +56,10 @@
             case "codex":
                 return ModelDescriptor(name: name, billing: .subscription, concurrency: 3) {
                     CodexLanguageModel(model: modelID)
+                }
+            case "antigravity":
+                return ModelDescriptor(name: name, billing: .subscription, concurrency: 2) {
+                    AntigravityLanguageModel(model: modelID)
                 }
             case "claude-api":
                 guard let model = claudeAPIModels[modelID] else {
@@ -77,8 +86,8 @@
         public var description: String {
             switch self {
             case .unknownName(let name):
-                "Unknown model '\(name)'. Use pcc, claude-code:<model-id>, codex:<model-id> or "
-                    + "claude-api:<model-id>; `atelier models` lists known names."
+                "Unknown model '\(name)'. Use pcc, claude-code:<model-id>, codex:<model-id>, "
+                    + "antigravity:<model-id> or claude-api:<model-id>; `atelier models` lists known names."
             case .unknownClaudeAPIModel(let id, let known):
                 "Unknown Claude API model '\(id)'. Known IDs: \(known.joined(separator: ", "))."
             case .missingAPIKey(let name):

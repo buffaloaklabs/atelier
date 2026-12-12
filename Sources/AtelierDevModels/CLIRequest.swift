@@ -114,6 +114,16 @@
             "you’ve hit your limit",
         ]
 
+        /// Lowercased phrases of an `agy` usage limit, matched in a failed result's error and on stderr. Seen in a real
+        /// eval run on 2026-12-11: "Individual quota reached. Please upgrade your subscription to increase your limit…"
+        /// (decision 717). The others are `agy` 1.5.29's own wordings, read from its binary and release notes: "You
+        /// have exhausted your quota on this model.", the `NON_RETRYABLE_QUOTA_EXCEEDED` status, and the "Quota
+        /// exhausted" its usage panel shows. "Quota" alone is not enough: "disc quota exceeded" is a full disk.
+        static let agyLimitPhrases = [
+            "quota reached", "you have exhausted your quota", "non_retryable_quota_exceeded", "quota exhausted",
+            "upgrade your subscription to increase your limit",
+        ]
+
         /// Whether `message` holds one of `phrases`, ignoring case.
         static func mentions(_ message: String, _ phrases: [String]) -> Bool {
             let text = message.lowercased()
@@ -131,6 +141,10 @@
             // A model that does not exist or is not available to this account.
             "not_found_error", "model_not_found", "may not exist or you may not have access",
             "does not exist or you do not have access",
+            // `agy` 1.5.29: a model ID it does not know or an effort that conflicts with it, a schema it refuses, and
+            // no sign-in.
+            "is not recognized as a known model", "invalid model selection", "invalid --json-schema",
+            "you are currently not signed in",
         ]
     }
 

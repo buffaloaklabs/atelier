@@ -191,7 +191,9 @@
         @Test func scriptUnsetsEveryRemovedVariableBeforeExec() throws {
             let script = SystemSubprocess.script
             let exec = try #require(script.range(of: "exec "))
-            for name in ClaudeCodeLanguageModel.removedVariables + CodexLanguageModel.removedVariables {
+            for name in ClaudeCodeLanguageModel.removedVariables + CodexLanguageModel.removedVariables
+                + AntigravityLanguageModel.removedVariables
+            {
                 let unset = try #require(script.range(of: "unset \(name)"), "\(name)")
                 #expect(unset.upperBound <= exec.lowerBound, "\(name)")
             }
@@ -206,6 +208,7 @@
             environment["ANTHROPIC_API_KEY"] = "sk-ant-test"
             environment["OPENAI_API_KEY"] = "sk-openai-test"
             environment["CLAUDE_CODE_ENTRYPOINT"] = "cli"
+            environment["GEMINI_API_KEY"] = "gemini-test"
             environment["ATELIER_TEST_MARKER"] = "kept"
             let output = try await SystemSubprocess().run(
                 executable: "/usr/bin/env", arguments: [], stdin: Data(), workingDirectory: nil,
@@ -217,6 +220,7 @@
             #expect(!names.contains("ANTHROPIC_API_KEY"))
             #expect(!names.contains("OPENAI_API_KEY"))
             #expect(!names.contains("CLAUDE_CODE_ENTRYPOINT"))
+            #expect(!names.contains("GEMINI_API_KEY"))
         }
 
         @Test func aFinishedAnswerIsReturnedWhenAHelperKeepsThePipesOpen() async throws {

@@ -75,7 +75,9 @@
         /// because the login shell's startup files run after the environment is set and could export them again. Then
         /// `exec "$0" "$@"` runs the tool with its arguments passed through untouched by the shell.
         static let script: String = {
-            let names = ClaudeCodeLanguageModel.removedVariables + CodexLanguageModel.removedVariables
+            let names =
+                ClaudeCodeLanguageModel.removedVariables + CodexLanguageModel.removedVariables
+                + AntigravityLanguageModel.removedVariables
             let unsets =
                 names.map { "unset \($0)" }
                 + ClaudeCodeLanguageModel.removedVariablePrefixes.map { "unset -m '\($0)*'" }
@@ -554,8 +556,8 @@
     /// The output of a finished CLI call to parse, or the error the call failed with.
     ///
     /// A CLI reports most failures in its output and then exits non-zero (the installed `claude` exits 1 on every error
-    /// result), so when stdout holds one of the `terminalEvents` the output is returned for the parser to classify,
-    /// whatever the exit status. Otherwise a non-zero exit fails the call:
+    /// result), so when stdout holds one of the `terminalEvents` (an event's `eventKey`, `type` for `claude` and
+    /// `codex` and `event` for `agy`) the output is returned for the parser to classify, whatever the exit status. Otherwise a non-zero exit fails the call:
     /// - 126 or 127 with no JSON events at all is the shell saying it could not run or find the command, a launch
     ///   failure that never reached the model;
     /// - no JSON events at all and a usage error on stderr (`rejectedArgumentPhrases`) is a CLI that refused its
@@ -566,10 +568,11 @@
     func checkedOutput(
         _ output: SubprocessOutput,
         terminalEvents: Set<String> = [],
+        eventKey: String = "type",
         limitPhrases: [String] = []
     ) throws -> Data {
         let events = jsonEvents(in: output.stdout)
-        if events.contains(where: { terminalEvents.contains($0["type"] as? String ?? "") }) { return output.stdout }
+        if events.contains(where: { terminalEvents.contains($0[eventKey] as? String ?? "") }) { return output.stdout }
         guard output.status == 0 else {
             let stderr = String(decoding: output.stderr, as: UTF8.self)
             let detail = stderr + String(decoding: output.stdout.suffix(1500), as: UTF8.self)
@@ -589,10 +592,14 @@
         return output.stdout
     }
 
-    /// How the CLIs start a usage error for an unknown flag: `claude` (commander) prints "error: unknown option '…'"
-    /// and `codex` (clap) "error: unexpected argument '…' found". Read from the installed binaries' strings (`claude`
-    /// 2.1.284, `codex` 0.153.4), not from a real failure.
-    let rejectedArgumentPhrases = ["error: unknown option '", "error: unexpected argument '"]
+    /// How the CLIs start a usage error for an unknown flag: `claude` (commander) prints "error: unknown option '…'",
+    /// `codex` (clap) "error: unexpected argument '…' found" and `agy` (Go's `flag`) "flag provided but not defined:
+    /// -…" or "flag needs an argument: -…". Read from the installed binaries' strings (`claude` 2.1.284, `codex`
+    /// 0.153.4) and from `agy` 1.5.29's answer to a made-up flag, not from a real failure.
+    let rejectedArgumentPhrases = [
+        "error: unknown option '", "error: unexpected argument '", "provided but not defined: -",
+        "flag needs an argument: -",
+    ]
 
     /// Each line of `output` that parses as a JSON object.
     func jsonEvents(in output: Data) -> [[String: Any]] {
