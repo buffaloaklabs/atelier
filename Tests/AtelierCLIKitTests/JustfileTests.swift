@@ -83,6 +83,20 @@
                 ])
         }
 
+        /// `just suggestions` runs the signed CLI's `suggestions` with each argument as given and the repo's playbook.
+        @Test(.enabled(if: JustfileTests.just != nil, "just is not on the path"))
+        func suggestionsRunsTheSignedCLI() throws {
+            let result = try run("suggestions", ["bakeoff", "judge", "--name", "a b"])
+            #expect(result.status == 0, "\(result.output)")
+            #expect(
+                result.output.hasPrefix("playbook=\(Self.root.appending(path: "Playbook").path)\n"), "\(result.output)")
+            let arguments = result.output.split(separator: "\n").filter { $0.hasPrefix("argument=") }
+            #expect(
+                arguments == [
+                    "argument=suggestions", "argument=bakeoff", "argument=judge", "argument=--name", "argument=a b",
+                ])
+        }
+
         /// `just mac-app` generates the app's project from `Apps/AtelierMac/project.yml`; printed, not run.
         @Test(.enabled(if: JustfileTests.just != nil, "just is not on the path"))
         func macAppGeneratesTheProject() throws {
