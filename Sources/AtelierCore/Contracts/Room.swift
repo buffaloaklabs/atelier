@@ -2,13 +2,15 @@ import Foundation
 
 /// A room as captured or hand-authored: the geometric truth that nothing in a design may move.
 public struct Room: Codable, Sendable, Equatable {
-    /// Version 2 adds `ceilingPeakHeight` (decision 364); a build that reads version 1 refuses a version-2 room. A
-    /// room is written at the lowest version that holds it (`schemaVersion(for:)`), so a flat room stays version 1.
-    public static let currentSchemaVersion = 2
+    /// Version 2 adds `ceilingPeakHeight` (decision 364) and version 3 `surfaces` (decision 761); a build refuses a
+    /// room newer than it reads. A room is written at the lowest version that holds it
+    /// (`schemaVersion(forPeak:surfaces:)`), so a flat room without finishes stays version 1.
+    public static let currentSchemaVersion = 3
 
-    /// The lowest version that holds a room with this peak: 2 when it has one, else 1.
-    public static func schemaVersion(forPeak peak: Double?) -> Int {
-        peak == nil ? 1 : 2
+    /// The lowest version that holds a room with this peak and these finishes: 3 with finishes, else 2 with a peak,
+    /// else 1.
+    public static func schemaVersion(forPeak peak: Double?, surfaces: RoomSurfaces?) -> Int {
+        surfaces != nil ? 3 : peak != nil ? 2 : 1
     }
 
     public var schemaVersion: Int
@@ -31,6 +33,9 @@ public struct Room: Codable, Sendable, Equatable {
     /// The door or passage people mostly come in by. When absent, the first door is the main entry, or the first
     /// passage when there is no door.
     public var mainEntryID: String?
+    /// What the floor and walls are finished in, as they are (decision 761); `nil` when nobody has said. Changed only
+    /// by an answer (`RoomAnswer.surfaces`). No rule, plan or prompt reads it; the USDZ export and the studio do.
+    public var surfaces: RoomSurfaces?
 
     public init(
         schemaVersion: Int? = nil,
@@ -44,9 +49,10 @@ public struct Room: Codable, Sendable, Equatable {
         fixedFeatures: [FixedFeature],
         provenance: CaptureProvenance,
         mainEntryID: String? = nil,
-        ceilingPeakHeight: Double? = nil
+        ceilingPeakHeight: Double? = nil,
+        surfaces: RoomSurfaces? = nil
     ) {
-        self.schemaVersion = schemaVersion ?? Room.schemaVersion(forPeak: ceilingPeakHeight)
+        self.schemaVersion = schemaVersion ?? Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces)
         self.id = id
         self.name = name
         self.roomType = roomType
@@ -58,6 +64,7 @@ public struct Room: Codable, Sendable, Equatable {
         self.provenance = provenance
         self.mainEntryID = mainEntryID
         self.ceilingPeakHeight = ceilingPeakHeight
+        self.surfaces = surfaces
     }
 
     /// The highest an opening's top may reach: the peak when there is one, else the ceiling.

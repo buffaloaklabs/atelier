@@ -59,7 +59,8 @@ struct SchemaUnionMessageTests {
     /// Every tagged union reports exactly as it did before `DoorSwing` became a `oneOf` (recorded from `main` at
     /// `d60d743`), with the four relations M2 added (`inRoom`, `inCorner`, `facesFocalPoint`, `seatedAt`) reported the
     /// same way. `setProfile` (decision 285) has no required field, so an `EditOperation` with no `type` now reports
-    /// only the missing `type`. `setPiece` (decision 306) is reported as every other case.
+    /// only the missing `type`. `setPiece` (decision 306) is reported as every other case, and `setSurfaces`
+    /// (decision 763), whose `surfaces` is optional, as `setProfile` is.
     @Test func taggedUnionsReportAsBefore() {
         #expect(unionMessageLines() == Self.recordedOnMain)
     }
@@ -105,10 +106,10 @@ struct SchemaUnionMessageTests {
         #"AlternativeScope {"type": "room"} -> "#,
         #"AlternativeScope {"type": "item", "extra": 1} -> /id: is required but missing | /extra: is not an allowed field"#,
         #"EditOperation {} -> /type: is required but missing"#,
-        #"EditOperation {"type": "bogus"} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative, resize, place, setProfile, setPiece"#,
+        #"EditOperation {"type": "bogus"} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative, resize, place, setProfile, setPiece, setSurfaces"#,
         #"EditOperation "text" -> : must be an object, not a string"#,
         #"EditOperation {"id": "x"} -> /type: is required but missing | /id: is not an allowed field"#,
-        #"EditOperation {"type": 3} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative, resize, place, setProfile, setPiece"#,
+        #"EditOperation {"type": 3} -> /type: must be one of: move, rotate, swap, add, remove, restyle, changeZoneIntent, lock, unlock, tryAlternative, resize, place, setProfile, setPiece, setSurfaces"#,
         #"EditOperation {"type": "move"} -> /itemID: is required but missing | /position: is required but missing"#,
         #"EditOperation {"type": "rotate"} -> /itemID: is required but missing | /yawDegrees: is required but missing"#,
         #"EditOperation {"type": "swap"} -> /constraint: is required but missing | /itemID: is required but missing"#,
@@ -123,6 +124,7 @@ struct SchemaUnionMessageTests {
         #"EditOperation {"type": "place"} -> /item: is required but missing"#,
         #"EditOperation {"type": "setProfile"} -> "#,
         #"EditOperation {"type": "setPiece"} -> /itemID: is required but missing"#,
+        #"EditOperation {"type": "setSurfaces"} -> "#,
         #"EditOperation {"type": "move", "extra": 1} -> /itemID: is required but missing | /position: is required but missing | /extra: is not an allowed field"#,
     ]
 }

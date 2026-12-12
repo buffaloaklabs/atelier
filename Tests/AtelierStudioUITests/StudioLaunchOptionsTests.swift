@@ -126,6 +126,41 @@
             }
         }
 
+        /// `--finishes` and `--finish-sheet` (decision 768).
+        @Test func finishFlagsParse() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--room", "living-rect", "--finishes", "/tmp/finishes.json", "--finish-sheet", "walls@wall-2",
+            ])
+            #expect(options.finishes == URL(fileURLWithPath: "/tmp/finishes.json"))
+            #expect(options.finishSheet == FinishSheetLaunch(target: .room, surface: .walls, wallID: "wall-2"))
+            for (text, sheet) in [
+                ("floor", FinishSheetLaunch(target: .room, surface: .floor)),
+                ("proposed-floor", FinishSheetLaunch(target: .layout, surface: .floor)),
+                ("proposed-walls", FinishSheetLaunch(target: .layout, surface: .walls)),
+            ] {
+                #expect(
+                    try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--finish-sheet", text]).finishSheet
+                        == sheet)
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finishes", "without --room")) {
+                try StudioLaunchOptions.parse(["app", "--finishes", "/tmp/finishes.json"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--finish-sheet", "without --room")) {
+                try StudioLaunchOptions.parse(["app", "--finish-sheet", "floor"])
+            }
+            for bad in ["ceiling", "floor@wall-2", "walls@", "Walls"] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--finish-sheet", bad)) {
+                    try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--finish-sheet", bad])
+                }
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--finishes")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--import", "/tmp/plan.xml", "--room", "living-rect",
+                    "--finishes", "/tmp/finishes.json",
+                ])
+            }
+        }
+
         @Test func parsesHideSidebar() throws {
             #expect(try StudioLaunchOptions.parse(["app", "--hide-sidebar"]).hidesSidebar)
             #expect(try !StudioLaunchOptions.parse(["app"]).hidesSidebar)

@@ -1,0 +1,145 @@
+import AtelierCore
+import Foundation
+
+/// The finish sheet's fields as a person types them, and the finish they make (decision 766). The color comes from
+/// one of three entries: L*a*b* typed as read from a color meter, six hex digits, or a sample of a photo. Numbers are
+/// read with `.` as the decimal point, whatever the Mac's region, and stored as typed: the only bounds are
+/// `LabColor`'s, so a reading is never rounded or moved into a range.
+public struct FinishForm: Sendable, Equatable {
+    /// Where the color is entered.
+    public enum Entry: String, CaseIterable, Sendable {
+        case lab, hex, photo
+    }
+
+    public var kind: SurfaceKind
+    public var entry: Entry
+    public var l: String
+    public var a: String
+    public var b: String
+    public var hex: String
+    public var name: String
+    public var lrv: String
+    /// The color sampled from a photo; the photo itself is not kept.
+    public var sampled: LabColor?
+    /// The finish the form was opened over, given back when an imported finish is saved unchanged.
+    public let original: SurfaceFinish?
+
+    /// A form over `finish`, or an empty one of paint.
+    public init(_ finish: SurfaceFinish?) {
+        original = finish
+        kind = finish?.kind ?? .paint
+        entry = .lab
+        l = ""
+        a = ""
+        b = ""
+        hex = ""
+        sampled = nil
+        name = finish?.name ?? ""
+        lrv = finish?.lrv.map(Self.text) ?? ""
+        guard let finish, let color = finish.color else { return }
+        switch finish.source {
+        case .hex:
+            entry = .hex
+            hex = Self.hex(of: color)
+        case .photo:
+            entry = .photo
+            sampled = color
+        case .lab, .imported:
+            l = Self.text(color.l)
+            a = Self.text(color.a)
+            b = Self.text(color.b)
+        }
+    }
+
+    /// The finish the fields make, or the first problem with them.
+    public func finish() -> Result<SurfaceFinish, FinishFormError> {
+        let color: LabColor?
+        let source: FinishSource
+        switch entry {
+        case .lab:
+            let fields = [("L*", l), ("a*", a), ("b*", b)].map { ($0.0, $0.1.trimmingCharacters(in: .whitespaces)) }
+            if fields.allSatisfy({ $0.1.isEmpty }) {
+                color = nil
+            } else {
+                if fields.contains(where: { $0.1.isEmpty }) { return .failure(.labIncomplete) }
+                var values: [Double] = []
+                for (field, text) in fields {
+                    guard let value = Self.number(text) else { return .failure(.notANumber(field: field)) }
+                    values.append(value)
+                }
+                guard (0...100).contains(values[0]) else { return .failure(.lightnessOutOfRange) }
+                color = LabColor(l: values[0], a: values[1], b: values[2])
+            }
+            source = .lab
+        case .hex:
+            let trimmed = hex.trimmingCharacters(in: .whitespaces)
+            let digits = trimmed.hasPrefix("#") ? trimmed.dropFirst() : Substring(trimmed)
+            guard digits.count == 6, digits.allSatisfy(\.isHexDigit), let parsed = LabColor(srgbHex: String(digits))
+            else { return .failure(.hexNotSixDigits) }
+            color = parsed
+            source = .hex
+        case .photo:
+            guard let sampled else { return .failure(.noPhotoSample) }
+            color = sampled
+            source = .photo
+        }
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmedName.count <= SurfaceFinish.maximumTextLength else { return .failure(.nameTooLong) }
+        let trimmedLRV = lrv.trimmingCharacters(in: .whitespaces)
+        var reflectance: Double?
+        if !trimmedLRV.isEmpty {
+            guard let value = Self.number(trimmedLRV) else { return .failure(.notANumber(field: "LRV")) }
+            guard (0...100).contains(value) else { return .failure(.lrvOutOfRange) }
+            reflectance = value
+        }
+        let made = SurfaceFinish(
+            kind: kind, color: color, lrv: reflectance, name: trimmedName.isEmpty ? nil : trimmedName, source: source)
+        if let original, case .imported = original.source, original.kind == made.kind, original.color == made.color,
+            original.lrv == made.lrv, original.name == made.name
+        {
+            return .success(original)
+        }
+        return .success(made)
+    }
+
+    /// `#RRGGBB` in capitals: the color's sRGB value, rounded to the nearest of 256 steps.
+    public static func hex(of color: LabColor) -> String {
+        let srgb = color.srgb
+        let channels = [srgb.red, srgb.green, srgb.blue].map { Int(($0 * 255).rounded()) }
+        return "#" + channels.map { String(format: "%02X", $0) }.joined()
+    }
+
+    /// A finite number written with `.` as the decimal point, else `nil`.
+    private static func number(_ text: String) -> Double? {
+        guard let value = Double(text), value.isFinite else { return nil }
+        return value
+    }
+
+    /// A number as a person would type it: `20`, not `20.0`.
+    private static func text(_ value: Double) -> String {
+        value == value.rounded() && abs(value) < 1e15 ? String(Int(value)) : String(value)
+    }
+}
+
+/// Why a finish form makes no finish, in words that name the form expected.
+public enum FinishFormError: Error, Equatable, CustomStringConvertible, Sendable {
+    case labIncomplete
+    case notANumber(field: String)
+    case lightnessOutOfRange
+    case hexNotSixDigits
+    case noPhotoSample
+    case lrvOutOfRange
+    case nameTooLong
+
+    public var description: String {
+        switch self {
+        case .labIncomplete: "Fill in L*, a* and b*, or leave all three empty for the kind's usual color."
+        case .notANumber(let field): "\(field) must be a number, like 52.3, with a period as the decimal point."
+        case .lightnessOutOfRange: "L* runs from 0 to 100."
+        case .hexNotSixDigits: "Six hex digits, like #F2EFE6."
+        case .noPhotoSample: "Drop a photo to sample its color."
+        case .lrvOutOfRange: "LRV runs from 0 to 100."
+        case .nameTooLong: "The name is longer than \(SurfaceFinish.maximumTextLength) characters."
+        }
+    }
+}

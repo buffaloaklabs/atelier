@@ -32,6 +32,7 @@ public enum ContractSchemas {
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
+            SurfaceFinish.self, WallFinish.self, RoomSurfaces.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -232,8 +233,9 @@ extension Room: SchemaDescribed {
                 "fixedFeatures": .array(items: FixedFeature.reference, minItems: nil),
                 "provenance": CaptureProvenance.reference,
                 "mainEntryID": .identifier,
+                "surfaces": RoomSurfaces.reference,
             ],
-            optional: ["mainEntryID", "ceilingPeakHeight"],
+            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces"],
             description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
     }
 }
@@ -366,9 +368,11 @@ extension Layout: SchemaDescribed {
                 "style": StyleDirection.reference,
                 "rationale": .text,
                 "provenance": LayoutProvenance.reference,
+                "proposedSurfaces": RoomSurfaces.reference,
             ],
-            optional: ["style", "rationale"],
-            description: "One design for a room: the items placed in it and the zones they serve.")
+            optional: ["style", "rationale", "proposedSurfaces"],
+            description: "One design for a room: the items placed in it and the zones they serve, and any floor and "
+                + "wall finishes it proposes instead of the room's.")
     }
 }
 
@@ -500,6 +504,7 @@ extension EditOperation: SchemaDescribed {
             .tagged(
                 Tag.setPiece.rawValue, ["itemID": .identifier, "piece": PieceAssignment.reference],
                 optional: ["piece"]),
+            .tagged(Tag.setSurfaces.rawValue, ["surfaces": RoomSurfaces.reference], optional: ["surfaces"]),
         ])
     }
 }
@@ -700,6 +705,7 @@ extension RoomAnswer: SchemaDescribed {
                 optional: ["sillHeight", "height"]),
             .tagged(Tag.ceilingHeight.rawValue, ["height": .positiveMeters]),
             .tagged(Tag.ceilingPeak.rawValue, ["height": .positiveMeters], optional: ["height"]),
+            .tagged(Tag.surfaces.rawValue, ["surfaces": RoomSurfaces.reference], optional: ["surfaces"]),
         ])
     }
 }
@@ -944,6 +950,58 @@ extension AppliedFinish: SchemaDescribed {
                 ]),
             ],
             description: "A finish applied to a piece's model on the Mac, and where its color came from.")
+    }
+}
+
+extension SurfaceFinish: SchemaDescribed {
+    public static let schemaName = "SurfaceFinish"
+    public static var jsonSchema: JSONSchema {
+        let label = JSONSchema.string(
+            enum: nil, pattern: "\\S", description: "1 to 100 characters after trimming; a label only.")
+        return .record(
+            [
+                "kind": .cases(of: SurfaceKind.self),
+                "color": LabColor.reference,
+                "lrv": .number(minimum: 0, maximum: 100, description: "Light reflectance value, 0 to 100."),
+                "name": label,
+                "source": .oneOf([
+                    .tagged(FinishSource.Tag.lab.rawValue),
+                    .tagged(FinishSource.Tag.hex.rawValue),
+                    .tagged(FinishSource.Tag.photo.rawValue),
+                    .tagged(
+                        FinishSource.Tag.imported.rawValue,
+                        ["from": .cases(of: ImportSource.self), "value": label]),
+                ]),
+            ],
+            optional: ["color", "lrv", "name"],
+            description:
+                "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means "
+                + "the kind's default), a light reflectance value, a label, and where the color came from.")
+    }
+}
+
+extension WallFinish: SchemaDescribed {
+    public static let schemaName = "WallFinish"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["wallID": .identifier, "finish": SurfaceFinish.reference],
+            description: "One wall's own finish, where it differs from the walls as a whole.")
+    }
+}
+
+extension RoomSurfaces: SchemaDescribed {
+    public static let schemaName = "RoomSurfaces"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "floor": SurfaceFinish.reference,
+                "walls": SurfaceFinish.reference,
+                "wallFinishes": .array(items: WallFinish.reference, minItems: nil),
+            ],
+            optional: ["floor", "walls", "wallFinishes"],
+            description:
+                "A room's floor and wall finishes: on a room what is there, on a layout what it proposes instead. "
+                + "`walls` covers every wall without its own entry in `wallFinishes`, which lists walls in wall order.")
     }
 }
 

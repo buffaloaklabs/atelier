@@ -210,7 +210,9 @@
             if repairProposal != nil || improvementProposal != nil || isRepairing || isImproving {
                 return "Close the Repair or Improve sheet first."
             }
-            if pieceSheet != nil || piecePicker != nil || showsStyleGallery { return "Close the open sheet first." }
+            if pieceSheet != nil || piecePicker != nil || showsStyleGallery || finishSheet != nil {
+                return "Close the open sheet first."
+            }
             if let block = designerSheetBlock(besides: own) { return block }
             if isAnswering { return "Wait for the answer to be written." }
             return nil
@@ -221,7 +223,7 @@
         private func designerSheetBlock(besides own: DesignerSheetKind?) -> String? {
             let isUp =
                 (designerSheet != nil && own != .designer) || (critiqueSheet != nil && own != .critique)
-                || showsModelCalls || showsCritiqueResult || sendState != nil
+                || showsModelCalls || showsCritiqueResult || sendState != nil || finishSheet != nil
             return isUp ? "Close the open sheet first." : nil
         }
 

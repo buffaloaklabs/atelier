@@ -190,3 +190,22 @@ struct ProjectStoreReplaceRoomTests {
             pread: POSIXCalls.system.pread, fsync: POSIXCalls.system.fsync, ftruncate: POSIXCalls.system.ftruncate)
     }
 }
+
+extension ProjectStoreReplaceRoomTests {
+    /// A finishes answer goes through the same compare-and-swap, at history version 5 (decision 763).
+    @Test func replaceRoomWritesASurfacesAnswer() throws {
+        let (directory, store, room) = try project()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let answer = RoomAnswer.surfaces(RoomSurfaces(floor: SurfaceFinish(kind: .wood, source: .lab)))
+        let answered = try room.answering(answer)
+        let line = HistoryEntry(timestamp: date, variant: "main", roomAnswer: answer, actor: .user)
+        try store.replaceRoom(with: answered, expecting: room, recording: line)
+        #expect(try store.room() == answered)
+        #expect(try store.room().schemaVersion == 3)
+        #expect(try store.history() == [line])
+        #expect(try store.history().first?.schemaVersion == 5)
+        #expect(throws: ProjectStoreError.roomChanged) {
+            try store.replaceRoom(with: try room.answering(.surfaces(nil)), expecting: room, recording: line)
+        }
+    }
+}

@@ -480,6 +480,31 @@ final class EditSessionTests {
         #expect(session.report == report)
         #expect(session.room.room.opening("window-2") != nil)
     }
+
+    // MARK: Proposed finishes (decision 766)
+
+    @Test func undoOfSetSurfacesRestoresTheProposal() throws {
+        var session = try openGood()
+        let report = session.report
+        let proposal = RoomSurfaces(
+            wallFinishes: [
+                WallFinish(wallID: "wall-3", finish: SurfaceFinish(kind: .paint, name: "Sage", source: .lab))
+            ])
+        _ = try requireApplied(try session.apply(.setSurfaces(proposal)))
+        #expect(session.layout.proposedSurfaces == proposal)
+        #expect(session.report == report)
+        #expect(session.undoName == "Proposed Finishes")
+        #expect(try store().layout(variant: "good").proposedSurfaces == proposal)
+        #expect(try session.undo())
+        #expect(session.layout.proposedSurfaces == nil)
+        #expect(session.redoName == "Proposed Finishes")
+        #expect(try store().layout(variant: "good").proposedSurfaces == nil)
+        let lines = try store().history()
+        #expect(lines.suffix(2).map(\.operation) == [.setSurfaces(proposal), .setSurfaces(nil)])
+        #expect(lines.suffix(2).allSatisfy { $0.schemaVersion == 5 })
+        #expect(try session.redo())
+        #expect(session.layout.proposedSurfaces == proposal)
+    }
 }
 
 /// Counts a test's write calls across threads.

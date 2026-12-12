@@ -42,22 +42,40 @@ public struct LabColor: Codable, Sendable, Equatable {
             blue: Double(value & 255) / 255)
     }
 
-    /// The sRGB value, each channel from 0 to 1, clamped where the color lies outside sRGB.
-    public var srgb: (red: Double, green: Double, blue: Double) {
+    /// The linear sRGB value, each channel from 0 to 1, clamped where the color lies outside sRGB: what
+    /// `UsdPreviewSurface` takes, where `srgb` is gamma-encoded for the screen.
+    public var linearSRGB: (red: Double, green: Double, blue: Double) {
         func finv(_ t: Double) -> Double { t * t * t > 216.0 / 24389.0 ? t * t * t : (116 * t - 16) * 27.0 / 24389.0 }
-        func gamma(_ value: Double) -> Double {
-            let clamped = min(1, max(0, value))
-            return clamped <= 0.0031308 ? clamped * 12.92 : 1.055 * pow(clamped, 1 / 2.4) - 0.055
-        }
+        func clamp(_ value: Double) -> Double { value.isFinite ? min(1, max(0, value)) : 0 }
         let fy = (l + 16) / 116
         let x = finv(fy + a / 500) * Self.white.x
         let y = finv(fy) * Self.white.y
         let z = finv(fy - b / 200) * Self.white.z
         return (
-            gamma(3.2404542 * x - 1.5371385 * y - 0.4985314 * z),
-            gamma(-0.9692660 * x + 1.8760108 * y + 0.0415560 * z),
-            gamma(0.0556434 * x - 0.2040259 * y + 1.0572252 * z)
+            clamp(3.2404542 * x - 1.5371385 * y - 0.4985314 * z),
+            clamp(-0.9692660 * x + 1.8760108 * y + 0.0415560 * z),
+            clamp(0.0556434 * x - 0.2040259 * y + 1.0572252 * z)
         )
+    }
+
+    /// The sRGB value, each channel from 0 to 1, clamped where the color lies outside sRGB: `linearSRGB` through the
+    /// sRGB transfer function.
+    public var srgb: (red: Double, green: Double, blue: Double) {
+        let linear = linearSRGB
+        return (Self.gamma(linear.red), Self.gamma(linear.green), Self.gamma(linear.blue))
+    }
+
+    /// The sRGB transfer function of a linear channel from 0 to 1.
+    static func gamma(_ value: Double) -> Double {
+        value <= 0.0031308 ? value * 12.92 : 1.055 * pow(value, 1 / 2.4) - 0.055
+    }
+
+    /// Problems with the color, each with its JSON Pointer path under `path`: a lightness outside 0 to 100, or an
+    /// `a` or `b` that is not finite.
+    func check(at path: String, into issues: inout IssueList) {
+        if !(0...100).contains(l) { issues.add("\(path)/l", "is \(l), not from 0 to 100") }
+        if !a.isFinite { issues.add("\(path)/a", "is not a finite number") }
+        if !b.isFinite { issues.add("\(path)/b", "is not a finite number") }
     }
 }
 
@@ -97,9 +115,7 @@ public struct AppliedFinish: Codable, Sendable, Equatable {
         if optionValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             issues.add("\(path)/optionValue", "is empty")
         }
-        if !(0...100).contains(color.l) { issues.add("\(path)/color/l", "is \(color.l), not from 0 to 100") }
-        if !color.a.isFinite { issues.add("\(path)/color/a", "is not a finite number") }
-        if !color.b.isFinite { issues.add("\(path)/color/b", "is not a finite number") }
+        color.check(at: "\(path)/color", into: &issues)
     }
 }
 

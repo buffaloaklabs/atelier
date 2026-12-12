@@ -235,3 +235,51 @@ struct RoomAnswerTests {
         }
     }
 }
+
+/// `RoomAnswer.surfaces`: the room's finishes set and cleared as an answer (decision 763).
+struct RoomSurfacesAnswerTests {
+    static let oak = SurfaceFinish(kind: .wood, source: .lab)
+    static let green = SurfaceFinish(kind: .paint, color: LabColor(l: 55, a: -20, b: 15), source: .hex)
+
+    @Test func surfacesAnswerSetsAndClears() throws {
+        let room = try Samples.room.validated()
+        let before = try ContractCoding.encoder.encode(room)
+        let set = try room.answering(.surfaces(RoomSurfaces(floor: Self.oak)))
+        #expect(set.surfaces == RoomSurfaces(floor: Self.oak))
+        #expect(set.schemaVersion == 3)
+        for clear in [RoomSurfaces?.none, RoomSurfaces()] {
+            let cleared = try set.answering(.surfaces(clear))
+            #expect(cleared.surfaces == nil)
+            #expect(cleared.schemaVersion == 1)
+            #expect(try ContractCoding.encoder.encode(cleared) == before)
+        }
+        var peaked = room
+        peaked.ceilingPeakHeight = 3.2
+        #expect(
+            try peaked.answering(.surfaces(RoomSurfaces(floor: Self.oak))).answering(.surfaces(nil)).schemaVersion == 2)
+    }
+
+    @Test func surfacesAnswerNamingAnUnknownWallIsInvalid() throws {
+        let room = try Samples.room.validated()
+        #expect(
+            throws: RoomAnswerError.invalid([
+                ValidationIssue(path: "/surfaces/wallFinishes/0/wallID", problem: "names unknown wall 'wall-9'")
+            ])
+        ) {
+            try room.answering(
+                .surfaces(RoomSurfaces(wallFinishes: [WallFinish(wallID: "wall-9", finish: Self.green)])))
+        }
+    }
+
+    @Test func surfacesAnswerRoundTripsAndMatchesItsSchema() throws {
+        for answer in [RoomAnswer.surfaces(RoomSurfaces(walls: Self.green)), .surfaces(nil)] {
+            let data = try ContractCoding.encoder.encode(answer)
+            #expect(try ContractCoding.decoder.decode(RoomAnswer.self, from: data) == answer)
+            #expect(
+                JSONSchemaValidator.validate(
+                    data, against: RoomAnswer.jsonSchema, definitions: ContractSchemas.definitions
+                )
+                .isEmpty)
+        }
+    }
+}

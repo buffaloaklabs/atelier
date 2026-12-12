@@ -204,6 +204,11 @@ mac-app-shots:
         shot living-rect-compare --fixture-house "$house" --room living-rect --layout good --compare-all --rule primaryWalkway
         shot living-l-shaped-style --fixture-house "$house" --room living-l-shaped --layout style-classical-symmetry --reference style-none
         shot living-rect-room-type --fixture-house "$house" --room living-rect --layout good --room-type unspecified
+        # Floor and wall finishes (decision 768): the inspector's rows, the walls' sheet with wall-4 highlighted, and
+        # the layout's proposed walls, over made-up finishes.
+        shot living-rect-finishes --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json"
+        shot living-rect-finish-sheet --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet walls@wall-4
+        shot living-rect-proposed-finishes --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet proposed-walls@wall-3
         # The views nearest the design boards: one hard failure and two soft with the chair selected; the owner's
         # dark screenshot; soft failures only.
         shot living-rect-board --fixture-house "$house" --room living-rect --layout chair-in-door-swing --select-item armchair-1

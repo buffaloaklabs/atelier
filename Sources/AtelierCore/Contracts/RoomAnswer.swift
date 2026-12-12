@@ -26,6 +26,9 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     /// Sets the room's highest point under a vault (decision 364), or clears it with `nil`. At least the ceiling, and
     /// at least the top of the highest opening.
     case ceilingPeak(Double?)
+    /// Sets the room's floor and wall finishes (decision 763), or clears them with `nil`; an empty `RoomSurfaces` is
+    /// stored as `nil`. Not a gap. No ⌘Z: a finish is undone by answering again.
+    case surfaces(RoomSurfaces?)
 
     /// The door height `addWayIn` offers: 6′ 8″, a standard door, not a rule threshold (decision 351).
     public static let standardDoorHeight = 2.032
@@ -33,12 +36,12 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
     public static let highestCeiling = 10.0
 
     private enum CodingKeys: String, CodingKey {
-        case type, openingID, kind, swing, wallID, offset, width, height, featureID, sillHeight
+        case type, openingID, kind, swing, wallID, offset, width, height, featureID, sillHeight, surfaces
     }
 
     enum Tag: String, Codable, CaseIterable {
         case mainEntry, door, addWayIn, confirmWall, confirmOpening, confirmFixedFeature, measurement, ceilingHeight
-        case ceilingPeak
+        case ceilingPeak, surfaces
     }
 
     public init(from decoder: any Decoder) throws {
@@ -70,6 +73,7 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
                 height: try optionalNumber(.height))
         case .ceilingHeight: self = .ceilingHeight(try number(.height))
         case .ceilingPeak: self = .ceilingPeak(try optionalNumber(.height))
+        case .surfaces: self = .surfaces(try container.decodeIfPresent(RoomSurfaces.self, forKey: .surfaces))
         }
     }
 
@@ -113,6 +117,9 @@ public enum RoomAnswer: Codable, Sendable, Equatable {
         case .ceilingPeak(let height):
             try container.encode(Tag.ceilingPeak, forKey: .type)
             try container.encodeIfPresent(height, forKey: .height)
+        case .surfaces(let surfaces):
+            try container.encode(Tag.surfaces, forKey: .type)
+            try container.encodeIfPresent(surfaces, forKey: .surfaces)
         }
     }
 }
@@ -259,7 +266,10 @@ extension Room {
                 }
             }
             room.ceilingPeakHeight = peak
-            room.schemaVersion = Room.schemaVersion(forPeak: peak)
+            room.schemaVersion = Room.schemaVersion(forPeak: peak, surfaces: room.surfaces)
+        case .surfaces(let surfaces):
+            room.surfaces = surfaces?.nonEmpty
+            room.schemaVersion = Room.schemaVersion(forPeak: room.ceilingPeakHeight, surfaces: room.surfaces)
         }
         return room
     }

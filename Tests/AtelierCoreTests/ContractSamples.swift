@@ -32,6 +32,26 @@ enum Samples {
         ]
     )
 
+    /// `room` with a floor, walls and one wall of its own, every kind of source among them (decision 761).
+    static let roomWithSurfaces: Room = {
+        var copy = room
+        copy.surfaces = RoomSurfaces(
+            floor: SurfaceFinish(
+                kind: .wood, lrv: 30, name: "White oak", source: .imported(from: .magicPlan, value: "Hardwood")),
+            walls: SurfaceFinish(
+                kind: .paint, color: LabColor(l: 94.2, a: -0.4, b: 3.1), lrv: 88, name: "Made-up White", source: .lab),
+            wallFinishes: [
+                WallFinish(
+                    wallID: "wall-2",
+                    finish: SurfaceFinish(kind: .tile, color: LabColor(l: 70, a: -12, b: 8), source: .photo)),
+                WallFinish(
+                    wallID: "wall-4",
+                    finish: SurfaceFinish(kind: .paint, color: LabColor(l: 50, a: -20, b: 10), source: .hex)),
+            ])
+        copy.schemaVersion = 3
+        return copy
+    }()
+
     static let style = StyleDirection(
         name: "Warm modern",
         palette: Palette(
@@ -69,6 +89,21 @@ enum Samples {
         style: style,
         rationale: "A sample that uses every optional field.",
         provenance: LayoutProvenance(path: .direct, model: "sample-model", createdAt: date))
+
+    /// `layout` proposing a floor and one wall of its own (decision 762).
+    static let layoutWithProposals: Layout = {
+        var copy = layout
+        copy.proposedSurfaces = RoomSurfaces(
+            floor: SurfaceFinish(
+                kind: .carpet, color: LabColor(l: 70, a: 3, b: 12), name: "Made-up Wool", source: .photo),
+            wallFinishes: [
+                WallFinish(
+                    wallID: "wall-3",
+                    finish: SurfaceFinish(kind: .paint, color: LabColor(l: 52, a: -18, b: 14), lrv: 21, source: .lab))
+            ])
+        copy.schemaVersion = 2
+        return copy
+    }()
 
     static let range = LengthRange(min: 0.4, max: 0.5)
 
@@ -141,6 +176,8 @@ enum Samples {
             piece: PieceAssignment(
                 pieceID: "harbor-sofa", kind: .sofa, size: ItemSize(width: 2.134, depth: 0.94, height: 0.838))),
         .setPiece(itemID: "sofa-1", piece: nil),
+        .setSurfaces(RoomSurfaces(floor: SurfaceFinish(kind: .tile, source: .lab))),
+        .setSurfaces(nil),
     ]
 
     static let house = HouseManifest(name: "Maple Street", rooms: ["living", "primary-bedroom", "office-2"])

@@ -1,0 +1,67 @@
+import AtelierCore
+import Foundation
+
+/// The words the inspector and the finish sheet show for finishes (decision 766).
+public enum FinishText {
+    /// Under every chip and in the sheet: the screen and the export only approximate a color.
+    public static let approximate = "Colors on screen and in the export are approximate."
+
+    /// Under the L*a*b* entry.
+    public static let labNote =
+        "CIELAB under illuminant D65 with the 2° observer. A Nix reading taken in that setting is entered as it reads."
+
+    /// Under the photo entry.
+    public static let photoNote =
+        "A photo carries the room's light and the camera's white balance, so a white wall under warm bulbs "
+        + "photographs cream."
+
+    /// A kind in words: "Paint", "Wood".
+    public static func kind(_ kind: SurfaceKind) -> String {
+        switch kind {
+        case .paint: "Paint"
+        case .wood: "Wood"
+        case .tile: "Tile"
+        case .carpet: "Carpet"
+        case .concrete: "Concrete"
+        case .other: "Other"
+        }
+    }
+
+    /// A finish beside its chip: "Wood · White oak", "Paint", or "Not set".
+    public static func chip(_ finish: SurfaceFinish?) -> String {
+        guard let finish else { return "Not set" }
+        guard let name = finish.name else { return kind(finish.kind) }
+        return "\(kind(finish.kind)) · \(name)"
+    }
+
+    /// The walls' finish, and how many walls have their own: "Paint · Chantilly Lace · 2 walls differ", "1 wall
+    /// differs", or "Each wall its own" when every wall has one.
+    public static func walls(_ surfaces: RoomSurfaces?, wallCount: Int) -> String {
+        let differing = surfaces?.wallFinishes.count ?? 0
+        if differing > 0, differing >= wallCount { return "Each wall its own" }
+        let base = surfaces?.walls
+        let differs = differing == 1 ? "1 wall differs" : "\(differing) walls differ"
+        switch (base, differing) {
+        case (nil, 0): return chip(nil)
+        case (nil, _): return differs
+        case (let base?, 0): return chip(base)
+        case (let base?, _): return "\(chip(base)) · \(differs)"
+        }
+    }
+
+    /// A proposed finish: "As the room" when the layout proposes none, the chip's words with "same as the room" when
+    /// it proposes what the room has.
+    public static func proposed(_ finish: SurfaceFinish?, room: SurfaceFinish?) -> String {
+        guard let finish else { return "As the room" }
+        return finish == room ? "\(chip(finish)) · same as the room" : chip(finish)
+    }
+
+    /// The proposed walls: "As the room" when the layout proposes nothing for them, else `walls(_:wallCount:)` of
+    /// the proposal, with "same as the room" when it matches the room's walls.
+    public static func proposedWalls(_ proposal: RoomSurfaces?, room: RoomSurfaces?, wallCount: Int) -> String {
+        guard let proposal, proposal.walls != nil || !proposal.wallFinishes.isEmpty else { return "As the room" }
+        let text = walls(proposal, wallCount: wallCount)
+        let same = proposal.walls == room?.walls && proposal.wallFinishes == (room?.wallFinishes ?? [])
+        return same ? "\(text) · same as the room" : text
+    }
+}

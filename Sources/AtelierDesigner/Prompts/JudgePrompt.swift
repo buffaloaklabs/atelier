@@ -75,8 +75,9 @@ public enum JudgePrompt {
     /// set to its new ID and no rationale; every zone renamed `zone-<n>` (in order of purpose, then of the zones'
     /// order in `layout`), with every item's zone and every focal point on an item renamed to match; the items in
     /// order of their new IDs' numbering; the layout named "Layout <letter>" with ID `layout-<letter>`, no rationale,
-    /// no style, and a provenance that names no model, no profile and no critique.
+    /// no style, no proposed finishes (decision 765), and a provenance that names no model, no profile and no critique.
     public static func canonical(_ layout: Layout, letter: String) -> Layout {
+        let layout = layout.withoutProposedSurfaces()
         let items = layout.items.sorted { a, b in
             (a.kind.rawValue, a.position.x, a.position.z, a.yawDegrees, a.id)
                 < (b.kind.rawValue, b.position.x, b.position.z, b.yawDegrees, b.id)

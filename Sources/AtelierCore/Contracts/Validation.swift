@@ -89,14 +89,30 @@ extension Room {
             issues.add("/mainEntryID", "names unknown door or passage '\(mainEntryID)'")
         }
 
+        surfaces?.check(at: "/surfaces", walls: walls, into: &issues)
+        if let surfaces, polygon != nil {
+            let rebuiltIDs = Set(rebuiltWalls.map(\.id))
+            let writtenIDs = Set(walls.map(\.id))
+            for (index, entry) in surfaces.wallFinishes.enumerated()
+            where writtenIDs.contains(entry.wallID) && !rebuiltIDs.contains(entry.wallID) {
+                issues.add(
+                    "/surfaces/wallFinishes/\(index)/wallID",
+                    "names wall '\(entry.wallID)', which is no longer a wall of the room once its outline is "
+                        + "normalized")
+            }
+        }
+
         guard let polygon else { return (self, issues.items) }
         var room = self
-        // Written at the lowest version that holds it (decision 364), once a too-new version has been reported.
+        // Written at the lowest version that holds it (decisions 364 and 761), once a too-new version has been
+        // reported.
         if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
-            room.schemaVersion = Room.schemaVersion(forPeak: ceilingPeakHeight)
+            room.schemaVersion = Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces)
         }
         room.outline = polygon.vertices
         room.walls = rebuiltWalls
+        // Each finish stays on the wall it names, in the rebuilt walls' order (decision 761).
+        room.surfaces = surfaces?.sorted(by: rebuiltWalls)
         room.openings = movedOpenings
         room.fixedFeatures = features
         return (room, issues.items)
@@ -340,7 +356,8 @@ private struct WallPlacement {
 // MARK: - Layout
 
 extension Layout {
-    /// This layout checked against `room` (which must already be validated). A valid layout comes back unchanged.
+    /// This layout checked against `room` (which must already be validated). A valid layout comes back unchanged, but
+    /// for its `schemaVersion`, lowered to the lowest that holds it (decision 762).
     ///
     /// Reports duplicate IDs, sizes that are not greater than zero, non-finite numbers, a yaw outside [0, 360), zone
     /// IDs and focal points that name nothing, a zone whose focal point is one of its own seats, a layout made for
@@ -403,8 +420,13 @@ extension Layout {
             }
         }
 
+        proposedSurfaces?.check(at: "/proposedSurfaces", walls: room.walls, into: &issues)
+
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
-        return self
+        // Written at the lowest version that holds it (decision 762).
+        var layout = self
+        layout.schemaVersion = Layout.schemaVersion(forProposedSurfaces: proposedSurfaces)
+        return layout
     }
 }
 

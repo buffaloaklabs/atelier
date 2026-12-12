@@ -141,4 +141,20 @@ struct LayoutDiffTests {
         #expect(
             LayoutDiff.operations(from: try good(), to: after) == [.setPiece(itemID: "ceiling-light-1", piece: light)])
     }
+
+    /// A changed proposal is a `setSurfaces`, last, after a `setProfile` (decision 766).
+    @Test func diffEmitsSetSurfacesWhenProposalsDiffer() throws {
+        let before = try good()
+        let proposal = RoomSurfaces(floor: SurfaceFinish(kind: .wood, name: "White oak", source: .lab))
+        var after = before
+        after.proposedSurfaces = proposal
+        #expect(LayoutDiff.operations(from: before, to: after) == [.setSurfaces(proposal)])
+        #expect(LayoutDiff.operations(from: after, to: before) == [.setSurfaces(nil)])
+        #expect(LayoutDiff.operations(from: after, to: after).isEmpty)
+        after.provenance.profileID = "japandi"
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [
+                .setProfile(profileID: "japandi"), .setSurfaces(proposal),
+            ])
+    }
 }

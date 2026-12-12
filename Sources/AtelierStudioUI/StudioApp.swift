@@ -394,6 +394,24 @@
                     await model.setRoomType(roomType)
                 }
             }
+            if options.finishes != nil || options.finishSheet != nil {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    await model.waitForVariants()
+                    if let url = options.finishes {
+                        do {
+                            try await model.applyFinishScript(StudioLaunchOptions.FinishScript.read(from: url))
+                        } catch {
+                            model.notice = .init(message: "The finishes could not be read: \(error)")
+                        }
+                    }
+                    if let sheet = options.finishSheet {
+                        model.openFinishSheet(sheet.target, sheet.surface)
+                        model.finishSheet?.selectedWallID = sheet.wallID
+                    }
+                }
+            }
             if options.styleGallery {
                 let previous = pendingEdit
                 pendingEdit = Task {

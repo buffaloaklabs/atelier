@@ -130,6 +130,19 @@
             .background {
                 Color.clear.sheet(isPresented: $model.showsGenerationSettings) { GenerationSettingsSheet(model: model) }
             }
+            // The finish sheet, the room's or the layout's floor or walls (decision 768).
+            .background {
+                Color.clear.sheet(isPresented: finishSheetPresented) {
+                    if let state = model.finishSheet {
+                        if let room = model.session?.room.room {
+                            FinishSheet(model: model, state: state, room: room, start: state.start)
+                        } else {
+                            // The layout closed under the sheet: say so, with a way out (decision 768).
+                            FinishSheetGone(model: model)
+                        }
+                    }
+                }
+            }
             // Delete Room…'s confirmation, from a room's row or the File menu (decision 722).
             .background {
                 Color.clear.modifier(RoomDeletionDialog(model: model))
@@ -150,6 +163,10 @@
         /// The sidebar pane's widths: 170 to 240 points, 236 ideally, while it shows, and nothing while it is collapsed.
         static func sidebarWidth(showing: Bool) -> (minimum: CGFloat, ideal: CGFloat, maximum: CGFloat) {
             showing ? (170, 236, 240) : (0, 0, 0)
+        }
+
+        private var finishSheetPresented: Binding<Bool> {
+            Binding(get: { model.finishSheet != nil }, set: { if !$0 { model.closeFinishSheet() } })
         }
 
         private var renameHousePresented: Binding<Bool> {

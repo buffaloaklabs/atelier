@@ -95,9 +95,10 @@ public enum CritiquePrompt {
         return (instructions, PromptSection.render(sections))
     }
 
-    /// The candidate's layout as `ContractCoding.encoder` writes it.
+    /// The candidate's layout as `ContractCoding.encoder` writes it, without the finishes it proposes: no prompt
+    /// shows a finish (decision 765).
     static func placement(_ layout: Layout) -> String {
-        guard let data = try? ContractCoding.encoder.encode(layout) else { return "{}" }
+        guard let data = try? ContractCoding.encoder.encode(layout.withoutProposedSurfaces()) else { return "{}" }
         return String(decoding: data, as: UTF8.self)
     }
 

@@ -127,6 +127,10 @@
         internal(set) var houseName: String
         /// The rename sheet's starting name while it is up; `nil` otherwise (decision 417).
         var houseRename: String?
+        /// The finish sheet's target while it is up; `nil` otherwise (decision 767).
+        var finishSheet: FinishSheetState?
+        /// Whether a room's finishes are being written to `room.json` (decision 767).
+        var isWritingFinishes = false
         /// Whether a new name is being written to `house.json`; Add to House waits for it (decision 418).
         var isRenamingHouse = false
         /// Why the last rename was refused, shown in the rename sheet itself (decision 417).
@@ -736,6 +740,7 @@
             cancelImprovement()
             dismissImprovement()
             cancelFindingRoom()
+            closeFinishSheet()
             // Compare All follows the room: its table is built again for the room selected.
             let comparing = mode == .compareAll
             if comparing { leaveCompareAll() }
@@ -766,6 +771,7 @@
             cancelImprovement()
             dismissImprovement()
             cancelFindingRoom()
+            closeFinishSheet()
             if mode == .compareAll { leaveCompareAll() }
             openRoom = nil
             selectedRoom = nil
@@ -817,6 +823,8 @@
             cancelImprovement()
             dismissImprovement()
             cancelFindingRoom()
+            // The finish sheet's forms belong to the layout it opened over (decision 768).
+            closeFinishSheet()
             let key = StudioModel.key(openRoom.slug, name)
             if sessions[key] == nil {
                 do {
@@ -836,9 +844,9 @@
 
         /// Edits the layout `offset` places after the active one in the strip's order, wrapping around: the Layout
         /// menu's Next Layout (1) and Previous Layout (-1). Nothing while the room's layouts are being evaluated, with
-        /// fewer than two, during a drag, in Compare All, or while the style gallery is up.
+        /// fewer than two, during a drag, in Compare All, or while the style gallery or the finish sheet is up.
         func selectAdjacentVariant(_ offset: Int) {
-            guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery else { return }
+            guard variants.count > 1, !isDragging, mode == .edit, !showsStyleGallery, finishSheet == nil else { return }
             let names = variants.map(\.id)
             guard let active = activeVariant, let index = names.firstIndex(of: active) else {
                 selectVariant(names[0])
@@ -1500,6 +1508,7 @@
         var canRepair: Bool {
             session != nil && !isRepairing && repairProposal == nil && !isImproving && improvementProposal == nil
                 && !isDragging && mode == .edit && !showsStyleGallery && sendState == nil && !isFindingRoom
+                && finishSheet == nil
         }
 
         /// Whether Improve may start, on the same terms as `canRepair`.
@@ -1807,6 +1816,17 @@
             reloadRooms()
         }
 
+        /// `layout` without its proposed finishes and, when `reference` is given, with `reference`'s provenance but its
+        /// own profile: what an undo or a redo can change that a score reads.
+        nonisolated static func scoredPart(of layout: Layout, like reference: Layout? = nil) -> Layout {
+            var part = layout.withoutProposedSurfaces()
+            if let reference {
+                part.provenance = reference.provenance
+                part.provenance.profileID = layout.provenance.profileID
+            }
+            return part
+        }
+
         private func finish(
             _ result: Result<EditOutcome?, EditSessionError>, before: EditSession, after: EditSession
         ) {
@@ -1820,8 +1840,13 @@
                 lastDelta = delta
                 notice = nil
             case .success(nil):
-                // An undo or a redo: what changed, when anything did.
-                guard before.layout != after.layout else { return }
+                // An undo or a redo: what changed, when anything did. A proposal of finishes changes no score, so a
+                // change of it alone, with the provenance every commit stamps, leaves the last change shown (decision
+                // 767).
+                guard
+                    StudioModel.scoredPart(of: before.layout)
+                        != StudioModel.scoredPart(of: after.layout, like: before.layout)
+                else { return }
                 lastDelta = ReportDelta(before: before.report, after: after.report)
                 notice = nil
             case .failure(let error):

@@ -19,6 +19,44 @@ enum Palette {
     static let ceiling = Color(red: 0.96, green: 0.96, blue: 0.95)
     static let feature = Color(red: 0.60, green: 0.60, blue: 0.62)
 
+    /// How rough a surface of `kind` is drawn (decision 764): made-up starting values, changeable, one per kind, since
+    /// the owner chooses no sheen. A surface without a finish keeps roughness 1.
+    static func roughness(of kind: SurfaceKind) -> Double {
+        switch kind {
+        case .paint: 0.9
+        case .wood: 0.6
+        case .tile: 0.4
+        case .carpet: 1.0
+        case .concrete: 0.8
+        case .other: 1.0
+        }
+    }
+
+    /// How a surface is drawn: its linear color and its roughness. Two finishes that differ only in name or source
+    /// look the same, and share a material.
+    struct Look: Equatable, Sendable {
+        var color: Color
+        var roughness: Double
+
+        /// A finish's look: its color (or its kind's default) in linear sRGB, and its kind's roughness; `fallback`
+        /// with roughness 1 when there is no finish.
+        init(_ finish: SurfaceFinish?, fallback: Color) {
+            guard let finish else {
+                self.init(color: fallback, roughness: 1)
+                return
+            }
+            let linear = finish.shownColor.linearSRGB
+            self.init(
+                color: Color(red: linear.red, green: linear.green, blue: linear.blue),
+                roughness: Palette.roughness(of: finish.kind))
+        }
+
+        init(color: Color, roughness: Double) {
+            self.color = color
+            self.roughness = roughness
+        }
+    }
+
     /// A group of kinds that share a color. The cases' order is the order of their materials in the file.
     enum Group: String, CaseIterable, Sendable {
         case seating, tables, storage, beds, rugs, lighting, plants, screens, decor, other
