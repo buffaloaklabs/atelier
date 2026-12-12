@@ -1,7 +1,9 @@
 import ArgumentParser
 import AtelierCore
+import AtelierDesigner
 import AtelierEvals
 import Foundation
+import FoundationModels
 
 #if os(macOS)
     import AtelierListing
@@ -28,7 +30,10 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 Amazon.com; the owner downloads them and abo-images-small) and writes everything under \
                 suggestions/bakeoff/. Nothing from ABO reaches the studio or the catalog (decision 780).
                 """,
-            subcommands: [Count.self, Sample.self]
+            subcommands: [
+                Count.self, Sample.self, Page.self, ImportLabels.self, Prints.self, Judge.self, Report.self,
+                Synthesize.self,
+            ]
         )
 
         public init() {}
@@ -39,6 +44,12 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             switch command {
             case let count as Count: try count.execute(console: console)
             case let sample as Sample: try sample.execute(console: console)
+            case let page as Page: try page.execute(console: console)
+            case let importLabels as ImportLabels: try importLabels.execute(console: console)
+            case let judge as Judge: try await judge.execute(console: console)
+            case let prints as Prints: try prints.execute(console: console)
+            case let report as Report: try report.execute(console: console)
+            case let synthesize as Synthesize: try synthesize.execute(console: console)
             default: throw ArgumentParser.ValidationError("Name a bake-off command.")
             }
         }
@@ -67,6 +78,32 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 console.error("The bake-off reads ABO only on macOS.")
                 throw ExitCode(2)
             #endif
+        }
+
+        /// The profiles the bake-off judges and labels against: the playbook's, with the owner's override, then the
+        /// personal profile when there is one, loaded as `atelier design` loads them. Exit 2 when it does not load.
+        static func profiles(console: Console) throws -> [DesignProfile] {
+            do throws(PlaybookError) {
+                let playbook = try PlaybookCommand.load(CommandEnvironment.current.variables)
+                return playbook.profiles + (playbook.personal.map { [$0] } ?? [])
+            } catch {
+                console.error(error.description)
+                throw ExitCode(2)
+            }
+        }
+
+        /// The sample in `folder`; exit 2 when there is none yet.
+        static func sample(_ folder: BakeoffFolder, console: Console) throws -> BakeoffSample {
+            guard FileManager.default.fileExists(atPath: folder.sample.path) else {
+                console.error("There is no sample at \(folder.sample.path) yet; run `bakeoff sample` first.")
+                throw ExitCode(2)
+            }
+            do {
+                return try BakeoffSample.load(folder)
+            } catch {
+                console.error("The sample at \(folder.sample.path) does not read: \(error.localizedDescription)")
+                throw ExitCode(1)
+            }
         }
 
         /// `atelier suggestions bakeoff count`.
@@ -180,6 +217,346 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 }
                 console.output("Throughput set: \(throughput.count) listings.")
                 console.output("Wrote \(folder.sample.path) and \(folder.throughput.path), and the photos.")
+            }
+        }
+
+        /// `atelier suggestions bakeoff page`.
+        public struct Page: AsyncParsableCommand {
+            public static let configuration = CommandConfiguration(
+                commandName: "page",
+                abstract: "Write a labeling page for the owner.",
+                discussion: """
+                    Writes suggestions/bakeoff/label-<set>.html, which shows the set's products from the sample with \
+                    their photos and keeps each label in the browser; "Export labels" downloads labels.json for \
+                    `bakeoff import-labels`. The pilot is the first 20; the rest, the next 100, waits until all 20 \
+                    pilot labels are imported. Exit 0; 2 without a sample or before the pilot is labeled.
+                    """
+            )
+
+            @Option(help: "The set: pilot, rest, or attributes (with --run).")
+            var set: String = LabelingSet.pilot.rawValue
+
+            @Option(help: "The run whose attributes the attributes set checks.")
+            var run: String?
+
+            public init() {}
+
+            public func run() async throws { try execute(console: .standard) }
+
+            func execute(console: Console) throws {
+                guard let labelingSet = LabelingSet(rawValue: set) else {
+                    throw ArgumentParser.ValidationError("--set must be pilot, rest or attributes, not '\(set)'.")
+                }
+                let folder = Bakeoff.folder
+                let sample = try Bakeoff.sample(folder, console: console)
+                let profiles = try Bakeoff.profiles(console: console)
+                do throws(LabelingPageError) {
+                    let url = try LabelingPage.write(
+                        sample: sample, set: labelingSet, profiles: profiles, folder: folder, run: run)
+                    console.output("Wrote \(url.path). Open it in a browser to label the products.")
+                } catch {
+                    console.error(error.description)
+                    switch error {
+                    case .pilotNotLabeled, .runNotJudged: throw ExitCode(2)
+                    case .unwritable: throw ExitCode(1)
+                    }
+                }
+            }
+        }
+
+        /// `atelier suggestions bakeoff import-labels`.
+        public struct ImportLabels: AsyncParsableCommand {
+            public static let configuration = CommandConfiguration(
+                commandName: "import-labels",
+                abstract: "Import the labels a labeling page exported.",
+                discussion: """
+                    Keeps the newer label of each product and every earlier label the file lacks, in \
+                    suggestions/bakeoff/labels.json; prints how many were added, replaced and unchanged. Refuses the \
+                    whole file when it names a product outside the sample or a profile that is not loaded. Exit 0; 1 \
+                    when it is refused; 2 without a sample.
+                    """
+            )
+
+            @Argument(help: "The labels.json the page exported.")
+            var file: String
+
+            public init() {}
+
+            public func run() async throws { try execute(console: .standard) }
+
+            func execute(console: Console) throws {
+                let folder = Bakeoff.folder
+                let sample = try Bakeoff.sample(folder, console: console)
+                let profiles = try Bakeoff.profiles(console: console)
+                do throws(BakeoffLabelsError) {
+                    let summary = try BakeoffLabels.import(
+                        from: URL(fileURLWithPath: file), into: folder, sample: sample,
+                        profileIDs: Set(profiles.map(\.id)))
+                    let labels = (try? BakeoffLabels.load(folder)) ?? [:]
+                    let pilot = sample.products.filter {
+                        LabelingSet.pilot.orders.contains($0.labelOrder)
+                            && labels[$0.listing.itemID]?.hasStyleLabel == true
+                    }.count
+                    console.output(
+                        "\(summary.added) added, \(summary.replaced) replaced, \(summary.unchanged) unchanged. "
+                            + "\(labels.values.filter(\.hasStyleLabel).count) products labeled, \(pilot) of 20 in the pilot."
+                    )
+                } catch {
+                    console.error(error.description)
+                    throw ExitCode(1)
+                }
+            }
+        }
+
+        /// `atelier suggestions bakeoff judge`.
+        public struct Judge: AsyncParsableCommand, Sendable {
+            public static let configuration = CommandConfiguration(
+                commandName: "judge",
+                abstract: "Judge a set's products' style with one arm, resumably.",
+                discussion: """
+                    Arms: photo-and-text and text-only run on pcc, through the signed CLI (`just suggestions …`); \
+                    on-device runs on the on-device model. Sets: sample (the 240), throughput (the unlabeled set) \
+                    and repeat (the sample's first 40, judged again at least 20 hours after the arm's sample run \
+                    ended). Each call is a line in suggestions/bakeoff/runs/<name>/calls.jsonl and each judgment in \
+                    judgments.jsonl; the ledger gets one summary per run of the command. A throttle waits 60 s, \
+                    doubling to 960 s, and three in a row at 960 s stop the pass; run it again with the same name to \
+                    resume. Ctrl-C stops it, counting the calls made. Exit 0 when it ends, finished or at a limit; 3 \
+                    when throttled; 130 when interrupted; 2 on a usage error.
+                    """
+            )
+
+            @Option(help: "The arm: photo-and-text, text-only or on-device.")
+            var arm: String
+
+            @Option(help: "The model: pcc, or on-device for the on-device arm.")
+            var model: String
+
+            @Option(help: "The set: sample, throughput or repeat.")
+            var set: String
+
+            @Option(help: "The run's name; the same name resumes it.")
+            var name: String
+
+            @Option(help: "How many calls at once.")
+            var concurrency: Int = 1
+
+            @Option(help: "Stop after this many calls.")
+            var limit: Int?
+
+            @Option(help: "Stop after this many hours.")
+            var hours: Double?
+
+            public init() {}
+
+            public func run() async throws {
+                try await Interrupt.cancelingOnSignal { try await execute(console: .standard) }
+            }
+
+            func execute(console: Console) async throws {
+                guard let arm = BakeoffArm(rawValue: arm) else {
+                    throw ArgumentParser.ValidationError(
+                        "--arm must be photo-and-text, text-only or on-device, not '\(self.arm)'.")
+                }
+                guard let set = BakeoffSet(rawValue: set) else {
+                    throw ArgumentParser.ValidationError(
+                        "--set must be sample, throughput or repeat, not '\(self.set)'.")
+                }
+                let expected = arm == .onDevice ? "on-device" : "pcc"
+                guard model == expected else {
+                    throw ArgumentParser.ValidationError("The \(arm.rawValue) arm runs on \(expected), not \(model).")
+                }
+                guard concurrency >= 1, limit.map({ $0 >= 1 }) ?? true, hours.map({ $0 > 0 }) ?? true else {
+                    throw ArgumentParser.ValidationError("--concurrency, --limit and --hours must be positive.")
+                }
+                guard !name.isEmpty, !name.contains("/"), !name.hasPrefix(".") else {
+                    throw ArgumentParser.ValidationError("--name must be a plain folder name, not '\(name)'.")
+                }
+                let environment = CommandEnvironment.current
+                let folder = Bakeoff.folder
+                guard FileManager.default.fileExists(atPath: folder.sample.path) else {
+                    console.error("There is no sample at \(folder.sample.path) yet; run `bakeoff sample` first.")
+                    throw ExitCode(2)
+                }
+                let profiles = try Bakeoff.profiles(console: console)
+                let descriptor = try environment.descriptor(model)
+                let languageModel: any LanguageModel
+                do {
+                    languageModel = try descriptor.make()
+                } catch {
+                    console.error("\(model) could not be made: \(error)")
+                    throw ExitCode(2)
+                }
+                let pass = BakeoffPass(
+                    folder: folder, name: name, arm: arm, set: set, model: languageModel, modelName: descriptor.name,
+                    billing: descriptor.billing, concurrency: concurrency, profiles: profiles,
+                    ledger: try environment.ledger(cap: nil), limit: limit,
+                    maximumDuration: hours.map { .seconds($0 * 3600) })
+                let summary: BakeoffPassSummary
+                do {
+                    summary = try await pass.run()
+                } catch let error as BakeoffPassError {
+                    console.error(error.description)
+                    throw ExitCode(2)
+                }
+                let failures = summary.failed.sorted { $0.key.rawValue < $1.key.rawValue }
+                    .map { "\($0.value) \($0.key.rawValue)" }.joined(separator: ", ")
+                console.output(
+                    "\(name): \(summary.calls) calls, \(summary.succeeded) judged, "
+                        + "\(failures.isEmpty ? "no failures" : failures); \(summary.remaining) products left. "
+                        + "Status: \(summary.status.rawValue).")
+                switch summary.status {
+                case .finished, .stoppedAtLimit, .stoppedAtTime, .incomplete: return
+                case .throttled: throw ExitCode(3)
+                case .interrupted: throw ExitCode(130)
+                }
+            }
+        }
+
+        /// `atelier suggestions bakeoff prints`.
+        public struct Prints: AsyncParsableCommand {
+            public static let configuration = CommandConfiguration(
+                commandName: "prints",
+                abstract: "Make Vision feature prints of the sample's photos, for the taste arm.",
+                discussion: """
+                    Writes suggestions/bakeoff/prints.json: per sampled product, the feature print of its photo at a \
+                    pinned Vision request revision. Local and free: no model call. Exit 0; 1 when it cannot be \
+                    written; 2 without a sample.
+                    """
+            )
+
+            public init() {}
+
+            public func run() async throws { try execute(console: .standard) }
+
+            func execute(console: Console) throws {
+                #if os(macOS)
+                    let folder = Bakeoff.folder
+                    let sample = try Bakeoff.sample(folder, console: console)
+                    var prints: [String: [Float]] = [:]
+                    var failed = 0
+                    for listing in sample.products.map(\.listing) {
+                        if let print = try? FeaturePrinter.print(of: folder.photo(of: listing)) {
+                            prints[listing.itemID] = print
+                        } else {
+                            failed += 1
+                        }
+                    }
+                    do {
+                        try folder.write(
+                            BakeoffPrints(revision: FeaturePrinter.revision, prints: prints), to: folder.prints)
+                    } catch {
+                        console.error("The prints could not be written: \(error.localizedDescription)")
+                        throw ExitCode(1)
+                    }
+                    console.output("\(prints.count) photos printed, \(failed) failed. Wrote \(folder.prints.path).")
+                #else
+                    console.error("Feature prints need Vision, on macOS.")
+                    throw ExitCode(2)
+                #endif
+            }
+        }
+
+        /// `atelier suggestions bakeoff report`.
+        public struct Report: AsyncParsableCommand {
+            public static let configuration = CommandConfiguration(
+                commandName: "report",
+                abstract: "Write the bake-off's report: counts, rates and intervals only.",
+                discussion: """
+                    Reads the sample, the owner's labels, every run under suggestions/bakeoff/runs/ and the prints, \
+                    and prints the report as Markdown, or writes it to --output. It names no product: only counts, \
+                    rates, kinds, profile IDs and run names. Exit 0; 2 without a sample.
+                    """
+            )
+
+            @Option(help: "Write the report here instead of printing it.")
+            var output: String?
+
+            public init() {}
+
+            public func run() async throws { try execute(console: .standard) }
+
+            func execute(console: Console) throws {
+                let folder = Bakeoff.folder
+                _ = try Bakeoff.sample(folder, console: console)
+                let profiles = try Bakeoff.profiles(console: console)
+                let markdown: String
+                do {
+                    markdown = BakeoffReport.markdown(try BakeoffResults.compute(folder: folder, profiles: profiles))
+                } catch {
+                    console.error("The bake-off's files could not be read: \(error.localizedDescription)")
+                    throw ExitCode(1)
+                }
+                if let output {
+                    do {
+                        try Data(markdown.utf8).write(to: URL(fileURLWithPath: output), options: .atomic)
+                    } catch {
+                        console.error("\(output) could not be written: \(error.localizedDescription)")
+                        throw ExitCode(1)
+                    }
+                    console.output("Wrote \(output).")
+                } else {
+                    console.output(markdown)
+                }
+            }
+        }
+
+        /// `atelier suggestions bakeoff synthesize`.
+        public struct Synthesize: AsyncParsableCommand {
+            public static let configuration = CommandConfiguration(
+                commandName: "synthesize",
+                abstract: "Write a made-up ABO folder, to try the bake-off without the owner's data.",
+                discussion: """
+                    Writes <output>/datasets/abo/ as the owner's unpacks: made-up listings of eight kinds with styles, \
+                    sizes and drawn photos, and a few that cannot be sampled. Point ATELIER_DATA_DIR at <output> to \
+                    run the other bake-off commands over it. Exit 0; 2 when the folder holds an ABO folder already.
+                    """
+            )
+
+            @Option(help: "The data directory to write into.")
+            var output: String
+
+            public init() {}
+
+            public func run() async throws { try execute(console: .standard) }
+
+            func execute(console: Console) throws {
+                #if os(macOS)
+                    let abo = URL(fileURLWithPath: output).appending(path: "datasets/abo")
+                    guard !FileManager.default.fileExists(atPath: abo.path) else {
+                        console.error("\(abo.path) exists; choose an empty folder.")
+                        throw ExitCode(2)
+                    }
+                    let kinds: [(type: String, name: String)] = [
+                        ("SOFA", "Sofa"), ("RUG", "Area Rug"), ("BED", "Platform Bed"), ("CHAIR", "Dining Chair"),
+                        ("CHAIR", "Accent Chair"), ("TABLE", "Coffee Table"), ("TABLE", "End Table"),
+                        ("LAMP", "Floor Lamp"), ("TABLE", "Dining Table"),
+                    ]
+                    let styles = ["Mid-Century Modern", "Bohemian", "Japandi", "Traditional", "Modern", "Rustic"]
+                    var listings: [SyntheticABOFolder.Listing] = []
+                    for (kindIndex, kind) in kinds.enumerated() {
+                        for index in 0..<36 {
+                            listings.append(
+                                .init(
+                                    itemID: String(format: "B0MADE%02d%02d", kindIndex, index),
+                                    name: "Made-Up \(kind.name) No. \(index)", productType: kind.type,
+                                    styles: index % 3 == 0 ? [] : [styles[(index / 3) % styles.count]],
+                                    inches: (30 + Double(index % 7) * 6, 20 + Double(index % 5) * 4, 30)))
+                        }
+                    }
+                    listings.append(
+                        .init(itemID: "B0MADENOPIC", name: "Made-Up Unseen Sofa", productType: "SOFA", photo: .noRow))
+                    listings.append(.init(itemID: "B0MADESHOE", name: "Made-Up Sneaker", productType: "SHOES"))
+                    do {
+                        try SyntheticABOFolder.write(listings, to: abo)
+                    } catch {
+                        console.error("The made-up folder could not be written: \(error.localizedDescription)")
+                        throw ExitCode(1)
+                    }
+                    console.output("Wrote \(listings.count) made-up listings to \(abo.path).")
+                #else
+                    console.error("The made-up ABO folder is written only on macOS.")
+                    throw ExitCode(2)
+                #endif
             }
         }
     }

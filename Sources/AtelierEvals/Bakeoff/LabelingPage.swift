@@ -1,0 +1,342 @@
+import AtelierCore
+import AtelierDesigner
+import Foundation
+
+/// Which of the sample's products a labeling page shows (decision 783).
+public enum LabelingSet: String, Sendable, CaseIterable {
+    /// The first twenty by `labelOrder`, across every kind: whether the task is workable.
+    case pilot
+    /// The other hundred, once the pilot's twenty are imported.
+    case rest
+    /// The first forty a run judged, each with the judge's attributes, marked right or wrong (decision 786).
+    case attributes
+
+    /// The `labelOrder`s the set covers.
+    public var orders: Range<Int> {
+        switch self {
+        case .pilot: 0..<20
+        case .rest: 20..<120
+        case .attributes: 0..<40
+        }
+    }
+
+    /// How long the set takes, from the suggestions design (section 4).
+    var estimate: String {
+        switch self {
+        case .pilot: "about 20 to 30 minutes"
+        case .rest: "about 1.5 to 2 hours"
+        case .attributes: "about 10 to 15 minutes"
+        }
+    }
+}
+
+public enum LabelingPageError: Error, Equatable, CustomStringConvertible {
+    /// `rest` waits until every pilot product has a style label.
+    case pilotNotLabeled(missing: Int)
+    /// The attribute check needs a run that has judged products.
+    case runNotJudged(name: String)
+    case unwritable(path: String, reason: String)
+
+    public var description: String {
+        switch self {
+        case .pilotNotLabeled(let missing):
+            "The pilot's labels are not all imported (\(missing) of 20 missing). Label the pilot page, export, run "
+                + "`bakeoff import-labels`, and review the pilot before the rest."
+        case .runNotJudged(let name):
+            "The run \(name) has judged nothing yet; run `bakeoff judge --name \(name)` before checking its attributes."
+        case .unwritable(let path, let reason): "The page could not be written to \(path): \(reason)"
+        }
+    }
+}
+
+/// The owner's labeling page (decision 783): one self-contained HTML file in the eval rating page's pattern (decision
+/// 74), written beside the photos as `suggestions/bakeoff/label-<set>.html`. Per product its photo, name, brand, kind
+/// and size in feet and inches; one choice of the profiles by title or "None of these", one of three taste marks, and
+/// notes. Labels are kept in the browser's `localStorage` as each is given, and "Export labels" downloads
+/// `labels.json` for `bakeoff import-labels`. It names no absolute path: photos are relative.
+public enum LabelingPage {
+    /// The page for `set`, from `sample`, offering `profiles` in order.
+    /// With `set` `attributes`, only the products `attributes` holds a judgment of, each shown with it.
+    public static func render(
+        sample: BakeoffSample, set: LabelingSet, profiles: [DesignProfile], attributes: [String: StyleJudgment] = [:]
+    ) -> String {
+        let products = sample.products.filter {
+            set.orders.contains($0.labelOrder) && (set != .attributes || attributes[$0.listing.itemID] != nil)
+        }
+        .sorted { $0.labelOrder < $1.labelOrder }
+        var html = """
+            <!DOCTYPE html>
+            <html lang="en-US">
+            <head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Drawing Room bake-off: label the \(set.rawValue) set</title>
+            <style>\(style)</style>
+            </head>
+            <body data-sample="\(sample.seed)" data-set="\(set.rawValue)">
+            <header>
+            <h1>Label the \(set.rawValue) set</h1>
+            <p class="summary">\(products.count) products, \(set.estimate). <span id="done">0 of \(products.count) \
+            labeled</span>. <button id="export" type="button">Export labels</button></p>
+            <p>\(set == .attributes ? attributeIntro : styleIntro) Labels are kept in this browser as you go. Press <strong>Export \
+            labels</strong> to download <code>labels.json</code>, then import it with \
+            <code>just suggestions bakeoff import-labels &lt;labels.json&gt;</code>.</p>
+            <details class="guide"><summary>The styles</summary><dl>
+
+            """
+        for profile in profiles {
+            html += "<dt>\(escape(profile.title))</dt><dd>\(escape(profile.summary))</dd>\n"
+        }
+        html += "</dl></details>\n</header>\n<main>\n"
+        for product in products {
+            if set == .attributes, let judgment = attributes[product.listing.itemID] {
+                html += attributeCard(product, judgment: judgment)
+            } else {
+                html += card(product, profiles: profiles)
+            }
+        }
+        html += "</main>\n<script>\(script)</script>\n</body>\n</html>\n"
+        return html
+    }
+
+    static let styleIntro =
+        "For each product, choose the one style it fits best, or <strong>None of these</strong>, and whether you "
+        + "would consider it for your home."
+
+    static let attributeIntro =
+        "For each product, say whether the judge's materials, visual weight, legs and ornament are right, all of "
+        + "them, or wrong."
+
+    /// One product's card for the attribute check: what the judge said, and Right or Wrong.
+    static func attributeCard(_ product: BakeoffSample.Product, judgment: StyleJudgment) -> String {
+        let listing = product.listing
+        let item = escape(listing.itemID)
+        let photo = escape("photos/\(BakeoffFolder.photoFileName(of: listing))")
+        let materials = judgment.materials.isEmpty ? "none named" : judgment.materials.joined(separator: ", ")
+        let legs =
+            switch judgment.legs {
+            case .exposed: "exposed legs"
+            case .plinthOrSkirted: "a plinth or skirt"
+            case .none: "no legs"
+            }
+        let ornament =
+            switch judgment.ornament {
+            case .none: "no ornament"
+            case .some: "some ornament"
+            case .much: "much ornament"
+            }
+        let said =
+            "Materials: \(materials) · \(judgment.visualWeight.rawValue) visual weight · \(legs) · \(ornament)"
+        return [
+            "<article class=\"product\" data-item=\"\(item)\">",
+            "<img src=\"\(photo)\" alt=\"\" loading=\"lazy\">",
+            "<div class=\"about\">",
+            "<h2>\(escape(listing.name ?? "Unnamed product"))</h2>",
+            "<p class=\"meta\">\(escape(listing.brand ?? "No brand")) · \(escape(words(product.kind)))</p>",
+            "<p class=\"judged\">\(escape(said))</p>",
+            "<fieldset><legend>The judge's attributes</legend>",
+            "<label><input type=\"radio\" name=\"right-\(item)\" value=\"true\"> <span>Right</span></label>",
+            "<label><input type=\"radio\" name=\"right-\(item)\" value=\"false\"> <span>Wrong</span></label>",
+            "</fieldset>",
+            "</div>",
+            "</article>",
+        ].joined(separator: "\n") + "\n"
+    }
+
+    /// One product's card.
+    static func card(_ product: BakeoffSample.Product, profiles: [DesignProfile]) -> String {
+        let listing = product.listing
+        let item = escape(listing.itemID)
+        let photo = escape("photos/\(BakeoffFolder.photoFileName(of: listing))")
+        var lines: [String] = []
+        lines.append("<article class=\"product\" data-item=\"\(item)\">")
+        lines.append("<img src=\"\(photo)\" alt=\"\" loading=\"lazy\">")
+        lines.append("<div class=\"about\">")
+        lines.append("<h2>\(escape(listing.name ?? "Unnamed product"))</h2>")
+        lines.append(
+            "<p class=\"meta\">\(escape(listing.brand ?? "No brand")) · \(escape(words(product.kind))) · \(size(listing.size))</p>"
+        )
+        lines.append("<fieldset><legend>Fits best</legend>")
+        for profile in profiles {
+            lines.append(
+                "<label><input type=\"radio\" name=\"fit-\(item)\" value=\"\(escape(profile.id))\"> "
+                    + "<span>\(escape(profile.title))</span></label>")
+        }
+        lines.append(
+            "<label><input type=\"radio\" name=\"fit-\(item)\" value=\"\(LabelExport.noneOfThese)\"> "
+                + "<span>None of these</span></label>")
+        lines.append("</fieldset>")
+        lines.append("<fieldset><legend>For your home</legend>")
+        for (taste, title) in [
+            (Taste.wouldConsider, "Would consider"), (.neutral, "Neutral"), (.wouldNot, "Would not"),
+        ] {
+            lines.append(
+                "<label><input type=\"radio\" name=\"taste-\(item)\" value=\"\(taste.rawValue)\"> "
+                    + "<span>\(title)</span></label>")
+        }
+        lines.append("</fieldset>")
+        lines.append("<label class=\"notes\">Notes <textarea rows=\"2\"></textarea></label>")
+        lines.append("</div>")
+        lines.append("</article>")
+        return lines.joined(separator: "\n") + "\n"
+    }
+
+    /// Writes the page for `set` into `folder` and returns its address. `rest` is refused until every pilot product
+    /// has a style label imported.
+    /// `attributes` needs `run`, a run that has judged products, and shows its judgments.
+    @discardableResult
+    public static func write(
+        sample: BakeoffSample, set: LabelingSet, profiles: [DesignProfile], folder: BakeoffFolder, run: String? = nil
+    ) throws(LabelingPageError) -> URL {
+        var attributes: [String: StyleJudgment] = [:]
+        if set == .attributes {
+            let name = run ?? ""
+            let lines = (try? BakeoffCallLog(folder: folder.run(named: name)).judgments()) ?? []
+            for line in lines where attributes[line.itemID] == nil { attributes[line.itemID] = line.judgment }
+            if name.isEmpty || attributes.isEmpty { throw .runNotJudged(name: name) }
+        }
+        if set == .rest {
+            let labels = (try? BakeoffLabels.load(folder)) ?? [:]
+            let missing = sample.products.filter {
+                LabelingSet.pilot.orders.contains($0.labelOrder) && labels[$0.listing.itemID]?.hasStyleLabel != true
+            }.count
+            if missing > 0 { throw .pilotNotLabeled(missing: missing) }
+        }
+        let url = folder.page(set.rawValue)
+        do {
+            try FileManager.default.createDirectory(at: folder.root, withIntermediateDirectories: true)
+            try Data(render(sample: sample, set: set, profiles: profiles, attributes: attributes).utf8)
+                .write(to: url, options: .atomic)
+        } catch {
+            throw .unwritable(path: url.path, reason: String(describing: error))
+        }
+        return url
+    }
+
+    /// A kind in words: "coffee table", "TV stand".
+    public static func words(_ kind: FurnitureKind) -> String {
+        switch kind {
+        case .tvStand: return "TV stand"
+        case .tv: return "TV"
+        default:
+            var text = ""
+            for character in kind.rawValue {
+                if character.isUppercase { text += " " + character.lowercased() } else { text.append(character) }
+            }
+            return text
+        }
+    }
+
+    /// A size as `7′ 0″ wide × 3′ 2″ deep × 2′ 6″ high`, an unknown axis left out.
+    static func size(_ size: BakeoffSize?) -> String {
+        guard let size else { return "size unknown" }
+        let parts = [(size.width, "wide"), (size.depth, "deep"), (size.height, "high")].compactMap { value, word in
+            value.map { "\(Length.feetAndInches($0)) \(word)" }
+        }
+        return escape(parts.isEmpty ? "size unknown" : parts.joined(separator: " × "))
+    }
+
+    static func escape(_ text: String) -> String { HTMLReport.escape(text) }
+
+    static let style = """
+        :root { color-scheme: light dark; --bg: #f7f5f0; --surface: #fff; --text: #1c1b19; --muted: #6b675f;
+          --border: #dcd7cc; --accent: #2f5d8a; }
+        @media (prefers-color-scheme: dark) { :root { --bg: #161513; --surface: #201f1c; --text: #ece8df;
+          --muted: #a39e93; --border: #3a3732; --accent: #8db7e0; } }
+        body { margin: 0 auto; max-width: 980px; padding: 16px; background: var(--bg); color: var(--text);
+          font: 15px/1.45 -apple-system, system-ui, sans-serif; }
+        header { position: sticky; top: 0; background: var(--bg); padding-bottom: 8px; z-index: 1;
+          border-bottom: 1px solid var(--border); }
+        .summary { font-weight: 600; } button { font: inherit; padding: 4px 12px; margin-left: 8px; }
+        .guide dt { font-weight: 600; margin-top: 6px; } .guide dd { margin: 0 0 0 1rem; color: var(--muted); }
+        article.product { display: grid; grid-template-columns: 256px 1fr; gap: 16px; margin: 16px 0;
+          padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+        article.product.done { border-color: var(--accent); }
+        article img { width: 256px; height: 256px; object-fit: contain; background: #fff; border-radius: 8px; }
+        h2 { font-size: 1.05rem; margin: 0 0 4px; } .meta { color: var(--muted); margin: 0 0 8px; }
+        fieldset { border: 1px solid var(--border); border-radius: 8px; margin: 0 0 8px; }
+        fieldset label { display: inline-block; margin-right: 14px; white-space: nowrap; }
+        .notes { display: block; color: var(--muted); } .judged { margin: 0 0 8px; }
+        textarea { display: block; width: 100%; font: inherit; color: var(--text); background: var(--bg);
+          border: 1px solid var(--border); border-radius: 8px; padding: 6px; box-sizing: border-box; }
+        """
+
+    static let script = """
+        (function () {
+          var key = "atelier-bakeoff-labels:" + document.body.dataset.sample + ":" + document.body.dataset.set;
+          var saved = {};
+          try { saved = JSON.parse(localStorage.getItem(key) || "{}") || {}; } catch (error) { saved = {}; }
+          var cards = Array.prototype.slice.call(document.querySelectorAll("article.product"));
+          function done(entry) {
+            if (!entry) { return false; }
+            if (document.body.dataset.set === "attributes") { return typeof entry.attributesRight === "boolean"; }
+            return !!entry.bestFit && !!entry.taste;
+          }
+          function fieldOf(name) {
+            if (name.indexOf("fit-") === 0) { return "bestFit"; }
+            if (name.indexOf("taste-") === 0) { return "taste"; }
+            if (name.indexOf("right-") === 0) { return "attributesRight"; }
+            return null;
+          }
+          function persist() {
+            try { localStorage.setItem(key, JSON.stringify(saved)); } catch (error) { }
+            var count = 0;
+            cards.forEach(function (card) {
+              var finished = done(saved[card.dataset.item]);
+              card.classList.toggle("done", finished);
+              if (finished) { count += 1; }
+            });
+            document.getElementById("done").textContent = count + " of " + cards.length + " labeled";
+          }
+          function record(card, change) {
+            var entry = Object.assign({}, saved[card.dataset.item], change);
+            entry.labeledAt = new Date().toISOString();
+            saved[card.dataset.item] = entry;
+            persist();
+          }
+          cards.forEach(function (card) {
+            var entry = saved[card.dataset.item] || {};
+            var notes = card.querySelector("textarea");
+            card.querySelectorAll('input[type="radio"]').forEach(function (radio) {
+              var field = fieldOf(radio.name);
+              if (field && entry[field] !== undefined && String(entry[field]) === radio.value) { radio.checked = true; }
+            });
+            if (notes) {
+              notes.value = entry.notes || "";
+              notes.addEventListener("input", function () { record(card, { notes: notes.value }); });
+            }
+            card.addEventListener("change", function (event) {
+              var target = event.target;
+              var field = target.type === "radio" ? fieldOf(target.name) : null;
+              if (!field) { return; }
+              var change = {};
+              change[field] = field === "attributesRight" ? target.value === "true" : target.value;
+              record(card, change);
+            });
+          });
+          document.getElementById("export").addEventListener("click", function () {
+            var labels = [];
+            cards.forEach(function (card) {
+              var entry = saved[card.dataset.item];
+              if (!done(entry)) { return; }
+              if (document.body.dataset.set === "attributes") {
+                labels.push({ itemID: card.dataset.item, attributesRight: entry.attributesRight,
+                  labeledAt: entry.labeledAt });
+              } else {
+                labels.push({ itemID: card.dataset.item, bestFit: entry.bestFit, taste: entry.taste,
+                  notes: entry.notes || "", labeledAt: entry.labeledAt });
+              }
+            });
+            var blob = new Blob([JSON.stringify(labels, null, 2)], { type: "application/json" });
+            var link = document.createElement("a");
+            link.href = URL.createObjectURL(blob);
+            link.download = "labels.json";
+            document.body.appendChild(link);
+            link.click();
+            link.remove();
+            setTimeout(function () { URL.revokeObjectURL(link.href); }, 1000);
+          });
+          persist();
+        })();
+        """
+}

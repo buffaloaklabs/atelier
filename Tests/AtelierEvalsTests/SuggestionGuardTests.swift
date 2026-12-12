@@ -1,0 +1,53 @@
+import Foundation
+import Testing
+
+/// No test reaches a live Apple model or the owner's data (decision 786): no file under `Tests/` but the registry's own
+/// test names a live `pcc` or on-device model, every test that runs `atelier suggestions` binds its models and its
+/// data directory, and none names the owner's data directory.
+struct SuggestionGuardTests {
+    private static let testsRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent()
+
+    /// Every Swift file under `Tests/` but this one, with its text.
+    static func testFiles() throws -> [(name: String, text: String)] {
+        var files: [(String, String)] = []
+        let enumerator = FileManager.default.enumerator(at: testsRoot, includingPropertiesForKeys: nil)
+        while let url = enumerator?.nextObject() as? URL {
+            guard url.pathExtension == "swift", url.lastPathComponent != "SuggestionGuardTests.swift" else { continue }
+            files.append((url.lastPathComponent, try String(contentsOf: url, encoding: .utf8)))
+        }
+        return files
+    }
+
+    @Test func noTestMakesALiveAppleModel() throws {
+        var found: [String] = []
+        let forbidden = [
+            "PrivateCloudComputeLanguageModel" + "()", "SystemLanguageModel" + ".default", "SystemLanguageModel" + "(",
+        ]
+        for (name, text) in try Self.testFiles() where name != "ModelRegistryTests.swift" {
+            for word in forbidden where text.contains(word) { found.append("\(name): \(word)") }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+
+    @Test func everySuggestionsCommandTestBindsItsModels() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles() where text.contains("Suggestions" + "Command") {
+            if !text.contains("resolveModel") { found.append("\(name): does not bind resolveModel") }
+            if !text.contains("ATELIER_" + "DATA_DIR") { found.append("\(name): does not set ATELIER_DATA_DIR") }
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+
+    /// The two tests that check the default data directory's path name it as the expected value, and read nothing.
+    static let defaultPathTests: Set = ["DataDirectoryTests.swift", "PlaybookLoaderTests.swift"]
+
+    @Test func noTestReadsTheOwnersData() throws {
+        var found: [String] = []
+        for (name, text) in try Self.testFiles()
+        where !Self.defaultPathTests.contains(name) && text.contains("Application Support" + "/Atelier") {
+            found.append(name)
+        }
+        #expect(found.isEmpty, "\(found)")
+    }
+}

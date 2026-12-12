@@ -32,9 +32,17 @@ public struct BakeoffFolder: Sendable {
 
     /// A listing's photo as the bake-off keeps it: `photos/<itemID>.<ext>`, the extension its ABO file has.
     public func photo(of listing: BakeoffListing) -> URL {
-        let ext = listing.photoPath.map { URL(fileURLWithPath: $0).pathExtension } ?? ""
-        return photos.appending(path: "\(listing.itemID).\(ext.isEmpty ? "jpg" : ext.lowercased())")
+        photos.appending(path: Self.photoFileName(of: listing))
     }
+
+    /// `<itemID>.<ext>`, the extension the listing's ABO file has (`jpg` when it has none).
+    public static func photoFileName(of listing: BakeoffListing) -> String {
+        let ext = listing.photoPath.map { URL(fileURLWithPath: $0).pathExtension } ?? ""
+        return "\(listing.itemID).\(ext.isEmpty ? "jpg" : ext.lowercased())"
+    }
+
+    /// A labeling page, `label-<set>.html`.
+    public func page(_ set: String) -> URL { root.appending(path: "label-\(set).html") }
 
     /// One run's folder, `runs/<name>/`.
     public func run(named name: String) -> URL { runs.appending(path: name) }
