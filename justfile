@@ -107,7 +107,9 @@ mac-app:
     #!/usr/bin/env bash
     set -o errexit -o nounset -o pipefail
     xcodegen generate --spec Apps/AtelierMac/project.yml >&2
-    xcodebuild -project Apps/AtelierMac/AtelierMac.xcodeproj -scheme AtelierMac -configuration Release -destination 'platform=macOS' -derivedDataPath Apps/AtelierMac/build -allowProvisioningUpdates -quiet build >&2
+    # A fresh build number each build, so iCloud Drive rereads the container's name and icon (decision 811).
+    build_number=$(date +%s)
+    xcodebuild -project Apps/AtelierMac/AtelierMac.xcodeproj -scheme AtelierMac -configuration Release -destination 'platform=macOS' -derivedDataPath Apps/AtelierMac/build -allowProvisioningUpdates -quiet CURRENT_PROJECT_VERSION="$build_number" build >&2
     app="$PWD/Apps/AtelierMac/build/Build/Products/Release/Drawing Room.app"
     # xcodebuild replaces the binary inside the bundle but leaves the bundle folder's date, so Finder shows a fresh build as old.
     touch "$app"
@@ -124,7 +126,9 @@ mac-app-release:
     mkdir -p "$out"
     xcodegen generate --spec Apps/AtelierMac/project.yml >&2
     # The hardened runtime only here, as an override: `just mac-app`'s dev build keeps it off (decision 740).
-    xcodebuild -project Apps/AtelierMac/AtelierMac.xcodeproj -scheme AtelierMac -configuration Release -destination 'generic/platform=macOS' -derivedDataPath "$out/derived" -archivePath "$out/Drawing Room.xcarchive" -allowProvisioningUpdates -quiet ENABLE_HARDENED_RUNTIME=YES archive >&2
+    # A fresh build number each release, so each reads as a new build and iCloud Drive rereads the container (decision 811).
+    build_number=$(date +%s)
+    xcodebuild -project Apps/AtelierMac/AtelierMac.xcodeproj -scheme AtelierMac -configuration Release -destination 'generic/platform=macOS' -derivedDataPath "$out/derived" -archivePath "$out/Drawing Room.xcarchive" -allowProvisioningUpdates -quiet ENABLE_HARDENED_RUNTIME=YES CURRENT_PROJECT_VERSION="$build_number" archive >&2
     xcodebuild -exportArchive -archivePath "$out/Drawing Room.xcarchive" -exportOptionsPlist Apps/AtelierMac/ExportOptions.plist -exportPath "$out/export" -allowProvisioningUpdates >&2
     app="$out/export/Drawing Room.app"
     codesign --verify --deep --strict "$app" >&2

@@ -12,8 +12,9 @@
 #
 # The app has its own iCloud Drive container, `iCloud.com.buffaloak.Atelier.Studio`, shown in iCloud Drive as "Drawing
 # Room" with the app's icon, where Move House to Folder… opens (decision 810); only `SystemAppCloudContainer` names it
-# in code. iCloud Drive reads `NSUbiquitousContainers` again only when `CFBundleVersion` changes. The extension gets no
-# iCloud entitlement.
+# in code. iCloud Drive reads `NSUbiquitousContainers` again only when `CFBundleVersion` changes, so `just mac-app` and
+# `just mac-app-release` stamp `CURRENT_PROJECT_VERSION` with the time (decision 811); "1" is the default for other
+# builds. The extension gets no iCloud entitlement.
 name: AtelierMac
 options:
   bundleIdPrefix: com.buffaloak
