@@ -356,7 +356,8 @@ private struct WallPlacement {
 // MARK: - Layout
 
 extension Layout {
-    /// This layout checked against `room` (which must already be validated). A valid layout comes back unchanged.
+    /// This layout checked against `room` (which must already be validated). A valid layout comes back unchanged, but
+    /// for its `schemaVersion`, lowered to the lowest that holds it (decision 762).
     ///
     /// Reports duplicate IDs, sizes that are not greater than zero, non-finite numbers, a yaw outside [0, 360), zone
     /// IDs and focal points that name nothing, a zone whose focal point is one of its own seats, a layout made for
@@ -419,8 +420,13 @@ extension Layout {
             }
         }
 
+        proposedSurfaces?.check(at: "/proposedSurfaces", walls: room.walls, into: &issues)
+
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
-        return self
+        // Written at the lowest version that holds it (decision 762).
+        var layout = self
+        layout.schemaVersion = Layout.schemaVersion(forProposedSurfaces: proposedSurfaces)
+        return layout
     }
 }
 

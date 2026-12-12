@@ -368,9 +368,11 @@ extension Layout: SchemaDescribed {
                 "style": StyleDirection.reference,
                 "rationale": .text,
                 "provenance": LayoutProvenance.reference,
+                "proposedSurfaces": RoomSurfaces.reference,
             ],
-            optional: ["style", "rationale"],
-            description: "One design for a room: the items placed in it and the zones they serve.")
+            optional: ["style", "rationale", "proposedSurfaces"],
+            description: "One design for a room: the items placed in it and the zones they serve, and any floor and "
+                + "wall finishes it proposes instead of the room's.")
     }
 }
 

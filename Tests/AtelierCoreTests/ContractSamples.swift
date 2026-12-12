@@ -90,6 +90,21 @@ enum Samples {
         rationale: "A sample that uses every optional field.",
         provenance: LayoutProvenance(path: .direct, model: "sample-model", createdAt: date))
 
+    /// `layout` proposing a floor and one wall of its own (decision 762).
+    static let layoutWithProposals: Layout = {
+        var copy = layout
+        copy.proposedSurfaces = RoomSurfaces(
+            floor: SurfaceFinish(
+                kind: .carpet, color: LabColor(l: 70, a: 3, b: 12), name: "Made-up Wool", source: .photo),
+            wallFinishes: [
+                WallFinish(
+                    wallID: "wall-3",
+                    finish: SurfaceFinish(kind: .paint, color: LabColor(l: 52, a: -18, b: 14), lrv: 21, source: .lab))
+            ])
+        copy.schemaVersion = 2
+        return copy
+    }()
+
     static let range = LengthRange(min: 0.4, max: 0.5)
 
     static let relationships: [Relationship] = [

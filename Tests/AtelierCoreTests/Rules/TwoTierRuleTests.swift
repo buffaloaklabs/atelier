@@ -10,7 +10,7 @@ struct TwoTierRuleTests {
     static func finding(_ rule: any DesignRule, _ items: [PlacedItem], _ itemID: String) throws -> RuleFinding {
         let room = try fixtureCatalog.room("bedroom-rect")
         let layout = try Layout(
-            schemaVersion: Layout.currentSchemaVersion, id: "two-tier", roomID: room.id, name: "Two tiers",
+            id: "two-tier", roomID: room.id, name: "Two tiers",
             items: items,
             zones: [], provenance: LayoutProvenance(path: .handAuthored, createdAt: Date(timeIntervalSince1970: 0))
         ).validated(in: room)

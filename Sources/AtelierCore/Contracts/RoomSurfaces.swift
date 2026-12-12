@@ -90,4 +90,21 @@ public struct RoomSurfaces: Codable, Sendable, Equatable {
         copy.wallFinishes = walls.compactMap { wall in wallFinishes.first { $0.wallID == wall.id } }
         return copy
     }
+
+    /// What each surface is drawn in, the one reader every export and view uses (decision 762): `walls` always
+    /// `nil`; `floor` the layout's proposal, else the room's; `wallFinishes` one entry per wall that has a finish, in
+    /// wall order, from the layout's entry for it, else the layout's `walls`, else the room's entry, else the room's
+    /// `walls`. A `nil` floor or a wall without an entry is drawn in today's neutral color.
+    public static func effective(room: Room, layout: Layout?) -> RoomSurfaces {
+        let proposed = layout?.proposedSurfaces
+        let existing = room.surfaces
+        var result = RoomSurfaces(floor: proposed?.floor ?? existing?.floor)
+        for wall in room.walls {
+            let finish =
+                proposed?.wallFinishes.first { $0.wallID == wall.id }?.finish ?? proposed?.walls
+                ?? existing?.finish(ofWall: wall.id)
+            if let finish { result.wallFinishes.append(WallFinish(wallID: wall.id, finish: finish)) }
+        }
+        return result
+    }
 }

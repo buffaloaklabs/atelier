@@ -2,7 +2,15 @@ import Foundation
 
 /// One design for a room: the items placed in it and the zones they serve.
 public struct Layout: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    /// Version 2 adds `proposedSurfaces` (decision 762); a build refuses a layout newer than it reads. A layout is
+    /// written at the lowest version that holds it (`schemaVersion(forProposedSurfaces:)`, which `init` and
+    /// `validated(in:)` apply), so a layout without proposals stays version 1.
+    public static let currentSchemaVersion = 2
+
+    /// The lowest version that holds a layout with these proposals: 2 with proposals, else 1.
+    public static func schemaVersion(forProposedSurfaces proposed: RoomSurfaces?) -> Int {
+        proposed == nil ? 1 : 2
+    }
 
     public var schemaVersion: Int
     public var id: String
@@ -13,9 +21,13 @@ public struct Layout: Codable, Sendable, Equatable {
     public var style: StyleDirection?
     public var rationale: String?
     public var provenance: LayoutProvenance
+    /// The floor and wall finishes this variant proposes instead of the room's (decision 762); `nil` means "as the
+    /// room". No rule, solver, plan or prompt reads it; the USDZ export and the studio do, through
+    /// `RoomSurfaces.effective(room:layout:)`.
+    public var proposedSurfaces: RoomSurfaces?
 
     public init(
-        schemaVersion: Int = Layout.currentSchemaVersion,
+        schemaVersion: Int? = nil,
         id: String,
         roomID: String,
         name: String,
@@ -23,9 +35,10 @@ public struct Layout: Codable, Sendable, Equatable {
         zones: [Zone],
         style: StyleDirection? = nil,
         rationale: String? = nil,
-        provenance: LayoutProvenance
+        provenance: LayoutProvenance,
+        proposedSurfaces: RoomSurfaces? = nil
     ) {
-        self.schemaVersion = schemaVersion
+        self.schemaVersion = schemaVersion ?? Layout.schemaVersion(forProposedSurfaces: proposedSurfaces)
         self.id = id
         self.roomID = roomID
         self.name = name
@@ -34,6 +47,17 @@ public struct Layout: Codable, Sendable, Equatable {
         self.style = style
         self.rationale = rationale
         self.provenance = provenance
+        self.proposedSurfaces = proposedSurfaces
+    }
+
+    /// This layout without proposed finishes, at the version that holds it: what a prompt shows (decision 765).
+    public func withoutProposedSurfaces() -> Layout {
+        var copy = self
+        copy.proposedSurfaces = nil
+        if copy.schemaVersion >= 1 && copy.schemaVersion <= Layout.currentSchemaVersion {
+            copy.schemaVersion = Layout.schemaVersion(forProposedSurfaces: nil)
+        }
+        return copy
     }
 
     public func item(_ id: String) -> PlacedItem? {
