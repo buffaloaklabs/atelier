@@ -25,6 +25,15 @@ public struct OwnerLabel: Codable, Sendable, Equatable {
     public var attributesCheckedAt: Date?
     /// The tags' storage: nil when there are none, so a label without tags is written as it was before tags existed.
     private var storedStyleTags: [String]?
+    /// True when the owner's first pick was made before the page revealed the judge's best fit (decision 832); nil when
+    /// the page revealed nothing.
+    public var pickedBeforeReveal: Bool?
+    /// That first pick, a profile ID, nil for "None of these"; read only when `pickedBeforeReveal` is true.
+    public var firstPick: String?
+
+    /// The pick the bake-off grades a judge against: the first pick when it was made before the reveal, else the best
+    /// fit (decision 832).
+    public var gradedPick: String? { pickedBeforeReveal == true ? firstPick : bestFit }
 
     /// The style tags given with the style label (`StyleTag.all`'s IDs, in its order); empty when none.
     public var styleTags: [String] {
@@ -33,14 +42,18 @@ public struct OwnerLabel: Codable, Sendable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case itemID, bestFit, taste, notes, labeledAt, attributesRight, attributesCheckedAt
+        case itemID, bestFit, taste, notes, labeledAt, attributesRight, attributesCheckedAt, pickedBeforeReveal
+        case firstPick
         case storedStyleTags = "styleTags"
     }
 
     public init(
         itemID: String, bestFit: String?, taste: Taste?, notes: String = "", labeledAt: Date,
-        attributesRight: Bool? = nil, attributesCheckedAt: Date? = nil, styleTags: [String] = []
+        attributesRight: Bool? = nil, attributesCheckedAt: Date? = nil, styleTags: [String] = [],
+        pickedBeforeReveal: Bool? = nil, firstPick: String? = nil
     ) {
+        self.pickedBeforeReveal = pickedBeforeReveal
+        self.firstPick = firstPick
         self.itemID = itemID
         self.bestFit = bestFit
         self.taste = taste
@@ -64,12 +77,19 @@ public struct LabelExport: Codable, Sendable, Equatable {
     public var notes: String?
     /// The style tags' IDs; nil or missing when none were given.
     public var styleTags: [String]?
+    /// True when `firstPick` was made before the page revealed the judge's best fit (decision 832).
+    public var pickedBeforeReveal: Bool?
+    /// The first pick, a profile ID or `"none"`, given with `pickedBeforeReveal`.
+    public var firstPick: String?
     public var attributesRight: Bool?
     public var labeledAt: Date
 
     public init(
-        itemID: String, bestFit: String, taste: Taste, notes: String, labeledAt: Date, styleTags: [String] = []
+        itemID: String, bestFit: String, taste: Taste, notes: String, labeledAt: Date, styleTags: [String] = [],
+        pickedBeforeReveal: Bool? = nil, firstPick: String? = nil
     ) {
+        self.pickedBeforeReveal = pickedBeforeReveal
+        self.firstPick = firstPick
         self.itemID = itemID
         self.bestFit = bestFit
         self.taste = taste
@@ -146,6 +166,13 @@ public enum BakeoffLabels {
             if let unknown = entry.styleTags?.first(where: { !StyleTag.ids.contains($0) }) {
                 throw .unknownStyleTag(id: unknown)
             }
+            if let first = entry.firstPick, first != LabelExport.noneOfThese, !profileIDs.contains(first) {
+                throw .unknownProfile(id: first)
+            }
+            if entry.pickedBeforeReveal == true, entry.firstPick == nil {
+                throw .unreadable(
+                    path: url.path, reason: "\(entry.itemID) was picked before the reveal but has no first pick")
+            }
         }
         var labels: [String: OwnerLabel]
         do {
@@ -168,6 +195,11 @@ public enum BakeoffLabels {
                     // A newer label's tags replace the older's; an export from before tags has none.
                     label.styleTags = entry.styleTags ?? []
                     label.labeledAt = entry.labeledAt
+                }
+                // The first pick is made once: kept from the first import that brings it, whatever comes later.
+                if label.pickedBeforeReveal != true, entry.pickedBeforeReveal == true, let first = entry.firstPick {
+                    label.pickedBeforeReveal = true
+                    label.firstPick = first == LabelExport.noneOfThese ? nil : first
                 }
             }
             if let right = entry.attributesRight,

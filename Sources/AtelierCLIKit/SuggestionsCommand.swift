@@ -237,7 +237,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             @Option(help: "The set: pilot, rest, labeling (all 120), or attributes (with --run).")
             var set: String = LabelingSet.pilot.rawValue
 
-            @Option(help: "The run whose attributes the attributes set checks.")
+            @Option(help: "The run whose attributes the attributes set checks, or whose best fits a page reveals.")
             var run: String?
 
             public init() {}
@@ -317,9 +317,10 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 abstract: "Judge a set's products' style with one arm, resumably.",
                 discussion: """
                     Arms: photo-and-text and text-only run on pcc, through the signed CLI (`just suggestions …`); \
-                    on-device runs on the on-device model. Sets: sample (the 240), throughput (the unlabeled set) \
-                    and repeat (the sample's first 40, judged again at least 20 hours after the arm's sample run \
-                    ended). Each call is a line in suggestions/bakeoff/runs/<name>/calls.jsonl and each judgment in \
+                    on-device runs on the on-device model. Sets: sample (the 240), throughput (the unlabeled set), \
+                    repeat (the sample's first 40, judged again at least 20 hours after the arm's sample run \
+                    ended) and labeling (the labeling page's 120, whose best fits `page --run` reveals). Each call \
+                    is a line in suggestions/bakeoff/runs/<name>/calls.jsonl and each judgment in \
                     judgments.jsonl; the ledger gets one summary per run of the command. A throttle waits 60 s, \
                     doubling to 960 s, and three in a row at 960 s stop the pass; run it again with the same name to \
                     resume. Ctrl-C stops it, counting the calls made. Exit 0 when it ends, finished or at a limit; 3 \
@@ -333,7 +334,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             @Option(help: "The model: pcc, or on-device for the on-device arm.")
             var model: String
 
-            @Option(help: "The set: sample, throughput or repeat.")
+            @Option(help: "The set: sample, throughput, repeat or labeling.")
             var set: String
 
             @Option(help: "The run's name; the same name resumes it.")
@@ -361,7 +362,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 }
                 guard let set = BakeoffSet(rawValue: set) else {
                     throw ArgumentParser.ValidationError(
-                        "--set must be sample, throughput or repeat, not '\(self.set)'.")
+                        "--set must be sample, throughput, repeat or labeling, not '\(self.set)'.")
                 }
                 let expected = arm == .onDevice ? "on-device" : "pcc"
                 guard model == expected else {

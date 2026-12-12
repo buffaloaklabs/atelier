@@ -94,6 +94,31 @@ struct BakeoffPassTests {
         #expect(again.status == .finished)
     }
 
+    @Test func labelingSetJudgesTheLabelingPagesProducts() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let pass = setup.pass(Self.always { _ in .text(Self.answer) }, name: "labeling", set: .labeling)
+        let products = try pass.products()
+        let page = BakeoffTestSupport.sample.products.filter { LabelingSet.labeling.orders.contains($0.labelOrder) }
+            .sorted { $0.labelOrder < $1.labelOrder }.map(\.listing.itemID)
+        #expect(products.map(\.itemID) == page)
+        #expect(products.count == 120)
+        let summary = try await pass.run()
+        #expect(summary.calls == 120)
+        // Its best fits reach the style pages.
+        let url = try LabelingPage.write(
+            sample: BakeoffTestSupport.sample, set: .labeling, profiles: BakeoffTestSupport.profiles,
+            folder: setup.folder, run: "labeling")
+        let html = try String(contentsOf: url, encoding: .utf8)
+        #expect(html.components(separatedBy: "class=\"suggestion\"").count - 1 == 120)
+        // A run that judged nothing is refused.
+        #expect(throws: LabelingPageError.runNotJudged(name: "made-up-empty")) {
+            _ = try LabelingPage.write(
+                sample: BakeoffTestSupport.sample, set: .labeling, profiles: BakeoffTestSupport.profiles,
+                folder: setup.folder, run: "made-up-empty")
+        }
+    }
+
     @Test func resumeSkipsFinishedProducts() async throws {
         let setup = try Setup()
         defer { setup.remove() }

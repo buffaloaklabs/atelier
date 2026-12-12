@@ -23,9 +23,13 @@ public enum BakeoffSet: String, Codable, Sendable, CaseIterable {
     case throughput
     /// The sample's first 40 by `labelOrder`, judged again a day later for consistency.
     case `repeat`
+    /// The 120 the labeling page shows, by `labelOrder`, so the page can reveal the judge's best fit (decision 832).
+    case labeling
 
     /// How many of the sample `repeat` judges.
     public static let repeatCount = 40
+    /// How many of the sample `labeling` judges: the labeling page's products.
+    public static let labelingCount = 120
 }
 
 /// One line of a run's `calls.jsonl`: a call's start, then its end (decision 786).

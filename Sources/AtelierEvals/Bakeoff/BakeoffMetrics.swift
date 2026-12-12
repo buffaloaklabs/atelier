@@ -96,13 +96,14 @@ public enum BakeoffMetrics {
     }
 
     /// Of the labeled products with a best-fit set, the share whose set holds the owner's best fit, "None of these"
-    /// matching an empty set.
+    /// matching an empty set. The owner's best fit is their first pick when it was made before the page revealed the
+    /// judge's (`OwnerLabel.gradedPick`, decision 832), as in every comparison with the owner.
     public static func bestFitAgreement(sets: [String: Set<String>], labels: [String: OwnerLabel]) -> Rate {
         var rate = Rate(successes: 0, trials: 0)
         for (itemID, label) in labels where label.hasStyleLabel {
             guard let set = sets[itemID] else { continue }
             rate.trials += 1
-            let agrees = label.bestFit.map { set.contains($0) } ?? set.isEmpty
+            let agrees = label.gradedPick.map { set.contains($0) } ?? set.isEmpty
             if agrees { rate.successes += 1 }
         }
         return rate
@@ -116,7 +117,7 @@ public enum BakeoffMetrics {
         var rate = Rate(successes: 0, trials: 0)
         for (itemID, label) in labels where label.hasStyleLabel && typical[itemID]?.contains(profile) == true {
             rate.trials += 1
-            if label.bestFit == profile { rate.successes += 1 }
+            if label.gradedPick == profile { rate.successes += 1 }
         }
         return rate
     }
@@ -151,7 +152,7 @@ public enum BakeoffMetrics {
                 label.hasStyleLabel
             else { continue }
             rate.trials += 1
-            if label.bestFit == abo { rate.successes += 1 }
+            if label.gradedPick == abo { rate.successes += 1 }
         }
         return rate
     }

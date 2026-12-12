@@ -127,6 +127,9 @@ public struct BakeoffPass: Sendable {
         case .repeat:
             return try BakeoffSample.load(folder).products.sorted { $0.labelOrder < $1.labelOrder }
                 .prefix(BakeoffSet.repeatCount).map(\.listing)
+        case .labeling:
+            return try BakeoffSample.load(folder).products.sorted { $0.labelOrder < $1.labelOrder }
+                .prefix(BakeoffSet.labelingCount).map(\.listing)
         case .throughput:
             return try BakeoffSample.loadThroughput(folder)
         }

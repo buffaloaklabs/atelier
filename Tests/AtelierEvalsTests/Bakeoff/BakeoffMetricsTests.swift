@@ -19,6 +19,25 @@ struct BakeoffMetricsTests {
         OwnerLabel(itemID: item, bestFit: bestFit, taste: taste, labeledAt: Date(timeIntervalSince1970: 0))
     }
 
+    @Test func metricsGradeTheFirstPickWhenPresent() {
+        let sets: [String: Set<String>] = ["one": ["made-up-a"], "two": []]
+        var picked = Self.label("one", "made-up-b")
+        picked.pickedBeforeReveal = true
+        picked.firstPick = "made-up-a"
+        // Changed to "None of these" after the reveal; the first pick was the judge's.
+        var none = Self.label("two", "made-up-a")
+        none.pickedBeforeReveal = true
+        none.firstPick = nil
+        let labels = ["one": picked, "two": none]
+        #expect(BakeoffMetrics.bestFitAgreement(sets: sets, labels: labels) == Rate(successes: 2, trials: 2))
+        #expect(
+            BakeoffMetrics.precisionOfTypical(profile: "made-up-a", typical: sets, labels: labels)
+                == Rate(successes: 1, trials: 1))
+        // Without the reveal, the best fit is graded, as before.
+        let plain = ["one": Self.label("one", "made-up-b"), "two": Self.label("two", "made-up-a")]
+        #expect(BakeoffMetrics.bestFitAgreement(sets: sets, labels: plain) == Rate(successes: 0, trials: 2))
+    }
+
     @Test func wilsonSevenOfTen() throws {
         let interval = try #require(BakeoffMetrics.wilson(successes: 7, trials: 10))
         #expect(abs(interval.lowerBound - 0.397) < 0.0005)

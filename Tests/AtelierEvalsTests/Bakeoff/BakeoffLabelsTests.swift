@@ -181,6 +181,48 @@ struct BakeoffLabelsTests {
         #expect(try BakeoffLabels.load(folder)[item(0)]?.styleTags == [])
     }
 
+    @Test func importKeepsTheFirstPickOnce() throws {
+        let folder = try BakeoffTestSupport.folder()
+        defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
+        let early = Date(timeIntervalSince1970: 1_796_000_000)
+        try Self.importing(
+            [
+                LabelExport(
+                    itemID: item(0), bestFit: "japandi", taste: .neutral, notes: "", labeledAt: early,
+                    pickedBeforeReveal: true, firstPick: "none")
+            ], folder: folder, sample: sample)
+        var label = try #require(try BakeoffLabels.load(folder)[item(0)])
+        #expect(label.pickedBeforeReveal == true)
+        #expect(label.firstPick == nil)
+        #expect(label.gradedPick == nil)
+        // A newer label replaces the pick but never the first pick, with or without one of its own.
+        try Self.importing(
+            [
+                LabelExport(
+                    itemID: item(0), bestFit: "mid-century-modern", taste: .neutral, notes: "",
+                    labeledAt: early.addingTimeInterval(60), pickedBeforeReveal: true, firstPick: "japandi")
+            ], folder: folder, sample: sample)
+        label = try #require(try BakeoffLabels.load(folder)[item(0)])
+        #expect(label.bestFit == "mid-century-modern")
+        #expect(label.firstPick == nil)
+        #expect(label.pickedBeforeReveal == true)
+        // A first pick naming no loaded profile is refused.
+        #expect(throws: BakeoffLabelsError.unknownProfile(id: "made-up-unknown")) {
+            try Self.importing(
+                [
+                    LabelExport(
+                        itemID: item(1), bestFit: "japandi", taste: .neutral, notes: "", labeledAt: early,
+                        pickedBeforeReveal: true, firstPick: "made-up-unknown")
+                ], folder: folder, sample: sample)
+        }
+        // A label without a reveal is written without either field.
+        try Self.importing(
+            [LabelExport(itemID: item(2), bestFit: "japandi", taste: .neutral, notes: "", labeledAt: early)],
+            folder: folder, sample: sample)
+        let stored = try String(contentsOf: folder.labels, encoding: .utf8)
+        #expect(stored.components(separatedBy: "pickedBeforeReveal").count - 1 == 1)
+    }
+
     @Test func importRefusesAnUnknownStyleTag() throws {
         let folder = try BakeoffTestSupport.folder()
         defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }

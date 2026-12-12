@@ -71,8 +71,11 @@ public enum LabelingPageError: Error, Equatable, CustomStringConvertible {
 public enum LabelingPage {
     /// The page for `set`, from `sample`, offering `profiles` in order.
     /// With `set` `attributes`, only the products `attributes` holds a judgment of, each shown with it.
+    /// On a style page, each product `suggestions` holds a judge's best-fit set of carries it, hidden until the owner
+    /// picks (decision 832); an empty set is the judge's "None of these".
     public static func render(
-        sample: BakeoffSample, set: LabelingSet, profiles: [DesignProfile], attributes: [String: StyleJudgment] = [:]
+        sample: BakeoffSample, set: LabelingSet, profiles: [DesignProfile], attributes: [String: StyleJudgment] = [:],
+        suggestions: [String: Set<String>] = [:]
     ) -> String {
         let products = sample.products.filter {
             set.orders.contains($0.labelOrder) && (set != .attributes || attributes[$0.listing.itemID] != nil)
@@ -107,7 +110,7 @@ public enum LabelingPage {
             if set == .attributes, let judgment = attributes[product.listing.itemID] {
                 html += attributeCard(product, judgment: judgment)
             } else {
-                html += card(product, profiles: profiles)
+                html += card(product, profiles: profiles, suggestion: suggestions[product.listing.itemID])
             }
         }
         html += "</main>\n<script>\(script)</script>\n</body>\n</html>\n"
@@ -158,8 +161,10 @@ public enum LabelingPage {
         ].joined(separator: "\n") + "\n"
     }
 
-    /// One product's card.
-    static func card(_ product: BakeoffSample.Product, profiles: [DesignProfile]) -> String {
+    /// One product's card, with the judge's best fit when `suggestion` holds one.
+    static func card(_ product: BakeoffSample.Product, profiles: [DesignProfile], suggestion: Set<String>? = nil)
+        -> String
+    {
         let listing = product.listing
         let item = escape(listing.itemID)
         let photo = escape("photos/\(BakeoffFolder.photoFileName(of: listing))")
@@ -189,6 +194,17 @@ public enum LabelingPage {
                     + "<span>\(escape(tag.title))</span></label>")
         }
         lines.append("</fieldset>")
+        if let suggestion {
+            // Hidden until the owner picks; the script reveals it and marks agreement (decision 832).
+            var seen: Set<String> = []
+            let picked = profiles.filter { suggestion.contains($0.id) && seen.insert($0.id).inserted }
+            let ids = picked.map(\.id)
+            let titles = picked.map { escape($0.title) }
+            let words = titles.isEmpty ? "None of these" : titles.joined(separator: ", ")
+            lines.append(
+                "<p class=\"suggestion\" data-suggestion=\"\(escape(ids.joined(separator: " ")))\" hidden>"
+                    + "The model's pick: <strong>\(words)</strong> <span class=\"verdict\"></span></p>")
+        }
         lines.append("<fieldset><legend>For your home</legend>")
         for (taste, title) in [
             (Taste.wouldConsider, "Would consider"), (.neutral, "Neutral"), (.wouldNot, "Would not"),
@@ -206,7 +222,8 @@ public enum LabelingPage {
 
     /// Writes the page for `set` into `folder` and returns its address. `rest` is refused until every pilot product
     /// has a style label imported.
-    /// `attributes` needs `run`, a run that has judged products, and shows its judgments.
+    /// `attributes` needs `run`, a run that has judged products, and shows its judgments; a style page given `run`
+    /// carries its best fits, revealed after each pick (decision 832).
     @discardableResult
     public static func write(
         sample: BakeoffSample, set: LabelingSet, profiles: [DesignProfile], folder: BakeoffFolder, run: String? = nil
@@ -218,6 +235,16 @@ public enum LabelingPage {
             for line in lines where attributes[line.itemID] == nil { attributes[line.itemID] = line.judgment }
             if name.isEmpty || attributes.isEmpty { throw .runNotJudged(name: name) }
         }
+        var suggestions: [String: Set<String>] = [:]
+        if set != .attributes, let name = run {
+            let lines = (try? BakeoffCallLog(folder: folder.run(named: name)).judgments()) ?? []
+            var seen: Set<String> = []
+            let order = profiles.map(\.id).filter { seen.insert($0).inserted }
+            for line in lines where suggestions[line.itemID] == nil {
+                suggestions[line.itemID] = BakeoffMetrics.bestFit(line.judgment, profileOrder: order)
+            }
+            if name.isEmpty || suggestions.isEmpty { throw .runNotJudged(name: name) }
+        }
         if set == .rest {
             let labels = (try? BakeoffLabels.load(folder)) ?? [:]
             let missing = sample.products.filter {
@@ -228,8 +255,9 @@ public enum LabelingPage {
         let url = folder.page(set.rawValue)
         do {
             try FileManager.default.createDirectory(at: folder.root, withIntermediateDirectories: true)
-            try Data(render(sample: sample, set: set, profiles: profiles, attributes: attributes).utf8)
-                .write(to: url, options: .atomic)
+            let html = render(
+                sample: sample, set: set, profiles: profiles, attributes: attributes, suggestions: suggestions)
+            try Data(html.utf8).write(to: url, options: .atomic)
         } catch {
             throw .unwritable(path: url.path, reason: String(describing: error))
         }
@@ -285,6 +313,10 @@ public enum LabelingPage {
         fieldset.tags label.chip input { position: absolute; opacity: 0; pointer-events: none; }
         fieldset.tags label.chip:has(input:checked) { background: var(--accent); border-color: var(--accent);
           color: var(--surface); }
+        .suggestion { margin: 0 0 8px; padding: 4px 10px; border-left: 3px solid var(--border); }
+        .suggestion.agree { border-left-color: #3c8a4a; } .suggestion.disagree { border-left-color: #b5651d; }
+        .suggestion .verdict { color: var(--muted); }
+        fieldset label.model-pick span { text-decoration: underline 2px var(--accent); text-underline-offset: 3px; }
         fieldset.tags label.chip:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
         textarea { display: block; width: 100%; font: inherit; color: var(--text); background: var(--bg);
           border: 1px solid var(--border); border-radius: 8px; padding: 6px; box-sizing: border-box; }
@@ -338,6 +370,24 @@ public enum LabelingPage {
             saved[card.dataset.item] = entry;
             persist();
           }
+          // The judge's best fit, shown once the owner has picked, beside their pick (decision 832).
+          function reveal(card) {
+            var suggestion = card.querySelector(".suggestion");
+            if (!suggestion) { return; }
+            var entry = saved[card.dataset.item] || {};
+            var shown = !!entry.bestFit;
+            var ids = suggestion.dataset.suggestion ? suggestion.dataset.suggestion.split(" ") : [];
+            var agrees = entry.bestFit === "none" ? ids.length === 0 : ids.indexOf(entry.bestFit) !== -1;
+            suggestion.hidden = !shown;
+            suggestion.classList.toggle("agree", shown && agrees);
+            suggestion.classList.toggle("disagree", shown && !agrees);
+            var verdict = agrees ? "Agrees with yours." : "Differs from yours.";
+            suggestion.querySelector(".verdict").textContent = shown ? verdict : "";
+            card.querySelectorAll('input[name^="fit-"]').forEach(function (radio) {
+              var theirs = ids.length === 0 ? radio.value === "none" : ids.indexOf(radio.value) !== -1;
+              radio.parentNode.classList.toggle("model-pick", shown && theirs);
+            });
+          }
           cards.forEach(function (card) {
             var entry = saved[card.dataset.item] || {};
             var notes = card.querySelector("textarea");
@@ -348,6 +398,7 @@ public enum LabelingPage {
             card.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
               box.checked = Array.isArray(entry.styleTags) && entry.styleTags.indexOf(box.value) !== -1;
             });
+            reveal(card);
             if (notes) {
               notes.value = entry.notes || "";
               notes.addEventListener("input", function () { record(card, { notes: notes.value }); });
@@ -366,7 +417,15 @@ public enum LabelingPage {
               if (!field) { return; }
               var change = {};
               change[field] = field === "attributesRight" ? target.value === "true" : target.value;
+              var before = saved[card.dataset.item] || {};
+              // The first pick, made before the judge's best fit was shown, is kept however the pick changes later.
+              if (field === "bestFit" && card.querySelector(".suggestion") && !before.bestFit &&
+                  before.pickedBeforeReveal === undefined) {
+                change.pickedBeforeReveal = true;
+                change.firstPick = target.value;
+              }
               record(card, change);
+              reveal(card);
             });
           });
           document.getElementById("export").addEventListener("click", function () {
@@ -381,6 +440,10 @@ public enum LabelingPage {
                 var label = { itemID: card.dataset.item, bestFit: entry.bestFit, taste: entry.taste,
                   notes: entry.notes || "", labeledAt: entry.labeledAt };
                 if (Array.isArray(entry.styleTags) && entry.styleTags.length > 0) { label.styleTags = entry.styleTags; }
+                if (entry.pickedBeforeReveal === true && entry.firstPick) {
+                  label.pickedBeforeReveal = true;
+                  label.firstPick = entry.firstPick;
+                }
                 labels.push(label);
               }
             });

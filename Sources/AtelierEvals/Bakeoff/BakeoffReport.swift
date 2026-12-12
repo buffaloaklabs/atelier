@@ -297,7 +297,8 @@ extension BakeoffResults {
         }
         func sampleRun(_ arm: BakeoffArm) throws -> (name: String, judgments: [String: StyleJudgment])? {
             var best: (String, [String: StyleJudgment])?
-            for run in runs where run.info.arm == arm && run.info.set == .sample {
+            // A labeling run judges the labeling page's 120 of the sample (decision 832).
+            for run in runs where run.info.arm == arm && [.sample, .labeling].contains(run.info.set) {
                 let found = try judgments(run.log)
                 if found.count > (best?.1.count ?? 0) { best = (run.name, found) }
             }
@@ -315,7 +316,7 @@ extension BakeoffResults {
             let sets = found.mapValues { BakeoffMetrics.bestFit($0, profileOrder: order) }
             let typical = found.mapValues(BakeoffMetrics.typical)
             let pairs = labels.values.filter(\.hasStyleLabel).compactMap { label -> (String?, String?)? in
-                found[label.itemID].map { (BakeoffMetrics.choice($0, profileOrder: order), label.bestFit) }
+                found[label.itemID].map { (BakeoffMetrics.choice($0, profileOrder: order), label.gradedPick) }
             }
             arms[number] = ArmResult(
                 title: title, run: name, judged: found.count,
