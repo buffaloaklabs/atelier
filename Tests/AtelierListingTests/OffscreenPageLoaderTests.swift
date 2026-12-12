@@ -121,9 +121,9 @@ struct OffscreenPageLoaderTests {
 
     /// A page that shows no model until its 3D button is clicked: the hidden view clicks it once, not the AR button or
     /// the link to another page, holds the page when the button navigates, and reads the model file the viewer
-    /// downloaded and the `blob:` address it gave `<model-viewer>` (decision 800). WebKit lists no `file` download
-    /// among a page's resources, so the model's host is a listener on this Mac, the one address the offline rules let
-    /// through.
+    /// downloaded and the `blob:` address it gave `<model-viewer>` (decision 800). The site's name is read for the
+    /// maker (decision 801). WebKit lists no `file` download among a page's resources, so the model's host is a
+    /// listener on this Mac, the one address the offline rules let through.
     @Test func clicksTheViewerButtonForAModelLoadedLater() async throws {
         let listener = try LocalListener()
         defer { listener.stop() }
@@ -145,6 +145,7 @@ struct OffscreenPageLoaderTests {
             loaded == ["http://127.0.0.1:\(listener.port)/jobs/made-up-stool/packaging/mesh.glb?version=1"])
         #expect(listener.connections == 1)
         #expect(page.modelViewers.first?.src?.hasPrefix("blob:") == true)
+        #expect(page.siteName == "Larkspur Supply")
         #expect(page.title == "Made-Up Stool | Larkspur Supply")
     }
 

@@ -86,6 +86,13 @@ public enum ListingParser {
         }
         name = name.map(clean).flatMap { $0.isEmpty ? nil : $0 }
         maker = maker.map(clean).flatMap { $0.isEmpty ? nil : $0 }
+        if let code = maker, makerIsBrand {
+            let sites = nodes.filter { node in
+                types(of: node).contains { ["Organization", "Corporation", "OnlineStore", "WebSite"].contains($0) }
+            }
+            let names = [page.siteName].compactMap { $0 } + sites.compactMap { text($0["name"]) }
+            maker = spelledOut(code, by: names.map(clean))
+        }
 
         // The variant the person chose: its own price and sizes in place of the group's (decision 542).
         let (selection, variant, conflicting) = SelectionReader.read(page: page, product: product, name: name)
@@ -238,6 +245,25 @@ public enum ListingParser {
         if let dictionary = value as? [String: Any] { return text(dictionary["name"]) }
         if let array = value as? [Any] { return array.lazy.compactMap { brandName($0) }.first }
         return text(value)
+    }
+
+    /// `maker` in words when the page gives its brand as a short code and the site's own name spells it out (decision
+    /// 801): a code of 2 to 6 letters or digits in one case, and a name among `names` whose words' initials are the
+    /// code ("ls" for "Larkspur Supply", "&" read as "and") or whose letters are the code ("mupc" for "MuPC"). Nothing is
+    /// invented: with no such name, the code stays.
+    static func spelledOut(_ maker: String, by names: [String]) -> String {
+        let isCode =
+            (2...6).contains(maker.count) && maker.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+            && (maker == maker.lowercased() || maker == maker.uppercased())
+        guard isCode else { return maker }
+        let code = maker.lowercased()
+        for name in names where name != maker {
+            let words = name.replacing("&", with: " and ").lowercased()
+                .split { !($0.isLetter || $0.isNumber) }
+            let initials = String(words.compactMap(\.first))
+            if (words.count >= 2 && initials == code) || words.joined() == code { return name }
+        }
+        return maker
     }
 
     static func length(_ value: Any?) -> ReadValue<Double>? {

@@ -92,13 +92,15 @@ public struct ProductPage: Codable, Sendable, Equatable {
     /// The words of the 3D or AR control the hidden view clicked to open the page's viewer, when the page showed no
     /// model until opened (decision 800); `nil` when nothing was clicked, as in every page the extension sends.
     public var viewerControl: String?
+    /// The site's own name, from `og:site_name` or `application-name`, at most 200 characters (decision 801).
+    public var siteName: String?
 
     public init(
         finalURL: String, canonicalURL: String? = nil, title: String = "", jsonLD: [String] = [],
         microdata: [MicrodataItem] = [], arLinks: [String] = [], modelViewers: [ModelViewerLink] = [],
         images: [PageImage] = [], openGraphImages: [String] = [], visibleText: String = "",
         detailsText: String? = nil, selectedControls: [SelectedControl]? = nil, titleBlockText: String? = nil,
-        loadedModels: [String]? = nil, viewerControl: String? = nil
+        loadedModels: [String]? = nil, viewerControl: String? = nil, siteName: String? = nil
     ) {
         self.finalURL = finalURL
         self.canonicalURL = canonicalURL
@@ -115,6 +117,7 @@ public struct ProductPage: Codable, Sendable, Equatable {
         self.titleBlockText = titleBlockText.map { String($0.prefix(2000)) }
         self.loadedModels = loadedModels.map { Array($0.prefix(20)) }
         self.viewerControl = viewerControl.map { String($0.prefix(200)) }
+        self.siteName = siteName.map { String($0.prefix(200)) }
     }
 
     /// A reading decoded from the reading script's JSON. A lone surrogate escape (`\ud83d` with no partner), which an

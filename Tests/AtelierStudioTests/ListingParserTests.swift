@@ -206,4 +206,24 @@ struct ListingParserTests {
         let usdz = PageModelLink(url: "https://models.example.com/c.usdz", format: .usdz, source: .loadedByPage)
         #expect(PageModelLink.preferred([loaded, viewer, usdz]) == [usdz, viewer, loaded])
     }
+
+    /// A brand given as a code the site's name spells out reads as that name; a code nothing spells out, and a brand
+    /// that is no code, stay (decision 801).
+    @Test func aBrandCodeReadsAsTheSitesName() throws {
+        #expect(ListingParser.parse(try ListingParserTests.page("viewer-button")).maker == "Larkspur Supply")
+        #expect(ListingParser.spelledOut("ls", by: ["Larkspur Supply"]) == "Larkspur Supply")
+        #expect(ListingParser.spelledOut("LSC", by: ["Larkspur & Supply"]) == "LSC")
+        #expect(ListingParser.spelledOut("lasc", by: ["Larkspur & Supply Co"]) == "Larkspur & Supply Co")
+        #expect(ListingParser.spelledOut("mupc", by: ["MuPC"]) == "MuPC")
+        #expect(ListingParser.spelledOut("madeupco", by: ["Made Up Co"]) == "madeupco")
+        #expect(ListingParser.spelledOut("hx", by: ["Larkspur Supply"]) == "hx")
+        #expect(ListingParser.spelledOut("ls", by: []) == "ls")
+        #expect(ListingParser.spelledOut("Ls", by: ["Larkspur Supply"]) == "Ls")
+        #expect(ListingParser.spelledOut("Made-Up Works", by: ["Made Up Works"]) == "Made-Up Works")
+        var page = try ListingParserTests.page("viewer-button")
+        page.siteName = nil
+        #expect(ListingParser.parse(page).maker == "ls")
+        page.jsonLD.append(#"{"@type": "Organization", "name": "Larkspur Supply"}"#)
+        #expect(ListingParser.parse(page).maker == "Larkspur Supply")
+    }
 }

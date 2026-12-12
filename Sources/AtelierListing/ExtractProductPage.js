@@ -70,6 +70,8 @@
     .filter((name) => { try { return modelFile.test(new URL(name).pathname); } catch (error) { return false; } })
     .filter((name, index, all) => all.indexOf(name) === index)
     .slice(0, 20);
+  const siteName = text(document.querySelector('meta[property="og:site_name"]'))
+    || text(document.querySelector('meta[name="application-name"]'));
   const squeeze = (value) => (value || "").replace(/\s+/g, " ").trim();
   const images = Array.from(document.images)
     .slice(0, 400)
@@ -241,6 +243,7 @@
   };
   if (titleBlockText) { result.titleBlockText = titleBlockText; }
   if (loadedModels.length > 0) { result.loadedModels = loadedModels; }
+  if (siteName) { result.siteName = cut(siteName, 200); }
   if (canonical && canonical.getAttribute("href")) { result.canonicalURL = absolute(canonical.getAttribute("href")); }
   return JSON.stringify(result, (key, value) => (typeof value === "string" ? wellFormed(value) : value));
 })();
