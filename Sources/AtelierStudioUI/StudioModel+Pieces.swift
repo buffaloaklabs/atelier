@@ -194,6 +194,30 @@
             pieceSheet = state
         }
 
+        /// Whether a double-click on the canvas may open a piece's sheet or the picker: the edited plan is shown, its
+        /// edits are on (`editsAreOff`), no sheet is up (`isPresentingSheet`), and no drag, mounted add, room finding,
+        /// repair or improvement is under way (decision 833).
+        var canEditPieceOnCanvas: Bool {
+            mode == .edit && !editsAreOff && !isPresentingSheet && !isDragging && pendingMountedKind == nil
+                && findingRoom == nil && !isRepairing && !isImproving
+        }
+
+        /// A double-click on the edited plan at `roomPoint` (room meters): selects the topmost item there
+        /// (`ItemHitTest`, as a click does) and opens the sheet of the piece it names, or, when it names none the
+        /// catalog holds, the piece picker for it (decision 833). Empty floor, a wall or an opening does nothing, and
+        /// nothing here edits the layout.
+        func editPiece(at roomPoint: Vec2) {
+            guard canEditPieceOnCanvas, let layout = displayedLayout,
+                let itemID = ItemHitTest.item(at: roomPoint, in: layout), let item = layout.item(itemID)
+            else { return }
+            selectedItemID = itemID
+            if let pieceID = item.pieceID, pieces.contains(where: { $0.id == pieceID }) {
+                openPiece(pieceID)
+            } else {
+                openPiecePicker()
+            }
+        }
+
         /// A new piece's sheet with `proposal` applied, as if a model had proposed it (`--piece-proposal`).
         func openNewPiece(proposing proposal: PieceFormProposal) {
             var form = PieceForm(unit: preferredPieceUnit)

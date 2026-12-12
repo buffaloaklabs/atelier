@@ -204,6 +204,16 @@
                                         at: point, extending: CanvasKeys.extendsSelection(NSEvent.modifierFlags))
                                 }
                             }
+                        }
+                    )
+                    // A double-click opens the item's piece, or the picker for it (decision 833). Its first click
+                    // has selected the item through the tap above; the drag needs 2 points of travel, so the clicks
+                    // move nothing.
+                    .simultaneousGesture(
+                        SpatialTapGesture(count: 2).onEnded { tap in
+                            if let point = roomPoint(tap.location, scene: scene, size: geometry.size) {
+                                model.editPiece(at: point)
+                            }
                         })
                 } else {
                     Color(nsColor: .textBackgroundColor)
