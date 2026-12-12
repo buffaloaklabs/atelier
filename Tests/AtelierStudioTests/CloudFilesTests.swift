@@ -26,15 +26,39 @@ final class CloudFilesTests {
         return { _ in try? FileManager.default.moveItem(at: aside, to: manifest) }
     }
 
+    /// Leaves an empty `house.json` in place, as a file iCloud has listed but not downloaded reads, and returns a
+    /// closure that puts the real one back.
+    private func leavePlaceholder() throws -> @Sendable (URL) -> Void {
+        let manifest = house.url.appending(path: "house.json")
+        let aside = directory.appending(path: "house.json")
+        try FileManager.default.moveItem(at: manifest, to: aside)
+        try Data().write(to: manifest)
+        return { _ in
+            try? FileManager.default.removeItem(at: manifest)
+            try? FileManager.default.moveItem(at: aside, to: manifest)
+        }
+    }
+
+    /// A folder without `house.json` is refused at once, before anything under it is downloaded (the review's I3).
+    @Test func openRefusesAFolderWithNoManifestBeforeDownloading() async throws {
+        let folder = directory.appending(path: "Documents")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let cloud = StandInCloudFiles()
+        await #expect(throws: HouseError.notAHouse(path: folder.path)) {
+            try await House.open(at: folder, cloud: cloud)
+        }
+        #expect(cloud.downloaded.isEmpty)
+    }
+
     @Test func openWaitsForTheDownloadBeforeReading() async throws {
-        let cloud = StandInCloudFiles(delay: .milliseconds(50), materializing: try takeManifestAway())
+        let cloud = StandInCloudFiles(delay: .milliseconds(50), materializing: try leavePlaceholder())
         let opened = try await House.open(at: house.url, cloud: cloud)
         #expect(cloud.downloaded == [house.url])
         #expect(try opened.rooms().map(\.slug) == house.rooms().map(\.slug))
     }
 
     @Test func openReportsATimedOutDownloadNotAMissingHouse() async throws {
-        let cloud = StandInCloudFiles(failure: .timedOut(remaining: 3), materializing: try takeManifestAway())
+        let cloud = StandInCloudFiles(failure: .timedOut(remaining: 3), materializing: try leavePlaceholder())
         await #expect(throws: HouseError.notDownloaded(.timedOut(remaining: 3))) {
             try await House.open(at: self.house.url, cloud: cloud)
         }

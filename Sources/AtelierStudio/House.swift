@@ -73,6 +73,10 @@ public struct House: Sendable {
     public static func open(
         at url: URL, cloud: any CloudFiles, coordinator: any FileCoordinating = UncoordinatedFiles()
     ) async throws(HouseError) -> House {
+        // A folder without `house.json` is refused before anything under it is downloaded; a file iCloud has not
+        // downloaded is still listed.
+        let listed = (try? FileManager.default.contentsOfDirectory(atPath: url.path)) ?? []
+        guard listed.contains(House.manifestFile) else { throw .notAHouse(path: url.path) }
         try await download(url, cloud: cloud)
         return try open(at: url, coordinator: coordinator)
     }

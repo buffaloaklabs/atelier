@@ -19,6 +19,8 @@ These are the owner's steps for keeping the house in an iCloud Drive folder shar
 
 ## How the two Macs work together
 
+- When the shared folder can't be found or opened, for example with iCloud Drive off, Drawing Room says "The House Isn't Available" and offers Try Again, Choose Folder… and Use This Mac's House. It never opens another house in its place without asking.
+
 - A change made on one Mac shows on the other once iCloud has synced it, without relaunching. The window says "Updated from another Mac." when it reads a room or layout again.
 - The window never reads the other Mac's change while something is being dragged or saved. It waits until the edit lands, then reads the change.
 - When both Macs change the same layout at once, the second save is refused and the layout is read again: "Updated from another Mac. Your last edit wasn't saved, because the layout had changed on the other Mac." Nothing is merged. Make the edit again.

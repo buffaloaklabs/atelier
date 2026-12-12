@@ -34,7 +34,8 @@
         /// designer or critique run writes layouts, so nothing is read again under the person's hand and the window's
         /// own writes in flight are never taken for another Mac's.
         var houseChangesWait: Bool {
-            isDragging || queuedCommitCount > 0 || !pendingReleases.isEmpty || runTask != nil
+            isDragging || queuedCommitCount > 0 || !pendingReleases.isEmpty || runTask != nil || isWritingHouse
+                || isPresentingSheet
         }
 
         /// A change to the house's files: applied at once when nothing is in flight, else when the window is idle.
@@ -184,6 +185,20 @@
         /// drag's release still landing and no designer or critique run.
         var canSwitchHouse: Bool {
             canRenameHouse && queuedCommitCount == 0 && pendingReleases.isEmpty && runTask == nil
+                && captureTask == nil && anchoredSession == nil && generationLine.running.isEmpty
+                && listingRows.allSatisfy {
+                    if case .failed = $0.phase { true } else { false }
+                }
+        }
+
+        /// What a window let go for another house stops (decision 755): its watcher, the waiting list's inbox watcher
+        /// and the app's observers for it.
+        func tearDownForSwitch() {
+            stopWatchingHouse()
+            inboxWatcher?.stop()
+            inboxWatcher = nil
+            for observer in launchObservers { NotificationCenter.default.removeObserver(observer) }
+            launchObservers = []
         }
 
         /// Copies the house into `url`, which must be empty, verified file by file, then remembers the folder on

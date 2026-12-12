@@ -193,12 +193,14 @@
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             await model.openHouseFolder(folder)
             #expect(model.notice?.message == HouseError.notAHouse(path: folder.path).description)
-            #expect(cloud.downloaded == [folder])
+            // Refused before anything under it is downloaded (the review's I3).
+            #expect(cloud.downloaded.isEmpty)
             #expect(switched == nil)
             #expect(location.chosenURL == nil)
             // A real house is opened, after its download.
             await model.openHouseFolder(house.url)
             #expect(switched?.url == house.url)
+            #expect(cloud.downloaded == [house.url])
             #expect(location.chosenURL?.resolvingSymlinksInPath() == house.url.resolvingSymlinksInPath())
         }
 
@@ -210,6 +212,50 @@
             await model.moveHouse(to: house.url.deletingLastPathComponent().appending(path: "Elsewhere"))
             #expect(model.notice?.message == StudioModel.houseBusy)
             model.cancelDrag()
+            #expect(model.canSwitchHouse)
+        }
+
+        /// No edit lands while the house is being moved, so none is left behind in the old folder (the review's I1).
+        @Test func noEditLandsWhileTheHouseMoves() async throws {
+            let model = try await openLivingRect()
+            let before = try otherMac().layout(variant: "good")
+            let start = try #require(before.item("armchair-1")).position
+            model.isMovingHouse = true
+            #expect(model.editsAreOff)
+            await model.apply(.move(itemID: "armchair-1", position: start + Vec2(x: 0.1, z: 0)))
+            model.beginDrag(itemID: "armchair-1", at: start)
+            #expect(!model.isDragging)
+            #expect(try otherMac().layout(variant: "good") == before)
+            #expect(model.session?.layout == before)
+            model.isMovingHouse = false
+        }
+
+        /// A change noticed while the window writes the house itself, or with a sheet up, waits for it (the review's
+        /// I6), so the window's own answer is never taken for another Mac's.
+        @Test func aChangeWaitsWhileTheWindowWritesTheHouse() async throws {
+            let model = try await openLivingRect()
+            let before = try #require(model.session?.layout)
+            model.isRenamingHouse = true
+            let saved = try otherMacRemovesThePlant()
+            watcher.post(.variant(slug: "living-rect", variant: "good"))
+            await Task.yield()
+            try await Task.sleep(for: .milliseconds(250))
+            #expect(model.session?.layout == before)
+            model.isRenamingHouse = false
+            await model.waitForHouseChanges()
+            #expect(model.session?.layout == saved)
+        }
+
+        @Test func switchingWaitsForListingsCapturesAndTheHeadset() async throws {
+            let model = try await openLivingRect()
+            #expect(model.canSwitchHouse)
+            model.listingRows = [
+                StudioModel.ListingRow(
+                    url: URL(string: "https://example.com/chair")!, name: "Chair", phase: .reading,
+                    workFolder: FileManager.default.temporaryDirectory)
+            ]
+            #expect(!model.canSwitchHouse)
+            model.listingRows = []
             #expect(model.canSwitchHouse)
         }
 

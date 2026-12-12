@@ -28,9 +28,12 @@ public enum CloudFilesError: Error, Sendable, Equatable, CustomStringConvertible
     }
 }
 
-/// iCloud Drive: asks for every file under the folder that is not current to be downloaded
+/// iCloud Drive: asks for every JSON and JSONL file under the folder that is not on this Mac to be downloaded
 /// (`FileManager.startDownloadingUbiquitousItem`), then waits until each is, checking every `pollInterval`, for at
-/// most `timeout`. Hidden files are passed over: none is part of a house's contents.
+/// most `timeout`. Those are what opening a house reads; models and photos are fetched when first read, so a large
+/// catalog does not hold the window. A file with a local copy (`downloaded`, a newer one possibly in the cloud) counts as
+/// on this Mac, so an offline Mac still opens what it has. Hidden files are passed over: none is part of a house's
+/// contents.
 public struct SystemCloudFiles: CloudFiles {
     public var pollInterval: Duration
     public var timeout: Duration
@@ -61,7 +64,7 @@ public struct SystemCloudFiles: CloudFiles {
         }
     }
 
-    /// Every file under `folder` that iCloud holds and this Mac does not have current.
+    /// Every JSON or JSONL file under `folder` that iCloud holds and this Mac has no copy of.
     static func notDownloaded(under folder: URL) -> [URL] {
         let keys: [URLResourceKey] = [.isRegularFileKey, .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
         guard
@@ -70,8 +73,9 @@ public struct SystemCloudFiles: CloudFiles {
         else { return [] }
         var pending: [URL] = []
         while let url = enumerator.nextObject() as? URL {
-            guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
-                values.isUbiquitousItem == true, values.ubiquitousItemDownloadingStatus != .current
+            guard ["json", "jsonl"].contains(url.pathExtension),
+                let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+                values.isUbiquitousItem == true, values.ubiquitousItemDownloadingStatus == .notDownloaded
             else { continue }
             pending.append(url)
         }

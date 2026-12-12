@@ -50,8 +50,15 @@ final class HouseMoveTests {
         let destination = directory.appending(path: "Empty")
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true)
         try Data().write(to: destination.appending(path: ".DS_Store"))
+        let number = try destination.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
         let moved = try HouseMove.move(house, to: destination)
         #expect(try moved.rooms().map(\.slug) == house.rooms().map(\.slug))
+        // The chosen folder is kept, not replaced, so a share or tag on it stays (the review's I5).
+        let after = try destination.resourceValues(forKeys: [.fileResourceIdentifierKey]).fileResourceIdentifier
+        #expect(number != nil && number?.isEqual(after) == true)
+        #expect(FileManager.default.fileExists(atPath: destination.appending(path: ".DS_Store").path))
+        let siblings = try FileManager.default.contentsOfDirectory(atPath: directory.path)
+        #expect(!siblings.contains { $0.contains(".moving-") })
     }
 
     @Test func moveRefusesANonEmptyDestination() throws {

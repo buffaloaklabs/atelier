@@ -30,6 +30,9 @@ public struct HouseLocation: @unchecked Sendable {
         return url
     }
 
+    /// Whether a folder was chosen, whether or not it can be found now.
+    public var hasChoice: Bool { defaults.data(forKey: HouseLocation.bookmarkKey) != nil }
+
     /// Remembers `url` as the house's folder on this Mac.
     public func choose(_ url: URL) throws {
         defaults.set(try url.bookmarkData(), forKey: HouseLocation.bookmarkKey)

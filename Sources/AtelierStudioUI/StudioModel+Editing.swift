@@ -111,6 +111,8 @@
         func beginDrag(itemID: String, at roomPoint: Vec2, extending: Bool = false) {
             cancelDrag()
             cancelAdding()
+            // No drag while the house is moved (decision 755).
+            guard !isMovingHouse else { return }
             // The layout drawn, which holds a released drag's move until its commit lands, so grabbing the item again
             // meanwhile starts where it is drawn (decision 259).
             guard let selectedRoom, let activeVariant, let session, let base = displayedLayout,

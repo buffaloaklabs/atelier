@@ -200,6 +200,8 @@
         @ObservationIgnored var switchHouse: (@MainActor (House) -> Void)?
         /// Whether the house is being moved or another house folder opened (decision 755).
         var isMovingHouse = false
+        /// The app's notification observers for this window, removed when the window is let go for another house.
+        @ObservationIgnored var launchObservers: [any NSObjectProtocol] = []
 
         /// The active variant's session.
         var session: EditSession? {
@@ -1654,7 +1656,9 @@
             let task = Task<EditOutcome?, Never> { [weak self] in
                 await previous?.value
                 defer { self?.queuedCommitCount -= 1 }
-                guard let self, let resolved = resolve() else { return nil }
+                // Nothing is written while the house is moved, so no edit is left behind in its old folder
+                // (decision 755).
+                guard let self, !self.isMovingHouse, let resolved = resolve() else { return nil }
                 let (target, plan) = resolved
                 let selectedRoom = target.room
                 let activeVariant = target.variant
@@ -1783,7 +1787,7 @@
         /// Whether the Edit menu's Undo and Redo and the layout's edits are off: in Compare All, the import mode, or
         /// while the piece picker or the Send sheet is up (decision 398), or a room is being deleted (decision 724).
         var editsAreOff: Bool {
-            mode != .edit || piecePicker != nil || sendState != nil || isDeletingRoom
+            mode != .edit || piecePicker != nil || sendState != nil || isDeletingRoom || isMovingHouse
         }
 
         private func roomTypeChanged(

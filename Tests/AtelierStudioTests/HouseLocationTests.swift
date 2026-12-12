@@ -39,7 +39,12 @@ final class HouseLocationTests {
         try location.choose(folder)
         try FileManager.default.removeItem(at: folder)
         #expect(location.chosenURL == nil)
+        // A choice was made, so the launch says the folder is unavailable rather than open another house.
+        #expect(location.hasChoice)
         defaults.set(Data("not a bookmark".utf8), forKey: HouseLocation.bookmarkKey)
         #expect(location.chosenURL == nil)
+        #expect(location.hasChoice)
+        location.clear()
+        #expect(!location.hasChoice)
     }
 }

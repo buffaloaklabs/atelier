@@ -184,11 +184,18 @@
             }
             let location = HouseLocation(defaults: .standard)
             let source = options.houseSource(location: location)
-            if case .chosen(let url) = source {
+            houseLocation = location
+            switch source {
+            case .chosen(let url):
                 // A house in a chosen folder may be in iCloud: downloaded first, the window saying so (decision 755).
                 isDownloading = true
-                Task { await self.openChosen(url, location: location) }
+                Task { await self.openChosen(url) }
                 return
+            case .unavailable:
+                // Never the house on this Mac in its place, which may be the stale one a move left behind.
+                unavailableHouse = StudioLaunch.chosenFolderMissing
+                return
+            default: break
             }
             do {
                 let model = try StudioLaunch.open(options, source: source)
@@ -200,33 +207,69 @@
 
         /// Whether the house in the chosen folder is being downloaded from iCloud before the window opens over it.
         private(set) var isDownloading = false
+        /// Why the house folder chosen on this Mac cannot be opened, shown in place of the window with Try Again,
+        /// Choose Folder… and Use This Mac's House; `nil` otherwise (decision 755).
+        private(set) var unavailableHouse: String?
+        /// This Mac's house-folder setting, read at launch.
+        private var houseLocation = HouseLocation(defaults: .standard)
+
+        static let chosenFolderMissing =
+            "The house folder chosen on this Mac can't be found. If it is in iCloud Drive, check that iCloud Drive is "
+            + "on and the folder is still shared with you."
 
         /// Opens the house in the folder chosen on this Mac once iCloud has downloaded it (decisions 753 and 755).
-        private func openChosen(_ url: URL, location: HouseLocation) async {
+        /// When it cannot be opened, says why in place of the window, never opening another house in its place.
+        private func openChosen(_ url: URL) async {
+            unavailableHouse = nil
+            isDownloading = true
             defer { isDownloading = false }
             do {
                 let services = StudioLaunch.services
                 let house = try await House.open(
                     at: url, cloud: services.cloudFiles ?? StandInCloudFiles(),
                     coordinator: services.fileCoordinator ?? UncoordinatedFiles())
-                start(try StudioLaunch.open(options, house: house), location: location)
+                start(try StudioLaunch.open(options, house: house), location: houseLocation)
             } catch {
-                // The window opens over the standard house, so File > Open House Folder… can choose again.
-                let reason = "The house in \(url.path) could not be opened, so the one on this Mac is open: \(error)"
-                do {
-                    let model = try StudioLaunch.open(options, source: .standard(House.standardURL()))
-                    start(model, location: location)
-                    model.notice = .init(message: reason)
-                } catch {
-                    failure = reason
-                }
+                unavailableHouse = "The house in \(url.path) couldn't be opened: \(error)"
+            }
+        }
+
+        /// Try Again: the chosen folder, read again.
+        func retryChosenHouse() async {
+            guard let url = houseLocation.chosenURL else {
+                unavailableHouse = StudioLaunch.chosenFolderMissing
+                return
+            }
+            await openChosen(url)
+        }
+
+        /// Choose Folder…: another house folder, remembered and opened.
+        func chooseHouseFolder(_ url: URL) async {
+            do {
+                try houseLocation.choose(url)
+            } catch {
+                unavailableHouse = "This Mac couldn't remember \(url.path): \(error.localizedDescription)"
+                return
+            }
+            await openChosen(url)
+        }
+
+        /// Use This Mac's House: forgets the chosen folder and opens `House.standardURL()`.
+        func useThisMacsHouse() {
+            houseLocation.clear()
+            unavailableHouse = nil
+            do {
+                start(
+                    try StudioLaunch.open(options, source: .standard(House.standardURL())), location: houseLocation)
+            } catch {
+                failure = "The house could not be opened: \(error)"
             }
         }
 
         /// Opens the window over `house` in place of the one it shows, after Move House to Folder… or Open House
         /// Folder… (decision 755): the old window's model stops watching its folder and is let go.
         private func switchHouse(to house: House, location: HouseLocation) {
-            model?.stopWatchingHouse()
+            model?.tearDownForSwitch()
             do {
                 var plain = options
                 plain.room = nil
@@ -644,6 +687,7 @@
             switch source {
             case .fixture(let url): house = try FixtureHouse.build(at: url, catalog: try FixtureCatalog())
             case .existing(let url), .chosen(let url): house = try House.open(at: url, coordinator: coordinator)
+            case .unavailable: throw HouseError.notAHouse(path: House.standardURL().path)
             case .standard(let url):
                 // The first launch makes the owner's house; "My House" is a placeholder the owner can rename later.
                 house = try House.openOrCreate(at: url, name: "My House", coordinator: coordinator)
@@ -740,18 +784,20 @@
             // Send to Drawing Room's waiting list (decisions 502 and 506), collected at launch and on activation.
             if let queue = StudioLaunch.waitingQueue(for: options, inbox: StudioLaunch.services.listingInbox) {
                 model.startWaitingListings(queue: queue)
+                model.launchObservers.append(
+                    NotificationCenter.default.addObserver(
+                        forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+                    ) { [weak model] _ in
+                        MainActor.assumeIsolated { model?.refreshWaitingListings() }
+                    })
+            }
+            // A room put back from the Trash while the app was in the background is offered for Add Back (decision 726).
+            model.launchObservers.append(
                 NotificationCenter.default.addObserver(
                     forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
                 ) { [weak model] _ in
-                    MainActor.assumeIsolated { model?.refreshWaitingListings() }
-                }
-            }
-            // A room put back from the Trash while the app was in the background is offered for Add Back (decision 726).
-            NotificationCenter.default.addObserver(
-                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
-            ) { [weak model] _ in
-                MainActor.assumeIsolated { model?.refreshUnlistedRooms() }
-            }
+                    MainActor.assumeIsolated { model?.refreshUnlistedRooms() }
+                })
             if let id = options.editPiece { model.openPiece(id) }
             if let proposal = options.pieceProposal {
                 do {
@@ -872,6 +918,18 @@
                 } else if launch.isDownloading {
                     // A house in a chosen folder, still coming from iCloud (decision 755).
                     ProgressView(StudioModel.downloadingFromICloud)
+                } else if let reason = launch.unavailableHouse {
+                    ContentUnavailableView {
+                        Label("The House Isn't Available", systemImage: "icloud.slash")
+                    } description: {
+                        Text(reason)
+                    } actions: {
+                        Button("Try Again") { Task { await launch.retryChosenHouse() } }
+                        Button("Choose Folder…") {
+                            if let url = HouseFolderPanel.chooseHouse() { Task { await launch.chooseHouseFolder(url) } }
+                        }
+                        Button("Use This Mac's House") { launch.useThisMacsHouse() }
+                    }
                 } else {
                     ContentUnavailableView(
                         "The House Could Not Be Opened", systemImage: "house",

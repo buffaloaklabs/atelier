@@ -42,8 +42,16 @@ public enum HouseMove {
             throw .verifyFailed(path: destination.appending(path: different).path)
         }
         do {
-            if exists { try manager.removeItem(at: destination) }
-            try manager.moveItem(at: staging, to: destination)
+            if exists {
+                // The chosen folder is kept, so a share or tag on it stays: each item is moved into it, refused when
+                // something of that name appeared there meanwhile.
+                for name in try manager.contentsOfDirectory(atPath: staging.path) {
+                    try manager.moveItem(at: staging.appending(path: name), to: destination.appending(path: name))
+                }
+                try manager.removeItem(at: staging)
+            } else {
+                try manager.moveItem(at: staging, to: destination)
+            }
         } catch {
             try? manager.removeItem(at: staging)
             throw .copyFailed(path: destination.path, reason: error.localizedDescription)

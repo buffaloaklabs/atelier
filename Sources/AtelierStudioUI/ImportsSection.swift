@@ -119,7 +119,12 @@
 
         /// A folder holding a house, such as one another Mac shares in iCloud Drive.
         @MainActor static func open(_ model: StudioModel) {
-            guard model.canSwitchHouse else { return }
+            guard model.canSwitchHouse, let url = chooseHouse() else { return }
+            Task { await model.openHouseFolder(url) }
+        }
+
+        /// The folder Open House Folder… and the unavailable house's Choose Folder… pick; `nil` when canceled.
+        @MainActor static func chooseHouse() -> URL? {
             let panel = NSOpenPanel()
             panel.title = "Open House Folder"
             panel.message = "Choose a folder holding a house, such as one shared with you in iCloud Drive."
@@ -128,8 +133,8 @@
             panel.canChooseDirectories = true
             panel.canCreateDirectories = false
             panel.allowsMultipleSelection = false
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            Task { await model.openHouseFolder(url) }
+            guard panel.runModal() == .OK else { return nil }
+            return panel.url
         }
     }
 #endif

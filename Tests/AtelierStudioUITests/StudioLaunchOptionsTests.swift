@@ -335,6 +335,18 @@
                     == .standard(URL(fileURLWithPath: "/made-up/data/house")))
         }
 
+        /// A chosen folder that is gone is reported as unavailable, never quietly replaced by the house on this Mac
+        /// (the review's I2).
+        @Test func aChosenFolderThatIsGoneIsUnavailable() throws {
+            let (location, folder, cleanup) = try madeUpLocation()
+            defer { cleanup() }
+            try FileManager.default.removeItem(at: folder)
+            let plain = try StudioLaunchOptions.parse(["app"])
+            #expect(
+                plain.houseSource(environment: ["ATELIER_DATA_DIR": "/made-up/data"], location: location)
+                    == .unavailable)
+        }
+
         /// A house location in a defaults suite of its own, holding a temporary folder; the closure removes both.
         private func madeUpLocation() throws -> (HouseLocation, URL, () -> Void) {
             let suite = "StudioLaunchOptionsTests-\(UUID().uuidString)"
