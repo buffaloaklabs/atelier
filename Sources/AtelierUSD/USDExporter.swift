@@ -96,10 +96,26 @@ public enum USDExporter {
         let root = writer.define("/Room", type: "Xform", displayName: room.name)
         stage.defaultPrim = root
 
-        // Materials first, in a fixed order.
+        // Materials first, in a fixed order. The floor's is always its own and opaque; the walls get one per look, in
+        // wall order of first use, `Wall`, `Wall_2`, …, each with `wallOpacity` (decision 764). With no finishes this
+        // is the one `Floor` and the one `Wall` every export had before finishes.
+        let surfaces = RoomSurfaces.effective(room: room, layout: layout)
+        let floorLook = Palette.Look(surfaces.floor, fallback: Palette.floor)
+        var wallLooks: [Palette.Look] = []
+        let wallMaterials = room.walls.map { wall in
+            let look = Palette.Look(surfaces.finish(ofWall: wall.id), fallback: Palette.wall)
+            if !wallLooks.contains(look) { wallLooks.append(look) }
+            let index = wallLooks.firstIndex(of: look) ?? 0
+            return index == 0 ? "Wall" : "Wall_\(index + 1)"
+        }
+        if wallLooks.isEmpty { wallLooks = [Palette.Look(nil, fallback: Palette.wall)] }
         writer.define("/Room/Looks", type: "Scope")
-        writer.material("Floor", color: Palette.floor)
-        writer.material("Wall", color: Palette.wall, opacity: options.wallOpacity)
+        writer.material("Floor", color: floorLook.color, roughness: floorLook.roughness)
+        for (index, look) in wallLooks.enumerated() {
+            writer.material(
+                index == 0 ? "Wall" : "Wall_\(index + 1)", color: look.color, roughness: look.roughness,
+                opacity: options.wallOpacity)
+        }
         if !room.fixedFeatures.isEmpty { writer.material("Feature", color: Palette.feature) }
         if options.includeCeiling { writer.material("Ceiling", color: Palette.ceiling) }
         let items = layout?.items ?? []
@@ -127,7 +143,8 @@ public enum USDExporter {
             for piece in ShellGeometry.wallPieces(of: index, in: room, thickness: wallThickness) {
                 mesh.addPrism(piece)
             }
-            try writer.mesh("/Room/Walls/\(name)", mesh, material: "Wall", displayName: room.walls[index].id)
+            try writer.mesh(
+                "/Room/Walls/\(name)", mesh, material: wallMaterials[index], displayName: room.walls[index].id)
         }
 
         if !room.fixedFeatures.isEmpty {
@@ -289,7 +306,7 @@ private struct StageWriter {
     }
 
     /// A matte `UsdPreviewSurface` material at `/Room/Looks/<name>`.
-    func material(_ name: String, color: Palette.Color, opacity: Double = 1) {
+    func material(_ name: String, color: Palette.Color, roughness: Double = 1, opacity: Double = 1) {
         let path = "/Room/Looks/\(name)"
         let material = define(path, type: "Material")
         let shader = define("\(path)/Surface", type: "Shader")
@@ -297,7 +314,8 @@ private struct StageWriter {
             .setValue(USDToken("UsdPreviewSurface"))
         shader.makeAttribute(named: USDToken("inputs:diffuseColor"), as: .color3f, custom: false)
             .setValue(USDValue.Vec3f(Float(color.red), Float(color.green), Float(color.blue)))
-        shader.makeAttribute(named: USDToken("inputs:roughness"), as: .float, custom: false).setValue(Float(1))
+        shader.makeAttribute(named: USDToken("inputs:roughness"), as: .float, custom: false)
+            .setValue(Float(roughness))
         shader.makeAttribute(named: USDToken("inputs:metallic"), as: .float, custom: false).setValue(Float(0))
         shader.makeAttribute(named: USDToken("inputs:opacity"), as: .float, custom: false).setValue(Float(opacity))
         shader.makeAttribute(named: USDToken("outputs:surface"), as: .token, custom: false)
