@@ -56,11 +56,12 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// `roomAnswer` for an answer. A line is written at the lowest version that holds it: a layout edit's line keeps
 /// `schemaVersion` 1, as before room-type lines existed, so an older build still reads it; a room-type line is version
 /// 2, a `setPiece` line version 3 (decision 306), an answer's line version 4, and a finishes line (a `surfaces` answer
-/// or a `setSurfaces` edit) version 5 (decision 763), so an older build refuses any of them as written by a newer
+/// or a `setSurfaces` edit) version 5 (decision 763), and a finishes line holding a wall's image version 6 (decision
+/// 820), so an older build refuses any of them as written by a newer
 /// version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = 5
+    public static let currentSchemaVersion = 6
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -71,6 +72,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let roomAnswerSchemaVersion = 4
     /// The version a finishes line is written at: a `surfaces` answer or a `setSurfaces` edit (decision 763).
     public static let roomSurfacesSchemaVersion = 5
+    /// The version a finishes line holding an image is written at (decision 820).
+    public static let surfaceImageSchemaVersion = 6
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -156,17 +159,23 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
         self.actor = actor
     }
 
-    /// The lowest version that holds `answer`: `roomSurfacesSchemaVersion` for `surfaces`, else
-    /// `roomAnswerSchemaVersion`.
+    /// The lowest version that holds `answer`: `surfaceImageSchemaVersion` for `surfaces` holding an image,
+    /// `roomSurfacesSchemaVersion` for other `surfaces`, else `roomAnswerSchemaVersion`.
     public static func schemaVersion(for answer: RoomAnswer) -> Int {
-        if case .surfaces = answer { roomSurfacesSchemaVersion } else { roomAnswerSchemaVersion }
+        if case .surfaces(let surfaces) = answer {
+            surfaces?.hasImage == true ? surfaceImageSchemaVersion : roomSurfacesSchemaVersion
+        } else {
+            roomAnswerSchemaVersion
+        }
     }
 
-    /// The lowest version that holds `operation`: `roomSurfacesSchemaVersion` for a `setSurfaces`,
+    /// The lowest version that holds `operation`: `surfaceImageSchemaVersion` for a `setSurfaces` holding an image,
+    /// `roomSurfacesSchemaVersion` for another `setSurfaces`,
     /// `pieceSchemaVersion` for a `setPiece` and for a `place` whose item names a piece (decision 316), else
     /// `editSchemaVersion`.
     public static func schemaVersion(for operation: EditOperation) -> Int {
         switch operation {
+        case .setSurfaces(let surfaces) where surfaces?.hasImage == true: surfaceImageSchemaVersion
         case .setSurfaces: roomSurfacesSchemaVersion
         case .setPiece: pieceSchemaVersion
         case .place(let item) where item.pieceID != nil: pieceSchemaVersion

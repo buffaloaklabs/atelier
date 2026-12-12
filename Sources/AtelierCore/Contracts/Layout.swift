@@ -2,14 +2,15 @@ import Foundation
 
 /// One design for a room: the items placed in it and the zones they serve.
 public struct Layout: Codable, Sendable, Equatable {
-    /// Version 2 adds `proposedSurfaces` (decision 762); a build refuses a layout newer than it reads. A layout is
+    /// Version 2 adds `proposedSurfaces` (decision 762) and version 3 a wall's image in them (decision 820); a build refuses a layout newer than it reads. A layout is
     /// written at the lowest version that holds it (`schemaVersion(forProposedSurfaces:)`, which `init` and
     /// `validated(in:)` apply), so a layout without proposals stays version 1.
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
 
-    /// The lowest version that holds a layout with these proposals: 2 with proposals, else 1.
+    /// The lowest version that holds a layout with these proposals: 3 with an image among them, 2 with proposals,
+    /// else 1.
     public static func schemaVersion(forProposedSurfaces proposed: RoomSurfaces?) -> Int {
-        proposed == nil ? 1 : 2
+        proposed == nil ? 1 : proposed?.hasImage == true ? 3 : 2
     }
 
     public var schemaVersion: Int

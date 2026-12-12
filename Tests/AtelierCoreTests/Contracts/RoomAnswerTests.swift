@@ -282,4 +282,33 @@ struct RoomSurfacesAnswerTests {
                 .isEmpty)
         }
     }
+
+    @Test func historyLinesWithImagesAreVersionSix() {
+        let date = Date(timeIntervalSince1970: 1_790_000_000)
+        let imaged = RoomSurfaces(walls: SurfaceFinish(kind: .paint, source: .image, image: Samples.wallImage))
+        #expect(HistoryEntry.currentSchemaVersion == 6)
+        #expect(HistoryEntry.surfaceImageSchemaVersion == 6)
+        #expect(
+            HistoryEntry(timestamp: date, variant: "main", roomAnswer: .surfaces(imaged), actor: .user).schemaVersion
+                == 6)
+        #expect(
+            HistoryEntry(timestamp: date, variant: "main", operation: .setSurfaces(imaged), actor: .user)
+                .schemaVersion == 6)
+        #expect(
+            HistoryEntry(
+                timestamp: date, variant: "main", roomAnswer: .surfaces(RoomSurfaces(walls: Self.green)),
+                actor: .user
+            ).schemaVersion == 5)
+        #expect(
+            HistoryEntry(timestamp: date, variant: "main", operation: .setSurfaces(nil), actor: .user).schemaVersion
+                == 5)
+    }
+
+    @Test func anImageAnswerSetsVersionFourAndClearsBack() throws {
+        let room = try Samples.room.validated()
+        let imaged = RoomSurfaces(walls: SurfaceFinish(kind: .paint, source: .image, image: Samples.wallImage))
+        let set = try room.answering(.surfaces(imaged))
+        #expect(set.schemaVersion == 4)
+        #expect(try set.answering(.surfaces(nil)) == room)
+    }
 }
