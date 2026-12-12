@@ -27,6 +27,11 @@
             #expect(antigravity.billing == .subscription)
             #expect(antigravity.concurrency == 2)
             #expect((try antigravity.make() as? AntigravityLanguageModel)?.model == "gemini-4-neon-high")
+            // Medium effort, which writes less reasoning a turn (decision 729), is its own model ID.
+            let medium = try ModelRegistry.descriptor(named: "antigravity:gemini-4-neon-medium", environment: [:])
+            #expect(medium.billing == .subscription)
+            #expect(medium.concurrency == 2)
+            #expect((try medium.make() as? AntigravityLanguageModel)?.model == "gemini-4-neon-medium")
 
             for id in ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2", "claude-haiku-5-5"] {
                 let api = try ModelRegistry.descriptor(named: "claude-api:\(id)", environment: withKey)
@@ -42,8 +47,10 @@
             }
             #expect(ModelRegistry.knownNames.contains("pcc"))
             #expect(ModelRegistry.knownNames.contains("codex:gpt-6-astra"))
-            for id in ["gemini-4-neon-high", "gemini-4-carbon-high", "gemini-4-hydrogen-high"] {
-                #expect(ModelRegistry.knownNames.contains("antigravity:\(id)"))
+            for family in ["neon", "carbon", "hydrogen"] {
+                for effort in ["high", "medium"] {
+                    #expect(ModelRegistry.knownNames.contains("antigravity:gemini-4-\(family)-\(effort)"))
+                }
             }
         }
 

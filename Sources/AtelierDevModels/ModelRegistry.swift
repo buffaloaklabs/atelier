@@ -23,13 +23,15 @@
             id: "claude-fable-5-2", capabilities: ClaudeModel.fable5_1.capabilities)
 
         /// Names worth listing: every form, with the latest model IDs. `claude-code:`, `codex:` and `antigravity:`
-        /// accept other model IDs too, such as the earlier ones recorded runs name, or another effort of a Gemini model
-        /// (`agy models` lists them).
+        /// accept other model IDs too, such as the earlier ones recorded runs name, or a Gemini model at low effort
+        /// (`agy models` lists them). Gemini's high and medium efforts are both listed (decision 729).
         public static let knownNames: [String] =
             ["pcc"]
             + ["claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5-2"].map { "claude-code:\($0)" }
             + ["codex:gpt-6-astra"]
-            + ["gemini-4-neon-high", "gemini-4-carbon-high", "gemini-4-hydrogen-high"].map { "antigravity:\($0)" }
+            + ["neon", "carbon", "hydrogen"].flatMap { family in
+                ["high", "medium"].map { "antigravity:gemini-4-\(family)-\($0)" }
+            }
             + claudeAPIModels.keys.sorted().map { "claude-api:\($0)" }
 
         /// The descriptor for `name`, or an error that says what to do instead.

@@ -90,6 +90,16 @@
             #expect(AntigravityLanguageModel.withoutEffort("gemini-4-carbon") == "gemini-4-carbon")
         }
 
+        /// A medium model ID reaches `agy` as it is, its effort in the ID and no `--effort` (decision 729).
+        @Test func aMediumModelIDPassesThroughWithItsEffort() {
+            let medium = AntigravityLanguageModel(
+                model: "gemini-4-neon-medium", runner: FakeSubprocess(stdout: Data()), environment: [:])
+            let arguments = medium.arguments(for: cliRequest(), scratch: scratch)
+            #expect(arguments.value(after: "--model") == "gemini-4-neon-medium")
+            #expect(!arguments.contains("--effort"))
+            #expect(AntigravityLanguageModel.withoutEffort("gemini-4-neon-medium") == "gemini-4-neon")
+        }
+
         @Test func aCallWritesTheAgentAndSchemaAndSendsThePromptOnStdin() async throws {
             let runner = FakeSubprocess(stdout: output(structured))
             let model = AntigravityLanguageModel(model: "gemini-4-neon-high", runner: runner, environment: [:])
