@@ -112,6 +112,13 @@
             }
         }
 
+        /// Gives the room and the active layout `script`'s finishes, as `--finishes` asks at launch (decision 768): the
+        /// room's as an answer, then the layout's as an edit.
+        func applyFinishScript(_ script: StudioLaunchOptions.FinishScript) async {
+            if script.room != roomSurfaces { await setRoomSurfaces(script.room) }
+            await setProposedSurfaces(script.layout)
+        }
+
         /// The color of a photo's central 60%, read off the main actor; `nil` when the file is not an image. The photo
         /// is not kept.
         nonisolated static func sampleColor(from url: URL) async -> LabColor? {

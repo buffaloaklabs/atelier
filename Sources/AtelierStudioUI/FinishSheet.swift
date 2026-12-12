@@ -1,0 +1,367 @@
+#if os(macOS)
+    import AppKit
+    import AtelierCore
+    import AtelierStudio
+    import SwiftUI
+    import UniformTypeIdentifiers
+
+    /// A finish's color as a small rounded swatch, bordered so a white wall still shows (decision 768).
+    struct FinishChip: View {
+        let color: LabColor?
+        var size: CGFloat = 14
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            RoundedRectangle(cornerRadius: 3)
+                .fill(color.map(FinishChip.swatch) ?? Color.clear)
+                .overlay {
+                    RoundedRectangle(cornerRadius: 3).strokeBorder(colors.border, lineWidth: 1)
+                    if color == nil {
+                        // No finish: a slash through an empty chip.
+                        Path { path in
+                            path.move(to: CGPoint(x: size - 3, y: 3))
+                            path.addLine(to: CGPoint(x: 3, y: size - 3))
+                        }
+                        .stroke(colors.secondaryText, lineWidth: 1)
+                    }
+                }
+                .frame(width: size, height: size)
+                .accessibilityHidden(true)
+        }
+
+        /// The color on screen: its sRGB value, approximate as `FinishText.approximate` says.
+        static func swatch(_ color: LabColor) -> Color {
+            let srgb = color.srgb
+            return Color(.sRGB, red: srgb.red, green: srgb.green, blue: srgb.blue)
+        }
+    }
+
+    /// The finish sheet (decision 768): the room's floor or walls, or the layout's proposal for them. One form edits
+    /// a finish's kind, its color as L*a*b*, hex or a photo's sample, its name and its LRV. For walls a list of every
+    /// wall by ID and length sits beside it, the walls' own finish first; selecting a wall's row highlights it on the
+    /// plan, and the wall is "Same as the walls" until given its own. Save is off while a form holds a mistake, which
+    /// shows under it. One Save is one change: one answer for the room, one undoable step for the layout.
+    struct FinishSheet: View {
+        let model: StudioModel
+        let state: FinishSheetState
+        let room: Room
+        /// What the sheet starts from: the room's finishes or the layout's proposal.
+        let start: RoomSurfaces?
+        @State private var floor: FinishForm?
+        @State private var walls: FinishForm?
+        @State private var own: [String: FinishForm]
+        @State private var photoProblem: String?
+        @Environment(\.studioColors) private var colors
+
+        init(model: StudioModel, state: FinishSheetState, room: Room, start: RoomSurfaces?) {
+            self.model = model
+            self.state = state
+            self.room = room
+            self.start = start
+            _floor = State(initialValue: start?.floor.map { FinishForm($0) })
+            _walls = State(initialValue: start?.walls.map { FinishForm($0) })
+            var own: [String: FinishForm] = [:]
+            for entry in start?.wallFinishes ?? [] { own[entry.wallID] = FinishForm(entry.finish) }
+            _own = State(initialValue: own)
+        }
+
+        /// The surfaces the forms make, the walls' entries in the room's wall order; `nil` when nothing is set. The
+        /// first mistake with its row's name when a form holds one.
+        static func surfaces(
+            floor: FinishForm?, walls: FinishForm?, own: [String: FinishForm], room: Room
+        ) -> Result<RoomSurfaces?, FinishSheetError> {
+            func made(_ form: FinishForm?, _ row: String) -> Result<SurfaceFinish?, FinishSheetError> {
+                guard let form else { return .success(nil) }
+                return form.finish().map { Optional($0) }.mapError { FinishSheetError(row: row, error: $0) }
+            }
+            do throws(FinishSheetError) {
+                let floor = try made(floor, "Floor").get()
+                let walls = try made(walls, "Walls").get()
+                var entries: [WallFinish] = []
+                for wall in room.walls {
+                    if let finish = try made(own[wall.id], wall.id).get() {
+                        entries.append(WallFinish(wallID: wall.id, finish: finish))
+                    }
+                }
+                let surfaces = RoomSurfaces(floor: floor, walls: walls, wallFinishes: entries)
+                return .success(surfaces.isEmpty ? nil : surfaces)
+            } catch {
+                return .failure(error)
+            }
+        }
+
+        private var result: Result<RoomSurfaces?, FinishSheetError> {
+            switch state.surface {
+            case .floor:
+                // The floor sheet keeps the walls as they are.
+                var kept = start
+                return FinishSheet.surfaces(floor: floor, walls: nil, own: [:], room: room).map { made in
+                    if kept == nil { kept = RoomSurfaces() }
+                    kept?.floor = made?.floor
+                    return kept.flatMap { $0.isEmpty ? nil : $0 }
+                }
+            case .walls:
+                var kept = start
+                return FinishSheet.surfaces(floor: nil, walls: walls, own: own, room: room).map { made in
+                    if kept == nil { kept = RoomSurfaces() }
+                    kept?.walls = made?.walls
+                    kept?.wallFinishes = made?.wallFinishes ?? []
+                    return kept.flatMap { $0.isEmpty ? nil : $0 }
+                }
+            }
+        }
+
+        private var title: String {
+            switch (state.target, state.surface) {
+            case (.room, .floor): "Floor"
+            case (.room, .walls): "Walls"
+            case (.layout, .floor): "Proposed Floor"
+            case (.layout, .walls): "Proposed Walls"
+            }
+        }
+
+        /// What an unset finish reads: the room has none, or the layout proposes none.
+        private var unsetText: String { state.target == .room ? "Not set" : FinishText.proposed(nil, room: nil) }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title).font(.headline).foregroundStyle(colors.text)
+                HStack(alignment: .top, spacing: 14) {
+                    if state.surface == .walls { wallList }
+                    editor.frame(width: 330, alignment: .topLeading)
+                }
+                Text(FinishText.approximate)
+                    .font(.caption)
+                    .foregroundStyle(colors.secondaryText)
+                if case .failure(let error) = result {
+                    Text(error.description)
+                        .font(.callout)
+                        .foregroundStyle(colors.hard)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack {
+                    Spacer()
+                    Button("Cancel", role: .cancel) { model.closeFinishSheet() }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Save", action: save)
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(!canSave)
+                }
+            }
+            .padding(20)
+        }
+
+        private var canSave: Bool {
+            if case .success = result { return true }
+            return false
+        }
+
+        private func save() {
+            guard case .success(let surfaces) = result else { return }
+            let target = state.target
+            model.closeFinishSheet()
+            Task {
+                switch target {
+                case .room: await model.setRoomSurfaces(surfaces)
+                case .layout: await model.setProposedSurfaces(surfaces)
+                }
+            }
+        }
+
+        // MARK: The walls' list
+
+        /// The selected row's key: `""` for the walls' own finish, else a wall's ID.
+        private var selection: Binding<String> {
+            Binding(
+                get: { model.finishSheet?.selectedWallID ?? "" },
+                set: { model.finishSheet?.selectedWallID = $0.isEmpty ? nil : $0 })
+        }
+
+        private var wallList: some View {
+            List(selection: selection) {
+                row(title: "All walls", detail: walls.flatMap(made).map(FinishText.chip) ?? unsetText, form: walls)
+                    .tag("")
+                ForEach(room.walls, id: \.id) { wall in
+                    row(
+                        title: "\(wall.id) · \(Length.feetAndInches(wall.segment.length))",
+                        detail: own[wall.id].flatMap(made).map(FinishText.chip) ?? inheritedText,
+                        form: own[wall.id] ?? walls
+                    )
+                    .tag(wall.id)
+                }
+            }
+            .listStyle(.bordered)
+            .frame(width: 220, height: 300)
+        }
+
+        private func row(title: String, detail: String, form: FinishForm?) -> some View {
+            HStack(spacing: 8) {
+                FinishChip(color: form.flatMap(made)?.shownColor)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.callout)
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .padding(.vertical, 2)
+        }
+
+        private func made(_ form: FinishForm) -> SurfaceFinish? {
+            try? form.finish().get()
+        }
+
+        // MARK: The editor
+
+        /// The form the selected row edits, and what to do when it has none.
+        private var editedForm: Binding<FinishForm?> {
+            switch state.surface {
+            case .floor: return $floor
+            case .walls:
+                let key = model.finishSheet?.selectedWallID
+                guard let key else { return $walls }
+                return Binding(get: { own[key] }, set: { own[key] = $0 })
+            }
+        }
+
+        /// What a wall without its own finish reads: the walls' finish, or, in a proposal that proposes none for the
+        /// walls, the room's.
+        private var inheritedText: String {
+            state.target == .layout && walls == nil ? FinishText.proposed(nil, room: nil) : "Same as the walls"
+        }
+
+        private var isWallRow: Bool { state.surface == .walls && model.finishSheet?.selectedWallID != nil }
+
+        @ViewBuilder private var editor: some View {
+            let binding = editedForm
+            if let form = binding.wrappedValue {
+                VStack(alignment: .leading, spacing: 8) {
+                    FinishFormView(
+                        form: Binding(get: { form }, set: { binding.wrappedValue = $0 }), photoProblem: $photoProblem)
+                    Button(isWallRow ? "Same as the Walls" : "Clear") { binding.wrappedValue = nil }
+                        .controlSize(.small)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(isWallRow ? inheritedText : unsetText)
+                        .foregroundStyle(colors.secondaryText)
+                    Button(isWallRow ? "Give This Wall Its Own Finish" : "Set a Finish") {
+                        // A wall's own finish starts from the walls'.
+                        binding.wrappedValue =
+                            isWallRow
+                            ? (walls.flatMap(made).map { FinishForm($0) } ?? FinishForm(nil)) : FinishForm(nil)
+                    }
+                }
+            }
+        }
+    }
+
+    /// A mistake in one of the sheet's forms, naming its row.
+    struct FinishSheetError: Error, Equatable, CustomStringConvertible {
+        let row: String
+        let error: FinishFormError
+
+        var description: String { "\(row): \(error.description)" }
+    }
+
+    /// One finish's fields: kind, color entry, name and LRV.
+    private struct FinishFormView: View {
+        @Binding var form: FinishForm
+        @Binding var photoProblem: String?
+        @State private var isTargeted = false
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            Form {
+                Picker("Kind", selection: $form.kind) {
+                    ForEach(SurfaceKind.allCases, id: \.self) { Text(FinishText.kind($0)).tag($0) }
+                }
+                Picker("Color", selection: $form.entry) {
+                    Text("L*a*b*").tag(FinishForm.Entry.lab)
+                    Text("Hex").tag(FinishForm.Entry.hex)
+                    Text("From a Photo").tag(FinishForm.Entry.photo)
+                }
+                .pickerStyle(.segmented)
+                switch form.entry {
+                case .lab:
+                    HStack(spacing: 6) {
+                        TextField("L*", text: $form.l, prompt: Text("L*"))
+                        TextField("a*", text: $form.a, prompt: Text("a*"))
+                        TextField("b*", text: $form.b, prompt: Text("b*"))
+                    }
+                    .labelsHidden()
+                    note(FinishText.labNote)
+                case .hex:
+                    TextField("Hex", text: $form.hex, prompt: Text("#F2EFE6"))
+                case .photo:
+                    photo
+                    note(FinishText.photoNote)
+                }
+                LabeledContent("Shown as") {
+                    HStack(spacing: 6) {
+                        FinishChip(color: (try? form.finish().get())?.shownColor, size: 18)
+                        if form.entry == .lab,
+                            [form.l, form.a, form.b].allSatisfy({ $0.trimmingCharacters(in: .whitespaces).isEmpty })
+                        {
+                            Text("The kind's usual color").font(.caption).foregroundStyle(colors.secondaryText)
+                        }
+                    }
+                }
+                TextField("Name", text: $form.name, prompt: Text("Chantilly Lace"))
+                TextField("LRV", text: $form.lrv, prompt: Text("0 to 100"))
+            }
+            .formStyle(.columns)
+        }
+
+        private func note(_ text: String) -> some View {
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(colors.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+
+        private var photo: some View {
+            VStack(alignment: .leading, spacing: 6) {
+                RoundedRectangle(cornerRadius: 6)
+                    .strokeBorder(
+                        isTargeted ? colors.accent : colors.border, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])
+                    )
+                    .overlay {
+                        HStack(spacing: 8) {
+                            if let sampled = form.sampled { FinishChip(color: sampled, size: 22) }
+                            Text(form.sampled == nil ? "Drop a photo here" : "Sampled from the photo's center")
+                                .font(.callout)
+                                .foregroundStyle(colors.secondaryText)
+                        }
+                    }
+                    .frame(height: 56)
+                    .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
+                        guard let provider = providers.first else { return false }
+                        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                            guard let url else { return }
+                            Task { @MainActor in await sample(url) }
+                        }
+                        return true
+                    }
+                Button("Choose Photo…") {
+                    let panel = NSOpenPanel()
+                    panel.allowedContentTypes = [.image]
+                    panel.allowsMultipleSelection = false
+                    guard panel.runModal() == .OK, let url = panel.url else { return }
+                    Task { await sample(url) }
+                }
+                .controlSize(.small)
+                if let photoProblem {
+                    Text(photoProblem).font(.caption).foregroundStyle(colors.hard)
+                }
+            }
+        }
+
+        private func sample(_ url: URL) async {
+            if let color = await StudioModel.sampleColor(from: url) {
+                form.sampled = color
+                photoProblem = nil
+            } else {
+                photoProblem = "That file is not a photo Drawing Room can read."
+            }
+        }
+    }
+#endif

@@ -22,6 +22,7 @@
                             Card(padding: 0) {
                                 VStack(spacing: 0) {
                                     InspectorRow(title: "Style") { StylePicker(model: model) }
+                                    ProposedFinishRows(model: model)
                                     RoomSection(model: model)
                                 }
                             }
@@ -263,6 +264,23 @@
                             .disabled(!model.canChangeRoomType)
                     }
                 }
+                // What the floor and walls are finished in (decision 768).
+                FinishRow(
+                    title: "Floor", color: room.surfaces?.floor?.shownColor,
+                    text: FinishText.chip(room.surfaces?.floor),
+                    enabled: model.canChangeFinishes
+                ) { model.openFinishSheet(.room, .floor) }
+                FinishRow(
+                    title: "Walls", color: room.surfaces?.walls?.shownColor,
+                    text: FinishText.walls(room.surfaces, wallCount: room.walls.count), enabled: model.canChangeFinishes
+                ) { model.openFinishSheet(.room, .walls) }
+                Text(FinishText.approximate)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 8)
             }
         }
 
@@ -273,6 +291,68 @@
                     guard let roomType else { return }
                     Task { await model.setRoomType(roomType) }
                 })
+        }
+    }
+
+    /// The layout's proposed finishes, under its style (decision 768): the floor's and the walls', each "As the room"
+    /// until the layout proposes one.
+    struct ProposedFinishRows: View {
+        @Bindable var model: StudioModel
+
+        var body: some View {
+            if let session = model.session {
+                let room = session.room.room
+                let proposal = session.layout.proposedSurfaces
+                FinishRow(
+                    title: "Proposed floor", color: proposal?.floor?.shownColor,
+                    text: FinishText.proposed(proposal?.floor, room: room.surfaces?.floor),
+                    enabled: model.canChangeFinishes
+                ) { model.openFinishSheet(.layout, .floor) }
+                FinishRow(
+                    title: "Proposed walls", color: proposal?.walls?.shownColor,
+                    text: FinishText.proposedWalls(proposal, room: room.surfaces, wallCount: room.walls.count),
+                    enabled: model.canChangeFinishes
+                ) { model.openFinishSheet(.layout, .walls) }
+            }
+        }
+    }
+
+    /// A finish's row: its title and Change… on one line, its chip and words under them, so a long name wraps rather
+    /// than crowding the button.
+    struct FinishRow: View {
+        let title: String
+        let color: LabColor?
+        let text: String
+        let enabled: Bool
+        let change: () -> Void
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            VStack(spacing: 0) {
+                Rectangle().fill(colors.border).frame(height: 1)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(title)
+                            .font(.callout)
+                            .foregroundStyle(colors.secondaryText)
+                        Spacer(minLength: 6)
+                        Button("Change…", action: change)
+                            .controlSize(.small)
+                            .disabled(!enabled)
+                    }
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        FinishChip(color: color, size: 12)
+                            .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+                        Text(text)
+                            .font(.callout)
+                            .foregroundStyle(colors.text)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .accessibilityElement(children: .combine)
+            }
         }
     }
 

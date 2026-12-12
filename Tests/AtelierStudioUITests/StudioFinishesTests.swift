@@ -160,5 +160,39 @@
             #expect(color.a < -30 && color.b > 20)
             #expect(await StudioModel.sampleColor(from: directory.appending(path: "missing.png")) == nil)
         }
+
+        /// `Fixtures/studio/finishes.json`, which `--finishes` applies for the screenshots (decision 768).
+        @Test func aFinishScriptAppliesAtLaunch() async throws {
+            let script = try StudioLaunchOptions.FinishScript.read(
+                from: repoRoot.appending(path: "Fixtures/studio/finishes.json"))
+            #expect(script.room?.wallFinishes.map(\.wallID) == ["wall-2"])
+            let model = try await openGood()
+            await model.applyFinishScript(script)
+            let store = try house.store(forRoom: "living-rect")
+            let room = try #require(
+                try JSONSerialization.jsonObject(with: Data(contentsOf: store.url.appending(path: "room.json")))
+                    as? [String: Any])
+            let layout = try #require(
+                try JSONSerialization.jsonObject(with: Data(contentsOf: store.url.appending(path: "designs/good.json")))
+                    as? [String: Any])
+            #expect(room["schemaVersion"] as? Int == 3 && layout["schemaVersion"] as? Int == 2)
+            #expect(model.roomSurfaces == script.room && model.proposedSurfaces == script.layout)
+            #expect(model.notice == nil)
+        }
+
+        /// The sheet's forms make the surfaces in the room's wall order, and name the row of a mistake.
+        @Test func theSheetMakesSurfacesInWallOrder() throws {
+            let room = try fixtureCatalog.room("living-rect")
+            var gray = FinishForm(nil)
+            gray.entry = .hex
+            gray.hex = "#CCCCCC"
+            let made = FinishSheet.surfaces(
+                floor: nil, walls: FinishForm(sage), own: ["wall-3": gray, "wall-1": FinishForm(oak)], room: room)
+            #expect(try made.get()?.wallFinishes.map(\.wallID) == ["wall-1", "wall-3"])
+            #expect(FinishSheet.surfaces(floor: nil, walls: nil, own: [:], room: room) == .success(nil))
+            gray.hex = "#CCC"
+            let refused = FinishSheet.surfaces(floor: nil, walls: nil, own: ["wall-3": gray], room: room)
+            #expect(refused == .failure(FinishSheetError(row: "wall-3", error: .hexNotSixDigits)))
+        }
     }
 #endif

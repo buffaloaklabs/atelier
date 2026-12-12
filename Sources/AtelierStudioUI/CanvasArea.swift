@@ -117,6 +117,12 @@
                             region: model.canvasRegion, selectedItemIDs: Set(model.selection.itemIDs))
                         ScaleNote(scene: scene, region: model.canvasRegion, size: geometry.size)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        // The finish sheet's selected wall, drawn over the plan, never by the renderer (decision 768).
+                        if let id = model.highlightedWallID, let wall = model.session?.room.room.wall(id) {
+                            WallHighlight(
+                                wall: wall,
+                                mapping: PlanMapping(scene: scene, size: geometry.size, region: model.canvasRegion))
+                        }
                         if let hover = model.pieceDropHover {
                             PieceDropOverlay(
                                 hover: hover,
@@ -360,6 +366,24 @@
             let view = painter.viewport(size: size, zoom: PlanMapping.zoom, pan: PlanMapping.pan).viewPoint(
                 PlanScene.Point(x: scenePoint.x - region.minX, y: scenePoint.y - region.minY))
             return CGPoint(x: view.x, y: view.y)
+        }
+    }
+
+    /// A wall outlined in the accent over the plan: the wall whose row the finish sheet has selected (decision 768).
+    struct WallHighlight: View {
+        let wall: Wall
+        let mapping: PlanMapping
+        @Environment(\.studioColors) private var colors
+
+        var body: some View {
+            let points = [wall.start, wall.end].compactMap(mapping.viewPoint)
+            Path { path in
+                guard points.count == 2 else { return }
+                path.addLines(points)
+            }
+            .stroke(colors.accent.opacity(0.85), style: StrokeStyle(lineWidth: 7, lineCap: .round))
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 

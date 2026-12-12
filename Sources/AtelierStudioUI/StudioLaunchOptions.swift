@@ -26,6 +26,12 @@
         /// `--room-type <type>`: give the room this type at launch, as the inspector's Type picker would, so a
         /// screenshot shows the sidebar and the inspector after the change (`livingRoom`, …, `unspecified`).
         var roomType: RoomType?
+        /// `--finishes <file.json>`: give the room and the layout the finishes in the file at launch, the room's as an
+        /// answer and the layout's as an edit, so a screenshot shows them (decision 768). Needs `--room`.
+        var finishes: URL?
+        /// `--finish-sheet <floor|walls|proposed-floor|proposed-walls>[@<wall-id>]`: open the finish sheet at launch,
+        /// the wall's row selected and highlighted (decision 768). Needs `--room`.
+        var finishSheet: FinishSheetLaunch?
         /// `--style-gallery`: open the style gallery at launch, so a screenshot shows it.
         var styleGallery = false
         /// `--hide-sidebar`: open with the sidebar collapsed.
@@ -290,6 +296,7 @@
                     (selectItem != nil, "--select-item"), (selectItems != nil, "--select-items"),
                     (dropPiece != nil, "--drop-piece"),
                     (hoverPiece != nil, "--hover-piece"), (addToRoom != nil, "--add-to-room"),
+                    (finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
             }
@@ -546,6 +553,11 @@
                     let text = try value(for: argument)
                     guard let roomType = RoomType(rawValue: text) else { throw .invalidValue(argument, text) }
                     options.roomType = roomType
+                case "--finishes": options.finishes = try fileURL(for: argument)
+                case "--finish-sheet":
+                    let text = try value(for: argument)
+                    guard let sheet = FinishSheetLaunch(text) else { throw .invalidValue(argument, text) }
+                    options.finishSheet = sheet
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
                 case "--piece-model": options.pieceModel = try value(for: argument)
@@ -711,6 +723,7 @@
                 if options.compareAll { throw .conflicting("--select-items", "--compare-all") }
             }
             try options.checkImportOptions()
+            try options.checkFinishOptions()
             if options.deleteRoom != nil && options.deletePiece != nil {
                 throw .conflicting("--delete-room", "--delete-piece")
             }
@@ -726,6 +739,57 @@
             try options.checkCaptureOptions()
             try options.checkListingOptions()
             return options
+        }
+    }
+
+    extension StudioLaunchOptions {
+        /// The finish options (decision 768): each needs `--room`, the room whose finishes they show, and they exclude
+        /// Compare All, whose inspector has no Room section.
+        func checkFinishOptions() throws(ParseError) {
+            for (isSet, name) in [(finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet")] where isSet {
+                if room == nil { throw .conflicting(name, "without --room") }
+                if compareAll { throw .conflicting(name, "--compare-all") }
+            }
+        }
+
+        /// The finish file `--finishes` reads: the room's finishes and the layout's proposal, each optional.
+        struct FinishScript: Codable, Sendable, Equatable {
+            var room: RoomSurfaces?
+            var layout: RoomSurfaces?
+
+            static func read(from url: URL) throws -> FinishScript {
+                try ContractCoding.decoder.decode(FinishScript.self, from: Data(contentsOf: url))
+            }
+        }
+    }
+
+    /// `--finish-sheet`'s value: which sheet, and the wall whose row is selected.
+    struct FinishSheetLaunch: Sendable, Equatable {
+        var target: FinishSheetState.Target
+        var surface: FinishSheetState.Surface
+        var wallID: String?
+
+        init(target: FinishSheetState.Target, surface: FinishSheetState.Surface, wallID: String? = nil) {
+            self.target = target
+            self.surface = surface
+            self.wallID = wallID
+        }
+
+        /// From `floor`, `walls`, `proposed-floor` or `proposed-walls`, a walls sheet with `@<wall-id>`; `nil` for
+        /// anything else.
+        init?(_ text: String) {
+            let parts = text.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)
+            switch parts[0] {
+            case "floor": (target, surface) = (.room, .floor)
+            case "walls": (target, surface) = (.room, .walls)
+            case "proposed-floor": (target, surface) = (.layout, .floor)
+            case "proposed-walls": (target, surface) = (.layout, .walls)
+            default: return nil
+            }
+            if parts.count == 2 {
+                guard surface == .walls, !parts[1].isEmpty else { return nil }
+                wallID = String(parts[1])
+            }
         }
     }
 

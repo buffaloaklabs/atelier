@@ -1,0 +1,42 @@
+{
+  "layout": {
+    "wallFinishes": [
+      {
+        "finish": {
+          "color": { "a": -9, "b": 12, "l": 68 },
+          "kind": "paint",
+          "name": "Sage accent",
+          "source": { "type": "hex" }
+        },
+        "wallID": "wall-3"
+      }
+    ]
+  },
+  "room": {
+    "floor": {
+      "color": { "a": 7, "b": 26, "l": 64 },
+      "kind": "wood",
+      "lrv": 32,
+      "name": "White oak",
+      "source": { "type": "lab" }
+    },
+    "wallFinishes": [
+      {
+        "finish": {
+          "color": { "a": 0, "b": 1.5, "l": 84 },
+          "kind": "paint",
+          "name": "Soft gray",
+          "source": { "type": "lab" }
+        },
+        "wallID": "wall-2"
+      }
+    ],
+    "walls": {
+      "color": { "a": -0.4, "b": 3.2, "l": 95.5 },
+      "kind": "paint",
+      "lrv": 90,
+      "name": "Warm white",
+      "source": { "type": "lab" }
+    }
+  }
+}
