@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import Synchronization
 import Testing
 
 @testable import AtelierStudio
@@ -81,5 +82,35 @@ final class CloudFilesTests {
     /// A coordinator that writes through, so a test can tell the house's stores carry it.
     struct StandInCoordinator: FileCoordinating {
         func coordinateWriting(at url: URL, _ body: (URL) throws -> Void) throws { try body(url) }
+    }
+
+    /// The download's wait checks only the files it is still waiting for, never the whole folder again.
+    @Test func theDownloadWaitChecksOnlyWhatIsStillPending() async throws {
+        let a = URL(fileURLWithPath: "/made-up/a.json")
+        let b = URL(fileURLWithPath: "/made-up/b.json")
+        let checked = Mutex<[URL]>([])
+        let remaining = Mutex([a: 2, b: 0])
+        try await SystemCloudFiles.waitUntilDownloaded(
+            [a, b], pollInterval: .milliseconds(1), timeout: .seconds(5),
+            isPending: { url in
+                checked.withLock { $0.append(url) }
+                return remaining.withLock { counts in
+                    let left = counts[url, default: 0]
+                    counts[url] = max(0, left - 1)
+                    return left > 0
+                }
+            },
+            request: { _ in })
+        // b is checked once and dropped; a until it is down.
+        #expect(checked.withLock { $0 } == [a, b, a, a])
+    }
+
+    @Test func theDownloadWaitTimesOutWithWhatIsLeft() async throws {
+        let a = URL(fileURLWithPath: "/made-up/a.json")
+        await #expect(throws: CloudFilesError.timedOut(remaining: 1)) {
+            try await SystemCloudFiles.waitUntilDownloaded(
+                [a], pollInterval: .milliseconds(1), timeout: .milliseconds(20), isPending: { _ in true },
+                request: { _ in })
+        }
     }
 }

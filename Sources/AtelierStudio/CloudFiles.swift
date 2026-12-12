@@ -45,20 +45,37 @@ public struct SystemCloudFiles: CloudFiles {
 
     public func download(_ folder: URL) async throws(CloudFilesError) {
         guard (try? folder.resourceValues(forKeys: [.isUbiquitousItemKey]))?.isUbiquitousItem == true else { return }
+        // The folder is walked once; after that only the files still missing are checked (decision 757).
+        try await SystemCloudFiles.waitUntilDownloaded(
+            SystemCloudFiles.notDownloaded(under: folder), pollInterval: pollInterval, timeout: timeout,
+            isPending: { url in
+                var fresh = url
+                fresh.removeAllCachedResourceValues()
+                let status = try? fresh.resourceValues(forKeys: [.ubiquitousItemDownloadingStatusKey])
+                return status?.ubiquitousItemDownloadingStatus == .notDownloaded
+            },
+            request: { try FileManager.default.startDownloadingUbiquitousItem(at: $0) })
+    }
+
+    /// Asks for each of `files` to be downloaded, then checks only those still pending every `pollInterval` until
+    /// none is, for at most `timeout`.
+    static func waitUntilDownloaded(
+        _ files: [URL], pollInterval: Duration, timeout: Duration, isPending: (URL) -> Bool,
+        request: (URL) throws -> Void
+    ) async throws(CloudFilesError) {
+        var pending = files
+        for url in pending {
+            do {
+                try request(url)
+            } catch {
+                throw .failed(path: url.path, reason: error.localizedDescription)
+            }
+        }
         let clock = ContinuousClock()
         let deadline = clock.now + timeout
-        var requested: Set<URL> = []
         while true {
-            let pending = SystemCloudFiles.notDownloaded(under: folder)
+            pending = pending.filter(isPending)
             if pending.isEmpty { return }
-            for url in pending where !requested.contains(url) {
-                do {
-                    try FileManager.default.startDownloadingUbiquitousItem(at: url)
-                } catch {
-                    throw .failed(path: url.path, reason: error.localizedDescription)
-                }
-                requested.insert(url)
-            }
             guard clock.now < deadline, !Task.isCancelled else { throw .timedOut(remaining: pending.count) }
             try? await Task.sleep(for: pollInterval)
         }
