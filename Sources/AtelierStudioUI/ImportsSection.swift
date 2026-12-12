@@ -100,21 +100,36 @@
 
     /// The folder panels of File > Move House to Folder… and Open House Folder… (decision 755).
     enum HouseFolderPanel {
-        /// An empty folder for the house, which the panel can make.
+        /// An empty folder for the house, which the panel can make. With Drawing Room's iCloud Drive folder available,
+        /// the panel opens inside a new `House` folder there, which Move House picks as it stands; a folder made for the
+        /// panel and not chosen is removed (decision 810).
         @MainActor static func move(_ model: StudioModel) {
             guard model.canSwitchHouse else { return }
-            let panel = NSOpenPanel()
-            panel.title = "Move House to Folder"
-            panel.message =
-                "Choose an empty folder for the house, such as one shared in iCloud Drive. The house is copied there, "
-                + "and its old folder is left for you to delete."
-            panel.prompt = "Move House"
-            panel.canChooseFiles = false
-            panel.canChooseDirectories = true
-            panel.canCreateDirectories = true
-            panel.allowsMultipleSelection = false
-            guard panel.runModal() == .OK, let url = panel.url else { return }
-            Task { await model.moveHouse(to: url) }
+            Task { @MainActor in
+                let start = await model.moveHousePanelStart()
+                guard model.canSwitchHouse else {
+                    start.finish(chosen: nil)
+                    return
+                }
+                let panel = NSOpenPanel()
+                panel.title = "Move House to Folder"
+                panel.message =
+                    start.directory != nil
+                    ? "Move House puts the house in the folder shown, in iCloud Drive > Drawing Room, which you can "
+                        + "share from Finder. Or choose another empty folder. The old folder is left for you to delete."
+                    : "Choose an empty folder for the house, such as one shared in iCloud Drive. The house is copied "
+                        + "there, and its old folder is left for you to delete."
+                panel.prompt = "Move House"
+                panel.canChooseFiles = false
+                panel.canChooseDirectories = true
+                panel.canCreateDirectories = true
+                panel.allowsMultipleSelection = false
+                if let directory = start.directory { panel.directoryURL = directory }
+                let chosen = panel.runModal() == .OK ? panel.url : nil
+                start.finish(chosen: chosen)
+                guard let chosen else { return }
+                await model.moveHouse(to: chosen)
+            }
         }
 
         /// A folder holding a house, such as one another Mac shares in iCloud Drive.

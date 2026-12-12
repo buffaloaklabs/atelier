@@ -38,6 +38,9 @@
         public var cloudFiles: (any CloudFiles)?
         public var fileCoordinator: (any FileCoordinating)?
         public var makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)?
+        /// Drawing Room's own iCloud Drive folder, where Move House to Folder… opens (decision 810); `nil` leaves the
+        /// panel where it always started.
+        public var appCloudContainer: (any AppCloudContainer)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -48,8 +51,10 @@
             secrets: (any SecretStore)? = nil, listingInbox: URL? = nil,
             makeAnchoredViewer: (@MainActor @Sendable () -> any AnchoredViewerSending)? = nil,
             cloudFiles: (any CloudFiles)? = nil, fileCoordinator: (any FileCoordinating)? = nil,
-            makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil
+            makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil,
+            appCloudContainer: (any AppCloudContainer)? = nil
         ) {
+            self.appCloudContainer = appCloudContainer
             self.cloudFiles = cloudFiles
             self.fileCoordinator = fileCoordinator
             self.makeHouseWatcher = makeHouseWatcher
@@ -290,6 +295,7 @@
                 let services = StudioLaunch.services
                 model.houseLocation = location
                 if let cloud = services.cloudFiles { model.houseCloud = cloud }
+                if let container = services.appCloudContainer { model.appCloudContainer = container }
                 model.switchHouse = { [weak self] house in self?.switchHouse(to: house, location: location) }
                 if let make = services.makeHouseWatcher { model.watchHouse(with: make(model.house)) }
             }
