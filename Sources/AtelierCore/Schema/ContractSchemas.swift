@@ -32,6 +32,7 @@ public enum ContractSchemas {
             DesignProfile.self, Piece.self, PieceList.self, PieceAssignment.self,
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
+            SurfaceFinish.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -944,6 +945,33 @@ extension AppliedFinish: SchemaDescribed {
                 ]),
             ],
             description: "A finish applied to a piece's model on the Mac, and where its color came from.")
+    }
+}
+
+extension SurfaceFinish: SchemaDescribed {
+    public static let schemaName = "SurfaceFinish"
+    public static var jsonSchema: JSONSchema {
+        let label = JSONSchema.string(
+            enum: nil, pattern: "\\S", description: "1 to 100 characters after trimming; a label only.")
+        return .record(
+            [
+                "kind": .cases(of: SurfaceKind.self),
+                "color": LabColor.reference,
+                "lrv": .number(minimum: 0, maximum: 100, description: "Light reflectance value, 0 to 100."),
+                "name": label,
+                "source": .oneOf([
+                    .tagged(FinishSource.Tag.lab.rawValue),
+                    .tagged(FinishSource.Tag.hex.rawValue),
+                    .tagged(FinishSource.Tag.photo.rawValue),
+                    .tagged(
+                        FinishSource.Tag.imported.rawValue,
+                        ["from": .cases(of: ImportSource.self), "value": label]),
+                ]),
+            ],
+            optional: ["color", "lrv", "name"],
+            description:
+                "What a floor or wall is finished in: its kind, its color in CIELAB under D65 as given (absent means "
+                + "the kind's default), a light reflectance value, a label, and where the color came from.")
     }
 }
 

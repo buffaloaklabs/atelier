@@ -64,3 +64,20 @@ struct FinishTests {
         #expect(try ContractCoding.encoder.encode(decoded) == data)
     }
 }
+
+extension FinishTests {
+    /// `AppliedFinish.check` reads the color through `LabColor.check`, with the paths and words it had (decision 760).
+    @Test func appliedFinishMessagesAreUnchanged() {
+        let finish = AppliedFinish(
+            part: .legs, optionValue: " ", color: LabColor(l: 120, a: .nan, b: .infinity), source: .builtIn(name: "x"))
+        var issues = IssueList()
+        finish.check(at: "/finishes/0", into: &issues)
+        #expect(
+            issues.items == [
+                ValidationIssue(path: "/finishes/0/optionValue", problem: "is empty"),
+                ValidationIssue(path: "/finishes/0/color/l", problem: "is 120.0, not from 0 to 100"),
+                ValidationIssue(path: "/finishes/0/color/a", problem: "is not a finite number"),
+                ValidationIssue(path: "/finishes/0/color/b", problem: "is not a finite number"),
+            ])
+    }
+}
