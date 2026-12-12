@@ -13,6 +13,8 @@ import Foundation
 public struct House: Sendable {
     /// The house directory.
     public let url: URL
+    /// What every write into the house runs inside, `house.json`'s and each room's store's (decision 753).
+    public let coordinator: any FileCoordinating
 
     static let manifestFile = "house.json"
     /// The file every writer of `house.json` locks (decision 472).
@@ -21,8 +23,9 @@ public struct House: Sendable {
     /// The longest room slug, as `HouseManifest.slugPattern` allows.
     static let maximumSlugLength = 80
 
-    init(url: URL) {
+    init(url: URL, coordinator: any FileCoordinating = UncoordinatedFiles()) {
         self.url = url
+        self.coordinator = coordinator
     }
 
     /// `DataDirectory.url(environment:)/house`.
@@ -30,9 +33,12 @@ public struct House: Sendable {
         DataDirectory.url(environment: environment).appending(path: "house")
     }
 
-    /// Reads `house.json` at `url`; `notAHouse` when it is missing.
-    public static func open(at url: URL) throws(HouseError) -> House {
-        let house = House(url: url)
+    /// Reads `house.json` at `url`; `notAHouse` when it is missing. Every write the house and its rooms' stores make
+    /// runs inside `coordinator`.
+    public static func open(
+        at url: URL, coordinator: any FileCoordinating = UncoordinatedFiles()
+    ) throws(HouseError) -> House {
+        let house = House(url: url, coordinator: coordinator)
         guard FileManager.default.fileExists(atPath: house.manifestURL.path) else {
             throw .notAHouse(path: url.path)
         }
@@ -41,9 +47,13 @@ public struct House: Sendable {
     }
 
     /// Opens the house at `url`, or creates the directory and an empty `house.json` named `name`.
-    public static func openOrCreate(at url: URL, name: String) throws(HouseError) -> House {
-        let house = House(url: url)
-        if FileManager.default.fileExists(atPath: house.manifestURL.path) { return try open(at: url) }
+    public static func openOrCreate(
+        at url: URL, name: String, coordinator: any FileCoordinating = UncoordinatedFiles()
+    ) throws(HouseError) -> House {
+        let house = House(url: url, coordinator: coordinator)
+        if FileManager.default.fileExists(atPath: house.manifestURL.path) {
+            return try open(at: url, coordinator: coordinator)
+        }
         do {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         } catch {
@@ -55,7 +65,33 @@ public struct House: Sendable {
                 try house.write(HouseManifest(name: name, rooms: []))
             }
         }
-        return try open(at: url)
+        return try open(at: url, coordinator: coordinator)
+    }
+
+    /// `open(at:coordinator:)` once `cloud` has downloaded every file under `url` (decision 753), so a file iCloud
+    /// has not fetched yet is never read as missing; a download that fails or times out is `notDownloaded`.
+    public static func open(
+        at url: URL, cloud: any CloudFiles, coordinator: any FileCoordinating = UncoordinatedFiles()
+    ) async throws(HouseError) -> House {
+        try await download(url, cloud: cloud)
+        return try open(at: url, coordinator: coordinator)
+    }
+
+    /// `openOrCreate(at:name:coordinator:)` once `cloud` has downloaded every file under `url`, so a house still in
+    /// the cloud is never taken for a missing one and made again.
+    public static func openOrCreate(
+        at url: URL, name: String, cloud: any CloudFiles, coordinator: any FileCoordinating = UncoordinatedFiles()
+    ) async throws(HouseError) -> House {
+        if FileManager.default.fileExists(atPath: url.path) { try await download(url, cloud: cloud) }
+        return try openOrCreate(at: url, name: name, coordinator: coordinator)
+    }
+
+    private static func download(_ url: URL, cloud: any CloudFiles) async throws(HouseError) {
+        do throws(CloudFilesError) {
+            try await cloud.download(url)
+        } catch {
+            throw .notDownloaded(error)
+        }
     }
 
     /// `house.json`, read and validated.
@@ -92,7 +128,7 @@ public struct House: Sendable {
         try manifest().rooms.map { slug -> HouseRoom in
             let packageURL = packageURL(slug)
             do throws(ProjectStoreError) {
-                let name = try ProjectStore(url: packageURL).manifest().name
+                let name = try ProjectStore(url: packageURL, coordinator: coordinator).manifest().name
                 return HouseRoom(slug: slug, name: name, url: packageURL, problem: nil)
             } catch {
                 return HouseRoom(slug: slug, name: slug, url: packageURL, problem: error.description)
@@ -103,7 +139,7 @@ public struct House: Sendable {
     /// The project store of the room `slug`, which `house.json` must list.
     public func store(forRoom slug: String) throws(HouseError) -> ProjectStore {
         guard try manifest().rooms.contains(slug) else { throw .unknownRoom(slug: slug) }
-        return ProjectStore(url: packageURL(slug))
+        return ProjectStore(url: packageURL(slug), coordinator: coordinator)
     }
 
     /// Creates `<slug>.atelier` for `room` (slug from `name`, as `ProjectStore` makes variant stems, made unique) and
@@ -119,7 +155,7 @@ public struct House: Sendable {
         let slug = uniqueSlug(for: name, in: manifest)
         let packageURL = packageURL(slug)
         do {
-            _ = try ProjectStore.create(at: packageURL, name: name, room: room)
+            _ = try ProjectStore.create(at: packageURL, name: name, room: room, coordinator: coordinator)
         } catch {
             throw .store(error)
         }
@@ -198,10 +234,13 @@ public struct House: Sendable {
         url.appending(path: "\(slug).\(House.packageExtension)")
     }
 
+    /// Writes `house.json` through an atomic replace, inside the coordinator (decision 753).
     func write(_ manifest: HouseManifest) throws(HouseError) {
         do {
             let data = try ContractCoding.encoder.encode(manifest) + Data("\n".utf8)
-            try data.write(to: manifestURL, options: [.atomic])
+            try coordinator.coordinateWriting(at: manifestURL) { target in
+                try data.write(to: target, options: [.atomic])
+            }
         } catch {
             throw .unwritable(path: manifestURL.path, reason: error.localizedDescription)
         }
@@ -242,6 +281,8 @@ public enum HouseError: Error, Sendable, Equatable, CustomStringConvertible {
     case store(ProjectStoreError)
     /// A house's new name is empty once trimmed of whitespace.
     case emptyName
+    /// iCloud did not download the house's files, so it was not read (decision 753).
+    case notDownloaded(CloudFilesError)
     /// A room's package could not be moved to the Trash; `house.json` lists the room again (decision 721).
     case trashFailed(slug: String, reason: String)
     /// A room's package could not be moved to the Trash, and `house.json`, already written without it, could not be
@@ -254,6 +295,8 @@ public enum HouseError: Error, Sendable, Equatable, CustomStringConvertible {
             "\(path) is not a house: it has no \(House.manifestFile)."
         case .emptyName:
             "A house needs a name."
+        case .notDownloaded(let error):
+            error.description
         case .unreadable(let file, let reason):
             "\(file) could not be read: \(reason)"
         case .unwritable(let path, let reason):

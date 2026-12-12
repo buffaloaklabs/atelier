@@ -92,7 +92,7 @@ extension House {
                 let type = try? FileManager.default.attributesOfItem(atPath: package.path)[.type] as? FileAttributeType,
                 type == .typeDirectory
             else { return nil }
-            let store = ProjectStore(url: package)
+            let store = ProjectStore(url: package, coordinator: coordinator)
             guard let manifest = try? store.manifest(), (try? store.room()) != nil else { return nil }
             return HouseRoom(slug: slug, name: manifest.name, url: package, problem: nil)
         }

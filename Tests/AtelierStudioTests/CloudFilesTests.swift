@@ -1,0 +1,61 @@
+import AtelierCore
+import Foundation
+import Testing
+
+@testable import AtelierStudio
+
+/// Opening a house waits for iCloud to download it, through a stand-in that never reaches iCloud (decision 753).
+final class CloudFilesTests {
+    private let directory: URL
+    private let house: House
+
+    init() throws {
+        directory = try temporaryDirectory()
+        house = try FixtureHouse.build(at: directory.appending(path: "house"), catalog: fixtureCatalog)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    /// Takes `house.json` away, as a file still in the cloud reads, and returns a closure that puts it back.
+    private func takeManifestAway() throws -> @Sendable (URL) -> Void {
+        let manifest = house.url.appending(path: "house.json")
+        let aside = directory.appending(path: "house.json")
+        try FileManager.default.moveItem(at: manifest, to: aside)
+        return { _ in try? FileManager.default.moveItem(at: aside, to: manifest) }
+    }
+
+    @Test func openWaitsForTheDownloadBeforeReading() async throws {
+        let cloud = StandInCloudFiles(delay: .milliseconds(50), materializing: try takeManifestAway())
+        let opened = try await House.open(at: house.url, cloud: cloud)
+        #expect(cloud.downloaded == [house.url])
+        #expect(try opened.rooms().map(\.slug) == house.rooms().map(\.slug))
+    }
+
+    @Test func openReportsATimedOutDownloadNotAMissingHouse() async throws {
+        let cloud = StandInCloudFiles(failure: .timedOut(remaining: 3), materializing: try takeManifestAway())
+        await #expect(throws: HouseError.notDownloaded(.timedOut(remaining: 3))) {
+            try await House.open(at: self.house.url, cloud: cloud)
+        }
+        #expect(HouseError.notDownloaded(.timedOut(remaining: 3)).description.contains("iCloud"))
+    }
+
+    @Test func openOrCreateWaitsBeforeDecidingThereIsNoHouse() async throws {
+        let name = try house.manifest().name
+        let cloud = StandInCloudFiles(materializing: try takeManifestAway())
+        let opened = try await House.openOrCreate(at: house.url, name: "Another Name", cloud: cloud)
+        #expect(try opened.manifest().name == name)
+    }
+
+    @Test func storesShareTheHousesCoordinator() throws {
+        let coordinated = try House.open(at: house.url, coordinator: StandInCoordinator())
+        #expect(try coordinated.store(forRoom: "living-rect").coordinator is StandInCoordinator)
+        #expect(try house.store(forRoom: "living-rect").coordinator is UncoordinatedFiles)
+    }
+
+    /// A coordinator that writes through, so a test can tell the house's stores carry it.
+    struct StandInCoordinator: FileCoordinating {
+        func coordinateWriting(at url: URL, _ body: (URL) throws -> Void) throws { try body(url) }
+    }
+}
