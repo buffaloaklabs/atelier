@@ -188,6 +188,8 @@
                 StudioLaunch.watchdog?.reached("opening the house, before the window opened")
             }
             let location = HouseLocation(defaults: .standard)
+            // The folder chosen before File > Open Recent House existed becomes its first entry (decision 812).
+            if options.readsHouseLocation { RecentHouses(defaults: .standard).migrate() }
             let source = options.houseSource(location: location)
             houseLocation = location
             switch source {
@@ -298,6 +300,18 @@
                 if let container = services.appCloudContainer { model.appCloudContainer = container }
                 model.switchHouse = { [weak self] house in self?.switchHouse(to: house, location: location) }
                 if let make = services.makeHouseWatcher { model.watchHouse(with: make(model.house)) }
+                // File > Open Recent House (decision 812): the house opened goes first, and a folder found or lost
+                // while the app was in the background shows as it is.
+                model.thisMacsHouseURL = House.standardURL()
+                model.recentHouses = RecentHouses(defaults: .standard)
+                model.rememberRecentHouse()
+                model.refreshRecentHouses()
+                model.launchObservers.append(
+                    NotificationCenter.default.addObserver(
+                        forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+                    ) { [weak model] _ in
+                        MainActor.assumeIsolated { model?.refreshRecentHouses() }
+                    })
             }
             if let itemID = options.selectItem { model.selectedItemID = itemID }
             if let itemIDs = options.selectItems { model.selection = ItemSelection(itemIDs) }

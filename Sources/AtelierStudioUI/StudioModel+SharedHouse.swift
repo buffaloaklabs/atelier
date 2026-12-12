@@ -262,19 +262,93 @@
         static let houseBusy = "The house is being changed. Let it finish, then try again."
         static let downloadingFromICloud = "Downloading from iCloud…"
 
-        private func switchTo(_ next: House, watcher: (any HouseChangeWatching)?) {
-            do {
-                try houseLocation?.choose(next.url)
-            } catch {
-                notice = Notice(
-                    message: "The house is in \(next.url.path), but this Mac couldn't remember it: "
-                        + error.localizedDescription)
+        private func switchTo(_ next: House, watcher: (any HouseChangeWatching)?, remember: Bool = true) {
+            if remember {
+                do {
+                    try houseLocation?.choose(next.url)
+                } catch {
+                    notice = Notice(
+                        message: "The house is in \(next.url.path), but this Mac couldn't remember it: "
+                            + error.localizedDescription)
+                }
+            } else {
+                houseLocation?.clear()
             }
             if let switchHouse {
                 switchHouse(next)
             } else if let watcher {
                 watchHouse(with: watcher)
             }
+        }
+    }
+
+    /// File > Open Recent House (decision 812): the house folders opened on this Mac, and the house on this Mac.
+    extension StudioModel {
+        /// Whether the window shows the house on this Mac, which the list never holds.
+        var showsThisMacsHouse: Bool {
+            guard let thisMacsHouseURL else { return false }
+            return RecentHouses.canonicalPath(thisMacsHouseURL) == RecentHouses.canonicalPath(house.url)
+        }
+
+        /// Whether `entry` is the house the window shows.
+        func isCurrentHouse(_ entry: RecentHouse) -> Bool {
+            guard let url = entry.url else { return false }
+            return RecentHouses.canonicalPath(url) == RecentHouses.canonicalPath(house.url)
+        }
+
+        /// Reads the list again, so a folder found or lost since is shown as it is.
+        func refreshRecentHouses() {
+            recentHouseEntries = recentHouses?.entries ?? []
+        }
+
+        /// Puts the house the window shows first in the list, named as `house.json` names it, unless it is the house
+        /// on this Mac. Run when a window opens over a house and after Rename House.
+        func rememberRecentHouse() {
+            guard let recentHouses, !showsThisMacsHouse else { return }
+            try? recentHouses.add(house.url, name: houseName)
+            refreshRecentHouses()
+        }
+
+        /// A recent house opened as Open House Folder… opens one: the same guards, the wait for iCloud, the refusal.
+        func openRecentHouse(_ entry: RecentHouse) async {
+            guard let url = entry.url else {
+                notice = Notice(message: "\(entry.path): \(entry.unavailableReason ?? RecentHouse.folderMissing)")
+                refreshRecentHouses()
+                return
+            }
+            await openHouseFolder(url)
+        }
+
+        /// "This Mac's House": the house on this Mac opened, made on first use as a plain launch makes it, and the
+        /// chosen folder forgotten, so a launch opens it again.
+        func openThisMacsHouse() async {
+            guard let url = thisMacsHouseURL else { return }
+            guard canSwitchHouse else {
+                notice = Notice(message: StudioModel.houseBusy)
+                return
+            }
+            isMovingHouse = true
+            defer { isMovingHouse = false }
+            let coordinator = house.coordinator
+            let result = await Task.detached(priority: .userInitiated) { () -> Result<House, HouseError> in
+                Result { () throws(HouseError) -> House in
+                    try House.openOrCreate(at: url, name: "My House", coordinator: coordinator)
+                }
+            }.value
+            switch result {
+            case .success(let opened):
+                let watcher = houseWatcher
+                stopWatchingHouse()
+                switchTo(opened, watcher: watcher, remember: false)
+            case .failure(let error):
+                notice = Notice(message: error.description)
+            }
+        }
+
+        /// Clear Menu: the list emptied; the house shown and the folder chosen on this Mac stay.
+        func clearRecentHouses() {
+            recentHouses?.clear()
+            refreshRecentHouses()
         }
     }
 #endif

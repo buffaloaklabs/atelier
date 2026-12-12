@@ -223,6 +223,123 @@
             #expect(location.chosenURL?.resolvingSymlinksInPath() == house.url.resolvingSymlinksInPath())
         }
 
+        /// A house location and a recent list in one defaults suite of their own, and a closure that removes it.
+        private func madeUpRecents() throws -> (HouseLocation, RecentHouses, () -> Void) {
+            let suite = "StudioSharedHouseTests-\(UUID().uuidString)"
+            let defaults = try #require(UserDefaults(suiteName: suite))
+            return (
+                HouseLocation(defaults: defaults), RecentHouses(defaults: defaults),
+                { defaults.removePersistentDomain(forName: suite) }
+            )
+        }
+
+        /// File > Open Recent House opens a folder as Open House Folder… does: downloaded first, then remembered and
+        /// switched to (decision 812).
+        @Test func aRecentHouseOpensThroughTheSameSwitch() async throws {
+            let (location, recent, cleanup) = try madeUpRecents()
+            defer { cleanup() }
+            let otherURL = house.url.deletingLastPathComponent().appending(path: "Other House")
+            _ = try House.openOrCreate(at: otherURL, name: "The Other House")
+            try recent.add(otherURL, name: "The Other House")
+            let model = try await openLivingRect()
+            model.houseLocation = location
+            model.recentHouses = recent
+            let cloud = StandInCloudFiles()
+            model.houseCloud = cloud
+            var switched: House?
+            model.switchHouse = { switched = $0 }
+            model.rememberRecentHouse()
+            #expect(model.recentHouseEntries.map(\.name) == [model.houseName, "The Other House"])
+            let entry = try #require(model.recentHouseEntries.last)
+            #expect(model.isCurrentHouse(try #require(model.recentHouseEntries.first)))
+            #expect(!model.isCurrentHouse(entry))
+            await model.openRecentHouse(entry)
+            #expect(model.notice == nil)
+            // The bookmark resolves to the folder's real path, `/private/var` for the temporary directory's `/var`.
+            let other = RecentHouses.canonicalPath(otherURL)
+            #expect(cloud.downloaded.map(RecentHouses.canonicalPath) == [other])
+            #expect(switched.map { RecentHouses.canonicalPath($0.url) } == other)
+            #expect(location.chosenURL.map(RecentHouses.canonicalPath) == other)
+            #expect(!watcher.isStarted)
+        }
+
+        @Test func aRecentHouseWaitsForTheWindowToBeIdle() async throws {
+            let (_, recent, cleanup) = try madeUpRecents()
+            defer { cleanup() }
+            let otherURL = house.url.deletingLastPathComponent().appending(path: "Other House")
+            _ = try House.openOrCreate(at: otherURL, name: "The Other House")
+            try recent.add(otherURL, name: "The Other House")
+            let model = try await openLivingRect()
+            model.recentHouses = recent
+            model.refreshRecentHouses()
+            var switched: House?
+            model.switchHouse = { switched = $0 }
+            let start = try #require(model.session?.layout.item("armchair-1")).position
+            model.beginDrag(itemID: "armchair-1", at: start)
+            await model.openRecentHouse(try #require(model.recentHouseEntries.first))
+            #expect(model.notice?.message == StudioModel.houseBusy)
+            #expect(switched == nil)
+            model.cancelDrag()
+        }
+
+        @Test func aMissingRecentHouseIsANotice() async throws {
+            let (_, recent, cleanup) = try madeUpRecents()
+            defer { cleanup() }
+            let goneURL = house.url.deletingLastPathComponent().appending(path: "Gone House")
+            _ = try House.openOrCreate(at: goneURL, name: "Gone")
+            try recent.add(goneURL, name: "Gone")
+            try FileManager.default.removeItem(at: goneURL)
+            let model = try await openLivingRect()
+            model.recentHouses = recent
+            model.refreshRecentHouses()
+            var switched: House?
+            model.switchHouse = { switched = $0 }
+            let entry = try #require(model.recentHouseEntries.first)
+            #expect(!entry.isAvailable)
+            await model.openRecentHouse(entry)
+            #expect(model.notice?.message.contains(RecentHouse.folderMissing) == true)
+            #expect(switched == nil)
+        }
+
+        /// "This Mac's House" opens the house on this Mac, made when missing, forgets the chosen folder, and is never
+        /// listed as recent.
+        @Test func thisMacsHouseIsOpenedAndTheChoiceForgotten() async throws {
+            let (location, recent, cleanup) = try madeUpRecents()
+            defer { cleanup() }
+            let model = try await openLivingRect()
+            try location.choose(house.url)
+            model.houseLocation = location
+            model.recentHouses = recent
+            let local = house.url.deletingLastPathComponent().appending(path: "This Mac")
+            model.thisMacsHouseURL = local
+            var switched: House?
+            model.switchHouse = { switched = $0 }
+            await model.openThisMacsHouse()
+            #expect(model.notice == nil)
+            #expect(switched?.url == local)
+            #expect(!location.hasChoice)
+            let window = StudioModel(house: try #require(switched), playbook: nil)
+            window.recentHouses = recent
+            window.thisMacsHouseURL = local
+            #expect(window.showsThisMacsHouse)
+            window.rememberRecentHouse()
+            #expect(window.recentHouseEntries.isEmpty)
+        }
+
+        @Test func clearMenuKeepsTheHouseShown() async throws {
+            let (location, recent, cleanup) = try madeUpRecents()
+            defer { cleanup() }
+            let model = try await openLivingRect()
+            try location.choose(house.url)
+            model.houseLocation = location
+            model.recentHouses = recent
+            model.rememberRecentHouse()
+            #expect(model.recentHouseEntries.count == 1)
+            model.clearRecentHouses()
+            #expect(model.recentHouseEntries.isEmpty)
+            #expect(location.chosenURL?.resolvingSymlinksInPath() == house.url.resolvingSymlinksInPath())
+        }
+
         @Test func switchingWaitsForTheWindowToBeIdle() async throws {
             let model = try await openLivingRect()
             let start = try #require(model.session?.layout.item("armchair-1")).position

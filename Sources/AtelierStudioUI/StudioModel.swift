@@ -210,6 +210,14 @@
         @ObservationIgnored var switchHouse: (@MainActor (House) -> Void)?
         /// Whether the house is being moved or another house folder opened (decision 755).
         var isMovingHouse = false
+        /// The house folders opened on this Mac (decision 812); `nil` until the app sets its defaults', so a test never
+        /// writes the app's list.
+        @ObservationIgnored var recentHouses: RecentHouses?
+        /// What File > Open Recent House lists, read from `recentHouses`.
+        var recentHouseEntries: [RecentHouse] = []
+        /// The house on this Mac, `House.standardURL()`, which File > Open Recent House's "This Mac's House" opens and
+        /// the list never holds; `nil` until the app sets it, so a test never opens the owner's.
+        @ObservationIgnored var thisMacsHouseURL: URL?
         /// The app's notification observers for this window, removed when the window is let go for another house.
         @ObservationIgnored var launchObservers: [any NSObjectProtocol] = []
 
