@@ -74,6 +74,9 @@ public enum PieceExtractionError: Error, Sendable, Equatable, CustomStringConver
     case refused(String)
     /// The call was made and failed; it was counted.
     case failed(String)
+    /// The call was made and the model answered without the fields asked for, in prose or broken JSON; it was counted,
+    /// and the answer is in the log, never shown (decision 802).
+    case unexpectedAnswer
     case unknownModel(String)
 
     public var description: String {
@@ -83,6 +86,7 @@ public enum PieceExtractionError: Error, Sendable, Equatable, CustomStringConver
         case .empty: "Paste a product description first."
         case .refused(let reason): reason
         case .failed(let reason): "The model could not read the description: \(reason)"
+        case .unexpectedAnswer: "The model could not read the description: it didn't return the expected fields."
         case .unknownModel(let name): "No model is named '\(name)'."
         }
     }
