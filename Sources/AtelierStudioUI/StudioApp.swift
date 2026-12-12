@@ -394,7 +394,9 @@
                     await model.setRoomType(roomType)
                 }
             }
-            if options.finishes != nil || options.finishSheet != nil {
+            if options.finishes != nil || options.finishSheet != nil || options.wallImage != nil
+                || options.rugImage != nil
+            {
                 let previous = pendingEdit
                 pendingEdit = Task {
                     await previous?.value
@@ -405,6 +407,11 @@
                         } catch {
                             model.notice = .init(message: "The finishes could not be read: \(error)")
                         }
+                    }
+                    // The made-up images, after the finishes and before the sheets that show them (decision 829).
+                    if options.wallImage != nil || options.rugImage != nil {
+                        await model.applyLaunchImages(wall: options.wallImage, rug: options.rugImage)
+                        if let id = options.editPiece, model.pieceSheet == nil { model.openPiece(id) }
                     }
                     if let sheet = options.finishSheet {
                         model.openFinishSheet(sheet.target, sheet.surface)

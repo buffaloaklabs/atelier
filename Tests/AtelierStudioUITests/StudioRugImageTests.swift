@@ -248,5 +248,38 @@
             let drawn = try #require(model.canvasRugImages()["rug-1"])
             #expect(drawn.image.width == 8 && drawn.quarterTurns == 0 && drawn.item.id == "rug-1")
         }
+
+        // MARK: Launch (decision 829)
+
+        @Test func aRugImageFlagMakesThePiece() async throws {
+            let model = try await openGood()
+            await model.applyLaunchImages(wall: nil, rug: "rug-1")
+            await model.waitForQueuedCommits()
+            let piece = try #require(try catalogPiece("made-up-rug"))
+            #expect(piece.surfaceImage != nil && piece.kind == .rug)
+            #expect(model.session?.layout.item("rug-1")?.pieceID == "made-up-rug")
+            #expect(model.selectedItemID == nil)
+            #expect(model.notice == nil)
+        }
+
+        @Test func aWallImageFlagSetsTheWall() async throws {
+            let model = try await openGood()
+            await model.applyLaunchImages(wall: "wall-2", rug: nil)
+            let entry = try #require(model.roomSurfaces?.wallFinishes.first)
+            #expect(entry.wallID == "wall-2" && entry.finish.source == .image && entry.finish.image != nil)
+            await model.applyLaunchImages(wall: "walls", rug: nil)
+            #expect(model.roomSurfaces?.walls?.image != nil)
+            #expect(model.roomSurfaces?.wallFinishes.count == 1)
+        }
+
+        @Test func aRugImageFlagOnANonRugSaysWhy() async throws {
+            let model = try await openGood()
+            let before = try PieceCatalog(house: house).pieces()
+            await model.applyLaunchImages(wall: nil, rug: "sofa-1")
+            #expect(model.notice?.message == "--rug-image: sofa-1 is not a rug in this layout.")
+            #expect(try PieceCatalog(house: house).pieces() == before)
+            await model.applyLaunchImages(wall: "wall-9", rug: nil)
+            #expect(model.notice?.message == "--wall-image: the room has no wall wall-9.")
+        }
     }
 #endif

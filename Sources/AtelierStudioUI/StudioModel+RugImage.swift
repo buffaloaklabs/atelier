@@ -168,6 +168,55 @@
             await waitForSurfaceImages()
         }
 
+        // MARK: Launch (decision 829)
+
+        /// Gives the room's walls (`"walls"`) or one wall a made-up wallpaper, and the rug `rug` a made-up rug image,
+        /// both drawn by `SampleSurfaceImages`, as `--wall-image` and `--rug-image` ask. The wall's image is a room
+        /// answer; the rug's goes through `setRugImage`, so a plain rug becomes the piece `made-up-rug`, and the
+        /// selection is put back after. A wall or item the layout lacks, or an item that is not a rug, is refused with
+        /// the notice.
+        func applyLaunchImages(wall: String?, rug: String?) async {
+            if let wall {
+                guard let room = session?.room.room, wall == "walls" || room.wall(wall) != nil else {
+                    notice = Notice(message: "--wall-image: the room has no wall \(wall).")
+                    return
+                }
+                switch await storeSurfaceImage(from: .data(SampleSurfaceImages.wallpaper(), name: "made-up-wallpaper"))
+                {
+                case .failure(let error):
+                    notice = Notice(message: error.description)
+                    return
+                case .success(let image):
+                    let finish = SurfaceFinish(kind: .paint, name: "Made-up wallpaper", source: .image, image: image)
+                    let start = roomSurfaces
+                    var surfaces = start ?? RoomSurfaces()
+                    if wall == "walls" {
+                        surfaces.walls = finish
+                    } else {
+                        var own = surfaces.wallFinishes.filter { $0.wallID != wall }
+                        own.append(WallFinish(wallID: wall, finish: finish))
+                        let order = room.walls.map(\.id)
+                        surfaces.wallFinishes = own.sorted {
+                            (order.firstIndex(of: $0.wallID) ?? 0) < (order.firstIndex(of: $1.wallID) ?? 0)
+                        }
+                    }
+                    await setRoomSurfaces(surfaces, replacing: start)
+                }
+            }
+            if let rug {
+                guard let item = session?.layout.item(rug), item.kind == .rug else {
+                    notice = Notice(message: "--rug-image: \(rug) is not a rug in this layout.")
+                    return
+                }
+                let kept = selection
+                selectedItemID = item.id
+                await setRugImage(from: .data(SampleSurfaceImages.rug(), name: "made-up-rug.png"))
+                await waitForQueuedCommits()
+                selection = kept
+                if let problem = rugImageProblem { notice = Notice(message: problem) }
+            }
+        }
+
         // MARK: The piece sheet
 
         /// What the piece sheet says under its image: the rug's model is drawn in its place.

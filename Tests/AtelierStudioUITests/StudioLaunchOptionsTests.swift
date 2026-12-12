@@ -2,6 +2,7 @@
     import AtelierCore
     import AtelierStudio
     import Foundation
+    import ImageIO
     import Testing
 
     @testable import AtelierStudioUI
@@ -159,6 +160,48 @@
                     "--finishes", "/tmp/finishes.json",
                 ])
             }
+        }
+
+        /// `--wall-image` and `--rug-image` (decision 829).
+        @Test func imageFlagsParse() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--room", "living-rect", "--wall-image", "wall-2", "--rug-image", "rug-1",
+            ])
+            #expect(options.wallImage == "wall-2" && options.rugImage == "rug-1")
+            #expect(
+                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--wall-image", "walls"]).wallImage
+                    == "walls")
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--wall-image", "without --room")) {
+                try StudioLaunchOptions.parse(["app", "--wall-image", "walls"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--rug-image", "without --room")) {
+                try StudioLaunchOptions.parse(["app", "--rug-image", "rug-1"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--rug-image", "--compare-all")) {
+                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--rug-image", "rug-1", "--compare-all"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--wall-image")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--import", "/tmp/plan.xml", "--room", "living-rect",
+                    "--wall-image", "walls",
+                ])
+            }
+        }
+
+        @Test func sampleImagesAreDrawnNotRead() throws {
+            for (data, width, height) in [
+                (
+                    SampleSurfaceImages.wallpaper(), SampleSurfaceImages.wallpaperSize.width,
+                    SampleSurfaceImages.wallpaperSize.height
+                ),
+                (SampleSurfaceImages.rug(), SampleSurfaceImages.rugSize.width, SampleSurfaceImages.rugSize.height),
+            ] {
+                #expect(data.prefix(4) == Data([0x89, 0x50, 0x4E, 0x47]))
+                let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+                let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+                #expect(image.width == width && image.height == height)
+            }
+            #expect(SampleSurfaceImages.rug() == SampleSurfaceImages.rug())
         }
 
         @Test func parsesHideSidebar() throws {
