@@ -176,9 +176,9 @@
             let depth = Double(high.z - low.z)
             let reach = max(width, depth, 1)
             let center = (x: Double(low.x + high.x) / 2, z: Double(low.z + high.z) / 2)
-            let distance = reach * 1.15
+            let distance = reach * 1.45
             return SCNVector3(
-                CGFloat(center.x + distance * 0.55), CGFloat(Double(high.y) + reach * 0.95),
+                CGFloat(center.x + distance * 0.55), CGFloat(Double(high.y) + reach * 1.15),
                 CGFloat(center.z + distance * 0.85))
         }
     }
