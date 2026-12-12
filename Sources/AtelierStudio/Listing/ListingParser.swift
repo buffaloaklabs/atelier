@@ -153,6 +153,12 @@ public enum ListingParser {
         }
 
         let models = pageModels(page: page, nodes: nodes, product: product)
+        if let control = page.viewerControl {
+            notes.append(
+                models.contains { $0.source == .loadedByPage }
+                    ? "The page showed its model only once its \"\(control)\" button was clicked; Drawing Room clicked it."
+                    : "Drawing Room clicked the page's \"\(control)\" button and no model arrived.")
+        }
         if models.isEmpty { notes.append(ListingNotes.noPageModel) }
         let collected = collectPhotos(
             product: productPhotos, openGraph: page.openGraphImages, images: page.images, base: page.finalURL,
@@ -372,6 +378,8 @@ public enum ListingParser {
             }
         }
         for viewer in page.modelViewers { add(viewer.src, viewer.src.flatMap(format(of:)) ?? .glb, .modelViewer) }
+        // Only the formats the preparer takes: a glTF's separate files and a Reality file are left (decision 800).
+        for raw in page.loadedModels ?? [] { add(raw, format(of: raw), .loadedByPage) }
         return links
     }
 

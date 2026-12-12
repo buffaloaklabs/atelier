@@ -8,7 +8,9 @@
     /// per load; no new windows, no downloads, no permissions, media only on a gesture; `http` and `https` only (and
     /// `file` under `.offline`). The page's scripts run; the reading script runs in its own content world. The
     /// navigation must finish within 30 s; then the page is read every second, after one scroll to the bottom and back,
-    /// until it holds a JSON-LD `Product` or its text is unchanged across two reads, for at most 15 s; the whole load is
+    /// until it holds a JSON-LD `Product` or its text is unchanged across two reads, for at most 15 s. A page that shows
+    /// no model then has its 3D or AR button clicked once, the page held in place, and is read again every half second
+    /// for at most 6 s, for a model the opened viewer downloads (decision 800). The whole load is
     /// capped at 45 s, raced so that a page whose script never yields still ends on time (decision 456). Under
     /// `.offline` a content rule blocks every `http`, `https`, `ws` and `wss` request, so a test reads a made-up page
     /// from disk and reaches no server.
@@ -26,6 +28,9 @@
             var settle: Duration = .seconds(15)
             var total: Duration = .seconds(45)
             var interval: Duration = .seconds(1)
+            /// How long a viewer opened by its button has to download its model (decision 800).
+            var reveal: Duration = .seconds(6)
+            var revealInterval: Duration = .milliseconds(500)
         }
 
         let policy: Policy
@@ -33,17 +38,26 @@
         /// Under `.offline`, handed the page's `window.__madeUpBeacon` after the read: tests' proof that requests are
         /// blocked.
         let onDebugBeacon: (@Sendable (String) -> Void)?
+        /// Under `.offline`, a port on 127.0.0.1 whose `http` requests are let through: one test's listener, standing in
+        /// for the host a viewer downloads its model from, since WebKit lists no `file` download among a page's
+        /// resources (decision 800). `nil` everywhere else.
+        let localPort: UInt16?
 
         public init(policy: Policy) {
             self.policy = policy
             timing = Timing()
             onDebugBeacon = nil
+            localPort = nil
         }
 
-        init(policy: Policy, timing: Timing = Timing(), onDebugBeacon: (@Sendable (String) -> Void)? = nil) {
+        init(
+            policy: Policy, timing: Timing = Timing(), onDebugBeacon: (@Sendable (String) -> Void)? = nil,
+            localPort: UInt16? = nil
+        ) {
             self.policy = policy
             self.timing = timing
             self.onDebugBeacon = onDebugBeacon
+            self.localPort = policy == .offline ? localPort : nil
         }
 
         /// The app's and the CLI's loader.
@@ -66,7 +80,7 @@
             // whichever ends first answers, and the session is never awaited after the limit, since a page whose
             // script never yields holds a WebKit call open. Abandoning it ends every call it waits on and drops the
             // view, which ends the page's process (decision 456).
-            let session = await PageSession(policy: policy, timing: timing)
+            let session = await PageSession(policy: policy, timing: timing, localPort: localPort)
             let race = FirstResult<Result<ProductPage, PageLoadError>>()
             let running = Task { @MainActor in
                 race.finish(with: await session.run(url, progress: progress, onDebugBeacon: onDebugBeacon))
@@ -135,6 +149,8 @@
         private var webView: WKWebView?
         private var navigation: CheckedContinuation<PageLoadError?, Never>?
         private var blockedStatus: Int?
+        /// The page's address once its viewer button is clicked: no main-frame navigation leaves it (decision 800).
+        private var heldPage: URL?
         private var site = "The site"
         /// Every WebKit call waited on, so abandoning the session ends them all.
         private var calls: [UUID: CheckedContinuation<String?, Never>] = [:]
@@ -142,9 +158,12 @@
         /// The web views alive in every session: tests' proof that an abandoned session drops its view.
         static var liveViews = 0
 
-        init(policy: OffscreenPageLoader.Policy, timing: OffscreenPageLoader.Timing) {
+        private let localPort: UInt16?
+
+        init(policy: OffscreenPageLoader.Policy, timing: OffscreenPageLoader.Timing, localPort: UInt16? = nil) {
             self.policy = policy
             self.timing = timing
+            self.localPort = localPort
         }
 
         func run(
@@ -152,6 +171,7 @@
             onDebugBeacon: (@Sendable (String) -> Void)?
         ) async -> Result<ProductPage, PageLoadError> {
             defer { tearDown() }
+            let started = ContinuousClock.now
             site = ProductPage.site(of: url.absoluteString)
             let configuration = WKWebViewConfiguration()
             configuration.websiteDataStore = .nonPersistent()
@@ -159,7 +179,7 @@
             configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
             configuration.mediaTypesRequiringUserActionForPlayback = .all
             if policy == .offline {
-                guard let rules = await OffscreenRules.blockEveryRequest() else {
+                guard let rules = await OffscreenRules.blockEveryRequest(exceptLocalPort: localPort) else {
                     return .failure(.unreachable("the offline rule list did not compile"))
                 }
                 configuration.userContentController.add(rules)
@@ -207,10 +227,41 @@
                 try? await Task.sleep(for: timing.interval)
             }
             if Task.isCancelled || abandoned { return .failure(.canceled) }
+            // A viewer that downloads its model only when opened (decision 800), with time left before the total limit.
+            if let page = last, page.refusal == nil, ListingParser.parse(page).pageModels.isEmpty,
+                clock.now + timing.reveal + .seconds(2) < started + timing.total
+            {
+                last = await revealModel(of: page)
+            }
+            if Task.isCancelled || abandoned { return .failure(.canceled) }
             progress(.reading)
             if let onDebugBeacon, let beacon = await pageDebugBeacon() { onDebugBeacon(beacon) }
             guard let last else { return .failure(.unreachable("the page could not be read")) }
             return .success(last)
+        }
+
+        /// `page` with the model its viewer downloads once opened (decision 800): its 3D or AR button clicked once in the
+        /// reading's content world, every main-frame navigation refused from then on, and the page read again until a
+        /// model appears among the files it downloaded or in its `<model-viewer>`, for at most `timing.reveal`. Only
+        /// the models and the button's words are taken from the later reads, since an opened viewer may cover the
+        /// page; `page` as it was when the page has no such button.
+        private func revealModel(of page: ProductPage) async -> ProductPage {
+            heldPage = webView?.url
+            guard let control = await evaluate(OffscreenRules.revealScript, in: .defaultClient), !control.isEmpty else {
+                return page
+            }
+            var revealed = page
+            revealed.viewerControl = control
+            let clock = ContinuousClock()
+            let deadline = clock.now + timing.reveal
+            while !Task.isCancelled && !abandoned && clock.now < deadline {
+                try? await Task.sleep(for: timing.revealInterval)
+                guard let later = await read() else { continue }
+                revealed.loadedModels = later.loadedModels
+                revealed.modelViewers = later.modelViewers
+                if !ListingParser.parse(revealed).pageModels.isEmpty { break }
+            }
+            return revealed
         }
 
         /// Ends the session where it stands: every WebKit call waited on answers `nil`, the navigation ends with
@@ -309,7 +360,11 @@
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction) async
             -> WKNavigationActionPolicy
         {
-            guard navigationAction.targetFrame != nil else { return .cancel }
+            guard let frame = navigationAction.targetFrame else { return .cancel }
+            // Once the viewer button is clicked, the page stays: a button that navigates leaves the page read.
+            if let heldPage, frame.isMainFrame, Self.document(navigationAction.request.url) != Self.document(heldPage) {
+                return .cancel
+            }
             if navigationAction.shouldPerformDownload { return .cancel }
             let scheme = navigationAction.request.url?.scheme?.lowercased() ?? ""
             switch policy {
@@ -327,6 +382,13 @@
                 blockedStatus = response.statusCode
             }
             return navigationResponse.canShowMIMEType ? .allow : .cancel
+        }
+
+        /// An address without its fragment: the document it names.
+        private static func document(_ url: URL?) -> String? {
+            guard let url, var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+            components.fragment = nil
+            return components.string
         }
 
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -368,19 +430,61 @@
     enum OffscreenRules {
         private static var compiled: WKContentRuleList?
 
-        static func blockEveryRequest() async -> WKContentRuleList? {
-            if let compiled { return compiled }
+        /// The offline rules; with `port`, `http` requests to that port on 127.0.0.1 alone are let through, for one test
+        /// (decision 800).
+        static func blockEveryRequest(exceptLocalPort port: UInt16? = nil) async -> WKContentRuleList? {
+            if port == nil, let compiled { return compiled }
             // Every network scheme a page can reach: HTTP and WebSockets (decision 456).
             // WebKit's rule patterns have no alternation, so one rule per scheme.
-            let rules = #"""
+            var rules = #"""
                 [{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},
-                 {"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}]
+                 {"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}
                 """#
+            if let port {
+                rules +=
+                    #",{"trigger":{"url-filter":"^http://127\\.0\\.0\\.1:\#(port)/"},"#
+                    + #""action":{"type":"ignore-previous-rules"}}"#
+            }
+            rules += "]"
             let list = try? await WKContentRuleListStore.default().compileContentRuleList(
-                forIdentifier: "DrawingRoomOffline", encodedContentRuleList: rules)
-            compiled = list
+                forIdentifier: port.map { "DrawingRoomOffline-\($0)" } ?? "DrawingRoomOffline",
+                encodedContentRuleList: rules)
+            if port == nil { compiled = list }
             return list
         }
+
+        /// Clicks the page's 3D or AR button, the first visible one whose words name 3D, else seeing it in a room, else
+        /// AR, and answers its words, or "" when it found none (decision 800). A link to another page, an AR Quick Look
+        /// link and a disabled control are never clicked. The hidden view's alone: the extension's reader never clicks.
+        static let revealScript = #"""
+            (() => {
+              const squeeze = (value) => (value || "").replace(/\s+/g, " ").trim();
+              const kinds = [/\b3-?d\b/i, /\b(in|into) (your|my|a) (own )?(space|room|home)\b/i, /\b(in|with) ar\b|\bar (view|viewer)\b/i];
+              const here = location.href.split("#")[0];
+              const controls = Array.from(document.querySelectorAll('button, [role="button"], a, summary'))
+                .filter((control) => {
+                  if (control.disabled || control.getAttribute("aria-disabled") === "true") { return false; }
+                  if (control.getClientRects().length === 0) { return false; }
+                  if (control.tagName === "A") {
+                    if ((control.getAttribute("rel") || "").split(/\s+/).includes("ar")) { return false; }
+                    const href = control.getAttribute("href");
+                    if (href && !/^\s*(#|javascript:)/i.test(href) && control.href.split("#")[0] !== here) { return false; }
+                  }
+                  return true;
+                })
+                .map((control) => ({
+                  control: control,
+                  words: squeeze(control.textContent) || squeeze(control.getAttribute("aria-label"))
+                    || squeeze(control.getAttribute("title")),
+                }))
+                .filter((found) => found.words && found.words.length <= 60);
+              for (const kind of kinds) {
+                const found = controls.find((candidate) => kind.test(candidate.words));
+                if (found) { found.control.click(); return found.words; }
+              }
+              return "";
+            })();
+            """#
 
         static let extractionScript: String? = Bundle.module.url(
             forResource: "ExtractProductPage", withExtension: "js"

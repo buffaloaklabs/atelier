@@ -119,6 +119,57 @@ struct OffscreenPageLoaderTests {
         }
     }
 
+    /// A page that shows no model until its 3D button is clicked: the hidden view clicks it once, not the AR button or
+    /// the link to another page, holds the page when the button navigates, and reads the model file the viewer
+    /// downloaded and the `blob:` address it gave `<model-viewer>` (decision 800). WebKit lists no `file` download
+    /// among a page's resources, so the model's host is a listener on this Mac, the one address the offline rules let
+    /// through.
+    @Test func clicksTheViewerButtonForAModelLoadedLater() async throws {
+        let listener = try LocalListener()
+        defer { listener.stop() }
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let html = try String(contentsOf: listingsFolder.appending(path: "viewer-button.html"), encoding: .utf8)
+            .replacingOccurrences(of: "https://models.example.com", with: "http://127.0.0.1:\(listener.port)")
+        try html.write(to: folder.appending(path: "viewer-button.html"), atomically: true, encoding: .utf8)
+        let beacon = Mutex<String?>(nil)
+        let loader = OffscreenPageLoader(
+            policy: .offline, onDebugBeacon: { value in beacon.withLock { $0 = value } }, localPort: listener.port)
+        let page = try await loader.load(folder.appending(path: "viewer-button.html")) { _ in }
+        #expect(beacon.withLock { $0 } == "viewer")
+        #expect(page.viewerControl == "See in 3D")
+        #expect(page.finalURL.hasSuffix("viewer-button.html"))
+        let loaded = try #require(page.loadedModels)
+        #expect(loaded.count == 1)
+        #expect(
+            loaded == ["http://127.0.0.1:\(listener.port)/jobs/made-up-stool/packaging/mesh.glb?version=1"])
+        #expect(listener.connections == 1)
+        #expect(page.modelViewers.first?.src?.hasPrefix("blob:") == true)
+        #expect(page.title == "Made-Up Stool | Larkspur Supply")
+    }
+
+    /// A page with a model of its own is never clicked (decision 800).
+    @Test func aPageWithAModelIsNotClicked() async throws {
+        let folder = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "linked.html")
+        try Data(
+            """
+            <!DOCTYPE html><!-- Made up: a page that links its model and has a 3D button too. -->
+            <html><head><title>Made-Up Bench</title></head><body><h1>Made-Up Bench</h1>
+            <a rel="ar" href="https://models.example.com/made-up-bench/bench.usdz">AR</a>
+            <button type="button" onclick="window.__madeUpBeacon = 'clicked'">See in 3D</button>
+            </body></html>
+            """.utf8
+        ).write(to: file)
+        let beacon = Mutex<String?>(nil)
+        let loader = OffscreenPageLoader(policy: .offline, onDebugBeacon: { value in beacon.withLock { $0 = value } })
+        let page = try await loader.load(file) { _ in }
+        #expect(page.arLinks == ["https://models.example.com/made-up-bench/bench.usdz"])
+        #expect(page.viewerControl == nil)
+        #expect(beacon.withLock { $0 } == "")
+    }
+
     /// An emoji across the 100,000-character cut of the visible text is not split, and a lone surrogate in the title is
     /// written as U+FFFD, so the reading decodes (decision 803).
     @Test func aCutNeverSplitsASurrogatePair() async throws {

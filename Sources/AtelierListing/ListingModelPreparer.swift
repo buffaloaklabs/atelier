@@ -163,6 +163,7 @@
             case .modelViewer: return "The \(format) from the page's 3D viewer"
             case .jsonLD3DModel: return "The \(format) from the page's product record"
             case .ikeaViewer: return "The \(format) from IKEA's 3D viewer"
+            case .loadedByPage: return "The \(format) the page's 3D viewer loaded"
             }
         }
     }

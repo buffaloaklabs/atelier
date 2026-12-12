@@ -59,6 +59,17 @@
     src: viewer.getAttribute("src") ? absolute(viewer.getAttribute("src")) : null,
     iosSrc: viewer.getAttribute("ios-src") ? absolute(viewer.getAttribute("ios-src")) : null,
   }));
+  // Model files the page downloaded itself, from its network log, the query kept for the download: a viewer that
+  // fetches its model only when opened and hands it to `<model-viewer>` as a `blob:` address leaves it nowhere else
+  // (decision 800).
+  const modelFile = /\.(glb|gltf|usdz|reality)$/i;
+  const resources = typeof performance !== "undefined" && performance.getEntriesByType
+    ? performance.getEntriesByType("resource") : [];
+  const loadedModels = resources
+    .map((entry) => entry.name)
+    .filter((name) => { try { return modelFile.test(new URL(name).pathname); } catch (error) { return false; } })
+    .filter((name, index, all) => all.indexOf(name) === index)
+    .slice(0, 20);
   const squeeze = (value) => (value || "").replace(/\s+/g, " ").trim();
   const images = Array.from(document.images)
     .slice(0, 400)
@@ -229,6 +240,7 @@
     selectedControls: selectedControls,
   };
   if (titleBlockText) { result.titleBlockText = titleBlockText; }
+  if (loadedModels.length > 0) { result.loadedModels = loadedModels; }
   if (canonical && canonical.getAttribute("href")) { result.canonicalURL = absolute(canonical.getAttribute("href")); }
   return JSON.stringify(result, (key, value) => (typeof value === "string" ? wellFormed(value) : value));
 })();

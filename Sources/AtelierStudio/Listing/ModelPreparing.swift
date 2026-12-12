@@ -67,17 +67,20 @@ public protocol ModelPreparing: Sendable {
 
 extension PageModelLink {
     /// P11's order: USDZ before GLB; a USDZ from `<a rel="ar">`, then `<model-viewer ios-src>`; a GLB from JSON-LD's
-    /// `3DModel`, then `<model-viewer src>`.
+    /// `3DModel`, then `<model-viewer src>`; a file the page downloaded itself after the page's own links of its format
+    /// (decision 800).
     public var preferenceRank: Int {
         switch (format, source) {
         case (.usdz, .arLink): 0
         case (.usdz, .modelViewer): 1
         case (.usdz, .jsonLD3DModel): 2
-        case (.glb, .jsonLD3DModel): 3
-        case (.glb, .modelViewer): 4
-        case (.glb, .arLink): 5
-        case (.usdz, .ikeaViewer): 6
-        case (.glb, .ikeaViewer): 7
+        case (.usdz, .loadedByPage): 3
+        case (.glb, .jsonLD3DModel): 4
+        case (.glb, .modelViewer): 5
+        case (.glb, .loadedByPage): 6
+        case (.glb, .arLink): 7
+        case (.usdz, .ikeaViewer): 8
+        case (.glb, .ikeaViewer): 9
         }
     }
 

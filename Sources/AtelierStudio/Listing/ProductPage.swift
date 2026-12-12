@@ -86,12 +86,19 @@ public struct ProductPage: Codable, Sendable, Equatable {
     /// The text around the product's name, one line per block, at most 2,000 characters: where a page spells out the
     /// selection under the title (decision 542). `nil` in pages read before it, or when the page has no `h1`.
     public var titleBlockText: String?
+    /// The model files (GLB, glTF, USDZ, Reality) the page downloaded itself, from its network log, at most 20: where a
+    /// viewer that fetches its model only when opened leaves it (decision 800). `nil` when there are none.
+    public var loadedModels: [String]?
+    /// The words of the 3D or AR control the hidden view clicked to open the page's viewer, when the page showed no
+    /// model until opened (decision 800); `nil` when nothing was clicked, as in every page the extension sends.
+    public var viewerControl: String?
 
     public init(
         finalURL: String, canonicalURL: String? = nil, title: String = "", jsonLD: [String] = [],
         microdata: [MicrodataItem] = [], arLinks: [String] = [], modelViewers: [ModelViewerLink] = [],
         images: [PageImage] = [], openGraphImages: [String] = [], visibleText: String = "",
-        detailsText: String? = nil, selectedControls: [SelectedControl]? = nil, titleBlockText: String? = nil
+        detailsText: String? = nil, selectedControls: [SelectedControl]? = nil, titleBlockText: String? = nil,
+        loadedModels: [String]? = nil, viewerControl: String? = nil
     ) {
         self.finalURL = finalURL
         self.canonicalURL = canonicalURL
@@ -106,6 +113,8 @@ public struct ProductPage: Codable, Sendable, Equatable {
         self.detailsText = detailsText.map { String($0.prefix(ProductPage.maximumVisibleText)) }
         self.selectedControls = selectedControls.map { Array($0.prefix(40)) }
         self.titleBlockText = titleBlockText.map { String($0.prefix(2000)) }
+        self.loadedModels = loadedModels.map { Array($0.prefix(20)) }
+        self.viewerControl = viewerControl.map { String($0.prefix(200)) }
     }
 
     /// A reading decoded from the reading script's JSON. A lone surrogate escape (`\ud83d` with no partner), which an
