@@ -140,7 +140,10 @@
             let profiles = try CommandEnvironment.$current.withValue(environment) {
                 try SuggestionsCommand.Bakeoff.profiles(console: CapturedConsole().console)
             }
-            #expect(profiles.count == 5)
+            let shipped = try FileManager.default.contentsOfDirectory(
+                at: BakeoffCommandSupport.playbookRoot.appending(path: "profiles"), includingPropertiesForKeys: nil
+            ).filter { $0.pathExtension == "md" }.count
+            #expect(profiles.count == shipped + 1)
             #expect(profiles.first?.id == "made-up-fifth")
             let titles = profiles.map { $0.title.lowercased() }
             #expect(titles == titles.sorted())
@@ -158,7 +161,7 @@
             #expect(request.contains("- made-up-fifth: A Made-Up Fifth."))
             let results = try BakeoffResults.compute(folder: folder, profiles: profiles)
             #expect(results.styleProfiles.contains("made-up-fifth"))
-            #expect(results.styleProfiles.count == 4 + 1)
+            #expect(results.styleProfiles.count == shipped + 1)
         }
 
         /// The owner's pilot as the commands run it: sample, the pilot page, labels exported and imported, then the

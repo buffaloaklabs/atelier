@@ -27,7 +27,7 @@
             return session?.profile?.title ?? StudioModel.unknownStyleName(id)
         }
 
-        /// "art-deco (unknown)".
+        /// "made-up-style (unknown)".
         nonisolated static func unknownStyleName(_ id: String) -> String {
             "\(id) (unknown)"
         }

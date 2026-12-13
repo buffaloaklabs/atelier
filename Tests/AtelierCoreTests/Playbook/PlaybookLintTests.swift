@@ -133,7 +133,7 @@ struct PlaybookLintTests {
         let playbook = try Playbook.load(from: Support.repositoryPlaybook)
         #expect(lint(playbook) == [])
         #expect(playbook.files.count == 5)
-        #expect(playbook.profiles.count == 4)
+        #expect(playbook.profiles.count == 16)
     }
 
     @Test func everyShippedEntryCitesASourceAndNamesItsRules() throws {

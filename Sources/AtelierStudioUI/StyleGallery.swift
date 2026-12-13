@@ -18,24 +18,34 @@
                     .padding(.top, 16)
                     .padding(.bottom, 10)
                 Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        noneRow
-                        ForEach(model.styleChoices, id: \.id) { profile in
-                            Divider()
-                            StyleGalleryRow(
-                                model: model, title: profile.title, profileID: profile.id,
-                                fitLine: model.galleryFitLine(for: profile.id),
-                                selection: model.galleryPhotos(for: profile.id))
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            noneRow
+                                .id(nil as String?)
+                            ForEach(model.styleChoices, id: \.id) { profile in
+                                Divider()
+                                StyleGalleryRow(
+                                    model: model, title: profile.title, profileID: profile.id,
+                                    fitLine: model.galleryFitLine(for: profile.id),
+                                    selection: model.galleryPhotos(for: profile.id)
+                                )
+                                .id(profile.id as String?)
+                            }
+                            if let id = model.activeStyleID, !model.styleChoices.contains(where: { $0.id == id }) {
+                                Divider()
+                                StyleGalleryRow(
+                                    model: model, title: model.activeStyleName, profileID: id,
+                                    fitLine: "not one of the playbook's styles", selection: nil
+                                )
+                                .id(id as String?)
+                            }
                         }
-                        if let id = model.activeStyleID, !model.styleChoices.contains(where: { $0.id == id }) {
-                            Divider()
-                            StyleGalleryRow(
-                                model: model, title: model.activeStyleName, profileID: id,
-                                fitLine: "not one of the playbook's styles", selection: nil)
-                        }
+                        .padding(.horizontal, 20)
                     }
-                    .padding(.horizontal, 20)
+                    // With sixteen styles the layout's own is often below the fold, so it opens scrolled to it
+                    // (decision 851).
+                    .onAppear { proxy.scrollTo(model.activeStyleID, anchor: .center) }
                 }
                 Divider()
                 HStack {

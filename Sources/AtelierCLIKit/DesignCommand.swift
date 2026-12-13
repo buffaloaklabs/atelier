@@ -16,7 +16,7 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
 
             The prompt carries the design playbook's selection for the brief's room type unless --playbook off, and \
             the design profile the brief names. --profile asks for one layout per profile named, and --profiles all \
-            for one under each of the four shipped profiles and one under none; each is a call of its own, counted \
+            for one under each shipped profile and one under none; each is a call of its own, counted \
             in the ledger, and with --output or --plan each layout goes into that directory as <profile-id>.json or \
             none.json (.svg for a plan). The report of a layout made under a profile carries its deferrals and its \
             fit to the profile.
@@ -57,7 +57,7 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
     @Option(
         name: .customLong("profiles"),
         help: ArgumentHelp(
-            "'all': one call under each of the four shipped profiles and one under none.", valueName: "all"))
+            "'all': one call under each shipped profile and one under none.", valueName: "all"))
     var allProfiles: String?
 
     @Option(help: ArgumentHelp("Whether the prompt carries the design playbook.", valueName: "on|off"))
@@ -200,9 +200,8 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
         }
     }
 
-    /// The profile each call designs under, in order: those `--profile` names; with `--profiles all`, the four shipped
-    /// profiles in their order, then none; otherwise the brief's own, which may be none. Exit 2 when one is not
-    /// loaded.
+    /// The profile each call designs under, in order: those `--profile` names; with `--profiles all`, the shipped
+    /// profiles in their order, then none; otherwise the brief's own, which may be none. Exit 2 when one is not loaded.
     private func profileRuns(
         brief: DesignBrief, playbook: Playbook?, _ environment: CommandEnvironment, console: Console
     ) throws -> [String?] {

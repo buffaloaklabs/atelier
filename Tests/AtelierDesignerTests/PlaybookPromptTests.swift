@@ -10,10 +10,10 @@ struct PlaybookPromptTests {
     private let catalog = FixtureCatalog(root: fixturesRoot)
     private let playbook: Playbook
 
-    /// The four shipped profiles' IDs, and `nil` for no profile.
-    private static let profileIDs: [String?] = [
-        nil, "classical-symmetry", "mid-century-modern", "japandi", "eclectic-bohemian",
-    ]
+    /// `nil` for no profile, then every shipped profile's ID, read from the playbook so a new profile is checked too.
+    private var profileIDs: [String?] {
+        [nil] + playbook.profiles.map(\.id)
+    }
 
     init() throws {
         playbook = try Playbook.load(from: repositoryRoot.appending(path: "Playbook"))
@@ -268,7 +268,7 @@ struct PlaybookPromptTests {
 
     @Test func noPromptContainsAPlaceholder() throws {
         for found in try cases() {
-            for id in Self.profileIDs {
+            for id in profileIDs {
                 let brief = briefUnder(id, found.brief)
                 for (instructions, prompt) in [
                     DirectLayoutPrompt.build(room: found.room, brief: brief, playbook: playbook),
@@ -341,7 +341,7 @@ struct PlaybookPromptTests {
         var worst: (name: String, profile: String, path: String, tokens: Int)?
         for (label, loaded) in [("shipped", playbook), ("long personal", withLongPersonal)] {
             for found in try cases() where found.name == caseName {
-                for id in Self.profileIDs {
+                for id in profileIDs {
                     let brief = briefUnder(id, found.brief)
                     for (path, built, schema, forIntent) in [
                         (

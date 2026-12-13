@@ -128,10 +128,10 @@ struct BakeoffLabelsTests {
         // A labels file and an export from the page's first version, whose style tags are the new profiles' IDs.
         let stored = """
             {"B0MADEUP01": {"itemID": "B0MADEUP01", "bestFit": "japandi", "taste": "neutral", "notes": "",
-              "labeledAt": "2026-12-12T18:00:00.000Z", "styleTags": ["coastal", "rustic"]}}
+              "labeledAt": "2026-12-12T18:00:00.000Z", "styleTags": ["made-up-coastal", "made-up-rustic"]}}
             """
         let labels = try ContractCoding.decoder.decode([String: OwnerLabel].self, from: Data(stored.utf8))
-        #expect(labels["B0MADEUP01"]?.alsoFits == ["coastal", "rustic"])
+        #expect(labels["B0MADEUP01"]?.alsoFits == ["made-up-coastal", "made-up-rustic"])
         // Written again, under the new key.
         let written = try String(decoding: ContractCoding.encoder.encode(labels), as: UTF8.self)
         #expect(written.contains("\"alsoFits\""))
@@ -140,14 +140,14 @@ struct BakeoffLabelsTests {
         defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
         let export = """
             [{"itemID": "\(item(3))", "bestFit": "japandi", "taste": "neutral", "notes": "",
-              "styleTags": ["coastal", "rustic"], "labeledAt": "2026-12-12T18:00:00.000Z"}]
+              "styleTags": ["made-up-coastal", "made-up-rustic"], "labeledAt": "2026-12-12T18:00:00.000Z"}]
             """
         let file = folder.dataDirectory.appending(path: "old-tags.json")
         try Data(export.utf8).write(to: file)
         // Not yet merged profiles: kept, with a warning.
         let summary = try BakeoffLabels.import(from: file, into: folder, sample: sample, profileIDs: Self.profileIDs)
-        #expect(summary.unknownAlsoFits == ["coastal", "rustic"])
-        #expect(try BakeoffLabels.load(folder)[item(3)]?.alsoFits == ["coastal", "rustic"])
+        #expect(summary.unknownAlsoFits == ["made-up-coastal", "made-up-rustic"])
+        #expect(try BakeoffLabels.load(folder)[item(3)]?.alsoFits == ["made-up-coastal", "made-up-rustic"])
     }
 
     @Test func anOldExportWithoutAlsoFitsImports() throws {

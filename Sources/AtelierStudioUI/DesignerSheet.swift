@@ -43,8 +43,11 @@
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     label("Styles")
-                    ForEach(sheet.styles.indices, id: \.self) { index in
-                        Toggle(sheet.styles[index].title, isOn: styleBinding(index))
+                    // Two columns, so sixteen styles and No style keep the sheet short (decision 851).
+                    LazyVGrid(columns: Self.styleColumns, alignment: .leading, spacing: 4) {
+                        ForEach(sheet.styles.indices, id: \.self) { index in
+                            Toggle(sheet.styles[index].title, isOn: styleBinding(index))
+                        }
                     }
                 }
                 Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 8, verticalSpacing: 8) {
@@ -98,6 +101,9 @@
                 }
             }
         }
+
+        /// The styles' columns: two of equal width, each style's toggle at its leading edge.
+        private static let styleColumns = Array(repeating: GridItem(.flexible(), alignment: .leading), count: 2)
 
         private func label(_ text: String) -> some View {
             SectionHeading(text)

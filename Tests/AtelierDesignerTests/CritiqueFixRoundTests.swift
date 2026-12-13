@@ -29,7 +29,7 @@ struct CritiqueFixRoundTests {
 
     // MARK: - I1: IDs in full
 
-    /// The four shipped profile IDs and `none` as candidate IDs, each candidate under its profile.
+    /// Four of the shipped profile IDs and `none` as candidate IDs, each candidate under its profile.
     private func profileCandidates() throws -> (CritiqueFixture, Playbook) {
         let playbook = try Playbook.load(from: repositoryRoot.appending(path: "Playbook"))
         var fixture = try CritiqueFixture.livingRect(candidates: 5)

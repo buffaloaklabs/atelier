@@ -205,7 +205,7 @@ struct DeferralTests {
 
     @Test(arguments: fixtureCatalog.rooms())
     func deferralChangesOnlyTheFindingsItDefers(room name: String) throws {
-        #expect(Self.shippedProfiles.count == 4)
+        #expect(Self.shippedProfiles.count == 16)
         let room = try PreparedRoom(fixtureCatalog.room(name))
         for variant in fixtureCatalog.layouts(forRoom: name) {
             let layout = try fixtureCatalog.layout(room: name, variant: variant)

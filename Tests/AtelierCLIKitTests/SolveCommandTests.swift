@@ -101,8 +101,8 @@ struct SolveCommandTests {
         }
     }
 
-    /// `--profiles all` solves within each of the four shipped profiles and then with none, each into a directory of its
-    /// own, and the table gives each layout's profile and fit share.
+    /// `--profiles all` solves within each shipped profile and then with none, each into a directory of its own, and the
+    /// table gives each layout's profile and fit share.
     @Test func solveWithProfilesAllWritesOneDirectoryPerProfile() async throws {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -111,7 +111,7 @@ struct SolveCommandTests {
             "--workers", "2", "--output", directory.path, "--profiles", "all",
         ])
         #expect(result.status == 0, "\(result.errors)")
-        let names = ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern", "none"]
+        let names = (try Playbook.load(from: Self.shipped).profiles.map(\.id) + ["none"]).sorted()
         #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted() == names)
         #expect(result.output.contains("profile             #  soft  fit         preferences"), "\(result.output)")
         for name in names {

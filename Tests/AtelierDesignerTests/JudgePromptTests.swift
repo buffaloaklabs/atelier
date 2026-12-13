@@ -39,7 +39,9 @@ struct JudgePromptTests {
 
     private func labels() throws -> [JudgePrompt.Label] {
         let playbook = try Playbook.load(from: repositoryRoot.appending(path: "Playbook"))
-        return playbook.profiles.map { JudgePrompt.Label(profile: $0, noneID: "none") }
+        // The first four profiles and none: five labels, as the judge of decision 245 saw.
+        let first = ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern"]
+        return playbook.profiles.filter { first.contains($0.id) }.map { JudgePrompt.Label(profile: $0, noneID: "none") }
             + [JudgePrompt.Label(profile: nil, noneID: "none")]
     }
 
@@ -67,7 +69,7 @@ struct JudgePromptTests {
             #expect(!layoutPart.lowercased().contains(name.lowercased()), "the layouts name \(name)")
             #expect(!instructions.lowercased().contains(name.lowercased()), "the instructions name \(name)")
         }
-        for profile in playbook.profiles {
+        for profile in playbook.profiles where labels.contains(where: { $0.id == profile.id }) {
             #expect(labelPart.contains("`\(profile.id)`") && labelPart.contains(profile.title))
         }
         #expect(labelPart.contains(JudgePrompt.noProfileText))

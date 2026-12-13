@@ -213,16 +213,21 @@ struct PlaybookLoaderTests {
 
     @Test func everyShippedProfileValidatesAndListsItsWarnings() throws {
         let playbook = try Playbook.load(from: Support.repositoryPlaybook)
+        // The first four and the twelve candidates of decision 851, in file-name order.
         #expect(
-            playbook.profiles.map(\.id) == ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern"])
+            playbook.profiles.map(\.id) == [
+                "art-deco", "classical-symmetry", "coastal", "eclectic-bohemian", "farmhouse", "industrial", "japandi",
+                "mediterranean", "mid-century-modern", "minimalist", "modern", "retro", "rustic", "scandinavian",
+                "traditional", "transitional",
+            ])
         for profile in playbook.profiles {
             #expect(throws: Never.self) { _ = try profile.validated() }
             #expect(profile.kind != .designer)
             #expect(profile.allowsRugsOffDirections == (profile.id == "eclectic-bohemian"), "\(profile.id)")
             #expect(profile.allowsAngledFurniture == (profile.id == "eclectic-bohemian"), "\(profile.id)")
         }
-        #expect(playbook.profiles.first?.kind == .book)
-        #expect(playbook.profiles.dropFirst().allSatisfy { $0.kind == .style })
+        #expect(playbook.profile(id: "classical-symmetry")?.kind == .book)
+        #expect(playbook.profiles.filter { $0.id != "classical-symmetry" }.allSatisfy { $0.kind == .style })
         #expect(
             playbook.warnings == [
                 .profile(
