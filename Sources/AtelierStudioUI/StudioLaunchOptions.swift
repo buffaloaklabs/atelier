@@ -32,6 +32,9 @@
         /// `--finish-sheet <floor|walls|proposed-floor|proposed-walls>[@<wall-id>]`: open the finish sheet at launch,
         /// the wall's row selected and highlighted (decision 768). Needs `--room`.
         var finishSheet: FinishSheetLaunch?
+        /// `--paint-page <file.page.json>`: the finish sheet's form reads this saved page as the sheet shows, through a
+        /// stand-in loader, so no launch loads a page (decision 838). Needs `--finish-sheet`.
+        var paintPage: URL?
         /// `--wall-image <walls|wall-id>`: give the room's walls, or one wall, a made-up wallpaper drawn at launch
         /// (decision 829). Needs `--room`.
         var wallImage: String?
@@ -565,6 +568,7 @@
                     let text = try value(for: argument)
                     guard let sheet = FinishSheetLaunch(text) else { throw .invalidValue(argument, text) }
                     options.finishSheet = sheet
+                case "--paint-page": options.paintPage = try fileURL(for: argument)
                 case "--wall-image": options.wallImage = try value(for: argument)
                 case "--rug-image": options.rugImage = try value(for: argument)
                 case "--rule": options.rule = try value(for: argument)
@@ -759,6 +763,7 @@
                 (finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet"),
                 (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
             ]
+            if paintPage != nil, finishSheet == nil { throw .conflicting("--paint-page", "without --finish-sheet") }
             for (isSet, name) in flags where isSet {
                 if room == nil { throw .conflicting(name, "without --room") }
                 if compareAll { throw .conflicting(name, "--compare-all") }

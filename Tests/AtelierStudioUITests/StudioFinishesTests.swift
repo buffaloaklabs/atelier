@@ -259,5 +259,49 @@
             let refused = FinishSheet.surfaces(floor: nil, walls: nil, own: ["wall-3": gray], room: room)
             #expect(refused == .failure(FinishSheetError(row: "wall-3", error: .hexNotSixDigits)))
         }
+
+        private func paintPage() throws -> ProductPage {
+            let url = fixtureCatalog.root.appending(path: "listings/pages/paint-labeled.page.json")
+            return try ProductPage.decoded(from: Data(contentsOf: url))
+        }
+
+        /// A paint color's page is read through the loader the window holds, and fills nothing on its own: the room
+        /// and the layout keep their finishes until Save (decision 838).
+        @Test func aPaintPageIsReadAndNothingIsSaved() async throws {
+            let model = try await openGood()
+            #expect(!model.canReadPaintPage)
+            model.paintPageLoader = StandInPageLoader(result: .success(try paintPage()))
+            #expect(model.canReadPaintPage)
+            let paint = try await model.readPaintPage(" https://www.example.com/colors/lp-218 ").get()
+            #expect(paint.hex == "#5A7380" && paint.label == "Larkspur Paint Harbor Fog LP-218")
+            #expect(model.roomSurfaces == nil && model.proposedSurfaces == nil)
+            #expect(try house.store(forRoom: "living-rect").room().surfaces == nil)
+            #expect(await model.readPaintPage("harbor fog") == .failure(.notAWebAddress))
+            model.paintPageLoader = StandInPageLoader(result: .failure(.blocked(site: "example.com", status: 403)))
+            #expect(
+                await model.readPaintPage("https://www.example.com/x")
+                    == .failure(.load(.blocked(site: "example.com", status: 403))))
+        }
+
+        /// The import fills the row's form as it stands then; a wall row cleared meanwhile takes nothing.
+        @Test func aPaintImportFillsItsRow() throws {
+            let paint = try PaintPageReader.read(try paintPage()).get()
+            var floor: FinishForm? = nil
+            var walls: FinishForm? = FinishForm(nil)
+            var own: [String: FinishForm] = ["wall-2": FinishForm(nil)]
+            own["wall-2"]?.lrv = "20"
+            let wall = FinishSheet.importing(
+                paint, surface: .walls, toRow: "wall-2", floor: &floor, walls: &walls, own: &own)
+            #expect(wall?.offeredLRV == "16" && own["wall-2"]?.lrv == "20" && own["wall-2"]?.hex == "#5A7380")
+            #expect(walls == FinishForm(nil))
+            _ = FinishSheet.importing(paint, surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own)
+            #expect(walls?.lrv == "16")
+            #expect(
+                FinishSheet.importing(paint, surface: .walls, toRow: "wall-3", floor: &floor, walls: &walls, own: &own)
+                    == nil)
+            #expect(
+                FinishSheet.importing(paint, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own)
+                    == nil)
+        }
     }
 #endif
