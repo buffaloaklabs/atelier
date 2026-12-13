@@ -35,7 +35,7 @@
       },
       "size" : {
         "depth" : 0.35,
-        "height" : 0.65,
+        "height" : 0.55,
         "width" : 0.45
       },
       "yawDegrees" : 90,
@@ -55,14 +55,14 @@
       },
       "size" : {
         "depth" : 0.35,
-        "height" : 0.65,
+        "height" : 0.55,
         "width" : 0.45
       },
       "yawDegrees" : 90,
       "zoneID" : "sleeping"
     },
     {
-      "elevation" : 0.65,
+      "elevation" : 0.55,
       "id" : "table-lamp-1",
       "kind" : "tableLamp",
       "locked" : false,
@@ -82,7 +82,7 @@
       "zoneID" : "sleeping"
     },
     {
-      "elevation" : 0.65,
+      "elevation" : 0.55,
       "id" : "table-lamp-2",
       "kind" : "tableLamp",
       "locked" : false,
@@ -168,7 +168,7 @@
     "path" : "intent",
     "profileID" : "japandi"
   },
-  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case bedroom-rect--calm-guest-room's intent under the japandi profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for the bed on a wall with a nightstand and reading lamp at each side of its head, a bench on another wall for a suitcase, and little else. This solve does that: the bed's head on the left wall, a nightstand and lamp each side of it, the bench on the bottom wall, and a rug under the bed; it is the same layout as the solve with no profile. Known misses: two lamps in a small room, the floor the furniture covers and the bench's height miss 3 of the profile's 6 targets, and the furniture's center stands 2′ 3½″ from the room's center.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case bedroom-rect--calm-guest-room's intent under the japandi profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for the bed on a wall with a nightstand and reading lamp at each side of its head, a bench on another wall for a suitcase, and little else. This solve does that: the bed's head on the left wall, a nightstand and lamp each side of it, the bench on the bottom wall, and a rug under the bed; every piece stands where the solve with no profile puts it, the nightstands lower. Known misses: two lamps in a small room, the floor the furniture covers and the bench's height miss 3 of the profile's 6 targets, and the furniture's center stands 2′ 3½″ from the room's center.",
   "roomID" : "bedroom-rect",
   "schemaVersion" : 1,
   "zones" : [

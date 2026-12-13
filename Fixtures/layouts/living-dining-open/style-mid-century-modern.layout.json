@@ -11,18 +11,18 @@
       "placedBy" : "solver",
       "position" : {
         "x" : 0.22,
-        "z" : 3.7
+        "z" : 0.75
       },
       "size" : {
         "depth" : 0.4,
-        "height" : 0.6,
+        "height" : 0.5,
         "width" : 1.5
       },
       "yawDegrees" : 90,
       "zoneID" : "media"
     },
     {
-      "elevation" : 0.6,
+      "elevation" : 0.5,
       "id" : "tv-1",
       "kind" : "tv",
       "locked" : false,
@@ -31,7 +31,7 @@
       "placedBy" : "solver",
       "position" : {
         "x" : 0.22,
-        "z" : 3.7
+        "z" : 0.75
       },
       "size" : {
         "depth" : 0.1,
@@ -50,15 +50,15 @@
       "name" : "sofa-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 2.311,
-        "z" : 2.135
+        "x" : 2.328,
+        "z" : 2.16
       },
       "size" : {
-        "depth" : 0.95,
-        "height" : 0.8,
-        "width" : 2.15
+        "depth" : 0.85,
+        "height" : 0.75,
+        "width" : 2
       },
-      "yawDegrees" : 315,
+      "yawDegrees" : 225,
       "zoneID" : "media"
     },
     {
@@ -70,15 +70,15 @@
       "name" : "coffee-table-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 1.509,
-        "z" : 2.937
+        "x" : 1.661,
+        "z" : 1.293
       },
       "size" : {
         "depth" : 0.5,
-        "height" : 0.45,
+        "height" : 0.4,
         "width" : 1
       },
-      "yawDegrees" : 135,
+      "yawDegrees" : 45,
       "zoneID" : "media"
     },
     {
@@ -90,15 +90,15 @@
       "name" : "rug-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 1.707,
-        "z" : 2.739
+        "x" : 1.809,
+        "z" : 1.591
       },
       "size" : {
         "depth" : 1.8,
         "height" : 0.005,
-        "width" : 2.5
+        "width" : 2.4
       },
-      "yawDegrees" : 315,
+      "yawDegrees" : 225,
       "zoneID" : "media"
     },
     {
@@ -110,11 +110,11 @@
       "name" : "dining-table-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 5.872,
-        "z" : 2.161
+        "x" : 5.885,
+        "z" : 2.731
       },
       "size" : {
-        "depth" : 0.9,
+        "depth" : 0.95,
         "height" : 0.75,
         "width" : 1.2
       },
@@ -130,8 +130,8 @@
       "name" : "dining-chair-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 5.872,
-        "z" : 1.286
+        "x" : 5.885,
+        "z" : 1.856
       },
       "size" : {
         "depth" : 0.55,
@@ -150,15 +150,15 @@
       "name" : "dining-chair-2",
       "placedBy" : "solver",
       "position" : {
-        "x" : 6.597,
-        "z" : 1.861
+        "x" : 5.885,
+        "z" : 3.606
       },
       "size" : {
         "depth" : 0.55,
-        "height" : 0.9,
-        "width" : 0.45
+        "height" : 0.8,
+        "width" : 0.5
       },
-      "yawDegrees" : 270,
+      "yawDegrees" : 180,
       "zoneID" : "dining"
     },
     {
@@ -170,8 +170,8 @@
       "name" : "dining-chair-3",
       "placedBy" : "solver",
       "position" : {
-        "x" : 6.597,
-        "z" : 2.511
+        "x" : 6.635,
+        "z" : 2.731
       },
       "size" : {
         "depth" : 0.55,
@@ -190,15 +190,15 @@
       "name" : "dining-chair-4",
       "placedBy" : "solver",
       "position" : {
-        "x" : 5.872,
-        "z" : 3.036
+        "x" : 5.16,
+        "z" : 3.206
       },
       "size" : {
-        "depth" : 0.55,
+        "depth" : 0.5,
         "height" : 0.8,
-        "width" : 0.5
+        "width" : 0.45
       },
-      "yawDegrees" : 180,
+      "yawDegrees" : 90,
       "zoneID" : "dining"
     },
     {
@@ -210,8 +210,8 @@
       "name" : "ceiling-light-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 3.75,
-        "z" : 2.25
+        "x" : 1.403,
+        "z" : 1.434
       },
       "size" : {
         "depth" : 0.6,
@@ -228,7 +228,7 @@
     "path" : "intent",
     "profileID" : "mid-century-modern"
   },
-  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-dining-open--everyday-open-plan's intent under the mid-century-modern profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for two areas made distinct by a sofa floating with its back to the dining side, facing the TV, and a table for four with its chairs around it. This solve floats the sofa turned 45 degrees toward a TV low on the left wall, its back to the dining table, with the four chairs around the table. Known misses: the TV console stands 0′ 10″ from passage-1's frame, the seats stand higher than the profile's lowness target, and no low case stands under a window.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-dining-open--everyday-open-plan's intent under the mid-century-modern profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for two areas made distinct by a sofa floating with its back to the dining side, facing the TV, and a table for four with its chairs around it. This solve floats the sofa turned 45 degrees toward a TV on a low console on the left wall, its back to the dining table, with a chair on each side of the table near the right wall. Known misses: the TV console stands right against passage-1's frame, the furniture covers 15% of the floor, no low case stands under a window, and the dining chairs stand just short of the profile's gap from the sofa.",
   "roomID" : "living-dining-open",
   "schemaVersion" : 1,
   "zones" : [

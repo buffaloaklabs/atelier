@@ -11,8 +11,9 @@ public enum SizeChooser {
     /// to `step` and kept inside its range; a range too narrow to hold a multiple of the step keeps its own bound.
     /// Duplicates are left out.
     ///
-    /// With `lowFirst` (a profile that leans low, `prefersLow(_:)`), height runs the other way, from its smallest to
-    /// its largest, so the first size offered, the one the search tries first, has the lowest height in its range.
+    /// With `lowFirst` (a profile that leans low, `prefersLow(_:)`), every size takes the lowest height in its range,
+    /// and the footprints are the same as without it: no size trades a smaller footprint for a taller piece, so a
+    /// footprint the room forces never costs the profile its lean (decision 850).
     public static func sizes(for item: ItemIntent, slots: [WallSlot], lowFirst: Bool = false) -> [ItemSize] {
         let longest = slots.map(\.length).max()
         let widthCap = longest.flatMap { $0 >= item.widthRange.min - 1e-9 ? $0 : nil } ?? item.widthRange.max
@@ -30,8 +31,7 @@ public enum SizeChooser {
             height: rounded((largest.height + smallest.height) / 2, in: item.heightRange, direction: .nearest))
         var ordered = [largest, middle, smallest]
         if lowFirst {
-            let heights = ordered.map(\.height).reversed()
-            for (index, height) in zip(ordered.indices, heights) { ordered[index].height = height }
+            for index in ordered.indices { ordered[index].height = smallest.height }
         }
         var result: [ItemSize] = []
         for size in ordered where !result.contains(size) {
@@ -40,7 +40,7 @@ public enum SizeChooser {
         return result
     }
 
-    /// Whether `profile` leans low, so the sizes offer the lowest height first: its `selection.heightBias` is `low`, or
+    /// Whether `profile` leans low, so every size takes the lowest height: its `selection.heightBias` is `low`, or
     /// its `lowness` target's minimum is above 0.5. `false` with no profile.
     public static func prefersLow(_ profile: DesignProfile?) -> Bool {
         guard let profile else { return false }

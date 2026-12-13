@@ -32,51 +32,53 @@ struct SolverProfilePinTests {
 
     /// The digests (`SolverProfileTests.digest`) of the encoded outputs of `pinnedCases`, measured at `b1e742f`
     /// and unchanged on `main` at `a8c9609`: in a release build with `SolverFixtures.options`, in a debug build with
-    /// `SolverFixtures.small`, seed 1.
+    /// `SolverFixtures.small`, seed 1. Decision 850, every size at the lowest height under a profile that leans low
+    /// (all three pinned profiles do), changed every release output, and in a debug build `keeping-the-desk` under all
+    /// three and `keeping-the-sofa` under `eclectic-bohemian`.
     static let pinned: [String: [String: UInt64]] =
         SolverFixtures.isOptimized
         ? [
             "living-dining-open--dinner-party-hosts": [
-                "japandi": 0xe195_1fcb_3cd5_a14c
+                "japandi": 0x83aa_eb4a_474c_f7e9
             ],
             "living-dining-open--everyday-open-plan": [
-                "japandi": 0xa6e5_3760_a772_0bab,
-                "mid-century-modern": 0x99ad_f575_74d9_3811,
-                "eclectic-bohemian": 0xc59a_60f8_bceb_5902,
+                "japandi": 0xc691_4796_da7e_5aac,
+                "mid-century-modern": 0x4f10_f6a3_85a0_dbbb,
+                "eclectic-bohemian": 0x8ce7_b045_43ce_fd08,
             ],
             "living-l-shaped--fireplace-gathering": [
-                "japandi": 0x3d6f_d726_7b12_f5cd,
-                "mid-century-modern": 0x34f0_6f3e_697a_7c77,
-                "eclectic-bohemian": 0x67bc_8394_3e1f_6682,
+                "japandi": 0xf85c_27b1_4bd0_ba5d,
+                "mid-century-modern": 0xf0ba_9e2f_d100_9787,
+                "eclectic-bohemian": 0xdffd_e7fc_6322_4575,
             ],
             "living-l-shaped--tv-and-reading-corner": [
-                "japandi": 0x2258_18df_c041_91de
+                "japandi": 0xa8d9_7235_8b6a_a777
             ],
             "living-narrow--game-night": [
-                "japandi": 0x1785_9438_5fb2_12d4
+                "japandi": 0x7d57_631e_cbcc_a7dc
             ],
             "living-narrow--long-and-lean": [
-                "japandi": 0x5391_d004_be5b_43b9
+                "japandi": 0x2ba1_52a7_8922_6498
             ],
             "living-rect--family-movie-nights": [
-                "japandi": 0x42dc_185f_f42e_0465,
-                "mid-century-modern": 0x7103_8d3c_8e3f_abea,
-                "eclectic-bohemian": 0x261e_24d2_7906_c8d2,
+                "japandi": 0x4213_8b1b_b135_ab91,
+                "mid-century-modern": 0x4cd2_e35c_b0f7_f79e,
+                "eclectic-bohemian": 0xe021_a38a_9fc8_a470,
             ],
             "living-rect--keeping-the-sofa": [
-                "japandi": 0xd8ae_d447_c416_4e5f
+                "japandi": 0x1ee3_8871_4beb_f782
             ],
         ]
         : [
             "living-rect--keeping-the-sofa": [
                 "japandi": 0x03d3_e65f_b04d_e9ed,
                 "mid-century-modern": 0xd7fd_fec3_f906_fe5d,
-                "eclectic-bohemian": 0x7f6a_5357_9d1a_e7fe,
+                "eclectic-bohemian": 0x00fa_436e_1168_2fef,
             ],
             "office-small--keeping-the-desk": [
-                "japandi": 0xc8c0_fb26_d74c_822d,
-                "mid-century-modern": 0x635f_d4d1_a45b_bdf5,
-                "eclectic-bohemian": 0xb700_a0df_40b0_4659,
+                "japandi": 0xa537_7ef3_15dd_8a91,
+                "mid-century-modern": 0x5b8a_63b6_35b3_a67f,
+                "eclectic-bohemian": 0x0905_008c_4442_282b,
             ],
             "office-small--video-calls": [
                 "japandi": 0x56b5_2136_4d75_b9a1,

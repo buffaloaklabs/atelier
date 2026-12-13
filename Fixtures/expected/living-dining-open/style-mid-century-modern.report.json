@@ -1,7 +1,7 @@
 {
   "hardFailureCount" : 0,
   "isValid" : true,
-  "softScore" : 0.9387,
+  "softScore" : 0.937,
   "summaries" : [
     "containment: pass, 9 findings",
     "noOverlap: pass",
@@ -15,8 +15,8 @@
     "routeAvoidsSeating: pass 1",
     "groupOpensToEntry: notApplicable",
     "sofaBackToEntry: pass 1",
-    "doorwayUncrowded: pass 0.4073, 2 findings",
-    "doorClearDepth: pass 0.646, 3 findings",
+    "doorwayUncrowded: fail 0.1667, 3 findings, 1 failing",
+    "doorClearDepth: pass 1, 3 findings",
     "coffeeTableGap: pass 1",
     "seatSidesClear: pass 1",
     "conversationDistance: notApplicable",
@@ -27,7 +27,7 @@
     "bedSideAccess: notApplicable",
     "nightstandPairing: notApplicable",
     "rugSizing: pass 1",
-    "furnitureScale: pass 0.2778, 4 findings",
+    "furnitureScale: fail 0.1875, 4 findings, 1 failing",
     "wallAnchoring: pass 1, 2 findings",
     "frontIsOpen: pass 1, 2 findings",
     "alignment: pass 1, 9 findings",
@@ -45,9 +45,11 @@
   "findings" : [
     {"message":"No fireplace.","ruleID":"fireplaceClear","status":"notApplicable"},
     {"message":"No conversation, media or reading zone with two seats.","ruleID":"groupOpensToEntry","status":"notApplicable"},
+    {"itemIDs":["tv-stand-1"],"measurements":[{"acceptable":{"min":0.15},"ideal":{"min":0.46},"key":"clearBeside","name":"clear along wall-1 from passage-1 to tv-stand-1","unit":"meters","value":0}],"message":"Beside passage-1: tv-stand-1 stands 0′ 0″ (ideal at least 1′ 6″) along the wall.","openingIDs":["passage-1"],"ruleID":"doorwayUncrowded","score":0,"status":"fail"},
     {"message":"No seats face each other in a conversation or media zone.","ruleID":"conversationDistance","status":"notApplicable"},
     {"message":"No bed.","ruleID":"bedSideAccess","status":"notApplicable"},
     {"message":"No bed with a nightstand.","ruleID":"nightstandPairing","status":"notApplicable"},
+    {"itemIDs":["tv-stand-1","sofa-1","coffee-table-1","dining-table-1","dining-chair-1","dining-chair-2","dining-chair-3","dining-chair-4"],"measurements":[{"acceptable":{"max":0.6,"min":0.15},"ideal":{"max":0.5,"min":0.2},"key":"floorCoverage","name":"share of the floor covered","unit":"ratio","value":0.1479}],"message":"Furniture covers 15% of the floor.","ruleID":"furnitureScale","score":0,"status":"fail"},
     {"message":"No desk.","ruleID":"deskChairClearance","status":"notApplicable"},
     {"message":"No desk with a window in the room.","ruleID":"deskGlare","status":"notApplicable"},
     {"message":"No desk chair.","ruleID":"deskChairAtDesk","status":"notApplicable"}

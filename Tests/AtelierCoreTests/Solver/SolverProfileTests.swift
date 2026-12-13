@@ -552,14 +552,17 @@ struct SolverProfileTests {
 
     // MARK: Sizes
 
-    /// A profile that leans low offers the lowest height in each range first.
-    @Test func aLowProfileOffersTheLowestHeightFirst() {
+    /// A profile that leans low gives every size the lowest height in its range, at the same footprints as with no
+    /// profile, so no smaller footprint comes with a taller piece (decision 850).
+    @Test func aLowProfileOffersTheLowestHeightAtEveryFootprint() {
         let item = IntentFixtures.intentItem("sofa-1", .sofa)
         let plain = SizeChooser.sizes(for: item, slots: [])
         let low = SizeChooser.sizes(for: item, slots: [], lowFirst: true)
         #expect(plain.first?.height == 0.9)
-        #expect(low.first?.height == 0.75)
+        #expect(low.map(\.height) == Array(repeating: 0.75, count: low.count))
         #expect(low.map(\.width) == plain.map(\.width))
+        #expect(low.map(\.depth) == plain.map(\.depth))
+        for (lowSize, plainSize) in zip(low, plain) { #expect(lowSize.height <= plainSize.height) }
         #expect(SizeChooser.prefersLow(ProfileTestSupport.profile()))  // its selection leans low
         #expect(!SizeChooser.prefersLow(nil))
         var standard = ProfileTestSupport.profile(tendencies: [Tendency(measure: .lowness, minimum: 0.6, maximum: nil)])
@@ -567,6 +570,26 @@ struct SolverProfileTests {
         #expect(SizeChooser.prefersLow(standard))
         standard.tendencies = []
         #expect(!SizeChooser.prefersLow(standard))
+    }
+
+    /// Under a profile that wants low pieces, the best layout reads no less low than the no-profile one for the same
+    /// intent and seed: sizes under a low lean never pair a smaller footprint with a taller piece (decision 850).
+    /// Japandi's `lowness` minimum and low height bias, every fixture intent `SolverFixtures.names` holds whose layouts
+    /// hold a piece `lowness` reads.
+    @Test(arguments: SolverFixtures.names)
+    func aLowProfileReadsNoLessLowThanNone(intent name: String) async throws {
+        let playbook = try Playbook.load(from: PlaybookTestSupport.repositoryPlaybook)
+        let japandi = try #require(playbook.profile(id: "japandi"))
+        #expect(SizeChooser.prefersLow(japandi))
+        let plain = try await S.solved(name)
+        var input = try S.input(name)
+        input.profile = japandi
+        let low = await LayoutSolver.solve(input)
+        guard let plainBest = plain.output.layouts.first, let lowBest = low.layouts.first else { return }
+        let without = TendencyReadings.measure(plainBest.layout, in: plain.room)[.lowness]
+        let with = TendencyReadings.measure(lowBest.layout, in: plain.room)[.lowness]
+        guard let without, let with else { return }
+        #expect(with >= without - 1e-9, "\(name): lowness \(with) under japandi against \(without) with none")
     }
 
     /// The beam reads only the pose measures on a partial layout; the counts and `openFloor` wait for a complete one.
