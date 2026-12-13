@@ -164,7 +164,7 @@ public enum ListingParser {
             notes.append(
                 models.contains { $0.source == .loadedByPage }
                     ? "The page showed its model only once its \"\(control)\" button was clicked; Drawing Room clicked it."
-                    : "Drawing Room clicked the page's \"\(control)\" button and no model arrived.")
+                    : ListingNotes.viewerGaveNoModel(control))
         }
         if models.isEmpty { notes.append(ListingNotes.noPageModel) }
         let collected = collectPhotos(

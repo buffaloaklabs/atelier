@@ -40,6 +40,9 @@
             var surfaceImage: SurfaceImage?
             /// Why the last image entered could not be stored.
             var imageProblem: String?
+            /// The catalog entry the piece is linked to, when it has a model the piece lacks: Use the Saved Model…
+            /// places it (decision 835).
+            var savedModel: CatalogEntry?
         }
 
         /// The sidebar's groups, owned first, then chosen, then considering, each by name, filtered by `piecesFilter`.
@@ -184,6 +187,12 @@
 
         func openPiece(_ id: String) {
             guard let piece = pieces.first(where: { $0.id == id }) else { return }
+            pieceSheet = pieceSheetState(for: piece)
+        }
+
+        /// Piece `piece`'s sheet as opened: its fields, image and model check, and the saved model it lacks.
+        func pieceSheetState(for piece: Piece) -> PieceSheetState {
+            let id = piece.id
             var state = PieceSheetState(pieceID: id, form: PieceForm(piece: piece, unit: preferredPieceUnit))
             state.surfaceImage = piece.surfaceImage
             state.modelCheck = try? modelChecks[id]?.get()
@@ -191,7 +200,18 @@
             if piece.modelFile != nil, case .failure(let problem) = pieceCatalog.modelURL(for: piece) {
                 state.modelProblem = problem.description
             }
-            pieceSheet = state
+            state.savedModel = savedModel(for: piece)
+            return state
+        }
+
+        /// The catalog entry piece `piece` is linked to, when the entry has a model and the piece has none: a piece
+        /// saved before its model failed to attach, which Use the Saved Model… repairs (decision 835).
+        func savedModel(for piece: Piece) -> CatalogEntry? {
+            guard piece.modelFile == nil, let entryID = piece.catalogEntryID, let catalog = listingServices?.catalog,
+                let entry = (try? catalog.entries())?.first(where: { $0.id == entryID }),
+                catalog.modelURL(for: entry) != nil
+            else { return nil }
+            return entry
         }
 
         /// A new piece's sheet with `proposal` applied, as if a model had proposed it (`--piece-proposal`).
@@ -288,6 +308,16 @@
                 state.saveProblem = "Fix the fields marked before saving."
                 pieceSheet = state
                 throw problems
+            }
+            // A page's model is scaled to the piece's size once the piece is saved; a size that would stretch it past
+            // the bound is refused here, before the piece is written, rather than after, which left a piece linked to
+            // the saved model without it (decision 835).
+            if let pending = state.pendingModel, pending.listing != nil,
+                let stretch = PieceModelNormalizer.stretch(from: pending.size, to: draft.size)
+            {
+                state.saveProblem = PieceSheetText.stretchedSave(stretch)
+                pieceSheet = state
+                throw PieceModelNormalizeError.distorted(stretch)
             }
             // A piece made from a product page keeps its catalog entry (decision 431).
             if let entryID = state.pendingModel?.listing?.entryID { draft.catalogEntryID = entryID }

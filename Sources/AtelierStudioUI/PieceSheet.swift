@@ -1,6 +1,7 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierUSD
     import SwiftUI
     import UniformTypeIdentifiers
 
@@ -323,6 +324,13 @@
                         Text(problem).font(.caption).foregroundStyle(colors.hard)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if state.savedModel != nil, piece?.modelFile == nil, !state.isAttaching {
+                        Text(PieceSheetText.savedModelLine).font(.caption).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button("Use the Saved Model…") { model.useSavedModel() }
+                            .controlSize(.small)
+                            .disabled(!model.canImportCapture)
+                    }
                     if let piece, piece.modelFile != nil {
                         if let line = PieceSheetText.finishLine(piece) {
                             Text(line).font(.caption).foregroundStyle(.secondary)
@@ -410,6 +418,18 @@
             }
             return "Finished on the Mac: " + parts.joined(separator: ", ") + "."
         }
+
+        /// Why Save refuses a piece whose page model its size would stretch past what saving allows (decision 835):
+        /// the piece is not saved, so it is never left linked to a model it lacks.
+        static func stretchedSave(_ stretch: PieceModelNormalizer.Stretch) -> String {
+            "The model at its turn does not fit this size: fitting it would make it " + stretch.words
+                + " as it was made. Check the width and depth, or press Cancel and place the model again with its "
+                + "front toward the arrow."
+        }
+
+        /// What a piece linked to a saved model it lacks is offered (decision 835).
+        static let savedModelLine =
+            "A model for this product is already saved, but this piece does not have it. Place it to add it."
 
         static func pendingLine(_ pending: StudioModel.PendingModel) -> String {
             let size = ByteCountFormatter.string(fromByteCount: pending.workingBytes, countStyle: .file)
