@@ -247,7 +247,7 @@ struct RoomTypeHistoryTests {
                 == .lock(itemID: "a"))
     }
 
-    /// This build refuses a version-7 line the same way.
+    /// This build refuses a line newer than it reads the same way.
     @Test func aStoreReadsTheLineBackAndRefusesANewerOne() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -257,9 +257,13 @@ struct RoomTypeHistoryTests {
         try store.append(roomTypeLine)
         #expect(try store.history() == [roomTypeLine])
         var newer = roomTypeLine
-        newer.schemaVersion = 8
+        let current = HistoryEntry.currentSchemaVersion
+        newer.schemaVersion = current + 1
         try store.append(newer)
-        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 8, supported: 7)) {
+        #expect(
+            throws: ProjectStoreError.newerSchemaVersion(
+                file: "history.jsonl line 2", found: current + 1, supported: current)
+        ) {
             try store.history()
         }
     }
