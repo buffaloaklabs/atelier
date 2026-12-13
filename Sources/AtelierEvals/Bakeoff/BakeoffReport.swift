@@ -8,7 +8,7 @@ public struct ArmResult: Sendable, Equatable {
     public var title: String
     /// The run it was read from; nil for arms that make no call (ABO's labels, feature prints).
     public var run: String?
-    /// The prompt version its run judged under (decision 854); nil for arms that make no call.
+    /// The prompt version its run judged under (decision 855); nil for arms that make no call.
     public var promptVersion: Int?
     public var judged: Int
     public var bestFit: Rate?
@@ -302,7 +302,7 @@ extension BakeoffResults {
     /// judgments), the repeat, the prints and every run's calls.
     /// Refuses with `BakeoffVocabularyChange` when a run judged the sample under another vocabulary than `profiles`,
     /// unless `allowVocabularyChange` (decision 830). With `promptVersion`, the model arms read only runs judged under
-    /// that version of the judge's prompt, and the repeat is always read under arm 1's version (decision 854).
+    /// that version of the judge's prompt, and the repeat is always read under arm 1's version (decision 855).
     public static func compute(
         folder: BakeoffFolder, profiles: [DesignProfile], allowVocabularyChange: Bool = false,
         promptVersion: Int? = nil

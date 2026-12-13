@@ -93,7 +93,7 @@ public struct BakeoffPass: Sendable {
     public let billing: Billing
     public let concurrency: Int
     public let profiles: [DesignProfile]
-    /// The judge's prompt version (decision 854).
+    /// The judge's prompt version (decision 855).
     public let promptVersion: Int
     public let ledger: BudgetLedger
     public let limit: Int?

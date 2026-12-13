@@ -3,7 +3,7 @@ import Foundation
 
 /// The style judge's prompt (decision 784): each profile by ID, title, summary, palette names and materials; the
 /// product's name, brand and bullet text cut to 1,200 characters; and the closed lists. American English is pinned.
-/// Version 2 (decision 854) defines the verdicts more strictly, since version 1's judge called broad styles typical
+/// Version 2 (decision 855) defines the verdicts more strictly, since version 1's judge called broad styles typical
 /// of products a designer would not name them for; version 1 stays available, so its runs can be resumed and compared.
 public enum StyleJudgePrompt {
     /// The version a judging pass uses unless it names another.

@@ -55,7 +55,7 @@ extension BakeoffProfiles {
         for id in Set(versions.keys).intersection(loaded.keys).sorted() where versions[id] != loaded[id] {
             found.append("\(id) was version \(versions[id]!) and is \(loaded[id]!)")
         }
-        // Each run is checked against the prompt version it judged under (decision 854).
+        // Each run is checked against the prompt version it judged under (decision 855).
         if found.isEmpty, let info = try log.info(),
             info.promptHash != StyleJudgePrompt.hash(profiles: unique, version: info.judgedPromptVersion)
         {

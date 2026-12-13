@@ -374,7 +374,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
 
             @Option(
                 help: ArgumentHelp(
-                    "The judge's prompt version: 1, or 2 for the stricter typical (decision 854).",
+                    "The judge's prompt version: 1, or 2 for the stricter typical (decision 855).",
                     valueName: "version"))
             var promptVersion: Int = StyleJudgePrompt.version
 

@@ -111,7 +111,7 @@ public struct BakeoffRunInfo: Codable, Sendable, Equatable {
     public var set: BakeoffSet
     public var concurrency: Int
     public var promptHash: String
-    /// The judge's prompt version (decision 854); nil in a run written before versions were chosen, which judged
+    /// The judge's prompt version (decision 855); nil in a run written before versions were chosen, which judged
     /// under version 1.
     public var promptVersion: Int?
     /// The invocations whose calls are in the ledger.
