@@ -12,7 +12,7 @@ import Foundation
 /// `1 − share × (1 − score)`.
 ///
 /// What lets a sofa stand with its back to the door, in every source: something standing behind it. A console table,
-/// sideboard or bookshelf standing between the back and the approach area (clipped to the band as deep as the
+/// sideboard, bookshelf or shelving unit standing between the back and the approach area (clipped to the band as deep as the
 /// approach's gap) screens the stretch of the back it stands along, and only the stretch of the approach area left
 /// unscreened counts. A screen counts by how far it stands nearer the back than the approach, fully from
 /// `edgeOverlapRamp`, so one crossing into that band, as a turned sofa's parallel console may, has no step; where
@@ -33,7 +33,7 @@ public struct SofaBackToEntryRule: DesignRule {
 
     public init() {}
 
-    static let screenKinds: Set<FurnitureKind> = [.consoleTable, .sideboard, .bookshelf]
+    static let screenKinds: Set<FurnitureKind> = [.consoleTable, .sideboard, .bookshelf, .shelvingUnit]
 
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let constants = context.constants

@@ -347,7 +347,7 @@ public struct RuleConstants: Sendable, Equatable {
     public var floorCoverageIdeal = 0.20...0.50
     public var floorCoverageAcceptable = 0.15...0.60
 
-    /// `wallAnchoring`: the gap behind a bookshelf, dresser, TV stand, sideboard, console or bed head, ideally at most
+    /// `wallAnchoring`: the gap behind a bookshelf or shelving unit, dresser, TV stand, sideboard, console or bed head, ideally at most
     /// 0.08 m (3″), acceptably at most 0.15 m (6″). Source: spec section 6 (ideal, and 0.15 m as the start of the
     /// failing range).
     public var anchoredBackGapIdeal = 0.0...0.08

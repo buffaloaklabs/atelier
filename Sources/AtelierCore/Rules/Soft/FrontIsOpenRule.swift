@@ -3,7 +3,7 @@ import Foundation
 /// Every floor item used from its front has open floor ahead of it: the clear distance straight ahead of its front edge
 /// (`RuleContext.clearDistance`, the sweep) is at least the kind's use depth, and scores 0 at half of it.
 ///
-/// The kinds judged, with their use depths: a bookshelf 0.76 m and a dresser 1.07 m (`frontUseDepthShelving`,
+/// The kinds judged, with their use depths: a bookshelf or shelving unit 0.76 m and a dresser 1.07 m (`frontUseDepthShelving`,
 /// `frontUseDepthDresser`), each with two tiers (decision 272): Panero and Zelnik's figure scores 1, the depth before,
 /// 0.61 m and 0.91 m (`frontUseDepthShelvingKnee`, `frontUseDepthDresserKnee`), scores `twoTierKneeScore`, and half of
 /// that earlier depth scores 0; a side table or nightstand 0.40 m, for its drawer (`frontUseDepthSmallTable`); and every
@@ -62,7 +62,7 @@ public struct FrontIsOpenRule: DesignRule {
     /// The measurement's key for a judged kind: one per use depth.
     static func key(for kind: FurnitureKind) -> String {
         switch kind {
-        case .bookshelf: "clearAheadOfShelf"
+        case .bookshelf, .shelvingUnit: "clearAheadOfShelf"
         case .dresser: "clearAheadOfDresser"
         case .sideTable, .nightstand: "clearAheadOfDrawer"
         default: "clearAhead"
@@ -72,7 +72,7 @@ public struct FrontIsOpenRule: DesignRule {
     /// How deep the floor ahead of a `kind`'s front is used, or `nil` for a kind this rule does not judge.
     static func useDepth(of kind: FurnitureKind, _ c: RuleConstants) -> Double? {
         switch kind {
-        case .bookshelf: c.frontUseDepthShelving
+        case .bookshelf, .shelvingUnit: c.frontUseDepthShelving
         case .dresser: c.frontUseDepthDresser
         case .sideTable, .nightstand: c.frontUseDepthSmallTable
         case .sofa, .loveseat, .sectional, .armchair, .bench, .tvStand, .sideboard, .wardrobe: c.accessZoneDepth
@@ -83,7 +83,7 @@ public struct FrontIsOpenRule: DesignRule {
     /// The knee of a `kind`'s two tiers, or `nil` for a kind with a single ramp: shelving and dressers have one.
     static func knee(of kind: FurnitureKind, _ c: RuleConstants) -> SoftScore.Knee? {
         switch kind {
-        case .bookshelf: SoftScore.Knee(value: c.frontUseDepthShelvingKnee, score: c.twoTierKneeScore)
+        case .bookshelf, .shelvingUnit: SoftScore.Knee(value: c.frontUseDepthShelvingKnee, score: c.twoTierKneeScore)
         case .dresser: SoftScore.Knee(value: c.frontUseDepthDresserKnee, score: c.twoTierKneeScore)
         default: nil
         }

@@ -37,7 +37,7 @@ public enum MagicPlanFurnitureKinds {
             ("tvcabinet", .tvStand, "TV cabinet"), ("tv", .tv, "TV"), ("television", .tv, "TV"),
             ("bookcase", .bookshelf, "Bookcase"), ("bookshelf", .bookshelf, "Bookshelf"), ("rug", .rug, "Rug"),
             ("carpet", .rug, "Rug"),
-            ("shelvingunit", .bookshelf, "Shelving unit"),
+            ("shelvingunit", .shelvingUnit, "Shelving unit"),
             ("floorlamp", .floorLamp, "Floor lamp"), ("tablelamp", .tableLamp, "Table lamp"),
             ("plant", .plant, "Plant"),
             ("pottedplant", .plant, "Plant"), ("treepine", .plant, "Pine tree"), ("bed", .bed, "Bed"),

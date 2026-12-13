@@ -23,6 +23,7 @@
             case .tvStand, .nightstand, .dresser, .wardrobe, .sideboard: "cabinet"
             case .tv: "tv"
             case .bookshelf: "books.vertical"
+            case .shelvingUnit: "square.grid.3x3"
             case .rug: "rectangle.pattern.checkered"
             case .floorLamp: "lamp.floor"
             case .tableLamp: "lamp.table"
