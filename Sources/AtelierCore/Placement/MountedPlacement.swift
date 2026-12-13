@@ -21,7 +21,8 @@ public enum MountedPlacement {
     /// The kinds the studio stands a lamp or TV on: pieces meant as a surface (the coordinator's ruling on the plan
     /// review's I2), never a seat, bed or ottoman.
     public static let surfaceKinds: Set<FurnitureKind> = [
-        .coffeeTable, .sideTable, .consoleTable, .tvStand, .bookshelf, .nightstand, .dresser, .desk, .diningTable,
+        .coffeeTable, .sideTable, .consoleTable, .tvStand, .bookshelf, .shelvingUnit, .nightstand, .dresser, .desk,
+        .diningTable,
         .sideboard,
     ]
 

@@ -37,7 +37,7 @@ public enum MagicPlanFurnitureKinds {
             ("tvcabinet", .tvStand, "TV cabinet"), ("tv", .tv, "TV"), ("television", .tv, "TV"),
             ("bookcase", .bookshelf, "Bookcase"), ("bookshelf", .bookshelf, "Bookshelf"), ("rug", .rug, "Rug"),
             ("carpet", .rug, "Rug"),
-            ("shelvingunit", .bookshelf, "Shelving unit"),
+            ("shelvingunit", .shelvingUnit, "Shelving unit"),
             ("floorlamp", .floorLamp, "Floor lamp"), ("tablelamp", .tableLamp, "Table lamp"),
             ("plant", .plant, "Plant"),
             ("pottedplant", .plant, "Plant"), ("treepine", .plant, "Pine tree"), ("bed", .bed, "Bed"),
@@ -54,7 +54,7 @@ public enum MagicPlanFurnitureKinds {
             ("tablerounddining", .diningTable, "Round dining table"),
             ("diningchair", .diningChair, "Dining chair"), ("sideboard", .sideboard, "Sideboard"),
             ("buffet", .sideboard, "Buffet"), ("woodtable", .diningTable, "Dining table"),
-            ("crib", .other, "Crib"), ("treadmills", .other, "Treadmill"), ("treadmill", .other, "Treadmill"),
+            ("crib", .crib, "Crib"), ("treadmills", .other, "Treadmill"), ("treadmill", .other, "Treadmill"),
         ]
         for (symbol, kind, words) in kinds { table[symbol] = .kind(kind, words: words) }
         let fixtures: [(String, String)] = [

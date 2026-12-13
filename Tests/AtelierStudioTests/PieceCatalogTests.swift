@@ -95,8 +95,8 @@ final class PieceCatalogTests {
     }
 
     @Test func aNewerCatalogIsRefused() throws {
-        try writeCatalogText(#"{"schemaVersion": 3, "pieces": [], "somethingNew": true}"#)
-        #expect(throws: PieceCatalogError.newerSchemaVersion(found: 3, supported: 2)) { try self.catalog().pieces() }
+        try writeCatalogText(#"{"schemaVersion": 4, "pieces": [], "somethingNew": true}"#)
+        #expect(throws: PieceCatalogError.newerSchemaVersion(found: 4, supported: 3)) { try self.catalog().pieces() }
     }
 
     // MARK: A rug's image (decision 821)

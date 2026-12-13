@@ -1,5 +1,6 @@
 import AtelierCore
 import Foundation
+import FoundationModels
 import Testing
 
 @testable import AtelierDesigner
@@ -55,6 +56,33 @@ struct ProposalConversionTests {
 
     private func convert(_ proposal: LayoutProposal, brief: DesignBrief? = nil) -> ConvertedLayout {
         proposal.converted(for: room, brief: brief ?? self.brief, provenance: provenance)
+    }
+
+    /// A shelving unit (decision 836) is a kind the wire allows, survives the trip through the model's JSON, and
+    /// converts to `FurnitureKind.shelvingUnit`; the intent's kinds offer it too.
+    @Test func aShelvingUnitRoundTripsThroughTheWire() throws {
+        let sent = proposal(items: [
+            item("shelf-1", kind: "shelvingUnit", width: 0.8, depth: 0.35, height: 0.8, x: 0.3, z: 2.0, yaw: 90)
+        ])
+        let received = try LayoutProposal(GeneratedContent(json: sent.generatedContent.jsonString))
+        #expect(received.items.map(\.kind) == ["shelvingUnit"])
+        let result = convert(received)
+        #expect(result.droppedItemIDs == [])
+        #expect(try #require(result.layout.item("shelf-1")).kind == .shelvingUnit)
+        #expect(ProposedItemIntent.kinds.contains("shelvingUnit"))
+    }
+
+    /// A crib (decision 837) survives the trip through the model's JSON and converts to `FurnitureKind.crib`.
+    @Test func aCribRoundTripsThroughTheWire() throws {
+        let sent = proposal(items: [
+            item("crib-1", kind: "crib", width: 0.75, depth: 1.35, height: 0.9, x: 0.7, z: 2.0, yaw: 90)
+        ])
+        let received = try LayoutProposal(GeneratedContent(json: sent.generatedContent.jsonString))
+        #expect(received.items.map(\.kind) == ["crib"])
+        let result = convert(received)
+        #expect(result.droppedItemIDs == [])
+        #expect(try #require(result.layout.item("crib-1")).kind == .crib)
+        #expect(ProposedItemIntent.kinds.contains("crib"))
     }
 
     @Test func proposalWithValidItemsConvertsToLayout() throws {

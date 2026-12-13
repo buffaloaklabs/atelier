@@ -14,12 +14,17 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
     case tvStand
     case tv
     case bookshelf
+    /// Open shelving that is not a bookcase: cube storage, low shelving, an étagère, utility shelving (decision 836).
+    case shelvingUnit
     case rug
     case floorLamp
     case tableLamp
     case ceilingLight
     case plant
     case bed
+    /// A baby's crib, from a mini crib to a full-size one, sized as a bed is: width across, depth head to foot
+    /// (decision 837).
+    case crib
     case nightstand
     case dresser
     case wardrobe
@@ -31,6 +36,15 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
     case wallArt
     case mirror
     case other
+
+    /// The kinds added after the first versions of the files that carry a kind (decisions 836 and 837, amended): a build
+    /// before them cannot decode one. A file holding one is written at a version those builds refuse as newer, rather
+    /// than one they read as malformed: a layout at 4, a piece catalog at 3, a history line at 7, a design intent, a
+    /// brief and a studio run record at 2. A file without one is written as before.
+    public static let laterKinds: Set<FurnitureKind> = [.shelvingUnit, .crib]
+
+    /// Whether this is one of `laterKinds`.
+    public var isLaterKind: Bool { Self.laterKinds.contains(self) }
 
     /// Something a person sits on, facing its front.
     public var isSeating: Bool {
@@ -57,7 +71,7 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
     /// Kinds whose back belongs against a wall (spec section 6, `wallAnchoring`). The sofa has its own rule.
     public var wantsWallAnchoring: Bool {
         switch self {
-        case .bookshelf, .dresser, .tvStand, .sideboard, .consoleTable, .bed: true
+        case .bookshelf, .shelvingUnit, .dresser, .tvStand, .sideboard, .consoleTable, .bed, .crib: true
         default: false
         }
     }
@@ -78,12 +92,14 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
         case .tvStand: (1.2...2.0, 0.4...0.5, 0.45...0.65)
         case .tv: (0.95...1.75, 0.03...0.1, 0.55...1.0)
         case .bookshelf: (0.7...1.2, 0.3...0.4, 1.5...2.1)
+        case .shelvingUnit: (0.4...2.0, 0.25...0.5, 0.4...2.2)
         case .rug: (1.5...3.7, 1.2...2.8, 0.005...0.02)
         case .floorLamp: (0.3...0.5, 0.3...0.5, 1.5...1.8)
         case .tableLamp: (0.2...0.4, 0.2...0.4, 0.4...0.7)
         case .ceilingLight: (0.3...0.8, 0.3...0.8, 0.1...0.6)
         case .plant: (0.3...0.8, 0.3...0.8, 0.5...1.8)
         case .bed: (1.0...2.1, 2.0...2.25, 0.5...1.3)
+        case .crib: (0.6...0.85, 1.0...1.5, 0.8...1.15)
         case .nightstand: (0.4...0.65, 0.35...0.5, 0.5...0.7)
         case .dresser: (0.9...1.6, 0.45...0.55, 0.75...1.3)
         case .wardrobe: (0.9...2.0, 0.55...0.65, 1.8...2.2)

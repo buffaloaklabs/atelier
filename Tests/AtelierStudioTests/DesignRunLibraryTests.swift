@@ -46,6 +46,26 @@ struct DesignRunLibraryTests {
         #expect(library.newID(kind: .design, at: date) == "20261205-223200-design-2")
     }
 
+    /// A record whose brief keeps a crib is written at version 2, which an older build refuses as newer; a record
+    /// without a later kind stays version 1 (decisions 836 and 837).
+    @Test func aRecordHoldingALaterKindIsVersionTwo() throws {
+        let (directory, library) = try setUp()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let plain = try record(library, at: date)
+        #expect(plain.schemaVersion == 1)
+        var crib = try record(library, at: date.addingTimeInterval(60))
+        crib.brief.keptItems = [
+            PlacedItem(
+                id: "crib-1", kind: .crib, name: "Crib", size: ItemSize(width: 0.75, depth: 1.35, height: 0.9),
+                position: Vec2(x: 1, z: 1), yawDegrees: 0, elevation: 0, mount: .floor, locked: true,
+                placedBy: .user, zoneID: nil, rationale: nil)
+        ]
+        try library.save(crib)
+        let saved = try library.record(crib.id)
+        #expect(saved.schemaVersion == 2)
+        #expect(DesignRunRecord.currentSchemaVersion == 2)
+    }
+
     @Test func recordsComeNewestFirst() throws {
         let (directory, library) = try setUp()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -60,7 +80,7 @@ struct DesignRunLibraryTests {
         let (directory, library) = try setUp()
         defer { try? FileManager.default.removeItem(at: directory) }
         var saved = try record(library, at: date)
-        saved.schemaVersion = 2
+        saved.schemaVersion = 3
         try library.save(saved)
         #expect {
             _ = try library.record(saved.id)

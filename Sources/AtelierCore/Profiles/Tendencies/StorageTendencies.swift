@@ -1,7 +1,7 @@
 import Foundation
 
-/// The readings of where a layout keeps its storage. A case piece is a floor-mounted bookshelf, dresser, sideboard,
-/// console table, TV stand or wardrobe (`caseKinds`).
+/// The readings of where a layout keeps its storage. A case piece is a floor-mounted bookshelf, shelving unit, dresser,
+/// sideboard, console table, TV stand or wardrobe (`caseKinds`).
 ///
 /// - `storageWalls`: the walls the case pieces stand against (`RoomDirections.isAgainst`), plus one for each case piece
 ///   that stands against no wall; `nil` with fewer than two case pieces, since one piece always reads 1.
@@ -11,7 +11,9 @@ import Foundation
 ///   (`WindowBlockingRule.stacks`, from `Resting.supports`), so a TV stand carrying a TV above the sill does not count
 ///   and the target never pulls toward a piece that rule marks down.
 enum StorageTendencies {
-    static let caseKinds: Set<FurnitureKind> = [.bookshelf, .dresser, .sideboard, .consoleTable, .tvStand, .wardrobe]
+    static let caseKinds: Set<FurnitureKind> = [
+        .bookshelf, .shelvingUnit, .dresser, .sideboard, .consoleTable, .tvStand, .wardrobe,
+    ]
 
     static func measure(_ input: TendencyInput) -> [(TendencyMeasure, Double?)] {
         let cases = input.floorItems.filter { caseKinds.contains($0.kind) }

@@ -493,7 +493,7 @@ struct Proposer {
     func frontBlocked(_ candidate: PlacedItem) -> Bool {
         let depth: Double
         switch candidate.kind {
-        case .bookshelf: depth = c.frontUseDepthShelvingKnee
+        case .bookshelf, .shelvingUnit: depth = c.frontUseDepthShelvingKnee
         case .dresser: depth = c.frontUseDepthDresserKnee
         case .sideTable, .nightstand: depth = c.frontUseDepthSmallTable
         default: return false

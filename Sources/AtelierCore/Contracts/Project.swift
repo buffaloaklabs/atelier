@@ -61,7 +61,7 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = 6
+    public static let currentSchemaVersion = 7
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -74,6 +74,9 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let roomSurfacesSchemaVersion = 5
     /// The version a finishes line holding an image is written at (decision 820).
     public static let surfaceImageSchemaVersion = 6
+    /// The version a `place`, `add` or `setPiece` line of a later kind is written at (`FurnitureKind.laterKinds`, decisions
+    /// 836 and 837).
+    public static let laterKindSchemaVersion = 7
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -172,9 +175,12 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The lowest version that holds `operation`: `surfaceImageSchemaVersion` for a `setSurfaces` holding an image,
     /// `roomSurfacesSchemaVersion` for another `setSurfaces`,
     /// `pieceSchemaVersion` for a `setPiece` and for a `place` whose item names a piece (decision 316), else
-    /// `editSchemaVersion`.
+    /// `editSchemaVersion`; `laterKindSchemaVersion` before all of these for a `place`, `add` or `setPiece` of a later kind.
     public static func schemaVersion(for operation: EditOperation) -> Int {
         switch operation {
+        case .place(let item) where item.kind.isLaterKind: laterKindSchemaVersion
+        case .add(let item) where item.kind.isLaterKind: laterKindSchemaVersion
+        case .setPiece(_, let piece?) where piece.kind.isLaterKind: laterKindSchemaVersion
         case .setSurfaces(let surfaces) where surfaces?.hasImage == true: surfaceImageSchemaVersion
         case .setSurfaces: roomSurfacesSchemaVersion
         case .setPiece: pieceSchemaVersion

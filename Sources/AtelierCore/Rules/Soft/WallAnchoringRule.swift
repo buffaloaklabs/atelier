@@ -3,8 +3,9 @@ import Foundation
 /// Pieces that belong against a wall sit back to it, and a sofa either backs onto something or leaves a walkway
 /// behind it.
 ///
-/// A bookshelf, dresser, TV stand, sideboard, console table or bed head is at most 0.08 m from the wall behind it; a
-/// console table may instead back onto another piece, such as the back of a sofa. Any gap past 0.15 m scores 0, far
+/// A bookshelf or shelving unit, dresser, TV stand, sideboard, console table or bed head is at most 0.08 m from the wall behind it; a
+/// console table may instead back onto another piece, such as the back of a sofa, and a crib's gap is the nearest of its
+/// head's and its two long sides' to a wall (decision 837). Any gap past 0.15 m scores 0, far
 /// from a wall included: a case piece standing free in the room reads as misplaced. A sofa is within 0.15 m of whatever
 /// stands behind it (a wall, a console) or has at least 0.91 m there; 0.15–0.60 m behind any of these fails. A sofa's
 /// gap is judged against whichever of the two good states is nearer.
@@ -38,6 +39,13 @@ public struct WallAnchoringRule: DesignRule {
             }
             guard item.kind.wantsWallAnchoring else { return nil }
             var gap = context.wallDistance(from: box.backEdge, direction: -box.forward)
+            if item.kind == .crib {
+                // A crib stands with its head or either long side to a wall; the nearest of the three counts
+                // (decision 837).
+                gap = min(
+                    gap, context.wallDistance(from: box.leftEdge, direction: -box.right),
+                    context.wallDistance(from: box.rightEdge, direction: box.right))
+            }
             if item.kind == .consoleTable {
                 gap = min(gap, context.clearDistance(from: box.backEdge, direction: -box.forward, ignoring: [item.id]))
             }

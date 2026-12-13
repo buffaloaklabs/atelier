@@ -9,6 +9,10 @@ import Foundation
 /// of a narrower one. A side is measured along the half of its length toward the foot, where a person gets in; the
 /// head half is where nightstands belong. The finding scores the worst side.
 ///
+/// A crib (decision 837) is judged on its one accessed side, its more open long side, read along the whole side, with
+/// the bed's thresholds and no foot reading: it is reached over its rail from the middle of that side, and often stands
+/// with its foot in a corner.
+///
 /// A bench at the bed's foot belongs with the bed (`FootBench`): the foot's clear floor is then measured past the
 /// bench, from its far side, blended with the reading to the bench by how far the bench is at the foot, so a bench
 /// moving into place at the foot has no step. A bed with no bench at its foot is read as before, byte for byte.
@@ -22,7 +26,7 @@ public struct BedSideAccessRule: DesignRule {
 
     public func evaluate(_ context: RuleContext) -> [RuleFinding] {
         let constants = context.constants
-        let beds = context.layout.items.filter { $0.kind == .bed && $0.mount == .floor }
+        let beds = context.layout.items.filter { ($0.kind == .bed || $0.kind == .crib) && $0.mount == .floor }
         guard !beds.isEmpty else { return [notApplicable("No bed.")] }
         return beds.map { bed in
             let box = bed.footprint
@@ -30,12 +34,14 @@ public struct BedSideAccessRule: DesignRule {
             var measurements = sides.compactMap { side -> RuleMeasurement? in
                 let footHalf: Segment
                 let direction: Vec2
+                // A crib's side is read along its whole length, where its access point stands (decision 837).
+                let whole = bed.kind == .crib
                 switch side {
                 case .left:
-                    footHalf = box.leftFootHalf
+                    footHalf = whole ? box.leftEdge : box.leftFootHalf
                     direction = -box.right
                 case .right:
-                    footHalf = box.rightFootHalf
+                    footHalf = whole ? box.rightEdge : box.rightFootHalf
                     direction = box.right
                 case .front, .back:
                     return nil
@@ -50,6 +56,11 @@ public struct BedSideAccessRule: DesignRule {
                 key: "footClearance", name: "clear at the foot",
                 value: context.clearDistance(from: box.frontEdge, direction: box.forward, ignoring: [bed.id]),
                 unit: .meters, ideal: constants.bedFootIdeal, acceptable: constants.bedFootAcceptable)
+            guard bed.kind == .bed else {
+                // A crib is reached over its rail from its one accessed side, never at its foot (decision 837).
+                let summary = measurements.map { "\($0.name) \($0.described)" }.joined(separator: "; ")
+                return scored("\(bed.name): \(summary).", itemIDs: [bed.id], measurements: measurements)
+            }
             guard let bench = FootBench.best(at: bed, among: context.floorItems, constants: constants) else {
                 measurements.append(direct)
                 let summary = measurements.map { "\($0.name) \($0.described)" }.joined(separator: "; ")

@@ -65,7 +65,7 @@ struct EditApplierSurfacesTests {
 
     @Test func historyLinesForSurfacesAreVersionFive() throws {
         let date = Date(timeIntervalSince1970: 1_790_000_000)
-        #expect(HistoryEntry.currentSchemaVersion == 6)
+        #expect(HistoryEntry.currentSchemaVersion == 7)
         let answer = HistoryEntry(
             timestamp: date, variant: "main", roomAnswer: .surfaces(RoomSurfaces(floor: Self.oak)), actor: .user)
         #expect(answer.schemaVersion == 5)
@@ -102,9 +102,9 @@ struct EditApplierSurfacesTests {
             actor: .user)
         try store.append(line)
         #expect(try store.history() == [line])
-        line.schemaVersion = 7
+        line.schemaVersion = 8
         try store.append(line)
-        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 7, supported: 6)) {
+        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 8, supported: 7)) {
             try store.history()
         }
     }

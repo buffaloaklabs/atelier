@@ -289,7 +289,8 @@ public enum PlaybookSection {
             return "\(share(tendency)) of the floor pieces with a front standing at an angle, against no wall and "
                 + "off the room's square directions"
         case .storageWalls:
-            return "the case pieces (bookshelves, dressers, sideboards, console tables, TV stands and wardrobes) "
+            return
+                "the case pieces (bookshelves, shelving units, dressers, sideboards, console tables, TV stands and wardrobes) "
                 + "against " + count(tendency, "wall", "walls")
                 + ", each case piece standing against no wall counting as a wall of its own (measured with two or "
                 + "more case pieces)"

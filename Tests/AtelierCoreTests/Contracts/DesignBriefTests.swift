@@ -19,7 +19,7 @@ struct DesignBriefTests {
     @Test func designBriefRoundTripsAndValidatesAgainstSchema() throws {
         let data = try ContractCoding.encoder.encode(brief)
         #expect(try ContractCoding.decoder.decode(DesignBrief.self, from: data) == brief)
-        #expect(brief.schemaVersion == DesignBrief.currentSchemaVersion)
+        #expect(brief.schemaVersion == 1)
         let found = JSONSchemaValidator.validate(
             data, against: DesignBrief.jsonSchema, definitions: ContractSchemas.definitions)
         #expect(found == [])

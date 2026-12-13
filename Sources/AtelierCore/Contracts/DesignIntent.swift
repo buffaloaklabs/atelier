@@ -1,8 +1,17 @@
 import Foundation
 
 /// What a design should contain and how its items relate, without coordinates. The solver turns it into placements.
+///
+/// Version 2 adds an item of a later kind (`FurnitureKind.laterKinds`, decisions 836 and 837). An intent is written at
+/// the lowest version that holds it (`schemaVersion(for:)`, which `init` applies), so an intent without one stays
+/// version 1.
 public struct DesignIntent: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
+
+    /// The lowest version that holds `items`: 2 when any is of a later kind, else 1.
+    public static func schemaVersion(for items: [ItemIntent]) -> Int {
+        items.contains { $0.kind.isLaterKind } ? 2 : 1
+    }
 
     public var schemaVersion: Int
     public var zones: [ZoneIntent]
@@ -12,14 +21,14 @@ public struct DesignIntent: Codable, Sendable, Equatable {
     public var rationale: String
 
     public init(
-        schemaVersion: Int = DesignIntent.currentSchemaVersion,
+        schemaVersion: Int? = nil,
         zones: [ZoneIntent],
         items: [ItemIntent],
         relationships: [Relationship],
         style: StyleDirection? = nil,
         rationale: String
     ) {
-        self.schemaVersion = schemaVersion
+        self.schemaVersion = schemaVersion ?? DesignIntent.schemaVersion(for: items)
         self.zones = zones
         self.items = items
         self.relationships = relationships
