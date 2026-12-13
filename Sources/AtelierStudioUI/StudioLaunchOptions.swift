@@ -43,6 +43,9 @@
         var rugImage: String?
         /// `--style-gallery`: open the style gallery at launch, so a screenshot shows it.
         var styleGallery = false
+        /// `--show-3d`: show the room in 3D in the canvas's place, so a screenshot shows it (decision 834). Needs
+        /// `--room`.
+        var showsRoom3D = false
         /// `--hide-sidebar`: open with the sidebar collapsed.
         var hidesSidebar = false
         /// `--rename-house`: open the Rename House sheet at launch, so a screenshot shows it (decision 417).
@@ -554,6 +557,7 @@
                 case "--reference": options.reference = try value(for: argument)
                 case "--compare-all": options.compareAll = true
                 case "--hide-sidebar": options.hidesSidebar = true
+                case "--show-3d": options.showsRoom3D = true
                 case "--rename-house": options.renameHouse = true
                 case "--generation-settings": options.generationSettings = true
                 case "--reshow-sidebar": options.reshowsSidebar = true
@@ -737,6 +741,12 @@
             }
             try options.checkImportOptions()
             try options.checkFinishOptions()
+            if options.showsRoom3D {
+                if options.room == nil { throw .conflicting("--show-3d", "without --room") }
+                if options.compareAll { throw .conflicting("--show-3d", "--compare-all") }
+                if options.importPath != nil { throw .conflicting("--show-3d", "--import") }
+                if options.annotate != nil { throw .conflicting("--show-3d", "--annotate") }
+            }
             if options.deleteRoom != nil && options.deletePiece != nil {
                 throw .conflicting("--delete-room", "--delete-piece")
             }

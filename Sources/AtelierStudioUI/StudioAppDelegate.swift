@@ -59,6 +59,8 @@
             case .stopping: return .terminateCancel
             case .none: break
             }
+            // The 3D view's temporary folder goes with the app (decision 834).
+            model.removeRoom3DFolder()
             guard let question = model.quitQuestion else {
                 // A send's session alone asks nothing: it is closed, at most 3 s, before the reply (decision 394).
                 guard model.hasSendSession else { return .terminateNow }
@@ -94,8 +96,11 @@
             case .none: break
             }
             guard let question = model.quitQuestion else {
-                // The window closes at once; its send's session is closed behind it (decision 394).
+                // The window closes at once; its send's session is closed behind it (decision 394), and the 3D view's
+                // temporary folder removed (decision 834).
                 if model.hasSendSession { Task { await model.closeSendSession() } }
+                model.hideRoom3D()
+                model.removeRoom3DFolder()
                 return true
             }
             guard confirm(question) else { return false }
