@@ -267,6 +267,11 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                         sample: sample, set: labelingSet, profiles: profiles, folder: folder, run: run,
                         allowVocabularyChange: allowVocabularyChange)
                     console.output("Wrote \(url.path). Open it in a browser to label the products.")
+                    if let run, let info = try? BakeoffCallLog(folder: folder.run(named: run)).info() {
+                        console.output(
+                            "Its model judgments come from the run \(run), judged under prompt version "
+                                + "\(info.judgedPromptVersion).")
+                    }
                 } catch {
                     console.error(error.description)
                     switch error {
@@ -339,7 +344,9 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                     is a line in suggestions/bakeoff/runs/<name>/calls.jsonl and each judgment in \
                     judgments.jsonl; the ledger gets one summary per run of the command. A throttle waits 60 s, \
                     doubling to 960 s, and three in a row at 960 s stop the pass; run it again with the same name to \
-                    resume. Ctrl-C stops it, counting the calls made. Exit 0 when it ends, finished or at a limit; 3 \
+                    resume. --prompt-version picks the judge's prompt (default 1; 2 calls a style typical only \
+                    when the product plainly belongs to it); a run keeps the version it began with. Ctrl-C stops \
+                    it, counting the calls made. Exit 0 when it ends, finished or at a limit; 3 \
                     when throttled; 130 when interrupted; 2 on a usage error.
                     """
             )
@@ -365,6 +372,12 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             @Option(help: "Stop after this many hours.")
             var hours: Double?
 
+            @Option(
+                help: ArgumentHelp(
+                    "The judge's prompt version: 1, or 2 for the stricter typical (decision 854).",
+                    valueName: "version"))
+            var promptVersion: Int = StyleJudgePrompt.version
+
             public init() {}
 
             public func run() async throws {
@@ -383,6 +396,11 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 let expected = arm == .onDevice ? "on-device" : "pcc"
                 guard model == expected else {
                     throw ArgumentParser.ValidationError("The \(arm.rawValue) arm runs on \(expected), not \(model).")
+                }
+                guard StyleJudgePrompt.versions.contains(promptVersion) else {
+                    throw ArgumentParser.ValidationError(
+                        "--prompt-version must be from \(StyleJudgePrompt.versions.lowerBound) to "
+                            + "\(StyleJudgePrompt.versions.upperBound), not \(promptVersion).")
                 }
                 guard concurrency >= 1, limit.map({ $0 >= 1 }) ?? true, hours.map({ $0 > 0 }) ?? true else {
                     throw ArgumentParser.ValidationError("--concurrency, --limit and --hours must be positive.")
@@ -408,7 +426,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 let pass = BakeoffPass(
                     folder: folder, name: name, arm: arm, set: set, model: languageModel, modelName: descriptor.name,
                     billing: descriptor.billing, concurrency: concurrency, profiles: profiles,
-                    ledger: try environment.ledger(cap: nil), limit: limit,
+                    promptVersion: promptVersion, ledger: try environment.ledger(cap: nil), limit: limit,
                     maximumDuration: hours.map { .seconds($0 * 3600) })
                 let summary: BakeoffPassSummary
                 do {
@@ -488,7 +506,9 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 discussion: """
                     Reads the sample, the owner's labels, every run under suggestions/bakeoff/runs/ and the prints, \
                     and prints the report as Markdown, or writes it to --output. It names no product: only counts, \
-                    rates, kinds, profile IDs and run names. A run judged under another vocabulary than the \
+                    rates, kinds, profile IDs and run names. Each model arm reads its run with the most judgments, \
+                    named with the prompt version it judged under; --prompt-version reads only runs of that \
+                    version. A run judged under another vocabulary than the \
                     playbook's is refused unless --allow-vocabulary-change. Exit 0; 2 without a sample or on a \
                     changed vocabulary.
                     """
@@ -500,11 +520,21 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             @Flag(help: "Report on runs judged under another vocabulary than the playbook's, with a warning.")
             var allowVocabularyChange = false
 
+            @Option(
+                help: ArgumentHelp(
+                    "Read only the model arms' runs judged under this prompt version.", valueName: "version"))
+            var promptVersion: Int?
+
             public init() {}
 
             public func run() async throws { try execute(console: .standard) }
 
             func execute(console: Console) throws {
+                if let promptVersion, !StyleJudgePrompt.versions.contains(promptVersion) {
+                    throw ArgumentParser.ValidationError(
+                        "--prompt-version must be from \(StyleJudgePrompt.versions.lowerBound) to "
+                            + "\(StyleJudgePrompt.versions.upperBound), not \(promptVersion).")
+                }
                 let folder = Bakeoff.folder
                 _ = try Bakeoff.sample(folder, console: console)
                 let profiles = try Bakeoff.profiles(console: console)
@@ -518,7 +548,8 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                     }
                     markdown = BakeoffReport.markdown(
                         try BakeoffResults.compute(
-                            folder: folder, profiles: profiles, allowVocabularyChange: allowVocabularyChange))
+                            folder: folder, profiles: profiles, allowVocabularyChange: allowVocabularyChange,
+                            promptVersion: promptVersion))
                 } catch let change as BakeoffVocabularyChange {
                     console.error(change.description)
                     throw ExitCode(2)

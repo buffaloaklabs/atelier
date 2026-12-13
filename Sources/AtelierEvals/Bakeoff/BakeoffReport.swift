@@ -8,6 +8,8 @@ public struct ArmResult: Sendable, Equatable {
     public var title: String
     /// The run it was read from; nil for arms that make no call (ABO's labels, feature prints).
     public var run: String?
+    /// The prompt version its run judged under (decision 854); nil for arms that make no call.
+    public var promptVersion: Int?
     public var judged: Int
     public var bestFit: Rate?
     public var kappa: Double?
@@ -19,12 +21,14 @@ public struct ArmResult: Sendable, Equatable {
     public var droppedMaterials: Int
 
     public init(
-        title: String, run: String? = nil, judged: Int = 0, bestFit: Rate? = nil, kappa: Double? = nil,
+        title: String, run: String? = nil, promptVersion: Int? = nil, judged: Int = 0, bestFit: Rate? = nil,
+        kappa: Double? = nil,
         precision: [String: Rate] = [:], aboAgreement: Rate? = nil, kind: Rate? = nil, taste: Rate? = nil,
         droppedMaterials: Int = 0
     ) {
         self.title = title
         self.run = run
+        self.promptVersion = promptVersion
         self.judged = judged
         self.bestFit = bestFit
         self.kappa = kappa
@@ -197,8 +201,12 @@ public enum BakeoffReport {
         lines.append("|---|---|---|---|---|---|---|")
         for number in results.arms.keys.sorted() {
             guard let arm = results.arms[number] else { continue }
+            let source =
+                arm.run.map { run in
+                    " (run \(run)\(arm.promptVersion.map { ", prompt version \($0)" } ?? ""))"
+                } ?? ""
             lines.append(
-                "| \(arm.title) | \(arm.judged) | \(rate(arm.bestFit)) | \(format(arm.kappa)) | "
+                "| \(arm.title)\(source) | \(arm.judged) | \(rate(arm.bestFit)) | \(format(arm.kappa)) | "
                     + "\(rate(arm.aboAgreement)) | \(rate(arm.kind)) | \(rate(arm.taste)) |")
         }
         lines.append("")
@@ -293,9 +301,11 @@ extension BakeoffResults {
     /// The results from what `folder` holds: the sample, the labels, each arm's sample run (the one with the most
     /// judgments), the repeat, the prints and every run's calls.
     /// Refuses with `BakeoffVocabularyChange` when a run judged the sample under another vocabulary than `profiles`,
-    /// unless `allowVocabularyChange` (decision 830).
+    /// unless `allowVocabularyChange` (decision 830). With `promptVersion`, the model arms read only runs judged under
+    /// that version of the judge's prompt, and the repeat is always read under arm 1's version (decision 854).
     public static func compute(
-        folder: BakeoffFolder, profiles: [DesignProfile], allowVocabularyChange: Bool = false
+        folder: BakeoffFolder, profiles: [DesignProfile], allowVocabularyChange: Bool = false,
+        promptVersion: Int? = nil
     ) throws -> BakeoffResults {
         if !allowVocabularyChange {
             let differences = try BakeoffProfiles.differences(in: folder, profiles: profiles)
@@ -322,12 +332,15 @@ extension BakeoffResults {
             for line in try log.judgments() where result[line.itemID] == nil { result[line.itemID] = line.judgment }
             return result
         }
-        func sampleRun(_ arm: BakeoffArm) throws -> (name: String, judgments: [String: StyleJudgment])? {
-            var best: (String, [String: StyleJudgment])?
+        func sampleRun(_ arm: BakeoffArm) throws -> (
+            name: String, version: Int, judgments: [String: StyleJudgment]
+        )? {
+            var best: (String, Int, [String: StyleJudgment])?
             // A labeling run judges the labeling page's 120 of the sample (decision 832).
             for run in runs where run.info.arm == arm && [.sample, .labeling].contains(run.info.set) {
+                if let promptVersion, run.info.judgedPromptVersion != promptVersion { continue }
                 let found = try judgments(run.log)
-                if found.count > (best?.1.count ?? 0) { best = (run.name, found) }
+                if found.count > (best?.2.count ?? 0) { best = (run.name, run.info.judgedPromptVersion, found) }
             }
             return best
         }
@@ -337,16 +350,20 @@ extension BakeoffResults {
             (3, .onDevice, "Arm 3: on-device, text only"),
         ]
         var arm1Judgments: [String: StyleJudgment] = [:]
+        var arm1Version: Int?
         for (number, arm, title) in titles {
-            guard let (name, found) = try sampleRun(arm) else { continue }
-            if number == 1 { arm1Judgments = found }
+            guard let (name, version, found) = try sampleRun(arm) else { continue }
+            if number == 1 {
+                arm1Judgments = found
+                arm1Version = version
+            }
             let sets = found.mapValues { BakeoffMetrics.bestFit($0, profileOrder: order) }
             let typical = found.mapValues(BakeoffMetrics.typical)
             let pairs = labels.values.filter(\.hasStyleLabel).compactMap { label -> (String?, String?)? in
                 found[label.itemID].map { (BakeoffMetrics.choice($0, profileOrder: order), label.gradedPick) }
             }
             arms[number] = ArmResult(
-                title: title, run: name, judged: found.count,
+                title: title, run: name, promptVersion: version, judged: found.count,
                 bestFit: BakeoffMetrics.bestFitAgreement(sets: sets, labels: labels),
                 kappa: BakeoffMetrics.kappa(pairs),
                 precision: Dictionary(
@@ -384,7 +401,9 @@ extension BakeoffResults {
                     scores: BakeoffMetrics.printScores(prints: prints.prints, labels: labels), labels: labels))
         }
         var consistency: Rate?
-        if let repeatRun = runs.first(where: { $0.info.arm == .photoAndText && $0.info.set == .repeat }) {
+        if let repeatRun = runs.first(where: {
+            $0.info.arm == .photoAndText && $0.info.set == .repeat && $0.info.judgedPromptVersion == arm1Version
+        }) {
             consistency = BakeoffMetrics.consistency(first: arm1Judgments, second: try judgments(repeatRun.log))
         }
         var throughput: [String: Throughput] = [:]

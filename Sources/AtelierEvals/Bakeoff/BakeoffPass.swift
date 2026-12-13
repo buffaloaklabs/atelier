@@ -40,7 +40,7 @@ public struct BakeoffPassSummary: Sendable, Equatable {
 public enum BakeoffPassError: Error, Equatable, CustomStringConvertible {
     /// The run exists with another arm, model or set.
     case mismatchedRun(name: String, existing: String)
-    /// `repeat` needs a finished `sample` or `labeling` run of the same arm.
+    /// `repeat` needs a finished `sample` or `labeling` run of the same arm and prompt version.
     case noSampleRun(arm: BakeoffArm)
     /// `repeat` waits twenty hours after the `sample` run ended.
     case repeatTooSoon(until: Date)
@@ -48,6 +48,8 @@ public enum BakeoffPassError: Error, Equatable, CustomStringConvertible {
     case runInUse(name: String)
     /// The run was judged under another prompt: a profile, the override or the personal profile changed.
     case changedPrompt(name: String)
+    /// The run was judged under another version of the prompt.
+    case changedPromptVersion(name: String, existing: Int, asked: Int)
     case unusable(path: String, reason: String)
 
     public var description: String {
@@ -61,6 +63,9 @@ public enum BakeoffPassError: Error, Equatable, CustomStringConvertible {
         case .runInUse(let name): "Another invocation is judging the run \(name); wait for it to end."
         case .changedPrompt(let name):
             "The run \(name) was judged under another prompt, since a profile changed; name a new run."
+        case .changedPromptVersion(let name, let existing, let asked):
+            "The run \(name) was judged under prompt version \(existing), not \(asked); resume it with "
+                + "--prompt-version \(existing), or name a new run."
         case .unusable(let path, let reason): "\(path) cannot be used: \(reason)"
         }
     }
@@ -88,6 +93,8 @@ public struct BakeoffPass: Sendable {
     public let billing: Billing
     public let concurrency: Int
     public let profiles: [DesignProfile]
+    /// The judge's prompt version (decision 854).
+    public let promptVersion: Int
     public let ledger: BudgetLedger
     public let limit: Int?
     public let maximumDuration: Duration?
@@ -96,8 +103,9 @@ public struct BakeoffPass: Sendable {
 
     public init(
         folder: BakeoffFolder, name: String, arm: BakeoffArm, set: BakeoffSet, model: any LanguageModel,
-        modelName: String, billing: Billing, concurrency: Int, profiles: [DesignProfile], ledger: BudgetLedger,
-        limit: Int? = nil, maximumDuration: Duration? = nil,
+        modelName: String, billing: Billing, concurrency: Int, profiles: [DesignProfile],
+        promptVersion: Int = StyleJudgePrompt.version, ledger: BudgetLedger, limit: Int? = nil,
+        maximumDuration: Duration? = nil,
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -110,6 +118,7 @@ public struct BakeoffPass: Sendable {
         self.billing = billing
         self.concurrency = max(1, concurrency)
         self.profiles = profiles
+        self.promptVersion = promptVersion
         self.ledger = ledger
         self.limit = limit
         self.maximumDuration = maximumDuration
@@ -138,7 +147,7 @@ public struct BakeoffPass: Sendable {
     /// Runs the pass to its end, a limit, a throttle or a cancellation.
     public func run() async throws -> BakeoffPassSummary {
         let log = self.log
-        let promptHash = StyleJudgePrompt.hash(profiles: profiles)
+        let promptHash = StyleJudgePrompt.hash(profiles: profiles, version: promptVersion)
         let lock: Int32?
         do {
             lock = try log.lock()
@@ -155,11 +164,16 @@ public struct BakeoffPass: Sendable {
                         name: name,
                         existing: "\(existing.arm.rawValue) on \(existing.model) over \(existing.set.rawValue)")
                 }
+                guard existing.judgedPromptVersion == promptVersion else {
+                    throw BakeoffPassError.changedPromptVersion(
+                        name: name, existing: existing.judgedPromptVersion, asked: promptVersion)
+                }
                 guard existing.promptHash == promptHash else { throw BakeoffPassError.changedPrompt(name: name) }
                 info = existing
             } else {
                 info = BakeoffRunInfo(
-                    arm: arm, model: modelName, set: set, concurrency: concurrency, promptHash: promptHash)
+                    arm: arm, model: modelName, set: set, concurrency: concurrency, promptHash: promptHash,
+                    promptVersion: promptVersion)
             }
         } catch let error as BakeoffPassError {
             throw error
@@ -304,7 +318,8 @@ public struct BakeoffPass: Sendable {
             concurrency: concurrency, startedAt: now())
         try await log.append(call)
         let outcome = await StyleJudge.judge(
-            product, profiles: profiles, withPhoto: arm.withPhoto, model: model, modelName: modelName, billing: billing)
+            product, profiles: profiles, withPhoto: arm.withPhoto, model: model, modelName: modelName, billing: billing,
+            promptVersion: promptVersion)
         call.phase = .ended
         call.endedAt = now()
         call.latencySeconds = outcome.record.latencySeconds
@@ -316,8 +331,8 @@ public struct BakeoffPass: Sendable {
         if let judgment = outcome.judgment {
             try await log.append(
                 BakeoffJudgmentLine(
-                    itemID: listing.itemID, judgment: judgment, promptVersion: StyleJudgePrompt.version,
-                    promptHash: StyleJudgePrompt.hash(profiles: profiles),
+                    itemID: listing.itemID, judgment: judgment, promptVersion: promptVersion,
+                    promptHash: StyleJudgePrompt.hash(profiles: profiles, version: promptVersion),
                     profileVersions: Dictionary(
                         profiles.map { ($0.id, $0.version) }, uniquingKeysWith: { first, _ in first }),
                     photoSHA256: photo?.digest, model: modelName, date: call.endedAt ?? now()))
@@ -332,7 +347,9 @@ public struct BakeoffPass: Sendable {
         let runs =
             (try? FileManager.default.contentsOfDirectory(at: folder.runs, includingPropertiesForKeys: nil)) ?? []
         let finished = runs.compactMap { try? BakeoffCallLog(folder: $0).info() }
-            .filter { $0.arm == arm && [.sample, .labeling].contains($0.set) }
+            .filter {
+                $0.arm == arm && [.sample, .labeling].contains($0.set) && $0.judgedPromptVersion == promptVersion
+            }
             .compactMap(\.finishedAt)
         guard let ended = finished.max() else { throw BakeoffPassError.noSampleRun(arm: arm) }
         let until = ended.addingTimeInterval(Self.repeatDelay)

@@ -40,13 +40,13 @@ struct BakeoffPassTests {
 
         func pass(
             _ model: ScriptedLanguageModel, name: String = "run", set: BakeoffSet = .sample, concurrency: Int = 1,
-            profiles: [DesignProfile] = BakeoffTestSupport.profiles,
+            profiles: [DesignProfile] = BakeoffTestSupport.profiles, promptVersion: Int = 1,
             limit: Int? = nil, maximumDuration: Duration? = nil, advance: TimeInterval = 0
         ) -> BakeoffPass {
             BakeoffPass(
                 folder: folder, name: name, arm: .photoAndText, set: set, model: model, modelName: "pcc",
                 billing: .privateCloudCompute, concurrency: concurrency, profiles: profiles,
-                ledger: ledger, limit: limit, maximumDuration: maximumDuration,
+                promptVersion: promptVersion, ledger: ledger, limit: limit, maximumDuration: maximumDuration,
                 sleep: { [sleeps] duration in sleeps.withLock { $0.append(duration) } },
                 now: { [clock] in
                     clock.withLock {
@@ -92,6 +92,61 @@ struct BakeoffPassTests {
         let again = try await setup.pass(Self.always { _ in .text(Self.answer) }).run()
         #expect(again.calls == 0)
         #expect(again.status == .finished)
+    }
+
+    @Test func aRunRecordsItsPromptVersionAndKeepsIt() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let model = Self.always { _ in .text(Self.answer) }
+        let summary = try await setup.pass(model, name: "strict", set: .labeling, promptVersion: 2, limit: 3).run()
+        #expect(summary.calls == 3)
+        let log = setup.pass(model, name: "strict").log
+        let info = try #require(try log.info())
+        #expect(info.promptVersion == 2)
+        #expect(info.judgedPromptVersion == 2)
+        #expect(info.promptHash == StyleJudgePrompt.hash(profiles: BakeoffTestSupport.profiles, version: 2))
+        let judgments = try log.judgments()
+        #expect(judgments.count == 3)
+        #expect(judgments.allSatisfy { $0.promptVersion == 2 && $0.promptHash == info.promptHash })
+        let instructions = try #require(model.requests.first?.instructions)
+        #expect(instructions == StyleJudgePrompt.instructions(version: 2))
+        // Resuming under another version is refused, and the run's own version resumes it.
+        await #expect(throws: BakeoffPassError.changedPromptVersion(name: "strict", existing: 2, asked: 1)) {
+            try await setup.pass(model, name: "strict", set: .labeling).run()
+        }
+        let resumed = try await setup.pass(model, name: "strict", set: .labeling, promptVersion: 2, limit: 2).run()
+        #expect(resumed.calls == 2)
+        // A version 2 run matches the playbook it was judged under.
+        #expect(
+            try BakeoffProfiles.differences(run: "strict", in: setup.folder, profiles: BakeoffTestSupport.profiles)
+                .isEmpty)
+    }
+
+    @Test func theReportReadsTheRunsOfTheVersionAsked() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        let model = Self.always { _ in .text(Self.answer) }
+        _ = try await setup.pass(model, name: "first", set: .labeling, limit: 5).run()
+        _ = try await setup.pass(model, name: "strict", set: .labeling, promptVersion: 2, limit: 3).run()
+        let profiles = BakeoffTestSupport.profiles
+        let all = try BakeoffResults.compute(folder: setup.folder, profiles: profiles)
+        #expect(all.arms[1]?.run == "first")
+        #expect(all.arms[1]?.promptVersion == 1)
+        #expect(BakeoffReport.markdown(all).contains("(run first, prompt version 1)"))
+        let strict = try BakeoffResults.compute(folder: setup.folder, profiles: profiles, promptVersion: 2)
+        #expect(strict.arms[1]?.run == "strict")
+        #expect(strict.arms[1]?.judged == 3)
+        #expect(BakeoffReport.markdown(strict).contains("(run strict, prompt version 2)"))
+        #expect(try BakeoffResults.compute(folder: setup.folder, profiles: profiles, promptVersion: 3).arms[1] == nil)
+    }
+
+    @Test func aRunWithoutAVersionReadsAsVersionOne() throws {
+        let info = BakeoffRunInfo(arm: .photoAndText, model: "pcc", set: .sample, concurrency: 1, promptHash: "x")
+        let data = try ContractCoding.encoder.encode(info)
+        #expect(!String(decoding: data, as: UTF8.self).contains("promptVersion"))
+        let read = try ContractCoding.decoder.decode(BakeoffRunInfo.self, from: data)
+        #expect(read.promptVersion == nil)
+        #expect(read.judgedPromptVersion == 1)
     }
 
     @Test func labelingSetJudgesTheLabelingPagesProducts() async throws {

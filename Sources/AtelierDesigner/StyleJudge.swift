@@ -168,10 +168,10 @@ public struct StyleJudgeOutcome: Sendable {
 public enum StyleJudge {
     public static let path = "style-judge"
 
-    /// Never throws: a failure is in the outcome's record and `errorKind`.
+    /// Never throws: a failure is in the outcome's record and `errorKind`. `promptVersion` picks the instructions.
     public static func judge(
         _ product: JudgeProduct, profiles: [DesignProfile], withPhoto: Bool, model: any LanguageModel,
-        modelName: String, billing: Billing
+        modelName: String, billing: Billing, promptVersion: Int = StyleJudgePrompt.version
     ) async -> StyleJudgeOutcome {
         let words = StyleJudgment.materialWords(profiles: profiles)
         let ids = profiles.map(\.id)
@@ -183,7 +183,7 @@ public enum StyleJudge {
                 caught.withLock { $0 = JudgeErrorKind.of(error) }
                 return nil
             },
-            path: path, instructions: StyleJudgePrompt.instructions,
+            path: path, instructions: StyleJudgePrompt.instructions(version: promptVersion),
             text: StyleJudgePrompt.request(product: product, profiles: profiles, withPhoto: !images.isEmpty),
             images: images,
             validate: { wire in
