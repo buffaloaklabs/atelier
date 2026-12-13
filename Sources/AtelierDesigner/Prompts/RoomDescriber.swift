@@ -119,6 +119,11 @@ public enum RoomDescriber {
                 + "of radius \(radius) hinged at \(PromptFormat.point(span.a)) and at \(PromptFormat.point(span.b))"
         }
         switch (swing.style, swing.direction) {
+        case (.hinged, .inward) where swing.isPair:
+            return "a pair of doors hinged at \(PromptFormat.point(span.a)) and at \(PromptFormat.point(span.b)), each "
+                + "swinging into the room through a quarter circle of radius \(PromptFormat.meters(opening.width / 2))"
+        case (.hinged, .outward) where swing.isPair:
+            return "a pair of doors that swing out of the room and sweep nothing inside"
         case (.hinged, .inward):
             let hinge = swing.hinge == .nearStart ? span.a : span.b
             return "hinged at \(PromptFormat.point(hinge)), it swings into the room through a quarter circle of "
@@ -126,7 +131,9 @@ public enum RoomDescriber {
         case (.hinged, .outward):
             return "it swings out of the room and sweeps nothing inside"
         default:
-            return "a \(swing.style.rawValue) door that sweeps nothing inside"
+            return swing.isPair
+                ? "a pair of \(swing.style.rawValue) doors that sweep nothing inside"
+                : "a \(swing.style.rawValue) door that sweeps nothing inside"
         }
     }
 

@@ -30,7 +30,8 @@ struct RoomSurfacesTests {
         #expect(encoded["surfaces"] == nil)
         let validated = try room.validated()
         #expect(validated.schemaVersion == room.schemaVersion)
-        #expect(validated.schemaVersion == (room.ceilingPeakHeight == nil ? 1 : 2))
+        let pair = room.openings.contains { $0.swing?.leaves != nil }
+        #expect(validated.schemaVersion == (pair ? 5 : room.ceilingPeakHeight == nil ? 1 : 2))
     }
 
     @Test func aRoomWithSurfacesIsVersionThree() throws {
@@ -39,8 +40,8 @@ struct RoomSurfacesTests {
         #expect(try room.validated().schemaVersion == 3)
         room.ceilingPeakHeight = 3.2
         #expect(try room.validated().schemaVersion == 3)
-        #expect(Room.schemaVersion(forPeak: 3.2, surfaces: nil) == 2)
-        #expect(Room.schemaVersion(forPeak: nil, surfaces: nil) == 1)
+        #expect(Room.schemaVersion(forPeak: 3.2, surfaces: nil, openings: []) == 2)
+        #expect(Room.schemaVersion(forPeak: nil, surfaces: nil, openings: []) == 1)
         #expect(
             Room(
                 id: "r", name: "R", roomType: .other, outline: [], ceilingHeight: 2.4, walls: [], openings: [],
@@ -53,10 +54,10 @@ struct RoomSurfacesTests {
     @Test func aVersionTwoBuildRefusesSurfaces() {
         var room = Samples.room
         room.surfaces = RoomSurfaces(floor: Self.oak)
-        room.schemaVersion = 5
+        room.schemaVersion = 6
         #expect(
             room.normalized().issues.contains {
-                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 4")
+                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 5")
             })
     }
 

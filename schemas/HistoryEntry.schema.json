@@ -71,6 +71,9 @@
               ],
               "type" : "string"
             },
+            "leaves" : {
+              "const" : "single"
+            },
             "style" : {
               "const" : "hinged"
             }
@@ -78,6 +81,39 @@
           "required" : [
             "direction",
             "hinge",
+            "style"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "description" : "A hinged pair of doors, one hinged at each end: direction is required, and hinge may be absent and is ignored when present.",
+          "properties" : {
+            "direction" : {
+              "enum" : [
+                "inward",
+                "outward"
+              ],
+              "type" : "string"
+            },
+            "hinge" : {
+              "description" : "Which end of the opening the hinge is on.",
+              "enum" : [
+                "nearStart",
+                "nearEnd"
+              ],
+              "type" : "string"
+            },
+            "leaves" : {
+              "const" : "pair"
+            },
+            "style" : {
+              "const" : "hinged"
+            }
+          },
+          "required" : [
+            "direction",
+            "leaves",
             "style"
           ],
           "type" : "object"
@@ -98,6 +134,14 @@
               "enum" : [
                 "nearStart",
                 "nearEnd"
+              ],
+              "type" : "string"
+            },
+            "leaves" : {
+              "description" : "One door in the opening, or a pair meeting in the middle; absent, one.",
+              "enum" : [
+                "single",
+                "pair"
               ],
               "type" : "string"
             },

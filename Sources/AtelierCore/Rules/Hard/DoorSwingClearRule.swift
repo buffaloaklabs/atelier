@@ -1,7 +1,9 @@
 import Foundation
 
 /// No floor item stands in the sector a hinged, inward-swinging door sweeps. A door without an annotation is treated as
-/// swinging inward from either hinge; sliding, pocket, bifold and outward doors sweep nothing.
+/// swinging inward from either hinge; sliding, pocket, bifold and outward doors sweep nothing. A hinged pair of doors
+/// sweeps two sectors, each half the opening's width, one from each end, and is one finding, as one opening (decision
+/// 860).
 public struct DoorSwingClearRule: DesignRule {
     public let id: RuleID = "doorSwingClear"
     public let name = "Door swing clear"

@@ -124,9 +124,8 @@ public enum JSONSchemaValidator {
                         ValidationIssue(
                             path: "\(path)/type", problem: "must be one of: \(tags.joined(separator: ", "))"))
                 } else if case .object(let object) = value,
-                    let discriminated = alternatives.firstIndex(where: {
-                        $0.matchesConstant(in: object, definitions: definitions)
-                    })
+                    let discriminated = JSONSchema.bestConstantMatch(
+                        of: alternatives, in: object, definitions: definitions)
                 {
                     issues.append(contentsOf: results[discriminated])
                 } else if case .object(let object) = value,
@@ -216,18 +215,32 @@ extension JSONSchema {
     }
 
     /// Whether this is an object schema with a `const` property that `object` holds the same string for.
-    fileprivate func matchesConstant(in object: [String: JSONValue], definitions: [String: JSONSchema]) -> Bool {
+    /// How many of this alternative's constants `object` holds: a hinged pair of doors matches its alternative's
+    /// `style` and `leaves`, and a hinged single door its own alternative's `style` alone.
+    fileprivate func matchingConstants(in object: [String: JSONValue], definitions: [String: JSONSchema]) -> Int {
         switch self {
         case .object(let properties, _, _, _):
-            return properties.contains { name, schema in
+            return properties.filter { name, schema in
                 guard case .const(let expected) = schema, case .string(let actual) = object[name] else { return false }
                 return actual == expected
-            }
+            }.count
         case .ref(let name):
-            return definitions[name]?.matchesConstant(in: object, definitions: definitions) ?? false
+            return definitions[name]?.matchingConstants(in: object, definitions: definitions) ?? 0
         default:
-            return false
+            return 0
         }
+    }
+
+    /// The alternative whose constants `object` matches most, the first of those tied, or `nil` when it matches none.
+    fileprivate static func bestConstantMatch(
+        of alternatives: [JSONSchema], in object: [String: JSONValue], definitions: [String: JSONSchema]
+    ) -> Int? {
+        var best: (index: Int, count: Int)?
+        for (index, alternative) in alternatives.enumerated() {
+            let count = alternative.matchingConstants(in: object, definitions: definitions)
+            if count > 0, count > (best?.count ?? 0) { best = (index, count) }
+        }
+        return best?.index
     }
 }
 
