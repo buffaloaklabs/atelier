@@ -152,7 +152,7 @@ struct RoomAnnotationGapTests {
     /// Every fixture room is hand-authored with its type, every door's swing and, where it has more than one way in,
     /// its main entry, so none has a gap.
     @Test func fixtureRoomsHaveNoGaps() throws {
-        #expect(fixtureCatalog.rooms().count == 8)
+        #expect(fixtureCatalog.rooms().count == 9)
         for name in fixtureCatalog.rooms() {
             #expect(try fixtureCatalog.room(name).annotationGaps == [], "\(name)")
         }

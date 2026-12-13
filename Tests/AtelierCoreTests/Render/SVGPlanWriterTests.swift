@@ -8,6 +8,7 @@ struct SVGPlanWriterTests {
     static let goldenCases: [(room: String, variant: String)] = [
         ("bedroom-bay", "good"),
         ("bedroom-rect", "good"),
+        ("dining-french", "good"),
         ("dining-rect", "good"),
         ("living-dining-open", "good"),
         ("living-l-shaped", "good"),
