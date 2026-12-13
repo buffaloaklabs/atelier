@@ -121,7 +121,7 @@ public struct FinishForm: Sendable, Equatable {
     }
 
     /// A number as a person would type it: `20`, not `20.0`.
-    private static func text(_ value: Double) -> String {
+    static func text(_ value: Double) -> String {
         value == value.rounded() && abs(value) < 1e15 ? String(Int(value)) : String(value)
     }
 }

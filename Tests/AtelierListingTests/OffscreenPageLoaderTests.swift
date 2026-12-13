@@ -34,7 +34,7 @@ struct OffscreenPageLoaderTests {
     @Test func readsJSONLDAndModels() async throws {
         for name in [
             "jsonld-product-3dmodel", "ar-links", "several-products", "malformed-jsonld", "visible-text-only",
-            "sectional-variants", "selection-controls-only", "selection-noise",
+            "sectional-variants", "selection-controls-only", "selection-noise", "paint-labeled", "paint-generic",
         ] {
             let page = try await load(name)
             let hand = try expected(name)
@@ -46,6 +46,7 @@ struct OffscreenPageLoaderTests {
             #expect(page.openGraphImages == hand.openGraphImages, "\(name)")
             #expect(page.images == hand.images, "\(name)")
             #expect((page.selectedControls ?? []) == (hand.selectedControls ?? []), "\(name)")
+            #expect(page.metaDescription == hand.metaDescription, "\(name)")
             for line in hand.visibleText.split(separator: "\n") {
                 #expect(Self.squeezed(page.visibleText).contains(Self.squeezed(String(line))), "\(name): \(line)")
             }

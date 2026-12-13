@@ -353,6 +353,6 @@ extension ProductPage {
             arLinks: arLinks, modelViewers: modelViewers, images: images, openGraphImages: openGraphImages,
             visibleText: visibleText, detailsText: detailsText, selectedControls: selectedControls,
             titleBlockText: titleBlockText, loadedModels: loadedModels, viewerControl: viewerControl,
-            siteName: siteName)
+            siteName: siteName, metaDescription: metaDescription)
     }
 }
