@@ -65,6 +65,46 @@ public struct LabColor: Codable, Sendable, Equatable {
         return fy * fy * fy > 216.0 / 24389.0 ? fy * fy * fy : (116 * fy - 16) * 27.0 / 24389.0
     }
 
+    /// The D50 white, 2° observer, as ICC profiles and color meters give it.
+    private static let whiteD50 = (x: 0.96422, y: 1.0, z: 0.82521)
+
+    /// The Bradford cone response matrix and its inverse (decision 859).
+    private static let bradford = [
+        [0.8951, 0.2664, -0.1614],
+        [-0.7502, 1.7135, 0.0367],
+        [0.0389, -0.0685, 1.0296],
+    ]
+    private static let bradfordInverse = [
+        [0.9869929, -0.1470543, 0.1599627],
+        [0.4323053, 0.5183603, 0.0492912],
+        [-0.0085287, 0.0400428, 0.9684867],
+    ]
+
+    /// This color read as CIELAB under D50 with the 2° observer, as a Nix sensor reports it by default, carried to
+    /// D65 (the frame `LabColor` holds) by Bradford chromatic adaptation (decision 859): to XYZ under the D50 white,
+    /// through Bradford's cone space scaled by the two whites' responses, and back to L*a*b* under the D65 white. The
+    /// D50 white comes out the D65 white. Lightness is clamped to 0 to 100, as `init(red:green:blue:)` clamps it.
+    public var adaptedFromD50: LabColor {
+        func finv(_ t: Double) -> Double { t * t * t > 216.0 / 24389.0 ? t * t * t : (116 * t - 16) * 27.0 / 24389.0 }
+        func f(_ t: Double) -> Double { t > 216.0 / 24389.0 ? cbrt(t) : (24389.0 / 27.0 * t + 16) / 116 }
+        func times(_ m: [[Double]], _ v: [Double]) -> [Double] {
+            m.map { $0[0] * v[0] + $0[1] * v[1] + $0[2] * v[2] }
+        }
+        let fy = (l + 16) / 116
+        let source = [Self.whiteD50.x, Self.whiteD50.y, Self.whiteD50.z]
+        let target = [Self.white.x, Self.white.y, Self.white.z]
+        let xyz = [finv(fy + a / 500) * source[0], finv(fy) * source[1], finv(fy - b / 200) * source[2]]
+        let sourceCone = times(Self.bradford, source)
+        let targetCone = times(Self.bradford, target)
+        let cone = times(Self.bradford, xyz)
+        let scaled = (0..<3).map { cone[$0] * targetCone[$0] / sourceCone[$0] }
+        let adapted = times(Self.bradfordInverse, scaled)
+        let fx = f(adapted[0] / target[0])
+        let fyD65 = f(adapted[1] / target[1])
+        let fz = f(adapted[2] / target[2])
+        return LabColor(l: min(100, max(0, 116 * fyD65 - 16)), a: 500 * (fx - fyD65), b: 200 * (fyD65 - fz))
+    }
+
     /// The sRGB value, each channel from 0 to 1, clamped where the color lies outside sRGB: `linearSRGB` through the
     /// sRGB transfer function.
     public var srgb: (red: Double, green: Double, blue: Double) {

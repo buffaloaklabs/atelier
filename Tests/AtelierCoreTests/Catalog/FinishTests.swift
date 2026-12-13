@@ -80,4 +80,33 @@ extension FinishTests {
                 ValidationIssue(path: "/finishes/0/color/b", problem: "is not a finite number"),
             ])
     }
+
+    /// D50 to D65 by Bradford (decision 859), against values computed apart from the code, from Lindbloom's
+    /// precomputed Bradford D50-to-D65 matrix and the two whites.
+    @Test(arguments: [
+        ((100.0, 0.0, 0.0), (100.0, 0.0, 0.0)),
+        ((50.0, 20.0, -30.0), (50.2515, 22.9107, -29.8159)),
+        ((30.0, -40.0, 25.0), (30.0250, -42.4443, 25.6549)),
+        ((92.23, -0.10, 4.88), (92.1828, -0.5464, 4.8388)),
+    ])
+    func adaptingFromD50MatchesLindbloom(d50: (Double, Double, Double), d65: (Double, Double, Double)) {
+        let adapted = LabColor(l: d50.0, a: d50.1, b: d50.2).adaptedFromD50
+        #expect(abs(adapted.l - d65.0) < 0.001)
+        #expect(abs(adapted.a - d65.1) < 0.001)
+        #expect(abs(adapted.b - d65.2) < 0.001)
+    }
+
+    /// The made-up reading's D50 values, adapted, land within half a unit of its hex's own D65 conversion; read as
+    /// D65 they would miss its a* by more than that.
+    @Test func aReadingAdaptedLandsNearItsHex() throws {
+        let hex = try #require(LabColor(srgbHex: "ece9df"))
+        let reading = LabColor(l: 92.23, a: -0.10, b: 4.88)
+        let adapted = reading.adaptedFromD50
+        let distance = { (x: LabColor) in
+            ((x.l - hex.l) * (x.l - hex.l) + (x.a - hex.a) * (x.a - hex.a) + (x.b - hex.b) * (x.b - hex.b))
+                .squareRoot()
+        }
+        #expect(distance(adapted) < 0.5)
+        #expect(abs(reading.a - hex.a) > 0.5)
+    }
 }
