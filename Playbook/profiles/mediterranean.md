@@ -3,7 +3,7 @@ schemaVersion: 1
 id: mediterranean
 title: Mediterranean
 kind: style
-summary: "The Spanish and Italian house: few substantial pieces with open floor around each, seats and chests set along the walls, the seating gathered at the hearth or a window, a single rug at most on a tile floor, and potted plants brought indoors. Named for the style; not affiliated with or endorsed by anyone."
+summary: "The Spanish and Italian house: few substantial pieces with open floor around each, seats and chests set along the walls, the seating gathered at the hearth or a window, a single rug at most on a tile floor, and potted plants brought indoors."
 version: 1
 sources:
   - id: spanish-interiors-byne
@@ -30,12 +30,12 @@ tendencies:
   # one floated seat in three, is an interpretation.
   - measure: floated
     maximum: 0.34
-  # The chairs set in rows at right angles to the chimney-place, or gathered at the brazier; a window stands in
-  # for the brazier, which no room holds.
   # Byne and Stapley's salon plans set every piece square to the walls, the chairs "stiffly set" around them.
   - measure: angledPieces
     minimum: 0
     maximum: 0
+  # The chairs set in rows at right angles to the chimney-place, or gathered at the brazier; a window stands in
+  # for the brazier, which no room holds.
   - measure: naturalFocalZones
     minimum: 1
   # Tile and brick floors left bare or with a few rugs (Newcomb); at most one in a room is an interpretation.
@@ -67,7 +67,7 @@ materials: [walnut, terracotta, wrought iron, plaster, leather, linen]
 A style profile after the Spanish and Italian interiors that American books of the early twentieth century described
 for adaptation, with a current design publication for the plants, the palette and the materials. The style is as much
 in its plaster, tile, iron and color as in its arrangement; the targets keep to what the sources say of the
-arrangement.
+arrangement. Named for the style; not affiliated with or endorsed by anyone.
 
 ## Arrangement
 

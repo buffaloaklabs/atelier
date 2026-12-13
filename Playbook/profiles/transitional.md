@@ -24,12 +24,6 @@ sources:
   - id: houzz-gaskill
     citation: "Laura Gaskill, \"Your Guide to Transitional Style,\" Houzz, 2019-05-22"
     checked: source
-  - id: wikipedia-transitional
-    citation: "\"Transitional Style,\" Wikipedia, read 2026-12-12 (citing HGTV)"
-    checked: source
-  - id: hgtv-101
-    citation: "HGTV, \"Transitional Design Style 101,\" known through search summaries; the page refused automated reading"
-    checked: secondhand
 tendencies:
   # Balanced on the focal point, but the sources ask for some asymmetry and for pieces answering each other by weight
   # rather than as matched pairs; the band between Bohemian's cap and classical symmetry's floor is an interpretation.

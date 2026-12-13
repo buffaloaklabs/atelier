@@ -35,6 +35,7 @@ tendencies:
   - measure: tallPiecesAgainstWalls
     minimum: 1
   # No target on rugs: Le Corbusier asks for bare floors, but the minimalist rooms Livingetc shows keep a rug.
+  # Storage gathered on a single wall, as Le Corbusier's fitted cases are.
   - measure: storageWalls
     maximum: 1
 allowsRugsOffDirections: false

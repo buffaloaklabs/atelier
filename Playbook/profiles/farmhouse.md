@@ -3,7 +3,7 @@ schemaVersion: 1
 id: farmhouse
 title: Farmhouse
 kind: style
-summary: "A plain, hard-working family room: the seating gathered to the hearth and set back against the walls, the table kept in the same room as the seats rather than apart, and things of daily use left in view. Mostly a matter of materials and palette; its arrangement asks little. Named for the style; not affiliated with or endorsed by anyone."
+summary: "A plain, hard-working family room: the seating gathered to the hearth and set back against the walls, the table kept in the same room as the seats rather than apart, and things of daily use left in view. Mostly a matter of materials and palette; its arrangement asks little."
 version: 1
 sources:
   - id: country-houses-farm
@@ -59,7 +59,7 @@ materials: [pine, oak, cotton, linen, iron]
 
 A style named for the American farmhouse and its present-day revival. Most of what makes a room read as farmhouse is
 its materials and colors: plain painted or worn wood, cotton and linen, white curtains, iron. Its arrangement asks
-only a little, and this profile sets targets only on that.
+only a little, and this profile sets targets only on that. Named for the style; not affiliated with or endorsed by anyone.
 
 ## Arrangement
 
