@@ -206,4 +206,18 @@ final class HeadsetModelTests {
         #expect(again.rememberedAnchorID == anchor)
         #expect(again.alignment.phase == .waitingForAnchor)
     }
+
+    /// A scene this build cannot read is refused to the Mac, and the window says to install the newer build
+    /// (decision 861).
+    @Test func anUnreadableSceneSaysToInstallTheNewerBuild() async throws {
+        let model = model()
+        let session = try await paired(model)
+        var (scene, files) = try await scene()
+        scene.models[0].itemID = "made-up-item"
+        await #expect(throws: LinkError.refused(HeadsetLinkServer.newerBuildWords)) {
+            try await session.send(scene, files: files)
+        }
+        #expect(try await eventually { model.statusLine == HeadsetModel.unreadableSceneLine })
+        #expect(model.scene == nil)
+    }
 }

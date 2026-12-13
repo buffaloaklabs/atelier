@@ -21,6 +21,8 @@ public actor AnchoredLinkSession {
     private var waiter: (id: UInt64, continuation: CheckedContinuation<Wait, Never>)?
     private var waits: UInt64 = 0
     private var sending = false
+    /// Whether a send waits for the headset's first answer to its scene.
+    private var awaitingFirstAnswer = false
     private var endError: LinkError?
     private var isOver = false
     private var stopped = false
@@ -40,10 +42,14 @@ public actor AnchoredLinkSession {
             while true {
                 do {
                     let incoming = try await channel.receive()
-                    if case .message(let message) = incoming {
+                    switch incoming {
+                    case .message(let message):
                         self.deliver(message)
-                    } else if case .model(_, let file) = incoming {
+                    case .model(_, let file):
                         try? FileManager.default.removeItem(at: file)
+                    case .unreadable:
+                        // A newer headset's message this build does not know is passed over (decision 861).
+                        continue
                     }
                 } catch {
                     self.end(error as? LinkError ?? .closed)
@@ -62,12 +68,17 @@ public actor AnchoredLinkSession {
         defer { sending = false }
         if isOver { throw endError ?? .closed }
         if Task.isCancelled { throw .canceled }
+        // Set before the scene is written, so a headset that hangs up at once is not taken for a plain close.
+        awaitingFirstAnswer = true
+        defer { awaitingFirstAnswer = false }
         try await channel.send(.scene(scene))
         var sent: Set<String> = []
         while true {
             let message: LinkMessage
             switch await next() {
-            case .message(let next): message = next
+            case .message(let next):
+                message = next
+                awaitingFirstAnswer = false
             case .ended: throw endError ?? .closed
             case .timedOut: throw .timedOut
             case .canceled: throw .canceled
@@ -142,10 +153,13 @@ public actor AnchoredLinkSession {
         waiter.continuation.resume(returning: wait)
     }
 
+    /// A headset that closes the link before any answer to a scene is likely too old to read it (decision 861).
     private func end(_ error: LinkError?) {
         guard !isOver else { return }
         isOver = true
-        endError = stopped ? nil : (error ?? .closed)
+        var error = error ?? .closed
+        if awaitingFirstAnswer, error == .closed || error == .closedMidMessage { error = .closedBeforeAnswer }
+        endError = stopped ? nil : error
         endedContinuation.yield(endError)
         endedContinuation.finish()
         waiter?.continuation.resume(returning: .ended)

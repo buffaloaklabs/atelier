@@ -165,6 +165,9 @@
         static func endWords(_ error: LinkError) -> String {
             switch error {
             case .closed, .closedMidMessage: "The Vision Pro closed the session."
+            case .closedBeforeAnswer:
+                "The Vision Pro closed the session without answering. If its Drawing Room is older than this Mac's, it "
+                    + "cannot read this room: install the newer build on the Vision Pro."
             case .refused(let words): words
             case .timedOut: "The Vision Pro did not answer in time."
             case .canceled: "The send was canceled."

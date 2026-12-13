@@ -145,6 +145,14 @@ public enum LinkFrame {
         }
     }
 
+    /// What a message's JSON says of itself, read leniently so that a message this build cannot decode, as a newer
+    /// build's scene with a furniture kind it does not know, can still be answered: its `type`, and a scene's
+    /// `sendID` (decision 861). Either is nil when it is missing or not what it should be.
+    public static func envelope(of json: Data) -> (type: String?, sendID: UUID?) {
+        guard let envelope = try? ContractCoding.decoder.decode(Envelope.self, from: json) else { return (nil, nil) }
+        return (envelope.type, envelope.sendID)
+    }
+
     /// The `ModelHeader` a model frame's JSON holds, checked against the frame's body length.
     public static func decodeModelHeader(header: FrameHeader, json: Data) throws(LinkError) -> ModelHeader {
         guard header.kind == .model else { throw .malformed("a message frame read as a model") }
@@ -159,6 +167,23 @@ public enum LinkFrame {
             throw .malformed("a model's declared size is not its frame's body length")
         }
         return model
+    }
+
+    /// A message's `type` and a scene's `sendID`, each read only if it is there and of the right kind.
+    private struct Envelope: Decodable {
+        var type: String?
+        var sendID: UUID?
+
+        private enum Keys: String, CodingKey {
+            case type, scene, sendID
+        }
+
+        init(from decoder: any Decoder) throws {
+            let container = try decoder.container(keyedBy: Keys.self)
+            type = try? container.decodeIfPresent(String.self, forKey: .type)
+            let scene = try? container.nestedContainer(keyedBy: Keys.self, forKey: .scene)
+            sendID = (try? scene?.decodeIfPresent(UUID.self, forKey: .sendID)) ?? nil
+        }
     }
 
     /// Whether `text` is 64 lowercase hex digits, a SHA-256 as the link writes it.

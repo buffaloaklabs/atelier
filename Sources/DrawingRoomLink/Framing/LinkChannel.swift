@@ -1,10 +1,29 @@
 import CryptoKit
 import Foundation
 
-/// What a channel receives: a message, or a model written to a file and checked against its digest.
+/// What a channel receives: a message, a model written to a file and checked against its digest, or a message frame
+/// read whole whose JSON this build cannot read (decision 861), after which the channel goes on at the next frame.
 public enum LinkIncoming: Sendable, Equatable {
     case message(LinkMessage)
     case model(ModelHeader, file: URL)
+    case unreadable(UnreadableMessage)
+}
+
+/// A message frame whose JSON does not decode, or decodes to something the link refuses, as a newer build's may: what
+/// its JSON says of itself, read leniently, and why it was not read (decision 861).
+public struct UnreadableMessage: Sendable, Equatable {
+    /// The message's `type`, when its JSON names one.
+    public var type: String?
+    /// A scene's `sendID`, when it can be read.
+    public var sendID: UUID?
+    /// Why the message was not read, in the link's words.
+    public var reason: String
+
+    public init(type: String?, sendID: UUID?, reason: String) {
+        self.type = type
+        self.sendID = sendID
+        self.reason = reason
+    }
 }
 
 /// Frames over a `ByteStream` (decision 523): messages as JSON, models streamed from and to files in 1 MiB chunks and
@@ -60,6 +79,9 @@ public actor LinkChannel {
     }
 
     /// The next frame: `.closed` at a clean end between frames, `.closedMidMessage` when the stream ends inside one.
+    /// A message frame whose header is sound but whose JSON does not decode or check is `.unreadable`, not thrown: the
+    /// frame was read whole, so the next one can still be read (decision 861). A frame refused by its header, which
+    /// leaves the stream mid-frame, still throws.
     public func receive() async throws(LinkError) -> LinkIncoming {
         guard try await fill(FrameHeader.size, atFrameStart: true) else { throw .closed }
         let header = try FrameHeader.decode(take(FrameHeader.size), limits: limits)
@@ -67,7 +89,17 @@ public actor LinkChannel {
         let json = take(header.jsonLength)
         switch header.kind {
         case .message:
-            return .message(try LinkFrame.decodeMessage(header: header, json: json, limits: limits))
+            do throws(LinkError) {
+                return .message(try LinkFrame.decodeMessage(header: header, json: json, limits: limits))
+            } catch {
+                let envelope = LinkFrame.envelope(of: json)
+                let reason: String =
+                    switch error {
+                    case .malformed(let words): words
+                    default: String(describing: error)
+                    }
+                return .unreadable(UnreadableMessage(type: envelope.type, sendID: envelope.sendID, reason: reason))
+            }
         case .model:
             let model = try LinkFrame.decodeModelHeader(header: header, json: json)
             let file = workFolder.appending(path: "incoming-\(UUID().uuidString).usdz")

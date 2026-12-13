@@ -13,6 +13,8 @@ public enum HeadsetLinkEvent: Sendable, Equatable {
     case disconnected
     /// A scene with every model in the cache.
     case scene(CompleteScene)
+    /// A scene this build cannot read, refused to the Mac with `HeadsetLinkServer.newerBuildWords` (decision 861).
+    case sceneUnreadable
     /// The Mac ended the session; the scene stays.
     case stopped
 }
@@ -35,15 +37,20 @@ public struct CompleteScene: Sendable, Equatable {
 /// `LinkHandshake.pairingDeadline`. A newer session from the paired Mac replaces the older (ruling 11). On a scene it
 /// asks for the models the cache lacks, stores each as it arrives, pinned with the scene's own, the shown scene's and
 /// the `pin` set, and once all are there yields `.scene` and answers `shown`; a model the cache refuses is answered
-/// `refused`, with why. A link that ends leaves `lastComplete` as it was. The server may be stopped and started again.
-/// A session listener that fails after it was ready, as on a network change, is started again after `restartDelays`,
-/// the last repeated, until it starts or the server stops; a pairing listener that fails ends the code, and a new code
-/// starts it again (decision 532).
+/// `refused`, with why. A scene this build cannot read, as a newer Mac's with a furniture kind it does not know, is
+/// refused in words, with its `sendID` when that can be read, and the session goes on (decision 861); any other message
+/// it cannot read is passed over. A link that ends leaves `lastComplete` as it was. The server may be stopped and
+/// started again. A session listener that fails after it was ready, as on a network change, is started again after
+/// `restartDelays`, the last repeated, until it starts or the server stops; a pairing listener that fails ends the
+/// code, and a new code starts it again (decision 532).
 public actor HeadsetLinkServer {
     /// The waits before each try to start a failed session listener again; the last repeats.
     public static let standardRestartDelays: [Duration] = [
         .seconds(1), .seconds(2), .seconds(5), .seconds(15), .seconds(30),
     ]
+
+    /// Why a scene this build cannot read is refused, as the Mac shows it (decision 861).
+    public static let newerBuildWords = "This room needs a newer Drawing Room on the Vision Pro."
 
     private let identity: ServiceAdvert
     private let sessionListener: any LinkListening
@@ -456,6 +463,13 @@ public actor HeadsetLinkServer {
                     pending = nil
                     _ = await complete(scene, on: channel)
                 }
+            case .unreadable(let message):
+                // A newer Mac's message of a kind this build does not know is passed over; a scene is answered.
+                guard message.type == "scene" else { continue }
+                pending = nil
+                continuation.yield(.sceneUnreadable)
+                let refusal = LinkMessage.refused(sendID: message.sendID, reason: Self.newerBuildWords)
+                guard (try? await channel.send(refusal)) != nil else { return }
             case .message(.stop):
                 if session?.id == id {
                     session = nil

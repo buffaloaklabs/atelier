@@ -11,6 +11,9 @@ public final class HeadsetModel {
     /// What the window says when nothing is paired.
     public static let unpairedLine = "Not paired with a Mac. Choose Pair with a Mac."
     public static let waitingLine = "Waiting for your Mac"
+    /// What the window says when the Mac sent a room this build cannot read (decision 861).
+    public static let unreadableSceneLine =
+        "Your Mac sent a room this Drawing Room cannot read. Install the newer build on this Vision Pro."
     public static let missingModelsWords = "Some pieces are shown as boxes until your Mac sends again."
 
     @ObservationIgnored private let server: HeadsetLinkServer
@@ -162,6 +165,8 @@ public final class HeadsetModel {
         case .disconnected, .stopped:
             isConnected = false
             statusLine = pairedMacName == nil ? Self.unpairedLine : Self.waitingLine
+        case .sceneUnreadable:
+            statusLine = Self.unreadableSceneLine
         case .scene(let complete):
             try? sceneStore.save(complete.message)
             apply(complete)
