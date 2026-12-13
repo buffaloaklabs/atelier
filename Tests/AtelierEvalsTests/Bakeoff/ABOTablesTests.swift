@@ -55,18 +55,41 @@ struct ABOTablesTests {
         #expect(ABOStyleTable.profile(for: "  mid century   MODERN ") == "mid-century-modern")
         #expect(ABOStyleTable.profile(for: "Bohemian") == "eclectic-bohemian")
         #expect(ABOStyleTable.profile(for: "JAPANDI") == "japandi")
-        #expect(ABOStyleTable.profile(for: "Scandinavian") == "japandi")
-        #expect(ABOStyleTable.profile(for: "Traditional") == "classical-symmetry")
         #expect(ABOStyleTable.profile(for: "Made-Up Unknown Style") == nil)
     }
 
-    @Test func contemporaryIsUnmapped() {
-        #expect(ABOStyleTable.profile(for: "Contemporary") == nil)
-        #expect(ABOStyleTable.profile(for: "Modern") == nil)
-        #expect(ABOStyleTable.entries.contains { $0.style == "contemporary" && $0.profileID == nil })
-        // Every profile the table names is shipped.
-        let shipped: Set = ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern"]
-        #expect(ABOStyleTable.entries.compactMap(\.profileID).allSatisfy(shipped.contains))
+    @Test func styleTableMapsTheNewProfiles() {
+        let expected: [String: String] = [
+            "Scandinavian": "scandinavian", "Nordic": "scandinavian", "Industrial": "industrial",
+            "Farmhouse": "farmhouse", "Modern Farmhouse": "farmhouse", "French Country": "farmhouse",
+            "Coastal": "coastal", "Nautical": "coastal", "Beach": "coastal", "Traditional": "traditional",
+            "Mediterranean": "mediterranean", "Rustic": "rustic", "Lodge": "rustic", "Cabin": "rustic",
+            "Art Deco": "art-deco", "Art-Deco": "art-deco", "Retro": "retro", "Transitional": "transitional",
+            "Modern": "modern", "Contemporary": "modern", "Minimalist": "minimalist",
+            "Mid-Century Modern": "mid-century-modern", "Classical": "classical-symmetry",
+        ]
+        for (style, profile) in expected { #expect(ABOStyleTable.profile(for: style) == profile, "\(style)") }
+        // The earlier forced mappings are gone, and some words still name none.
+        #expect(ABOStyleTable.profile(for: "Retro") != "mid-century-modern")
+        #expect(ABOStyleTable.profile(for: "Glam") == nil)
+        #expect(ABOStyleTable.entries.contains { $0.style == "glam" && $0.profileID == nil })
+    }
+
+    @Test func aProfileThePlaybookLacksMapsToNone() {
+        // main's four shipped profiles, before the twelve new ones are merged.
+        let loaded: Set = ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern"]
+        #expect(ABOStyleTable.profile(for: "Scandinavian", among: loaded) == nil)
+        #expect(ABOStyleTable.profile(for: "Japandi", among: loaded) == "japandi")
+        // A listing whose first style maps to a missing profile takes its next style that maps to a loaded one.
+        var listing = BakeoffTestSupport.sample.products[0].listing
+        listing.styles = ["Coastal", "Bohemian"]
+        #expect(BakeoffMetrics.aboProfile(listing, among: loaded) == "eclectic-bohemian")
+        #expect(BakeoffMetrics.aboProfile(listing, among: loaded.union(["coastal"])) == "coastal")
+        listing.styles = ["Industrial"]
+        #expect(BakeoffMetrics.aboProfile(listing, among: loaded) == nil)
+    }
+
+    @Test func tableKeysAreFolded() {
         // Keys are already folded, and none repeats.
         #expect(ABOStyleTable.entries.allSatisfy { ABOStyleTable.fold($0.style) == $0.style })
         #expect(Set(ABOStyleTable.entries.map(\.style)).count == ABOStyleTable.entries.count)

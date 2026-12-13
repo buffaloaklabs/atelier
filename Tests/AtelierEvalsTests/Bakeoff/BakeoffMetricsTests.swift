@@ -85,7 +85,7 @@ struct BakeoffMetricsTests {
         let none = BakeoffMetrics.precisionOfTypical(profile: "made-up-c", typical: typical, labels: labels)
         #expect(none.trials == 0)
         let results = BakeoffResults(
-            shippedProfiles: ["made-up-c"], profiles: ["made-up-c"], labeled: 2,
+            styleProfiles: ["made-up-c"], profiles: ["made-up-c"], labeled: 2,
             arms: [1: ArmResult(title: "Arm 1", precision: ["made-up-c": none])],
             aboOwner: Rate(successes: 0, trials: 0))
         let markdown = BakeoffReport.markdown(results)

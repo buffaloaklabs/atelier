@@ -128,15 +128,19 @@ public enum BakeoffMetrics {
     }
 
     /// ABO's label of a listing: the profile its first style the table maps names; nil when none maps.
-    public static func aboProfile(_ listing: BakeoffListing) -> String? {
-        listing.styles.lazy.compactMap(ABOStyleTable.profile(for:)).first
+    /// A style mapped to a profile `profileIDs` lacks counts as mapping to none (decision 830).
+    public static func aboProfile(_ listing: BakeoffListing, among profileIDs: Set<String>) -> String? {
+        listing.styles.lazy.compactMap { ABOStyleTable.profile(for: $0, among: profileIDs) }.first
     }
 
     /// Of the products whose ABO style maps, the share whose best-fit set holds ABO's profile.
-    public static func aboAgreement(sets: [String: Set<String>], sample: BakeoffSample) -> Rate {
+    public static func aboAgreement(
+        sets: [String: Set<String>], sample: BakeoffSample, profileIDs: Set<String>
+    ) -> Rate {
         var rate = Rate(successes: 0, trials: 0)
         for product in sample.products {
-            guard let abo = aboProfile(product.listing), let set = sets[product.listing.itemID] else { continue }
+            guard let abo = aboProfile(product.listing, among: profileIDs), let set = sets[product.listing.itemID]
+            else { continue }
             rate.trials += 1
             if set.contains(abo) { rate.successes += 1 }
         }
@@ -145,10 +149,12 @@ public enum BakeoffMetrics {
 
     /// ABO's own agreement with the owner: of the labeled products whose ABO style maps, the share the owner gave
     /// that profile.
-    public static func aboOwnerAgreement(sample: BakeoffSample, labels: [String: OwnerLabel]) -> Rate {
+    public static func aboOwnerAgreement(
+        sample: BakeoffSample, labels: [String: OwnerLabel], profileIDs: Set<String>
+    ) -> Rate {
         var rate = Rate(successes: 0, trials: 0)
         for product in sample.products {
-            guard let abo = aboProfile(product.listing), let label = labels[product.listing.itemID],
+            guard let abo = aboProfile(product.listing, among: profileIDs), let label = labels[product.listing.itemID],
                 label.hasStyleLabel
             else { continue }
             rate.trials += 1

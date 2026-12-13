@@ -8,8 +8,9 @@ public enum Taste: String, Codable, Sendable, CaseIterable {
     case wouldNot
 }
 
-/// The owner's label of one sampled product (decision 783): the one profile it best fits, or none of them, a taste
-/// mark and any style tags (decision 830); and, for the attribute spot-check, whether a judge's attributes were right.
+/// The owner's label of one sampled product (decision 783): the one profile it best fits, or none of them, any other
+/// profiles it also fits (decision 830), and a taste mark; and, for the attribute spot-check, whether a judge's
+/// attributes were right.
 public struct OwnerLabel: Codable, Sendable, Equatable {
     public var itemID: String
     /// The best-fit profile's ID; nil is "None of these", or no style label yet when `taste` is nil.
@@ -23,8 +24,8 @@ public struct OwnerLabel: Codable, Sendable, Equatable {
     public var attributesRight: Bool?
     /// When the attributes were checked.
     public var attributesCheckedAt: Date?
-    /// The tags' storage: nil when there are none, so a label without tags is written as it was before tags existed.
-    private var storedStyleTags: [String]?
+    /// The storage of `alsoFits`: nil when there are none, so a label without them is written as before they existed.
+    private var storedAlsoFits: [String]?
     /// True when the owner's first pick was made before the page revealed the judge's best fit (decision 832); nil when
     /// the page revealed nothing.
     public var pickedBeforeReveal: Bool?
@@ -35,21 +36,49 @@ public struct OwnerLabel: Codable, Sendable, Equatable {
     /// fit (decision 832).
     public var gradedPick: String? { pickedBeforeReveal == true ? firstPick : bestFit }
 
-    /// The style tags given with the style label (`StyleTag.all`'s IDs, in its order); empty when none.
-    public var styleTags: [String] {
-        get { storedStyleTags ?? [] }
-        set { storedStyleTags = newValue.isEmpty ? nil : StyleTag.ordered(newValue) }
+    /// The other profiles the product also fits, by ID, given with the style label (decision 830); empty when none.
+    /// No metric reads them.
+    public var alsoFits: [String] {
+        get { storedAlsoFits ?? [] }
+        set {
+            var seen: Set<String> = []
+            let unique = newValue.filter { seen.insert($0).inserted }
+            storedAlsoFits = unique.isEmpty ? nil : unique
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
         case itemID, bestFit, taste, notes, labeledAt, attributesRight, attributesCheckedAt, pickedBeforeReveal
         case firstPick
-        case storedStyleTags = "styleTags"
+        case storedAlsoFits = "alsoFits"
+    }
+
+    /// The key a label written before decision 830 was amended kept its style tags under; the tags' IDs are the
+    /// profiles' IDs, so they read as `alsoFits`.
+    private enum LegacyKeys: String, CodingKey {
+        case styleTags
+    }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        itemID = try container.decode(String.self, forKey: .itemID)
+        bestFit = try container.decodeIfPresent(String.self, forKey: .bestFit)
+        taste = try container.decodeIfPresent(Taste.self, forKey: .taste)
+        notes = try container.decode(String.self, forKey: .notes)
+        labeledAt = try container.decode(Date.self, forKey: .labeledAt)
+        attributesRight = try container.decodeIfPresent(Bool.self, forKey: .attributesRight)
+        attributesCheckedAt = try container.decodeIfPresent(Date.self, forKey: .attributesCheckedAt)
+        pickedBeforeReveal = try container.decodeIfPresent(Bool.self, forKey: .pickedBeforeReveal)
+        firstPick = try container.decodeIfPresent(String.self, forKey: .firstPick)
+        let legacy = try decoder.container(keyedBy: LegacyKeys.self)
+        alsoFits =
+            try container.decodeIfPresent([String].self, forKey: .storedAlsoFits)
+            ?? legacy.decodeIfPresent([String].self, forKey: .styleTags) ?? []
     }
 
     public init(
         itemID: String, bestFit: String?, taste: Taste?, notes: String = "", labeledAt: Date,
-        attributesRight: Bool? = nil, attributesCheckedAt: Date? = nil, styleTags: [String] = [],
+        attributesRight: Bool? = nil, attributesCheckedAt: Date? = nil, alsoFits: [String] = [],
         pickedBeforeReveal: Bool? = nil, firstPick: String? = nil
     ) {
         self.pickedBeforeReveal = pickedBeforeReveal
@@ -61,7 +90,7 @@ public struct OwnerLabel: Codable, Sendable, Equatable {
         self.labeledAt = labeledAt
         self.attributesRight = attributesRight
         self.attributesCheckedAt = attributesCheckedAt
-        self.styleTags = styleTags
+        self.alsoFits = alsoFits
     }
 
     /// Whether the product's style label was given.
@@ -69,13 +98,15 @@ public struct OwnerLabel: Codable, Sendable, Equatable {
 }
 
 /// One entry of the labeling page's `labels.json`: a style label (`bestFit`, `"none"` for "None of these", `taste`
-/// and any `styleTags`, decision 830) or an attribute check (`attributesRight`). An export from before tags has none.
+/// and any `alsoFits`, decision 830) or an attribute check (`attributesRight`). An export from before has none.
 public struct LabelExport: Codable, Sendable, Equatable {
     public var itemID: String
     public var bestFit: String?
     public var taste: Taste?
     public var notes: String?
-    /// The style tags' IDs; nil or missing when none were given.
+    /// The other profiles the product also fits; nil or missing when none were given.
+    public var alsoFits: [String]?
+    /// The style tags a page written before decision 830 was amended exported: profile IDs, read as `alsoFits`.
     public var styleTags: [String]?
     /// True when `firstPick` was made before the page revealed the judge's best fit (decision 832).
     public var pickedBeforeReveal: Bool?
@@ -85,7 +116,7 @@ public struct LabelExport: Codable, Sendable, Equatable {
     public var labeledAt: Date
 
     public init(
-        itemID: String, bestFit: String, taste: Taste, notes: String, labeledAt: Date, styleTags: [String] = [],
+        itemID: String, bestFit: String, taste: Taste, notes: String, labeledAt: Date, alsoFits: [String] = [],
         pickedBeforeReveal: Bool? = nil, firstPick: String? = nil
     ) {
         self.pickedBeforeReveal = pickedBeforeReveal
@@ -95,7 +126,7 @@ public struct LabelExport: Codable, Sendable, Equatable {
         self.taste = taste
         self.notes = notes
         self.labeledAt = labeledAt
-        self.styleTags = styleTags.isEmpty ? nil : styleTags
+        self.alsoFits = alsoFits.isEmpty ? nil : alsoFits
     }
 
     public init(itemID: String, attributesRight: Bool, labeledAt: Date) {
@@ -103,6 +134,9 @@ public struct LabelExport: Codable, Sendable, Equatable {
         self.attributesRight = attributesRight
         self.labeledAt = labeledAt
     }
+
+    /// The also fits, read from `styleTags` when an older page wrote them there.
+    public var allAlsoFits: [String] { alsoFits ?? styleTags ?? [] }
 
     /// The page's word for "None of these".
     public static let noneOfThese = "none"
@@ -112,7 +146,6 @@ public enum BakeoffLabelsError: Error, Equatable, CustomStringConvertible {
     case unreadable(path: String, reason: String)
     case unknownProduct(itemID: String)
     case unknownProfile(id: String)
-    case unknownStyleTag(id: String)
 
     public var description: String {
         switch self {
@@ -120,15 +153,13 @@ public enum BakeoffLabelsError: Error, Equatable, CustomStringConvertible {
         case .unknownProduct(let itemID):
             "The labels name \(itemID), which is not in the sample; were they exported from another sample's page?"
         case .unknownProfile(let id): "The labels name the profile '\(id)', which is not loaded."
-        case .unknownStyleTag(let id):
-            "The labels name the style tag '\(id)', which is not in the list; was the page written by another build?"
         }
     }
 }
 
 /// The owner's labels, kept in `suggestions/bakeoff/labels.json` by item ID (decision 783). An import keeps the newer
-/// label of each product, its style tags with it (decision 830), and never drops a label a later export lacks, since
-/// the browser may have lost it. The file carries no version: a label without tags is written as before tags existed.
+/// label of each product, its also fits with it (decision 830), and never drops a label a later export lacks, since
+/// the browser may have lost it. The file carries no version: a label without also fits is written as before.
 public enum BakeoffLabels {
     public struct ImportSummary: Sendable, Equatable {
         public var added: Int
@@ -143,7 +174,7 @@ public enum BakeoffLabels {
     }
 
     /// Imports the page's export at `url` into `folder`'s labels. Refuses the whole file, writing nothing, when it does
-    /// not read or names a product outside `sample`, a profile outside `profileIDs` or a tag outside `StyleTag.all`.
+    /// not read or names a product outside `sample`, or a profile, also fits included, outside `profileIDs`.
     public static func `import`(
         from url: URL, into folder: BakeoffFolder, sample: BakeoffSample, profileIDs: Set<String>
     ) throws(BakeoffLabelsError) -> ImportSummary {
@@ -163,8 +194,8 @@ public enum BakeoffLabels {
             if let bestFit = entry.bestFit, bestFit != LabelExport.noneOfThese, !profileIDs.contains(bestFit) {
                 throw .unknownProfile(id: bestFit)
             }
-            if let unknown = entry.styleTags?.first(where: { !StyleTag.ids.contains($0) }) {
-                throw .unknownStyleTag(id: unknown)
+            if let unknown = entry.allAlsoFits.first(where: { !profileIDs.contains($0) }) {
+                throw .unknownProfile(id: unknown)
             }
             if let first = entry.firstPick, first != LabelExport.noneOfThese, !profileIDs.contains(first) {
                 throw .unknownProfile(id: first)
@@ -192,8 +223,8 @@ public enum BakeoffLabels {
                     label.bestFit = bestFit
                     label.taste = taste
                     label.notes = notes
-                    // A newer label's tags replace the older's; an export from before tags has none.
-                    label.styleTags = entry.styleTags ?? []
+                    // A newer label's also fits replace the older's, less its best fit; an export from before has none.
+                    label.alsoFits = entry.allAlsoFits.filter { $0 != bestFit }
                     label.labeledAt = entry.labeledAt
                 }
                 // The first pick is made once: kept from the first import that brings it, whatever comes later.

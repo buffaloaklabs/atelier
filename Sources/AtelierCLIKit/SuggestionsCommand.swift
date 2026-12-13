@@ -85,7 +85,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
         static func profiles(console: Console) throws -> [DesignProfile] {
             do throws(PlaybookError) {
                 let playbook = try PlaybookCommand.load(CommandEnvironment.current.variables)
-                return playbook.profiles + (playbook.personal.map { [$0] } ?? [])
+                return BakeoffProfiles.vocabulary(playbook)
             } catch {
                 console.error(error.description)
                 throw ExitCode(2)

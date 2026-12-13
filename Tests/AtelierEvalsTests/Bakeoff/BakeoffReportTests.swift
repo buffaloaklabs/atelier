@@ -13,8 +13,9 @@ struct BakeoffReportTests {
     /// with the owner and the models', and feature prints' taste share.
     static func results(
         arm1: [Double], arm3: Double = 0.4, perHour: Double = 400, abo: Double = 0.3, models: Double = 0.5,
-        taste: Double = 0.3
+        taste: Double = 0.3, profiles: [String] = shipped, labeledEach: Int = 20, labeled: [String: Int] = [:]
     ) -> BakeoffResults {
+        let shipped = profiles
         func rate(_ share: Double) -> Rate { Rate(successes: Int((share * 100).rounded()), trials: 100) }
         let arm1Precision = Dictionary(uniqueKeysWithValues: zip(shipped, arm1.map(rate)))
         let arm3Precision = Dictionary(uniqueKeysWithValues: shipped.map { ($0, rate(arm3)) })
@@ -38,7 +39,7 @@ struct BakeoffReportTests {
         // The last call ends an hour after the first started.
         calls[calls.count - 1].endedAt = base.addingTimeInterval(3600)
         return BakeoffResults(
-            shippedProfiles: shipped, profiles: shipped, labeled: 120,
+            styleProfiles: shipped, profiles: shipped, labeled: 120,
             arms: [
                 1: ArmResult(title: "Arm 1", precision: arm1Precision, taste: rate(0.4)).with(bestFit: rate(models)),
                 2: ArmResult(title: "Arm 2").with(bestFit: rate(models)),
@@ -46,7 +47,8 @@ struct BakeoffReportTests {
                 5: ArmResult(title: "Arm 5", taste: rate(taste)),
             ],
             aboOwner: rate(abo), throughput: ["sustained": BakeoffMetrics.throughput(calls)],
-            sustainedRun: "sustained")
+            sustainedRun: "sustained",
+            labeledPerProfile: Dictionary(uniqueKeysWithValues: shipped.map { ($0, labeled[$0] ?? labeledEach) }))
     }
 
     static func test(_ name: String, in results: BakeoffResults) -> Bool? {
@@ -75,6 +77,29 @@ struct BakeoffReportTests {
         #expect(Self.test("Add C as a taste term", in: Self.results(arm1: [0.5], taste: 0.49)) == false)
     }
 
+    @Test func theBarIsThreeQuartersOfTheProfilesLabeledTenTimes() {
+        let sixteen = (1...16).map { String(format: "made-up-%02d", $0) }
+        // Sixteen profiles, each labeled often enough: twelve must reach 0.7.
+        let twelve = Array(repeating: 0.8, count: 12) + Array(repeating: 0.2, count: 4)
+        let eleven = Array(repeating: 0.8, count: 11) + Array(repeating: 0.2, count: 5)
+        #expect(BakeoffReport.profilesNeeded(of: 16) == 12)
+        #expect(Self.test("Proceed with A", in: Self.results(arm1: twelve, profiles: sixteen)) == true)
+        #expect(Self.test("Proceed with A", in: Self.results(arm1: eleven, profiles: sixteen)) == false)
+        // Five profiles labeled fewer than ten times leave eleven, of which nine (three quarters, rounded up) must.
+        let sparse = Dictionary(uniqueKeysWithValues: sixteen.suffix(5).map { ($0, 9) })
+        let nine = Array(repeating: 0.8, count: 9) + Array(repeating: 0.2, count: 7)
+        let eight = Array(repeating: 0.8, count: 8) + Array(repeating: 0.2, count: 8)
+        #expect(BakeoffReport.profilesNeeded(of: 11) == 9)
+        #expect(Self.test("Proceed with A", in: Self.results(arm1: nine, profiles: sixteen, labeled: sparse)) == true)
+        #expect(Self.test("Proceed with A", in: Self.results(arm1: eight, profiles: sixteen, labeled: sparse)) == false)
+        let results = Self.results(arm1: nine, profiles: sixteen, labeled: sparse)
+        #expect(BakeoffReport.gradedProfiles(results) == Array(sixteen.prefix(11)))
+        // Four profiles, as before: three.
+        #expect(BakeoffReport.profilesNeeded(of: 4) == 3)
+        // No profile labeled ten times: not measured.
+        #expect(Self.test("Proceed with A", in: Self.results(arm1: [0.9, 0.9, 0.9, 0.9], labeledEach: 9)) == nil)
+    }
+
     @Test func reportNamesNoProduct() throws {
         let folder = try BakeoffTestSupport.folder()
         defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
@@ -99,32 +124,32 @@ struct BakeoffReportTests {
             if let name = product.listing.name { #expect(!markdown.contains(name)) }
         }
         #expect(!markdown.contains("Made-Up"))
-        // No label carries a tag, so the report has no tag section.
-        #expect(!markdown.contains("## Style tags"))
+        // No label carries an also fits, so the report has no such section.
+        #expect(!markdown.contains("## Also fits"))
     }
 
-    @Test func reportCountsStyleTags() throws {
+    @Test func reportCountsAlsoFits() throws {
         let folder = try BakeoffTestSupport.folder()
         defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
         let sample = BakeoffTestSupport.sample
         try folder.write(sample, to: folder.sample)
-        let tags: [[String]] = [["coastal", "rustic"], ["rustic"], [], ["art-deco"]]
+        let tags: [[String]] = [["japandi", "eclectic-bohemian"], ["eclectic-bohemian"], [], ["made-up-personal"]]
         let labels = Dictionary(
             uniqueKeysWithValues: zip(sample.products.prefix(4), tags).map { product, tags in
                 (
                     product.listing.itemID,
                     OwnerLabel(
                         itemID: product.listing.itemID, bestFit: nil, taste: .neutral, labeledAt: Date(),
-                        styleTags: tags)
+                        alsoFits: tags)
                 )
             })
         try folder.write(labels, to: folder.labels)
         let results = try BakeoffResults.compute(folder: folder, profiles: BakeoffTestSupport.profiles)
-        #expect(results.styleTagCounts == ["coastal": 1, "rustic": 2, "art-deco": 1])
+        #expect(results.alsoFitsCounts == ["japandi": 1, "eclectic-bohemian": 2, "made-up-personal": 1])
         let markdown = BakeoffReport.markdown(results)
-        #expect(markdown.contains("## Style tags"))
-        #expect(markdown.contains("| rustic | 2 |"))
-        #expect(markdown.contains("| scandinavian | 0 |"))
+        #expect(markdown.contains("## Also fits"))
+        #expect(markdown.contains("| eclectic-bohemian | 2 |"))
+        #expect(markdown.contains("| classical-symmetry | 0 |"))
         for product in sample.products { #expect(!markdown.contains(product.listing.itemID)) }
     }
 }

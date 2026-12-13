@@ -63,8 +63,8 @@ public enum LabelingPageError: Error, Equatable, CustomStringConvertible {
 
 /// The owner's labeling page (decision 783): one self-contained HTML file in the eval rating page's pattern (decision
 /// 74), written beside the photos as `suggestions/bakeoff/label-<set>.html`. Per product its photo, name, brand, kind
-/// and size in feet and inches; one choice of the profiles by title or "None of these", any of the style tags no
-/// profile covers (decision 830), one of three taste marks, and notes. Labels are kept in the browser's `localStorage`
+/// and size in feet and inches; one choice of the profiles by title or "None of these", any others it also fits
+/// (decision 830), one of three taste marks, and notes. Labels are kept in the browser's `localStorage`
 /// as each is given, under the sample's seed and the set, the labeling page's under the pilot's, and every style page
 /// reads the pilot's and the rest's (decision 831); "Export labels" downloads `labels.json` for
 /// `bakeoff import-labels`. It names no absolute path: photos are relative.
@@ -118,8 +118,8 @@ public enum LabelingPage {
     }
 
     static let styleIntro =
-        "For each product, choose the one style it fits best, or <strong>None of these</strong>, any other styles "
-        + "it reads as, and whether you would consider it for your home."
+        "For each product, choose the one style it fits best, or <strong>None of these</strong>, any others it "
+        + "also fits, and whether you would consider it for your home."
 
     static let attributeIntro =
         "For each product, say whether the judge's materials, visual weight, legs and ornament are right, all of "
@@ -186,12 +186,12 @@ public enum LabelingPage {
             "<label><input type=\"radio\" name=\"fit-\(item)\" value=\"\(LabelExport.noneOfThese)\"> "
                 + "<span>None of these</span></label>")
         lines.append("</fieldset>")
-        // Styles no profile covers, any number of them (decision 830).
-        lines.append("<fieldset class=\"tags\"><legend>Also reads as</legend>")
-        for tag in StyleTag.all {
+        // Any other profiles it also fits, for a product of more than one style (decision 830).
+        lines.append("<fieldset class=\"tags\"><legend>Also fits</legend>")
+        for profile in profiles {
             lines.append(
-                "<label class=\"chip\"><input type=\"checkbox\" name=\"tag-\(item)\" value=\"\(escape(tag.id))\"> "
-                    + "<span>\(escape(tag.title))</span></label>")
+                "<label class=\"chip\"><input type=\"checkbox\" name=\"also-\(item)\" value=\"\(escape(profile.id))\"> "
+                    + "<span>\(escape(profile.title))</span></label>")
         }
         lines.append("</fieldset>")
         if let suggestion {
@@ -396,7 +396,9 @@ public enum LabelingPage {
               if (field && entry[field] !== undefined && String(entry[field]) === radio.value) { radio.checked = true; }
             });
             card.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
-              box.checked = Array.isArray(entry.styleTags) && entry.styleTags.indexOf(box.value) !== -1;
+              // A label from before decision 830 was amended kept them as styleTags, the same IDs.
+              var also = entry.alsoFits || entry.styleTags;
+              box.checked = Array.isArray(also) && also.indexOf(box.value) !== -1;
             });
             reveal(card);
             if (notes) {
@@ -410,7 +412,7 @@ public enum LabelingPage {
                 card.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
                   if (box.checked) { tags.push(box.value); }
                 });
-                record(card, { styleTags: tags });
+                record(card, { alsoFits: tags, styleTags: undefined });
                 return;
               }
               var field = target.type === "radio" ? fieldOf(target.name) : null;
@@ -439,7 +441,8 @@ public enum LabelingPage {
               } else {
                 var label = { itemID: card.dataset.item, bestFit: entry.bestFit, taste: entry.taste,
                   notes: entry.notes || "", labeledAt: entry.labeledAt };
-                if (Array.isArray(entry.styleTags) && entry.styleTags.length > 0) { label.styleTags = entry.styleTags; }
+                var also = entry.alsoFits || entry.styleTags;
+                if (Array.isArray(also) && also.length > 0) { label.alsoFits = also; }
                 if (entry.pickedBeforeReveal === true && entry.firstPick) {
                   label.pickedBeforeReveal = true;
                   label.firstPick = entry.firstPick;
