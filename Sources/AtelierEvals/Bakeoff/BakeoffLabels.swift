@@ -165,16 +165,20 @@ public enum BakeoffLabels {
         public var added: Int
         public var replaced: Int
         public var unchanged: Int
+        /// The also fits the file named that no loaded profile has, kept and warned of (decision 830).
+        public var unknownAlsoFits: [String]
 
-        public init(added: Int, replaced: Int, unchanged: Int) {
+        public init(added: Int, replaced: Int, unchanged: Int, unknownAlsoFits: [String] = []) {
             self.added = added
             self.replaced = replaced
             self.unchanged = unchanged
+            self.unknownAlsoFits = unknownAlsoFits
         }
     }
 
     /// Imports the page's export at `url` into `folder`'s labels. Refuses the whole file, writing nothing, when it does
-    /// not read or names a product outside `sample`, or a profile, also fits included, outside `profileIDs`.
+    /// not read or names a product outside `sample`, or a best fit outside `profileIDs`. An also fits outside `profileIDs` is kept and listed in the summary's
+    /// `unknownAlsoFits`, since it is secondary and the profile may yet be merged.
     public static func `import`(
         from url: URL, into folder: BakeoffFolder, sample: BakeoffSample, profileIDs: Set<String>
     ) throws(BakeoffLabelsError) -> ImportSummary {
@@ -194,9 +198,6 @@ public enum BakeoffLabels {
             if let bestFit = entry.bestFit, bestFit != LabelExport.noneOfThese, !profileIDs.contains(bestFit) {
                 throw .unknownProfile(id: bestFit)
             }
-            if let unknown = entry.allAlsoFits.first(where: { !profileIDs.contains($0) }) {
-                throw .unknownProfile(id: unknown)
-            }
             if let first = entry.firstPick, first != LabelExport.noneOfThese, !profileIDs.contains(first) {
                 throw .unknownProfile(id: first)
             }
@@ -212,6 +213,7 @@ public enum BakeoffLabels {
             throw .unreadable(path: folder.labels.path, reason: String(describing: error))
         }
         var summary = ImportSummary(added: 0, replaced: 0, unchanged: 0)
+        summary.unknownAlsoFits = Set(entries.flatMap(\.allAlsoFits)).subtracting(profileIDs).sorted()
         for entry in entries {
             let existing = labels[entry.itemID]
             var label =

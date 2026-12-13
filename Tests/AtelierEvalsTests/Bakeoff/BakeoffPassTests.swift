@@ -291,6 +291,60 @@ struct BakeoffPassTests {
         #expect(timed.calls < 10)
     }
 
+    @Test func repeatAcceptsALabelingRunAsTheArmsSampleRun() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        _ = try await setup.pass(Self.always { _ in .text(Self.answer) }, name: "labeling", set: .labeling).run()
+        setup.clock.withLock { $0 = $0.addingTimeInterval(20 * 3600 + 1) }
+        let again = try await setup.pass(Self.always { _ in .text(Self.answer) }, name: "again", set: .repeat).run()
+        #expect(again.calls == BakeoffSet.repeatCount)
+    }
+
+    @Test func aRunJudgedUnderAnotherVocabularyIsRefused() async throws {
+        let setup = try Setup()
+        defer { setup.remove() }
+        _ = try await setup.pass(Self.always { _ in .text(Self.answer) }, name: "labeling", set: .labeling).run()
+        let sample = BakeoffTestSupport.sample
+        var changed = BakeoffTestSupport.profiles
+        changed.removeFirst()
+        var renamed = BakeoffTestSupport.profiles[1]
+        renamed.id = "made-up-new"
+        changed.append(renamed)
+        // The same vocabulary passes.
+        #expect(
+            try BakeoffProfiles.differences(run: "labeling", in: setup.folder, profiles: BakeoffTestSupport.profiles)
+                .isEmpty)
+        let found = try BakeoffProfiles.differences(run: "labeling", in: setup.folder, profiles: changed)
+        #expect(found.contains("the playbook adds made-up-new"))
+        #expect(found.contains("the playbook lacks \(BakeoffTestSupport.profiles[0].id)"))
+        // The page refuses it, naming the difference, unless told to go on.
+        #expect {
+            _ = try LabelingPage.write(
+                sample: sample, set: .labeling, profiles: changed, folder: setup.folder, run: "labeling")
+        } throws: { error in
+            guard case .vocabularyChanged(let change) = error as? LabelingPageError else { return false }
+            return change.description.contains("made-up-new") && change.description.contains("labeling")
+        }
+        _ = try LabelingPage.write(
+            sample: sample, set: .labeling, profiles: changed, folder: setup.folder, run: "labeling",
+            allowVocabularyChange: true)
+        // The report too.
+        #expect(throws: BakeoffVocabularyChange.self) {
+            _ = try BakeoffResults.compute(folder: setup.folder, profiles: changed)
+        }
+        _ = try BakeoffResults.compute(folder: setup.folder, profiles: changed, allowVocabularyChange: true)
+        _ = try BakeoffResults.compute(folder: setup.folder, profiles: BakeoffTestSupport.profiles)
+        // The same profiles in another order change the prompt.
+        let reordered = Array(BakeoffTestSupport.profiles.reversed())
+        let order = try BakeoffProfiles.differences(run: "labeling", in: setup.folder, profiles: reordered)
+        #expect(order == ["the prompt differs: the profiles' order or the prompt's text changed"])
+        // A changed version is named.
+        var bumped = BakeoffTestSupport.profiles
+        bumped[0].version += 1
+        let version = try BakeoffProfiles.differences(run: "labeling", in: setup.folder, profiles: bumped)
+        #expect(version.first?.hasPrefix("\(bumped[0].id) was version") == true)
+    }
+
     @Test func repeatWaitsTwentyHours() async throws {
         let setup = try Setup()
         defer { setup.remove() }

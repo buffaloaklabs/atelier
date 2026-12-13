@@ -10,6 +10,21 @@
     /// The labeling page's reveal of the judge's best fit (decision 832): the page's own script, run in JavaScriptCore
     /// over a small stand-in for the browser's document and storage, and its export imported.
     struct LabelingRevealTests {
+        /// The one `localStorage` several tabs share: each action copies it into the tab's context first and back
+        /// after, as a browser's storage is seen by every tab of one origin at once.
+        final class SharedStorage {
+            var text = "{}"
+
+            @discardableResult
+            func act(_ context: JSContext, _ script: String) -> JSValue {
+                context.setObject(text, forKeyedSubscript: "sharedText" as NSString)
+                context.evaluateScript("store = JSON.parse(sharedText);")
+                let result = context.evaluateScript(script)!
+                text = context.evaluateScript("JSON.stringify(store)").toString()
+                return result
+            }
+        }
+
         private let sample = BakeoffTestSupport.sample
         private let profiles = BakeoffTestSupport.profiles
 
@@ -102,6 +117,10 @@
                 var verdict = p.append(new El("span"));
                 verdict.classList.add("verdict");
               }
+              fits.forEach(function (v) {
+                var chip = card.append(new El("label"));
+                chip.append(new El("input", { type: "checkbox", name: "also-" + item, value: v }));
+              });
               card.append(new El("textarea"));
               return card;
             }
@@ -112,6 +131,18 @@
                 return i.name === name + "-" + item && i.value === value; })[0];
               input.checked = true;
               card.listeners.change.forEach(function (f) { f({ target: input }); });
+            }
+            function check(item, value) {
+              var card = cardOf(item);
+              var box = card.querySelectorAll("input").filter(function (i) {
+                return i.type === "checkbox" && i.value === value; })[0];
+              box.checked = !box.checked;
+              card.listeners.change.forEach(function (f) { f({ target: box }); });
+            }
+            function typeNotes(item, text) {
+              var area = cardOf(item).querySelector("textarea");
+              area.value = text;
+              area.listeners.input.forEach(function (f) { f({}); });
             }
             function cardOf(item) {
               return document.querySelectorAll("article.product").filter(function (c) {
@@ -221,6 +252,62 @@
             let plain = try #require(labels[unjudged])
             #expect(plain.pickedBeforeReveal == nil)
             #expect(plain.gradedPick == nil)
+        }
+
+        /// A tab opened before labels were given elsewhere never writes over them (decision 831).
+        @Test func aStaleTabKeepsLabelsAnotherTabGave() throws {
+            let storage = SharedStorage()
+            let key = "atelier-bakeoff-labels:\(sample.seed):pilot"
+            // The pilot page, opened first and left open; then the labeling page.
+            let pilot = try page(html, set: .pilot, items: [judged, unjudged], stored: [:])
+            let labeling = try page(html, set: .labeling, items: [judged, unjudged], stored: [:])
+            storage.act(labeling, "choose(\"\(judged)\", \"fit\", \"none\")")
+            storage.act(labeling, "choose(\"\(judged)\", \"taste\", \"neutral\")")
+            // The stale pilot tab labels another product, then types notes on the first.
+            storage.act(pilot, "choose(\"\(unjudged)\", \"fit\", \"\(profiles[1].id)\")")
+            storage.act(pilot, "typeNotes(\"\(judged)\", \"made-up note\")")
+            let entry = "JSON.parse(store[\"\(key)\"])[\"\(judged)\"]"
+            #expect(storage.act(labeling, "\(entry).bestFit").toString() == "none")
+            #expect(storage.act(labeling, "\(entry).taste").toString() == "neutral")
+            #expect(storage.act(labeling, "\(entry).firstPick").toString() == "none")
+            #expect(storage.act(labeling, "\(entry).pickedBeforeReveal").toBool())
+            #expect(storage.act(labeling, "\(entry).notes").toString() == "made-up note")
+            let other = "JSON.parse(store[\"\(key)\"])[\"\(unjudged)\"]"
+            #expect(storage.act(labeling, "\(other).bestFit").toString() == profiles[1].id)
+        }
+
+        /// A newer entry holding only notes, on another page's key, never takes the first pick away.
+        @Test func aNewerPartialEntryKeepsTheFirstPick() throws {
+            let prefix = "atelier-bakeoff-labels:\(sample.seed):"
+            let older = """
+                {"\(judged)": {"bestFit": "\(profiles[0].id)", "taste": "neutral", "pickedBeforeReveal": true,
+                  "firstPick": "none", "labeledAt": "2026-12-12T18:00:00.000Z"}}
+                """
+            let newer = """
+                {"\(judged)": {"notes": "made-up", "labeledAt": "2026-12-12T19:00:00.000Z"}}
+                """
+            let context = try page(
+                html, set: .labeling, items: [judged, unjudged],
+                stored: [prefix + "pilot": older, prefix + "rest": newer])
+            value(context, "choose(\"\(unjudged)\", \"fit\", \"none\")")
+            let entry = "JSON.parse(store[\"\(prefix)pilot\"])[\"\(judged)\"]"
+            #expect(value(context, "\(entry).firstPick").toString() == "none")
+            #expect(value(context, "\(entry).pickedBeforeReveal").toBool())
+            #expect(value(context, "\(entry).bestFit").toString() == profiles[0].id)
+            #expect(value(context, "\(entry).notes").toString() == "made-up")
+        }
+
+        /// Also fits the page does not offer stay when a box it offers changes (decision 830).
+        @Test func alsoFitsThePageDoesNotOfferAreKept() throws {
+            let key = "atelier-bakeoff-labels:\(sample.seed):pilot"
+            let stored = """
+                {"\(judged)": {"bestFit": "none", "taste": "neutral", "styleTags": ["made-up-unmerged"],
+                  "labeledAt": "2026-12-12T18:00:00.000Z"}}
+                """
+            let context = try page(html, set: .labeling, items: [judged], stored: [key: stored])
+            value(context, "check(\"\(judged)\", \"\(profiles[2].id)\")")
+            let entry = "JSON.parse(store[\"\(key)\"])[\"\(judged)\"]"
+            #expect(value(context, "\(entry).alsoFits.join(\",\")").toString() == "\(profiles[2].id),made-up-unmerged")
         }
 
         @Test func thePilotPagesLabelsShowOnTheLabelingPage() throws {

@@ -48,6 +48,8 @@ public enum LabelingPageError: Error, Equatable, CustomStringConvertible {
     /// The attribute check needs a run that has judged products.
     case runNotJudged(name: String)
     case unwritable(path: String, reason: String)
+    /// A style page's run judged under another vocabulary than the playbook's (decision 830).
+    case vocabularyChanged(BakeoffVocabularyChange)
 
     public var description: String {
         switch self {
@@ -57,6 +59,7 @@ public enum LabelingPageError: Error, Equatable, CustomStringConvertible {
         case .runNotJudged(let name):
             "The run \(name) has judged nothing yet; run `bakeoff judge --name \(name)` before checking its attributes."
         case .unwritable(let path, let reason): "The page could not be written to \(path): \(reason)"
+        case .vocabularyChanged(let change): change.description
         }
     }
 }
@@ -225,8 +228,10 @@ public enum LabelingPage {
     /// `attributes` needs `run`, a run that has judged products, and shows its judgments; a style page given `run`
     /// carries its best fits, revealed after each pick (decision 832).
     @discardableResult
+    /// A style page refuses a run judged under another vocabulary unless `allowVocabularyChange` (decision 830).
     public static func write(
-        sample: BakeoffSample, set: LabelingSet, profiles: [DesignProfile], folder: BakeoffFolder, run: String? = nil
+        sample: BakeoffSample, set: LabelingSet, profiles: [DesignProfile], folder: BakeoffFolder, run: String? = nil,
+        allowVocabularyChange: Bool = false
     ) throws(LabelingPageError) -> URL {
         var attributes: [String: StyleJudgment] = [:]
         if set == .attributes {
@@ -244,6 +249,10 @@ public enum LabelingPage {
                 suggestions[line.itemID] = BakeoffMetrics.bestFit(line.judgment, profileOrder: order)
             }
             if name.isEmpty || suggestions.isEmpty { throw .runNotJudged(name: name) }
+            if !allowVocabularyChange {
+                let found = (try? BakeoffProfiles.differences(run: name, in: folder, profiles: profiles)) ?? []
+                if !found.isEmpty { throw .vocabularyChanged(BakeoffVocabularyChange(differences: [name: found])) }
+            }
         }
         if set == .rest {
             let labels = (try? BakeoffLabels.load(folder)) ?? [:]
@@ -329,19 +338,33 @@ public enum LabelingPage {
           function load(name) {
             try { return JSON.parse(localStorage.getItem(name) || "{}") || {}; } catch (error) { return {}; }
           }
-          var saved = load(key);
-          // Labels given on the other style pages, the newer of each product kept.
-          document.body.dataset.read.split(",").forEach(function (set) {
-            if (!set || prefix + set === key) { return; }
-            var other = load(prefix + set);
-            Object.keys(other).forEach(function (item) {
-              var mine = saved[item], theirs = other[item];
-              if (!theirs) { return; }
-              if (!mine || (theirs.labeledAt && (!mine.labeledAt || theirs.labeledAt > mine.labeledAt))) {
-                saved[item] = theirs;
-              }
+          // Two entries of one product, field by field: the newer's fields win, the older's fill what the newer lacks,
+          // and a first pick made before the reveal, once set, is never lost (decisions 830 and 832).
+          function merge(mine, theirs) {
+            if (!mine) { return theirs; }
+            if (!theirs) { return mine; }
+            // On a tie the entry merged in wins: this tab's own change, made within the same millisecond.
+            var theirsNewer = (theirs.labeledAt || "") >= (mine.labeledAt || "");
+            var newer = theirsNewer ? theirs : mine, older = theirsNewer ? mine : theirs;
+            var merged = Object.assign({}, older, newer);
+            var first = older.pickedBeforeReveal === true ? older : newer.pickedBeforeReveal === true ? newer : null;
+            if (first) { merged.pickedBeforeReveal = true; merged.firstPick = first.firstPick; }
+            return merged;
+          }
+          function mergeInto(target, source) {
+            Object.keys(source).forEach(function (item) { target[item] = merge(target[item], source[item]); });
+            return target;
+          }
+          // This page's labels with those given on the other style pages, the stored ones read again each time, so
+          // a tab left open never writes over labels another tab gave since.
+          function stored() {
+            var all = load(key);
+            document.body.dataset.read.split(",").forEach(function (set) {
+              if (set && prefix + set !== key) { mergeInto(all, load(prefix + set)); }
             });
-          });
+            return all;
+          }
+          var saved = stored();
           var cards = Array.prototype.slice.call(document.querySelectorAll("article.product"));
           function done(entry) {
             if (!entry) { return false; }
@@ -355,6 +378,7 @@ public enum LabelingPage {
             return null;
           }
           function persist() {
+            saved = mergeInto(stored(), saved);
             try { localStorage.setItem(key, JSON.stringify(saved)); } catch (error) { }
             var count = 0;
             cards.forEach(function (card) {
@@ -365,6 +389,7 @@ public enum LabelingPage {
             document.getElementById("done").textContent = count + " of " + cards.length + " labeled";
           }
           function record(card, change) {
+            saved = mergeInto(stored(), saved);
             var entry = Object.assign({}, saved[card.dataset.item], change);
             entry.labeledAt = new Date().toISOString();
             saved[card.dataset.item] = entry;
@@ -407,10 +432,18 @@ public enum LabelingPage {
             }
             card.addEventListener("change", function (event) {
               var target = event.target;
+              // What another tab gave since, so the first pick and also fits below read the latest label.
+              saved = mergeInto(stored(), saved);
               if (target.type === "checkbox") {
-                var tags = [];
+                // Profiles the page does not offer, kept from the stored label rather than dropped.
+                var before = saved[card.dataset.item] || {};
+                var shown = [], tags = [];
                 card.querySelectorAll('input[type="checkbox"]').forEach(function (box) {
+                  shown.push(box.value);
                   if (box.checked) { tags.push(box.value); }
+                });
+                (before.alsoFits || before.styleTags || []).forEach(function (id) {
+                  if (shown.indexOf(id) === -1 && tags.indexOf(id) === -1) { tags.push(id); }
                 });
                 record(card, { alsoFits: tags, styleTags: undefined });
                 return;

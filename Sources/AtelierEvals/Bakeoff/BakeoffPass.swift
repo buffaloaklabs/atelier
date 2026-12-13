@@ -40,7 +40,7 @@ public struct BakeoffPassSummary: Sendable, Equatable {
 public enum BakeoffPassError: Error, Equatable, CustomStringConvertible {
     /// The run exists with another arm, model or set.
     case mismatchedRun(name: String, existing: String)
-    /// `repeat` needs a finished `sample` run of the same arm.
+    /// `repeat` needs a finished `sample` or `labeling` run of the same arm.
     case noSampleRun(arm: BakeoffArm)
     /// `repeat` waits twenty hours after the `sample` run ended.
     case repeatTooSoon(until: Date)
@@ -55,7 +55,7 @@ public enum BakeoffPassError: Error, Equatable, CustomStringConvertible {
         case .mismatchedRun(let name, let existing):
             "The run \(name) exists as \(existing); resume it with the same arm, model and set, or name another."
         case .noSampleRun(let arm):
-            "The repeat needs a finished sample run of the \(arm.rawValue) arm first."
+            "The repeat needs a finished sample or labeling run of the \(arm.rawValue) arm first."
         case .repeatTooSoon(let until):
             "The repeat waits 20 hours after the sample run ended: until \(until.formatted(.iso8601))."
         case .runInUse(let name): "Another invocation is judging the run \(name); wait for it to end."
@@ -326,12 +326,13 @@ public struct BakeoffPass: Sendable {
         return outcome
     }
 
-    /// `repeat` waits for a finished `sample` run of the same arm, and twenty hours after it.
+    /// `repeat` waits for a finished `sample` or `labeling` run of the same arm, the run the report takes as the arm's
+    /// (decision 832), and twenty hours after it.
     private func checkRepeatDelay() throws {
         let runs =
             (try? FileManager.default.contentsOfDirectory(at: folder.runs, includingPropertiesForKeys: nil)) ?? []
         let finished = runs.compactMap { try? BakeoffCallLog(folder: $0).info() }
-            .filter { $0.arm == arm && $0.set == .sample }
+            .filter { $0.arm == arm && [.sample, .labeling].contains($0.set) }
             .compactMap(\.finishedAt)
         guard let ended = finished.max() else { throw BakeoffPassError.noSampleRun(arm: arm) }
         let until = ended.addingTimeInterval(Self.repeatDelay)

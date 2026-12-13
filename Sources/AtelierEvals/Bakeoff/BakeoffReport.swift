@@ -292,7 +292,15 @@ public struct BakeoffPrints: Codable, Sendable, Equatable {
 extension BakeoffResults {
     /// The results from what `folder` holds: the sample, the labels, each arm's sample run (the one with the most
     /// judgments), the repeat, the prints and every run's calls.
-    public static func compute(folder: BakeoffFolder, profiles: [DesignProfile]) throws -> BakeoffResults {
+    /// Refuses with `BakeoffVocabularyChange` when a run judged the sample under another vocabulary than `profiles`,
+    /// unless `allowVocabularyChange` (decision 830).
+    public static func compute(
+        folder: BakeoffFolder, profiles: [DesignProfile], allowVocabularyChange: Bool = false
+    ) throws -> BakeoffResults {
+        if !allowVocabularyChange {
+            let differences = try BakeoffProfiles.differences(in: folder, profiles: profiles)
+            if !differences.isEmpty { throw BakeoffVocabularyChange(differences: differences) }
+        }
         let sample = try BakeoffSample.load(folder)
         let labels = try BakeoffLabels.load(folder)
         // Each profile once: a personal profile that reuses a shipped profile's ID is that profile.

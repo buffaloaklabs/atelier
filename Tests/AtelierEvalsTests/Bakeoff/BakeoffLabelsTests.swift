@@ -144,8 +144,9 @@ struct BakeoffLabelsTests {
             """
         let file = folder.dataDirectory.appending(path: "old-tags.json")
         try Data(export.utf8).write(to: file)
-        try BakeoffLabels.import(
-            from: file, into: folder, sample: sample, profileIDs: Self.profileIDs.union(["coastal", "rustic"]))
+        // Not yet merged profiles: kept, with a warning.
+        let summary = try BakeoffLabels.import(from: file, into: folder, sample: sample, profileIDs: Self.profileIDs)
+        #expect(summary.unknownAlsoFits == ["coastal", "rustic"])
         #expect(try BakeoffLabels.load(folder)[item(3)]?.alsoFits == ["coastal", "rustic"])
     }
 
@@ -205,18 +206,25 @@ struct BakeoffLabelsTests {
         #expect(try BakeoffLabels.load(folder)[item(0)]?.alsoFits == [])
     }
 
-    @Test func importRefusesAnAlsoFitsProfileNotLoaded() throws {
+    @Test func importKeepsAnAlsoFitsProfileNotLoadedAndWarns() throws {
         let folder = try BakeoffTestSupport.folder()
         defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
-        #expect(throws: BakeoffLabelsError.unknownProfile(id: "made-up-unknown")) {
+        let summary = try Self.importing(
+            [
+                LabelExport(
+                    itemID: item(0), bestFit: "japandi", taste: .neutral, notes: "", labeledAt: Date(),
+                    alsoFits: ["eclectic-bohemian", "made-up-unmerged"])
+            ], folder: folder, sample: sample)
+        #expect(summary.unknownAlsoFits == ["made-up-unmerged"])
+        #expect(try BakeoffLabels.load(folder)[item(0)]?.alsoFits == ["eclectic-bohemian", "made-up-unmerged"])
+        // An unknown best fit still refuses.
+        #expect(throws: BakeoffLabelsError.unknownProfile(id: "made-up-unmerged")) {
             try Self.importing(
                 [
                     LabelExport(
-                        itemID: item(0), bestFit: "japandi", taste: .neutral, notes: "", labeledAt: Date(),
-                        alsoFits: ["japandi", "made-up-unknown"])
+                        itemID: item(1), bestFit: "made-up-unmerged", taste: .neutral, notes: "", labeledAt: Date())
                 ], folder: folder, sample: sample)
         }
-        #expect(try BakeoffLabels.load(folder).isEmpty)
     }
 
     @Test func importKeepsTheFirstPickOnce() throws {

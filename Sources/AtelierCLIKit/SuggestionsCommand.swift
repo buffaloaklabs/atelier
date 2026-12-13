@@ -240,6 +240,9 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             @Option(help: "The run whose attributes the attributes set checks, or whose best fits a page reveals.")
             var run: String?
 
+            @Flag(help: "Reveal a run judged under another vocabulary than the playbook's, with a warning.")
+            var allowVocabularyChange = false
+
             public init() {}
 
             public func run() async throws { try execute(console: .standard) }
@@ -253,13 +256,21 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 let sample = try Bakeoff.sample(folder, console: console)
                 let profiles = try Bakeoff.profiles(console: console)
                 do throws(LabelingPageError) {
+                    if allowVocabularyChange, labelingSet != .attributes, let run,
+                        let found = try? BakeoffProfiles.differences(run: run, in: folder, profiles: profiles),
+                        !found.isEmpty
+                    {
+                        console.error(
+                            "Warning: " + BakeoffVocabularyChange(differences: [run: found]).description)
+                    }
                     let url = try LabelingPage.write(
-                        sample: sample, set: labelingSet, profiles: profiles, folder: folder, run: run)
+                        sample: sample, set: labelingSet, profiles: profiles, folder: folder, run: run,
+                        allowVocabularyChange: allowVocabularyChange)
                     console.output("Wrote \(url.path). Open it in a browser to label the products.")
                 } catch {
                     console.error(error.description)
                     switch error {
-                    case .pilotNotLabeled, .runNotJudged: throw ExitCode(2)
+                    case .pilotNotLabeled, .runNotJudged, .vocabularyChanged: throw ExitCode(2)
                     case .unwritable: throw ExitCode(1)
                     }
                 }
@@ -303,6 +314,11 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                         "\(summary.added) added, \(summary.replaced) replaced, \(summary.unchanged) unchanged. "
                             + "\(labels.values.filter(\.hasStyleLabel).count) products labeled, \(pilot) of 20 in the pilot."
                     )
+                    if !summary.unknownAlsoFits.isEmpty {
+                        console.error(
+                            "Warning: kept also fits naming profiles not loaded: "
+                                + "\(summary.unknownAlsoFits.joined(separator: ", ")).")
+                    }
                 } catch {
                     console.error(error.description)
                     throw ExitCode(1)
@@ -472,12 +488,17 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 discussion: """
                     Reads the sample, the owner's labels, every run under suggestions/bakeoff/runs/ and the prints, \
                     and prints the report as Markdown, or writes it to --output. It names no product: only counts, \
-                    rates, kinds, profile IDs and run names. Exit 0; 2 without a sample.
+                    rates, kinds, profile IDs and run names. A run judged under another vocabulary than the \
+                    playbook's is refused unless --allow-vocabulary-change. Exit 0; 2 without a sample or on a \
+                    changed vocabulary.
                     """
             )
 
             @Option(help: "Write the report here instead of printing it.")
             var output: String?
+
+            @Flag(help: "Report on runs judged under another vocabulary than the playbook's, with a warning.")
+            var allowVocabularyChange = false
 
             public init() {}
 
@@ -489,7 +510,18 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 let profiles = try Bakeoff.profiles(console: console)
                 let markdown: String
                 do {
-                    markdown = BakeoffReport.markdown(try BakeoffResults.compute(folder: folder, profiles: profiles))
+                    if allowVocabularyChange {
+                        let differences = try BakeoffProfiles.differences(in: folder, profiles: profiles)
+                        if !differences.isEmpty {
+                            console.error("Warning: " + BakeoffVocabularyChange(differences: differences).description)
+                        }
+                    }
+                    markdown = BakeoffReport.markdown(
+                        try BakeoffResults.compute(
+                            folder: folder, profiles: profiles, allowVocabularyChange: allowVocabularyChange))
+                } catch let change as BakeoffVocabularyChange {
+                    console.error(change.description)
+                    throw ExitCode(2)
                 } catch {
                     console.error("The bake-off's files could not be read: \(error.localizedDescription)")
                     throw ExitCode(1)
