@@ -10,13 +10,13 @@
       "name" : "sofa-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 2.473,
-        "z" : 1.948
+        "x" : 2.579,
+        "z" : 2.224
       },
       "size" : {
-        "depth" : 0.95,
-        "height" : 0.8,
-        "width" : 2
+        "depth" : 0.85,
+        "height" : 0.75,
+        "width" : 1.8
       },
       "yawDegrees" : 0,
       "zoneID" : "conversation"
@@ -30,12 +30,12 @@
       "name" : "coffee-table-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 3.123,
-        "z" : 3.033
+        "x" : 2.429,
+        "z" : 3.309
       },
       "size" : {
         "depth" : 0.5,
-        "height" : 0.45,
+        "height" : 0.4,
         "width" : 0.9
       },
       "yawDegrees" : 180,
@@ -50,15 +50,15 @@
       "name" : "armchair-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 1.581,
-        "z" : 4.058
+        "x" : 1.229,
+        "z" : 3.309
       },
       "size" : {
-        "depth" : 0.8,
-        "height" : 0.9,
-        "width" : 0.8
+        "depth" : 0.75,
+        "height" : 0.8,
+        "width" : 0.75
       },
-      "yawDegrees" : 135,
+      "yawDegrees" : 90,
       "zoneID" : "conversation"
     },
     {
@@ -70,13 +70,13 @@
       "name" : "armchair-2",
       "placedBy" : "solver",
       "position" : {
-        "x" : 4.373,
-        "z" : 3.033
+        "x" : 4.479,
+        "z" : 3.309
       },
       "size" : {
-        "depth" : 0.9,
+        "depth" : 0.8,
         "height" : 0.8,
-        "width" : 0.9
+        "width" : 0.8
       },
       "yawDegrees" : 270,
       "zoneID" : "conversation"
@@ -90,13 +90,13 @@
       "name" : "rug-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 2.773,
-        "z" : 3.244
+        "x" : 2.829,
+        "z" : 3.154
       },
       "size" : {
-        "depth" : 2,
+        "depth" : 1.8,
         "height" : 0.005,
-        "width" : 3.05
+        "width" : 2.95
       },
       "yawDegrees" : 0,
       "zoneID" : "conversation"
@@ -110,15 +110,15 @@
       "name" : "floor-lamp-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 1.143,
-        "z" : 3.62
+        "x" : 1.229,
+        "z" : 2.714
       },
       "size" : {
         "depth" : 0.4,
         "height" : 1.5,
         "width" : 0.4
       },
-      "yawDegrees" : 135,
+      "yawDegrees" : 90,
       "zoneID" : "conversation"
     },
     {
@@ -130,8 +130,8 @@
       "name" : "ceiling-light-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 2.528,
-        "z" : 3.128
+        "x" : 2.369,
+        "z" : 2.973
       },
       "size" : {
         "depth" : 0.6,
@@ -148,7 +148,7 @@
     "path" : "intent",
     "profileID" : "mid-century-modern"
   },
-  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-l-shaped--fireplace-gathering's intent under the mid-century-modern profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for a conversation group on the fireplace: the sofa facing the hearth on its center line, two armchairs turned toward the coffee table between them, and a rug under every seat's front legs. This solve stands the sofa in the room's upper wing, 1′ 9″ left of the hearth's center line, turns armchair-1 45 degrees near the hearth and puts armchair-2 against the right arm, 9′ 9″ from it, with the coffee table 0′ 4½″ right of the center line. Known misses: the armchairs are too far apart for conversation (entry 282), the coffee table is short for the sofa, and the seats stand higher than the profile's lowness target.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-l-shaped--fireplace-gathering's intent under the mid-century-modern profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for a conversation group on the fireplace: the sofa facing the hearth on its center line, two armchairs turned toward the coffee table between them, and a rug under every seat's front legs. This solve is the same layout as the Japandi sample: the sofa faces the hearth 1′ 4½″ left of its center line, with the coffee table before it and the armchairs facing each other across the room, 10′ 8″ apart, every seat and the table at the lowest height its range allows, and it meets both of the profile's targets that apply. Known misses: the armchairs are too far apart for conversation and the furniture covers 13% of the floor (entry 282: the search does not yet place the group about the hearth's axis).",
   "roomID" : "living-l-shaped",
   "schemaVersion" : 1,
   "zones" : [

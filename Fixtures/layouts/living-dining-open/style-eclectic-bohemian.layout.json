@@ -51,11 +51,11 @@
       "placedBy" : "solver",
       "position" : {
         "x" : 2.204,
-        "z" : 2.551
+        "z" : 2.501
       },
       "size" : {
         "depth" : 0.95,
-        "height" : 0.8,
+        "height" : 0.75,
         "width" : 2.15
       },
       "yawDegrees" : 210,
@@ -70,12 +70,12 @@
       "name" : "coffee-table-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 1.826,
-        "z" : 1.363
+        "x" : 1.576,
+        "z" : 1.463
       },
       "size" : {
         "depth" : 0.5,
-        "height" : 0.45,
+        "height" : 0.4,
         "width" : 1
       },
       "yawDegrees" : 45,
@@ -130,15 +130,15 @@
       "name" : "dining-chair-1",
       "placedBy" : "solver",
       "position" : {
-        "x" : 4.661,
-        "z" : 2.58
+        "x" : 6.111,
+        "z" : 2.88
       },
       "size" : {
         "depth" : 0.55,
         "height" : 0.8,
-        "width" : 0.5
+        "width" : 0.45
       },
-      "yawDegrees" : 90,
+      "yawDegrees" : 270,
       "zoneID" : "dining"
     },
     {
@@ -151,7 +151,7 @@
       "placedBy" : "solver",
       "position" : {
         "x" : 6.111,
-        "z" : 2.58
+        "z" : 2.23
       },
       "size" : {
         "depth" : 0.55,
@@ -171,14 +171,14 @@
       "placedBy" : "solver",
       "position" : {
         "x" : 5.386,
-        "z" : 3.455
+        "z" : 1.705
       },
       "size" : {
         "depth" : 0.55,
         "height" : 0.8,
         "width" : 0.5
       },
-      "yawDegrees" : 180,
+      "yawDegrees" : 0,
       "zoneID" : "dining"
     },
     {
@@ -190,15 +190,15 @@
       "name" : "dining-chair-4",
       "placedBy" : "solver",
       "position" : {
-        "x" : 5.386,
-        "z" : 1.705
+        "x" : 4.661,
+        "z" : 2.58
       },
       "size" : {
         "depth" : 0.55,
         "height" : 0.8,
         "width" : 0.5
       },
-      "yawDegrees" : 0,
+      "yawDegrees" : 90,
       "zoneID" : "dining"
     },
     {
@@ -228,7 +228,7 @@
     "path" : "intent",
     "profileID" : "eclectic-bohemian"
   },
-  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-dining-open--everyday-open-plan's intent under the eclectic-bohemian profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for two areas made distinct by a sofa floating with its back to the dining side, facing the TV, and a table for four with its chairs around it. This solve floats the sofa turned 30 degrees toward a TV on the top wall, its back to the dining table, with a chair on each side of the table. Known misses: one rug, no plants and open floor meet 3 of the profile's 7 targets, and the way from door-1 to the other openings narrows to 2′ 6½″.",
+  "rationale" : "A style sample, not a broken variant: the release solver's best layout for the case living-dining-open--everyday-open-plan's intent under the eclectic-bohemian profile, seed 1, positions rounded to the millimeter (decision 284). The intent asks for two areas made distinct by a sofa floating with its back to the dining side, facing the TV, and a table for four with its chairs around it. This solve floats the sofa turned 30 degrees toward a TV on the top wall, its back to the dining table, with a chair at the table's top end, one at its left side and two at its right. Known misses: one rug, no plants and floor more open than the profile asks for miss 3 of its 7 targets, and the TV console has 1′ 6½″ clear in front of it.",
   "roomID" : "living-dining-open",
   "schemaVersion" : 1,
   "zones" : [
