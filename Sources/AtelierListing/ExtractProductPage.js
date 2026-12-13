@@ -59,6 +59,18 @@
     src: viewer.getAttribute("src") ? absolute(viewer.getAttribute("src")) : null,
     iosSrc: viewer.getAttribute("ios-src") ? absolute(viewer.getAttribute("ios-src")) : null,
   }));
+  // A Cylindo viewer's product, which names no model file on the page: its AR model is asked of Cylindo's content
+  // service by the customer, the product's code and the features the viewer shows (decision 857).
+  const cylindoViewers = Array.from(document.querySelectorAll("cylindo-viewer"))
+    .map((viewer) => ({
+      customerID: cut(viewer.getAttribute("customer-id") || "", 40),
+      code: cut(viewer.getAttribute("code") || "", 200),
+      configuration: cut(viewer.getAttribute("configuration") || "", 2000),
+    }))
+    .filter((viewer) => viewer.customerID && viewer.code)
+    .filter((viewer, index, all) => all.findIndex((other) => other.customerID === viewer.customerID
+      && other.code === viewer.code && other.configuration === viewer.configuration) === index)
+    .slice(0, 4);
   // Model files the page downloaded itself, from its network log, the query kept for the download: a viewer that
   // fetches its model only when opened and hands it to `<model-viewer>` as a `blob:` address leaves it nowhere else
   // (decision 800).
@@ -246,6 +258,7 @@
   };
   if (titleBlockText) { result.titleBlockText = titleBlockText; }
   if (loadedModels.length > 0) { result.loadedModels = loadedModels; }
+  if (cylindoViewers.length > 0) { result.cylindoViewers = cylindoViewers; }
   if (siteName) { result.siteName = cut(siteName, 200); }
   if (metaDescription) { result.metaDescription = cut(metaDescription, 1000); }
   if (canonical && canonical.getAttribute("href")) { result.canonicalURL = absolute(canonical.getAttribute("href")); }

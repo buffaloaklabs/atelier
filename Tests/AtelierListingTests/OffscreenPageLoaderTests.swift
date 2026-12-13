@@ -35,7 +35,7 @@ struct OffscreenPageLoaderTests {
         for name in [
             "jsonld-product-3dmodel", "ar-links", "several-products", "malformed-jsonld", "visible-text-only",
             "sectional-variants", "selection-controls-only", "selection-noise", "paint-labeled", "paint-generic",
-            "paint-related-first", "paint-lab-only",
+            "paint-related-first", "paint-lab-only", "cylindo-viewer",
         ] {
             let page = try await load(name)
             let hand = try expected(name)
@@ -44,6 +44,7 @@ struct OffscreenPageLoaderTests {
             #expect(page.jsonLD.map(Self.squeezed) == hand.jsonLD.map(Self.squeezed), "\(name)")
             #expect(page.arLinks == hand.arLinks, "\(name)")
             #expect(page.modelViewers == hand.modelViewers, "\(name)")
+            #expect(page.cylindoViewers == hand.cylindoViewers, "\(name)")
             #expect(page.openGraphImages == hand.openGraphImages, "\(name)")
             #expect(page.images == hand.images, "\(name)")
             #expect((page.selectedControls ?? []) == (hand.selectedControls ?? []), "\(name)")

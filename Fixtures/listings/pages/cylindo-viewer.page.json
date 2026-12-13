@@ -1,0 +1,19 @@
+{
+  "arLinks": [],
+  "canonicalURL": "https://shop.example.com/products/made-up-sleeper-sofa",
+  "cylindoViewers": [
+    {
+      "code": "MADE-UP-SLEEPER",
+      "configuration": "UPHOLSTERY:FAB01,LEG%20FINISH:WAL,WIDTH%201:72",
+      "customerID": "1234"
+    }
+  ],
+  "finalURL": "https://shop.example.com/products/made-up-sleeper-sofa",
+  "images": [],
+  "jsonLD": [],
+  "microdata": [],
+  "modelViewers": [],
+  "openGraphImages": [],
+  "title": "Made-Up Sleeper Sofa",
+  "visibleText": "Made-Up Sleeper Sofa\nWidth 72\", Depth 40\", Height 33\""
+}

@@ -406,6 +406,9 @@ public enum ListingParser {
         for viewer in page.modelViewers { add(viewer.src, viewer.src.flatMap(format(of:)) ?? .glb, .modelViewer) }
         // Only the formats the preparer takes: a glTF's separate files and a Reality file are left (decision 800).
         for raw in page.loadedModels ?? [] { add(raw, format(of: raw), .loadedByPage) }
+        for viewer in page.cylindoViewers ?? [] {
+            for link in CylindoViewerModel.links(for: viewer) { add(link.url, link.format, link.source) }
+        }
         return links
     }
 
