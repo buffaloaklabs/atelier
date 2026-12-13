@@ -121,9 +121,9 @@
 
         @Test func anUnknownStyleIsNamedSoAndJudgedAsNone() async throws {
             let model = try await openGood()
-            await model.apply(.setProfile(profileID: "art-deco"))
-            #expect(model.activeStyleID == "art-deco")
-            #expect(model.activeStyleName == "art-deco (unknown)")
+            await model.apply(.setProfile(profileID: "made-up-style"))
+            #expect(model.activeStyleID == "made-up-style")
+            #expect(model.activeStyleName == "made-up-style (unknown)")
             #expect(model.session?.profile == nil)
             #expect(model.styleFit == nil)
         }

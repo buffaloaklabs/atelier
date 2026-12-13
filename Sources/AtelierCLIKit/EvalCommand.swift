@@ -41,7 +41,7 @@ public struct EvalCommand: AsyncParsableCommand {
                 into every prompt unless --playbook off, which measures the planner without it (the prompt as before \
                 the playbook). A resume keeps the run's own setting unless --playbook says otherwise. --profile runs \
                 each case once per profile named (repeatable; 'none' for no profile), and --profiles all once under \
-                each of the four shipped profiles and once under none; a profile needs the playbook. Each outcome is \
+                each shipped profile and once under none; a profile needs the playbook. Each outcome is \
                 scored under its profile and records its fit to it. A resume must use the playbook setting and the \
                 profiles the run was started with.
                 """
@@ -96,7 +96,7 @@ public struct EvalCommand: AsyncParsableCommand {
         @Option(
             name: .customLong("profiles"),
             help: ArgumentHelp(
-                "'all': each case under each of the four shipped profiles and under none.", valueName: "all"))
+                "'all': each case under each shipped profile and under none.", valueName: "all"))
         var allProfiles: String?
 
         public init() {}

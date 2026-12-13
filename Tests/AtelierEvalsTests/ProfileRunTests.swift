@@ -24,7 +24,7 @@ struct ProfileRunHarness {
     enum Profiles {
         /// None: a run without the profile flags.
         case none
-        /// The four shipped profiles, then none.
+        /// Every shipped profile, then none.
         case all
         /// These, `nil` for none.
         case ids([String?])
@@ -70,31 +70,29 @@ struct ProfileRunTests {
         Set(try #require(JSONSerialization.jsonObject(with: data) as? [String: Any]).keys)
     }
 
-    @Test func profilesAllMakesFiveOutcomesPerCaseAndModel() async throws {
+    @Test func profilesAllMakesOneOutcomePerShippedProfileAndNone() async throws {
         let harness = try ProfileRunHarness(cases: [movieNights], profiles: .all, playbook: true)
         defer { try? FileManager.default.removeItem(at: harness.directory) }
+        let shipped = try shippedPlaybook().profiles.map(\.id)
+        let count = shipped.count + 1
         let status = try await harness.runner.run(progress: { _ in })
         #expect(status == .completed)
         let outcomes = harness.store.outcomes()
-        #expect(outcomes.count == 5)
-        #expect(
-            Set(outcomes.map { $0.profileID ?? "none" })
-                == ["classical-symmetry", "mid-century-modern", "japandi", "eclectic-bohemian", "none"])
+        #expect(outcomes.count == count)
+        #expect(Set(outcomes.map { $0.profileID ?? "none" }) == Set(shipped + ["none"]))
         #expect(outcomes.allSatisfy { $0.fit?.profileID == $0.profileID })
-        #expect(Set(outcomes.map(\.key)).count == 5)
-        #expect(Set(outcomes.map(\.fileStem)).count == 5)
+        #expect(Set(outcomes.map(\.key)).count == count)
+        #expect(Set(outcomes.map(\.fileStem)).count == count)
         #expect(outcomes.allSatisfy { FileManager.default.fileExists(atPath: harness.store.layoutURL(for: $0).path) })
         let info = try harness.store.runInfo()
         #expect(info.playbook == true)
-        #expect(
-            info.profiles
-                == ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern", "none"])
+        #expect(info.profiles == shipped + ["none"])
         // One prompt per case and profile, each under its own key; the case alone keys the one with no profile.
         let digests = try #require(info.prompts.last?.caseDigests)
-        #expect(digests.count == 5)
+        #expect(digests.count == count)
         #expect(digests[movieNights] != nil && digests["\(movieNights)--japandi"] != nil)
-        #expect(Set(digests.values).count == 5)
-        #expect(try await harness.ledger.subscriptionCallsUsed == 5)
+        #expect(Set(digests.values).count == count)
+        #expect(try await harness.ledger.subscriptionCallsUsed == count)
     }
 
     @Test func aRunWithoutTheNewFlagsIsUnchanged() async throws {

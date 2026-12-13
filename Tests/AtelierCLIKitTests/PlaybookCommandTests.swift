@@ -53,7 +53,7 @@ struct PlaybookCommandTests {
         let result = try run(["check"])
         #expect(result.status == 0, "\(result.errors)")
         #expect(result.errors.isEmpty)
-        #expect(result.output.contains("5 files, 4 profiles"), "\(result.output)")
+        #expect(result.output.contains("5 files, 16 profiles"), "\(result.output)")
         // Japandi's entries all cite a source checked against the text (decision 278); Bohemian keeps one unsourced
         // line.
         #expect(!result.output.contains("warning  shipped profiles/japandi.md (japandi): "), "\(result.output)")
@@ -123,7 +123,7 @@ struct PlaybookCommandTests {
         var errors = ""
         try good.run(output: &output, errors: &errors)
         #expect(errors.isEmpty, "\(errors)")
-        #expect(output.contains("ok  playbook  5 files, 4 profiles"), "\(output)")
+        #expect(output.contains("ok  playbook  5 files, 16 profiles"), "\(output)")
 
         let bad = try FixturesCommand.parse([
             "--root", fixturesRoot.path, "--playbook", Self.support.appendingPathComponent("lint-failing").path,

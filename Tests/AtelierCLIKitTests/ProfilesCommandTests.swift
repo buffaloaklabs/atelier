@@ -9,7 +9,10 @@ struct ProfilesCommandTests {
     /// The repository's shipped `Playbook/`.
     private static let shipped = fixturesRoot.deletingLastPathComponent().appendingPathComponent("Playbook")
 
-    private static let shippedIDs = ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern"]
+    /// Every shipped profile's ID, in the playbook's order.
+    private static var shippedIDs: [String] {
+        get throws { try Playbook.load(from: shipped).profiles.map(\.id) }
+    }
 
     /// Runs `atelier profiles <arguments>` with the shipped playbook and an empty data directory, so the owner's
     /// override is never read, and returns its exit status and what it printed.
@@ -44,12 +47,13 @@ struct ProfilesCommandTests {
         try #require(try Playbook.load(from: Self.shipped).profile(id: id))
     }
 
-    @Test func listShowsTheFourShippedProfiles() throws {
+    @Test func listShowsEveryShippedProfile() throws {
         let result = try run(["list"])
         #expect(result.status == 0, "\(result.errors)")
         let headers = result.output.split(separator: "\n").filter { !$0.hasPrefix(" ") }
-        #expect(headers.count == 4, "\(result.output)")
-        for (header, id) in zip(headers, Self.shippedIDs) {
+        let ids = try Self.shippedIDs
+        #expect(headers.count == ids.count, "\(result.output)")
+        for (header, id) in zip(headers, ids) {
             let profile = try shippedProfile(id)
             #expect(header.hasPrefix(id), "\(header)")
             #expect(header.contains(profile.kind.rawValue) && header.contains(profile.title), "\(header)")
@@ -106,10 +110,10 @@ struct ProfilesCommandTests {
         let result = try run(["fit", "living-rect", "good", "--profiles", "all"])
         #expect(result.status == 0, "\(result.errors)")
         let headers = result.output.split(separator: "\n").filter { !$0.hasPrefix(" ") && !$0.isEmpty }
-        #expect(headers.map { String($0.prefix { $0 != " " }) } == Self.shippedIDs, "\(result.output)")
+        #expect(headers.map { String($0.prefix { $0 != " " }) } == (try Self.shippedIDs), "\(result.output)")
         let json = try run(["fit", "living-rect", "good", "--profiles", "all", "--json"])
         let decoded = try ContractCoding.decoder.decode([ProfileFit].self, from: Data(json.output.utf8))
-        #expect(decoded.map(\.profileID) == Self.shippedIDs)
+        #expect(decoded.map(\.profileID) == (try Self.shippedIDs))
     }
 
     @Test func fitWithAnUnknownProfileExitsTwo() throws {

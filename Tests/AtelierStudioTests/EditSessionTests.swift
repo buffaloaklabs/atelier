@@ -405,8 +405,8 @@ final class EditSessionTests {
     @Test func anUnknownStyleIsJudgedAsNone() throws {
         var session = try openGoodWithProfiles()
         let plain = session.report
-        _ = try requireApplied(try session.apply(.setProfile(profileID: "art-deco")))
-        #expect(session.layout.provenance.profileID == "art-deco")
+        _ = try requireApplied(try session.apply(.setProfile(profileID: "made-up-style")))
+        #expect(session.layout.provenance.profileID == "made-up-style")
         #expect(session.profile == nil)
         #expect(session.report == plain)
     }

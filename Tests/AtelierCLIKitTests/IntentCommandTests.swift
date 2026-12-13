@@ -112,6 +112,12 @@ struct IntentCommandTests {
         #expect(try await ledger.entries.count == 1)
     }
 
+    /// Every shipped profile's ID, in the playbook's order, which `--profiles all` designs under before none.
+    private static func shippedProfileIDs() throws -> [String] {
+        try Playbook.load(from: fixturesRoot.deletingLastPathComponent().appendingPathComponent("Playbook")).profiles
+            .map(\.id)
+    }
+
     @Test func designUnderEveryProfileMakesOneCountedCallEach() async throws {
         let data = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: data) }
@@ -127,19 +133,20 @@ struct IntentCommandTests {
             }
         }
         let names = try FileManager.default.contentsOfDirectory(atPath: outputs.path).sorted()
-        let ids = ["classical-symmetry", "eclectic-bohemian", "japandi", "mid-century-modern", "none"]
+        let shipped = try Self.shippedProfileIDs()
+        let ids = shipped + ["none"]
         #expect(names == ids.flatMap { ["\($0).json", "\($0).svg"] }.sorted())
         for id in ids {
             let layout = try ContractCoding.decoder.decode(
                 Layout.self, from: Data(contentsOf: outputs.appendingPathComponent("\(id).json")))
             #expect(layout.provenance.profileID == (id == "none" ? nil : id))
         }
-        #expect(model.requests.count == 5)
-        #expect(model.requests.filter { $0.prompt.contains("## Design profile") }.count == 4)
+        #expect(model.requests.count == ids.count)
+        #expect(model.requests.filter { $0.prompt.contains("## Design profile") }.count == shipped.count)
         #expect(captured.outputText.contains("== no profile =="), "\(captured.outputText)")
         #expect(captured.outputText.contains("Readings, no profile:"), "\(captured.outputText)")
         let ledger = BudgetLedger(url: data.appending(path: "evals/ledger.json"), cap: nil)
-        #expect(try await ledger.entries.count == 5)
+        #expect(try await ledger.entries.count == ids.count)
 
         // Without the playbook the prompt is the one before it; a profile then needs it.
         let plain = ScriptedLanguageModel { _ in .text(ScriptedProposals.livingRect) }
@@ -188,7 +195,10 @@ struct IntentCommandTests {
         #expect(model.requests.count == 1)
         let ledger = BudgetLedger(url: data.appending(path: "evals/ledger.json"), cap: nil)
         #expect(try await ledger.entries.count == 1)
-        #expect(captured.errorText.contains("Interrupted; 4 of 5 calls not made."), "\(captured.errorText)")
+        let calls = try Self.shippedProfileIDs().count + 1
+        #expect(
+            captured.errorText.contains("Interrupted; \(calls - 1) of \(calls) calls not made."),
+            "\(captured.errorText)")
     }
 
     @Test func designWithAnUnknownProfileMakesNoCall() async throws {
