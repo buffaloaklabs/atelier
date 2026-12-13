@@ -5,6 +5,14 @@ import Testing
 
 /// `FurnitureKind.shelvingUnit`: open shelving that is not a bookcase, used as a bookshelf is (decision 836).
 struct ShelvingUnitTests {
+    /// A plain 4 × 5 room with `Samples.room`'s hinged door on `wall-4` and nothing else, validated.
+    static func plainRoom() throws -> Room {
+        let door = try #require(Samples.room.openings.first { $0.id == "door-1" })
+        return try makeRoom(
+            outline: [Vec2(x: 0, z: 0), Vec2(x: 0, z: 5), Vec2(x: 4, z: 5), Vec2(x: 4, z: 0)], openings: [door]
+        ).validated()
+    }
+
     @Test func itsSizeAndFlags() {
         let kind = FurnitureKind.shelvingUnit
         let size = kind.typicalSize
@@ -19,12 +27,12 @@ struct ShelvingUnitTests {
         #expect(FrontIsOpenRule.knee(of: kind, .standard) == FrontIsOpenRule.knee(of: .bookshelf, .standard))
     }
 
-    /// `Samples.room` with one piece of shelving backed onto `wall-1` (x = 0) between the window and the fireplace, then
-    /// standing free in the middle: in both places the layout validates, and every rule finds of a shelving unit what
-    /// it finds of a bookshelf of the same size.
+    /// `plainRoom` with one piece of shelving backed onto the wall at x = 0, then standing free in the middle: in both
+    /// places the layout is valid, and every rule finds of a shelving unit what it finds of a bookshelf of the same
+    /// size.
     @Test(arguments: [(Vec2(x: 0.175, z: 3.5), 90.0), (Vec2(x: 2, z: 2.5), 90.0)])
     func aShelvingUnitIsEvaluatedAsABookshelfIs(position: Vec2, yawDegrees: Double) throws {
-        let room = try Samples.room.validated()
+        let room = try Self.plainRoom()
         func report(_ kind: FurnitureKind) throws -> RuleReport {
             let item = PlacedItem(
                 id: "shelf-1", kind: kind, name: "shelf-1", size: ItemSize(width: 1.0, depth: 0.35, height: 1.8),
@@ -35,7 +43,7 @@ struct ShelvingUnitTests {
         }
         let shelving = try report(.shelvingUnit)
         let bookshelf = try report(.bookshelf)
-        #expect(shelving.isValid == bookshelf.isValid)
+        #expect(shelving.isValid && bookshelf.isValid)
         #expect(shelving.softScore == bookshelf.softScore)
         #expect(shelving.findings == bookshelf.findings)
         let front = try #require(shelving.findings("frontIsOpen").first { $0.itemIDs == ["shelf-1"] })
@@ -47,7 +55,7 @@ struct ShelvingUnitTests {
     /// A shelving unit counts among the tall pieces only when its top passes `tallPieceHeight`.
     @Test(arguments: [0.6, 1.8])
     func onlyATallShelvingUnitIsTall(height: Double) throws {
-        let room = try PreparedRoom(Samples.room.validated())
+        let room = try PreparedRoom(Self.plainRoom())
         let item = PlacedItem(
             id: "shelf-1", kind: .shelvingUnit, name: "shelf-1",
             size: ItemSize(width: 1.0, depth: 0.35, height: height),
