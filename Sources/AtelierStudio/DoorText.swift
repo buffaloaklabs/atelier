@@ -17,8 +17,9 @@ public enum DoorText {
         hand == .right ? .nearStart : .nearEnd
     }
 
-    /// "Hinged, hinge on the right, opens into the room"; "Pocket door"; "Closet door, sliding"; "Window"; a passage set
-    /// above the floor, "Pass-through, above the floor" (decision 631).
+    /// "Hinged, hinge on the right, opens into the room"; "Pocket door"; "Closet door, sliding"; "Pair of hinged doors,
+    /// open into the room"; "Closet, pair of bifold doors" (decision 860); "Window"; a passage set above the floor,
+    /// "Pass-through, above the floor" (decision 631).
     public static func describe(_ opening: Opening) -> String {
         switch opening.kind {
         case .window: return "Window"
@@ -28,10 +29,10 @@ public enum DoorText {
             return describe(swing)
         case .closetDoor:
             guard let swing = opening.swing else { return "Closet door, how it moves not yet given" }
+            if swing.isPair { return "Closet, " + lowercasedFirst(describe(swing)) }
             switch swing.style {
             case .hinged:
-                let words = describe(swing)
-                return "Closet door, " + words.prefix(1).lowercased() + words.dropFirst()
+                return "Closet door, " + lowercasedFirst(describe(swing))
             case .bifold where swing.direction == .outward: return "Closet door, bifold, folds out of the room"
             default: return "Closet door, \(swing.style.rawValue)"
             }
@@ -39,8 +40,18 @@ public enum DoorText {
     }
 
     /// A swing in words: "Hinged, hinge on the right, opens into the room", "Sliding door", "Bifold door, folds out of
-    /// the room".
+    /// the room"; a pair, "Pair of hinged doors, open into the room", "Pair of bifold doors" (decision 860).
     public static func describe(_ swing: DoorSwing) -> String {
+        if swing.isPair {
+            var words = "Pair of \(swing.style.rawValue) doors"
+            switch (swing.style, swing.direction) {
+            case (.hinged, .inward?): words += ", open into the room"
+            case (.hinged, .outward?): words += ", open out of the room"
+            case (.bifold, .outward?): words += ", fold out of the room"
+            default: break
+            }
+            return words
+        }
         switch swing.style {
         case .hinged:
             var parts = ["Hinged"]
@@ -55,5 +66,9 @@ public enum DoorText {
         case .pocket: return "Pocket door"
         case .bifold: return swing.direction == .outward ? "Bifold door, folds out of the room" : "Bifold door"
         }
+    }
+
+    private static func lowercasedFirst(_ words: String) -> String {
+        words.prefix(1).lowercased() + words.dropFirst()
     }
 }

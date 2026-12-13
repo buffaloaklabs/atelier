@@ -340,6 +340,11 @@
             #expect(annotating.annotate == "living-rect")
             #expect(StudioLaunchOptions.swing("pocket") == DoorSwing(style: .pocket))
             #expect(StudioLaunchOptions.swing("hinged,up,in") == nil)
+            #expect(
+                StudioLaunchOptions.swing("hinged,pair,out")
+                    == DoorSwing(style: .hinged, direction: .outward, leaves: .pair))
+            #expect(StudioLaunchOptions.swing("bifold,pair") == DoorSwing(style: .bifold, leaves: .pair))
+            #expect(StudioLaunchOptions.swing("hinged,pair") == nil)
         }
 
         @Test func refusesImportConflicts() {

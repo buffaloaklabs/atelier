@@ -37,4 +37,22 @@ struct DoorTextTests {
         #expect(DoorText.describe(closet) == "Closet door, hinged, hinge on the left, opens out of the room")
         #expect(DoorText.describe(try #require(room.opening("window-1"))) == "Window")
     }
+
+    @Test func describingAPair() throws {
+        let room = try fixtureCatalog.room("living-rect").validated()
+        var door = try #require(room.opening("door-1"))
+        door.swing = DoorSwing(style: .hinged, direction: .inward, leaves: .pair)
+        #expect(DoorText.describe(door) == "Pair of hinged doors, open into the room")
+        door.swing = DoorSwing(style: .hinged, direction: .outward, leaves: .pair)
+        #expect(DoorText.describe(door) == "Pair of hinged doors, open out of the room")
+        door.swing = DoorSwing(style: .hinged, leaves: .pair)
+        #expect(DoorText.describe(door) == "Pair of hinged doors")
+        door.kind = .closetDoor
+        door.swing = DoorSwing(style: .bifold, leaves: .pair)
+        #expect(DoorText.describe(door) == "Closet, pair of bifold doors")
+        door.swing = DoorSwing(style: .bifold, direction: .outward, leaves: .pair)
+        #expect(DoorText.describe(door) == "Closet, pair of bifold doors, fold out of the room")
+        door.swing = DoorSwing(style: .sliding, leaves: .single)
+        #expect(DoorText.describe(door) == "Closet door, sliding")
+    }
 }

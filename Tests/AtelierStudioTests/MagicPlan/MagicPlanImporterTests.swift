@@ -187,9 +187,39 @@ struct MagicPlanImporterTests {
         let hall = try found(try traps(), "Made-up Hall")
         let room = hall.extracted.room
         let double = try #require(room.openings.first { abs($0.width - 1.5) < 1e-9 })
-        #expect(double.kind == .door && hall.proposals.swings[double.id] == nil)
+        // A double hinged door is proposed as a hinged pair, its direction left to the person (decision 860).
+        #expect(double.kind == .door)
+        #expect(hall.proposals.swings[double.id] == DoorSwing(style: .hinged, leaves: .pair))
         let pocket = try #require(room.openings.first { abs($0.height - 2.03) < 1e-9 && abs($0.width - 0.8) < 1e-9 })
         #expect(hall.proposals.swings[pocket.id] == DoorSwing(style: .pocket))
+    }
+
+    @Test func frenchDoorsAreProposedAsAPairThatTheAnswerCompletes() throws {
+        let items: [SyntheticMagicPlanExport.ItemSpec] = [
+            .init(element: .door, symbolID: "doorfrench", wallIndex: 0, u: 0.5, width: 1.5, orientation: 1)
+        ]
+        let found = try #require(try run(single(items: items, ceiling: 2.6)).rooms.first)
+        let room = found.extracted.room
+        let door = try #require(room.openings.first)
+        #expect(door.kind == .door && door.swing == nil)
+        let proposal = try #require(found.proposals.swings[door.id])
+        #expect(proposal == DoorSwing(style: .hinged, leaves: .pair))
+        // The proposal lacks a direction, so it is no answer until the person gives one.
+        #expect(throws: RoomAnswerError.self) {
+            try room.answering(.door(openingID: door.id, kind: .door, swing: proposal))
+        }
+        var answered = proposal
+        answered.direction = .outward
+        let done = try room.answering(.door(openingID: door.id, kind: .door, swing: answered))
+        #expect(done.openings[0].swing == answered)
+    }
+
+    @Test func aHingedPairRoundTripsAsADoubleHingedDoor() throws {
+        let export = SyntheticMagicPlanExport.row(of: [try fixture("dining-french")])
+        #expect(export.planXML().contains("symbolId=\"doordoublehinged\""))
+        let found = try #require(try run(export).rooms.first)
+        let pair = try #require(found.extracted.room.openings.first { abs($0.width - 1.52) < 1e-6 })
+        #expect(found.proposals.swings[pair.id] == DoorSwing(style: .hinged, leaves: .pair))
     }
 
     @Test func heightsComeFromEditsThenDefaults() throws {
