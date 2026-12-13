@@ -57,12 +57,12 @@ public struct VariantInfo: Codable, Sendable, Equatable {
 /// `schemaVersion` 1, as before room-type lines existed, so an older build still reads it; a room-type line is version
 /// 2, a `setPiece` line version 3 (decision 306), an answer's line version 4, and a finishes line (a `surfaces` answer
 /// or a `setSurfaces` edit) version 5 (decision 763), a finishes line holding a wall's image version 6 (decision
-/// 820), a line of a later kind version 7 (decisions 836 and 837) and a door's answer that says its `leaves` (a pair
-/// of doors) version 8 (decision 860), so an older build refuses any of them as written by a newer version rather
-/// than as malformed.
+/// 820), a line of a later kind version 7 (decisions 836 and 837), a door's answer that says its `leaves` (a pair
+/// of doors) version 8 (decision 860) and a door's answer that makes the opening a passage, with no swing, version 9
+/// (decision 862), so an older build refuses any of them as written by a newer version rather than as malformed.
 public struct HistoryEntry: Codable, Sendable, Equatable {
     /// The newest line this build reads.
-    public static let currentSchemaVersion = 8
+    public static let currentSchemaVersion = 9
     /// The version a layout edit's line is written at, other than a `setPiece`'s or a `setSurfaces`'s.
     public static let editSchemaVersion = 1
     /// The version a `setPiece` line is written at.
@@ -80,6 +80,8 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
     public static let laterKindSchemaVersion = 7
     /// The version a door's answer that says its `leaves` is written at (decision 860).
     public static let doorLeavesSchemaVersion = 8
+    /// The version a door's answer that makes the opening a passage, with no swing, is written at (decision 862).
+    public static let passageAnswerSchemaVersion = 9
 
     public enum Actor: String, Codable, Sendable, CaseIterable {
         case user
@@ -167,12 +169,14 @@ public struct HistoryEntry: Codable, Sendable, Equatable {
 
     /// The lowest version that holds `answer`: `surfaceImageSchemaVersion` for `surfaces` holding an image,
     /// `roomSurfacesSchemaVersion` for other `surfaces`, `doorLeavesSchemaVersion` for a `door` whose swing says its
-    /// `leaves`, else `roomAnswerSchemaVersion`.
+    /// `leaves`, `passageAnswerSchemaVersion` for a `door` with no swing (a passage), else `roomAnswerSchemaVersion`.
     public static func schemaVersion(for answer: RoomAnswer) -> Int {
         switch answer {
         case .surfaces(let surfaces):
             surfaces?.hasImage == true ? surfaceImageSchemaVersion : roomSurfacesSchemaVersion
-        case .door(_, _, let swing) where swing.leaves != nil:
+        case .door(_, _, nil):
+            passageAnswerSchemaVersion
+        case .door(_, _, let swing?) where swing.leaves != nil:
             doorLeavesSchemaVersion
         default:
             roomAnswerSchemaVersion

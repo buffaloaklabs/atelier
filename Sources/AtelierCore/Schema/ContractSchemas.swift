@@ -702,6 +702,8 @@ extension RoomAnswer: SchemaDescribed {
         return .oneOf([
             .tagged(Tag.mainEntry.rawValue, ["openingID": .identifier]),
             .tagged(Tag.door.rawValue, ["openingID": .identifier, "kind": doorKinds, "swing": DoorSwing.reference]),
+            // A door, closet door or passage made a passage has no swing (decision 862).
+            .tagged(Tag.door.rawValue, ["openingID": .identifier, "kind": .const("passage")]),
             .tagged(
                 Tag.addWayIn.rawValue,
                 [

@@ -821,6 +821,27 @@
         {
           "additionalProperties" : false,
           "properties" : {
+            "kind" : {
+              "const" : "passage"
+            },
+            "openingID" : {
+              "pattern" : "^\\S+$",
+              "type" : "string"
+            },
+            "type" : {
+              "const" : "door"
+            }
+          },
+          "required" : [
+            "kind",
+            "openingID",
+            "type"
+          ],
+          "type" : "object"
+        },
+        {
+          "additionalProperties" : false,
+          "properties" : {
             "height" : {
               "description" : "Meters, greater than zero.",
               "exclusiveMinimum" : 0,
