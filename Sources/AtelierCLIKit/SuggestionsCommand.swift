@@ -85,7 +85,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
         static func profiles(console: Console) throws -> [DesignProfile] {
             do throws(PlaybookError) {
                 let playbook = try PlaybookCommand.load(CommandEnvironment.current.variables)
-                return playbook.profiles + (playbook.personal.map { [$0] } ?? [])
+                return BakeoffProfiles.vocabulary(playbook)
             } catch {
                 console.error(error.description)
                 throw ExitCode(2)
@@ -229,15 +229,19 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                     Writes suggestions/bakeoff/label-<set>.html, which shows the set's products from the sample with \
                     their photos and keeps each label in the browser; "Export labels" downloads labels.json for \
                     `bakeoff import-labels`. The pilot is the first 20; the rest, the next 100, waits until all 20 \
-                    pilot labels are imported. Exit 0; 2 without a sample or before the pilot is labeled.
+                    pilot labels are imported; labeling is all 120 on one page, the pilot first, sharing the pilot \
+                    page's labels in the browser. Exit 0; 2 without a sample or before the pilot is labeled.
                     """
             )
 
-            @Option(help: "The set: pilot, rest, or attributes (with --run).")
+            @Option(help: "The set: pilot, rest, labeling (all 120), or attributes (with --run).")
             var set: String = LabelingSet.pilot.rawValue
 
-            @Option(help: "The run whose attributes the attributes set checks.")
+            @Option(help: "The run whose attributes the attributes set checks, or whose best fits a page reveals.")
             var run: String?
+
+            @Flag(help: "Reveal a run judged under another vocabulary than the playbook's, with a warning.")
+            var allowVocabularyChange = false
 
             public init() {}
 
@@ -245,19 +249,28 @@ public struct SuggestionsCommand: AsyncParsableCommand {
 
             func execute(console: Console) throws {
                 guard let labelingSet = LabelingSet(rawValue: set) else {
-                    throw ArgumentParser.ValidationError("--set must be pilot, rest or attributes, not '\(set)'.")
+                    throw ArgumentParser.ValidationError(
+                        "--set must be pilot, rest, labeling or attributes, not '\(set)'.")
                 }
                 let folder = Bakeoff.folder
                 let sample = try Bakeoff.sample(folder, console: console)
                 let profiles = try Bakeoff.profiles(console: console)
                 do throws(LabelingPageError) {
+                    if allowVocabularyChange, labelingSet != .attributes, let run,
+                        let found = try? BakeoffProfiles.differences(run: run, in: folder, profiles: profiles),
+                        !found.isEmpty
+                    {
+                        console.error(
+                            "Warning: " + BakeoffVocabularyChange(differences: [run: found]).description)
+                    }
                     let url = try LabelingPage.write(
-                        sample: sample, set: labelingSet, profiles: profiles, folder: folder, run: run)
+                        sample: sample, set: labelingSet, profiles: profiles, folder: folder, run: run,
+                        allowVocabularyChange: allowVocabularyChange)
                     console.output("Wrote \(url.path). Open it in a browser to label the products.")
                 } catch {
                     console.error(error.description)
                     switch error {
-                    case .pilotNotLabeled, .runNotJudged: throw ExitCode(2)
+                    case .pilotNotLabeled, .runNotJudged, .vocabularyChanged: throw ExitCode(2)
                     case .unwritable: throw ExitCode(1)
                     }
                 }
@@ -301,6 +314,11 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                         "\(summary.added) added, \(summary.replaced) replaced, \(summary.unchanged) unchanged. "
                             + "\(labels.values.filter(\.hasStyleLabel).count) products labeled, \(pilot) of 20 in the pilot."
                     )
+                    if !summary.unknownAlsoFits.isEmpty {
+                        console.error(
+                            "Warning: kept also fits naming profiles not loaded: "
+                                + "\(summary.unknownAlsoFits.joined(separator: ", ")).")
+                    }
                 } catch {
                     console.error(error.description)
                     throw ExitCode(1)
@@ -315,9 +333,10 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 abstract: "Judge a set's products' style with one arm, resumably.",
                 discussion: """
                     Arms: photo-and-text and text-only run on pcc, through the signed CLI (`just suggestions …`); \
-                    on-device runs on the on-device model. Sets: sample (the 240), throughput (the unlabeled set) \
-                    and repeat (the sample's first 40, judged again at least 20 hours after the arm's sample run \
-                    ended). Each call is a line in suggestions/bakeoff/runs/<name>/calls.jsonl and each judgment in \
+                    on-device runs on the on-device model. Sets: sample (the 240), throughput (the unlabeled set), \
+                    repeat (the sample's first 40, judged again at least 20 hours after the arm's sample run \
+                    ended) and labeling (the labeling page's 120, whose best fits `page --run` reveals). Each call \
+                    is a line in suggestions/bakeoff/runs/<name>/calls.jsonl and each judgment in \
                     judgments.jsonl; the ledger gets one summary per run of the command. A throttle waits 60 s, \
                     doubling to 960 s, and three in a row at 960 s stop the pass; run it again with the same name to \
                     resume. Ctrl-C stops it, counting the calls made. Exit 0 when it ends, finished or at a limit; 3 \
@@ -331,7 +350,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             @Option(help: "The model: pcc, or on-device for the on-device arm.")
             var model: String
 
-            @Option(help: "The set: sample, throughput or repeat.")
+            @Option(help: "The set: sample, throughput, repeat or labeling.")
             var set: String
 
             @Option(help: "The run's name; the same name resumes it.")
@@ -359,7 +378,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 }
                 guard let set = BakeoffSet(rawValue: set) else {
                     throw ArgumentParser.ValidationError(
-                        "--set must be sample, throughput or repeat, not '\(self.set)'.")
+                        "--set must be sample, throughput, repeat or labeling, not '\(self.set)'.")
                 }
                 let expected = arm == .onDevice ? "on-device" : "pcc"
                 guard model == expected else {
@@ -469,12 +488,17 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 discussion: """
                     Reads the sample, the owner's labels, every run under suggestions/bakeoff/runs/ and the prints, \
                     and prints the report as Markdown, or writes it to --output. It names no product: only counts, \
-                    rates, kinds, profile IDs and run names. Exit 0; 2 without a sample.
+                    rates, kinds, profile IDs and run names. A run judged under another vocabulary than the \
+                    playbook's is refused unless --allow-vocabulary-change. Exit 0; 2 without a sample or on a \
+                    changed vocabulary.
                     """
             )
 
             @Option(help: "Write the report here instead of printing it.")
             var output: String?
+
+            @Flag(help: "Report on runs judged under another vocabulary than the playbook's, with a warning.")
+            var allowVocabularyChange = false
 
             public init() {}
 
@@ -486,7 +510,18 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 let profiles = try Bakeoff.profiles(console: console)
                 let markdown: String
                 do {
-                    markdown = BakeoffReport.markdown(try BakeoffResults.compute(folder: folder, profiles: profiles))
+                    if allowVocabularyChange {
+                        let differences = try BakeoffProfiles.differences(in: folder, profiles: profiles)
+                        if !differences.isEmpty {
+                            console.error("Warning: " + BakeoffVocabularyChange(differences: differences).description)
+                        }
+                    }
+                    markdown = BakeoffReport.markdown(
+                        try BakeoffResults.compute(
+                            folder: folder, profiles: profiles, allowVocabularyChange: allowVocabularyChange))
+                } catch let change as BakeoffVocabularyChange {
+                    console.error(change.description)
+                    throw ExitCode(2)
                 } catch {
                     console.error("The bake-off's files could not be read: \(error.localizedDescription)")
                     throw ExitCode(1)

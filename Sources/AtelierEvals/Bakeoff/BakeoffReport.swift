@@ -43,9 +43,9 @@ public struct ArmResult: Sendable, Equatable {
 
 /// Everything the report states, computed from the bake-off's folder.
 public struct BakeoffResults: Sendable, Equatable {
-    /// The shipped profiles' IDs, which the go tests read.
-    public var shippedProfiles: [String]
-    /// Every profile judged against, shipped then personal.
+    /// The style profiles' IDs, every loaded profile but the personal one, which the go tests read (decision 830).
+    public var styleProfiles: [String]
+    /// Every profile judged against, the style profiles by title then the personal one.
     public var profiles: [String]
     public var labeled: Int
     /// Arms 1 to 5 by number; an arm not yet run is missing.
@@ -59,13 +59,19 @@ public struct BakeoffResults: Sendable, Equatable {
     public var throughput: [String: Throughput]
     /// The sustained run's name.
     public var sustainedRun: String?
+    /// Per profile ID, how many labeled products the owner gave it as their graded pick (decision 830).
+    public var labeledPerProfile: [String: Int]
+    /// Per profile ID, how many labeled products the owner said also fit it (decision 830); no metric reads it.
+    public var alsoFitsCounts: [String: Int]
 
     public init(
-        shippedProfiles: [String], profiles: [String], labeled: Int, arms: [Int: ArmResult], aboOwner: Rate,
+        styleProfiles: [String], profiles: [String], labeled: Int, arms: [Int: ArmResult], aboOwner: Rate,
         consistency: Rate? = nil, attributes: Rate? = nil, throughput: [String: Throughput] = [:],
-        sustainedRun: String? = nil
+        sustainedRun: String? = nil, labeledPerProfile: [String: Int] = [:], alsoFitsCounts: [String: Int] = [:]
     ) {
-        self.shippedProfiles = shippedProfiles
+        self.labeledPerProfile = labeledPerProfile
+        self.alsoFitsCounts = alsoFitsCounts
+        self.styleProfiles = styleProfiles
         self.profiles = profiles
         self.labeled = labeled
         self.arms = arms
@@ -87,9 +93,21 @@ public struct GoTest: Sendable, Equatable {
 /// The bake-off's Markdown report (decision 787): counts, rates with their intervals, kinds and profile IDs only, never
 /// a product's name or ID, for `docs/evals/`.
 public enum BakeoffReport {
-    /// Precision of typical that proceeds with approach A, on at least `profilesNeeded` shipped profiles.
+    /// Precision of typical that proceeds with approach A, on at least `profileShareNeeded` of the style profiles with at
+    /// least `minimumLabeledPerProfile` labeled products (decision 830, restating decision 787's three of four).
     public static let precisionBar = 0.7
-    public static let profilesNeeded = 3
+    public static let profileShareNeeded = 0.75
+    public static let minimumLabeledPerProfile = 10
+
+    /// The style profiles the bar is held over: those the owner gave at least `minimumLabeledPerProfile` products.
+    public static func gradedProfiles(_ results: BakeoffResults) -> [String] {
+        results.styleProfiles.filter { (results.labeledPerProfile[$0] ?? 0) >= minimumLabeledPerProfile }
+    }
+
+    /// How many of `count` graded profiles must reach the bar: three quarters, rounded up.
+    public static func profilesNeeded(of count: Int) -> Int {
+        Int((Double(count) * profileShareNeeded).rounded(.up))
+    }
     /// Products a feed holds, and the nights of eight hours they must be judged in.
     public static let feedSize = 10_000
     public static let nights = 7.0
@@ -103,10 +121,13 @@ public enum BakeoffReport {
 
     /// The tests, in the design's order.
     public static func goTests(_ results: BakeoffResults) -> [GoTest] {
-        let shipped = results.shippedProfiles
+        let styles = results.styleProfiles
+        let graded = gradedProfiles(results)
+        let needed = profilesNeeded(of: graded.count)
         let arm1 = results.arms[1]
-        let meeting = shipped.filter { (arm1?.precision[$0]?.value ?? 0) >= precisionBar }
-        let quality: Bool? = arm1.map { _ in meeting.count >= profilesNeeded }
+        let meeting = graded.filter { (arm1?.precision[$0]?.value ?? 0) >= precisionBar }
+        // With no profile labeled often enough there is nothing to hold the bar over.
+        let quality: Bool? = graded.isEmpty ? nil : arm1.map { _ in meeting.count >= needed }
         let projected = results.sustainedRun.flatMap { results.throughput[$0]?.projectedHours(for: feedSize) }
         let budget = nights * hoursPerNight
         let speed: Bool? = projected.map { $0 <= budget }
@@ -117,10 +138,11 @@ public enum BakeoffReport {
                 name: "Proceed with A",
                 met: quality.flatMap { quality in speed.map { quality && $0 } },
                 numbers: "arm 1's precision of typical is at least \(format(precisionBar)) on \(meeting.count) of "
-                    + "\(shipped.count) shipped profiles (\(meeting.joined(separator: ", "))); \(feedSize) products "
+                    + "\(graded.count) profiles with at least \(minimumLabeledPerProfile) labeled products, "
+                    + "\(needed) needed (\(meeting.joined(separator: ", "))); \(feedSize) products "
                     + "take \(hours) hours against \(format(budget, places: 0))"))
-        let pooled1 = arm1?.pooledPrecision(over: shipped).value
-        let pooled3 = results.arms[3]?.pooledPrecision(over: shipped).value
+        let pooled1 = arm1?.pooledPrecision(over: styles).value
+        let pooled3 = results.arms[3]?.pooledPrecision(over: styles).value
         tests.append(
             GoTest(
                 name: "Drop photos",
@@ -142,7 +164,7 @@ public enum BakeoffReport {
                 numbers: "ABO's agreement with the owner \(format(abo)); the model arms' best-fit agreement "
                     + "\(models.map { format($0) }.joined(separator: ", "))"))
         // An arm that judged but called nothing typical has no precision, and does not reach the bar either.
-        let pooled = [1, 2, 3].compactMap { results.arms[$0] }.map { $0.pooledPrecision(over: shipped).value }
+        let pooled = [1, 2, 3].compactMap { results.arms[$0] }.map { $0.pooledPrecision(over: styles).value }
         tests.append(
             GoTest(
                 name: "Stop and ask the owner",
@@ -222,6 +244,20 @@ public enum BakeoffReport {
             let verdict = test.met.map { $0 ? "met" : "not met" } ?? "not measured"
             lines.append("- **\(test.name): \(verdict).** \(test.numbers).")
         }
+        // The also fits, counts only and only once any is given (decision 830).
+        if results.alsoFitsCounts.values.contains(where: { $0 > 0 }) {
+            lines.append("")
+            lines.append("## Also fits")
+            lines.append("")
+            lines.append("Products the owner said also fit each profile beside their best fit. No metric reads them.")
+            lines.append("")
+            lines.append("| Profile | Products |")
+            lines.append("|---|---|")
+            let others = results.alsoFitsCounts.keys.filter { !results.profiles.contains($0) }.sorted()
+            for id in results.profiles + others {
+                lines.append("| \(id) | \(results.alsoFitsCounts[id] ?? 0) |")
+            }
+        }
         return lines.joined(separator: "\n") + "\n"
     }
 
@@ -256,15 +292,24 @@ public struct BakeoffPrints: Codable, Sendable, Equatable {
 extension BakeoffResults {
     /// The results from what `folder` holds: the sample, the labels, each arm's sample run (the one with the most
     /// judgments), the repeat, the prints and every run's calls.
-    public static func compute(folder: BakeoffFolder, profiles: [DesignProfile]) throws -> BakeoffResults {
+    /// Refuses with `BakeoffVocabularyChange` when a run judged the sample under another vocabulary than `profiles`,
+    /// unless `allowVocabularyChange` (decision 830).
+    public static func compute(
+        folder: BakeoffFolder, profiles: [DesignProfile], allowVocabularyChange: Bool = false
+    ) throws -> BakeoffResults {
+        if !allowVocabularyChange {
+            let differences = try BakeoffProfiles.differences(in: folder, profiles: profiles)
+            if !differences.isEmpty { throw BakeoffVocabularyChange(differences: differences) }
+        }
         let sample = try BakeoffSample.load(folder)
         let labels = try BakeoffLabels.load(folder)
         // Each profile once: a personal profile that reuses a shipped profile's ID is that profile.
         var seen: Set<String> = []
         let order = profiles.map(\.id).filter { seen.insert($0).inserted }
-        // The four shipped profiles the design's go tests name (the style table's), not any profile an override adds.
-        let tableProfiles = Set(ABOStyleTable.entries.compactMap(\.profileID))
-        let shipped = profiles.filter { $0.kind != .personal && tableProfiles.contains($0.id) }.map(\.id)
+        // Every style profile the playbook loaded, not the personal one (decision 830).
+        var styleSeen: Set<String> = []
+        let styles = profiles.filter { $0.kind != .personal && styleSeen.insert($0.id).inserted }.map(\.id)
+        let loaded = Set(order)
         let personal = profiles.first { $0.kind == .personal }?.id
         let runNames = (try? FileManager.default.contentsOfDirectory(atPath: folder.runs.path))?.sorted() ?? []
         var runs: [(name: String, info: BakeoffRunInfo, log: BakeoffCallLog)] = []
@@ -279,7 +324,8 @@ extension BakeoffResults {
         }
         func sampleRun(_ arm: BakeoffArm) throws -> (name: String, judgments: [String: StyleJudgment])? {
             var best: (String, [String: StyleJudgment])?
-            for run in runs where run.info.arm == arm && run.info.set == .sample {
+            // A labeling run judges the labeling page's 120 of the sample (decision 832).
+            for run in runs where run.info.arm == arm && [.sample, .labeling].contains(run.info.set) {
                 let found = try judgments(run.log)
                 if found.count > (best?.1.count ?? 0) { best = (run.name, found) }
             }
@@ -297,7 +343,7 @@ extension BakeoffResults {
             let sets = found.mapValues { BakeoffMetrics.bestFit($0, profileOrder: order) }
             let typical = found.mapValues(BakeoffMetrics.typical)
             let pairs = labels.values.filter(\.hasStyleLabel).compactMap { label -> (String?, String?)? in
-                found[label.itemID].map { (BakeoffMetrics.choice($0, profileOrder: order), label.bestFit) }
+                found[label.itemID].map { (BakeoffMetrics.choice($0, profileOrder: order), label.gradedPick) }
             }
             arms[number] = ArmResult(
                 title: title, run: name, judged: found.count,
@@ -307,7 +353,7 @@ extension BakeoffResults {
                     order.map {
                         ($0, BakeoffMetrics.precisionOfTypical(profile: $0, typical: typical, labels: labels))
                     }, uniquingKeysWith: { first, _ in first }),
-                aboAgreement: BakeoffMetrics.aboAgreement(sets: sets, sample: sample),
+                aboAgreement: BakeoffMetrics.aboAgreement(sets: sets, sample: sample, profileIDs: loaded),
                 kind: BakeoffMetrics.kindAccuracy(judgments: found, sample: sample),
                 taste: number == 1
                     ? BakeoffMetrics.tasteTopThird(
@@ -319,7 +365,9 @@ extension BakeoffResults {
         // Arm 4: ABO's labels through the style table, as a judge calling its profile typical.
         var aboSets: [String: Set<String>] = [:]
         for product in sample.products {
-            if let profile = BakeoffMetrics.aboProfile(product.listing) { aboSets[product.listing.itemID] = [profile] }
+            if let profile = BakeoffMetrics.aboProfile(product.listing, among: loaded) {
+                aboSets[product.listing.itemID] = [profile]
+            }
         }
         arms[4] = ArmResult(
             title: "Arm 4: ABO's labels", judged: aboSets.count,
@@ -345,9 +393,13 @@ extension BakeoffResults {
             .max { (throughput[$0.name]?.calls ?? 0) < (throughput[$1.name]?.calls ?? 0) }?.name
         let attributes = BakeoffMetrics.attributesRight(labels: labels)
         return BakeoffResults(
-            shippedProfiles: shipped, profiles: order, labeled: labels.values.filter(\.hasStyleLabel).count,
-            arms: arms, aboOwner: BakeoffMetrics.aboOwnerAgreement(sample: sample, labels: labels),
+            styleProfiles: styles, profiles: order, labeled: labels.values.filter(\.hasStyleLabel).count,
+            arms: arms, aboOwner: BakeoffMetrics.aboOwnerAgreement(sample: sample, labels: labels, profileIDs: loaded),
             consistency: consistency, attributes: attributes.trials > 0 ? attributes : nil, throughput: throughput,
-            sustainedRun: sustained)
+            sustainedRun: sustained,
+            labeledPerProfile: labels.values.filter(\.hasStyleLabel).compactMap(\.gradedPick)
+                .reduce(into: [:]) { counts, id in counts[id, default: 0] += 1 },
+            alsoFitsCounts: labels.values.filter(\.hasStyleLabel).flatMap(\.alsoFits)
+                .reduce(into: [:]) { counts, id in counts[id, default: 0] += 1 })
     }
 }

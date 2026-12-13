@@ -47,13 +47,13 @@
         }
 
         static func environment(
-            data: URL,
+            data: URL, playbook: URL = playbookRoot,
             resolveModel: @escaping @Sendable (String) throws -> ModelDescriptor = { name in
                 throw ArgumentParser.ValidationError("No model may be made here: \(name)")
             }
         ) -> CommandEnvironment {
             CommandEnvironment(
-                variables: ["ATELIER_DATA_DIR": data.path, "ATELIER_PLAYBOOK_DIR": playbookRoot.path],
+                variables: ["ATELIER_DATA_DIR": data.path, "ATELIER_PLAYBOOK_DIR": playbook.path],
                 knownModels: [], resolveModel: resolveModel)
         }
 
@@ -68,9 +68,10 @@
         }
 
         /// Runs `atelier suggestions bakeoff <arguments>` and returns what it printed.
-        static func run(_ arguments: [String], data: URL) async throws -> CapturedConsole {
+        static func run(_ arguments: [String], data: URL, playbook: URL = playbookRoot) async throws -> CapturedConsole
+        {
             let captured = CapturedConsole()
-            try await CommandEnvironment.$current.withValue(environment(data: data)) {
+            try await CommandEnvironment.$current.withValue(environment(data: data, playbook: playbook)) {
                 try await SuggestionsCommand.Bakeoff.execute(arguments, console: captured.console)
             }
             return captured
@@ -121,6 +122,43 @@
             #expect(try Data(contentsOf: folder.sample) == before)
             _ = try await BakeoffCommandSupport.run(["sample", "--seed", "2", "--replace"], data: data)
             #expect(try BakeoffSample.load(folder).seed == 2)
+        }
+
+        /// The bake-off's vocabulary is the playbook's style profiles by title, then the personal one (decision 830):
+        /// a made-up fifth profile in a temporary playbook reaches the page, the judge's prompt and the report.
+        @Test func theVocabularyComesFromThePlaybook() async throws {
+            let data = try BakeoffCommandSupport.dataDirectory()
+            defer { try? FileManager.default.removeItem(at: data) }
+            let playbook = data.appending(path: "made-up-playbook")
+            try FileManager.default.copyItem(at: BakeoffCommandSupport.playbookRoot, to: playbook)
+            let japandi = try String(contentsOf: playbook.appending(path: "profiles/japandi.md"), encoding: .utf8)
+            let fifth = japandi.replacingOccurrences(of: "id: japandi\n", with: "id: made-up-fifth\n")
+                .replacingOccurrences(of: "title: Japandi\n", with: "title: A Made-Up Fifth\n")
+            try fifth.write(
+                to: playbook.appending(path: "profiles/made-up-fifth.md"), atomically: true, encoding: .utf8)
+            let environment = BakeoffCommandSupport.environment(data: data, playbook: playbook)
+            let profiles = try CommandEnvironment.$current.withValue(environment) {
+                try SuggestionsCommand.Bakeoff.profiles(console: CapturedConsole().console)
+            }
+            #expect(profiles.count == 5)
+            #expect(profiles.first?.id == "made-up-fifth")
+            let titles = profiles.map { $0.title.lowercased() }
+            #expect(titles == titles.sorted())
+            // The page offers it as a best fit and an also fits.
+            _ = try await BakeoffCommandSupport.run(["sample"], data: data, playbook: playbook)
+            _ = try await BakeoffCommandSupport.run(["page", "--set", "pilot"], data: data, playbook: playbook)
+            let folder = BakeoffFolder(dataDirectory: data)
+            let html = try String(contentsOf: folder.page("pilot"), encoding: .utf8)
+            #expect(html.contains("value=\"made-up-fifth\"> <span>A Made-Up Fifth</span>"))
+            #expect(html.contains("<dt>A Made-Up Fifth</dt>"))
+            #expect(html.contains("type=\"checkbox\" name=\"also-"))
+            // The judge is asked about it, and the report holds it among the style profiles.
+            let product = JudgeProduct(itemID: "B0MADEUP", name: "Made-Up Sofa", brand: "", bulletText: "", photo: nil)
+            let request = StyleJudgePrompt.request(product: product, profiles: profiles, withPhoto: false)
+            #expect(request.contains("- made-up-fifth: A Made-Up Fifth."))
+            let results = try BakeoffResults.compute(folder: folder, profiles: profiles)
+            #expect(results.styleProfiles.contains("made-up-fifth"))
+            #expect(results.styleProfiles.count == 4 + 1)
         }
 
         /// The owner's pilot as the commands run it: sample, the pilot page, labels exported and imported, then the

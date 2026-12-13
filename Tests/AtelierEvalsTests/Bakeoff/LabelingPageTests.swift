@@ -42,6 +42,62 @@ struct LabelingPageTests {
         #expect(html.contains("localStorage"))
     }
 
+    @Test func labelingPageHoldsThePilotFirstAndAllHundredTwenty() throws {
+        let html = LabelingPage.render(sample: sample, set: .labeling, profiles: BakeoffTestSupport.profiles)
+        #expect(html.components(separatedBy: "<article class=\"product\"").count - 1 == 120)
+        #expect(html.contains("120 products, about 2 to 2.5 hours"))
+        let items = html.components(separatedBy: "<article class=\"product\" data-item=\"").dropFirst()
+            .map { String($0.prefix { $0 != "\"" }) }
+        let ordered = sample.products.sorted { $0.labelOrder < $1.labelOrder }.map(\.listing.itemID)
+        #expect(items == Array(ordered.prefix(120)))
+        // The pilot's twenty first.
+        #expect(Set(items.prefix(20)) == Set(sample.products.filter { $0.labelOrder < 20 }.map(\.listing.itemID)))
+        // It needs no pilot labels imported.
+        let folder = try BakeoffTestSupport.folder()
+        defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
+        try folder.write(sample, to: folder.sample)
+        let url = try LabelingPage.write(
+            sample: sample, set: .labeling, profiles: BakeoffTestSupport.profiles, folder: folder)
+        #expect(url == folder.root.appending(path: "label-labeling.html"))
+    }
+
+    @Test func stylePagesShareThePilotsStorage() {
+        func body(_ set: LabelingSet) -> String {
+            let html = LabelingPage.render(sample: sample, set: set, profiles: BakeoffTestSupport.profiles)
+            return String(html[html.range(of: "<body")!.lowerBound...].prefix { $0 != ">" })
+        }
+        // The pilot and rest pages keep their own keys, as before; the labeling page writes the pilot's.
+        #expect(body(.pilot).contains("data-store=\"pilot\""))
+        #expect(body(.rest).contains("data-store=\"rest\""))
+        #expect(body(.labeling).contains("data-store=\"pilot\""))
+        for set in [LabelingSet.pilot, .rest, .labeling] { #expect(body(set).contains("data-read=\"pilot,rest\"")) }
+        #expect(body(.attributes).contains("data-store=\"attributes\" data-read=\"attributes\""))
+    }
+
+    @Test func pageOffersEveryProfileAsAlsoFits() {
+        let html = LabelingPage.render(sample: sample, set: .pilot, profiles: BakeoffTestSupport.profiles)
+        let item = sample.products.first { $0.labelOrder == 0 }!.listing.itemID
+        #expect(html.components(separatedBy: "<fieldset class=\"tags\"><legend>Also fits</legend>").count - 1 == 20)
+        let positions = BakeoffTestSupport.profiles.compactMap { profile in
+            html.range(of: "<input type=\"checkbox\" name=\"also-\(item)\" value=\"\(profile.id)\">")?.lowerBound
+        }
+        // Every profile, in the page's order.
+        #expect(positions.count == BakeoffTestSupport.profiles.count)
+        #expect(positions == positions.sorted())
+        // The profile choice and the taste mark stand as they were.
+        #expect(html.contains("<legend>Fits best</legend>"))
+        #expect(html.contains("<legend>For your home</legend>"))
+        // The script keeps, restores and exports them, reading a first version's style tags too.
+        #expect(html.contains("alsoFits"))
+        #expect(html.contains("entry.alsoFits || entry.styleTags"))
+        #expect(html.contains("\"atelier-bakeoff-labels:\" + document.body.dataset.sample"))
+    }
+
+    @Test func attributePageOffersNoTags() {
+        let html = LabelingPage.render(sample: sample, set: .attributes, profiles: BakeoffTestSupport.profiles)
+        #expect(!html.contains("<fieldset class=\"tags\">"))
+    }
+
     @Test func pageNamesNoAbsolutePath() throws {
         let folder = try BakeoffTestSupport.folder()
         defer { try? FileManager.default.removeItem(at: folder.dataDirectory) }
