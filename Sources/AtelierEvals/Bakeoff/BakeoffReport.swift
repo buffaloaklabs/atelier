@@ -52,6 +52,8 @@ public struct BakeoffResults: Sendable, Equatable {
     /// Every profile judged against, the style profiles by title then the personal one.
     public var profiles: [String]
     public var labeled: Int
+    /// How many of `labeled` are the top-up's products (decision 856).
+    public var topUpLabeled: Int
     /// Arms 1 to 5 by number; an arm not yet run is missing.
     public var arms: [Int: ArmResult]
     /// ABO's own agreement with the owner.
@@ -69,7 +71,8 @@ public struct BakeoffResults: Sendable, Equatable {
     public var alsoFitsCounts: [String: Int]
 
     public init(
-        styleProfiles: [String], profiles: [String], labeled: Int, arms: [Int: ArmResult], aboOwner: Rate,
+        styleProfiles: [String], profiles: [String], labeled: Int, topUpLabeled: Int = 0, arms: [Int: ArmResult],
+        aboOwner: Rate,
         consistency: Rate? = nil, attributes: Rate? = nil, throughput: [String: Throughput] = [:],
         sustainedRun: String? = nil, labeledPerProfile: [String: Int] = [:], alsoFitsCounts: [String: Int] = [:]
     ) {
@@ -78,6 +81,7 @@ public struct BakeoffResults: Sendable, Equatable {
         self.styleProfiles = styleProfiles
         self.profiles = profiles
         self.labeled = labeled
+        self.topUpLabeled = topUpLabeled
         self.arms = arms
         self.aboOwner = aboOwner
         self.consistency = consistency
@@ -194,6 +198,13 @@ public enum BakeoffReport {
         lines.append(
             "Written \(date.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())). \(results.labeled) products labeled by the "
                 + "owner. Counts, rates and 95% Wilson intervals only (decision 787).")
+        if results.topUpLabeled > 0 {
+            lines.append("")
+            lines.append(
+                "\(results.topUpLabeled) of the labeled products are the top-up's, drawn by style words for the styles "
+                    + "the labeling set barely covered (decision 856). Every rate grades them with the sample's, and "
+                    + "each model arm's run reads with its top-up run, named after a +.")
+        }
         lines.append("")
         lines.append("## Arms")
         lines.append("")
@@ -298,8 +309,8 @@ public struct BakeoffPrints: Codable, Sendable, Equatable {
 }
 
 extension BakeoffResults {
-    /// The results from what `folder` holds: the sample, the labels, each arm's sample run (the one with the most
-    /// judgments), the repeat, the prints and every run's calls.
+    /// The results from what `folder` holds: the sample and the top-up, the labels, each arm's sample run (the one with
+    /// the most judgments) with its top-up run (decision 856), the repeat, the prints and every run's calls.
     /// Refuses with `BakeoffVocabularyChange` when a run judged the sample under another vocabulary than `profiles`,
     /// unless `allowVocabularyChange` (decision 830). With `promptVersion`, the model arms read only runs judged under
     /// that version of the judge's prompt, and the repeat is always read under arm 1's version (decision 855).
@@ -311,7 +322,13 @@ extension BakeoffResults {
             let differences = try BakeoffProfiles.differences(in: folder, profiles: profiles)
             if !differences.isEmpty { throw BakeoffVocabularyChange(differences: differences) }
         }
-        let sample = try BakeoffSample.load(folder)
+        let drawnSample = try BakeoffSample.load(folder)
+        // The top-up's products are graded with the sample's: their labels are in the same file (decision 856).
+        let topUp = try BakeoffTopUp.loadIfDrawn(folder)
+        let sample = BakeoffSample(
+            seed: drawnSample.seed, kinds: drawnSample.kinds,
+            products: drawnSample.products + (topUp?.sampleProducts ?? []))
+        let topUpIDs = Set(topUp?.products.map(\.listing.itemID) ?? [])
         let labels = try BakeoffLabels.load(folder)
         // Each profile once: a personal profile that reuses a shipped profile's ID is that profile.
         var seen: Set<String> = []
@@ -332,17 +349,37 @@ extension BakeoffResults {
             for line in try log.judgments() where result[line.itemID] == nil { result[line.itemID] = line.judgment }
             return result
         }
+        /// The arm's run with the most judgments of each set, per prompt version.
+        func largestRuns(_ arm: BakeoffArm, sets: [BakeoffSet]) throws -> [Int: (String, [String: StyleJudgment])] {
+            var best: [Int: (String, [String: StyleJudgment])] = [:]
+            for run in runs where run.info.arm == arm && sets.contains(run.info.set) {
+                let version = run.info.judgedPromptVersion
+                if let promptVersion, version != promptVersion { continue }
+                let found = try judgments(run.log)
+                if found.count > (best[version]?.1.count ?? 0) { best[version] = (run.name, found) }
+            }
+            return best
+        }
+        /// The arm's run with the most judgments over the sample (a labeling run judges the labeling page's 120 of
+        /// it; decision 832), joined by its top-up run of the same prompt version with the most judgments (decision
+        /// 856). The sample's run is chosen first, as before the top-up, so a top-up never changes which it is.
         func sampleRun(_ arm: BakeoffArm) throws -> (
             name: String, version: Int, judgments: [String: StyleJudgment]
         )? {
             var best: (String, Int, [String: StyleJudgment])?
-            // A labeling run judges the labeling page's 120 of the sample (decision 832).
             for run in runs where run.info.arm == arm && [.sample, .labeling].contains(run.info.set) {
                 if let promptVersion, run.info.judgedPromptVersion != promptVersion { continue }
                 let found = try judgments(run.log)
                 if found.count > (best?.2.count ?? 0) { best = (run.name, run.info.judgedPromptVersion, found) }
             }
-            return best
+            guard let best else { return nil }
+            var (name, found) = (best.0, best.2)
+            let version = best.1
+            if let topUpRun = try largestRuns(arm, sets: [.topup])[version] {
+                name += " + \(topUpRun.0)"
+                found.merge(topUpRun.1.filter { topUpIDs.contains($0.key) }) { first, _ in first }
+            }
+            return (name, version, found)
         }
         var arms: [Int: ArmResult] = [:]
         let titles: [(Int, BakeoffArm, String)] = [
@@ -413,6 +450,7 @@ extension BakeoffResults {
         let attributes = BakeoffMetrics.attributesRight(labels: labels)
         return BakeoffResults(
             styleProfiles: styles, profiles: order, labeled: labels.values.filter(\.hasStyleLabel).count,
+            topUpLabeled: labels.values.filter { $0.hasStyleLabel && topUpIDs.contains($0.itemID) }.count,
             arms: arms, aboOwner: BakeoffMetrics.aboOwnerAgreement(sample: sample, labels: labels, profileIDs: loaded),
             consistency: consistency, attributes: attributes.trials > 0 ? attributes : nil, throughput: throughput,
             sustainedRun: sustained,

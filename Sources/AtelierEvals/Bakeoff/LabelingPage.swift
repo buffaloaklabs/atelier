@@ -12,14 +12,17 @@ public enum LabelingSet: String, Sendable, CaseIterable {
     case attributes
     /// All 120 on one page, the pilot's twenty first, then the rest (decision 831).
     case labeling
+    /// The top-up's products, `topup.json`, on one page of their own (decision 856).
+    case topup
 
-    /// The `labelOrder`s the set covers.
+    /// The `labelOrder`s the set covers; the top-up's are its own, every one of them.
     public var orders: Range<Int> {
         switch self {
         case .pilot: 0..<20
         case .rest: 20..<120
         case .attributes: 0..<40
         case .labeling: 0..<120
+        case .topup: 0..<Int.max
         }
     }
 
@@ -29,7 +32,16 @@ public enum LabelingSet: String, Sendable, CaseIterable {
 
     /// The sets whose entries a page reads, the newer label of each product kept: every style page reads the
     /// pilot's and the rest's, so a label given on any of them shows on the others.
-    var readSets: [LabelingSet] { self == .attributes ? [.attributes] : [.pilot, .rest] }
+    /// The top-up's products are on no other page, so its page reads its own entry alone.
+    var readSets: [LabelingSet] {
+        switch self {
+        case .attributes, .topup: [self]
+        case .pilot, .rest, .labeling: [.pilot, .rest]
+        }
+    }
+
+    /// The set's name in the page's title and heading.
+    var title: String { self == .topup ? "top-up" : rawValue }
 
     /// How long the set takes, from the suggestions design (section 4).
     var estimate: String {
@@ -38,6 +50,7 @@ public enum LabelingSet: String, Sendable, CaseIterable {
         case .rest: "about 1.5 to 2 hours"
         case .attributes: "about 10 to 15 minutes"
         case .labeling: "about 2 to 2.5 hours"
+        case .topup: "about 1 to 1.5 hours"
         }
     }
 }
@@ -45,9 +58,12 @@ public enum LabelingSet: String, Sendable, CaseIterable {
 public enum LabelingPageError: Error, Equatable, CustomStringConvertible {
     /// `rest` waits until every pilot product has a style label.
     case pilotNotLabeled(missing: Int)
+    /// The top-up's page needs `bakeoff topup` first.
+    case topUpNotDrawn
     /// The attribute check needs a run that has judged products.
     case runNotJudged(name: String)
     case unwritable(path: String, reason: String)
+    case unreadable(path: String, reason: String)
     /// A style page's run judged under another vocabulary than the playbook's (decision 830).
     case vocabularyChanged(BakeoffVocabularyChange)
 
@@ -56,9 +72,11 @@ public enum LabelingPageError: Error, Equatable, CustomStringConvertible {
         case .pilotNotLabeled(let missing):
             "The pilot's labels are not all imported (\(missing) of 20 missing). Label the pilot page, export, run "
                 + "`bakeoff import-labels`, and review the pilot before the rest."
+        case .topUpNotDrawn: "There is no top-up yet; run `bakeoff topup` first."
         case .runNotJudged(let name):
             "The run \(name) has judged nothing yet; run `bakeoff judge --name \(name)` before checking its attributes."
         case .unwritable(let path, let reason): "The page could not be written to \(path): \(reason)"
+        case .unreadable(let path, let reason): "\(path) does not read: \(reason)"
         case .vocabularyChanged(let change): change.description
         }
     }
@@ -74,13 +92,15 @@ public enum LabelingPageError: Error, Equatable, CustomStringConvertible {
 public enum LabelingPage {
     /// The page for `set`, from `sample`, offering `profiles` in order.
     /// With `set` `attributes`, only the products `attributes` holds a judgment of, each shown with it.
+    /// With `set` `topup`, the products of `topUp` instead of the sample's.
     /// On a style page, each product `suggestions` holds a judge's best-fit set of carries it, hidden until the owner
     /// picks (decision 832); an empty set is the judge's "None of these".
     public static func render(
         sample: BakeoffSample, set: LabelingSet, profiles: [DesignProfile], attributes: [String: StyleJudgment] = [:],
-        suggestions: [String: Set<String>] = [:]
+        suggestions: [String: Set<String>] = [:], topUp: BakeoffTopUp? = nil
     ) -> String {
-        let products = sample.products.filter {
+        let source = set == .topup ? topUp?.sampleProducts ?? [] : sample.products
+        let products = source.filter {
             set.orders.contains($0.labelOrder) && (set != .attributes || attributes[$0.listing.itemID] != nil)
         }
         .sorted { $0.labelOrder < $1.labelOrder }
@@ -90,13 +110,13 @@ public enum LabelingPage {
             <head>
             <meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <title>Drawing Room bake-off: label the \(set.rawValue) set</title>
+            <title>Drawing Room bake-off: label the \(set.title) set</title>
             <style>\(style)</style>
             </head>
             <body data-sample="\(sample.seed)" data-set="\(set.rawValue)" data-store="\(set.storageSet.rawValue)" \
             data-read="\(set.readSets.map(\.rawValue).joined(separator: ","))">
             <header>
-            <h1>Label the \(set.rawValue) set</h1>
+            <h1>Label the \(set.title) set</h1>
             <p class="summary">\(products.count) products, \(set.estimate). <span id="done">0 of \(products.count) \
             labeled</span>. <button id="export" type="button">Export labels</button></p>
             <p>\(set == .attributes ? attributeIntro : styleIntro) Labels are kept in this browser as you go. Press <strong>Export \
@@ -233,6 +253,15 @@ public enum LabelingPage {
         sample: BakeoffSample, set: LabelingSet, profiles: [DesignProfile], folder: BakeoffFolder, run: String? = nil,
         allowVocabularyChange: Bool = false
     ) throws(LabelingPageError) -> URL {
+        var topUp: BakeoffTopUp?
+        if set == .topup {
+            do {
+                topUp = try BakeoffTopUp.loadIfDrawn(folder)
+            } catch {
+                throw .unreadable(path: folder.topUp.path, reason: String(describing: error))
+            }
+            if topUp == nil { throw .topUpNotDrawn }
+        }
         var attributes: [String: StyleJudgment] = [:]
         if set == .attributes {
             let name = run ?? ""
@@ -265,7 +294,8 @@ public enum LabelingPage {
         do {
             try FileManager.default.createDirectory(at: folder.root, withIntermediateDirectories: true)
             let html = render(
-                sample: sample, set: set, profiles: profiles, attributes: attributes, suggestions: suggestions)
+                sample: sample, set: set, profiles: profiles, attributes: attributes, suggestions: suggestions,
+                topUp: topUp)
             try Data(html.utf8).write(to: url, options: .atomic)
         } catch {
             throw .unwritable(path: url.path, reason: String(describing: error))

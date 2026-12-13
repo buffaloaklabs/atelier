@@ -141,6 +141,8 @@ public struct BakeoffPass: Sendable {
                 .prefix(BakeoffSet.labelingCount).map(\.listing)
         case .throughput:
             return try BakeoffSample.loadThroughput(folder)
+        case .topup:
+            return try BakeoffTopUp.load(folder).products.sorted { $0.labelOrder < $1.labelOrder }.map(\.listing)
         }
     }
 
