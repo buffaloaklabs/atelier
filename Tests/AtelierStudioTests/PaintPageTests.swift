@@ -29,7 +29,14 @@ struct PaintPageTests {
         let made = FinishForm(nil).importing(paint)
         #expect(made.form.kind == .paint && made.form.entry == .hex && made.form.hex == "#5A7380")
         #expect(made.form.name == "Larkspur Paint Harbor Fog LP-218")
-        #expect([made.form.l, made.form.a, made.form.b] == ["47", "-5.8", "-10.1"])
+        // The L*a*b* fields hold the hex's own conversion, so switching the entry keeps the color.
+        let fields = try #require(
+            [made.form.l, made.form.a, made.form.b].compactMap(Double.init).count == 3
+                ? LabColor(l: Double(made.form.l)!, a: Double(made.form.a)!, b: Double(made.form.b)!) : nil)
+        #expect(FinishForm.hex(of: fields) == "#5A7380")
+        var switched = made.form
+        switched.entry = .lab
+        #expect(try FinishForm.hex(of: #require(switched.finish().get().color)) == "#5A7380")
         #expect(made.form.lrv == "16")
         #expect(made.offeredLRV == nil)
         #expect(made.notes.contains("LRV 16 is computed from the color."))
@@ -78,9 +85,62 @@ struct PaintPageTests {
         #expect(made.form.lrv == "20" && made.offeredLRV == "16")
         #expect(made.notes.contains("Your LRV 20 is kept; the color gives 16."))
         #expect(made.form.kind == .paint && made.form.original == form.original)
-        // The same LRV typed is no question.
-        form.lrv = "16"
-        #expect(form.importing(paint).offeredLRV == nil)
+        // The same LRV typed is no question, compared as a number.
+        for same in ["16", "16.0", " 16.00 "] {
+            form.lrv = same
+            #expect(form.importing(paint).offeredLRV == nil, "\(same)")
+        }
+    }
+
+    /// Coordinating colors' swatches before the color's own details are passed over for the color nearest its name
+    /// and code.
+    @Test func relatedSwatchesBeforeTheDetailsAreIgnored() throws {
+        let paint = try PaintPageReader.read(try page("paint-related-first")).get()
+        #expect(paint.hex == "#6B8E8A")
+        #expect(paint.lab == LabColor(l: 56.4, a: -13.1, b: -1.9))
+        #expect(paint.label == "Fernhill Made-Up Paints Tidewater FH-301")
+        #expect(paint.pageLRV == 24)
+    }
+
+    /// The page's own color in L*, a* and b* lines; its similar color's hex is never taken as its own.
+    @Test func ownLabIsNotPairedWithASimilarColorsHex() throws {
+        let paint = try PaintPageReader.read(try page("paint-lab-only")).get()
+        #expect(paint.lab == LabColor(l: 38.2, a: 24.5, b: 18.1))
+        #expect(paint.hex == nil)
+        #expect(paint.name == "Ember" && paint.code == "MU-77")
+        let made = FinishForm(nil).importing(paint)
+        #expect(made.form.entry == .lab && made.form.l == "38.2" && made.form.lrv == "10")
+    }
+
+    /// A Lab far from the hex, past the window, is not paired with it.
+    @Test func aDistantLabIsNotPaired() throws {
+        let filler = Array(repeating: "Made-up text", count: PaintPageReader.window + 5).joined(separator: "\n")
+        let page = ProductPage(
+            finalURL: "https://www.example.com/paint", title: "Made-Up Dune",
+            visibleText: "Name\nMade-Up Dune\nHex\n#C2B280\n\(filler)\nLab\n12.0, 3.0, 4.0")
+        let paint = try PaintPageReader.read(page).get()
+        #expect(paint.hex == "#C2B280" && paint.lab == nil)
+    }
+
+    @Test func commonLabAndHexFormsAreRead() {
+        let expected = LabColor(l: 42.8, a: -6.7, b: -9.9)
+        for text in [
+            "42.8, -6.7, -9.9", "L* 42.8 a* -6.7 b* -9.9", "L 42.8, a -6.7, b -9.9", "(42.8; -6.7; -9.9)",
+            "D65/2°: 42.8, -6.7, -9.9",
+        ] {
+            #expect(PaintPageReader.lab(text) == expected, "\(text)")
+        }
+        #expect(PaintPageReader.hex("#4E6") == "#44EE66")
+        #expect(PaintPageReader.hex("abc") == "#AABBCC")
+        #expect(PaintPageReader.hex("#4E69") == nil)
+        let lines = ProductPage(
+            finalURL: "https://www.example.com/paint", title: "Made-Up Ash",
+            visibleText: "Name: Made-Up Ash\nL*: 42.8\na*: -6.7\nb*: -9.9")
+        #expect((try? PaintPageReader.read(lines).get())?.lab == expected)
+        let short = ProductPage(
+            finalURL: "https://www.example.com/paint", title: "Made-Up Ash", visibleText: "Name: Made-Up Ash\nHex: #ABC"
+        )
+        #expect((try? PaintPageReader.read(short).get())?.hex == "#AABBCC")
     }
 
     @Test func valuesAreReadStrictly() {

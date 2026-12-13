@@ -112,9 +112,9 @@ public enum PaintPageReader {
         return found
     }
 
-    /// The field nearest line `anchor`, within 40 lines, whose value `parse` accepts.
+    /// The field nearest line `anchor`, within `window` lines, whose value `parse` accepts.
     private static func nearest<T>(_ fields: [Field], to anchor: Int, _ parse: (String) -> T?) -> T? {
-        let sorted = fields.filter { abs($0.index - anchor) <= 40 }
+        let sorted = fields.filter { abs($0.index - anchor) <= window }
             .sorted { abs($0.index - anchor) < abs($1.index - anchor) }
         for field in sorted {
             if let value = parse(field.value) { return value }
@@ -122,17 +122,136 @@ public enum PaintPageReader {
         return nil
     }
 
+    /// How far, in lines, a field may sit from the color it describes: the name, brand, code, LRV and the other of hex
+    /// and L*a*b*.
+    static let window = 40
+
+    /// A color found on the page: the line it was labeled on, and whether it sits under a heading of other colors.
+    private struct Candidate<Value> {
+        let index: Int
+        let value: Value
+        let isRelated: Bool
+    }
+
+    /// A heading that starts other colors' swatches: similar, related or coordinating colors, matches, shades.
+    private static let relatedHeading = try? NSRegularExpression(
+        pattern:
+            #"^(similar|related|coordinating|complementary|complementing|matching|closest|cross-brand|pairs? (well|with)|goes with|you may also|other colou?rs|more colou?rs|one shade|lighter|darker|shades of)\b"#,
+        options: [.caseInsensitive])
+
+    /// A heading that starts the page's own color's block again: its specifications or details.
+    private static let ownHeading = try? NSRegularExpression(
+        pattern: #"^(colou?r )?(specifications?|specs|details|data|information|info)\b|^about (this|the) colou?r"#,
+        options: [.caseInsensitive])
+
+    /// For each line, whether it sits under a heading of other colors: set by a related heading, cleared by a
+    /// specifications heading. A heading is a short line.
+    private static func relatedLines(_ lines: [String]) -> [Bool] {
+        var related = false
+        return lines.map { line in
+            if line.count <= 60 {
+                let range = NSRange(line.startIndex..., in: line)
+                if ownHeading?.firstMatch(in: line, range: range) != nil {
+                    related = false
+                } else if relatedHeading?.firstMatch(in: line, range: range) != nil {
+                    related = true
+                }
+            }
+            return related
+        }
+    }
+
+    /// The candidate to take: one outside other colors' headings when any is, then the nearest to the page's
+    /// name or code fields when it has any, then the first.
+    private static func best<Value>(_ candidates: [Candidate<Value>], identity: [Int]) -> Candidate<Value>? {
+        let pool = candidates.contains { !$0.isRelated } ? candidates.filter { !$0.isRelated } : candidates
+        func distance(_ candidate: Candidate<Value>) -> Int {
+            identity.map { abs($0 - candidate.index) }.min() ?? 0
+        }
+        return pool.enumerated().min { lhs, rhs in
+            (distance(lhs.element), lhs.offset) < (distance(rhs.element), rhs.offset)
+        }?.element
+    }
+
+    /// The candidate nearest line `anchor` within `window`, outside other colors' headings.
+    private static func partner<Value>(_ candidates: [Candidate<Value>], of anchor: Int) -> Value? {
+        candidates.filter { !$0.isRelated && abs($0.index - anchor) <= window }
+            .min { abs($0.index - anchor) < abs($1.index - anchor) }?.value
+    }
+
+    /// L*a*b* given as "L*", "a*" and "b*" fields one after another, each within a few lines of the last: "L*", "42.8",
+    /// "a*", "-6.7", "b*", "-9.9", or "L*: 42.8" and so on.
+    private static func splitLabs(_ lines: [String]) -> [Field] {
+        let lFields = fields(lines, ["l*", "l"], spaced: true)
+        let aFields = fields(lines, ["a*", "a"], spaced: true)
+        let bFields = fields(lines, ["b*", "b"], spaced: true)
+        func number(_ value: String) -> String? {
+            let trimmed = value.trimmingCharacters(in: .whitespaces)
+            return Double(trimmed).map { _ in trimmed }
+        }
+        var found: [Field] = []
+        for l in lFields {
+            guard let lValue = number(l.value),
+                let a = aFields.first(where: { $0.index > l.index && $0.index - l.index <= 4 }),
+                let aValue = number(a.value),
+                let b = bFields.first(where: { $0.index > a.index && $0.index - a.index <= 4 }),
+                let bValue = number(b.value)
+            else { continue }
+            found.append(Field(index: l.index, value: "\(lValue), \(aValue), \(bValue)"))
+        }
+        return found
+    }
+
     private static func labeled(_ lines: [String]) -> PaintColor? {
-        let hexes = fields(lines, hexLabels, spaced: true).compactMap { field in hex(field.value).map { (field, $0) } }
-        let labs = fields(lines, labLabels, spaced: true).compactMap { field in lab(field.value).map { (field, $0) } }
-        guard let anchor = hexes.first?.0.index ?? labs.first?.0.index else { return nil }
+        let related = relatedLines(lines)
+        let hexes = fields(lines, hexLabels, spaced: true).compactMap { field in
+            hex(field.value).map { Candidate(index: field.index, value: $0, isRelated: related[field.index]) }
+        }
+        // A whole line "L* 42.8 a* -6.7 b* -9.9" is a Lab too.
+        let wholeLines = fields(lines, ["l*", "l"], spaced: true).map { Field(index: $0.index, value: lines[$0.index]) }
+        let labs = (fields(lines, labLabels, spaced: true) + splitLabs(lines) + wholeLines).compactMap { field in
+            lab(field.value).map { Candidate(index: field.index, value: $0, isRelated: related[field.index]) }
+        }
+        let names = fields(lines, nameLabels)
+        let codes = fields(lines, codeLabels)
+        let identity = (names.filter { words($0.value) != nil } + codes.filter { code($0.value) != nil })
+            .filter { !related[$0.index] }.map(\.index)
+        // The page's own color: a hex or an L*a*b*, outside other colors' headings when one is, nearest its name or
+        // code; the other of the two only when it sits with it.
+        let hexChoice = best(hexes, identity: identity)
+        let labChoice = best(labs, identity: identity)
         var paint = PaintColor()
-        paint.hex = hexes.min { abs($0.0.index - anchor) < abs($1.0.index - anchor) }?.1
-        paint.lab = labs.min { abs($0.0.index - anchor) < abs($1.0.index - anchor) }?.1
-        paint.name = nearest(fields(lines, nameLabels), to: anchor, words)
-        paint.brand = nearest(fields(lines, brandLabels), to: anchor, words)
-        paint.code = nearest(fields(lines, codeLabels), to: anchor, code)
-        paint.pageLRV = nearest(fields(lines, lrvLabels, spaced: true), to: anchor, lrv)
+        let anchor: Int
+        switch (hexChoice, labChoice) {
+        case (nil, nil): return nil
+        case (let hex?, nil):
+            anchor = hex.index
+            paint.hex = hex.value
+        case (nil, let lab?):
+            anchor = lab.index
+            paint.lab = lab.value
+        case (let hex?, let lab?):
+            // The one that stands better, as `best` ranks them, then its partner.
+            let hexFirst =
+                best(
+                    [
+                        Candidate(index: hex.index, value: 0, isRelated: hex.isRelated),
+                        Candidate(index: lab.index, value: 1, isRelated: lab.isRelated),
+                    ], identity: identity)?.value == 0
+            if hexFirst {
+                anchor = hex.index
+                paint.hex = hex.value
+                paint.lab = partner(labs, of: anchor)
+            } else {
+                anchor = lab.index
+                paint.lab = lab.value
+                paint.hex = partner(hexes, of: anchor)
+            }
+        }
+        paint.name = nearest(names.filter { !related[$0.index] }, to: anchor, words)
+        paint.brand = nearest(fields(lines, brandLabels).filter { !related[$0.index] }, to: anchor, words)
+        paint.code = nearest(codes.filter { !related[$0.index] }, to: anchor, code)
+        paint.pageLRV = nearest(fields(lines, lrvLabels, spaced: true).filter { !related[$0.index] }, to: anchor, lrv)
         return paint
     }
 
@@ -142,7 +261,8 @@ public enum PaintPageReader {
         let texts = [page.metaDescription ?? "", page.visibleText]
         var paint = PaintColor()
         for text in texts {
-            if paint.hex == nil, let match = firstMatch(#"(?i)\bhex(?:\s+code)?\s*[:=]?\s*#?([0-9a-f]{6})\b"#, in: text)
+            if paint.hex == nil,
+                let match = firstMatch(#"(?i)\bhex(?:\s+code)?\s*[:=]?\s*(#?(?:[0-9a-f]{6}|[0-9a-f]{3}))\b"#, in: text)
             {
                 paint.hex = hex(match[0])
             }
@@ -177,20 +297,31 @@ public enum PaintPageReader {
 
     // MARK: Values
 
-    /// `#RRGGBB` from a value starting with six hex digits, with or without `#`.
+    /// `#RRGGBB` from a value starting with six hex digits, or three (`#4E6` is `#44EE66`), with or without `#`.
     static func hex(_ value: String) -> String? {
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         let digits = trimmed.hasPrefix("#") ? trimmed.dropFirst() : Substring(trimmed)
-        let six = digits.prefix(6)
-        guard six.count == 6, six.allSatisfy(\.isHexDigit) else { return nil }
-        if let next = digits.dropFirst(6).first, next.isLetter || next.isNumber { return nil }
-        return "#" + six.uppercased()
+        let run = digits.prefix(while: \.isHexDigit)
+        if let next = digits.dropFirst(run.count).first, next.isLetter || next.isNumber { return nil }
+        switch run.count {
+        case 6: return "#" + run.uppercased()
+        case 3: return "#" + run.uppercased().map { "\($0)\($0)" }.joined()
+        default: return nil
+        }
     }
 
-    /// Three numbers, the first from 0 to 100, separated by commas, semicolons or spaces: "42.8, -6.7, -9.9".
+    /// Three numbers, the first from 0 to 100, in any of the usual forms: "42.8, -6.7, -9.9", "L* 42.8 a* -6.7 b* -9.9"
+    /// or "L 42.8, a -6.7, b -9.9". An illuminant or observer written with it ("D65", "2°") is not one of them.
     static func lab(_ value: String) -> LabColor? {
-        let numbers = value.split(whereSeparator: { $0 == "," || $0 == ";" || $0 == " " || $0 == "(" || $0 == ")" })
-            .prefix(3).compactMap { Double($0) }
+        guard let noise = try? NSRegularExpression(pattern: #"(?i)\b[dD]\d{2}\b|\d+(\.\d+)?\s*°"#),
+            let number = try? NSRegularExpression(pattern: #"[-+−]?\d+(?:\.\d+)?"#)
+        else { return nil }
+        let cleaned = noise.stringByReplacingMatches(
+            in: value, range: NSRange(value.startIndex..., in: value), withTemplate: " ")
+        let numbers = number.matches(in: cleaned, range: NSRange(cleaned.startIndex..., in: cleaned)).prefix(3)
+            .compactMap {
+                Range($0.range, in: cleaned).flatMap { Double(cleaned[$0].replacingOccurrences(of: "−", with: "-")) }
+            }
         guard numbers.count == 3, numbers.allSatisfy(\.isFinite), (0...100).contains(numbers[0]) else { return nil }
         return LabColor(l: numbers[0], a: numbers[1], b: numbers[2])
     }

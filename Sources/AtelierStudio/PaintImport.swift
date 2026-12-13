@@ -22,16 +22,17 @@ public struct PaintImport: Sendable, Equatable {
 
 extension FinishForm {
     /// The form with `paint`'s color, label and kind (paint), and an LRV computed from the color as `100 × Y` rounded
-    /// to whole numbers (decision 838). The color is the hex when the page gives one, entered as hex, its L*a*b*
-    /// filled too; else the page's L*a*b*. The page's own LRV figure is never taken: when it is more than
+    /// to whole numbers (decision 838). The color is the hex when the page gives one, entered as hex, with the L*a*b*
+    /// fields holding the hex's own conversion, so switching the entry keeps the color; else the page's L*a*b*. The page's own LRV figure is never taken: when it is more than
     /// `PaintImport.lrvTolerance` from the computed one, a note says so, and says it is the page's L* when it matches
     /// that. An LRV the person already typed is kept, and the computed one offered. The image is kept.
     public func importing(_ paint: PaintColor) -> PaintImport {
         var form = self
         form.kind = .paint
         if let label = paint.label { form.name = label }
-        // The L*a*b* fields hold the page's, else the hex's to a tenth, so switching the entry shows this color.
-        if let lab = paint.lab ?? paint.color.map(Self.tenths) {
+        // With a hex, the L*a*b* fields hold the hex's own conversion to a hundredth, never the page's L*a*b*, so
+        // switching the entry shows the same color.
+        if let lab = paint.hex != nil ? paint.color.map(Self.hundredths) : paint.lab {
             form.l = Self.text(lab.l)
             form.a = Self.text(lab.a)
             form.b = Self.text(lab.b)
@@ -48,7 +49,8 @@ extension FinishForm {
             let exact = color.relativeLuminance * 100
             let computed = Self.text(exact.rounded())
             let typed = lrv.trimmingCharacters(in: .whitespaces)
-            if typed.isEmpty || typed == computed {
+            // Compared as numbers: "16.0" or "16" typed is the computed 16.
+            if typed.isEmpty || Double(typed) == exact.rounded() {
                 form.lrv = computed
                 notes.append("LRV \(computed) is computed from the color.")
             } else {
@@ -68,8 +70,8 @@ extension FinishForm {
         return PaintImport(form: form, notes: notes, offeredLRV: offered)
     }
 
-    private static func tenths(_ color: LabColor) -> LabColor {
-        func round(_ value: Double) -> Double { (value * 10).rounded() / 10 }
+    private static func hundredths(_ color: LabColor) -> LabColor {
+        func round(_ value: Double) -> Double { (value * 100).rounded() / 100 }
         return LabColor(l: round(color.l), a: round(color.a), b: round(color.b))
     }
 }

@@ -35,6 +35,7 @@ struct OffscreenPageLoaderTests {
         for name in [
             "jsonld-product-3dmodel", "ar-links", "several-products", "malformed-jsonld", "visible-text-only",
             "sectional-variants", "selection-controls-only", "selection-noise", "paint-labeled", "paint-generic",
+            "paint-related-first", "paint-lab-only",
         ] {
             let page = try await load(name)
             let hand = try expected(name)
