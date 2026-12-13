@@ -111,6 +111,9 @@ public struct BakeoffRunInfo: Codable, Sendable, Equatable {
     public var set: BakeoffSet
     public var concurrency: Int
     public var promptHash: String
+    /// The judge's prompt version (decision 855); nil in a run written before versions were chosen, which judged
+    /// under version 1.
+    public var promptVersion: Int?
     /// The invocations whose calls are in the ledger.
     public var summarizedInvocations: [UUID]
     /// When an invocation ended with every product of its set judged or refused as an answer failure.
@@ -118,16 +121,22 @@ public struct BakeoffRunInfo: Codable, Sendable, Equatable {
 
     public init(
         arm: BakeoffArm, model: String, set: BakeoffSet, concurrency: Int, promptHash: String,
-        summarizedInvocations: [UUID] = [], finishedAt: Date? = nil
+        promptVersion: Int? = nil, summarizedInvocations: [UUID] = [], finishedAt: Date? = nil
     ) {
         self.arm = arm
         self.model = model
         self.set = set
         self.concurrency = concurrency
         self.promptHash = promptHash
+        self.promptVersion = promptVersion
         self.summarizedInvocations = summarizedInvocations
         self.finishedAt = finishedAt
     }
+}
+
+extension BakeoffRunInfo {
+    /// The prompt version the run judged under: version 1 when the run predates the choice.
+    public var judgedPromptVersion: Int { promptVersion ?? 1 }
 }
 
 /// A run's files, `runs/<name>/`: `calls.jsonl` and `judgments.jsonl` appended a line at a time, and `run.json`.

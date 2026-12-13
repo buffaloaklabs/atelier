@@ -159,6 +159,37 @@ struct StyleJudgeTests {
         #expect(StyleJudgePrompt.hash(profiles: bumped) != hash)
     }
 
+    @Test func versionTwoDefinesTheStricterVerdicts() async throws {
+        let model = ScriptedLanguageModel(responses: [Self.answer()])
+        _ = await StyleJudge.judge(
+            Self.product, profiles: Self.profiles, withPhoto: true, model: model, modelName: "pcc",
+            billing: .privateCloudCompute, promptVersion: 2)
+        let instructions = try #require(model.requests.first?.instructions)
+        #expect(instructions.contains("plainly and specifically belongs to that style"))
+        #expect(instructions.contains("a designer describing the product would name that style for it"))
+        #expect(instructions.contains("At most two styles may be typical, and often none is."))
+        #expect(instructions.contains("compatible: the product would sit comfortably in a room of that style."))
+        #expect(instructions.contains("off: otherwise."))
+        #expect(instructions.contains("compatible with many styles but typical of none"))
+        #expect(instructions.contains("Write in American English."))
+    }
+
+    @Test func versionOneKeepsItsInstructions() async throws {
+        let model = ScriptedLanguageModel(responses: [Self.answer()])
+        _ = await Self.judge(model)
+        let instructions = try #require(model.requests.first?.instructions)
+        #expect(instructions == StyleJudgePrompt.instructions)
+        #expect(!instructions.contains("At most two styles"))
+        #expect(StyleJudgePrompt.instructions(version: 1) == StyleJudgePrompt.instructions)
+        #expect(StyleJudgePrompt.version == 1)
+    }
+
+    @Test func promptHashChangesWithTheVersion() {
+        let first = StyleJudgePrompt.hash(profiles: Self.profiles)
+        #expect(StyleJudgePrompt.hash(profiles: Self.profiles, version: 1) == first)
+        #expect(StyleJudgePrompt.hash(profiles: Self.profiles, version: 2) != first)
+    }
+
     @Test func rateLimitIsAThrottle() async {
         let outcome = await Self.judge(
             ScriptedLanguageModel([
