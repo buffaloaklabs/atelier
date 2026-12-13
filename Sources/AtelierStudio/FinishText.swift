@@ -6,6 +6,9 @@ public enum FinishText {
     /// Under every chip and in the sheet: the screen and the export only approximate a color.
     public static let approximate = "Colors on screen and in the export are approximate."
 
+    /// Under `approximate` in the sheet (decision 838): a page's or a photo's color is a screen value.
+    public static let nixHint = "A Nix reading of the physical chip is truer than a page's or a photo's color."
+
     /// Under the L*a*b* entry.
     public static let labNote =
         "CIELAB under illuminant D65 with the 2° observer. A Nix reading taken in that setting is entered as it reads."

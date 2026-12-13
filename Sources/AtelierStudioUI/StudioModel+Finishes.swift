@@ -13,6 +13,8 @@
         var target: Target
         var surface: Surface
         var selectedWallID: String?
+        /// A paint color's page the sheet's form reads as it shows, as `--paint-page` asks (decision 838); taken once.
+        var pageAddress: String?
         /// The finishes the sheet opened over, the room's or the layout's: Save refuses when they changed meanwhile.
         var start: RoomSurfaces?
     }
@@ -162,6 +164,23 @@
                     return .failure(error)
                 }
             }.value
+        }
+
+        /// Whether the finish sheet offers to read a paint color's page: only when the app gave it a page loader.
+        var canReadPaintPage: Bool { paintPageLoader != nil || listingServices != nil }
+
+        /// Reads the paint color on the page at `address` through the listing services' page loader, the offscreen
+        /// WebKit view in the app (decision 838): only the page pasted, nothing else on its site. Nothing is saved.
+        func readPaintPage(_ address: String) async -> Result<PaintColor, PaintPageError> {
+            let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard let url = URL(string: trimmed), url.scheme == "https" || url.scheme == "http", url.host() != nil
+            else { return .failure(.notAWebAddress) }
+            guard let loader = paintPageLoader ?? listingServices?.pageLoader else { return .failure(.load(.canceled)) }
+            do throws(PageLoadError) {
+                return PaintPageReader.read(try await loader.load(url) { _ in })
+            } catch {
+                return .failure(.load(error))
+            }
         }
 
         /// The color of a photo's central 60%, read off the main actor; `nil` when the file is not an image. The photo

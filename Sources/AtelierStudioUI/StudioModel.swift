@@ -557,6 +557,9 @@
         /// The services a listing uses: `nil` until the app's launch sets the live ones or `--listing-script`'s
         /// scripted ones, so no test reaches a real page, download or generation by forgetting to set them.
         @ObservationIgnored var listingServices: ListingServices?
+        /// The loader the finish sheet reads a paint color's page with when it is not the listing services' own:
+        /// `--paint-page`'s saved page (decision 838).
+        @ObservationIgnored var paintPageLoader: (any ProductPageLoading)?
         /// Each row's job, services and step under way, which Cancel, the window's close and the quit cancel.
         @ObservationIgnored var listingJobs: [UUID: ListingJob] = [:]
         @ObservationIgnored var listingRowServices: [UUID: ListingServices] = [:]

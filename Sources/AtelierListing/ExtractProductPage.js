@@ -72,6 +72,9 @@
     .slice(0, 20);
   const siteName = text(document.querySelector('meta[property="og:site_name"]'))
     || text(document.querySelector('meta[name="application-name"]'));
+  // The page's own summary, where a paint color's page may give its hex or L*a*b* (decision 838).
+  const metaDescription = text(document.querySelector('meta[name="description"]'))
+    || text(document.querySelector('meta[property="og:description"]'));
   const squeeze = (value) => (value || "").replace(/\s+/g, " ").trim();
   const images = Array.from(document.images)
     .slice(0, 400)
@@ -244,6 +247,7 @@
   if (titleBlockText) { result.titleBlockText = titleBlockText; }
   if (loadedModels.length > 0) { result.loadedModels = loadedModels; }
   if (siteName) { result.siteName = cut(siteName, 200); }
+  if (metaDescription) { result.metaDescription = cut(metaDescription, 1000); }
   if (canonical && canonical.getAttribute("href")) { result.canonicalURL = absolute(canonical.getAttribute("href")); }
   return JSON.stringify(result, (key, value) => (typeof value === "string" ? wellFormed(value) : value));
 })();

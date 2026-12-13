@@ -428,8 +428,19 @@
                         if let id = options.editPiece, model.pieceSheet == nil { model.openPiece(id) }
                     }
                     if let sheet = options.finishSheet {
+                        var pageAddress: String?
+                        if let url = options.paintPage {
+                            do {
+                                let page = try ProductPage.decoded(from: Data(contentsOf: url))
+                                model.paintPageLoader = SnapshotPageLoader(page: page)
+                                pageAddress = page.finalURL
+                            } catch {
+                                model.notice = .init(message: "The paint page could not be read: \(error)")
+                            }
+                        }
                         model.openFinishSheet(sheet.target, sheet.surface)
                         model.finishSheet?.selectedWallID = sheet.wallID
+                        model.finishSheet?.pageAddress = pageAddress
                     }
                 }
             }

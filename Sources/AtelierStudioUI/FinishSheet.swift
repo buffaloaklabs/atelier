@@ -147,6 +147,9 @@
                 Text(FinishText.approximate)
                     .font(.caption)
                     .foregroundStyle(colors.secondaryText)
+                Text(FinishText.nixHint)
+                    .font(.caption)
+                    .foregroundStyle(colors.secondaryText)
                 if case .failure(let error) = result {
                     Text(error.description)
                         .font(.callout)
@@ -237,6 +240,25 @@
             }
         }
 
+        /// Fills the floor's form, the walls' (`row` `nil`) or a wall's own with `paint`, as the forms stand now
+        /// (decision 838); a row whose form was cleared meanwhile takes nothing, and gives `nil`.
+        static func importing(
+            _ paint: PaintColor, surface: FinishSheetState.Surface, toRow row: String?, floor: inout FinishForm?,
+            walls: inout FinishForm?, own: inout [String: FinishForm]
+        ) -> PaintImport? {
+            func fill(_ form: inout FinishForm?) -> PaintImport? {
+                guard let current = form else { return nil }
+                let made = current.importing(paint)
+                form = made.form
+                return made
+            }
+            switch (surface, row) {
+            case (.floor, _): return fill(&floor)
+            case (.walls, nil): return fill(&walls)
+            case (.walls, let row?): return fill(&own[row])
+            }
+        }
+
         private func made(_ form: FinishForm) -> SurfaceFinish? {
             try? form.finish().get()
         }
@@ -274,7 +296,19 @@
                         model: state.surface == .walls ? model : nil,
                         enterImage: { image in
                             FinishSheet.applying(image, toRow: row, walls: &walls, own: &own)
-                        })
+                        },
+                        readPage: model.canReadPaintPage ? { await model.readPaintPage($0) } : nil,
+                        importPaint: { paint in
+                            FinishSheet.importing(
+                                paint, surface: state.surface, toRow: row, floor: &floor, walls: &walls, own: &own)
+                        },
+                        takePageAddress: {
+                            defer { model.finishSheet?.pageAddress = nil }
+                            return model.finishSheet?.pageAddress
+                        }
+                    )
+                    // A row's own import notes, reset when another row is selected.
+                    .id(row ?? "")
                     Button(
                         isWallRow
                             ? (inheritedText == "Same as the walls" ? "Same as the Walls" : "As the Room") : "Clear"
@@ -330,12 +364,24 @@
         let model: StudioModel?
         /// Puts a stored image on the form's row as it stands then.
         var enterImage: (SurfaceImage) -> Void = { _ in }
+        /// Reads a paint color's page (decision 838); `nil` when the app has no page loader.
+        var readPage: ((String) async -> Result<PaintColor, PaintPageError>)?
+        /// Fills the form's row with a page's paint color, as it stands then.
+        var importPaint: (PaintColor) -> PaintImport? = { _ in nil }
+        /// The address the sheet was opened to read, taken once.
+        var takePageAddress: () -> String? = { nil }
+        @State private var pageAddress = ""
+        @State private var isReadingPage = false
+        @State private var pageNotes: [String] = []
+        @State private var pageProblem: String?
+        @State private var offeredLRV: String?
         @State private var isTargeted = false
         @State private var imageProblem: String?
         @Environment(\.studioColors) private var colors
 
         var body: some View {
             Form {
+                if let readPage { paintPage(readPage) }
                 Picker("Kind", selection: $form.kind) {
                     ForEach(SurfaceKind.allCases, id: \.self) { Text(FinishText.kind($0)).tag($0) }
                 }
@@ -372,11 +418,24 @@
                 }
                 TextField("Name", text: $form.name, prompt: Text("Chantilly Lace"))
                 TextField("LRV", text: $form.lrv, prompt: Text("0 to 100"))
+                if let offeredLRV, form.lrv.trimmingCharacters(in: .whitespaces) != offeredLRV {
+                    Button("Use LRV \(offeredLRV), Computed from the Color") {
+                        form.lrv = offeredLRV
+                        self.offeredLRV = nil
+                    }
+                    .controlSize(.small)
+                }
                 if let model {
                     LabeledContent("Image") { imageArea(model) }
                 }
             }
             .formStyle(.columns)
+            .task {
+                // `--paint-page`'s address, read once as the sheet shows (decision 838).
+                guard let readPage, let address = takePageAddress() else { return }
+                pageAddress = address
+                await importPage(readPage)
+            }
         }
 
         /// The wall's image: entered by drop, paste or Choose Image…, stored at once, turned or removed here.
@@ -404,6 +463,48 @@
                 imageProblem = nil
             case .failure(let error):
                 imageProblem = error.description
+            }
+        }
+
+        /// The paint page's field and Import, and what the last import said (decision 838).
+        @ViewBuilder
+        private func paintPage(_ readPage: @escaping (String) async -> Result<PaintColor, PaintPageError>) -> some View
+        {
+            LabeledContent("Paint page") {
+                HStack(spacing: 6) {
+                    TextField("Paint page", text: $pageAddress, prompt: Text("Paste a paint color's page"))
+                        .labelsHidden()
+                        .onSubmit { Task { await importPage(readPage) } }
+                    if isReadingPage {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Button("Import") { Task { await importPage(readPage) } }
+                            .controlSize(.small)
+                            .disabled(pageAddress.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                }
+            }
+            if let pageProblem {
+                Text(pageProblem).font(.caption).foregroundStyle(colors.hard)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(pageNotes, id: \.self) { note($0) }
+        }
+
+        private func importPage(_ readPage: (String) async -> Result<PaintColor, PaintPageError>) async {
+            guard !isReadingPage else { return }
+            isReadingPage = true
+            defer { isReadingPage = false }
+            switch await readPage(pageAddress) {
+            case .success(let paint):
+                guard let made = importPaint(paint) else { return }
+                pageProblem = nil
+                pageNotes = made.notes
+                offeredLRV = made.offeredLRV
+            case .failure(let error):
+                pageProblem = error.description
+                pageNotes = []
+                offeredLRV = nil
             }
         }
 

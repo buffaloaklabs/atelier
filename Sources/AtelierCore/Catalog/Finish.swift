@@ -58,6 +58,13 @@ public struct LabColor: Codable, Sendable, Equatable {
         )
     }
 
+    /// The relative luminance Y, 0 for black to 1 for the D65 white, from lightness alone by the inverse of the
+    /// conversion `init(red:green:blue:)` uses. A paint's light reflectance value is about `100 × Y` (decision 838).
+    public var relativeLuminance: Double {
+        let fy = (min(100, max(0, l)) + 16) / 116
+        return fy * fy * fy > 216.0 / 24389.0 ? fy * fy * fy : (116 * fy - 16) * 27.0 / 24389.0
+    }
+
     /// The sRGB value, each channel from 0 to 1, clamped where the color lies outside sRGB: `linearSRGB` through the
     /// sRGB transfer function.
     public var srgb: (red: Double, green: Double, blue: Double) {

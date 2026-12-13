@@ -162,6 +162,17 @@
             }
         }
 
+        /// `--paint-page` reads a saved page into the finish sheet, and needs the sheet (decision 838).
+        @Test func paintPageNeedsTheFinishSheet() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--room", "living-rect", "--finish-sheet", "walls", "--paint-page", "/tmp/paint.page.json",
+            ])
+            #expect(options.paintPage?.path == "/tmp/paint.page.json")
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--paint-page", "without --finish-sheet")) {
+                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--paint-page", "/tmp/p.page.json"])
+            }
+        }
+
         /// `--wall-image` and `--rug-image` (decision 829).
         @Test func imageFlagsParse() throws {
             let options = try StudioLaunchOptions.parse([

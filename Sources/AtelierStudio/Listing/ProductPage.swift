@@ -94,13 +94,17 @@ public struct ProductPage: Codable, Sendable, Equatable {
     public var viewerControl: String?
     /// The site's own name, from `og:site_name` or `application-name`, at most 200 characters (decision 801).
     public var siteName: String?
+    /// The page's own summary, from `<meta name="description">`, else `og:description`, at most 1,000 characters: where
+    /// a paint color's page may give its hex or L*a*b* (decision 838). `nil` in pages read before it.
+    public var metaDescription: String?
 
     public init(
         finalURL: String, canonicalURL: String? = nil, title: String = "", jsonLD: [String] = [],
         microdata: [MicrodataItem] = [], arLinks: [String] = [], modelViewers: [ModelViewerLink] = [],
         images: [PageImage] = [], openGraphImages: [String] = [], visibleText: String = "",
         detailsText: String? = nil, selectedControls: [SelectedControl]? = nil, titleBlockText: String? = nil,
-        loadedModels: [String]? = nil, viewerControl: String? = nil, siteName: String? = nil
+        loadedModels: [String]? = nil, viewerControl: String? = nil, siteName: String? = nil,
+        metaDescription: String? = nil
     ) {
         self.finalURL = finalURL
         self.canonicalURL = canonicalURL
@@ -118,6 +122,7 @@ public struct ProductPage: Codable, Sendable, Equatable {
         self.loadedModels = loadedModels.map { Array($0.prefix(20)) }
         self.viewerControl = viewerControl.map { String($0.prefix(200)) }
         self.siteName = siteName.map { String($0.prefix(200)) }
+        self.metaDescription = metaDescription.map { String($0.prefix(1000)) }
     }
 
     /// A reading decoded from the reading script's JSON. A lone surrogate escape (`\ud83d` with no partner), which an
