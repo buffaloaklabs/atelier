@@ -239,6 +239,17 @@ extension PieceModelNormalizer {
         }
     }
 
+    /// The stretch of fitting a model measuring `model` at its turn to `size`, as saving a listing's piece would write
+    /// it (decision 454); `nil` within the bound. The piece sheet asks before saving, so a piece is never saved linked
+    /// to a model its size refuses (decision 835).
+    public static func stretch(from model: ItemSize, to size: ItemSize) -> Stretch? {
+        var fit = SIMD3<Double>(1, 1, 1)
+        let extent = SIMD3(model.width, model.height, model.depth)
+        let wanted = SIMD3(size.width, size.height, size.depth)
+        for axis in 0..<3 where extent[axis] > 1e-9 && wanted[axis] > 0 { fit[axis] = wanted[axis] / extent[axis] }
+        return stretch(of: fit)
+    }
+
     /// The stretch of `fit` (x, y, z scales) when its largest axis scale is more than `maximumStretch` times its
     /// smallest; `nil` within the bound, so a uniform scale, whatever its size, always passes.
     static func stretch(of fit: SIMD3<Double>) -> Stretch? {

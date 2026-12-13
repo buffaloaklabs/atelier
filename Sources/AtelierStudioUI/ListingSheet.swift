@@ -88,6 +88,9 @@
             case .review(let review, let search):
                 reviewLines(review)
                 if let search { modelLine(search) }
+                if let line = ListingSheetText.houseLine(model.listingHousePiece) {
+                    Text(line).font(.callout).fixedSize(horizontal: false, vertical: true)
+                }
             case .offer(let offer, let selected):
                 if let review = state.review { reviewLines(review) }
                 ListingPhotoPicker(offer: offer, selected: selected) { model.selectListingPhoto($0) }
@@ -174,8 +177,14 @@
                         Button("Retry Download") { model.retryPendingGeneration() }
                             .disabled(!pending.canRetry)
                     }
-                    Button(state.entry == nil ? "Add Piece" : "Confirm Fields…") { model.continueToPlacing() }
-                        .keyboardShortcut(.defaultAction)
+                    if state.entry != nil, model.listingHousePiece != nil {
+                        Button("Add as New Piece…") { model.continueToPlacing(asNewPiece: true) }
+                            .help("Your house has this piece already; add another, or a variant, as a piece of its own")
+                    }
+                    Button(ListingSheetText.placeButton(entry: state.entry, housePiece: model.listingHousePiece)) {
+                        model.continueToPlacing()
+                    }
+                    .keyboardShortcut(.defaultAction)
                 case .offer(let offer, let selected):
                     Button("Stop Importing", role: .destructive) { model.cancelListing() }
                     Button("Close") { model.closeListingSheet() }.keyboardShortcut(.cancelAction)
@@ -239,9 +248,9 @@
 
         static func modelLine(_ search: ModelSearch) -> String {
             switch search.result {
-            case .inCatalog: "In your catalog"
+            case .inCatalog: "A model for this product is already saved"
             case .samePageEntry(let entry):
-                "Your catalog has a model from the same page, \(entry.name), perhaps another size or color. Use it only "
+                "A model from the same page is already saved, \(entry.name), perhaps another size or color. Use it only "
                     + "if it is this product."
             case .generatedEarlier: "Generated earlier, downloaded now"
             case .generated: "Generated"
@@ -253,6 +262,23 @@
             case .offerGeneration(let offer): "Generate from this photo (\(offer.estimate.words))"
             case .none(let reason): "No model: \(reason)"
             }
+        }
+
+        /// Whether the house has the product as a piece, and whether that piece has the model (decision 835); `nil`
+        /// when no piece is linked to the model found.
+        static func houseLine(_ piece: Piece?) -> String? {
+            guard let piece else { return nil }
+            return piece.modelFile == nil
+                ? "Your house has this piece, \(piece.name), without the model. Placing adds the model to it."
+                : "Your house has this piece, \(piece.name), with the model."
+        }
+
+        /// The review's button on: Add Piece without a model; with one, Open Piece for a piece the house has with
+        /// it, Add Model to Piece… for one without, else Confirm Fields… (decision 835).
+        static func placeButton(entry: CatalogEntry?, housePiece: Piece?) -> String {
+            guard entry != nil else { return "Add Piece" }
+            guard let housePiece else { return "Confirm Fields…" }
+            return housePiece.modelFile == nil ? "Add Model to Piece…" : "Open Piece"
         }
 
         static func footer(_ offer: GenerationOffer) -> String {

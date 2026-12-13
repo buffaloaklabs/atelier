@@ -6,6 +6,19 @@ import Foundation
 public enum ListingNotes {
     /// What the parser, the search and the preparer say of a page that lists no model.
     public static let noPageModel = "The page has no 3D model."
+    /// What the parser says when it clicked a page's viewer control, such as "View in 3D", and no model arrived.
+    public static func viewerGaveNoModel(_ control: String) -> String {
+        "Drawing Room clicked the page's \"\(control)\" button and no model arrived."
+    }
+
+    /// Whether `note` says the page gave no model: true, but misleading beside a model found by another route, such
+    /// as the catalog (decisions 614 and 835).
+    public static func saysPageHasNoModel(_ note: String) -> Bool {
+        note == noPageModel
+            || (note.hasPrefix("Drawing Room clicked the page's \"")
+                && note.hasSuffix("\" button and no model arrived."))
+    }
+
     /// What the model line says of a model IKEA's 3D viewer gave (decision 597).
     public static let fromIKEAViewer = "From IKEA's 3D viewer"
 
@@ -31,12 +44,13 @@ public enum ListingNotes {
     }
 
     /// `review`'s notes and `search`'s, each once, since both may say the same thing; with a model found, a note that
-    /// the page has none is left out, since it reads as a failure beside the model (decision 614).
+    /// the page has none, or that its viewer gave none, is left out, since it reads as a failure beside the model
+    /// (decisions 614 and 835).
     public static func shown(review: ListingReview?, search: ModelSearch?) -> [String] {
         var seen: Set<String> = []
         let found = search?.entry != nil
         return ((review?.notes ?? []) + (search?.notes ?? [])).filter { note in
-            if found && note == noPageModel { return false }
+            if found && saysPageHasNoModel(note) { return false }
             return seen.insert(note).inserted
         }
     }

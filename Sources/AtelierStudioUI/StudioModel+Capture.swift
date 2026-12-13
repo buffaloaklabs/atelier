@@ -65,12 +65,29 @@
             /// as saving fills them (decision 681). `nil` off a listing, whose model keeps its own size.
             func pieceSize(for placing: Placing) -> ItemSize? {
                 guard listing != nil else { return nil }
-                let measured = placing.size
                 let form = returnTo?.form
-                return ItemSize(
-                    width: form?.meters(.width) ?? measured.width, depth: form?.meters(.depth) ?? measured.depth,
-                    height: form?.meters(.height) ?? measured.height)
+                return StudioModel.listingSize(
+                    width: form?.meters(.width), depth: form?.meters(.depth), height: form?.meters(.height),
+                    model: placing.size)
             }
+        }
+
+        /// A listing's piece size: the page's width, depth and height where it gives them, and the model's measure
+        /// elsewhere, scaled evenly by how the given ones scale the model (their geometric mean), since a generated
+        /// model is not to scale (decision 835). A page that gave only a bed's 38-inch height once left the generated
+        /// model's 1 m length beside it, a stretch that saving refused after the piece was written.
+        nonisolated static func listingSize(width: Double?, depth: Double?, height: Double?, model: ItemSize)
+            -> ItemSize
+        {
+            let ratios = [(width, model.width), (depth, model.depth), (height, model.height)].compactMap {
+                given, measured -> Double? in
+                guard let given, given > 0, measured > 1e-9 else { return nil }
+                return given / measured
+            }
+            let scale = ratios.isEmpty ? 1 : exp(ratios.map { log($0) }.reduce(0, +) / Double(ratios.count))
+            return ItemSize(
+                width: width ?? model.width * scale, depth: depth ?? model.depth * scale,
+                height: height ?? model.height * scale)
         }
 
         /// A model imported for the piece sheet, attached when the piece is saved (decision 427).
@@ -142,7 +159,7 @@
         }
 
         /// The piece sheet closed without stopping its extraction's bookkeeping, as the capture takes its place.
-        private func closePieceSheetForCapture() {
+        func closePieceSheetForCapture() {
             extractionTask?.cancel()
             extractionTask = nil
             pieceSheet = nil
@@ -363,23 +380,24 @@
                 captureSheet = nil
                 capturePreview = nil
                 if var listing = sheet.listing {
-                    // The owner's turn and the outline in the turned frame go back to the catalog entry.
+                    // The owner's turn and the outline in the turned frame go back to the catalog entry once the
+                    // piece is saved, never before (decision 835).
                     listing.yawDegrees = placing.yawDegrees
                     pending.listing = listing
-                    if let catalog = listingServices?.catalog {
-                        let bounds = pending.outlineBounds.map { (min: $0.min, max: $0.max) }
-                        StudioModel.saveFront(
-                            listing, yaw: placing.yawDegrees, outline: pending.outline, bounds: bounds, catalog: catalog
-                        )
-                    }
                 }
                 var state = sheet.returnTo ?? PieceSheetState(pieceID: nil, form: PieceForm(unit: preferredPieceUnit))
                 if state.pieceID == nil {
                     let unit = state.form.unit
-                    // A page's dimensions stand over the model's measure, which the piece's size then scales.
+                    // A page's dimensions stand over the model's measure, which the piece's size then scales; a size
+                    // the page did not give is the model's scaled as the given ones scale it (decision 835).
+                    let size =
+                        pending.listing == nil
+                        ? pending.size
+                        : StudioModel.listingSize(
+                            width: state.form.meters(.width), depth: state.form.meters(.depth),
+                            height: state.form.meters(.height), model: pending.size)
                     for (field, value) in [
-                        (PieceForm.Field.width, pending.size.width), (.depth, pending.size.depth),
-                        (.height, pending.size.height),
+                        (PieceForm.Field.width, size.width), (.depth, size.depth), (.height, size.height),
                     ] where pending.listing == nil || state.form.text(field).isEmpty {
                         state.form.set(field, to: PieceForm.format(value, in: unit))
                     }
@@ -466,7 +484,7 @@
                     }
                 }
                 // A listing's house copies are the entry's models turned and scaled to the piece's size (decision 439).
-                let copies: (working: URL, full: URL?)
+                let copies: (working: URL, full: URL?, fullProblem: String?)
                 do throws(PieceModelNormalizeError) {
                     copies = try StudioModel.scaledCopies(of: listing, size: piece.size, into: pending.workFolder)
                 } catch {
@@ -478,9 +496,16 @@
                 let shape = try? PieceModelCheck.shape(modelAt: copies.working)
                 scaled.outline = shape.flatMap { PlanOutline.trace(triangles: $0.triangles) }
                 scaled.outlineBounds = shape.map { PendingModel.BoundsBox(min: $0.bounds.min, max: $0.bounds.max) }
-                return StudioModel.attach(scaled, to: piece.id, in: catalog)
+                let attached = StudioModel.attach(scaled, to: piece.id, in: catalog)
+                if attached == nil, let problem = copies.fullProblem {
+                    return "The model was attached to \(piece.id), but not its full-detail model (\(problem))."
+                }
+                return attached
             }.value
+            // A model that did not attach, or attached without its full-detail model, is said in the piece's sheet
+            // until a model attaches again, as well as in the notice (decision 835).
             if let outcome { notice = Notice(message: outcome) }
+            attachProblems[piece.id] = outcome
             reloadPieces(readingPlacements: false)
             await waitForModelChecks()
         }

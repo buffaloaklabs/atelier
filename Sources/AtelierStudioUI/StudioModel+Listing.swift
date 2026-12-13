@@ -756,12 +756,42 @@
             return state
         }
 
+        /// The house's piece linked to catalog entry `entryID`, one without a model first, so an import gives it the
+        /// model; `nil` when none links it (decision 835).
+        func housePiece(linkedTo entryID: String) -> Piece? {
+            let linked = pieces.filter { $0.catalogEntryID == entryID }
+            return linked.first { $0.modelFile == nil } ?? linked.first
+        }
+
+        /// The house's piece linked to the open import's entry, which the review names (decision 835).
+        var listingHousePiece: Piece? {
+            listingSheet?.entry.flatMap { housePiece(linkedTo: $0.id) }
+        }
+
         /// Confirm Fields…: with a model, the capture sheet's placing step over the entry's models at its turn,
         /// finished first to the page's selection (mirrored to the hand chosen; decision 545); without one, the piece
-        /// sheet with the proposal. The row shows Placing… until the piece is saved or the sheets are canceled.
-        func continueToPlacing() {
+        /// sheet with the proposal. The row shows Placing… until the piece is saved or the sheets are canceled. When the
+        /// house already has a piece linked to the entry (decision 835), the default makes no second piece: one with
+        /// its model opens, and one without it is the piece the placing step returns to, so saving gives it the model,
+        /// finished to that piece's own selection. `asNewPiece` (Add as New Piece) makes a new piece regardless, for a
+        /// second of the same product or a variant reached through the same page's entry.
+        func continueToPlacing(asNewPiece: Bool = false) {
             guard let sheet = listingSheet else { return }
-            let returnTo = pieceSheetProposing(sheet)
+            let linked = asNewPiece ? nil : sheet.entry.flatMap { housePiece(linkedTo: $0.id) }
+            if let linked, linked.modelFile != nil {
+                openLinkedPiece(linked.id, from: sheet)
+                return
+            }
+            var returnTo = pieceSheetProposing(sheet)
+            if let linked {
+                var existing = pieceSheetState(for: linked)
+                existing.listingRowID = sheet.id
+                existing.queuedListingID = sheet.queuedID
+                existing.selection = linked.selection ?? sheet.review?.listing.selection
+                returnTo = existing
+            }
+            // The mirror and finishes follow the piece's own selection when it has one (decision 835).
+            let selection = linked?.selection ?? sheet.review?.listing.selection
             let id = sheet.id
             openListingRowID = nil
             updateListingRow(id) {
@@ -769,20 +799,55 @@
                 $0.phase = .placing
             }
             let services = listingRowServices[id] ?? listingServices
-            guard let entry = sheet.entry, let services, let working = services.catalog.modelURL(for: entry) else {
+            guard let entry = sheet.entry, let services, services.catalog.modelURL(for: entry) != nil else {
                 pieceSheet = returnTo
                 return
             }
+            placeSavedModel(
+                entry, services: services, returnTo: returnTo, workFolder: sheet.workFolder, selection: selection,
+                listing: sheet.review?.listing)
+        }
+
+        /// The import's product is a piece the house has with its model: the import ends, its waiting page with it,
+        /// and the piece opens (decision 835).
+        private func openLinkedPiece(_ pieceID: String, from row: ListingRow) {
+            openListingRowID = nil
+            if let queued = row.queuedID { removeWaitingListing(queued) }
+            endListingRow(row.id)
+            openPiece(pieceID)
+        }
+
+        /// Use the Saved Model… in the sheet of a piece linked to a catalog entry whose model it lacks (decision 835):
+        /// the placing step over the entry's model, returning to the piece's sheet, whose Save attaches it.
+        func useSavedModel() {
+            guard canImportCapture, let state = pieceSheet, let id = state.pieceID, state.pendingModel == nil,
+                let entry = state.savedModel, let services = listingServices,
+                services.catalog.modelURL(for: entry) != nil
+            else { return }
+            let piece = pieces.first { $0.id == id }
+            closePieceSheetForCapture()
+            let folder = StudioModel.newListingFolder()
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            placeSavedModel(
+                entry, services: services, returnTo: state, workFolder: folder, selection: piece?.selection,
+                listing: nil)
+        }
+
+        /// Opens the placing step over catalog entry `entry`'s models, finished to `selection`, returning to
+        /// `returnTo`.
+        private func placeSavedModel(
+            _ entry: CatalogEntry, services: ListingServices, returnTo: PieceSheetState, workFolder: URL,
+            selection: ProductSelection?, listing: ProductListing?
+        ) {
+            guard let working = services.catalog.modelURL(for: entry) else { return }
             let full = services.catalog.fullModelURL(for: entry)
-            let selection = sheet.review?.listing.selection
-            let kind = returnTo.form.kind
             let attachment = ListingAttachment(
                 entryID: entry.id, sourceWorking: working, sourceFull: full, yawDegrees: entry.frontTurnDegrees,
                 originalWorking: working, originalFull: full, frontTurnDegrees: entry.frontTurnDegrees,
-                selection: selection, modelHand: entry.modelHand, kind: kind, entry: entry,
-                listing: sheet.review?.listing)
+                selection: selection, modelHand: entry.modelHand, kind: returnTo.form.kind, entry: entry,
+                listing: listing)
             captureSheet = CaptureSheetState(
-                source: .model(working), phase: .finishing, returnTo: returnTo, workFolder: sheet.workFolder,
+                source: .model(working), phase: .finishing, returnTo: returnTo, workFolder: workFolder,
                 listing: attachment)
             refinishPlacingModel(mirror: nil, parts: attachment.parts, yaw: Self.startingYaw(for: entry))
         }
@@ -906,20 +971,24 @@
         /// scaled to `size`, into `folder` (decision 439).
         nonisolated static func scaledCopies(
             of attachment: ListingAttachment, size: ItemSize, into folder: URL
-        ) throws(PieceModelNormalizeError) -> (working: URL, full: URL?) {
+        ) throws(PieceModelNormalizeError) -> (working: URL, full: URL?, fullProblem: String?) {
             let working = folder.appending(path: "listing-piece.usdz")
             _ = try PieceModelNormalizer.write(
                 modelAt: attachment.sourceWorking, turnedBy: attachment.yawDegrees, scaledTo: size, to: working)
             var full: URL?
+            var fullProblem: String?
             if let source = attachment.sourceFull {
                 let target = folder.appending(path: "listing-piece-full.usdz")
-                if (try? PieceModelNormalizer.write(
-                    modelAt: source, turnedBy: attachment.yawDegrees, scaledTo: size, to: target)) != nil
-                {
+                do throws(PieceModelNormalizeError) {
+                    _ = try PieceModelNormalizer.write(
+                        modelAt: source, turnedBy: attachment.yawDegrees, scaledTo: size, to: target)
                     full = target
+                } catch {
+                    // Said, not dropped in silence (decision 835).
+                    fullProblem = error.description
                 }
             }
-            return (working, full)
+            return (working, full, fullProblem)
         }
     }
 #endif
