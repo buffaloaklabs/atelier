@@ -40,9 +40,9 @@
         }
 
         /// A data directory with the made-up ABO folder at `datasets/abo/`.
-        static func dataDirectory(withABO: Bool = true) throws -> URL {
+        static func dataDirectory(withABO: Bool = true, extra: [SyntheticABOFolder.Listing] = []) throws -> URL {
             let data = try temporaryDirectory()
-            if withABO { try SyntheticABOFolder.write(listings(), to: data.appending(path: "datasets/abo")) }
+            if withABO { try SyntheticABOFolder.write(listings() + extra, to: data.appending(path: "datasets/abo")) }
             return data
         }
 
@@ -191,6 +191,59 @@
             #expect(imported.outputText.contains("20 of 20 in the pilot"), "\(imported.outputText)")
             _ = try await BakeoffCommandSupport.run(["page", "--set", "rest"], data: data)
             #expect(FileManager.default.fileExists(atPath: folder.page("rest").path))
+        }
+
+        /// The top-up as the commands run it (decision 856): drawn outside the sample with its photos, refused again
+        /// without --replace, its own page, and its labels imported beside the sample's.
+        @Test func topUpDrawsAPageAndImports() async throws {
+            // Made-up rustic dressers, a kind the sample does not draw, for the top-up to find.
+            let dressers = (0..<8).map {
+                SyntheticABOFolder.Listing(
+                    itemID: String(format: "B0MADEDR%02d", $0), name: "Made-Up Dresser No. \($0)",
+                    productType: "DRESSER", styles: ["Rustic"])
+            }
+            let data = try BakeoffCommandSupport.dataDirectory(extra: dressers)
+            defer { try? FileManager.default.removeItem(at: data) }
+            await #expect(throws: ExitCode(2)) {
+                _ = try await BakeoffCommandSupport.run(["topup"], data: data)
+            }
+            _ = try await BakeoffCommandSupport.run(["sample"], data: data)
+            let folder = BakeoffFolder(dataDirectory: data)
+            await #expect(throws: ExitCode(2)) {
+                _ = try await BakeoffCommandSupport.run(["page", "--set", "topup"], data: data)
+            }
+            let sampleBefore = try Data(contentsOf: folder.sample)
+            let drawn = try await BakeoffCommandSupport.run(["topup", "--seed", "3"], data: data)
+            #expect(!drawn.outputText.contains("Made-Up"), "\(drawn.outputText)")
+            #expect(!drawn.outputText.contains("B0MADE"), "\(drawn.outputText)")
+            #expect(drawn.outputText.contains("japandi: "), "\(drawn.outputText)")
+            let topUp = try BakeoffTopUp.load(folder)
+            #expect(topUp.seed == 3)
+            #expect(topUp.products.filter { $0.profileID == "rustic" }.count == 6)
+            #expect(try Data(contentsOf: folder.sample) == sampleBefore)
+            let sampled = Set(try BakeoffSample.load(folder).products.map(\.listing.itemID))
+            for product in topUp.products {
+                #expect(!sampled.contains(product.listing.itemID))
+                #expect(FileManager.default.fileExists(atPath: folder.photo(of: product.listing).path))
+            }
+            let topUpBefore = try Data(contentsOf: folder.topUp)
+            await #expect(throws: ExitCode(2)) {
+                _ = try await BakeoffCommandSupport.run(["topup", "--seed", "4"], data: data)
+            }
+            #expect(try Data(contentsOf: folder.topUp) == topUpBefore)
+            _ = try await BakeoffCommandSupport.run(["page", "--set", "topup"], data: data)
+            let html = try String(contentsOf: folder.page("topup"), encoding: .utf8)
+            #expect(html.contains("Label the top-up set"))
+            let export = topUp.products.map {
+                LabelExport(
+                    itemID: $0.listing.itemID, bestFit: "japandi", taste: .neutral, notes: "",
+                    labeledAt: Date(timeIntervalSince1970: 1_796_000_000))
+            }
+            let file = data.appending(path: "labels.json")
+            try ContractCoding.encoder.encode(export).write(to: file)
+            let imported = try await BakeoffCommandSupport.run(["import-labels", file.path], data: data)
+            #expect(
+                imported.outputText.contains("\(topUp.products.count) added, 0 replaced"), "\(imported.outputText)")
         }
 
         /// `bakeoff judge` against a scripted `pcc`, then the attribute check's page over its run (decision 786).

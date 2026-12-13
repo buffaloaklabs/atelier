@@ -151,7 +151,8 @@ public enum BakeoffLabelsError: Error, Equatable, CustomStringConvertible {
         switch self {
         case .unreadable(let path, let reason): "The labels at \(path) cannot be read: \(reason)"
         case .unknownProduct(let itemID):
-            "The labels name \(itemID), which is not in the sample; were they exported from another sample's page?"
+            "The labels name \(itemID), which is not in the sample or the top-up; were they exported from another "
+                + "sample's page?"
         case .unknownProfile(let id): "The labels name the profile '\(id)', which is not loaded."
         }
     }
@@ -177,10 +178,11 @@ public enum BakeoffLabels {
     }
 
     /// Imports the page's export at `url` into `folder`'s labels. Refuses the whole file, writing nothing, when it does
-    /// not read or names a product outside `sample`, or a best fit outside `profileIDs`. An also fits outside `profileIDs` is kept and listed in the summary's
+    /// not read or names a product outside `sample` and `topUp` (decision 856), or a best fit outside `profileIDs`. An also fits outside `profileIDs` is kept and listed in the summary's
     /// `unknownAlsoFits`, since it is secondary and the profile may yet be merged.
     public static func `import`(
-        from url: URL, into folder: BakeoffFolder, sample: BakeoffSample, profileIDs: Set<String>
+        from url: URL, into folder: BakeoffFolder, sample: BakeoffSample, topUp: BakeoffTopUp? = nil,
+        profileIDs: Set<String>
     ) throws(BakeoffLabelsError) -> ImportSummary {
         let entries: [LabelExport]
         do {
@@ -188,7 +190,7 @@ public enum BakeoffLabels {
         } catch {
             throw .unreadable(path: url.path, reason: String(describing: error))
         }
-        let sampled = Set(sample.products.map(\.listing.itemID))
+        let sampled = Set((sample.products + (topUp?.sampleProducts ?? [])).map(\.listing.itemID))
         for entry in entries {
             guard sampled.contains(entry.itemID) else { throw .unknownProduct(itemID: entry.itemID) }
             // The page writes "none" for None of these; a taste mark without a best fit is a damaged file.

@@ -25,6 +25,8 @@ public enum BakeoffSet: String, Codable, Sendable, CaseIterable {
     case `repeat`
     /// The 120 the labeling page shows, by `labelOrder`, so the page can reveal the judge's best fit (decision 832).
     case labeling
+    /// The top-up's products, `topup.json`, by `labelOrder`, so its page can reveal the judge's best fit (decision 856).
+    case topup
 
     /// How many of the sample `repeat` judges.
     public static let repeatCount = 40

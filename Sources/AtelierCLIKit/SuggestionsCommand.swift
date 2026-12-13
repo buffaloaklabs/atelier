@@ -31,7 +31,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 suggestions/bakeoff/. Nothing from ABO reaches the studio or the catalog (decision 780).
                 """,
             subcommands: [
-                Count.self, Sample.self, Page.self, ImportLabels.self, Prints.self, Judge.self, Report.self,
+                Count.self, Sample.self, TopUp.self, Page.self, ImportLabels.self, Prints.self, Judge.self, Report.self,
                 Synthesize.self,
             ]
         )
@@ -44,6 +44,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             switch command {
             case let count as Count: try count.execute(console: console)
             case let sample as Sample: try sample.execute(console: console)
+            case let topUp as TopUp: try topUp.execute(console: console)
             case let page as Page: try page.execute(console: console)
             case let importLabels as ImportLabels: try importLabels.execute(console: console)
             case let judge as Judge: try await judge.execute(console: console)
@@ -89,6 +90,16 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             } catch {
                 console.error(error.description)
                 throw ExitCode(2)
+            }
+        }
+
+        /// The top-up in `folder`, nil when none is drawn; exit 1 when it does not read.
+        static func topUp(_ folder: BakeoffFolder, console: Console) throws -> BakeoffTopUp? {
+            do {
+                return try BakeoffTopUp.loadIfDrawn(folder)
+            } catch {
+                console.error("The top-up at \(folder.topUp.path) does not read: \(error.localizedDescription)")
+                throw ExitCode(1)
             }
         }
 
@@ -220,6 +231,78 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             }
         }
 
+        /// `atelier suggestions bakeoff topup`.
+        public struct TopUp: AsyncParsableCommand {
+            public static let configuration = CommandConfiguration(
+                commandName: "topup",
+                abstract: "Draw the top-up set for the styles the labeling set barely covered, and copy its photos.",
+                discussion: """
+                    Draws about 56 products outside the sample, from the listings the sample may draw, by each style's \
+                    words in ABO's style, name, keywords and bullets (decision 856): six each of Japandi, \
+                    Scandinavian, Coastal, Retro, Rustic, Industrial, Eclectic and Bohemian, and Minimalist, five Art \
+                    Deco and three Mediterranean. Writes suggestions/bakeoff/topup.json and copies each photo into \
+                    photos/; prints counts only. The sample and the labels are left as they are. Refuses to replace \
+                    an existing top-up without --replace, since the owner's labels key on it. Exit 0; 1 when ABO or a \
+                    photo does not read; 2 when there is no ABO folder or sample, or a top-up exists.
+                    """
+            )
+
+            @Option(help: "The seed the top-up is drawn with.")
+            var seed: UInt64 = BakeoffTopUp.defaultSeed
+
+            @Flag(help: "Replace an existing top-up, which the owner's labels key on.")
+            var replace = false
+
+            public init() {}
+
+            public func run() async throws { try execute(console: .standard) }
+
+            func execute(console: Console) throws {
+                let folder = Bakeoff.folder
+                let sample = try Bakeoff.sample(folder, console: console)
+                if !replace, FileManager.default.fileExists(atPath: folder.topUp.path) {
+                    console.error(
+                        "\(folder.topUp.path) exists, and the owner's labels key on it. Pass --replace to draw "
+                            + "another.")
+                    throw ExitCode(2)
+                }
+                let listings = try Bakeoff.listings(folder, console: console)
+                let topUp = BakeoffTopUp.draw(from: listings, excluding: sample, seed: seed)
+                #if os(macOS)
+                    guard let photoRoot = ABOBakeoffReader.photoRoot(abo: folder.abo) else {
+                        console.error("No images are under \(folder.abo.path)/images.")
+                        throw ExitCode(2)
+                    }
+                    do {
+                        try FileManager.default.createDirectory(at: folder.photos, withIntermediateDirectories: true)
+                        for listing in topUp.products.map(\.listing) {
+                            guard let path = listing.photoPath else { continue }
+                            let target = folder.photo(of: listing)
+                            try? FileManager.default.removeItem(at: target)
+                            try FileManager.default.copyItem(at: photoRoot.appending(path: path), to: target)
+                        }
+                        try folder.write(topUp, to: folder.topUp)
+                    } catch {
+                        console.error("The top-up could not be written: \(error.localizedDescription)")
+                        throw ExitCode(1)
+                    }
+                #endif
+                console.output("Seed \(seed): \(topUp.products.count) products.")
+                for quota in BakeoffTopUp.quotas {
+                    let products = topUp.products.filter { $0.profileID == quota.profileID }
+                    var kinds: [String: Int] = [:]
+                    for product in products { kinds[product.kind.rawValue, default: 0] += 1 }
+                    let byKind = kinds.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }
+                        .joined(separator: ", ")
+                    console.output(
+                        "  \(quota.profileID): \(products.count) of \(quota.count), "
+                            + "\(products.filter(\.styleTagged).count) by ABO's style (\(byKind.isEmpty ? "none" : byKind))"
+                    )
+                }
+                console.output("Wrote \(folder.topUp.path) and the photos.")
+            }
+        }
+
         /// `atelier suggestions bakeoff page`.
         public struct Page: AsyncParsableCommand {
             public static let configuration = CommandConfiguration(
@@ -230,11 +313,13 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                     their photos and keeps each label in the browser; "Export labels" downloads labels.json for \
                     `bakeoff import-labels`. The pilot is the first 20; the rest, the next 100, waits until all 20 \
                     pilot labels are imported; labeling is all 120 on one page, the pilot first, sharing the pilot \
-                    page's labels in the browser. Exit 0; 2 without a sample or before the pilot is labeled.
+                    page's labels in the browser; topup is the top-up's products on a page of their own (decision \
+                    856). Exit 0; 2 without a sample, before the pilot is labeled or, for topup, before \
+                    `bakeoff topup`.
                     """
             )
 
-            @Option(help: "The set: pilot, rest, labeling (all 120), or attributes (with --run).")
+            @Option(help: "The set: pilot, rest, labeling (all 120), topup, or attributes (with --run).")
             var set: String = LabelingSet.pilot.rawValue
 
             @Option(help: "The run whose attributes the attributes set checks, or whose best fits a page reveals.")
@@ -250,7 +335,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             func execute(console: Console) throws {
                 guard let labelingSet = LabelingSet(rawValue: set) else {
                     throw ArgumentParser.ValidationError(
-                        "--set must be pilot, rest, labeling or attributes, not '\(set)'.")
+                        "--set must be pilot, rest, labeling, topup or attributes, not '\(set)'.")
                 }
                 let folder = Bakeoff.folder
                 let sample = try Bakeoff.sample(folder, console: console)
@@ -275,8 +360,8 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 } catch {
                     console.error(error.description)
                     switch error {
-                    case .pilotNotLabeled, .runNotJudged, .vocabularyChanged: throw ExitCode(2)
-                    case .unwritable: throw ExitCode(1)
+                    case .pilotNotLabeled, .runNotJudged, .vocabularyChanged, .topUpNotDrawn: throw ExitCode(2)
+                    case .unwritable, .unreadable: throw ExitCode(1)
                     }
                 }
             }
@@ -290,7 +375,8 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 discussion: """
                     Keeps the newer label of each product and every earlier label the file lacks, in \
                     suggestions/bakeoff/labels.json; prints how many were added, replaced and unchanged. Refuses the \
-                    whole file when it names a product outside the sample or a profile that is not loaded. Exit 0; 1 \
+                    whole file when it names a product outside the sample and the top-up, or a profile that is not \
+                    loaded. Exit 0; 1 \
                     when it is refused; 2 without a sample.
                     """
             )
@@ -305,10 +391,11 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             func execute(console: Console) throws {
                 let folder = Bakeoff.folder
                 let sample = try Bakeoff.sample(folder, console: console)
+                let topUp = try Bakeoff.topUp(folder, console: console)
                 let profiles = try Bakeoff.profiles(console: console)
                 do throws(BakeoffLabelsError) {
                     let summary = try BakeoffLabels.import(
-                        from: URL(fileURLWithPath: file), into: folder, sample: sample,
+                        from: URL(fileURLWithPath: file), into: folder, sample: sample, topUp: topUp,
                         profileIDs: Set(profiles.map(\.id)))
                     let labels = (try? BakeoffLabels.load(folder)) ?? [:]
                     let pilot = sample.products.filter {
@@ -340,7 +427,8 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                     Arms: photo-and-text and text-only run on pcc, through the signed CLI (`just suggestions …`); \
                     on-device runs on the on-device model. Sets: sample (the 240), throughput (the unlabeled set), \
                     repeat (the sample's first 40, judged again at least 20 hours after the arm's sample run \
-                    ended) and labeling (the labeling page's 120, whose best fits `page --run` reveals). Each call \
+                    ended), labeling (the labeling page's 120, whose best fits `page --run` reveals) and topup (the \
+                    top-up's products, decision 856). Each call \
                     is a line in suggestions/bakeoff/runs/<name>/calls.jsonl and each judgment in \
                     judgments.jsonl; the ledger gets one summary per run of the command. A throttle waits 60 s, \
                     doubling to 960 s, and three in a row at 960 s stop the pass; run it again with the same name to \
@@ -357,7 +445,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
             @Option(help: "The model: pcc, or on-device for the on-device arm.")
             var model: String
 
-            @Option(help: "The set: sample, throughput, repeat or labeling.")
+            @Option(help: "The set: sample, throughput, repeat, labeling or topup.")
             var set: String
 
             @Option(help: "The run's name; the same name resumes it.")
@@ -391,7 +479,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 }
                 guard let set = BakeoffSet(rawValue: set) else {
                     throw ArgumentParser.ValidationError(
-                        "--set must be sample, throughput, repeat or labeling, not '\(self.set)'.")
+                        "--set must be sample, throughput, repeat, labeling or topup, not '\(self.set)'.")
                 }
                 let expected = arm == .onDevice ? "on-device" : "pcc"
                 guard model == expected else {
@@ -412,6 +500,10 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                 let folder = Bakeoff.folder
                 guard FileManager.default.fileExists(atPath: folder.sample.path) else {
                     console.error("There is no sample at \(folder.sample.path) yet; run `bakeoff sample` first.")
+                    throw ExitCode(2)
+                }
+                if set == .topup, !FileManager.default.fileExists(atPath: folder.topUp.path) {
+                    console.error("There is no top-up at \(folder.topUp.path) yet; run `bakeoff topup` first.")
                     throw ExitCode(2)
                 }
                 let profiles = try Bakeoff.profiles(console: console)
@@ -507,8 +599,9 @@ public struct SuggestionsCommand: AsyncParsableCommand {
                     Reads the sample, the owner's labels, every run under suggestions/bakeoff/runs/ and the prints, \
                     and prints the report as Markdown, or writes it to --output. It names no product: only counts, \
                     rates, kinds, profile IDs and run names. Each model arm reads its run with the most judgments, \
-                    named with the prompt version it judged under; --prompt-version reads only runs of that \
-                    version. A run judged under another vocabulary than the \
+                    named with the prompt version it judged under, and with it the arm's top-up run of that version \
+                    with the most judgments, so the labeling set and the top-up are graded together (decision 856); \
+                    --prompt-version reads only runs of that version. A run judged under another vocabulary than the \
                     playbook's is refused unless --allow-vocabulary-change. Exit 0; 2 without a sample or on a \
                     changed vocabulary.
                     """

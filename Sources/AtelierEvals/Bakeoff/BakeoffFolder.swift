@@ -16,6 +16,8 @@ public struct BakeoffFolder: Sendable {
     public var sample: URL { root.appending(path: "sample.json") }
     /// The unlabeled listings of the sustained run, `throughput.json`.
     public var throughput: URL { root.appending(path: "throughput.json") }
+    /// The top-up set for the styles the labeling set barely covered, `topup.json` (decision 856).
+    public var topUp: URL { root.appending(path: "topup.json") }
     /// `bakeoff count`'s counts, `counts.json`.
     public var counts: URL { root.appending(path: "counts.json") }
     /// The sampled listings' photos, `photos/<itemID>.<ext>`.
