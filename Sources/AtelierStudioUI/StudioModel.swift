@@ -567,6 +567,9 @@
         /// The loader the finish sheet reads a paint color's page with when it is not the listing services' own:
         /// `--paint-page`'s saved page (decision 838).
         @ObservationIgnored var paintPageLoader: (any ProductPageLoading)?
+        /// What reads a Nix reading's image for the finish sheet (decision 859): Vision in the app, `--nix-reading`'s
+        /// stand-in in a scripted launch, `nil` in tests unless one sets it, when the image's swatch is sampled.
+        @ObservationIgnored var scanTextReader: (any ScanTextReading)?
         /// Each row's job, services and step under way, which Cancel, the window's close and the quit cancel.
         @ObservationIgnored var listingJobs: [UUID: ListingJob] = [:]
         @ObservationIgnored var listingRowServices: [UUID: ListingServices] = [:]

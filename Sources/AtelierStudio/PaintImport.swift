@@ -47,16 +47,7 @@ extension FinishForm {
         var offered: String?
         if let color = paint.color {
             let exact = color.relativeLuminance * 100
-            let computed = Self.text(exact.rounded())
-            let typed = lrv.trimmingCharacters(in: .whitespaces)
-            // Compared as numbers: "16.0" or "16" typed is the computed 16.
-            if typed.isEmpty || Double(typed) == exact.rounded() {
-                form.lrv = computed
-                notes.append("LRV \(computed) is computed from the color.")
-            } else {
-                offered = computed
-                notes.append("Your LRV \(typed) is kept; the color gives \(computed).")
-            }
+            offered = form.takeLRV(from: color, notes: &notes)
             if let page = paint.pageLRV, abs(page - exact) > PaintImport.lrvTolerance {
                 let shown = Self.text(page)
                 if abs(page - color.l) <= 1 {
@@ -68,10 +59,5 @@ extension FinishForm {
         }
         notes.append("The page's color is a screen value, approximate.")
         return PaintImport(form: form, notes: notes, offeredLRV: offered)
-    }
-
-    private static func hundredths(_ color: LabColor) -> LabColor {
-        func round(_ value: Double) -> Double { (value * 100).rounded() / 100 }
-        return LabColor(l: round(color.l), a: round(color.a), b: round(color.b))
     }
 }

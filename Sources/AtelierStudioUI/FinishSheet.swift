@@ -246,9 +246,24 @@
             _ paint: PaintColor, surface: FinishSheetState.Surface, toRow row: String?, floor: inout FinishForm?,
             walls: inout FinishForm?, own: inout [String: FinishForm]
         ) -> PaintImport? {
+            filling({ $0.importing(paint) }, surface: surface, toRow: row, floor: &floor, walls: &walls, own: &own)
+        }
+
+        /// Fills the row's form with what a Nix reading's image or text gave (decision 859), as `importing(_:…)` fills
+        /// it with a page's color; a failure, or a row whose form was cleared meanwhile, takes nothing.
+        static func importing(
+            _ scan: NixScan, surface: FinishSheetState.Surface, toRow row: String?, floor: inout FinishForm?,
+            walls: inout FinishForm?, own: inout [String: FinishForm]
+        ) -> PaintImport? {
+            filling({ $0.importing(scan) }, surface: surface, toRow: row, floor: &floor, walls: &walls, own: &own)
+        }
+
+        private static func filling(
+            _ make: (FinishForm) -> PaintImport?, surface: FinishSheetState.Surface, toRow row: String?,
+            floor: inout FinishForm?, walls: inout FinishForm?, own: inout [String: FinishForm]
+        ) -> PaintImport? {
             func fill(_ form: inout FinishForm?) -> PaintImport? {
-                guard let current = form else { return nil }
-                let made = current.importing(paint)
+                guard let current = form, let made = make(current) else { return nil }
                 form = made.form
                 return made
             }
@@ -305,6 +320,15 @@
                         takePageAddress: {
                             defer { model.finishSheet?.pageAddress = nil }
                             return model.finishSheet?.pageAddress
+                        },
+                        readNix: { await model.readNixImage($0) },
+                        importNix: { scan in
+                            FinishSheet.importing(
+                                scan, surface: state.surface, toRow: row, floor: &floor, walls: &walls, own: &own)
+                        },
+                        takeNixImage: {
+                            defer { model.finishSheet?.nixImage = nil }
+                            return model.finishSheet?.nixImage
                         }
                     )
                     // A row's own import notes, reset when another row is selected.
@@ -370,6 +394,16 @@
         var importPaint: (PaintColor) -> PaintImport? = { _ in nil }
         /// The address the sheet was opened to read, taken once.
         var takePageAddress: () -> String? = { nil }
+        /// Reads a Nix reading's image (decision 859): its text, else its swatch.
+        var readNix: (SurfaceImageSource) async -> NixScan = { _ in .failure(.notAnImage) }
+        /// Fills the form's row with what a Nix reading gave, as it stands then.
+        var importNix: (NixScan) -> PaintImport? = { _ in nil }
+        /// The Nix image the sheet was opened to read, taken once.
+        var takeNixImage: () -> SurfaceImageSource? = { nil }
+        @State private var isReadingNix = false
+        @State private var nixNotes: [String] = []
+        @State private var nixProblem: String?
+        @State private var isNixTargeted = false
         @State private var pageAddress = ""
         @State private var isReadingPage = false
         @State private var pageNotes: [String] = []
@@ -382,6 +416,7 @@
         var body: some View {
             Form {
                 if let readPage { paintPage(readPage) }
+                nixReading
                 Picker("Kind", selection: $form.kind) {
                     ForEach(SurfaceKind.allCases, id: \.self) { Text(FinishText.kind($0)).tag($0) }
                 }
@@ -432,9 +467,12 @@
             .formStyle(.columns)
             .task {
                 // `--paint-page`'s address, read once as the sheet shows (decision 838).
-                guard let readPage, let address = takePageAddress() else { return }
-                pageAddress = address
-                await importPage(readPage)
+                if let readPage, let address = takePageAddress() {
+                    pageAddress = address
+                    await importPage(readPage)
+                }
+                // `--nix-reading`'s made-up reading, read once as the sheet shows (decision 859).
+                if let image = takeNixImage() { await readNixImage(image) }
             }
         }
 
@@ -501,11 +539,122 @@
                 pageProblem = nil
                 pageNotes = made.notes
                 offeredLRV = made.offeredLRV
+                nixNotes = []
+                nixProblem = nil
             case .failure(let error):
                 pageProblem = error.description
                 pageNotes = []
                 offeredLRV = nil
             }
+        }
+
+        /// The Nix reading's well, Choose Image… and Paste, and what the last reading said (decision 859): an image of
+        /// a reading, or its text, dropped or pasted.
+        @ViewBuilder private var nixReading: some View {
+            LabeledContent("Nix reading") {
+                HStack(spacing: 6) {
+                    RoundedRectangle(cornerRadius: 5)
+                        .strokeBorder(
+                            isNixTargeted ? colors.accent : colors.border,
+                            style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])
+                        )
+                        .overlay {
+                            if isReadingNix {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                Text("Drop or paste").font(.caption).foregroundStyle(colors.secondaryText)
+                            }
+                        }
+                        .frame(width: 92, height: 22)
+                        .contentShape(Rectangle())
+                        .focusable()
+                        .onPasteCommand(of: [.fileURL, .png, .tiff, .image, .plainText]) { _ in pasteNix() }
+                        .onDrop(of: [.fileURL, .image, .plainText], isTargeted: $isNixTargeted) { providers in
+                            dropNix(providers)
+                        }
+                        .accessibilityLabel("Drop or paste a Nix reading")
+                    Button("Choose Image…") {
+                        let panel = NSOpenPanel()
+                        panel.allowedContentTypes = [.png, .jpeg]
+                        panel.allowsMultipleSelection = false
+                        guard panel.runModal() == .OK, let url = panel.url else { return }
+                        Task { await readNixImage(.file(url)) }
+                    }
+                    .controlSize(.small)
+                    Button("Paste") { pasteNix() }
+                        .controlSize(.small)
+                }
+                .disabled(isReadingNix)
+            }
+            if let nixProblem {
+                Text(nixProblem).font(.caption).foregroundStyle(colors.hard)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(nixNotes, id: \.self) { note($0) }
+        }
+
+        private func dropNix(_ providers: [NSItemProvider]) -> Bool {
+            guard !isReadingNix, let provider = providers.first else { return false }
+            if provider.canLoadObject(ofClass: URL.self) {
+                _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                    guard let url else { return }
+                    Task { @MainActor in await readNixImage(.file(url)) }
+                }
+                return true
+            }
+            if provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                let name = provider.suggestedName
+                provider.loadDataRepresentation(forTypeIdentifier: UTType.image.identifier) { data, _ in
+                    guard let data else { return }
+                    Task { @MainActor in await readNixImage(.data(data, name: name)) }
+                }
+                return true
+            }
+            _ = provider.loadObject(ofClass: String.self) { text, _ in
+                guard let text else { return }
+                Task { @MainActor in readNixText(text) }
+            }
+            return true
+        }
+
+        /// The clipboard's image, else its text.
+        private func pasteNix() {
+            guard !isReadingNix else { return }
+            let board = NSPasteboard.general
+            if let source = SurfaceImageControl.source(from: board) {
+                Task { await readNixImage(source) }
+            } else if let text = board.string(forType: .string) {
+                readNixText(text)
+            }
+        }
+
+        private func readNixImage(_ source: SurfaceImageSource) async {
+            guard !isReadingNix else { return }
+            isReadingNix = true
+            defer { isReadingNix = false }
+            takeNix(await readNix(source))
+        }
+
+        private func readNixText(_ text: String) {
+            switch NixScanReader.read(text.components(separatedBy: .newlines)) {
+            case .success(let reading): takeNix(.reading(reading))
+            case .failure(let error): takeNix(.failure(error))
+            }
+        }
+
+        /// Fills the form with what the reading gave and shows its notes, or shows why it gave nothing.
+        private func takeNix(_ scan: NixScan) {
+            if case .failure(let error) = scan {
+                nixProblem = error.description
+                nixNotes = []
+                return
+            }
+            guard let made = importNix(scan) else { return }
+            nixProblem = nil
+            nixNotes = made.notes
+            offeredLRV = made.offeredLRV
+            pageNotes = []
+            pageProblem = nil
         }
 
         private func note(_ text: String) -> some View {

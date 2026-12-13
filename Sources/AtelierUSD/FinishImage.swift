@@ -7,8 +7,18 @@
     /// A texture's pixels read and written as 8-bit RGBA, rows from the top, in sRGB, through ImageIO.
     public enum FinishImage {
         public static func read(_ url: URL) -> (width: Int, height: Int, rgba: [UInt8])? {
-            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
-                let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width > 0, image.height > 0,
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+            return read(source)
+        }
+
+        /// The pixels of an image's bytes, as a paste hands them over (decision 859).
+        public static func read(data: Data) -> (width: Int, height: Int, rgba: [UInt8])? {
+            guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+            return read(source)
+        }
+
+        private static func read(_ source: CGImageSource) -> (width: Int, height: Int, rgba: [UInt8])? {
+            guard let image = CGImageSourceCreateImageAtIndex(source, 0, nil), image.width > 0, image.height > 0,
                 let space = CGColorSpace(name: CGColorSpace.sRGB)
             else { return nil }
             var pixels = [UInt8](repeating: 0, count: image.width * image.height * 4)

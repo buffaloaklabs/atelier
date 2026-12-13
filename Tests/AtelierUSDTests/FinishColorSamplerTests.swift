@@ -49,4 +49,17 @@ struct FinishColorSamplerTests {
         let rgba = Self.image(width: 40, height: 40) { _, _ in (250, 250, 250) }
         #expect(FinishColorSampler.fabricColor(inPhoto: rgba, width: 40, height: 40) == nil)
     }
+
+    /// A Nix reading's swatch is the median of its top left (decision 859): dark text at the lower left and a mark
+    /// at the lower right are left out, and a few stray pixels inside the region do not move it.
+    @Test func aNixSwatchIsTheMedianOfItsTopLeft() {
+        let (width, height) = (200, 100)
+        let rgba = Self.image(width: width, height: height) { x, y in
+            if y > 70 { return (30, 30, 30) }  // the text and the mark
+            if x < 5 && y < 5 { return (255, 0, 0) }  // a few stray pixels
+            return (0xEC, 0xE9, 0xDF)
+        }
+        #expect(FinishColorSampler.nixSwatchHex(rgba, width: width, height: height) == "ECE9DF")
+        #expect(FinishColorSampler.nixSwatchHex([], width: 0, height: 0) == nil)
+    }
 }

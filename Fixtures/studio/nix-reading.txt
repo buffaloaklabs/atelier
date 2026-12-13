@@ -1,0 +1,4 @@
+#e4ddd0
+88.37, 0.79, 7.12
+nix
+Color Sensor
