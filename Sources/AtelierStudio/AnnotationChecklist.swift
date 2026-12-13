@@ -8,8 +8,8 @@ import Foundation
 /// then the open gaps in `Room.annotationGaps`' order, an open door and the room type carrying MagicPlan's proposal
 /// when there is one (decision 355); then To Measure, each value MagicPlan never had (decision 356), open until
 /// confirmed or corrected, which does not count as a gap; then Answered: the ceiling height (always, never open), the
-/// room type when set, the main entry when set, each door with a swing and each `annotated` wall, opening and fixed
-/// feature.
+/// room type when set, the main entry when set, each door with a swing, each passage (so it can be made a door; decision
+/// 862, never a gap) and each `annotated` wall, opening and fixed feature.
 public struct AnnotationChecklist: Sendable, Equatable {
     public enum Editor: Sendable, Equatable {
         /// Through `setRoomType`, not a `RoomAnswer`.
@@ -241,13 +241,15 @@ public struct AnnotationChecklist: Sendable, Equatable {
                     subject: main, isOpen: false, group: .answered, proposal: nil))
         }
         for opening in room.openings {
-            if opening.isDoor, opening.swing != nil {
+            // A passage is listed with the doors, so its kind can be changed (decision 862); it is no gap.
+            if (opening.isDoor && opening.swing != nil) || opening.kind == .passage {
                 rows.append(
                     Row(
                         id: opening.id, title: opening.id, detail: DoorText.describe(opening),
                         editor: .door(openingID: opening.id), subject: opening.id, isOpen: false, group: .answered,
                         proposal: nil))
-            } else if !opening.isDoor, opening.origin == .annotated {
+            }
+            if !opening.isDoor, opening.origin == .annotated {
                 rows.append(
                     Row(
                         id: "confirm-\(opening.id)", title: opening.id,
