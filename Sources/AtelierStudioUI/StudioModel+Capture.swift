@@ -380,15 +380,10 @@
                 captureSheet = nil
                 capturePreview = nil
                 if var listing = sheet.listing {
-                    // The owner's turn and the outline in the turned frame go back to the catalog entry.
+                    // The owner's turn and the outline in the turned frame go back to the catalog entry once the
+                    // piece is saved, never before (decision 835).
                     listing.yawDegrees = placing.yawDegrees
                     pending.listing = listing
-                    if let catalog = listingServices?.catalog {
-                        let bounds = pending.outlineBounds.map { (min: $0.min, max: $0.max) }
-                        StudioModel.saveFront(
-                            listing, yaw: placing.yawDegrees, outline: pending.outline, bounds: bounds, catalog: catalog
-                        )
-                    }
                 }
                 var state = sheet.returnTo ?? PieceSheetState(pieceID: nil, form: PieceForm(unit: preferredPieceUnit))
                 if state.pieceID == nil {
@@ -489,7 +484,7 @@
                     }
                 }
                 // A listing's house copies are the entry's models turned and scaled to the piece's size (decision 439).
-                let copies: (working: URL, full: URL?)
+                let copies: (working: URL, full: URL?, fullProblem: String?)
                 do throws(PieceModelNormalizeError) {
                     copies = try StudioModel.scaledCopies(of: listing, size: piece.size, into: pending.workFolder)
                 } catch {
@@ -501,9 +496,16 @@
                 let shape = try? PieceModelCheck.shape(modelAt: copies.working)
                 scaled.outline = shape.flatMap { PlanOutline.trace(triangles: $0.triangles) }
                 scaled.outlineBounds = shape.map { PendingModel.BoundsBox(min: $0.bounds.min, max: $0.bounds.max) }
-                return StudioModel.attach(scaled, to: piece.id, in: catalog)
+                let attached = StudioModel.attach(scaled, to: piece.id, in: catalog)
+                if attached == nil, let problem = copies.fullProblem {
+                    return "The model was attached to \(piece.id), but not its full-detail model (\(problem))."
+                }
+                return attached
             }.value
+            // A model that did not attach, or attached without its full-detail model, is said in the piece's sheet
+            // until a model attaches again, as well as in the notice (decision 835).
             if let outcome { notice = Notice(message: outcome) }
+            attachProblems[piece.id] = outcome
             reloadPieces(readingPlacements: false)
             await waitForModelChecks()
         }

@@ -208,6 +208,128 @@
             #expect(model.pieces.count == before)
         }
 
+        /// Add as New Piece… makes a second piece even when the house has one linked to the entry, and leaves the
+        /// linked piece as it was.
+        @Test func addAsNewPieceMakesASecondPiece() async throws {
+            let (model, _, entry) = try await cataloged()
+            let bare = try linkedPiece(to: entry, in: model)
+            try await open(model)
+            model.continueToPlacing(asNewPiece: true)
+            #expect(model.captureSheet?.returnTo?.pieceID == nil)
+            try await finishPlacing(model)
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            let linked = model.pieces.filter { $0.catalogEntryID == entry.id }
+            #expect(linked.count == 2)
+            #expect(model.pieces.first { $0.id == bare.id }?.modelFile == nil)
+        }
+
+        /// Add Model to Piece… finishes the model to the piece's own selection, not the page's.
+        @Test func theLinkedPiecesSelectionIsTheOneFinished() async throws {
+            let (model, _, entry) = try await cataloged()
+            let bare = try linkedPiece(to: entry, in: model)
+            let own = ProductSelection(
+                options: [SelectedOption(name: "Made-up cover", value: "Made-Up Moss", role: .fabric)],
+                handedness: nil, variantSKU: nil, variantURL: nil, sources: [.controls])
+            var piece = bare
+            piece.selection = own
+            try PieceCatalog(house: house).update(piece)
+            model.reloadPieces(readingPlacements: false)
+            try await open(model)
+            model.continueToPlacing()
+            #expect(model.captureSheet?.listing?.selection == own)
+            #expect(model.captureSheet?.returnTo?.selection == own)
+        }
+
+        /// A piece deleted while its sheet was open is not added again silently: Save says so, and the next Save adds
+        /// it as a new piece.
+        @Test func aPieceDeletedMeanwhileIsOfferedAsNew() async throws {
+            let (model, _, entry) = try await cataloged()
+            let bare = try linkedPiece(to: entry, in: model)
+            try await open(model)
+            model.continueToPlacing()
+            try await finishPlacing(model)
+            try PieceCatalog(house: house).remove(bare.id)
+            #expect(throws: PieceCatalogError.self) { try model.savePiece() }
+            #expect(model.pieceSheet?.saveProblem == PieceSheetText.deletedMeanwhile)
+            #expect(model.pieceSheet?.pieceID == nil)
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            #expect(model.pieces.contains { $0.catalogEntryID == entry.id && $0.modelFile != nil })
+        }
+
+        /// A piece given a model while its sheet was open keeps it until the owner saves again.
+        @Test func aModelGainedMeanwhileIsReplacedOnlyWhenAskedTwice() async throws {
+            let (model, _, entry) = try await cataloged()
+            let bare = try linkedPiece(to: entry, in: model)
+            try await open(model)
+            model.continueToPlacing()
+            try await finishPlacing(model)
+            try PieceCatalog(house: house).attachModel(from: assets.model, to: bare.id)
+            let before = try Data(
+                contentsOf: try PieceCatalog(house: house).modelURL(
+                    for: try #require(
+                        try PieceCatalog(house: house).piece(bare.id))
+                ).get())
+            #expect(throws: PieceSheetSaveRefusal.gainedModel) { try model.savePiece() }
+            #expect(model.pieceSheet?.saveProblem == PieceSheetText.gainedModelMeanwhile)
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            let after = try Data(
+                contentsOf: try PieceCatalog(house: house).modelURL(
+                    for: try #require(
+                        try PieceCatalog(house: house).piece(bare.id))
+                ).get())
+            #expect(after != before)
+        }
+
+        /// A model that fails to attach after Save is said in the piece's sheet until one attaches, not only in a
+        /// passing notice; the turn went back to the entry, since the piece was saved.
+        @Test func anAttachFailureStaysInThePiecesSheet() async throws {
+            let (model, scripted, entry) = try await cataloged()
+            try await open(model)
+            model.continueToPlacing()
+            try await finishPlacing(model)
+            // `pieces/models` as a file, so the copy cannot be written.
+            let models = PieceCatalog(house: house).url.appending(path: "models")
+            try? FileManager.default.removeItem(at: models)
+            try Data().write(to: models)
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            let piece = try #require(model.pieces.first { $0.catalogEntryID == entry.id })
+            #expect(piece.modelFile == nil)
+            let problem = try #require(model.attachProblems[piece.id])
+            #expect(problem.contains("was not attached"))
+            #expect(PieceSheetText.attachProblem(problem).hasSuffix("Use the Saved Model… to place it again."))
+            #expect(try scripted.services.catalog.entries().first { $0.id == entry.id }?.planOutline != nil)
+            // The repair offers the saved model, and once the folder is back, attaches it and clears the line.
+            try FileManager.default.removeItem(at: models)
+            model.openPiece(piece.id)
+            await model.waitForSavedModelLookup()
+            #expect(model.pieceSheet?.savedModel?.id == entry.id)
+            model.useSavedModel()
+            try await finishPlacing(model)
+            try model.savePiece()
+            await model.waitForPendingAttach()
+            #expect(model.attachProblems[piece.id] == nil)
+            #expect(model.pieces.first { $0.id == piece.id }?.modelFile != nil)
+        }
+
+        /// Canceling the piece sheet after placing leaves the entry's turn as it was.
+        @Test func aCanceledPlacingDoesNotWriteTheTurn() async throws {
+            let (model, scripted, entry) = try await cataloged()
+            try await open(model)
+            model.continueToPlacing()
+            await model.waitForCapture()
+            model.turnCapture(by: 90)
+            await model.waitForCapture()
+            await model.finishCapture()
+            model.dismissPieceSheet()
+            let read = try #require(try scripted.services.catalog.entries().first { $0.id == entry.id })
+            #expect(read.frontTurnDegrees == entry.frontTurnDegrees)
+            #expect(read.planOutline == entry.planOutline)
+        }
+
         // MARK: The words
 
         /// The model line says a model is saved, not "In your catalog", and the house line says whether the house has
@@ -260,6 +382,7 @@
             let (model, _, entry) = try await cataloged()
             let bare = try linkedPiece(to: entry, in: model)
             model.openPiece(bare.id)
+            await model.waitForSavedModelLookup()
             #expect(model.pieceSheet?.savedModel?.id == entry.id)
             model.useSavedModel()
             #expect(model.pieceSheet == nil)
@@ -273,6 +396,7 @@
             #expect(model.pieces.filter { $0.catalogEntryID == entry.id }.count == 1)
             // With its model, the piece is offered nothing.
             model.openPiece(bare.id)
+            await model.waitForSavedModelLookup()
             #expect(model.pieceSheet?.savedModel == nil)
         }
 
@@ -287,8 +411,8 @@
                     name: "Made-Up Bench", kind: .other, size: ItemSize(width: 1.2, depth: 0.4, height: 0.5),
                     catalogEntryID: "made-up-missing-entry"))
             model.reloadPieces(readingPlacements: false)
-            #expect(model.savedModel(for: plain) == nil)
-            #expect(model.savedModel(for: unknown) == nil)
+            #expect(await StudioModel.savedModel(for: plain, in: model.listingServices?.catalog) == nil)
+            #expect(await StudioModel.savedModel(for: unknown, in: model.listingServices?.catalog) == nil)
         }
     }
 #endif

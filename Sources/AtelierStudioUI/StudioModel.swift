@@ -540,6 +540,10 @@
         @ObservationIgnored var retextureJob: RetextureJob?
         /// A pending model being attached to the piece just saved.
         @ObservationIgnored var pendingAttach: Task<Void, Never>?
+        @ObservationIgnored var savedModelLookup: Task<Void, Never>?
+        /// Why a piece's model was not attached, or attached without its full-detail model, by piece ID: shown in the
+        /// piece's sheet until a model is attached again (decision 835).
+        var attachProblems: [String: String] = [:]
 
         // MARK: Add from Product Page (`StudioModel+Listing`)
 

@@ -324,6 +324,12 @@
                         Text(problem).font(.caption).foregroundStyle(colors.hard)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if let problem = model.attachProblems[id] {
+                        let words = piece?.modelFile == nil ? PieceSheetText.attachProblem(problem) : problem
+                        Label(words, systemImage: "exclamationmark.triangle.fill").font(.caption)
+                            .foregroundStyle(colors.hard)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if state.savedModel != nil, piece?.modelFile == nil, !state.isAttaching {
                         Text(PieceSheetText.savedModelLine).font(.caption).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -425,6 +431,20 @@
             "The model at its turn does not fit this size: fitting it would make it " + stretch.words
                 + " as it was made. Check the width and depth, or press Cancel and place the model again with its "
                 + "front toward the arrow."
+        }
+
+        /// Why Save stopped for a piece deleted while its sheet was open (decision 835).
+        static let deletedMeanwhile =
+            "This piece was deleted while its sheet was open. Save again to add it as a new piece, or Cancel."
+
+        /// Why Save stopped for a piece given a model while its sheet was open (decision 835).
+        static let gainedModelMeanwhile =
+            "This piece was given a model while its sheet was open. Save again to replace that model with this one, "
+            + "or Cancel to keep it."
+
+        /// What a piece whose model did not attach says until one does (decision 835).
+        static func attachProblem(_ reason: String) -> String {
+            "\(reason) Use the Saved Model… to place it again."
         }
 
         /// What a piece linked to a saved model it lacks is offered (decision 835).

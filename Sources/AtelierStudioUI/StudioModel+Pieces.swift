@@ -4,6 +4,11 @@
     import AtelierUSD
     import Foundation
 
+    /// Why Save stopped short of writing, for a reason the sheet states and the next Save gets past (decision 835).
+    enum PieceSheetSaveRefusal: Error, Equatable {
+        case gainedModel
+    }
+
     extension StudioModel {
         /// Which pieces the sidebar lists.
         enum PiecesFilter: String, CaseIterable, Sendable {
@@ -43,6 +48,11 @@
             /// The catalog entry the piece is linked to, when it has a model the piece lacks: Use the Saved Model…
             /// places it (decision 835).
             var savedModel: CatalogEntry?
+            /// The piece's model file as the sheet opened, so a model another Mac or sheet gave it meanwhile is not
+            /// replaced without asking (decision 835).
+            var modelFileWhenOpened: String?
+            /// Save was told the piece gained a model meanwhile; the next Save replaces it.
+            var replaceConfirmed = false
         }
 
         /// The sidebar's groups, owned first, then chosen, then considering, each by name, filtered by `piecesFilter`.
@@ -188,6 +198,7 @@
         func openPiece(_ id: String) {
             guard let piece = pieces.first(where: { $0.id == id }) else { return }
             pieceSheet = pieceSheetState(for: piece)
+            lookUpSavedModel()
         }
 
         /// Piece `piece`'s sheet as opened: its fields, image and model check, and the saved model it lacks.
@@ -200,18 +211,40 @@
             if piece.modelFile != nil, case .failure(let problem) = pieceCatalog.modelURL(for: piece) {
                 state.modelProblem = problem.description
             }
-            state.savedModel = savedModel(for: piece)
+            state.modelFileWhenOpened = piece.modelFile
             return state
         }
 
-        /// The catalog entry piece `piece` is linked to, when the entry has a model and the piece has none: a piece
-        /// saved before its model failed to attach, which Use the Saved Model… repairs (decision 835).
-        func savedModel(for piece: Piece) -> CatalogEntry? {
-            guard piece.modelFile == nil, let entryID = piece.catalogEntryID, let catalog = listingServices?.catalog,
-                let entry = (try? catalog.entries())?.first(where: { $0.id == entryID }),
-                catalog.modelURL(for: entry) != nil
-            else { return nil }
-            return entry
+        /// The catalog entry the piece is linked to, when the entry has a model and the piece has none: a piece
+        /// whose model failed to attach, which Use the Saved Model… repairs (decision 835). Read off the main actor.
+        nonisolated static func savedModel(for piece: Piece, in catalog: (any ProductCatalogStoring)?) async
+            -> CatalogEntry?
+        {
+            guard piece.modelFile == nil, let entryID = piece.catalogEntryID, let catalog else { return nil }
+            return await Task.detached(priority: .userInitiated) { () -> CatalogEntry? in
+                guard let entry = (try? catalog.entries())?.first(where: { $0.id == entryID }),
+                    catalog.modelURL(for: entry) != nil
+                else { return nil }
+                return entry
+            }.value
+        }
+
+        /// Looks up, off the main actor, the saved model the open sheet's piece lacks, and offers it in the sheet.
+        func lookUpSavedModel() {
+            guard let state = pieceSheet, let id = state.pieceID, let piece = pieces.first(where: { $0.id == id })
+            else { return }
+            let sheet = state.id
+            let catalog = listingServices?.catalog
+            savedModelLookup = Task {
+                let entry = await StudioModel.savedModel(for: piece, in: catalog)
+                guard pieceSheet?.id == sheet else { return }
+                pieceSheet?.savedModel = entry
+            }
+        }
+
+        /// Waits for the saved model's lookup, for tests.
+        func waitForSavedModelLookup() async {
+            await savedModelLookup?.value
         }
 
         /// A new piece's sheet with `proposal` applied, as if a model had proposed it (`--piece-proposal`).
@@ -332,9 +365,38 @@
                 draft.retexture = record
                 draft.finishes = nil
             }
+            // The piece as it is on disk now, not as the sheet or the sidebar last read it (decision 835).
+            var stored: Piece?
+            if let id = state.pieceID {
+                do {
+                    stored = try pieceCatalog.piece(id)
+                } catch {
+                    state.saveProblem = error.description
+                    pieceSheet = state
+                    throw error
+                }
+                guard let current = stored else {
+                    // Deleted meanwhile: never added again silently. The sheet becomes a new piece's, which the next
+                    // Save adds.
+                    state.pieceID = nil
+                    state.modelFileWhenOpened = nil
+                    state.saveProblem = PieceSheetText.deletedMeanwhile
+                    pieceSheet = state
+                    throw PieceCatalogError.unknownPiece(id)
+                }
+                if state.pendingModel != nil, current.modelFile != nil,
+                    current.modelFile != state.modelFileWhenOpened, !state.replaceConfirmed
+                {
+                    state.replaceConfirmed = true
+                    state.saveProblem = PieceSheetText.gainedModelMeanwhile
+                    pieceSheet = state
+                    throw PieceSheetSaveRefusal.gainedModel
+                }
+            }
             let saved: Piece
             do {
-                if let id = state.pieceID, let stored = pieces.first(where: { $0.id == id }) {
+                if let stored {
+                    let id = stored.id
                     var piece = stored
                     piece.name = draft.name
                     piece.maker = draft.maker
@@ -376,6 +438,13 @@
             if let queued = state.queuedListingID { removeWaitingListing(queued) }
             if let row = state.listingRowID { listingPlacingEnded(row, saved: true) }
             if let pending = state.pendingModel {
+                // The owner's turn and outline go back to the catalog entry now that the piece is saved (decision 835).
+                if let listing = pending.listing, let catalog = listingServices?.catalog {
+                    let bounds = pending.outlineBounds.map { (min: $0.min, max: $0.max) }
+                    StudioModel.saveFront(
+                        listing, yaw: listing.yawDegrees, outline: pending.outline, bounds: bounds, catalog: catalog)
+                }
+                attachProblems[saved.id] = nil
                 pendingAttach = Task { await attachPending(pending, to: saved) }
             }
         }
@@ -415,6 +484,7 @@
             if pieceSheet?.pieceID == id { pieceSheet?.isAttaching = false }
             switch outcome {
             case .success(let (_, check)):
+                attachProblems[id] = nil
                 if pieceSheet?.pieceID == id {
                     pieceSheet?.modelCheck = try? check.get()
                     if case .failure(let error) = check {

@@ -102,9 +102,9 @@
             model.turnCapture(by: 90)
             await model.waitForCapture()
             await model.finishCapture()
-            // The turn is saved back to the entry.
-            let saved = try #require(try scripted.services.catalog.entries().first { $0.id == entry.id })
-            #expect(saved.frontTurnDegrees == Angle.normalized(entry.frontTurnDegrees + 90))
+            // The turn goes back to the entry only once the piece is saved (decision 835).
+            let unsaved = try #require(try scripted.services.catalog.entries().first { $0.id == entry.id })
+            #expect(unsaved.frontTurnDegrees == entry.frontTurnDegrees)
             let pieceSheet = try #require(model.pieceSheet)
             #expect(pieceSheet.pendingModel?.listing?.entryID == entry.id)
             // The page's dimensions stand; the model's measure does not overwrite them.
@@ -117,6 +117,8 @@
                 for field in form.proposed { form.confirm(field) }
             }
             try model.savePiece()
+            let saved = try #require(try scripted.services.catalog.entries().first { $0.id == entry.id })
+            #expect(saved.frontTurnDegrees == Angle.normalized(entry.frontTurnDegrees + 90))
             // Saving the piece ends its row (decision 610).
             #expect(model.listingRows.isEmpty)
             await model.waitForPendingAttach()
@@ -157,19 +159,19 @@
             await model.finishCapture()
             let pending = try #require(model.pieceSheet?.pendingModel)
             #expect(pending.listing?.mirrored == true)
-            // The entry keeps its own model's turn, 2F − θ, and the outline mirrored back.
-            let saved = try #require(try scripted.services.catalog.entries().first { $0.id == entry.id })
-            let turn = Angle.normalized(entry.frontTurnDegrees + 90)
-            #expect(saved.frontTurnDegrees == Angle.normalized(2 * entry.frontTurnDegrees - turn))
-            if let outline = pending.outline {
-                #expect(saved.planOutline == outline.map { Vec2(x: -$0.x, z: $0.z) }.reversed())
-            }
             model.updateForm { form in
                 form.set(.name, to: "Made-Up Lounge Chair")
                 form.setKind(.armchair)
                 for field in form.proposed { form.confirm(field) }
             }
             try model.savePiece()
+            // The entry keeps its own model's turn, 2F − θ, and the outline mirrored back, once the piece is saved.
+            let saved = try #require(try scripted.services.catalog.entries().first { $0.id == entry.id })
+            let turn = Angle.normalized(entry.frontTurnDegrees + 90)
+            #expect(saved.frontTurnDegrees == Angle.normalized(2 * entry.frontTurnDegrees - turn))
+            if let outline = pending.outline {
+                #expect(saved.planOutline == outline.map { Vec2(x: -$0.x, z: $0.z) }.reversed())
+            }
             await model.waitForPendingAttach()
             #expect(model.pieces.first { $0.catalogEntryID == entry.id }?.mirrored == true)
         }
