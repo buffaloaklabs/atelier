@@ -178,6 +178,7 @@
             case .unsupportedVersion(let version): "The Vision Pro runs link version \(version)."
             case .modelDigestMismatch: "A model arrived damaged."
             case .badMagic, .tooLarge, .malformed: "The Vision Pro sent something this Mac cannot read."
+            case .listenerUnavailable(let trouble): "The network failed: \(trouble.words)"
             }
         }
     }

@@ -7,8 +7,10 @@ public enum HeadsetLinkEvent: Sendable, Equatable {
     /// A wrong code or key on the pairing listener, and the tries left before the lockout.
     case pairingFailed(triesLeft: Int)
     case pairingLocked
-    /// A listener failed to start, or stopped working: why, in words.
-    case listenerFailed(String)
+    /// A listener failed to start, or stopped working, and why (decision 861).
+    case listenerFailed(ListenerTrouble)
+    /// The session listener runs again after it failed (decision 861).
+    case listening
     case connected(macName: String)
     case disconnected
     /// A scene with every model in the cache.
@@ -41,8 +43,9 @@ public struct CompleteScene: Sendable, Equatable {
 /// refused in words, with its `sendID` when that can be read, and the session goes on (decision 861); any other message
 /// it cannot read is passed over. A link that ends leaves `lastComplete` as it was. The server may be stopped and
 /// started again. A session listener that fails after it was ready, as on a network change, is started again after
-/// `restartDelays`, the last repeated, until it starts or the server stops; a pairing listener that fails ends the
-/// code, and a new code starts it again (decision 532).
+/// `restartDelays`, the last repeated, until it starts or the server stops, and says `listening` when it runs again; a
+/// listener whose Bonjour connection died fails at once, so a new one is made (decision 861); a pairing listener that
+/// fails ends the code, and a new code starts it again (decision 532).
 public actor HeadsetLinkServer {
     /// The waits before each try to start a failed session listener again; the last repeats.
     public static let standardRestartDelays: [Duration] = [
@@ -74,6 +77,8 @@ public actor HeadsetLinkServer {
     private var running = false
     /// Starting the session listener again after it failed, at most one.
     private var restartTask: Task<Void, Never>?
+    /// The trouble last reported while the session listener is down.
+    private var reported: ListenerTrouble?
     private var pinned: Set<String> = []
     public private(set) var lastComplete: CompleteScene?
     private let continuation: AsyncStream<HeadsetLinkEvent>.Continuation
@@ -130,8 +135,12 @@ public actor HeadsetLinkServer {
         do {
             sessionEpoch = try await sessionListener.start(
                 kind: .session, keys: [record.preSharedKey], advert: identity)
+            if reported != nil {
+                reported = nil
+                continuation.yield(.listening)
+            }
         } catch {
-            continuation.yield(.listenerFailed(Self.words(error)))
+            report(Self.trouble(error))
             scheduleSessionRestart()
             throw error
         }
@@ -168,10 +177,21 @@ public actor HeadsetLinkServer {
             sessionEpoch = try await sessionListener.start(
                 kind: .session, keys: [record.preSharedKey], advert: identity)
             restartTask = nil
+            reported = nil
+            continuation.yield(.listening)
             return false
         } catch {
+            // Said again only when the trouble changes, as from a lost service to Local Network access turned off.
+            let trouble = Self.trouble(error)
+            if trouble != reported { report(trouble) }
             return true
         }
+    }
+
+    /// Tells the app a listener failed, and remembers it.
+    private func report(_ trouble: ListenerTrouble) {
+        reported = trouble
+        continuation.yield(.listenerFailed(trouble))
     }
 
     /// A new code, with the pairing listener holding it alone; throws, offering none, when the listener cannot
@@ -190,7 +210,7 @@ public actor HeadsetLinkServer {
             gate.end()
             pairingEpoch = nil
             await pairingListener.stop()
-            continuation.yield(.listenerFailed(Self.words(error)))
+            continuation.yield(.listenerFailed(Self.trouble(error)))
             throw error
         }
         return code
@@ -302,7 +322,7 @@ public actor HeadsetLinkServer {
                     await self?.pair(over: stream, epoch: epoch, id: id)
                 }
             )
-        case .listenerFailed(let words, let epoch):
+        case .listenerFailed(let trouble, let epoch):
             // The code can no longer be reached: pairing ends, and a new code starts the listener again.
             guard epoch == pairingEpoch else { return }
             await lockListeners()
@@ -312,7 +332,7 @@ public actor HeadsetLinkServer {
                 await stopPairingListener()
             }
             unlockListeners()
-            continuation.yield(.listenerFailed(words))
+            continuation.yield(.listenerFailed(trouble))
         }
     }
 
@@ -365,7 +385,7 @@ public actor HeadsetLinkServer {
                 advert: identity)
         } catch {
             sessionEpoch = nil
-            continuation.yield(.listenerFailed(Self.words(error)))
+            report(Self.trouble(error))
             scheduleSessionRestart()
         }
         continuation.yield(.paired(macName: macName))
@@ -374,13 +394,19 @@ public actor HeadsetLinkServer {
     static func words(_ error: LinkError) -> String {
         switch error {
         case .transport(let words), .refused(let words), .malformed(let words): words
+        case .listenerUnavailable(let trouble): trouble.words
         default: String(describing: error)
         }
     }
 
+    /// Why a listener could not start, sorted (decision 861).
+    static func trouble(_ error: LinkError) -> ListenerTrouble {
+        ListenerTrouble(error)
+    }
+
     /// A session connection replaces the one before it.
     private func handleSession(_ connection: IncomingConnection) async {
-        if case .listenerFailed(let words, let epoch) = connection {
+        if case .listenerFailed(let trouble, let epoch) = connection {
             // A failure of a listener since replaced or stopped is not this one's.
             guard epoch == sessionEpoch else { return }
             await lockListeners()
@@ -391,7 +417,7 @@ public actor HeadsetLinkServer {
             }
             unlockListeners()
             guard current else { return }
-            continuation.yield(.listenerFailed(words))
+            report(trouble)
             scheduleSessionRestart()
             return
         }

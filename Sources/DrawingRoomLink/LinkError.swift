@@ -33,4 +33,6 @@ public enum LinkError: Error, Sendable, Equatable {
     case canceled
     /// The other end did not answer within the deadline.
     case timedOut
+    /// A listener could not start, and why (decision 861).
+    case listenerUnavailable(ListenerTrouble)
 }

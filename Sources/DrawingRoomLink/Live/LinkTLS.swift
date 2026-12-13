@@ -46,6 +46,23 @@ public enum LinkTLS {
         }
     }
 
+    /// What a listener's state says, as `ListenerStateJudge` reads it (decision 861).
+    static func listenerReport(_ state: NWListener.State) -> ListenerStateJudge.Report {
+        switch state {
+        case .ready: .ready
+        case .waiting(let error): .waiting(dnsStatus: dnsStatus(error), words: error.localizedDescription)
+        case .failed(let error): .failed(dnsStatus: dnsStatus(error), words: error.localizedDescription)
+        case .cancelled: .cancelled
+        default: .other
+        }
+    }
+
+    /// The DNS-SD error code of a Bonjour error; nil for an error of another domain.
+    static func dnsStatus(_ error: NWError) -> Int32? {
+        if case .dns(let status) = error { return Int32(status) }
+        return nil
+    }
+
     static func negotiatedSuite(_ metadata: NWProtocolMetadata?) -> UInt16? {
         guard let tls = metadata as? NWProtocolTLS.Metadata else { return nil }
         return sec_protocol_metadata_get_negotiated_tls_ciphersuite(tls.securityProtocolMetadata).rawValue
