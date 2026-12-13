@@ -30,6 +30,7 @@
             case .ceilingLight: "lamp.ceiling"
             case .plant: "leaf"
             case .bed: "bed.double"
+            case .crib: "teddybear"
             case .wallArt: "photo.artframe"
             case .mirror: "oval.portrait"
             case .other: "shippingbox"

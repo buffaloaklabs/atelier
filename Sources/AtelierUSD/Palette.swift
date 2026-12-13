@@ -85,7 +85,7 @@ enum Palette {
         case .sofa, .loveseat, .sectional, .armchair, .ottoman, .bench, .deskChair, .diningChair: .seating
         case .coffeeTable, .sideTable, .consoleTable, .nightstand, .desk, .diningTable: .tables
         case .tvStand, .bookshelf, .shelvingUnit, .dresser, .wardrobe, .sideboard: .storage
-        case .bed: .beds
+        case .bed, .crib: .beds
         case .rug: .rugs
         case .floorLamp, .tableLamp, .ceilingLight: .lighting
         case .plant: .plants

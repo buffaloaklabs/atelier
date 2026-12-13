@@ -54,7 +54,7 @@ public enum MagicPlanFurnitureKinds {
             ("tablerounddining", .diningTable, "Round dining table"),
             ("diningchair", .diningChair, "Dining chair"), ("sideboard", .sideboard, "Sideboard"),
             ("buffet", .sideboard, "Buffet"), ("woodtable", .diningTable, "Dining table"),
-            ("crib", .other, "Crib"), ("treadmills", .other, "Treadmill"), ("treadmill", .other, "Treadmill"),
+            ("crib", .crib, "Crib"), ("treadmills", .other, "Treadmill"), ("treadmill", .other, "Treadmill"),
         ]
         for (symbol, kind, words) in kinds { table[symbol] = .kind(kind, words: words) }
         let fixtures: [(String, String)] = [

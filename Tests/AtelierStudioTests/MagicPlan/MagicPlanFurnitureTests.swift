@@ -186,7 +186,7 @@ final class MagicPlanFurnitureTests {
         ("tablecoffeerectangular", .coffeeTable), ("tablecoffeeround", .coffeeTable), ("tableroundining", .diningTable),
         ("deskwithchair", .desk), ("chestofdrawers", .dresser), ("chestofdrawers2", .dresser),
         ("2doorswardrobe", .wardrobe), ("shelvingunit", .shelvingUnit), ("bookcase", .bookshelf), ("carpet5", .rug),
-        ("treepine", .plant), ("crib", .other), ("woodtable", .diningTable), ("treadmills", .other),
+        ("treepine", .plant), ("crib", .crib), ("woodtable", .diningTable), ("treadmills", .other),
     ])
     func theOwnersFurnitureNamesMap(symbol: String, kind: FurnitureKind) throws {
         guard case .kind(let found, _) = MagicPlanFurnitureKinds.entry(for: symbol) else {

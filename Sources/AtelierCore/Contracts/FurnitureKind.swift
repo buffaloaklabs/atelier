@@ -22,6 +22,9 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
     case ceilingLight
     case plant
     case bed
+    /// A baby's crib, from a mini crib to a full-size one, sized as a bed is: width across, depth head to foot
+    /// (decision 837).
+    case crib
     case nightstand
     case dresser
     case wardrobe
@@ -59,7 +62,7 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
     /// Kinds whose back belongs against a wall (spec section 6, `wallAnchoring`). The sofa has its own rule.
     public var wantsWallAnchoring: Bool {
         switch self {
-        case .bookshelf, .shelvingUnit, .dresser, .tvStand, .sideboard, .consoleTable, .bed: true
+        case .bookshelf, .shelvingUnit, .dresser, .tvStand, .sideboard, .consoleTable, .bed, .crib: true
         default: false
         }
     }
@@ -87,6 +90,7 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
         case .ceilingLight: (0.3...0.8, 0.3...0.8, 0.1...0.6)
         case .plant: (0.3...0.8, 0.3...0.8, 0.5...1.8)
         case .bed: (1.0...2.1, 2.0...2.25, 0.5...1.3)
+        case .crib: (0.6...0.85, 1.0...1.5, 0.8...1.15)
         case .nightstand: (0.4...0.65, 0.35...0.5, 0.5...0.7)
         case .dresser: (0.9...1.6, 0.45...0.55, 0.75...1.3)
         case .wardrobe: (0.9...2.0, 0.55...0.65, 1.8...2.2)

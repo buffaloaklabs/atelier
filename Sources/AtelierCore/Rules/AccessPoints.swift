@@ -3,7 +3,7 @@ import Foundation
 /// Where a person stands to use an item (spec section 6, access points).
 ///
 /// Seating is used from 0.3 m in front of its front edge's center; a bed from both long sides when it is at least
-/// 1.3 m wide and otherwise from its more open side, judged and used along the half of that side toward the foot; a dining chair or desk chair from behind (a person pulls it out);
+/// 1.3 m wide and otherwise from its more open side (a crib always from its more open side), judged and used along the half of that side toward the foot; a dining chair or desk chair from behind (a person pulls it out);
 /// a desk from its chair side, which is behind the desk chair when one is pulled up to it; a TV stand, sideboard,
 /// bookshelf, shelving unit, dresser or wardrobe from its front. A bench at a bed's foot (`FootBench`) has none of its own: it is
 /// reached beside its ends, along the bed's sides. Every other kind has no access point.
@@ -114,8 +114,9 @@ public struct AccessPoint: Codable, Sendable, Equatable {
                 points.append(on(.front, of: item, constants: constants))
             case .diningChair, .deskChair:
                 points.append(on(.back, of: item, constants: constants))
-            case .bed:
-                if item.size.width >= constants.wideBedWidth {
+            case .bed, .crib:
+                // A crib is reached from one long side whatever its width, as a narrow bed is (decision 837).
+                if item.kind == .bed && item.size.width >= constants.wideBedWidth {
                     points.append(on(.left, of: item, constants: constants))
                     points.append(on(.right, of: item, constants: constants))
                 } else {
