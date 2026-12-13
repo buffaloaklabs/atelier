@@ -162,6 +162,18 @@
             }
         }
 
+        /// `--nix-reading` reads made-up text into the finish sheet through the stand-in reader, and needs the sheet
+        /// (decision 859).
+        @Test func nixReadingNeedsTheFinishSheet() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--room", "living-rect", "--finish-sheet", "walls", "--nix-reading", "/tmp/nix.txt",
+            ])
+            #expect(options.nixReading?.path == "/tmp/nix.txt")
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--nix-reading", "without --finish-sheet")) {
+                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--nix-reading", "/tmp/nix.txt"])
+            }
+        }
+
         /// `--paint-page` reads a saved page into the finish sheet, and needs the sheet (decision 838).
         @Test func paintPageNeedsTheFinishSheet() throws {
             let options = try StudioLaunchOptions.parse([

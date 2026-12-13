@@ -41,6 +41,9 @@
         /// Drawing Room's own iCloud Drive folder, where Move House to Folder… opens (decision 810); `nil` leaves the
         /// panel where it always started.
         public var appCloudContainer: (any AppCloudContainer)?
+        /// What reads a Nix reading's image in the finish sheet: Vision, from `AtelierListing` (decision 859); `nil`
+        /// samples the image's swatch alone.
+        public var scanText: (any ScanTextReading)?
 
         public init(
             pieceExtractor: (any PieceExtracting)? = nil, designer: (any DesignCalling)? = nil,
@@ -52,8 +55,9 @@
             makeAnchoredViewer: (@MainActor @Sendable () -> any AnchoredViewerSending)? = nil,
             cloudFiles: (any CloudFiles)? = nil, fileCoordinator: (any FileCoordinating)? = nil,
             makeHouseWatcher: (@Sendable (House) -> any HouseChangeWatching)? = nil,
-            appCloudContainer: (any AppCloudContainer)? = nil
+            appCloudContainer: (any AppCloudContainer)? = nil, scanText: (any ScanTextReading)? = nil
         ) {
+            self.scanText = scanText
             self.appCloudContainer = appCloudContainer
             self.cloudFiles = cloudFiles
             self.fileCoordinator = fileCoordinator
@@ -438,9 +442,23 @@
                                 model.notice = .init(message: "The paint page could not be read: \(error)")
                             }
                         }
+                        // A made-up Nix reading through the stand-in reader, so no launch runs Vision on a real
+                        // image (decision 859).
+                        var nixImage: SurfaceImageSource?
+                        if let url = options.nixReading {
+                            do {
+                                let text = try String(contentsOf: url, encoding: .utf8)
+                                model.scanTextReader = StandInScanTextReader(
+                                    lines: text.components(separatedBy: .newlines))
+                                nixImage = .data(Data(), name: url.lastPathComponent)
+                            } catch {
+                                model.notice = .init(message: "The Nix reading could not be read: \(error)")
+                            }
+                        }
                         model.openFinishSheet(sheet.target, sheet.surface)
                         model.finishSheet?.selectedWallID = sheet.wallID
                         model.finishSheet?.pageAddress = pageAddress
+                        model.finishSheet?.nixImage = nixImage
                     }
                 }
             }
@@ -802,6 +820,8 @@
             } else if let make = services.makeAnchoredViewer {
                 model.makeAnchoredViewer = make
             }
+            // Vision reads a Nix reading's image; `--nix-reading` sets a stand-in when the sheet opens (decision 859).
+            model.scanTextReader = services.scanText
             // A made-up processor under `--capture-processor`, so the launch runs no photogrammetry (decision 428).
             // Deleted rooms go to the Trash (decision 720); the launch's `--delete-room` only asks.
             model.roomTrash = SystemTrash()

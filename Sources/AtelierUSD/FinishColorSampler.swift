@@ -74,6 +74,36 @@ public enum FinishColorSampler {
         return LabColor(l: Double(center.x), a: Double(center.y), b: Double(center.z))
     }
 
+    /// A Nix reading's swatch, when its text cannot be read (decision 859): the median of each sRGB channel over the
+    /// image's top-left `nixRegion`, away from the text at the lower left and the mark at the lower right, as
+    /// `RRGGBB`. `nil` for an image with no pixels.
+    public static func nixSwatchHex(_ rgba: [UInt8], width: Int, height: Int) -> String? {
+        guard width > 0, height > 0, rgba.count >= width * height * 4 else { return nil }
+        let w = max(1, Int(Double(width) * nixRegion.width))
+        let h = max(1, Int(Double(height) * nixRegion.height))
+        // A count of each channel's values, so a large image needs no sort.
+        var counts = [[Int]](repeating: [Int](repeating: 0, count: 256), count: 3)
+        for y in 0..<h {
+            for x in 0..<w {
+                let i = (y * width + x) * 4
+                for c in 0..<3 { counts[c][Int(rgba[i + c])] += 1 }
+            }
+        }
+        let middle = w * h / 2
+        return counts.map { histogram in
+            var seen = 0
+            let value =
+                histogram.firstIndex { count in
+                    seen += count
+                    return seen > middle
+                } ?? 0
+            return String(format: "%02X", value)
+        }.joined()
+    }
+
+    /// The share of a Nix reading's width and height its swatch is read from, from the top left.
+    public static let nixRegion = (width: 0.4, height: 0.5)
+
     private static func lab(_ rgba: [UInt8], _ i: Int) -> SIMD3<Float> {
         FinishColor.lab(
             SIMD3(

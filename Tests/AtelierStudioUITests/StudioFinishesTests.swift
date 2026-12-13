@@ -303,5 +303,53 @@
                 FinishSheet.importing(paint, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own)
                     == nil)
         }
+
+        /// A Nix reading's image is read through the window's text reader and fills nothing on its own (decision 859).
+        /// The stand-in gives made-up lines; with none, or none that hold a color, the image's swatch is sampled.
+        @Test func aNixImageIsReadThroughTheReaderThenItsSwatch() async throws {
+            let directory = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let (width, height) = (60, 40)
+            var rgba = [UInt8](repeating: 255, count: width * height * 4)
+            for index in stride(from: 0, to: rgba.count, by: 4) {
+                (rgba[index], rgba[index + 1], rgba[index + 2]) = (0xEC, 0xE9, 0xDF)
+            }
+            let url = directory.appending(path: "made-up-reading.png")
+            #expect(FinishImage.writePNG(rgba, width: width, height: height, to: url))
+            let model = try await openGood()
+            model.scanTextReader = StandInScanTextReader(lines: ["#ece9df", "92.23, -0.10, 4.88", "nix"])
+            let read = await model.readNixImage(.file(url))
+            #expect(read == .reading(NixReading(hex: "#ECE9DF", lab: LabColor(l: 92.23, a: -0.10, b: 4.88))))
+            #expect(model.roomSurfaces == nil && model.proposedSurfaces == nil)
+            #expect(try house.store(forRoom: "living-rect").room().surfaces == nil)
+            model.scanTextReader = StandInScanTextReader(lines: ["nix", "Color Sensor"])
+            #expect(await model.readNixImage(.file(url)) == .swatch(hex: "ECE9DF"))
+            model.scanTextReader = nil
+            #expect(await model.readNixImage(.data(try Data(contentsOf: url), name: nil)) == .swatch(hex: "ECE9DF"))
+            model.scanTextReader = StandInScanTextReader(lines: ["92,23, -0,10, 4,88"])
+            #expect(await model.readNixImage(.file(url)) == .failure(.commaDecimal))
+            model.scanTextReader = StandInScanTextReader(lines: nil)
+            #expect(await model.readNixImage(.data(Data("nope".utf8), name: nil)) == .failure(.notAnImage))
+        }
+
+        /// A Nix reading fills the row's form as it stands then; a row cleared meanwhile, or a failure, takes nothing.
+        @Test func aNixReadingFillsItsRow() {
+            let scan = NixScan.reading(NixReading(hex: "#ECE9DF", lab: LabColor(l: 92.23, a: -0.10, b: 4.88)))
+            var floor: FinishForm? = nil
+            var walls: FinishForm? = FinishForm(nil)
+            var own: [String: FinishForm] = [:]
+            let made = FinishSheet.importing(scan, surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own)
+            #expect(made?.notes.first == NixReadingText.adapted)
+            #expect(walls?.entry == .lab && walls?.l == "92.18" && walls?.lrv == "81")
+            #expect(
+                FinishSheet.importing(scan, surface: .walls, toRow: "wall-3", floor: &floor, walls: &walls, own: &own)
+                    == nil)
+            #expect(
+                FinishSheet.importing(scan, surface: .floor, toRow: nil, floor: &floor, walls: &walls, own: &own)
+                    == nil)
+            #expect(
+                FinishSheet.importing(
+                    .failure(.noColor), surface: .walls, toRow: nil, floor: &floor, walls: &walls, own: &own) == nil)
+        }
     }
 #endif
