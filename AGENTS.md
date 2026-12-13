@@ -147,7 +147,8 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           `AtelierStudio`. `StudioModel` (the window's state, one `EditSession` per variant;
                           `StudioModel+Editing`, the drag, keys and inspector edits; `StudioModel+Style`, the layout's
                           style, its fit and the style gallery; `StudioModel+Room`, the room's type;
-                          `StudioModel+Pieces`, the catalog, the piece sheet and the model checks;
+                          `StudioModel+Pieces`, the catalog, the piece sheet (a double-click on the plan opens an
+                          item's; decision 833) and the model checks;
                           `StudioModel+Designer`, designer and critique runs, their sheets' state and the quit
                           question; `StudioModel+Vision`, Send to Vision Pro and Export USDZ…; `StudioModel+Room3D` and `Room3DView`, the room in 3D in the canvas's place, its exports in a temporary folder and Send to Vision Pro in its corner (decision 834); `StudioModel+House`,
                           Rename House, with `RenameHouseSheet`; `StudioModel+DeleteRoom`, Delete Room…, with
