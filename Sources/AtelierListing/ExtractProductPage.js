@@ -60,13 +60,49 @@
     iosSrc: viewer.getAttribute("ios-src") ? absolute(viewer.getAttribute("ios-src")) : null,
   }));
   // A Cylindo viewer's product, which names no model file on the page: its AR model is asked of Cylindo's content
-  // service by the customer, the product's code and the features the viewer shows (decision 857).
+  // service by the customer, the product's code and the features the viewer shows (decision 857). The features are the
+  // viewer's live `features` property when it is a plain object of strings, since the site's script applies the
+  // shopper's selection there and leaves the `configuration` attribute at the page's default; else the attribute. Each
+  // name and value is percent-encoded, so a comma or colon inside one cannot break the list. The property belongs to
+  // the page's own script world, so this script, read in its own world, sees it only when run in the page's; the
+  // hidden view and the extension read the page there too and take only these viewers from that read. A viewer laid
+  // out on the page comes first, before the hidden thumbnails (decision 858).
+  const liveConfiguration = (viewer) => {
+    try {
+      const features = viewer.features;
+      if (!features || typeof features !== "object" || Array.isArray(features)) { return null; }
+      const entries = Object.entries(features);
+      if (entries.length === 0 || entries.length > 40) { return null; }
+      const plain = entries.every(([name, value]) => typeof value === "string" && name.length > 0
+        && name.length <= 200 && value.length > 0 && value.length <= 200);
+      if (!plain) { return null; }
+      return entries.map(([name, value]) => encodeURIComponent(name) + ":" + encodeURIComponent(value)).join(",");
+    } catch (error) {
+      return null;
+    }
+  };
+  const isRendered = (element) => {
+    try {
+      if (element.getClientRects().length === 0) { return false; }
+      const style = window.getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden";
+    } catch (error) {
+      return false;
+    }
+  };
   const cylindoViewers = Array.from(document.querySelectorAll("cylindo-viewer"))
-    .map((viewer) => ({
-      customerID: cut(viewer.getAttribute("customer-id") || "", 40),
-      code: cut(viewer.getAttribute("code") || "", 200),
-      configuration: cut(viewer.getAttribute("configuration") || "", 2000),
+    .slice(0, 100)
+    .map((viewer, index) => ({
+      viewer: {
+        customerID: cut(viewer.getAttribute("customer-id") || "", 40),
+        code: cut(viewer.getAttribute("code") || "", 200),
+        configuration: cut(liveConfiguration(viewer) || viewer.getAttribute("configuration") || "", 2000),
+      },
+      rendered: isRendered(viewer),
+      index: index,
     }))
+    .sort((a, b) => (a.rendered === b.rendered ? a.index - b.index : (a.rendered ? -1 : 1)))
+    .map((entry) => entry.viewer)
     .filter((viewer) => viewer.customerID && viewer.code)
     .filter((viewer, index, all) => all.findIndex((other) => other.customerID === viewer.customerID
       && other.code === viewer.code && other.configuration === viewer.configuration) === index)

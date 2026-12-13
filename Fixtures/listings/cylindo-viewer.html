@@ -1,7 +1,9 @@
 <!DOCTYPE html>
 <!-- Made up for Drawing Room's tests: no text, markup, URL, name or image comes from a real retailer. It models a page
      that shows its product in a Cylindo viewer, which names no model file (decision 857). The viewer's script is not
-     loaded, so the element stays as written. -->
+     loaded, so the elements stay as written; the page's own script stands in for it, setting each viewer's live
+     `features` as the site's script does, the shopper's selection on the visible viewer alone, its `configuration`
+     attribute left at the page's default (decision 858). The hidden thumbnails come first in the document. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -10,9 +12,20 @@
 </head>
 <body>
 <h1>Made-Up Sleeper Sofa</h1>
+<div style="display:none">
 <cylindo-viewer code="MADE-UP-SLEEPER" customer-id="1234" controls="zoom indicators" ignore-unknown-features="" configuration="UPHOLSTERY:FAB01,LEG%20FINISH:WAL,WIDTH%201:72"></cylindo-viewer>
 <cylindo-viewer code="MADE-UP-SLEEPER" customer-id="1234" controls="zoom indicators" ignore-unknown-features="" configuration="UPHOLSTERY:FAB01,LEG%20FINISH:WAL,WIDTH%201:72"></cylindo-viewer>
+</div>
+<cylindo-viewer id="main-viewer" style="display:block;width:400px;height:300px" code="MADE-UP-SLEEPER" customer-id="1234" controls="zoom indicators" ignore-unknown-features="" configuration="UPHOLSTERY:FAB01,LEG%20FINISH:WAL,WIDTH%201:72"></cylindo-viewer>
 <cylindo-viewer code="" customer-id="1234"></cylindo-viewer>
 <p>Width 72", Depth 40", Height 33"</p>
+<script>
+document.querySelectorAll("cylindo-viewer").forEach(function (viewer) {
+  viewer.features = {"UPHOLSTERY": "FAB01", "LEG FINISH": "WAL", "WIDTH 1": "72"};
+});
+document.getElementById("main-viewer").features = {
+  "UPHOLSTERY": "FAB07", "LEG FINISH": "WAL", "WIDTH 1": "72", "OPTION1 VALUE": "FULL, QUEEN: 2"
+};
+</script>
 </body>
 </html>

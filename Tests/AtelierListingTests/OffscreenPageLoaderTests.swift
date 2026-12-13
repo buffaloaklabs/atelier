@@ -199,6 +199,17 @@ struct OffscreenPageLoaderTests {
         #expect(page.visibleText.utf16.count >= 99_999)
     }
 
+    /// A Cylindo viewer's live `features`, which the page's script sets and only the page's world sees, win over its
+    /// `configuration` attribute, and the viewer laid out comes before the hidden thumbnails (decision 858).
+    @Test func aCylindoViewersLiveFeaturesWinAndTheVisibleViewerComesFirst() async throws {
+        let viewers = try #require(try await load("cylindo-viewer").cylindoViewers)
+        #expect(
+            viewers.map(\.configuration) == [
+                "UPHOLSTERY:FAB07,LEG%20FINISH:WAL,WIDTH%201:72,OPTION1%20VALUE:FULL%2C%20QUEEN%3A%202",
+                "UPHOLSTERY:FAB01,LEG%20FINISH:WAL,WIDTH%201:72",
+            ])
+    }
+
     @Test func runsPageScripts() async throws {
         let page = try await load("script-rendered")
         #expect(page.jsonLD.contains { $0.contains("Made-Up Floor Lamp") })

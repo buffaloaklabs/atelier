@@ -66,17 +66,28 @@ public enum FinishPlan {
     /// The sentence for legs asked for that the model does not have.
     public static let noLegsSentence = "Drawing Room found no legs on this model, so the leg finish was not applied."
 
+    /// The sentence for a model the maker's own viewer made in the page's selection (decision 858).
+    public static let makersOwnModelSentence = "The model is the maker's own, in the fabric and legs the page shows."
+
     /// The finishes `selection` asks for (decision 547): its fabric from the page's first swatch of it, else from the
     /// first photo whose words name it; its legs from the built-in finish its value names. A fabric option with
     /// neither, a leg finish Drawing Room does not know, and a selection naming no fabric are said, not guessed.
     ///
     /// A fabric is offered only for a kind that may be upholstered (decision 555); on another kind, a "Color" option
     /// naming a built-in finish is its legs' finish.
-    public static func finishes(selection: ProductSelection?, listing: ProductListing?, kind: FurnitureKind? = nil)
-        -> Choice
-    {
+    ///
+    /// A model the maker's own viewer made in the page's selection (`makersOwnModel`, a Cylindo viewer's; decision
+    /// 858) is already in its fabric and legs, so nothing is finished, and a selection naming either says so.
+    public static func finishes(
+        selection: ProductSelection?, listing: ProductListing?, kind: FurnitureKind? = nil,
+        makersOwnModel: Bool = false
+    ) -> Choice {
         var choice = Choice(sentences: [])
         guard var selection else { return choice }
+        if makersOwnModel {
+            if selection.fabric != nil || selection.legs != nil { choice.sentences.append(makersOwnModelSentence) }
+            return choice
+        }
         if let kind, !mayBeUpholstered(kind) {
             if let index = selection.options.firstIndex(where: { $0.role == .fabric }) {
                 let option = selection.options[index]
@@ -203,7 +214,8 @@ public struct ListingFinish: Sendable, Equatable {
 extension ListingJob {
     /// `entry`'s models finished for the page's selection into `workFolder` (decisions 545 and 547): mirrored when
     /// `mirror` says, or, when it is `nil`, when the selection's hand and the model's differ; its fabric baked from the
-    /// page's swatch or a photo of it, and its legs toned to a built-in finish, each among `parts`. `model` is `nil`
+    /// page's swatch or a photo of it, and its legs toned to a built-in finish, each among `parts`, unless the model is
+    /// a Cylindo viewer's, made in the selection already (decision 858). `model` is `nil`
     /// with no finisher, or when the entry has no model, so the caller uses the catalog's models as they are; a failure
     /// keeps them too, with its sentence.
     public static func finish(
@@ -212,7 +224,9 @@ extension ListingJob {
         workFolder: URL, placement: FinishRequest.Placement? = nil
     ) async -> ListingFinish {
         let plan = FinishPlan.mirror(selectionHand: selection?.handedness, modelHand: entry.modelHand, kind: kind)
-        let choice = FinishPlan.finishes(selection: selection, listing: listing, kind: kind)
+        let choice = FinishPlan.finishes(
+            selection: selection, listing: listing, kind: kind,
+            makersOwnModel: CylindoViewerModel.madeTheModel(of: entry))
         var result = ListingFinish(model: nil, notes: [], choice: choice, available: choice.parts, applied: [])
         if mirror == nil, let sentence = plan.sentence { result.notes.append(sentence) }
         result.notes += choice.sentences

@@ -206,6 +206,27 @@ final class ListingJobTests {
         #expect(none.model == nil)
     }
 
+    /// A Cylindo viewer's model is the maker's own, made in the page's selection: it is still mirrored to the hand
+    /// chosen, and neither its fabric nor its legs is finished (decision 858).
+    @Test func aCylindoModelIsMirroredAndNotFinished() async throws {
+        var setup = try setup(page: .success(try Self.page("jsonld-product-3dmodel")))
+        let finisher = StandInFinisher()
+        setup.services.finisher = finisher
+        let job = job(setup)
+        _ = try await job.read(extractionModel: nil)
+        var entry = try #require(await job.findModel().entry)
+        entry.modelHand = .left
+        let link = try #require(CylindoViewerModel.links(for: .init(customerID: "1234", code: "MADE-UP")).first)
+        entry.provenance = .pageModel(url: link.url)
+        let finish = await ListingJob.finish(
+            entry, selection: SelectionPhotoMatchTests.rightSnowWalnut, kind: .sectional, mirror: nil,
+            services: setup.services, workFolder: folder.appending(path: "finish"))
+        #expect(finisher.requests == [FinishRequest(mirror: true, frontTurnDegrees: entry.frontTurnDegrees)])
+        #expect(finish.model?.mirrored == true)
+        #expect(finish.notes == [FinishPlan.makersOwnModelSentence])
+        #expect(finish.available.isEmpty && finish.applied.isEmpty)
+    }
+
     /// The page's swatch is downloaded through the transport once and baked at the page's stated width; legs the
     /// model does not have are said and cannot be turned on (decision 547).
     @Test func theSwatchIsDownloadedAndLegsNotFoundIsSaid() async throws {
