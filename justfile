@@ -210,6 +210,8 @@ mac-app-shots:
         shot living-rect-finish-sheet --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet walls@wall-4
         # A made-up paint color's page read into the walls' form through a stand-in loader (decision 838).
         shot living-rect-finish-sheet-paint-link --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet walls --paint-page "$PWD/Fixtures/listings/pages/paint-labeled.page.json"
+        # A made-up Nix reading read into the walls' form through a stand-in text reader (decision 859).
+        shot living-rect-finish-sheet-nix --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet walls --nix-reading "$PWD/Fixtures/studio/nix-reading.txt"
         shot living-rect-proposed-finishes --fixture-house "$house" --room living-rect --layout good --finishes "$PWD/Fixtures/studio/finishes.json" --finish-sheet proposed-walls@wall-3
         # Images on a wall and a rug (decision 829), drawn at launch by `SampleSurfaceImages`, never read from disk: the
         # rug's image on the canvas with the inspector's Image row, the rug piece's sheet, and the walls' sheet with

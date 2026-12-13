@@ -15,6 +15,8 @@
         var selectedWallID: String?
         /// A paint color's page the sheet's form reads as it shows, as `--paint-page` asks (decision 838); taken once.
         var pageAddress: String?
+        /// A Nix reading's image the sheet's form reads as it shows, as `--nix-reading` asks (decision 859); taken once.
+        var nixImage: SurfaceImageSource?
         /// The finishes the sheet opened over, the room's or the layout's: Save refuses when they changed meanwhile.
         var start: RoomSurfaces?
     }
@@ -181,6 +183,28 @@
             } catch {
                 return .failure(.load(error))
             }
+        }
+
+        /// Reads a Nix reading's image (decision 859): its text through the scan text reader, then, when that finds
+        /// neither a hex nor an L*a*b*, the median color of its swatch, off the main actor. A comma decimal in the text
+        /// is refused rather than sampled over. Nothing is saved.
+        func readNixImage(_ source: SurfaceImageSource) async -> NixScan {
+            if let reader = scanTextReader, let lines = await reader.lines(in: source) {
+                switch NixScanReader.read(lines) {
+                case .success(let reading): return .reading(reading)
+                case .failure(.commaDecimal): return .failure(.commaDecimal)
+                case .failure: break
+                }
+            }
+            let hex = await Task.detached(priority: .userInitiated) { () -> String? in
+                let pixels: (width: Int, height: Int, rgba: [UInt8])?
+                switch source {
+                case .file(let url): pixels = FinishImage.read(url)
+                case .data(let data, _): pixels = FinishImage.read(data: data)
+                }
+                return pixels.flatMap { FinishColorSampler.nixSwatchHex($0.rgba, width: $0.width, height: $0.height) }
+            }.value
+            return hex.map { .swatch(hex: $0) } ?? .failure(.notAnImage)
         }
 
         /// The color of a photo's central 60%, read off the main actor; `nil` when the file is not an image. The photo
