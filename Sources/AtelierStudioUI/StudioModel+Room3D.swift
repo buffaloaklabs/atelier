@@ -199,6 +199,9 @@
                 } catch {
                     return Result<[String], WriteFailure>.failure(WriteFailure(words: error.localizedDescription))
                 }
+                // The models as SceneKit can draw their textures (decision 854).
+                var options = options
+                options.pieceModels = Room3DModels.previewCopies(of: options.pieceModels, in: folder)
                 return writer(room, layout, file, options)
             }.value
             guard generation == room3DGeneration, showsRoom3D, folder == room3DFolder else {
@@ -257,8 +260,9 @@
         }
 
         /// Removes the folder's exports but `kept`: the view still holds the scene before the newest until it loads it.
+        /// The models' copies stay, for the next export (decision 854).
         private func removeOldRoom3DFiles(keeping kept: [URL], in folder: URL) {
-            let names = Set(kept.map(\.lastPathComponent))
+            let names = Set(kept.map(\.lastPathComponent) + [Room3DModels.folderName])
             Task.detached {
                 let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil))
                 for file in files ?? [] where !names.contains(file.lastPathComponent) {

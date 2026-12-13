@@ -1,0 +1,102 @@
+#if os(macOS)
+    import AppKit
+    import AtelierCore
+    import AtelierUSD
+    import Foundation
+    import SceneKit
+    import Testing
+
+    @testable import AtelierStudioUI
+
+    /// The 3D view's textures (decision 854): a generated model's texture, named on its material, reaches SceneKit only
+    /// through the model's copy, and a wall's and a rug's images reach it as the export writes them. The scene is read
+    /// with `SCNScene(url:)`, as the view reads it; nothing is rendered.
+    struct Room3DTextureTests {
+        /// The diffuse contents of each material SceneKit reads from `url`, by the material's name.
+        private static func diffuseContents(of url: URL) throws -> [(name: String, contents: Any?)] {
+            let scene = try SCNScene(url: url, options: nil)
+            var found: [(name: String, contents: Any?)] = []
+            scene.rootNode.enumerateHierarchy { node, _ in
+                for material in node.geometry?.materials ?? [] {
+                    found.append((material.name ?? "", material.diffuse.contents))
+                }
+            }
+            return found
+        }
+
+        private static func isTexture(_ contents: Any?) -> Bool {
+            guard let contents, !(contents is NSColor) else { return false }
+            return CFGetTypeID(contents as CFTypeRef) != CGColor.typeID
+        }
+
+        @Test func aGeneratedModelAndAWallAndRugImageDrawTheirTextures() throws {
+            let folder = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            // A made-up chair whose texture is named on its material, as a generated model's is (decision 680).
+            let texture = folder.appending(path: "texture.png")
+            try SyntheticGLB.png(red: 120, green: 80, blue: 60).write(to: texture)
+            let chair = folder.appending(path: "chair.usdz")
+            try SyntheticPieceModel.write(
+                SyntheticPieceModel.chair, texture: texture, textureOnMaterial: true, to: chair)
+            // A made-up image, under its digest's name, as the house's `images/` holds it.
+            let bytes = SyntheticGLB.png(red: 40, green: 90, blue: 200)
+            let image = SurfaceImage(digest: SHA256Digest.hex(of: bytes), fileExtension: .png, quarterTurns: 0)
+            let imageFile = folder.appending(path: image.fileName)
+            try bytes.write(to: imageFile)
+
+            var room = try fixtureCatalog.room("living-rect")
+            room.surfaces = RoomSurfaces(wallFinishes: [
+                WallFinish(
+                    wallID: "wall-2",
+                    finish: SurfaceFinish(
+                        kind: .paint, color: LabColor(l: 60, a: 10, b: 10), source: .lab, image: image))
+            ])
+            var layout = try fixtureCatalog.layout(room: "living-rect", variant: "good")
+            let armchair = try #require(layout.items.firstIndex { $0.id == "armchair-1" })
+            layout.items[armchair].pieceID = "made-up-chair"
+            let rug = try #require(layout.items.firstIndex { $0.id == "rug-1" })
+            layout.items[rug].pieceID = "made-up-rug"
+            var options = USDExportOptions(
+                pieceModels: ["made-up-chair": chair], imageFiles: [image.fileName: imageFile],
+                rugImages: ["made-up-rug": image])
+
+            // As the house's model is, SceneKit draws the chair a plain color.
+            let plain = folder.appending(path: "plain.usdz")
+            try USDExporter.export(room: room, layout: layout, to: plain, options: options)
+            let before = try Self.diffuseContents(of: plain).filter { $0.name.hasPrefix("Color") }
+            #expect(!before.isEmpty && !before.contains { Self.isTexture($0.contents) })
+
+            let views = folder.appending(path: "3d", directoryHint: .isDirectory)
+            options.pieceModels = Room3DModels.previewCopies(of: options.pieceModels, in: views)
+            let copy = try #require(options.pieceModels["made-up-chair"])
+            #expect(copy.deletingLastPathComponent().lastPathComponent == Room3DModels.folderName)
+            let drawn = folder.appending(path: "drawn.usdz")
+            try USDExporter.export(room: room, layout: layout, to: drawn, options: options)
+            let after = try Self.diffuseContents(of: drawn)
+            let chairs = after.filter { $0.name.hasPrefix("Color") }
+            #expect(!chairs.isEmpty && chairs.allSatisfy { Self.isTexture($0.contents) })
+            // The wall's and the rug's images.
+            // `Image` and `Image_2`: the wall's and the rug's roughness differ.
+            let images = after.filter { $0.name.hasPrefix("Image") }
+            #expect(images.count == 2 && images.allSatisfy { Self.isTexture($0.contents) })
+
+            // The model unchanged, the copy is reused; a changed model gets a new one.
+            func modified(_ url: URL) throws -> Date? {
+                try FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date
+            }
+            let written = try #require(try modified(copy))
+            #expect(Room3DModels.previewCopies(of: ["made-up-chair": chair], in: views)["made-up-chair"] == copy)
+            #expect(try modified(copy) == written)
+            try FileManager.default.setAttributes(
+                [.modificationDate: Date(timeIntervalSinceNow: 60)], ofItemAtPath: chair.path)
+            #expect(Room3DModels.previewCopies(of: ["made-up-chair": chair], in: views)["made-up-chair"] != copy)
+        }
+
+        @Test func aModelThatCannotBeCopiedIsReferencedAsItIs() throws {
+            let folder = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let missing = folder.appending(path: "missing.usdz")
+            #expect(Room3DModels.previewCopies(of: ["piece": missing], in: folder)["piece"] == missing)
+        }
+    }
+#endif

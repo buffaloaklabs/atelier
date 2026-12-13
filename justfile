@@ -311,6 +311,9 @@ mac-app-shots:
         ATELIER_DATA_DIR="$PWD/build/designer-shot-data" TZ=America/Los_Angeles shot living-rect-critique --fixture-house "$house" --room living-rect --layout good --design-script "$script" --critique good,no-lamps,style-japandi --critique-result --now 2026-12-05T22:32:00Z
         # The room in 3D in the canvas's place, Send to Vision Pro in its corner (decision 834).
         shot living-rect-3d --fixture-house "$house" --room living-rect --layout good --show-3d
+        # The same with a made-up textured chair whose texture is named on its material, as a generated model's is, a
+        # made-up wallpaper and a made-up rug image, each drawn with its texture (decision 854).
+        shot living-rect-3d-textured --fixture-house "$house" --room living-rect --layout good --piece-model reading-lounge-chair --set-piece armchair-1=reading-lounge-chair --wall-image wall-4 --rug-image rug-1 --show-3d
         # Send to Vision Pro over a made-up headset (`--spatial-preview`), so no launch reaches a real one, with the data
         # directory under `build/` (decision 393). Each send starts from the 3D view, where its button is (decision 834).
         ATELIER_DATA_DIR="$PWD/build/send-shot-data" shot living-rect-send --fixture-house "$house" --room living-rect --layout good --send-to-vision-pro --spatial-preview none
