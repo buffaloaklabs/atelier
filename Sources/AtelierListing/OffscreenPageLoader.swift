@@ -6,7 +6,8 @@
 
     /// Reads a product page in a WebKit view that is in no window (decision 433). A fresh, non-persistent data store
     /// per load; no new windows, no downloads, no permissions, media only on a gesture; `http` and `https` only (and
-    /// `file` under `.offline`). The page's scripts run; the reading script runs in its own content world. The
+    /// `file` under `.offline`). The page's scripts run; the reading script runs in its own content world, and on a
+    /// page with a Cylindo viewer once more in the page's, for the viewers' live features alone (decision 858). The
     /// navigation must finish within 30 s; then the page is read every second, after one scroll to the bottom and back,
     /// until it holds a JSON-LD `Product` or its text is unchanged across two reads, for at most 15 s. A page that shows
     /// no model then has its 3D or AR button clicked once, the page held in place, and is read again every half second
@@ -298,11 +299,22 @@
         }
 
         /// The page read once by `ExtractProductPage.js`, in its own content world: the script is one expression whose
-        /// value is the page's JSON, the same file the Safari extension injects (decision 500).
+        /// value is the page's JSON, the same file the Safari extension injects (decision 500). A page with a Cylindo
+        /// viewer is read once more in the page's own world, whose script holds each viewer's live `features`, the
+        /// shopper's selection, and only that read's viewers are taken; when it fails, the first read's stay, which
+        /// carry the `configuration` attribute, the page's default (decision 858).
         private func read() async -> ProductPage? {
+            guard var page = await read(in: .defaultClient) else { return nil }
+            if page.cylindoViewers?.isEmpty == false, let live = await read(in: .page)?.cylindoViewers, !live.isEmpty {
+                page.cylindoViewers = live
+            }
+            return page
+        }
+
+        private func read(in world: WKContentWorld) async -> ProductPage? {
             guard let script = OffscreenRules.extractionScript else { return nil }
             let value = await call { view, done in
-                view.evaluateJavaScript(script, in: nil, in: .defaultClient) { result in
+                view.evaluateJavaScript(script, in: nil, in: world) { result in
                     MainActor.assumeIsolated { done((try? result.get()) as? String) }
                 }
             }

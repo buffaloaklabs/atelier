@@ -200,15 +200,28 @@ struct ListingParserTests {
     }
 
     /// A Cylindo viewer's AR model is the page's model: a USDZ and then a GLB at Cylindo's content service, with the
-    /// viewer's features (decision 857).
+    /// viewer's features (decision 857). The page's visible viewer, read first with the shopper's selection, comes
+    /// before the hidden thumbnail's default at each format (decision 858).
     @Test func aCylindoViewerGivesItsARModel() throws {
         let listing = ListingParser.parse(try ListingParserTests.page("cylindo-viewer"))
-        let query = "ignoreUnknownFeatures=true&feature=UPHOLSTERY:FAB01&feature=LEG%20FINISH:WAL&feature=WIDTH%201:72"
+        let shown =
+            "ignoreUnknownFeatures=true&feature=UPHOLSTERY:FAB07&feature=LEG%20FINISH:WAL&feature=WIDTH%201:72"
+            + "&feature=OPTION1%20VALUE:FULL%2C%20QUEEN:%202"
+        let fallback =
+            "ignoreUnknownFeatures=true&feature=UPHOLSTERY:FAB01&feature=LEG%20FINISH:WAL&feature=WIDTH%201:72"
         let base = "https://content.cylindo.com/api/v2/1234/products/MADE-UP-SLEEPER/AR/MADE-UP-SLEEPER"
         #expect(
             listing.pageModels == [
-                PageModelLink(url: "\(base).usdz?\(query)", format: .usdz, source: .cylindoViewer),
-                PageModelLink(url: "\(base).glb?\(query)", format: .glb, source: .cylindoViewer),
+                PageModelLink(url: "\(base).usdz?\(shown)", format: .usdz, source: .cylindoViewer),
+                PageModelLink(url: "\(base).glb?\(shown)", format: .glb, source: .cylindoViewer),
+                PageModelLink(url: "\(base).usdz?\(fallback)", format: .usdz, source: .cylindoViewer),
+                PageModelLink(url: "\(base).glb?\(fallback)", format: .glb, source: .cylindoViewer),
+            ])
+        // The preparer's order: each format's links in the viewers' order.
+        #expect(
+            PageModelLink.preferred(listing.pageModels).map(\.url) == [
+                "\(base).usdz?\(shown)", "\(base).usdz?\(fallback)", "\(base).glb?\(shown)",
+                "\(base).glb?\(fallback)",
             ])
         #expect(!listing.notes.contains(ListingNotes.noPageModel))
     }

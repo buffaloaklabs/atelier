@@ -4,6 +4,11 @@
   "cylindoViewers": [
     {
       "code": "MADE-UP-SLEEPER",
+      "configuration": "UPHOLSTERY:FAB07,LEG%20FINISH:WAL,WIDTH%201:72,OPTION1%20VALUE:FULL%2C%20QUEEN%3A%202",
+      "customerID": "1234"
+    },
+    {
+      "code": "MADE-UP-SLEEPER",
       "configuration": "UPHOLSTERY:FAB01,LEG%20FINISH:WAL,WIDTH%201:72",
       "customerID": "1234"
     }

@@ -28,11 +28,12 @@ async function send() {
     show("Drawing Room reads only web pages, and Safari did not let it read this one.", "failed");
     return;
   }
-  const page = results && results[0] ? results[0].result : null;
+  let page = results && results[0] ? results[0].result : null;
   if (typeof page !== "string") {
     show("Safari did not let Send to Drawing Room read this page.", "failed");
     return;
   }
+  page = await withLiveCylindoViewers(tab, page);
   let reply;
   try {
     reply = await browser.runtime.sendNativeMessage("application.id", { page: page });
@@ -45,6 +46,25 @@ async function send() {
   } else {
     const reason = reply && typeof reply.error === "string" ? reply.error : "it gave no answer.";
     show("Drawing Room could not keep this page: " + reason, "failed");
+  }
+}
+
+// A page with a Cylindo viewer is read once more in the page's own world, whose script holds each viewer's live
+// `features`, the shopper's selection, and only that read's viewers are taken (decision 858). Any failure, a Safari
+// that refuses the page's world included, keeps the first read, whose viewers carry the page's default configuration.
+async function withLiveCylindoViewers(tab, page) {
+  try {
+    const first = JSON.parse(page);
+    if (!Array.isArray(first.cylindoViewers) || first.cylindoViewers.length === 0) { return page; }
+    const results = await browser.scripting.executeScript({
+      target: { tabId: tab.id }, world: "MAIN", files: ["ExtractProductPage.js"],
+    });
+    const live = JSON.parse(results && results[0] ? results[0].result : "null");
+    if (!live || !Array.isArray(live.cylindoViewers) || live.cylindoViewers.length === 0) { return page; }
+    first.cylindoViewers = live.cylindoViewers;
+    return JSON.stringify(first);
+  } catch (error) {
+    return page;
   }
 }
 

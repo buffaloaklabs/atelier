@@ -72,6 +72,18 @@ struct FinishPlanTests {
             ], swatches: swatches, swatchMeters: swatchMeters)
     }
 
+    /// A Cylindo viewer's model is made in the page's fabric and legs, so nothing is finished and one sentence says
+    /// so (decision 858).
+    @Test func theMakersOwnModelIsNotFinished() {
+        let choice = FinishPlan.finishes(
+            selection: Self.right, listing: Self.listing(swatches: [Self.swatch]), kind: .sectional,
+            makersOwnModel: true)
+        #expect(choice == FinishPlan.Choice(sentences: [FinishPlan.makersOwnModelSentence]))
+        #expect(
+            FinishPlan.makersOwnModelSentence == "The model is the maker's own, in the fabric and legs the page shows.")
+        #expect(FinishPlan.finishes(selection: nil, listing: nil, makersOwnModel: true) == FinishPlan.Choice())
+    }
+
     @Test func theSwatchIsPreferredToAPhoto() {
         let withSwatch = FinishPlan.finishes(selection: Self.right, listing: Self.listing(swatches: [Self.swatch]))
         #expect(withSwatch.fabric == .swatch(Self.swatch) && withSwatch.sentences.isEmpty)
