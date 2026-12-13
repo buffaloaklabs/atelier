@@ -199,6 +199,29 @@ struct ListingParserTests {
         #expect(listing.notes.contains(ListingNotes.noPageModel))
     }
 
+    /// A Cylindo viewer's AR model is the page's model: a USDZ and then a GLB at Cylindo's content service, with the
+    /// viewer's features (decision 857).
+    @Test func aCylindoViewerGivesItsARModel() throws {
+        let listing = ListingParser.parse(try ListingParserTests.page("cylindo-viewer"))
+        let query = "ignoreUnknownFeatures=true&feature=UPHOLSTERY:FAB01&feature=LEG%20FINISH:WAL&feature=WIDTH%201:72"
+        let base = "https://content.cylindo.com/api/v2/1234/products/MADE-UP-SLEEPER/AR/MADE-UP-SLEEPER"
+        #expect(
+            listing.pageModels == [
+                PageModelLink(url: "\(base).usdz?\(query)", format: .usdz, source: .cylindoViewer),
+                PageModelLink(url: "\(base).glb?\(query)", format: .glb, source: .cylindoViewer),
+            ])
+        #expect(!listing.notes.contains(ListingNotes.noPageModel))
+    }
+
+    /// A Cylindo viewer's model comes after the page's own links of its format (decision 857).
+    @Test func aCylindoModelRanksAfterThePagesOwnLinks() {
+        let cylindo = PageModelLink(url: "https://content.cylindo.com/a.usdz", format: .usdz, source: .cylindoViewer)
+        let cylindoGLB = PageModelLink(url: "https://content.cylindo.com/a.glb", format: .glb, source: .cylindoViewer)
+        let loaded = PageModelLink(url: "https://models.example.com/b.glb", format: .glb, source: .loadedByPage)
+        let ar = PageModelLink(url: "https://models.example.com/c.usdz", format: .usdz, source: .arLink)
+        #expect(PageModelLink.preferred([cylindoGLB, cylindo, loaded, ar]) == [ar, cylindo, loaded, cylindoGLB])
+    }
+
     /// A file the page downloaded comes after the page's own links of its format (decision 800).
     @Test func aLoadedModelRanksAfterThePagesOwnLinks() {
         let loaded = PageModelLink(url: "https://models.example.com/a.glb", format: .glb, source: .loadedByPage)

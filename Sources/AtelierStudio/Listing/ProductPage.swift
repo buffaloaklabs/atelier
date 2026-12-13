@@ -56,6 +56,21 @@ public struct ProductPage: Codable, Sendable, Equatable {
         }
     }
 
+    /// A Cylindo viewer on the page (`<cylindo-viewer>`): its customer, its product's code and the features it shows,
+    /// as the element's `configuration` writes them (`UPHOLSTERY:A1,LEG%20FINISH:B2`). The page names no model file;
+    /// `CylindoViewerModel` makes the addresses of its AR model (decision 857).
+    public struct CylindoViewer: Codable, Sendable, Equatable {
+        public var customerID: String
+        public var code: String
+        public var configuration: String
+
+        public init(customerID: String, code: String, configuration: String = "") {
+            self.customerID = customerID
+            self.code = code
+            self.configuration = configuration
+        }
+    }
+
     /// A checked control on the page: its group's name (a fieldset's legend, a radio group's label, a select's label)
     /// and the value chosen, as the page labels it (decision 542).
     public struct SelectedControl: Codable, Sendable, Equatable {
@@ -89,6 +104,8 @@ public struct ProductPage: Codable, Sendable, Equatable {
     /// The model files (GLB, glTF, USDZ, Reality) the page downloaded itself, from its network log, at most 20: where a
     /// viewer that fetches its model only when opened leaves it (decision 800). `nil` when there are none.
     public var loadedModels: [String]?
+    /// The page's Cylindo viewers, at most 4 (decision 857); `nil` when there are none.
+    public var cylindoViewers: [CylindoViewer]?
     /// The words of the 3D or AR control the hidden view clicked to open the page's viewer, when the page showed no
     /// model until opened (decision 800); `nil` when nothing was clicked, as in every page the extension sends.
     public var viewerControl: String?
@@ -104,7 +121,7 @@ public struct ProductPage: Codable, Sendable, Equatable {
         images: [PageImage] = [], openGraphImages: [String] = [], visibleText: String = "",
         detailsText: String? = nil, selectedControls: [SelectedControl]? = nil, titleBlockText: String? = nil,
         loadedModels: [String]? = nil, viewerControl: String? = nil, siteName: String? = nil,
-        metaDescription: String? = nil
+        metaDescription: String? = nil, cylindoViewers: [CylindoViewer]? = nil
     ) {
         self.finalURL = finalURL
         self.canonicalURL = canonicalURL
@@ -120,6 +137,7 @@ public struct ProductPage: Codable, Sendable, Equatable {
         self.selectedControls = selectedControls.map { Array($0.prefix(40)) }
         self.titleBlockText = titleBlockText.map { String($0.prefix(2000)) }
         self.loadedModels = loadedModels.map { Array($0.prefix(20)) }
+        self.cylindoViewers = cylindoViewers.map { Array($0.prefix(4)) }
         self.viewerControl = viewerControl.map { String($0.prefix(200)) }
         self.siteName = siteName.map { String($0.prefix(200)) }
         self.metaDescription = metaDescription.map { String($0.prefix(1000)) }

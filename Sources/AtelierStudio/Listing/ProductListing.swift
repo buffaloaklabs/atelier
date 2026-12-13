@@ -50,6 +50,9 @@ public struct PageModelLink: Codable, Sendable, Equatable, Hashable {
         /// A model file the page downloaded itself, read from its network log: a viewer that fetches its model only
         /// when opened, often once the hidden view clicked its 3D button (decision 800).
         case loadedByPage
+        /// The AR model of the page's Cylindo viewer, at the address Cylindo's own viewer asks for it
+        /// (`CylindoViewerModel`, decision 857).
+        case cylindoViewer
     }
 
     public var url: String
