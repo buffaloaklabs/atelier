@@ -1,7 +1,9 @@
 #if os(macOS)
     import AtelierCore
     import AtelierStudio
+    import AtelierUSD
     import Foundation
+    import Synchronization
     import Testing
 
     @testable import AtelierStudioUI
@@ -12,12 +14,21 @@
     final class StudioRoom3DTests {
         private let house: House
 
+        /// This test's folder, which holds each model's 3D folder too, so the test removes them all.
+        private let directory: URL
+
         init() throws {
             house = try smallFixtureHouse()
+            directory = try temporaryDirectory()
+        }
+
+        deinit {
+            try? FileManager.default.removeItem(at: directory)
         }
 
         private func open(_ variant: String = "good") async -> (StudioModel, StandInSpatialPreview) {
             let model = StudioModel(house: house, playbook: nil)
+            model.room3DFolder = directory.appending(path: "3d-\(UUID().uuidString)", directoryHint: .isDirectory)
             let sender = StandInSpatialPreview(.connected)
             model.makeSpatialSender = { sender }
             model.room3DDebounce = .milliseconds(150)
@@ -154,6 +165,86 @@
             #expect(!model.canShowRoom3D)
             model.leaveCompareAll()
             #expect(!model.showsRoom3D)
+        }
+
+        @Test func hidingRemovesTheTemporaryFolder() async throws {
+            let (model, _) = await open()
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            let folder = try #require(model.room3DFolder)
+            #expect(FileManager.default.fileExists(atPath: folder.path))
+            model.hideRoom3D()
+            #expect(model.room3DFolder == nil)
+            #expect(!FileManager.default.fileExists(atPath: folder.path))
+        }
+
+        @Test func anExportLandingAfterHideLeavesNoFolder() async throws {
+            let (model, _) = await open()
+            let started = Mutex(false)
+            let released = Mutex(false)
+            let finished = Mutex(false)
+            let writer = model.room3DWriter
+            model.room3DWriter = { room, layout, url, options in
+                started.withLock { $0 = true }
+                // Held until the test lets it go, after the view has hidden.
+                while !released.withLock({ $0 }) { usleep(10_000) }
+                defer { finished.withLock { $0 = true } }
+                return writer(room, layout, url, options)
+            }
+            model.showRoom3D()
+            while !started.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(20)) }
+            let folder = try #require(model.room3DFolder)
+            model.hideRoom3D()
+            released.withLock { $0 = true }
+            while !finished.withLock({ $0 }) { try await Task.sleep(for: .milliseconds(20)) }
+            // The export's own end, on the main actor, after the writer returns.
+            try await Task.sleep(for: .milliseconds(300))
+            #expect(!FileManager.default.fileExists(atPath: folder.path))
+        }
+
+        @Test func aFailedExportKeepsTheSceneDrawn() async throws {
+            let (model, _) = await open()
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            let scene = try #require(model.room3D.scene)
+            model.room3DWriter = { _, _, _, _ in .failure(StudioModel.WriteFailure(words: "Made-up failure.")) }
+            await moved(model, by: 0.1)
+            await model.waitForRoom3D()
+            #expect(model.room3D.scene == scene)
+            #expect(model.room3D.failure?.contains("Made-up failure.") == true)
+            #expect(FileManager.default.fileExists(atPath: scene.file.path))
+        }
+
+        @Test func anImageArrivingExportsAgain() async throws {
+            let (model, _) = await open()
+            model.room3DRecheckInterval = .milliseconds(100)
+            let rgba: [UInt8] = (0..<(16 * 8)).flatMap { _ -> [UInt8] in [80, 120, 160, 255] }
+            let png = directory.appending(path: "made-up-wallpaper.png")
+            #expect(FinishImage.writePNG(rgba, width: 16, height: 8, to: png))
+            let image = try await model.storeSurfaceImage(from: .file(png)).get()
+            let stored = house.url.appending(path: "images").appending(path: image.fileName)
+            let aside = directory.appending(path: image.fileName)
+            try FileManager.default.moveItem(at: stored, to: aside)
+            let surfaces = RoomSurfaces(wallFinishes: [
+                WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .paint, source: .image, image: image))
+            ])
+            await model.setRoomSurfaces(surfaces, replacing: model.roomSurfaces)
+
+            model.showRoom3D()
+            await model.waitForRoom3D()
+            #expect(model.room3DExportCount == 1)
+            #expect(model.room3D.scene?.notes.isEmpty == false)
+            #expect(model.room3DImageRecheck != nil)
+
+            // The image lands, as iCloud Drive would bring it: the next look finds it and exports once more.
+            try FileManager.default.moveItem(at: aside, to: stored)
+            for _ in 0..<100 where model.room3DImageArrivals == 0 {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            #expect(model.room3DImageArrivals == 1)
+            await model.waitForRoom3D()
+            #expect(model.room3DExportCount == 2)
+            #expect(model.room3DImageRecheck == nil)
         }
 
         @Test func theLaunchFlagNeedsARoom() throws {

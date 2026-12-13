@@ -917,7 +917,8 @@
             await model?.waitForRoom3DDrawn()
             // The window draws its plans once more, at the text scale its canvas was fitted at (decision 420).
             StudioLaunch.watchdog?.reached("choosing the canvas's text scale")
-            if let problem = await model?.waitForFirstCanvasTextScale() {
+            // No plan is drawn while the 3D view shows, so its text scale is never chosen (decision 834).
+            if model?.showsRoom3D != true, let problem = await model?.waitForFirstCanvasTextScale() {
                 FileHandle.standardError.write(Data("\(problem)\n".utf8))
             }
             if options.reshowsSidebar, let model {
@@ -949,6 +950,7 @@
             }
             // A sheet still up holds `terminate` back for good, and a run still under way would ask before quitting;
             // the screenshot is all this run was for.
+            model?.removeRoom3DFolder()
             if window.attachedSheet != nil || model?.quitQuestion != nil { exit(0) }
             // A session still open is closed here: `terminate`, called inside this task, blocks the main actor, so the
             // quit's own close could never run and the launch would hang (decision 527).

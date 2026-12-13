@@ -13,9 +13,14 @@
         var body: some View {
             ZStack {
                 if let scene = model.room3D.scene {
-                    RoomSceneCanvas(scene: scene, background: NSColor(colors.card)) { file in
-                        model.room3DDrawnFile = file
-                    }
+                    RoomSceneCanvas(
+                        scene: scene, background: NSColor(colors.card),
+                        loading: { file in model.room3DLoadingFile = file },
+                        drawn: { file in
+                            model.room3DDrawnFile = file
+                            if model.room3DLoadingFile == file { model.room3DLoadingFile = nil }
+                        }
+                    )
                     .accessibilityLabel("The room in 3D")
                 } else {
                     colors.card
@@ -88,6 +93,8 @@
     struct RoomSceneCanvas: NSViewRepresentable {
         let scene: StudioModel.Room3DScene
         let background: NSColor
+        /// Told each file as SceneKit starts loading it, so it is not removed under the load.
+        let loading: @MainActor (URL) -> Void
         /// Told each file once SceneKit has loaded and shows it.
         let drawn: @MainActor (URL) -> Void
 
@@ -106,7 +113,7 @@
 
         func updateNSView(_ view: SCNView, context: Context) {
             view.backgroundColor = background
-            context.coordinator.show(scene, in: view, drawn: drawn)
+            context.coordinator.show(scene, in: view, loading: loading, drawn: drawn)
         }
 
         static func dismantleNSView(_ view: SCNView, coordinator: Coordinator) {
@@ -118,9 +125,13 @@
             private var file: URL?
             var loading: Task<Void, Never>?
 
-            func show(_ scene: StudioModel.Room3DScene, in view: SCNView, drawn: @escaping @MainActor (URL) -> Void) {
+            func show(
+                _ scene: StudioModel.Room3DScene, in view: SCNView, loading started: @MainActor (URL) -> Void,
+                drawn: @escaping @MainActor (URL) -> Void
+            ) {
                 guard scene.file != file else { return }
                 file = scene.file
+                started(scene.file)
                 loading?.cancel()
                 let url = scene.file
                 loading = Task { [weak view] in

@@ -703,6 +703,19 @@
         @ObservationIgnored var room3DDebounce: Duration = .milliseconds(350)
         /// The temporary folder the 3D view's exports go in, never the house's `exports/`.
         @ObservationIgnored var room3DFolder: URL?
+        /// Bumped when an image the scene drew in its color arrives in the house's `images/`, which exports it again.
+        var room3DImageArrivals = 0
+        /// Looks every `room3DRecheckInterval` for the images the scene drew in their colors.
+        @ObservationIgnored var room3DImageRecheck: Task<Void, Never>?
+        @ObservationIgnored var room3DRecheckInterval: Duration = .seconds(5)
+        /// Writes an export: `StudioModel.write`, which a test may replace with a failing one.
+        @ObservationIgnored var room3DWriter:
+            @Sendable (Room, Layout, URL, USDExportOptions) -> Result<[String], WriteFailure> = {
+                room, layout, url, options in
+                StudioModel.write(room: room, layout: layout, to: url, options: options)
+            }
+        /// The file the view is loading, which is never removed under it.
+        @ObservationIgnored var room3DLoadingFile: URL?
         /// The input the scene shown was exported from.
         @ObservationIgnored var lastRoom3DInput: Room3DInput?
         /// The file the 3D view has drawn, which the view sets once SceneKit has loaded it.

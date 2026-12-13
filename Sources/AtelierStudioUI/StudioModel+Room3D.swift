@@ -56,6 +56,8 @@
             var room: Room
             var layout: Layout
             var pieces: [Piece]
+            /// `room3DImageArrivals`, so an image arriving exports again.
+            var imageArrivals: Int
         }
 
         /// The input as it stands, `nil` when no layout is open.
@@ -63,7 +65,7 @@
             guard let selectedRoom, let session else { return nil }
             return Room3DInput(
                 roomSlug: selectedRoom, variant: session.variant, room: session.room.room, layout: session.layout,
-                pieces: pieces)
+                pieces: pieces, imageArrivals: room3DImageArrivals)
         }
 
         /// Whether the toolbar's toggle may show the 3D view: a layout is open in the edit mode.
@@ -91,13 +93,20 @@
             room3DGeneration += 1
             room3DTask?.cancel()
             room3DTask = nil
+            room3DImageRecheck?.cancel()
+            room3DImageRecheck = nil
             room3D = Room3DState()
             lastRoom3DInput = nil
             room3DDrawnFile = nil
-            if let folder = room3DFolder {
-                room3DFolder = nil
-                Task.detached { try? FileManager.default.removeItem(at: folder) }
-            }
+            room3DLoadingFile = nil
+            removeRoom3DFolder()
+        }
+
+        /// Removes the 3D view's temporary folder: when the view hides, and when the window closes or the app quits.
+        func removeRoom3DFolder() {
+            guard let folder = room3DFolder else { return }
+            room3DFolder = nil
+            try? FileManager.default.removeItem(at: folder)
         }
 
         /// Waits for the 3D view's exports to settle, the debounce included.
@@ -148,7 +157,9 @@
         /// Exports the input as it stands to a new file in the temporary folder and hands it to the view.
         private func exportRoom3D(generation: Int) async {
             guard let input = watchedRoom3DInput(), let report = session?.report else {
-                room3D = Room3DState(scene: nil, isGenerating: false, failure: "No layout is open.")
+                // The scene drawn stays, with why nothing newer is (the review's 6).
+                room3D.isGenerating = false
+                room3D.failure = "No layout is open."
                 return
             }
             let key = Room3DRoomKey(slug: input.roomSlug, room: input.room)
@@ -158,8 +169,15 @@
                 return
             }
             room3D.isGenerating = true
-            await downloadImages(room: input.room, layout: input.layout)
-            guard generation == room3DGeneration else { return }
+            // iCloud Drive is asked for the images without waiting: the export draws a missing one in its color, and
+            // its arrival exports again (`watchForRoom3DImages`).
+            let named = VisionExport.namedImages(room: input.room, layout: input.layout, pieces: input.pieces)
+            if !named.isEmpty {
+                let folder = surfaceImageLibrary.url
+                let cloud = houseCloud
+                let files = named.map { folder.appending(path: $0.fileName) }
+                Task { try? await cloud.download(files: files, timeout: Self.imageDownloadWait) }
+            }
             let plan = VisionExport.plan(
                 house: house, roomSlug: input.roomSlug, variant: input.variant, layout: input.layout,
                 report: report, catalog: PieceCatalog(house: house), room: input.room,
@@ -174,21 +192,29 @@
             let file = folder.appending(path: "room-\(room3DExportCount).usdz")
             let room = input.room
             let layout = input.layout
+            let writer = room3DWriter
             let result = await Task.detached {
                 do {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 } catch {
                     return Result<[String], WriteFailure>.failure(WriteFailure(words: error.localizedDescription))
                 }
-                return StudioModel.write(room: room, layout: layout, to: file, options: options)
+                return writer(room, layout, file, options)
             }.value
-            guard generation == room3DGeneration, showsRoom3D else {
-                try? FileManager.default.removeItem(at: file)
+            guard generation == room3DGeneration, showsRoom3D, folder == room3DFolder else {
+                // A result that lands late: its file goes, and its folder too when the view has let it go, since the
+                // export made it again after the view removed it (the review's 4).
+                if folder != room3DFolder {
+                    try? FileManager.default.removeItem(at: folder)
+                } else {
+                    try? FileManager.default.removeItem(at: file)
+                }
                 return
             }
             room3D.isGenerating = false
             switch result {
             case .failure(let failure):
+                // The scene drawn and its camera stay; the failure shows as a pill over them (the review's 6).
                 room3D.failure = "The room could not be drawn in 3D: \(failure.words)"
             case .success(let notes):
                 let previous = room3D.scene
@@ -196,7 +222,37 @@
                 room3D.scene = Room3DScene(
                     file: file, keepsCamera: previous?.room == key, notes: plan.notes + notes, room: key)
                 lastRoom3DInput = input
-                removeOldRoom3DFiles(keeping: [file, previous?.file].compactMap { $0 }, in: folder)
+                let kept = [file, previous?.file, room3DDrawnFile, room3DLoadingFile].compactMap { $0 }
+                removeOldRoom3DFiles(keeping: kept, in: folder)
+                let missing = named.filter { plan.imageFiles[$0.fileName] == nil }
+                watchForRoom3DImages(missing)
+            }
+        }
+
+        /// Looks every `room3DRecheckInterval` for `missing`, the images the scene drew in their colors, as the plan's
+        /// canvas looks again (decision 828), and bumps `room3DImageArrivals` once one has arrived, which exports again.
+        private func watchForRoom3DImages(_ missing: [SurfaceImage]) {
+            room3DImageRecheck?.cancel()
+            room3DImageRecheck = nil
+            guard !missing.isEmpty else { return }
+            let library = surfaceImageLibrary
+            let interval = room3DRecheckInterval
+            room3DImageRecheck = Task { [weak self] in
+                while !Task.isCancelled {
+                    do { try await Task.sleep(for: interval) } catch { return }
+                    let arrived = await Task.detached {
+                        missing.contains { image in
+                            if case .success = library.fileURL(for: image) { return true }
+                            return false
+                        }
+                    }.value
+                    guard let self, !Task.isCancelled, self.showsRoom3D else { return }
+                    if arrived {
+                        self.room3DImageRecheck = nil
+                        self.room3DImageArrivals += 1
+                        return
+                    }
+                }
             }
         }
 
