@@ -30,7 +30,7 @@ struct DesignIntentValidationTests {
         #expect(
             try ContractCoding.decoder.decode(Relationship.self, from: old) == .againstWall(item: "sofa-1", wallID: nil)
         )
-        #expect(DesignIntent.currentSchemaVersion == 1)
+        #expect(DesignIntent.currentSchemaVersion == 2)
     }
 
     /// One intent with every problem validation looks for, in `living-l-shaped`, whose vertex (3.5, 2) is a reflex

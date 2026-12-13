@@ -37,6 +37,15 @@ public enum FurnitureKind: String, Codable, Sendable, CaseIterable {
     case mirror
     case other
 
+    /// The kinds added after the first versions of the files that carry a kind (decisions 836 and 837, amended): a build
+    /// before them cannot decode one. A file holding one is written at a version those builds refuse as newer, rather
+    /// than one they read as malformed: a layout at 4, a piece catalog at 3, a history line at 7, a design intent, a
+    /// brief and a studio run record at 2. A file without one is written as before.
+    public static let laterKinds: Set<FurnitureKind> = [.shelvingUnit, .crib]
+
+    /// Whether this is one of `laterKinds`.
+    public var isLaterKind: Bool { Self.laterKinds.contains(self) }
+
     /// Something a person sits on, facing its front.
     public var isSeating: Bool {
         switch self {

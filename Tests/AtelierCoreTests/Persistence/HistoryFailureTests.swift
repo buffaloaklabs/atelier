@@ -257,9 +257,9 @@ struct RoomTypeHistoryTests {
         try store.append(roomTypeLine)
         #expect(try store.history() == [roomTypeLine])
         var newer = roomTypeLine
-        newer.schemaVersion = 7
+        newer.schemaVersion = 8
         try store.append(newer)
-        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 7, supported: 6)) {
+        #expect(throws: ProjectStoreError.newerSchemaVersion(file: "history.jsonl line 2", found: 8, supported: 7)) {
             try store.history()
         }
     }

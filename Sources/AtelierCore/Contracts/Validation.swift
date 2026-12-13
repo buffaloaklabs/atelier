@@ -425,7 +425,7 @@ extension Layout {
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
         // Written at the lowest version that holds it (decision 762).
         var layout = self
-        layout.schemaVersion = Layout.schemaVersion(forProposedSurfaces: proposedSurfaces)
+        layout.schemaVersion = Layout.schemaVersion(forProposedSurfaces: proposedSurfaces, items: items)
         return layout
     }
 }
@@ -587,7 +587,10 @@ extension DesignIntent {
         }
 
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
-        return self
+        // Written at the lowest version that holds it (decisions 836 and 837).
+        var intent = self
+        intent.schemaVersion = DesignIntent.schemaVersion(for: items)
+        return intent
     }
 
     /// Why `relationship` contradicts an earlier relation on the same item, or `nil`.

@@ -187,14 +187,15 @@ extension Piece {
 
 /// `<house>/pieces/catalog.json`: the house's catalog of pieces, in the order they were added (decision 305).
 ///
-/// Version 2 adds a rug's `surfaceImage` (decision 821). A catalog is written at the lowest version that holds it
-/// (`schemaVersion(for:)`), so a catalog without images stays version 1.
+/// Version 2 adds a rug's `surfaceImage` (decision 821) and version 3 a piece of a later kind
+/// (`FurnitureKind.laterKinds`, decisions 836 and 837). A catalog is written at the lowest version that holds it
+/// (`schemaVersion(for:)`), so a catalog without images or later kinds stays version 1.
 public struct PieceList: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
 
-    /// The lowest version that holds `pieces`: 2 when any has an image, else 1.
+    /// The lowest version that holds `pieces`: 3 when any is of a later kind, 2 when any has an image, else 1.
     public static func schemaVersion(for pieces: [Piece]) -> Int {
-        pieces.contains { $0.surfaceImage != nil } ? 2 : 1
+        pieces.contains { $0.kind.isLaterKind } ? 3 : pieces.contains { $0.surfaceImage != nil } ? 2 : 1
     }
 
     public var schemaVersion: Int

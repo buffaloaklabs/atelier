@@ -33,8 +33,20 @@ public struct RepairSummaryText: Codable, Sendable, Equatable {
 /// model and the path, and per attempt the call's record, the layout as made, the repair and the variant saved. The
 /// studio's own file, with no schema in `schemas/`, like the import record; written whole by an atomic replace after
 /// each attempt ends, so a crash loses at most the attempts in flight.
+///
+/// Version 2 holds a later kind (`FurnitureKind.laterKinds`, decisions 836 and 837) in its brief or a layout made;
+/// `DesignRunLibrary.save` writes a record at the lowest version that holds it, so a record without one stays version 1
+/// and an older build refuses one with it as newer.
 public struct DesignRunRecord: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
+
+    /// The lowest version that holds this record: 2 when its brief or a layout made holds a later kind, else 1.
+    public var lowestSchemaVersion: Int {
+        let later =
+            brief.holdsLaterKind
+            || attempts.contains { $0.made?.items.contains { $0.kind.isLaterKind } == true }
+        return later ? 2 : 1
+    }
 
     public enum Kind: String, Codable, Sendable {
         case design
@@ -112,12 +124,12 @@ public struct DesignRunRecord: Codable, Sendable, Equatable {
     public var savedVariant: String?
 
     public init(
-        schemaVersion: Int = DesignRunRecord.currentSchemaVersion, id: String, kind: Kind, room: String,
+        schemaVersion: Int? = nil, id: String, kind: Kind, room: String,
         brief: DesignBrief, model: String, path: DesignPath?, profileIDs: [String?], startedAt: Date,
         endedAt: Date? = nil, attempts: [Attempt] = [], candidates: [String]? = nil,
         critique: CritiqueSummary? = nil, savedVariant: String? = nil
     ) {
-        self.schemaVersion = schemaVersion
+        self.schemaVersion = schemaVersion ?? 1
         self.id = id
         self.kind = kind
         self.room = room
@@ -131,6 +143,7 @@ public struct DesignRunRecord: Codable, Sendable, Equatable {
         self.candidates = candidates
         self.critique = critique
         self.savedVariant = savedVariant
+        if schemaVersion == nil { self.schemaVersion = lowestSchemaVersion }
     }
 }
 
@@ -167,6 +180,10 @@ public struct DesignRunLibrary: Sendable {
         guard Self.isSafeID(record.id) else { throw .unwritable("'\(record.id)' is not a record's ID") }
         do {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            var record = record
+            if (1...DesignRunRecord.currentSchemaVersion).contains(record.schemaVersion) {
+                record.schemaVersion = record.lowestSchemaVersion
+            }
             let data = try ContractCoding.encoder.encode(record) + Data("\n".utf8)
             try data.write(to: file(record.id), options: [.atomic])
         } catch {

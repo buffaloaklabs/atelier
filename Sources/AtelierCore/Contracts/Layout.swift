@@ -2,15 +2,22 @@ import Foundation
 
 /// One design for a room: the items placed in it and the zones they serve.
 public struct Layout: Codable, Sendable, Equatable {
-    /// Version 2 adds `proposedSurfaces` (decision 762) and version 3 a wall's image in them (decision 820); a build refuses a layout newer than it reads. A layout is
-    /// written at the lowest version that holds it (`schemaVersion(forProposedSurfaces:)`, which `init` and
-    /// `validated(in:)` apply), so a layout without proposals stays version 1.
-    public static let currentSchemaVersion = 3
+    /// Version 2 adds `proposedSurfaces` (decision 762), version 3 a wall's image in them (decision 820) and version 4
+    /// an item of a later kind (`FurnitureKind.laterKinds`, decisions 836 and 837); a build refuses a layout newer than
+    /// it reads. A layout is written at the lowest version that holds it (`schemaVersion(forProposedSurfaces:items:)`,
+    /// which `init` and `validated(in:)` apply), so a layout without proposals or later kinds stays version 1.
+    public static let currentSchemaVersion = 4
 
     /// The lowest version that holds a layout with these proposals: 3 with an image among them, 2 with proposals,
     /// else 1.
     public static func schemaVersion(forProposedSurfaces proposed: RoomSurfaces?) -> Int {
         proposed == nil ? 1 : proposed?.hasImage == true ? 3 : 2
+    }
+
+    /// The lowest version that holds a layout with these proposals and items: 4 when an item is of a later kind, else
+    /// `schemaVersion(forProposedSurfaces:)`.
+    public static func schemaVersion(forProposedSurfaces proposed: RoomSurfaces?, items: [PlacedItem]) -> Int {
+        items.contains { $0.kind.isLaterKind } ? 4 : schemaVersion(forProposedSurfaces: proposed)
     }
 
     public var schemaVersion: Int
@@ -39,7 +46,7 @@ public struct Layout: Codable, Sendable, Equatable {
         provenance: LayoutProvenance,
         proposedSurfaces: RoomSurfaces? = nil
     ) {
-        self.schemaVersion = schemaVersion ?? Layout.schemaVersion(forProposedSurfaces: proposedSurfaces)
+        self.schemaVersion = schemaVersion ?? Layout.schemaVersion(forProposedSurfaces: proposedSurfaces, items: items)
         self.id = id
         self.roomID = roomID
         self.name = name
@@ -56,7 +63,7 @@ public struct Layout: Codable, Sendable, Equatable {
         var copy = self
         copy.proposedSurfaces = nil
         if copy.schemaVersion >= 1 && copy.schemaVersion <= Layout.currentSchemaVersion {
-            copy.schemaVersion = Layout.schemaVersion(forProposedSurfaces: nil)
+            copy.schemaVersion = Layout.schemaVersion(forProposedSurfaces: nil, items: copy.items)
         }
         return copy
     }
