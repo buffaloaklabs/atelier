@@ -129,8 +129,8 @@ public enum JSONSchemaValidator {
                 {
                     issues.append(contentsOf: results[discriminated])
                 } else if case .object(let object) = value,
-                    let (name, allowed) = JSONSchema.discriminator(of: alternatives, definitions: definitions),
-                    case .string(let text) = object[name], !allowed.contains(text)
+                    let (name, allowed, text) = JSONSchema.discriminator(
+                        of: alternatives, refusing: object, definitions: definitions)
                 {
                     issues.append(
                         ValidationIssue(
@@ -177,15 +177,21 @@ extension JSONSchema {
     /// The property that tells a union's object alternatives apart, and every value any alternative allows for it, in
     /// order: a property that is a `const` in at least one alternative and a `const` or a string `enum` in all of them.
     /// `nil` when there is none, or an alternative is not an object.
+    /// The first property, in name order, that discriminates the alternatives (a constant in at least one, and a
+    /// constant or a list of strings in every one) and whose string in `object` none of them allows, with every value
+    /// they allow and that string; `nil` when there is none. A discriminator the value leaves out, such as a door's
+    /// optional `leaves` (decision 860), is passed over for one it holds, such as its `style`.
     fileprivate static func discriminator(
         of alternatives: [JSONSchema],
+        refusing object: [String: JSONValue],
         definitions: [String: JSONSchema]
-    ) -> (name: String, allowed: [String])? {
+    ) -> (name: String, allowed: [String], text: String)? {
         let objects = alternatives.map { $0.resolvedProperties(definitions: definitions) }
         guard let first = objects.first, let firstProperties = first, objects.allSatisfy({ $0 != nil }) else {
             return nil
         }
         for name in firstProperties.keys.sorted() {
+            guard case .string(let text) = object[name] else { continue }
             var allowed: [String] = []
             var hasConstant = false
             var constrainedEverywhere = true
@@ -200,7 +206,7 @@ extension JSONSchema {
                     constrainedEverywhere = false
                 }
             }
-            if hasConstant && constrainedEverywhere { return (name, allowed) }
+            if hasConstant && constrainedEverywhere && !allowed.contains(text) { return (name, allowed, text) }
         }
         return nil
     }
@@ -214,7 +220,6 @@ extension JSONSchema {
         }
     }
 
-    /// Whether this is an object schema with a `const` property that `object` holds the same string for.
     /// How many of this alternative's constants `object` holds: a hinged pair of doors matches its alternative's
     /// `style` and `leaves`, and a hinged single door its own alternative's `style` alone.
     fileprivate func matchingConstants(in object: [String: JSONValue], definitions: [String: JSONSchema]) -> Int {
