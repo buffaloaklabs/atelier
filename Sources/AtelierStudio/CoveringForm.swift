@@ -46,6 +46,13 @@ public struct CoveringForm: Sendable, Equatable {
         set { colorForm.sampled = newValue }
     }
 
+    /// A form for a new drapery, what "Drapery over it" opens with (decision 903).
+    public static func newDrapery() -> CoveringForm {
+        var form = CoveringForm(nil)
+        form.type = .drapery
+        return form
+    }
+
     /// A form over `covering`, or a new honeycomb covering when `nil`.
     public init(_ covering: WindowCovering?) {
         original = covering
@@ -135,6 +142,52 @@ public struct CoveringForm: Sendable, Equatable {
         switch covering.source {
         case .imported, .designer: true
         case .lab, .hex, .photo, .image: false
+        }
+    }
+}
+
+/// An opening's covering as the sheet edits it: the layer nearest the glass and, optionally, a drapery over it
+/// (decision 903). Each layer is a `CoveringForm`, so each has its own color entry, product and source rules.
+public struct LayeredCoveringForm: Sendable, Equatable {
+    public var base: CoveringForm
+    /// The drapery's fields while "Drapery over it" is on; `nil` when it is off.
+    public var over: CoveringForm?
+
+    /// A form over `entry`'s layers, or over a new honeycomb covering with no drapery when `nil`.
+    public init(covering: WindowCovering?, over: WindowCovering? = nil) {
+        base = CoveringForm(covering)
+        self.over = over.map { CoveringForm($0) }
+    }
+
+    /// Whether the drapery layer is on. Turning it on opens a new drapery's fields (kept when turned off and on again
+    /// only in this form's lifetime, never saved); turning it off removes it.
+    public var hasOver: Bool {
+        get { over != nil }
+        set {
+            if newValue {
+                if over == nil { over = CoveringForm.newDrapery() }
+            } else {
+                over = nil
+            }
+        }
+    }
+
+    /// Whether a drapery can go over the base: not when the base is `none`.
+    public var canLayer: Bool { base.type != .none }
+
+    /// The base covering and the drapery over it, or the first problem. The drapery is dropped when the base is `none`
+    /// or "Drapery over it" is off, and is always of type drapery.
+    public func layers() -> Result<(covering: WindowCovering, over: WindowCovering?), CoveringFormError> {
+        let inner: WindowCovering
+        switch base.covering() {
+        case .success(let made): inner = made
+        case .failure(let error): return .failure(error)
+        }
+        guard canLayer, var overForm = over else { return .success((inner, nil)) }
+        overForm.type = .drapery
+        switch overForm.covering() {
+        case .success(let made): return .success((inner, made))
+        case .failure(let error): return .failure(error)
         }
     }
 }

@@ -70,11 +70,35 @@ public enum CoveringText {
         return segments.joined(separator: " · ")
     }
 
+    /// A covering with the drapery over it: `chip(_:)`, then `"; under "` and the drapery's words, as in `"Roman, inside
+    /// mount · linen; under warm white linen drapery, floor length"` (decision 903). Just `chip(_:)` without a drapery,
+    /// or when the covering is `none`.
+    public static func chip(_ covering: WindowCovering?, over: WindowCovering?) -> String {
+        guard let over, let covering, covering.type != .none else { return chip(covering) }
+        return "\(chip(covering)); under \(draperyPhrase(over))"
+    }
+
+    /// The drapery layer in words: its description as written, else its material, "drapery" and its length.
+    static func draperyPhrase(_ over: WindowCovering) -> String {
+        if let description = trimmedNonEmpty(over.description) { return description }
+        var phrase = [trimmedNonEmpty(over.material), "drapery"].compactMap { $0 }.joined(separator: " ")
+        if let lengthValue = over.length { phrase += ", \(length(lengthValue).lowercased())" }
+        return phrase
+    }
+
     /// A proposed covering: `"As the room"` when the layout proposes none, or `chip(_:)` with `"same as the room"` when
     /// it matches the room's covering for that opening.
     public static func proposed(_ covering: WindowCovering?, room: WindowCovering?) -> String {
+        proposed(covering, over: nil, room: room, roomOver: nil)
+    }
+
+    /// `proposed(_:room:)` with the drapery over each: a proposal is the same as the room's when both layers match.
+    public static func proposed(
+        _ covering: WindowCovering?, over: WindowCovering?, room: WindowCovering?, roomOver: WindowCovering?
+    ) -> String {
         guard let covering else { return "As the room" }
-        return covering == room ? "\(chip(covering)) · same as the room" : chip(covering)
+        let words = chip(covering, over: over)
+        return covering == room && over == roomOver ? "\(words) · same as the room" : words
     }
 
     /// An opening's label and size in feet and inches: `"window-1 · 3′ 11″ × 4′ 6″"`.

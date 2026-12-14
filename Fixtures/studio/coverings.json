@@ -2,6 +2,16 @@
   "layout": [
     {
       "covering": {
+        "color": { "a": 1, "b": 8, "l": 88 },
+        "description": "flat Roman shade in natural linen",
+        "material": "linen",
+        "mount": "inside",
+        "opacity": "lightFiltering",
+        "source": { "type": "lab" },
+        "type": "roman"
+      },
+      "openingID": "window-1",
+      "over": {
         "color": { "a": 1, "b": 6, "l": 91 },
         "description": "warm white linen drapery, floor length",
         "length": "floor",
@@ -10,8 +20,7 @@
         "opacity": "lightFiltering",
         "source": { "type": "lab" },
         "type": "drapery"
-      },
-      "openingID": "window-1"
+      }
     }
   ],
   "room": [
