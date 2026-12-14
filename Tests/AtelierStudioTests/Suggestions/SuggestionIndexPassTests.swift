@@ -1,0 +1,214 @@
+import AtelierCore
+import Foundation
+import Synchronization
+import Testing
+
+@testable import AtelierStudio
+
+/// The indexing pass over stand-in seams and a stand-in transport (decision 869): no model, no network.
+struct SuggestionIndexPassTests {
+    static let judgment = StyleJudgment(
+        verdicts: ["japandi": .typical], kind: .sofa, notFurniture: false, materials: ["oak"], visualWeight: .light,
+        legs: .exposed, ornament: .none, droppedMaterials: 0)
+
+    static func records() -> [FeedRecord] {
+        [
+            SuggestionNormalizerTests.record("S1"),
+            SuggestionNormalizerTests.record("S2"),
+            SuggestionNormalizerTests.record("P1", category: "Home Decor > Pillows"),
+            SuggestionNormalizerTests.record("U1", category: "Furniture > Statement Seating"),
+        ]
+    }
+
+    /// A judge that records each request and answers from `script` in turn, then succeeds.
+    final class Recorder: Sendable {
+        let requests = Mutex<[ProductJudgingRequest]>([])
+        let script: Mutex<[JudgeErrorKind?]>
+        init(_ script: [JudgeErrorKind?] = []) { self.script = Mutex(script) }
+
+        func judge(hash: String = "hash-1") -> StandInProductJudge {
+            StandInProductJudge(promptHash: hash, profileVersions: ["japandi": 1]) { request in
+                self.requests.withLock { $0.append(request) }
+                let next = self.script.withLock { $0.isEmpty ? nil : $0.removeFirst() }
+                if let next { return ProductJudgingOutcome(judgment: nil, errorKind: next) }
+                return ProductJudgingOutcome(judgment: SuggestionIndexPassTests.judgment, errorKind: nil)
+            }
+        }
+    }
+
+    static let sofaProposer = StandInKindProposer { _, _ in KindProposalOutcome(reading: .kind(.sofa), errorKind: nil) }
+
+    final class Sleeps: Sendable {
+        let durations = Mutex<[Duration]>([])
+        var sleep: @Sendable (Duration) async throws -> Void {
+            { duration in self.durations.withLock { $0.append(duration) } }
+        }
+        var waits: [Duration] { durations.withLock { $0 }.filter { $0 >= .seconds(60) } }
+    }
+
+    static func pass(
+        _ store: SuggestionStore, judge: StandInProductJudge, proposer: (any KindProposing)? = sofaProposer,
+        transport: (any HTTPTransport)? = nil, keepPhotos: Bool = false, limit: Int? = nil, sleeps: Sleeps = Sleeps()
+    ) -> SuggestionIndexPass {
+        SuggestionIndexPass(
+            store: store, source: "made-up", records: records(), judge: judge, kindProposer: proposer,
+            transport: transport, keepPhotos: keepPhotos, limit: limit, sleep: sleeps.sleep)
+    }
+
+    static func run(_ pass: SuggestionIndexPass) async throws -> (SuggestionPassSummary, SuggestionPassLog) {
+        let log = try SuggestionPassLog.create(in: pass.store, source: pass.source, date: Date())
+        return (try await pass.run(log: log), log)
+    }
+
+    @Test func everyFurnitureProductIsJudgedOnce() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let recorder = Recorder()
+        let (summary, log) = try await Self.run(Self.pass(store, judge: recorder.judge()))
+        #expect(summary.status == .finished)
+        #expect(summary.judged == 3)
+        #expect(summary.proposed == 1)
+        #expect(summary.remaining == 0)
+        #expect(try store.judgments().count == 3)
+        #expect(
+            try log.callCounts() == [
+                SuggestionCallCount(model: "stand-in", calls: 3, failed: 0),
+                SuggestionCallCount(model: "stand-in-kinds", calls: 1, failed: 0),
+            ])
+        #expect(try log.info()?.status == .finished)
+    }
+
+    @Test func notFurnitureIsNeverJudged() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let recorder = Recorder()
+        _ = try await Self.run(Self.pass(store, judge: recorder.judge()))
+        let names = recorder.requests.withLock { $0.map(\.name) }
+        #expect(!names.contains("Made-Up P1"))
+    }
+
+    @Test func unmappedGetsAProposedKind() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        _ = try await Self.run(Self.pass(store, judge: Recorder().judge()))
+        let product = try #require(try store.products().first { $0.name == "Made-Up U1" })
+        #expect(product.kind == .sofa)
+        #expect(product.kindProposed)
+    }
+
+    @Test func withoutAProposerUnmappedIsLeftAlone() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let (summary, _) = try await Self.run(Self.pass(store, judge: Recorder().judge(), proposer: nil))
+        #expect(summary.judged == 2)
+        #expect(try store.products().first { $0.name == "Made-Up U1" }?.kindReading == .unmapped)
+    }
+
+    @Test func resumeSkipsJudgedProducts() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        _ = try await Self.run(Self.pass(store, judge: Recorder().judge(), limit: 2))
+        let second = Recorder()
+        let (summary, _) = try await Self.run(Self.pass(store, judge: second.judge()))
+        #expect(summary.judged == 2)
+        #expect(second.requests.withLock { $0.count } == 2)
+        #expect(try store.judgments().count == 3)
+    }
+
+    @Test func aChangedPromptHashJudgesAgain() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        _ = try await Self.run(Self.pass(store, judge: Recorder().judge()))
+        let again = Recorder()
+        let (summary, _) = try await Self.run(Self.pass(store, judge: again.judge(hash: "hash-2")))
+        #expect(summary.judged == 3)
+    }
+
+    @Test func throttleBacksOffDoubling() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let sleeps = Sleeps()
+        let recorder = Recorder([.rateLimited, .rateLimited, .quotaLimitReached])
+        let (summary, _) = try await Self.run(Self.pass(store, judge: recorder.judge(), sleeps: sleeps))
+        #expect(sleeps.waits == [.seconds(60), .seconds(120), .seconds(240)])
+        #expect(summary.judged == 3)
+        #expect(summary.status == .finished)
+    }
+
+    @Test func threeThrottlesAtTheCapStop() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let sleeps = Sleeps()
+        let recorder = Recorder(Array(repeating: .rateLimited, count: 20))
+        let (summary, _) = try await Self.run(Self.pass(store, judge: recorder.judge(), sleeps: sleeps))
+        #expect(summary.status == .throttled)
+        #expect(sleeps.waits == [60, 120, 240, 480, 960, 960].map { .seconds($0) })
+        #expect(summary.judged == 0)
+        #expect(summary.remaining == 3)
+    }
+
+    @Test func anAnswerFailureMovesOn() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let (summary, log) = try await Self.run(Self.pass(store, judge: Recorder([.answer]).judge()))
+        #expect(summary.judged == 2)
+        #expect(summary.failed == [.answer: 1])
+        #expect(summary.remaining == 1)
+        #expect(try log.info()?.failures.values.contains(.answer) == true)
+    }
+
+    @Test func limitStopsThePass() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let (summary, _) = try await Self.run(Self.pass(store, judge: Recorder().judge(), limit: 2))
+        #expect(summary.status == .stoppedAtLimit)
+        #expect(summary.calls == 2)
+        #expect(store.hasIndex)
+    }
+
+    @Test func photoIsDownloadedThroughTheTransportAndDeletedUnlessKept() async throws {
+        for keep in [false, true] {
+            let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+            var stubs: [String: StandInTransport.Stub] = [:]
+            for id in ["S1", "S2", "U1"] {
+                stubs["https://img.example.com/\(id).jpg"] = .body(Data("photo \(id)".utf8))
+            }
+            let transport = StandInTransport(stubs)
+            let recorder = Recorder()
+            let sleeps = Sleeps()
+            let (summary, _) = try await Self.run(
+                Self.pass(store, judge: recorder.judge(), transport: transport, keepPhotos: keep, sleeps: sleeps))
+            #expect(summary.photosFailed == 0)
+            #expect(transport.requests.count == 3)
+            #expect(recorder.requests.withLock { $0.allSatisfy { $0.photoFile != nil } })
+            #expect(sleeps.durations.withLock { $0 } == [.seconds(1), .seconds(1)])
+            let kept = (try? FileManager.default.contentsOfDirectory(atPath: store.photos.path)) ?? []
+            #expect(kept.count == (keep ? 3 : 0))
+            #expect(try store.judgments().values.allSatisfy { $0.photoSHA256 != nil })
+        }
+    }
+
+    @Test func aMissingPhotoIsJudgedOnTextAndCounted() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let recorder = Recorder()
+        let (summary, _) = try await Self.run(
+            Self.pass(store, judge: recorder.judge(), transport: StandInTransport()))
+        #expect(summary.photosFailed == 3)
+        #expect(summary.judged == 3)
+        #expect(recorder.requests.withLock { $0.allSatisfy { $0.photoFile == nil } })
+    }
+
+    @Test func aCrashedPassIsCountedOnce() async throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let log = try SuggestionPassLog.create(in: store, source: "made-up", date: Date())
+        try log.write(
+            SuggestionPassInfo(
+                source: "made-up", judgeModel: "pcc", kindModel: nil, promptHash: "h", startedAt: Date()))
+        let id = UUID()
+        try log.append(
+            SuggestionCallLine(id: id, phase: .started, productID: "p", role: .judge, model: "pcc", startedAt: Date()))
+        #expect(SuggestionPassLog.unsummarized(in: store).map(\.folder) == [log.folder])
+        #expect(try log.callCounts() == [SuggestionCallCount(model: "pcc", calls: 1, failed: 1)])
+        try log.markSummarized()
+        #expect(SuggestionPassLog.unsummarized(in: store).isEmpty)
+    }
+
+    @Test func passFoldersAreNumberedWithinADay() throws {
+        let store = SuggestionStore(dataDirectory: try temporaryDirectory())
+        let date = Date(timeIntervalSince1970: 1_797_000_000)
+        let first = try SuggestionPassLog.create(in: store, source: "made-up", date: date)
+        let second = try SuggestionPassLog.create(in: store, source: "made-up", date: date)
+        #expect(first.folder.lastPathComponent == "2026-12-11-made-up")
+        #expect(second.folder.lastPathComponent == "2026-12-11-made-up-2")
+    }
+}
