@@ -239,6 +239,7 @@
                 guard anchoredSession != nil, number == anchoredSessionNumber else { return }
                 anchoredFinishesNote =
                     !shown.drawsFinishes && Self.paints(payload) ? Self.olderHeadsetNote : nil
+                if !shown.notes.isEmpty { notice = Notice(message: shown.notes.joined(separator: " ")) }
             } catch {
                 // A late failure of an older session's send ends nothing now (decision 532).
                 guard anchoredSession != nil, number == anchoredSessionNumber else { return }

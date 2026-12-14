@@ -338,7 +338,9 @@ struct LinkSessionTests {
         #expect(await Self.nextScene(&events)?.imageFiles.count == 2)
     }
 
-    @Test func aDamagedImageIsRefusedInWords() async throws {
+    /// A damaged image is dropped, never the scene: the headset shows the scene without it, says which image, and
+    /// the Mac's send succeeds (decision 843, as amended).
+    @Test func aDamagedImageIsDroppedAndTheSceneShown() async throws {
         let rig = try await Rig()
         var events = rig.server.events.makeAsyncIterator()
         #expect(await events.next() == .paired(macName: "Made-up Mac"))
@@ -351,16 +353,61 @@ struct LinkSessionTests {
         var broken = images
         broken[wall.0.digest] = damaged
         let session = try await rig.session()
-        await #expect {
-            try await session.send(scene, files: files, imageFiles: broken)
-        } throws: { error in
-            error as? LinkError == .refused("An image of the scene arrived damaged. Send again.")
-        }
-        #expect(await rig.server.lastComplete == nil)
+        #expect(try await session.send(scene, files: files, imageFiles: broken).finishes)
+        let shown = try #require(await Self.nextScene(&events))
+        #expect(shown.message == scene)
+        #expect(shown.imageFiles[wall.0.fileName] == nil)
+        #expect(shown.imageFiles[rug.0.fileName] != nil)
+        #expect(
+            shown.imageProblems == [
+                "The image for wall-2 arrived damaged, so it is not shown. Send again from your Mac."
+            ])
+        // Sent again whole, it is shown with no problem.
         var again = scene
         again.sendID = UUID()
         #expect(try await session.send(again, files: files, imageFiles: images).finishes)
-        #expect(await Self.nextScene(&events)?.message == again)
+        let whole = try #require(await Self.nextScene(&events))
+        #expect(whole.imageFiles.count == 2)
+        #expect(whole.imageProblems.isEmpty)
+    }
+
+    /// An image file gone from the Mac between the scene's making and the headset's ask is sent empty, and the
+    /// headset shows the scene without it (decision 843, as amended).
+    @Test func anImageGoneFromTheMacIsSkipped() async throws {
+        let rig = try await Rig()
+        var events = rig.server.events.makeAsyncIterator()
+        #expect(await events.next() == .paired(macName: "Made-up Mac"))
+        let wall = try Self.madeUpImage(3)
+        let rug = try Self.madeUpImage(4)
+        let (scene, files, images) = try await Self.sceneWithImages(rig, wall: wall, rug: rug)
+        try FileManager.default.removeItem(at: rug.1)
+        let session = try await rig.session()
+        #expect(try await session.send(scene, files: files, imageFiles: images).finishes)
+        let shown = try #require(await Self.nextScene(&events))
+        #expect(shown.imageFiles[wall.0.fileName] != nil)
+        #expect(shown.imageFiles[rug.0.fileName] == nil)
+        #expect(shown.imageProblems == ["The image for rug-1 was not on your Mac, so it is not shown."])
+    }
+
+    /// An image larger than a frame may carry is left out of the scene with a note, so the headset never refuses it.
+    @Test func anImageTooLargeToSendIsLeftOutWithANote() async throws {
+        let wall = try Self.madeUpImage(3, bytes: 3_000_000)
+        let room = try linkFixtures.room("living-rect")
+        var layout = try linkFixtures.layout(room: "living-rect", variant: "good")
+        layout.proposedSurfaces = RoomSurfaces(
+            wallFinishes: [
+                WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .paint, source: .image, image: wall.0))
+            ])
+        let made = try await SceneMessage.make(
+            room: room, layout: try layout.validated(in: room), layoutName: "living-rect – good",
+            invalidSummary: nil, pieceModels: [:], imageFiles: [wall.0.fileName: wall.1], digests: ModelDigests(),
+            limits: FrameLimits(messageJSON: 4 << 20, modelJSON: 64 << 10, modelBody: 1 << 20, imageBody: 2 << 20))
+        #expect(made.scene.images == nil)
+        #expect(made.imageFiles.isEmpty)
+        #expect(
+            made.notes == [
+                "The image \(wall.0.fileName) is 3 MB, more than the 2 MB a Vision Pro takes, so it is not sent."
+            ])
     }
 
     @Test func anImageTheSceneDoesNotListIsDropped() async throws {
@@ -443,12 +490,15 @@ struct LinkSessionTests {
         // Another scene's image cannot push out the shown scene's: the cache is full of images it must keep.
         let other = try Self.madeUpImage(5, bytes: 3_000)
         let (next, nextFiles, nextImages) = try await Self.sceneWithImages(rig, wall: other, rug: rug)
-        await #expect {
-            try await session.send(next, files: nextFiles, imageFiles: nextImages)
-        } throws: { error in
-            guard case .refused(let words) = error as? LinkError else { return false }
-            return words.contains("image cache is full")
-        }
+        // The new image is dropped, not the scene, and the Mac's send succeeds (decision 843, as amended).
+        #expect(try await session.send(next, files: nextFiles, imageFiles: nextImages).finishes)
+        let shown = try #require(await Self.nextScene(&events))
+        #expect(shown.message == next)
+        #expect(shown.imageFiles[other.0.fileName] == nil)
+        #expect(
+            shown.imageProblems == [
+                "The Vision Pro's image cache is full of images it must keep, so the image for wall-2 is not shown."
+            ])
         #expect(await rig.imageCache.missing([wall.0.digest, rug.0.digest]).isEmpty)
         // The saved scene's images are pinned too.
         await rig.server.pinImages([wall.0.digest])

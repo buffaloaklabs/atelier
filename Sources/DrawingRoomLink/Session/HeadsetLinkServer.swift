@@ -1,3 +1,4 @@
+import AtelierCore
 import CryptoKit
 import Foundation
 
@@ -27,11 +28,17 @@ public struct CompleteScene: Sendable, Equatable {
     public var message: SceneMessage
     public var modelFiles: [String: URL]
     public var imageFiles: [String: URL]
+    /// Why each image the headset dropped is not shown, in words for the headset's panel (decision 843, as amended).
+    public var imageProblems: [String]
 
-    public init(message: SceneMessage, modelFiles: [String: URL], imageFiles: [String: URL] = [:]) {
+    public init(
+        message: SceneMessage, modelFiles: [String: URL], imageFiles: [String: URL] = [:],
+        imageProblems: [String] = []
+    ) {
         self.message = message
         self.modelFiles = modelFiles
         self.imageFiles = imageFiles
+        self.imageProblems = imageProblems
     }
 }
 
@@ -456,6 +463,8 @@ public actor HeadsetLinkServer {
 
     private func serve(_ channel: LinkChannel, id: UUID) async {
         var pending: SceneMessage?
+        // The pending scene's images dropped, by digest, with why: the scene completes without them.
+        var dropped: [String: String] = [:]
         defer {
             if session?.id == id {
                 session = nil
@@ -473,13 +482,14 @@ public actor HeadsetLinkServer {
             switch incoming {
             case .message(.scene(let scene)):
                 pending = scene
+                dropped = [:]
                 let missing = await cache.missing(scene.models.map(\.digest))
                 let missingImages = await imageCache.missing((scene.images ?? []).map(\.digest))
                 let answer = LinkMessage.needModels(digests: missing, images: missingImages)
                 guard (try? await channel.send(answer)) != nil else { return }
                 if missing.isEmpty && missingImages.isEmpty {
                     pending = nil
-                    _ = await complete(scene, on: channel)
+                    _ = await complete(scene, on: channel, dropped: dropped)
                 }
             case .model(let header, let file):
                 guard let scene = pending, scene.models.contains(where: { $0.digest == header.digest }) else {
@@ -500,9 +510,9 @@ public actor HeadsetLinkServer {
                     }
                     continue
                 }
-                if await isComplete(scene) {
+                if await isComplete(scene, dropped: dropped) {
                     pending = nil
-                    _ = await complete(scene, on: channel)
+                    _ = await complete(scene, on: channel, dropped: dropped)
                 }
             case .image(let header, let file):
                 guard let scene = pending,
@@ -515,21 +525,25 @@ public actor HeadsetLinkServer {
                 }
                 let shown = lastComplete?.message.images?.map(\.digest) ?? []
                 let keep = Set((scene.images ?? []).map(\.digest)).union(shown).union(pinnedImages)
-                do {
-                    _ = try await imageCache.store(
-                        file, digest: header.digest, fileExtension: header.fileExtension.rawValue, pinned: keep)
-                } catch {
+                if header.byteCount == 0 {
+                    // The Mac no longer has it: dropped, and the scene completes without it.
                     try? FileManager.default.removeItem(at: file)
-                    pending = nil
-                    let words = Self.imageWords(for: error)
-                    guard (try? await channel.send(.refused(sendID: scene.sendID, reason: words))) != nil else {
-                        return
+                    dropped[header.digest] = Self.missingImageWords(Self.place(of: header.digest, in: scene))
+                } else {
+                    do {
+                        _ = try await imageCache.store(
+                            file, digest: header.digest, fileExtension: header.fileExtension.rawValue, pinned: keep)
+                    } catch {
+                        // A refused image is dropped, never the scene: its wall is drawn in its color, or not at
+                        // all, and its rug as a box, and the headset says which (decision 843, as amended).
+                        try? FileManager.default.removeItem(at: file)
+                        dropped[header.digest] = Self.imageWords(
+                            for: error, place: Self.place(of: header.digest, in: scene))
                     }
-                    continue
                 }
-                if await isComplete(scene) {
+                if await isComplete(scene, dropped: dropped) {
                     pending = nil
-                    _ = await complete(scene, on: channel)
+                    _ = await complete(scene, on: channel, dropped: dropped)
                 }
             case .unreadable(let message):
                 // A newer Mac's message of a kind this build does not know is passed over; a scene is answered.
@@ -552,16 +566,16 @@ public actor HeadsetLinkServer {
     }
 
     /// Whether every model and every image the scene lists is in its cache.
-    private func isComplete(_ scene: SceneMessage) async -> Bool {
+    private func isComplete(_ scene: SceneMessage, dropped: [String: String]) async -> Bool {
         let models = await cache.missing(scene.models.map(\.digest))
-        let images = await imageCache.missing((scene.images ?? []).map(\.digest))
+        let images = await imageCache.missing((scene.images ?? []).map(\.digest)).filter { dropped[$0] == nil }
         return models.isEmpty && images.isEmpty
     }
 
     /// Yields the scene with its models' and images' files and answers `shown`, saying it draws finishes; false when
     /// a model has left the cache. An image gone from its cache meanwhile is left out: its wall or rug is drawn
     /// without it (decision 843).
-    private func complete(_ scene: SceneMessage, on channel: LinkChannel) async -> Bool {
+    private func complete(_ scene: SceneMessage, on channel: LinkChannel, dropped: [String: String]) async -> Bool {
         var files: [String: URL] = [:]
         for model in scene.models {
             guard let url = await cache.url(for: model.digest) else {
@@ -572,29 +586,56 @@ public actor HeadsetLinkServer {
             files[model.itemID] = url
         }
         var images: [String: URL] = [:]
+        var problems: [String] = []
         for image in scene.images ?? [] {
-            if let url = await imageCache.url(for: image.digest) { images[image.fileName] = url }
+            if let words = dropped[image.digest] {
+                problems.append(words)
+            } else if let url = await imageCache.url(for: image.digest) {
+                images[image.fileName] = url
+            }
         }
-        let complete = CompleteScene(message: scene, modelFiles: files, imageFiles: images)
+        let complete = CompleteScene(message: scene, modelFiles: files, imageFiles: images, imageProblems: problems)
         lastComplete = complete
         continuation.yield(.scene(complete))
         try? await channel.send(.shown(sendID: scene.sendID, finishes: true))
         return true
     }
 
-    /// Why the image cache refused an image, in words for the Mac (decision 843).
-    static func imageWords(for error: ModelCacheError) -> String {
+    /// Where `digest`'s image shows in `scene`: the proposed walls and rug items that name it, as "wall-2 and rug-1",
+    /// else "an image of the scene".
+    static func place(of digest: String, in scene: SceneMessage) -> String {
+        let walls = RoomSurfaces.proposedWallFinishes(room: scene.room, layout: scene.layout)
+            .filter { $0.finish.image?.digest == digest }.map(\.wallID)
+        let rugs = (scene.rugImages ?? []).filter { $0.image.digest == digest }.map(\.itemID)
+        let places = walls + rugs
+        switch places.count {
+        case 0: return "an image of the scene"
+        case 1: return "the image for \(places[0])"
+        default: return "the image for \(places.dropLast().joined(separator: ", ")) and \(places[places.count - 1])"
+        }
+    }
+
+    /// Why the image cache refused an image, in words for the headset's panel, which name where it shows
+    /// (decision 843, as amended).
+    static func imageWords(for error: ModelCacheError, place: String) -> String {
+        let capitalized = place.prefix(1).uppercased() + place.dropFirst()
         switch error {
         case .tooLarge(let bytes):
             let megabytes = (Double(bytes) / 1_048_576).rounded()
-            return "An image of the scene is \(Int(megabytes)) MB, more than the Vision Pro's image cache holds."
+            return
+                "\(capitalized) is \(Int(megabytes)) MB, more than the Vision Pro's image cache holds, so it is not shown."
         case .full:
-            return "The Vision Pro's image cache is full of images it must keep, so it cannot take another."
+            return "The Vision Pro's image cache is full of images it must keep, so \(place) is not shown."
         case .digestMismatch:
-            return "An image of the scene arrived damaged. Send again."
+            return "\(capitalized) arrived damaged, so it is not shown. Send again from your Mac."
         case .io(let words):
-            return "The Vision Pro could not keep an image of the scene: \(words)"
+            return "\(capitalized) could not be kept, so it is not shown: \(words)"
         }
+    }
+
+    /// What the headset says of an image the Mac no longer had when asked.
+    static func missingImageWords(_ place: String) -> String {
+        "\(place.prefix(1).uppercased() + place.dropFirst()) was not on your Mac, so it is not shown."
     }
 
     /// Why the cache refused a model, in words for the Mac.

@@ -173,6 +173,25 @@ final class HeadsetPaintTests {
         #expect(model.paintLines.contains(PaintText.notFound("wall-2")))
     }
 
+    /// A damaged image is dropped and named on the panel in place of the missing-images line; the wall keeps its
+    /// color (decision 843, as amended).
+    @Test func aDamagedImageIsNamed() async throws {
+        let image = try madeUpImage()
+        let damaged = try visionFolder().appending(path: image.0.fileName)
+        try Data(repeating: 9, count: 4_000).write(to: damaged)
+        var finish = Self.green
+        finish.image = image.0
+        let model = rig.model()
+        _ = try await received(model, try await scene(proposed: Self.wallTwo(finish), image: (image.0, damaged)))
+        #expect(model.paint.walls.first?.image == nil)
+        #expect(model.paint.walls.first?.color == Self.green.color)
+        #expect(
+            model.paintLines == [
+                "Painting 1 wall.",
+                "The image for wall-2 arrived damaged, so it is not shown. Send again from your Mac.",
+            ])
+    }
+
     @Test func theSavedScenesFinishesComeBack() async throws {
         let image = try madeUpImage()
         var finish = Self.green

@@ -23,7 +23,24 @@ struct ScenePaintTests {
         scene.room.surfaces = room
         scene.layout.proposedSurfaces = proposed
         if rug { scene.rugImages = [RugImage(itemID: "rug-1", image: rugImage)] }
+        // A Mac that sends images lists the ones it names.
+        let named = scene.namedImages.map {
+            SceneImage(digest: $0.digest, fileExtension: $0.fileExtension, byteCount: 1)
+        }
+        scene.images = named.isEmpty ? nil : named
         return scene
+    }
+
+    /// An older Mac's scene lists no images and can never send them: none is counted missing (decision 843, as
+    /// amended).
+    @Test func anOlderMacsImagesAreNeverMissing() throws {
+        let imageAlone = SurfaceFinish(kind: .other, source: .image, image: Self.stripes)
+        var scene = try Self.scene(
+            proposed: RoomSurfaces(wallFinishes: [WallFinish(wallID: "wall-2", finish: imageAlone)]), rug: true)
+        scene.images = nil
+        let paint = ScenePaint.make(scene: scene, imageFiles: [:])
+        #expect(paint.hasProposals)
+        #expect(!paint.isMissingImages)
     }
 
     @Test func onlyProposalsArePainted() throws {

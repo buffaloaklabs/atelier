@@ -895,7 +895,8 @@ owner's device check is `docs/anchored-viewer.md`.
   travels as frame kind 2, its body capped at 128 MiB (0 on the pairing connection). The headset asks for the images
   it lacks in `needModels.images`, keeps them in a second `ModelCache` of 512 MiB under their extension, and answers
   `shown` with `finishes: true`; an older headset never asks and answers without it, and an older Mac sends no image.
-  A damaged image is refused in words and the link goes on.
+  An image the headset cannot keep, or the Mac no longer has, is dropped, never the scene: the scene shows without it
+  and the headset's panel says which. An image over the frame cap is left out on the Mac, with a note.
 - **The Mac** (decision 526). The Send sheet's segmented choice picks Apple's viewer or Anchored in the room; with no
   headset paired it asks for the code. While a session is on, every commit, undo, redo, change of layout in the same
   room and answer that changes the room sends again through a `SendCoalescer` (one send in flight, the latest

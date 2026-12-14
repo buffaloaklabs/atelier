@@ -7,12 +7,14 @@ extension SceneMessage {
     /// item whose piece is in `rugImages` (by piece ID) and not in `pieceModels` carries its piece's image, and each
     /// image file a proposed wall finish (`RoomSurfaces.proposedWallFinishes`, never the room's own) or such a rug
     /// names is listed when `imageFiles` (by `SurfaceImage.fileName`) has it, its size read from the file and its
-    /// digest from its name, as the Mac stores it; `imageFiles` in the result is by digest.
+    /// digest from its name, as the Mac stores it; `imageFiles` in the result is by digest. An image larger than
+    /// `limits.imageBody` is left out, so the headset never refuses the scene for it, and `notes` says so: its wall is
+    /// drawn in its color, or not at all, and its rug as a box (decision 843, as amended).
     public static func make(
         room: Room, layout: Layout, layoutName: String, invalidSummary: String?, pieceModels: [String: URL],
         imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:], digests: ModelDigests,
-        sendID: UUID = UUID()
-    ) async throws -> (scene: SceneMessage, files: [String: URL], imageFiles: [String: URL]) {
+        limits: FrameLimits = .standard, sendID: UUID = UUID()
+    ) async throws -> (scene: SceneMessage, files: [String: URL], imageFiles: [String: URL], notes: [String]) {
         var models: [ItemModel] = []
         var files: [String: URL] = [:]
         var rugs: [RugImage] = []
@@ -31,15 +33,24 @@ extension SceneMessage {
             models: models, rugImages: rugs)
         var images: [SceneImage] = []
         var imagesByDigest: [String: URL] = [:]
+        var notes: [String] = []
         for image in scene.namedImages where imagesByDigest[image.digest] == nil {
             guard let file = imageFiles[image.fileName],
                 let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?
                     .intValue, size > 0
             else { continue }
+            guard size <= limits.imageBody else {
+                let megabytes = Int((Double(size) / 1_048_576).rounded())
+                let limit = limits.imageBody / 1_048_576
+                notes.append(
+                    "The image \(image.fileName) is \(megabytes) MB, more than the \(limit) MB a Vision Pro takes, so it is not sent."
+                )
+                continue
+            }
             images.append(SceneImage(digest: image.digest, fileExtension: image.fileExtension, byteCount: size))
             imagesByDigest[image.digest] = file
         }
         scene.images = images.isEmpty ? nil : images
-        return (scene, files, imagesByDigest)
+        return (scene, files, imagesByDigest, notes)
     }
 }

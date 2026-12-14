@@ -28,12 +28,15 @@
         }
     }
 
-    /// The headset's answer to a send (decision 846): whether its Drawing Room draws finishes; an older one does not.
+    /// The headset's answer to a send (decision 846): whether its Drawing Room draws finishes, an older one does not;
+    /// and what the send left out, an image too large to send say, in words (decision 843, as amended).
     public struct AnchoredShown: Sendable, Equatable {
         public var drawsFinishes: Bool
+        public var notes: [String]
 
-        public init(drawsFinishes: Bool) {
+        public init(drawsFinishes: Bool, notes: [String] = []) {
             self.drawsFinishes = drawsFinishes
+            self.notes = notes
         }
     }
 

@@ -30,6 +30,8 @@ public final class HeadsetModel {
     @ObservationIgnored private var snaps: [SnappedWall] = []
     /// The room's anchor's place in the world, once tracked (decision 845).
     @ObservationIgnored private var anchorTransform: AlignmentTransform?
+    /// Why each image the headset dropped from the scene is not shown (decision 843, as amended).
+    @ObservationIgnored private var imageProblems: [String] = []
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
 
     public private(set) var statusLine: String
@@ -238,6 +240,7 @@ public final class HeadsetModel {
         pieces = ScenePlacement.pieces(of: complete.message, modelFiles: complete.modelFiles)
         missingModelsLine = nil
         scenePaint = ScenePaint.make(scene: complete.message, imageFiles: complete.imageFiles)
+        imageProblems = complete.imageProblems
         if previousRoomID != complete.message.room.id {
             snaps = []
             anchorTransform = nil
@@ -321,7 +324,12 @@ public final class HeadsetModel {
         var lines: [String] = []
         if let summary = PaintText.summary(walls: paint.walls.count, rugs: paint.rugs.count) { lines.append(summary) }
         lines += unsnapped.map(PaintText.notFound)
-        if scenePaint.isMissingImages { lines.append(PaintText.missing) }
+        // An image dropped says why; only an image missing for another reason waits for the Mac.
+        if !imageProblems.isEmpty {
+            lines += imageProblems
+        } else if scenePaint.isMissingImages {
+            lines.append(PaintText.missing)
+        }
         return lines
     }
 

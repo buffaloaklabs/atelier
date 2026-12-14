@@ -75,17 +75,19 @@ public struct ScenePaint: Sendable, Equatable {
     /// What `scene` paints with the image files in `imageFiles` (by `SurfaceImage.fileName`). A wall is painted when
     /// its proposed finish (`RoomSurfaces.proposedWallFinishes`) carries a color, or an image whose file is there; an
     /// image whose file is absent leaves the wall in its color, or unpainted when it has none. A rug is painted when
-    /// `scene.rugImages` names it and its file is there.
+    /// `scene.rugImages` names it and its file is there. An older Mac's scene names no images (`images` is nil) and
+    /// can never send them, so its images are never counted missing.
     public static func make(scene: SceneMessage, imageFiles: [String: URL]) -> ScenePaint {
         var walls: [PaintedWall] = []
         var hasProposals = false
         var isMissingImages = false
+        let sendsImages = scene.images != nil
         for entry in RoomSurfaces.proposedWallFinishes(room: scene.room, layout: scene.layout)
         where entry.finish.isPainted {
             hasProposals = true
             let finish = entry.finish
             let file = finish.image.flatMap { imageFiles[$0.fileName] }
-            if finish.image != nil && file == nil { isMissingImages = true }
+            if finish.image != nil && file == nil && sendsImages { isMissingImages = true }
             guard finish.color != nil || file != nil else { continue }
             walls.append(
                 PaintedWall(
@@ -96,7 +98,7 @@ public struct ScenePaint: Sendable, Equatable {
         for rug in scene.rugImages ?? [] where scene.layout.item(rug.itemID)?.kind == .rug {
             hasProposals = true
             guard let file = imageFiles[rug.image.fileName] else {
-                isMissingImages = true
+                if sendsImages { isMissingImages = true }
                 continue
             }
             rugs.append(PaintedRug(itemID: rug.itemID, image: rug.image, imageFile: file))

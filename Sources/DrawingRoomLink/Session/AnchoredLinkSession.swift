@@ -107,8 +107,13 @@ public actor AnchoredLinkSession {
                     let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?
                         .intValue
                     if Task.isCancelled { throw .canceled }
-                    let header = ImageHeader(
-                        digest: digest, fileExtension: listed.fileExtension, byteCount: size ?? 0)
+                    // A file gone since the scene was made is sent empty, so the headset completes without it
+                    // (decision 843, as amended).
+                    guard let size, size > 0 else {
+                        try await channel.sendMissingImage(digest: digest, fileExtension: listed.fileExtension)
+                        continue
+                    }
+                    let header = ImageHeader(digest: digest, fileExtension: listed.fileExtension, byteCount: size)
                     try await channel.sendImage(header, from: file)
                 }
             case .shown(let sendID, let finishes) where sendID == scene.sendID:

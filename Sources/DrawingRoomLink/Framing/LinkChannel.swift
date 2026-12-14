@@ -1,3 +1,4 @@
+import AtelierCore
 import CryptoKit
 import Foundation
 
@@ -71,6 +72,14 @@ public actor LinkChannel {
         try await sendBody(frame, byteCount: header.byteCount, from: file, noun: "image")
     }
 
+    /// Sends an image frame with no body: the Mac no longer has the image the headset asked for, so the headset
+    /// completes the scene without it (decision 843, as amended).
+    public func sendMissingImage(digest: String, fileExtension: SurfaceImage.FileExtension) async throws(LinkError) {
+        let frame = try LinkFrame.encodeImageHeader(
+            ImageHeader(digest: digest, fileExtension: fileExtension, byteCount: 0), limits: limits)
+        try await stream.write(frame)
+    }
+
     /// Writes `frame` (a header and its JSON), then `byteCount` bytes of `file` in chunks.
     private func sendBody(_ frame: Data, byteCount: Int, from file: URL, noun: String) async throws(LinkError) {
         let handle: FileHandle
@@ -127,7 +136,7 @@ public actor LinkChannel {
             let model = try LinkFrame.decodeModelHeader(header: header, json: json)
             let file = workFolder.appending(path: "incoming-\(UUID().uuidString).usdz")
             do throws(LinkError) {
-                let digest = try await receiveBody(byteCount: model.byteCount, into: file)
+                let digest = try await receiveBody(byteCount: model.byteCount, into: file, noun: "model")
                 guard digest == model.digest else { throw LinkError.modelDigestMismatch(expected: model.digest) }
             } catch {
                 try? FileManager.default.removeItem(at: file)
@@ -139,7 +148,7 @@ public actor LinkChannel {
             let file = workFolder.appending(path: "incoming-\(UUID().uuidString).\(image.fileExtension.rawValue)")
             do throws(LinkError) {
                 // Read whole, the frame ends where it should, so a damaged image is the cache's to refuse.
-                _ = try await receiveBody(byteCount: image.byteCount, into: file)
+                _ = try await receiveBody(byteCount: image.byteCount, into: file, noun: "image")
             } catch {
                 try? FileManager.default.removeItem(at: file)
                 throw error
@@ -152,11 +161,12 @@ public actor LinkChannel {
         await stream.close()
     }
 
-    /// Writes the frame's `byteCount` bytes of body to `file`, and returns their SHA-256.
-    private func receiveBody(byteCount: Int, into file: URL) async throws(LinkError) -> String {
+    /// Writes the frame's `byteCount` bytes of body to `file`, and returns their SHA-256; `noun` names the body in a
+    /// failure's words.
+    private func receiveBody(byteCount: Int, into file: URL, noun: String) async throws(LinkError) -> String {
         guard FileManager.default.createFile(atPath: file.path, contents: nil),
             let handle = try? FileHandle(forWritingTo: file)
-        else { throw .transport("a model cannot be written to the work folder") }
+        else { throw .transport("a \(noun) cannot be written to the work folder") }
         defer { try? handle.close() }
         var hasher = SHA256()
         var remaining = byteCount
@@ -171,7 +181,7 @@ public actor LinkChannel {
             do {
                 try handle.write(contentsOf: piece)
             } catch {
-                throw .transport("a model cannot be written to the work folder: \(error.localizedDescription)")
+                throw .transport("a \(noun) cannot be written to the work folder: \(error.localizedDescription)")
             }
             remaining -= piece.count
         }
