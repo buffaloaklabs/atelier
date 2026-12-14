@@ -1,0 +1,20 @@
+# The blind judge's subsets for the designer-model steering run (decisions 851, 852 and 865): each candidate profile
+# against its nearest earlier profile and none, three layouts a call. Read by
+# `atelier eval judge <run-dir> --model <name> --profiles-file Evals/steering/candidates.txt`.
+#
+# The nearest profile is one of the four that shipped before the candidates. It is the one the author's measure was
+# taken against when decision 851 records it, else the one the candidate's own summary sets it against, else the one
+# whose targets overlap the candidate's most: the measures both target with ranges that meet, then the measures both
+# target at all. Decision 865 gives each line's reason and the ties settled by judgment.
+art-deco,classical-symmetry,none
+coastal,japandi,none
+farmhouse,classical-symmetry,none
+industrial,classical-symmetry,none
+mediterranean,classical-symmetry,none
+minimalist,classical-symmetry,none
+modern,eclectic-bohemian,none
+retro,mid-century-modern,none
+rustic,eclectic-bohemian,none
+scandinavian,japandi,none
+traditional,classical-symmetry,none
+transitional,eclectic-bohemian,none

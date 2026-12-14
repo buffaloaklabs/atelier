@@ -28,8 +28,9 @@ import Testing
             })
     }
 
-    /// A run of one case in `living-rect` under japandi and none, one valid layout each.
-    private func sourceRun(in data: URL) throws -> EvalRunStore {
+    /// A run of one case in `living-rect` under japandi and none, one valid layout each, and with `withMidCentury`
+    /// under mid-century modern as well.
+    private func sourceRun(in data: URL, withMidCentury: Bool = false) throws -> EvalRunStore {
         let fixtures = FixtureCatalog(root: fixturesRoot)
         let room = try fixtures.room("living-rect")
         let evalCase = EvalCase(
@@ -43,9 +44,12 @@ import Testing
         try store.writeRunInfo(
             RunInfo(
                 name: "profiles", startedAt: date, models: ["scripted:one"], cases: [evalCase], attachPlanImage: false,
-                status: .completed, playbook: true, profiles: ["japandi", "none"]))
+                status: .completed, playbook: true,
+                profiles: withMidCentury ? ["japandi", "mid-century-modern", "none"] : ["japandi", "none"]))
         let playbook = try Playbook.load(from: playbookRoot)
-        for (profileID, variant) in [("japandi", "no-lamps"), (nil, "good")] as [(String?, String)] {
+        var layouts: [(String?, String)] = [("japandi", "no-lamps"), (nil, "good")]
+        if withMidCentury { layouts.append(("mid-century-modern", "everything-on-one-side")) }
+        for (profileID, variant) in layouts {
             let layout = try fixtures.layout(room: "living-rect", variant: variant)
             let profile = profileID.flatMap { playbook.profile(id: $0) }
             var outcome = CaseOutcome(
@@ -172,6 +176,87 @@ import Testing
         #expect(EvalCommand.Run.exitCode(for: status) == ExitCode(5))
         let ledger = BudgetLedger(url: data.appendingPathComponent("evals/ledger.json"), cap: nil)
         #expect(try await ledger.subscriptionCallsUsed == 0)
+    }
+}
+
+extension EvalSteeringCommandTests {
+    /// The answer naming each layout right, for `labels` shown at `seed`'s first case.
+    private func rightAnswer(_ labels: [String], seed: UInt64) -> String {
+        let order = JudgePrompt.order(count: labels.count, seed: seed, caseIndex: 0).map { labels[$0] }
+        let assignments = zip(JudgePrompt.letters(labels.count), order).map {
+            #"{"layout": "\#($0)", "profile": "\#($1)"}"#
+        }
+        return #"{"assignments": [\#(assignments.joined(separator: ", "))], "rationale": "Plain."}"#
+    }
+
+    @Test func evalJudgeJudgesEachSubsetIntoItsOwnFile() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let source = try sourceRun(in: data, withMidCentury: true)
+        let file = data.appendingPathComponent("subsets.txt")
+        try "# made up\nmid-century-modern,none\njapandi,none # again below\n".write(
+            to: file, atomically: true, encoding: .utf8)
+        let model = ScriptedLanguageModel(responses: [
+            rightAnswer(["japandi", "none"], seed: 1), rightAnswer(["mid-century-modern", "none"], seed: 1),
+        ])
+        let captured = CapturedConsole()
+        let status = try await CommandEnvironment.$current.withValue(environment(data: data, model: model)) {
+            try await EvalCommand.Judge.parse([
+                source.root.path, "--model", "scripted:judge", "--profiles", "none,japandi", "--profiles-file",
+                file.path,
+            ]).execute(console: captured.console)
+        }
+        #expect(status == .completed)
+        // Two subsets, the repeated one judged once, each a call of two layouts.
+        #expect(model.requests.count == 2)
+        let output = captured.outputText
+        #expect(output.contains("seed 1 on japandi, none;"), "\(output)")
+        #expect(output.contains("living-rect--family-movie-nights  scripted:one  2 of 2 correct"), "\(output)")
+        let steering = source.root.appendingPathComponent("steering")
+        let names = try FileManager.default.contentsOfDirectory(atPath: steering.path).filter { $0.hasSuffix(".json") }
+        #expect(
+            Set(names) == [
+                "judge-scripted_judge-1--japandi+none.json", "judge-scripted_judge-1--mid-century-modern+none.json",
+            ])
+
+        // Run again without --resume: the stored results are in the way, exit 2, before any call.
+        let again = ScriptedLanguageModel(responses: [])
+        await #expect {
+            try await CommandEnvironment.$current.withValue(environment(data: data, model: again)) {
+                _ = try await EvalCommand.Judge.parse([
+                    source.root.path, "--model", "scripted:judge", "--profiles", "japandi,mid-century-modern",
+                    "--profiles", "japandi,none",
+                ]).execute(console: CapturedConsole().console)
+            }
+        } throws: { error in
+            AtelierCommand.exitStatus(for: error) == 2
+        }
+        #expect(again.requests.isEmpty)
+        #expect(
+            !FileManager.default.fileExists(
+                atPath: steering.appendingPathComponent("judge-scripted_judge-1--japandi+mid-century-modern.json").path)
+        )
+    }
+
+    @Test func evalJudgeRefusesABadSubsetBeforeAnyCall() async throws {
+        let data = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: data) }
+        let source = try sourceRun(in: data)
+        let model = ScriptedLanguageModel(responses: [])
+        for profiles in ["japandi,art-deco", "japandi", "japandi,japandi"] {
+            await #expect {
+                try await CommandEnvironment.$current.withValue(environment(data: data, model: model)) {
+                    _ = try await EvalCommand.Judge.parse([
+                        source.root.path, "--model", "scripted:judge", "--profiles", "japandi,none", "--profiles",
+                        profiles,
+                    ]).execute(console: CapturedConsole().console)
+                }
+            } throws: { error in
+                AtelierCommand.exitStatus(for: error) == 2
+            }
+        }
+        #expect(model.requests.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: source.root.appendingPathComponent("steering").path))
     }
 }
 
