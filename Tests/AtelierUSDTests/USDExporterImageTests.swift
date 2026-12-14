@@ -190,6 +190,29 @@ final class USDExporterImageTests {
         }
     }
 
+    /// The export's image coordinates are `WallFaces.st`, the headset's, at every corner of every image face, for
+    /// each quarter turn (decision 840).
+    @Test(arguments: 0...3)
+    func theExportsImageCoordinatesAreWallFaces(quarterTurns: Int) throws {
+        let (image, url) = try storedImage(quarterTurns: quarterTurns)
+        let (plain, layout) = try livingRect()
+        let room = roomWithWallImage(image, onWall: "wall-4", room: plain)
+        let (_, stage, _) = try export(room, layout, options: USDExportOptions(imageFiles: [image.fileName: url]))
+        let indices = try #require(subsetIndices(stage, "/Room/Walls/wall_4/ImageFaces"))
+        let mesh = try faces(stage, "/Room/Walls/wall_4")
+        let wall = try #require(room.walls.first { $0.id == "wall-4" })
+        #expect(!indices.isEmpty)
+        for index in indices {
+            for (point, st) in zip(mesh.points[index], mesh.coordinates[index]) {
+                let along = (Vec2(x: point.x, z: point.z) - wall.start).dot(wall.segment.direction)
+                let expected = WallFaces.st(
+                    along: along, height: point.y, length: wall.length, wallHeight: wall.height,
+                    quarterTurns: quarterTurns)
+                #expect(abs(st.x - expected.s) < 1e-6 && abs(st.y - expected.t) < 1e-6, "\(point)")
+            }
+        }
+    }
+
     @Test func theWallsEntryStretchesOnEveryWall() throws {
         let (image, url) = try storedImage()
         let (plain, layout) = try livingRect()
