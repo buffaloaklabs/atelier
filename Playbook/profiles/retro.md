@@ -24,6 +24,12 @@ sources:
   - id: cooper-hewitt-casements
     citation: "Susan Brown, “Casements with More Structural Interest,” Cooper Hewitt, Smithsonian Design Museum, 2013-11-04, https://www.cooperhewitt.org/2013/11/04/casements-with-more-structural-interest/"
     checked: secondhand
+  - id: vam-post-war-textiles
+    citation: "“Post-war textiles,” Victoria and Albert Museum, last updated April 17, 2024, https://www.vam.ac.uk/articles/post-war-textiles"
+    checked: secondhand
+  - id: cranbrook-magnum
+    citation: "Jack Lenor Larsen and Win Andersen, Magnum (1970), Cranbrook Art Museum, https://cranbrookartmuseum.org/artwork/jack-lenor-larsen-win-andersen/"
+    checked: secondhand
 tendencies:
   # The conversation pit and the modular group that stood in for it sit out in the room, a room without walls, with
   # the seats in it; the sources give no share, so three in four lounge seats off the walls is an interpretation that
@@ -77,5 +83,5 @@ materials: [shag wool, velvet, molded plastic, chrome, walnut veneer]
 ## Window coverings
 
 - Hang floor-to-ceiling open-weave linen casement curtains on clean ceiling tracks to filter daylight across wide glass without breaking the room's low horizontal line. (source: cooper-hewitt-casements)
-- For bolder sixties and seventies warmth, choose full-height pinch-pleat or track drapery in plush velvet or graphic geometric weaves in avocado, harvest gold, burnt orange, or chocolate brown, or fit walnut wood blinds inside the frame. (unsourced)
-- Favor tactile, slubbed weaves and saturated retro color over delicate sheer ruffles or formal classical swags. (unsourced)
+- Hang drapery in large-scale, boldly colored fabric, as the late sixties moved from delicate prints to bigger motifs. (source: vam-post-war-textiles)
+- Favor rich texture and bold, lively color in drapery fabric over pale, delicate treatments. (source: cranbrook-magnum)

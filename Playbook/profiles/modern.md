@@ -24,6 +24,12 @@ sources:
   - id: villa-tugendhat
     citation: "Villa Tugendhat, “The interiors” (Mies van der Rohe’s floor-to-ceiling track curtains), https://www.tugendhat.eu/en/the-interiors/"
     checked: secondhand
+  - id: moma-farnsworth
+    citation: "The Museum of Modern Art, MoMA Learning, “House Five: The Glass House—Farnsworth House, Plano, Illinois, 1946–51,” in Houses (2006), https://www.moma.org/momaorg/shared/pdfs/moma_learning/docs/CL_5.pdf"
+    checked: secondhand
+  - id: tugendhat-archive-interiors
+    citation: "Villa Tugendhat archive, “The interiors” (Lilly Reich's light curtains at the Weissenhof flat and the curtains at the Tugendhat house), https://archiv.tugendhat.eu/en/the-interiors.html"
+    checked: secondhand
 tendencies:
   - measure: floated
     minimum: 0.75
@@ -76,5 +82,5 @@ materials: [steel, glass, leather, lacquered wood, wool]
 ## Window coverings
 
 - Hang unornamented floor-to-ceiling drapery on recessed or slim ceiling tracks in gallery white, warm gray, or graphite wool and crisp linen, stacked cleanly clear of the glass. (source: villa-tugendhat)
-- Leave expansive private glass bare, or fit crisp inside-mounted roller shades, including sheer solar weaves, to cut daytime glare without bulk, or hang a light-filtering sheer under quiet full-height drapery for evening privacy. (unsourced)
-- Keep materials smooth and matte, such as sheer weaves and fine linen, and avoid ruffles or fussy traditional trim. (unsourced)
+- Leave expansive glass bare, and draw plain drapery across it only when privacy is wanted. (source: moma-farnsworth)
+- Use light, plain curtains to regulate daylight and to set one part of an open room off from another. (source: tugendhat-archive-interiors)
