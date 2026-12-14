@@ -26,6 +26,8 @@ public struct DirectLayoutGenerator: Sendable {
     /// The design playbook whose selection and profile go into the prompt (`PlaybookSection`); `nil` sends the prompt
     /// as it was before the playbook existed.
     public var playbook: Playbook?
+    /// Whether to ask the model for window coverings (`CoveringsPromptSection`).
+    public var coverings: Bool
 
     public init(
         modelName: String,
@@ -33,7 +35,8 @@ public struct DirectLayoutGenerator: Sendable {
         reasoning: ContextOptions.ReasoningLevel? = nil,
         attachPlanImage: Bool = true,
         planImages: (any PlanImageProviding)? = nil,
-        playbook: Playbook? = nil
+        playbook: Playbook? = nil,
+        coverings askForCoverings: Bool = false
     ) {
         self.modelName = modelName
         self.model = model
@@ -41,6 +44,7 @@ public struct DirectLayoutGenerator: Sendable {
         self.attachPlanImage = attachPlanImage
         self.planImages = planImages
         self.playbook = playbook
+        coverings = askForCoverings
     }
 
     /// A generator for the model `descriptor` makes, named by the descriptor. Throws what making the model throws.
@@ -49,11 +53,12 @@ public struct DirectLayoutGenerator: Sendable {
         reasoning: ContextOptions.ReasoningLevel? = nil,
         attachPlanImage: Bool = true,
         planImages: (any PlanImageProviding)? = nil,
-        playbook: Playbook? = nil
+        playbook: Playbook? = nil,
+        coverings: Bool = false
     ) throws {
         self.init(
             modelName: descriptor.name, model: try descriptor.make(), reasoning: reasoning,
-            attachPlanImage: attachPlanImage, planImages: planImages, playbook: playbook)
+            attachPlanImage: attachPlanImage, planImages: planImages, playbook: playbook, coverings: coverings)
         classifyFailure = descriptor.classifyFailure
     }
 
@@ -78,7 +83,8 @@ public struct DirectLayoutGenerator: Sendable {
             record.failure = refusal
             return GeneratedLayout(layout: nil, report: nil, record: record)
         }
-        let (instructions, text) = DirectLayoutPrompt.build(room: room, brief: brief, playbook: playbook)
+        let (instructions, text) = DirectLayoutPrompt.build(
+            room: room, brief: brief, playbook: playbook, coverings: coverings)
         let image = planImage(room: room, brief: brief)
         let prompt = Prompt {
             if let image {
@@ -89,32 +95,23 @@ public struct DirectLayoutGenerator: Sendable {
             }
         }
         let session = LanguageModelSession(model: model, instructions: instructions)
-        let clock = ContinuousClock()
-        let start = clock.now
-        let response: LanguageModelSession.Response<LayoutProposal>
-        do {
-            response = try await session.respond(
-                to: prompt, generating: LayoutProposal.self,
-                contextOptions: ContextOptions(includeSchemaInPrompt: true, reasoningLevel: reasoning))
-        } catch {
-            record.latencySeconds = seconds(clock.now - start)
-            var (failure, raw) = Self.failure(for: error)
-            if let kind = classifyFailure?(error) { failure.kind = kind }
-            record.failure = failure
-            record.rawJSON = raw ?? Self.lastResponse(in: session) ?? ""
-            return GeneratedLayout(layout: nil, report: nil, record: record)
+        let provenance = LayoutProvenance(
+            path: .direct, model: modelName, createdAt: startedAt, profileID: profile?.id)
+        let converted: ConvertedLayout
+        if coverings {
+            guard
+                let response = await respond(
+                    LayoutProposalWithCoverings.self, to: prompt, in: session, record: &record)
+            else {
+                return GeneratedLayout(layout: nil, report: nil, record: record)
+            }
+            converted = response.content.converted(for: room, brief: brief, provenance: provenance)
+        } else {
+            guard let response = await respond(LayoutProposal.self, to: prompt, in: session, record: &record) else {
+                return GeneratedLayout(layout: nil, report: nil, record: record)
+            }
+            converted = response.content.converted(for: room, brief: brief, provenance: provenance)
         }
-        record.latencySeconds = seconds(clock.now - start)
-        record.inputTokens = response.usage.input.totalTokenCount
-        record.cachedInputTokens = response.usage.input.cachedTokenCount
-        record.outputTokens = response.usage.output.totalTokenCount
-        record.reasoningTokens = response.usage.output.reasoningTokenCount
-        record.rawJSON = response.rawContent.jsonString
-
-        let converted = response.content.converted(
-            for: room, brief: brief,
-            provenance: LayoutProvenance(
-                path: .direct, model: modelName, createdAt: startedAt, profileID: profile?.id))
         record.issues = converted.issues
         guard converted.layout.items.contains(where: { $0.placedBy != .user }) else {
             record.failure = GenerationRecord.Failure(
@@ -262,6 +259,33 @@ public struct DirectLayoutGenerator: Sendable {
             let source = CGImageSourceCreateWithData(data as CFData, nil)
         else { return nil }
         return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    private func respond<Answer: Generable>(
+        _ type: Answer.Type, to prompt: Prompt, in session: LanguageModelSession, record: inout GenerationRecord
+    ) async -> LanguageModelSession.Response<Answer>? {
+        let clock = ContinuousClock()
+        let start = clock.now
+        let response: LanguageModelSession.Response<Answer>
+        do {
+            response = try await session.respond(
+                to: prompt, generating: Answer.self,
+                contextOptions: ContextOptions(includeSchemaInPrompt: true, reasoningLevel: reasoning))
+        } catch {
+            record.latencySeconds = seconds(clock.now - start)
+            var (failure, raw) = Self.failure(for: error)
+            if let kind = classifyFailure?(error) { failure.kind = kind }
+            record.failure = failure
+            record.rawJSON = raw ?? Self.lastResponse(in: session) ?? ""
+            return nil
+        }
+        record.latencySeconds = seconds(clock.now - start)
+        record.inputTokens = response.usage.input.totalTokenCount
+        record.cachedInputTokens = response.usage.input.cachedTokenCount
+        record.outputTokens = response.usage.output.totalTokenCount
+        record.reasoningTokens = response.usage.output.reasoningTokenCount
+        record.rawJSON = response.rawContent.jsonString
+        return response
     }
 
     private func seconds(_ duration: Duration) -> Double {

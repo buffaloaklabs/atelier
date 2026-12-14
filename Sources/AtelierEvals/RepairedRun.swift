@@ -71,7 +71,7 @@ public enum RepairedRun {
                 cases: info.cases,
                 attachPlanImage: info.attachPlanImage, status: .completed, prompts: info.prompts,
                 derivedFrom: source.root.lastPathComponent, path: info.path, playbook: info.playbook,
-                profiles: info.profiles))
+                profiles: info.profiles, includeCoverings: info.includeCoverings))
         var prepared: [String: PreparedRoom] = [:]
         var outcomes: [CaseOutcome] = []
         var changes: [VerdictChange] = []

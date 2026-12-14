@@ -46,6 +46,19 @@ public enum PlaybookSection {
         return sections
     }
 
+    /// The text `PlaybookSelection` measures against its token budget.
+    static func budgetText(
+        for selection: PlaybookSelection, constants: RuleConstants = .standard, catalog: RuleCatalog = .standard,
+        forIntent: Bool = false, includeCoveringGuidance: Bool = false
+    ) -> String {
+        let playbookText = PromptSection.render(
+            sections(selection, constants: constants, catalog: catalog, forIntent: forIntent))
+        guard includeCoveringGuidance else { return playbookText }
+        let guidance = CoveringsPromptSection.guidanceText(
+            selection: selection, constants: constants, catalog: catalog)
+        return guidance.isEmpty ? playbookText : playbookText + "\n\n" + guidance
+    }
+
     /// The selection a prompt for `brief` takes from `playbook`: for the brief's room type, under the profile the brief
     /// names. A `profileID` naming no profile of the playbook selects as if it named none; the generators refuse such a
     /// brief before building a prompt.
@@ -53,28 +66,33 @@ public enum PlaybookSection {
     /// The budget is measured on these sections as the prompt renders them, headings and all
     /// (`PlaybookSelection.select`'s `render`), so everything they add counts against it.
     public static func selection(
-        for brief: DesignBrief, playbook: Playbook, forIntent: Bool = false
+        for brief: DesignBrief, playbook: Playbook, forIntent: Bool = false, includeCoveringGuidance: Bool = false
     ) -> PlaybookSelection {
         PlaybookSelection.select(
             from: playbook, roomType: brief.roomType, profile: brief.profileID.flatMap(playbook.profile(id:)),
+            includeCoveringGuidance: includeCoveringGuidance,
             render: {
-                PromptSection.render(sections($0, constants: .standard, catalog: .standard, forIntent: forIntent))
+                budgetText(
+                    for: $0, constants: .standard, catalog: .standard, forIntent: forIntent,
+                    includeCoveringGuidance: includeCoveringGuidance)
             })
     }
 
     /// `sections` with the playbook's sections for `brief` inserted after `rules`; `sections` unchanged when
     /// `playbook` is `nil`.
     static func inserting(
-        into sections: [PromptSection], brief: DesignBrief, playbook: Playbook?, forIntent: Bool
-    ) -> [PromptSection] {
-        guard let playbook else { return sections }
+        into sections: [PromptSection], brief: DesignBrief, playbook: Playbook?, forIntent: Bool,
+        includeCoveringGuidance: Bool = false
+    ) -> (sections: [PromptSection], selection: PlaybookSelection?) {
+        guard let playbook else { return (sections, nil) }
+        let selected = selection(
+            for: brief, playbook: playbook, forIntent: forIntent, includeCoveringGuidance: includeCoveringGuidance)
         let added = Self.sections(
-            selection(for: brief, playbook: playbook, forIntent: forIntent), constants: .standard, catalog: .standard,
-            forIntent: forIntent)
+            selected, constants: .standard, catalog: .standard, forIntent: forIntent)
         var result = sections
         let index = (result.firstIndex { $0.id == "rules" }).map { $0 + 1 } ?? result.endIndex
         result.insert(contentsOf: added, at: index)
-        return result
+        return (result, selected)
     }
 
     /// The profile section's first sentence.

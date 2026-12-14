@@ -130,6 +130,8 @@ public struct EvalRunner: Sendable {
     /// The design profile each case is run under, in order, `nil` for none: one call per case, model and profile. The
     /// default, `[nil]`, is a run without profiles, whose outcomes, keys and `run.json` are as before profiles existed.
     public var profileIDs: [String?]
+    /// Whether prompts ask the model to propose window coverings (`--coverings`).
+    public var coverings: Bool
     /// Called with `true` as a solve starts and `false` as it ends, for tests that check solves never overlap.
     var onSolve: (@Sendable (Bool) -> Void)?
 
@@ -163,7 +165,8 @@ public struct EvalRunner: Sendable {
         path: EvalPath = .direct,
         solverOptions: SolverOptions = SolverOptions(),
         playbook: Playbook? = nil,
-        profileIDs: [String?] = [nil]
+        profileIDs: [String?] = [nil],
+        coverings askForCoverings: Bool = false
     ) {
         self.cases = cases
         self.models = models
@@ -179,6 +182,7 @@ public struct EvalRunner: Sendable {
         self.solverOptions = solverOptions
         self.playbook = playbook
         self.profileIDs = profileIDs.isEmpty ? [nil] : profileIDs
+        coverings = askForCoverings
     }
 
     /// One case for one model under one profile, not yet run.
@@ -260,6 +264,11 @@ public struct EvalRunner: Sendable {
                 setting: "playbook", recorded: previous.usesPlaybook ? "on" : "off",
                 requested: playbook != nil ? "on" : "off")
         }
+        if let previous, previous.usesCoverings != coverings {
+            throw .settingDiffers(
+                setting: "coverings", recorded: previous.usesCoverings ? "on" : "off",
+                requested: coverings ? "on" : "off")
+        }
         let profileNames = profileIDs.map { $0 ?? RunInfo.noProfile }
         if let previous, Set(previous.profileSet) != Set(profileNames) {
             throw .settingDiffers(
@@ -309,7 +318,8 @@ public struct EvalRunner: Sendable {
         var info = RunInfo(
             name: previous?.name ?? store.root.lastPathComponent, startedAt: previous?.startedAt ?? Date(),
             models: mergedModels, cases: mergedCases, attachPlanImage: attachPlanImage, prompts: prompts,
-            path: path.rawValue, playbook: playbook != nil ? true : nil, profiles: runsProfiles ? profileNames : nil)
+            path: path.rawValue, playbook: playbook != nil ? true : nil, profiles: runsProfiles ? profileNames : nil,
+            includeCoverings: coverings ? true : nil)
         try? store.writeRunInfo(info)
 
         var queues = models.indices.map { index in
@@ -339,12 +349,12 @@ public struct EvalRunner: Sendable {
                     .direct(
                         try DirectLayoutGenerator(
                             descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages,
-                            playbook: playbook))
+                            playbook: playbook, coverings: coverings))
                 case .intent:
                     .intent(
                         try IntentGenerator(
                             descriptor: models[index], attachPlanImage: attachPlanImage, planImages: planImages,
-                            playbook: playbook),
+                            playbook: playbook, coverings: coverings),
                         options: solverOptions, gate: solveGate, onSolve: onSolve)
                 }
             }
@@ -463,7 +473,9 @@ public struct EvalRunner: Sendable {
         previous: RunInfo?,
         rooms: [String: Result<Room, any Error>]
     ) throws(EvalRunError) -> [PromptRecord] {
-        let template = path == .intent ? IntentPrompt.templateText : DirectLayoutPrompt.templateText
+        let template =
+            path == .intent
+            ? IntentPrompt.templateText(coverings: coverings) : DirectLayoutPrompt.templateText(coverings: coverings)
         var texts: [String: String] = [:]
         for evalCase in cases {
             // A case whose room cannot be loaded is not run, so it has no prompt.
@@ -472,8 +484,8 @@ public struct EvalRunner: Sendable {
                 let brief = brief(for: evalCase, profileID: profileID)
                 texts[Self.promptKey(caseID: evalCase.id, profileID: profileID)] =
                     path == .intent
-                    ? IntentPrompt.caseText(room: room, brief: brief, playbook: playbook)
-                    : DirectLayoutPrompt.caseText(room: room, brief: brief, playbook: playbook)
+                    ? IntentPrompt.caseText(room: room, brief: brief, playbook: playbook, coverings: coverings)
+                    : DirectLayoutPrompt.caseText(room: room, brief: brief, playbook: playbook, coverings: coverings)
             }
         }
         var current = PromptRecord(

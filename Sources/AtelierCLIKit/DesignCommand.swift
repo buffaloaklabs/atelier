@@ -66,6 +66,9 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
     @Flag(help: "Do not attach the plan image to the prompt.")
     var noImage = false
 
+    @Flag(help: "Ask the model to propose window coverings for the room's windows and glazed doors.")
+    var coverings = false
+
     @Option(help: "The subscription call cap; defaults to ATELIER_EVAL_CALL_CAP, else 100.")
     var cap: Int?
 
@@ -147,7 +150,8 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
             brief.profileID = profileID
             if let loadedPlaybook {
                 let selection = PlaybookSection.selection(
-                    for: brief, playbook: loadedPlaybook, forIntent: path == .intent)
+                    for: brief, playbook: loadedPlaybook, forIntent: path == .intent,
+                    includeCoveringGuidance: coverings)
                 if let omitted = selection.omittedPersonal {
                     console.output(
                         "Playbook: the personal profile '\(omitted.id)' was left out of the prompt; it does not fit "
@@ -248,7 +252,8 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
         ledger: BudgetLedger, destination: Destination
     ) async throws -> Bool {
         let generator = try DirectLayoutGenerator(
-            descriptor: descriptor, attachPlanImage: !noImage, planImages: RenderedPlanImages(), playbook: playbook)
+            descriptor: descriptor, attachPlanImage: !noImage, planImages: RenderedPlanImages(), playbook: playbook,
+            coverings: coverings)
         let reservation: BudgetLedger.Reservation
         do {
             reservation = try await ledger.reserve(model: model, billing: descriptor.billing)
@@ -313,7 +318,8 @@ public struct DesignCommand: AsyncParsableCommand, Sendable {
         ledger: BudgetLedger, destination: Destination
     ) async throws -> Bool {
         let generator = try IntentGenerator(
-            descriptor: descriptor, attachPlanImage: !noImage, planImages: RenderedPlanImages(), playbook: playbook)
+            descriptor: descriptor, attachPlanImage: !noImage, planImages: RenderedPlanImages(), playbook: playbook,
+            coverings: coverings)
         let reservation: BudgetLedger.Reservation
         do {
             reservation = try await ledger.reserve(model: model, billing: descriptor.billing)

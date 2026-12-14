@@ -28,6 +28,9 @@ public struct RunInfo: Codable, Sendable, Equatable {
     /// The design profiles each case was run under, in order, `none` for no profile (`--profile`, `--profiles all`);
     /// `nil`, and absent from the file, for a run with no profile flag, which reads as `["none"]`.
     public var profiles: [String]?
+    /// Whether the run's prompts ask for window coverings (`atelier eval run --coverings`); `nil`, and absent from
+    /// the file, when they do not.
+    public var includeCoverings: Bool?
 
     public init(
         schemaVersion: Int = 1,
@@ -41,7 +44,8 @@ public struct RunInfo: Codable, Sendable, Equatable {
         derivedFrom: String? = nil,
         path: String = EvalPath.direct.rawValue,
         playbook: Bool? = nil,
-        profiles: [String]? = nil
+        profiles: [String]? = nil,
+        includeCoverings: Bool? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.name = name
@@ -55,10 +59,14 @@ public struct RunInfo: Codable, Sendable, Equatable {
         self.path = path
         self.playbook = playbook
         self.profiles = profiles
+        self.includeCoverings = includeCoverings
     }
 
     /// Whether the run's prompts carry the playbook: `playbook`, read as `false` when absent.
     public var usesPlaybook: Bool { playbook ?? false }
+
+    /// Whether the run's prompts ask for window coverings: `includeCoverings`, read as `false` when absent.
+    public var usesCoverings: Bool { includeCoverings ?? false }
 
     /// The profiles the run's cases were run under, `none` for no profile: `profiles`, read as `["none"]` when absent.
     public var profileSet: [String] { profiles ?? [RunInfo.noProfile] }
@@ -83,7 +91,8 @@ public struct RunInfo: Codable, Sendable, Equatable {
             derivedFrom: try container.decodeIfPresent(String.self, forKey: .derivedFrom),
             path: try container.decodeIfPresent(String.self, forKey: .path) ?? EvalPath.direct.rawValue,
             playbook: try container.decodeIfPresent(Bool.self, forKey: .playbook),
-            profiles: try container.decodeIfPresent([String].self, forKey: .profiles))
+            profiles: try container.decodeIfPresent([String].self, forKey: .profiles),
+            includeCoverings: try container.decodeIfPresent(Bool.self, forKey: .includeCoverings))
     }
 }
 

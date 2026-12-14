@@ -343,14 +343,26 @@ struct PlaybookPromptTests {
             for found in try cases() where found.name == caseName {
                 for id in profileIDs {
                     let brief = briefUnder(id, found.brief)
-                    for (path, built, schema, forIntent) in [
+                    for (path, built, schema, forIntent, coverings) in [
                         (
                             "direct", DirectLayoutPrompt.build(room: found.room, brief: brief, playbook: loaded),
-                            DirectLayoutPrompt.schemaText, false
+                            DirectLayoutPrompt.schemaText, false, false
                         ),
                         (
                             "intent", IntentPrompt.build(room: found.room, brief: brief, playbook: loaded),
-                            IntentPrompt.schemaText, true
+                            IntentPrompt.schemaText, true, false
+                        ),
+                        (
+                            "direct+coverings",
+                            DirectLayoutPrompt.build(
+                                room: found.room, brief: brief, playbook: loaded, coverings: true),
+                            DirectLayoutPrompt.schemaText(coverings: true), false, true
+                        ),
+                        (
+                            "intent+coverings",
+                            IntentPrompt.build(
+                                room: found.room, brief: brief, playbook: loaded, coverings: true),
+                            IntentPrompt.schemaText(coverings: true), true, true
                         ),
                     ] {
                         let tokens =
@@ -363,10 +375,12 @@ struct PlaybookPromptTests {
                         #expect(
                             tokens <= Self.contextTokens, "\(found.name) \(label) \(id ?? "none") \(path): \(tokens)")
                         // The budget is measured on the sections as the prompt renders them.
-                        let selection = PlaybookSection.selection(for: brief, playbook: loaded, forIntent: forIntent)
-                        let rendered = PromptSection.render(
-                            PlaybookSection.sections(
-                                selection, constants: .standard, catalog: .standard, forIntent: forIntent))
+                        let selection = PlaybookSection.selection(
+                            for: brief, playbook: loaded, forIntent: forIntent,
+                            includeCoveringGuidance: coverings)
+                        let rendered = PlaybookSection.budgetText(
+                            for: selection, constants: .standard, catalog: .standard, forIntent: forIntent,
+                            includeCoveringGuidance: coverings)
                         #expect(selection.estimatedTokens == PlaybookSelection.estimatedTokens(rendered))
                         #expect(selection.estimatedTokens <= PlaybookSelection.defaultBudgetTokens)
                         if loaded.personal != nil {

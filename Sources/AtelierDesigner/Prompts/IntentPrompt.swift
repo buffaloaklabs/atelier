@@ -6,19 +6,29 @@ import FoundationModels
 /// intent path). It shares the direct prompt's room description, kept items, brief, rule digest, furniture table and
 /// image note, and replaces coordinates with relations.
 public enum IntentPrompt {
-    /// The instructions and the prompt (`sections(room:brief:playbook:)`, rendered).
+    /// The instructions and the prompt (`sections(room:brief:playbook:coverings:)`, rendered).
     public static func build(
-        room: Room, brief: DesignBrief, playbook: Playbook? = nil
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
     ) -> (instructions: String, prompt: String) {
-        (instructions, PromptSection.render(sections(room: room, brief: brief, playbook: playbook)))
+        (
+            instructions,
+            PromptSection.render(sections(room: room, brief: brief, playbook: playbook, coverings: coverings))
+        )
+    }
+
+    /// The answer format as JSON Schema: `IntentProposal`'s generation schema (or with window coverings when
+    /// `coverings` is true), with sorted keys.
+    public static func schemaText(coverings: Bool) -> String {
+        let schema = coverings ? IntentProposalWithCoverings.generationSchema : IntentProposal.generationSchema
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        guard let data = try? encoder.encode(schema) else { return "" }
+        return String(decoding: data, as: UTF8.self)
     }
 
     /// The answer format as JSON Schema: `IntentProposal`'s generation schema, with sorted keys.
     public static var schemaText: String {
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-        guard let data = try? encoder.encode(IntentProposal.generationSchema) else { return "" }
-        return String(decoding: data, as: UTF8.self)
+        schemaText(coverings: false)
     }
 
     /// The instructions every intent call carries.
@@ -37,9 +47,11 @@ public enum IntentPrompt {
 
     /// The prompt's sections, in order: `room`, `kept` (only when the brief keeps items), `brief`, `requirements`,
     /// `rules`, the playbook's sections when `playbook` is given (as `DirectLayoutPrompt.sections(room:brief:playbook:)`
-    /// inserts them), `furniture`, `relations` and `procedure`. With `playbook` `nil` they are byte for byte the ones
-    /// before the playbook existed.
-    public static func sections(room: Room, brief: DesignBrief, playbook: Playbook? = nil) -> [PromptSection] {
+    /// inserts them), `coverings` (only when `coverings` is true), `furniture`, `relations` and `procedure`. With
+    /// `playbook` `nil` and `coverings` `false`, they are byte for byte the ones before the playbook existed.
+    public static func sections(
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
+    ) -> [PromptSection] {
         var sections = [PromptSection(id: "room", title: "The room", body: RoomDescriber.describe(room))]
         if !brief.keptItems.isEmpty {
             sections.append(
@@ -51,8 +63,14 @@ public enum IntentPrompt {
             PromptSection(id: "brief", title: "The brief", body: brief.text),
             PromptSection(id: "requirements", title: "Requirements", body: requirements(brief)),
         ]
-        return PlaybookSection.inserting(
-            into: sections + fixedSections, brief: brief, playbook: playbook, forIntent: true)
+        let (withPlaybook, selection) = PlaybookSection.inserting(
+            into: sections + fixedSections, brief: brief, playbook: playbook, forIntent: true,
+            includeCoveringGuidance: coverings)
+        guard coverings else { return withPlaybook }
+        var result = withPlaybook
+        let index = result.firstIndex { $0.id == "furniture" } ?? result.endIndex
+        result.insert(CoveringsPromptSection.section(room: room, selection: selection), at: index)
+        return result
     }
 
     /// The sections every case's prompt ends with, the same whatever the room and brief: `rules`, `furniture`,
@@ -82,14 +100,20 @@ public enum IntentPrompt {
     /// Everything an intent call tells the model that does not depend on the case: the instructions, the fixed
     /// sections, the image note and the answer format's schema. An eval run on the intent path stores it, with its
     /// digest.
-    public static var templateText: String {
+    public static func templateText(coverings: Bool) -> String {
         "=== instructions ===\n\(instructions)\n=== fixed sections ===\n\(PromptSection.render(fixedSections))\n"
-            + "=== image note ===\n\(imageNote)\n=== schema ===\n\(schemaText)\n"
+            + "=== image note ===\n\(imageNote)\n=== schema ===\n\(schemaText(coverings: coverings))\n"
+    }
+
+    public static var templateText: String {
+        templateText(coverings: false)
     }
 
     /// The instructions and prompt one case sends, as an eval run stores them.
-    public static func caseText(room: Room, brief: DesignBrief, playbook: Playbook? = nil) -> String {
-        let (instructions, prompt) = build(room: room, brief: brief, playbook: playbook)
+    public static func caseText(
+        room: Room, brief: DesignBrief, playbook: Playbook? = nil, coverings: Bool = false
+    ) -> String {
+        let (instructions, prompt) = build(room: room, brief: brief, playbook: playbook, coverings: coverings)
         return "=== instructions ===\n\(instructions)\n=== prompt ===\n\(prompt)\n"
     }
 

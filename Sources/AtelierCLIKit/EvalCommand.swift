@@ -99,6 +99,12 @@ public struct EvalCommand: AsyncParsableCommand {
                 "'all': each case under each shipped profile and under none.", valueName: "all"))
         var allProfiles: String?
 
+        @Flag(
+            help: ArgumentHelp(
+                "Ask the model to propose window coverings for each case's windows and glazed doors; "
+                    + "a resume keeps the run's setting."))
+        var coverings = false
+
         public init() {}
 
         public func validate() throws {
@@ -121,6 +127,13 @@ public struct EvalCommand: AsyncParsableCommand {
             if let playbook { return playbook }
             if let previous { return previous.usesPlaybook ? .on : .off }
             return .on
+        }
+
+        /// The coverings setting a run uses: `--coverings` when given, else the resumed run's own setting, else false.
+        func coveringsSetting(resuming previous: RunInfo?) -> Bool {
+            if coverings { return true }
+            if let previous { return previous.usesCoverings }
+            return false
         }
 
         /// The playbook with the owner's override and personal profile when `setting` is on, else `nil`, and the
@@ -229,6 +242,7 @@ public struct EvalCommand: AsyncParsableCommand {
                 previous = nil
             }
             let setting = playbookSetting(resuming: previous)
+            let useCoverings = coveringsSetting(resuming: previous)
             let (loadedPlaybook, runProfiles) = try profiles(environment, console: console, setting: setting)
             let ledger = try environment.ledger(cap: cap)
             if path == .intent,
@@ -239,16 +253,17 @@ public struct EvalCommand: AsyncParsableCommand {
             }
             let profileNote =
                 runProfiles == [nil] ? "" : " × \(runProfiles.count) profiles"
+            let coveringsNote = useCoverings ? ", coverings on" : ""
             console.output(
                 "Running \(selected.count) cases × \(descriptors.count) models\(profileNote) on the \(path.rawValue) "
-                    + "path, playbook \(setting.rawValue), in \(store.root.path); ledger "
+                    + "path, playbook \(setting.rawValue)\(coveringsNote), in \(store.root.path); ledger "
                     + "\(try await ledger.subscriptionCallsUsed) of \(ledger.cap.map(String.init) ?? "no cap") "
                     + "subscription calls used.")
             let runner = EvalRunner(
                 cases: selected, models: descriptors, fixtures: fixtures, store: store, ledger: ledger,
                 attachPlanImage: !noImage, planImages: RenderedPlanImages(), planSVG: RenderedPlanSVG(),
                 commit: SourceCommit.current(), allowPromptChange: allowPromptChange, path: path,
-                playbook: loadedPlaybook, profileIDs: runProfiles)
+                playbook: loadedPlaybook, profileIDs: runProfiles, coverings: useCoverings)
             let status: RunStatus
             let limitsReported = Mutex(Set<String>())
             do {
