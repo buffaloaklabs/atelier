@@ -1,0 +1,257 @@
+import AtelierCore
+import Foundation
+
+/// How a candidate stands with the layout's style.
+public enum SuggestionStyle: Sendable, Equatable {
+    case typical
+    case compatible
+    case off
+    /// Judged before the profile's version changed, or before the profile existed: scored from the share of the
+    /// profile's materials the judged product has (the suggestions design, 5.3).
+    case fromMaterials(share: Double, shared: [String])
+    /// Not judged yet.
+    case unjudged
+    /// The layout has no profile: style does not rank.
+    case noProfile
+
+    /// Style's term in the score, from 0 to 1.
+    public var score: Double {
+        switch self {
+        case .typical: SuggestionConstants.typicalScore.value
+        case .compatible: SuggestionConstants.compatibleScore.value
+        case .fromMaterials(let share, _): share * SuggestionConstants.compatibleScore.value
+        case .off, .unjudged, .noProfile: 0
+        }
+    }
+}
+
+/// What a suggestion is asked for: an item, the layout's profile, the item's budget, and the owner's filters and taste.
+public struct SuggestionQuery: Sendable {
+    public var item: PlacedItem
+    public var profile: DesignProfile?
+    /// In US dollars; nil when the item has none.
+    public var budget: Money?
+    /// The products dismissed under this profile.
+    public var dismissed: Set<String>
+    /// The house's pieces the owner has chosen or owns, whose makers and identifiers raise a product.
+    public var tastePieces: [Piece]
+    public var showOffStyle: Bool
+    public var includeSizeUnknown: Bool
+    public var includeUnpriced: Bool
+
+    public init(
+        item: PlacedItem, profile: DesignProfile?, budget: Money? = nil, dismissed: Set<String> = [],
+        tastePieces: [Piece] = [], showOffStyle: Bool = false, includeSizeUnknown: Bool = false,
+        includeUnpriced: Bool = false
+    ) {
+        self.item = item
+        self.profile = profile
+        self.budget = budget
+        self.dismissed = dismissed
+        self.tastePieces = tastePieces.filter { $0.status == .chosen || $0.status == .owned }
+        self.showOffStyle = showOffStyle
+        self.includeSizeUnknown = includeSizeUnknown
+        self.includeUnpriced = includeUnpriced
+    }
+}
+
+/// One suggested product, and why it ranks where it does.
+public struct SuggestionCandidate: Sendable, Identifiable {
+    public var product: SuggestionProduct
+    public var judgment: StyleJudgment?
+    /// 1 at the item's size, falling linearly to 0 at the tolerance; 0 when the size is unknown.
+    public var sizeCloseness: Double
+    /// A rug matched with its width along the item's depth.
+    public var swapped: Bool
+    public var style: SuggestionStyle
+    /// The pieces chosen or owned that share its maker or a strong identifier.
+    public var tasteMatches: [String]
+    public var score: Double
+    /// The height's position in its kind's typical range, 0 the lowest, for a low profile's tie-break.
+    public var heightPosition: Double?
+    /// The rules' verdict, once checked (`SuggestionFitCheck`).
+    public var fit: PieceFitCell?
+
+    public var id: String { product.id }
+
+    /// The size as the item would carry it: width and depth swapped for a rug matched across.
+    public var orientedSize: (width: Double?, depth: Double?, height: Double?) {
+        let size = product.size
+        return swapped ? (size?.depth, size?.width, size?.height) : (size?.width, size?.depth, size?.height)
+    }
+}
+
+/// What the filters hid, so an empty list can say why.
+public struct SuggestionHiddenCounts: Sendable, Equatable {
+    public var ofKind = 0
+    public var sizeMismatch = 0
+    public var sizeUnknown = 0
+    public var offStyle = 0
+    public var overBudget = 0
+    public var unpriced = 0
+    public var dismissed = 0
+
+    public init() {}
+}
+
+/// The candidates for one query, best first, and what was hidden.
+public struct SuggestionList: Sendable {
+    public var candidates: [SuggestionCandidate]
+    public var hidden: SuggestionHiddenCounts
+}
+
+/// Matches an item to the index's products (the suggestions design, 5.5; decision 870): exactly its kind; within the
+/// size tolerances; style under the layout's profile, off hidden unless asked; dismissals hidden; the budget; then a
+/// weighted score of size closeness, style and taste. No model call.
+public enum SuggestionMatcher {
+    public static func candidates(
+        _ query: SuggestionQuery, products: [SuggestionProduct], judgments: [String: SuggestionJudgmentLine]
+    ) -> SuggestionList {
+        var hidden = SuggestionHiddenCounts()
+        var list: [SuggestionCandidate] = []
+        let item = query.item
+        for product in products where product.kind == item.kind {
+            hidden.ofKind += 1
+            if query.dismissed.contains(product.id) {
+                hidden.dismissed += 1
+                continue
+            }
+            var closeness = 0.0
+            var swapped = false
+            if let size = product.size, size.isMatchable {
+                guard let fit = sizeFit(size, item: item) else {
+                    hidden.sizeMismatch += 1
+                    continue
+                }
+                (closeness, swapped) = fit
+            } else if !query.includeSizeUnknown {
+                hidden.sizeUnknown += 1
+                continue
+            }
+            let judgment = judgments[product.id]
+            let style = style(of: judgment, under: query.profile)
+            if style == .off, !query.showOffStyle {
+                hidden.offStyle += 1
+                continue
+            }
+            if let budget = query.budget {
+                if let price = product.usdPrice {
+                    if price.amount > budget.amount {
+                        hidden.overBudget += 1
+                        continue
+                    }
+                } else if !query.includeUnpriced {
+                    hidden.unpriced += 1
+                    continue
+                }
+            }
+            let taste = tasteMatches(product, pieces: query.tastePieces)
+            let score =
+                SuggestionConstants.sizeWeight.value * closeness + SuggestionConstants.styleWeight.value * style.score
+                + SuggestionConstants.tasteWeight.value * (taste.isEmpty ? 0 : 1)
+            list.append(
+                SuggestionCandidate(
+                    product: product, judgment: judgment?.judgment, sizeCloseness: closeness, swapped: swapped,
+                    style: style, tasteMatches: taste, score: score,
+                    heightPosition: heightPosition(product, kind: item.kind)))
+        }
+        let low =
+            query.profile?.selection.heightBias == .low && SuggestionConstants.lownessKinds.contains(item.kind)
+        list.sort { order($0, $1, lowFirst: low) }
+        return SuggestionList(candidates: list, hidden: hidden)
+    }
+
+    /// The best first: the higher score; on a tie under a low profile, the lower; then name and ID, so the order never
+    /// depends on the file's.
+    static func order(_ a: SuggestionCandidate, _ b: SuggestionCandidate, lowFirst: Bool) -> Bool {
+        if abs(a.score - b.score) > 1e-9 { return a.score > b.score }
+        if lowFirst, let left = a.heightPosition, let right = b.heightPosition, abs(left - right) > 1e-9 {
+            return left < right
+        }
+        if a.product.name != b.product.name { return a.product.name < b.product.name }
+        return a.product.id < b.product.id
+    }
+
+    /// Whether `size` is within tolerance of the item on every axis both know, and how close: the mean over those
+    /// axes of 1 − difference / tolerance. A rug is tried both ways round, the closer kept.
+    static func sizeFit(_ size: ProductSize, item: PlacedItem) -> (closeness: Double, swapped: Bool)? {
+        let straight = closeness(width: size.width, depth: size.depth, height: size.height, item: item)
+        guard item.kind == .rug else { return straight.map { ($0, false) } }
+        let across = closeness(width: size.depth, depth: size.width, height: size.height, item: item)
+        switch (straight, across) {
+        case (let a?, let b?): return b > a + 1e-9 ? (b, true) : (a, false)
+        case (let a?, nil): return (a, false)
+        case (nil, let b?): return (b, true)
+        default: return nil
+        }
+    }
+
+    private static func closeness(width: Double?, depth: Double?, height: Double?, item: PlacedItem) -> Double? {
+        let axes: [(Double?, Double, SuggestionConstant, SuggestionConstant)] = [
+            (width, item.size.width, SuggestionConstants.widthTolerance, SuggestionConstants.widthToleranceShare),
+            (depth, item.size.depth, SuggestionConstants.depthTolerance, SuggestionConstants.depthToleranceShare),
+            (height, item.size.height, SuggestionConstants.heightTolerance, SuggestionConstants.heightToleranceShare),
+        ]
+        var scores: [Double] = []
+        for (value, itemValue, length, share) in axes {
+            guard let value else { continue }
+            let tolerance = SuggestionConstants.tolerance(length, share: share, itemValue: itemValue)
+            let difference = abs(value - itemValue)
+            guard difference <= tolerance + 1e-9 else { return nil }
+            scores.append(max(0, 1 - difference / tolerance))
+        }
+        return scores.isEmpty ? nil : scores.reduce(0, +) / Double(scores.count)
+    }
+
+    /// The style under `profile`: its verdict when judged under the profile's current version; from the materials when
+    /// judged before the version changed or before the profile existed; unjudged; or no profile.
+    public static func style(of line: SuggestionJudgmentLine?, under profile: DesignProfile?) -> SuggestionStyle {
+        guard let profile else { return .noProfile }
+        guard let line else { return .unjudged }
+        if line.profileVersions[profile.id] == profile.version, let verdict = line.judgment.verdicts[profile.id] {
+            switch verdict {
+            case .typical: return .typical
+            case .compatible: return .compatible
+            case .off: return .off
+            }
+        }
+        let words = Set(profile.materials.map { $0.lowercased() })
+        guard !words.isEmpty else { return .fromMaterials(share: 0, shared: []) }
+        let shared = line.judgment.materials.filter { words.contains($0) }
+        return .fromMaterials(share: Double(shared.count) / Double(words.count), shared: shared)
+    }
+
+    /// The chosen or owned pieces sharing `product`'s maker, folded, or its page.
+    static func tasteMatches(_ product: SuggestionProduct, pieces: [Piece]) -> [String] {
+        pieces.filter { piece in
+            if !product.makerKey.isEmpty, let maker = piece.maker, DatasetText.makerKey(maker) == product.makerKey {
+                return true
+            }
+            guard let url = piece.productURL else { return false }
+            let identifiers = ProductIdentifier.fromWebAddress(url)
+            return ProductIdentifier.sameProduct(identifiers, product.identifiers)
+                || ProductIdentifier.samePage(identifiers, product.identifiers)
+        }.map(\.id)
+    }
+
+    static func heightPosition(_ product: SuggestionProduct, kind: FurnitureKind) -> Double? {
+        guard let height = product.size?.height else { return nil }
+        let range = kind.typicalSize.height
+        let span = range.upperBound - range.lowerBound
+        guard span > 1e-12 else { return 0.5 }
+        return min(max((height - range.lowerBound) / span, 0), 1)
+    }
+
+    /// A transient piece built from a candidate's measured size, for `PieceFit`, never saved: the item's own size
+    /// on an axis the product does not give, and a rug matched across built with its axes swapped to the item's.
+    public static func transientPiece(for candidate: SuggestionCandidate, item: PlacedItem) -> Piece {
+        let size = candidate.orientedSize
+        return Piece(
+            id: "suggestion-\(candidate.product.id)", name: candidate.product.name, maker: candidate.product.maker,
+            productURL: candidate.product.pageURL, kind: item.kind,
+            size: ItemSize(
+                width: size.width ?? item.size.width, depth: size.depth ?? item.size.depth,
+                height: size.height ?? item.size.height),
+            status: .considering)
+    }
+}

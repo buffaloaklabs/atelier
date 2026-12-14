@@ -17,7 +17,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
     public static let configuration = CommandConfiguration(
         commandName: "suggestions",
         abstract: "Suggest real products for a room's items, from an index built offline.",
-        subcommands: [Index.self, Status.self, Bakeoff.self]
+        subcommands: [Index.self, Status.self, For.self, Bakeoff.self]
     )
 
     public init() {}
@@ -36,6 +36,7 @@ public struct SuggestionsCommand: AsyncParsableCommand {
         switch command {
         case let index as Index: try await index.execute(console: console)
         case let status as Status: try status.execute(console: console)
+        case let suggest as For: try suggest.execute(console: console)
         default: throw ArgumentParser.ValidationError("Name a suggestions command.")
         }
     }

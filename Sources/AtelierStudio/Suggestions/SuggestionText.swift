@@ -1,0 +1,115 @@
+import AtelierCore
+import Foundation
+
+/// A suggestion in words, formatted by code from stored verdicts, attributes and Core's numbers; no sentence a model
+/// wrote (the suggestions design, "Anti-goals"; decision 871).
+public enum SuggestionText {
+    /// The style's words under `profile`: "Typical of Japandi", "Compatible with Japandi", "Off Japandi", "Judged
+    /// before Japandi changed; shares oak", "Not judged yet"; nil with no profile.
+    public static func style(_ style: SuggestionStyle, profile: DesignProfile?) -> String? {
+        guard let profile else { return nil }
+        switch style {
+        case .typical: return "Typical of \(profile.title)"
+        case .compatible: return "Compatible with \(profile.title)"
+        case .off: return "Off \(profile.title)"
+        case .fromMaterials(_, let shared):
+            return shared.isEmpty
+                ? "Not judged for \(profile.title) yet"
+                : "Not judged for \(profile.title) yet; shares \(shared.joined(separator: ", "))"
+        case .unjudged: return "Not judged yet"
+        case .noProfile: return nil
+        }
+    }
+
+    /// Why a candidate ranks where it does: its style, up to three of its materials, "low" under a low profile, and
+    /// the chosen or owned pieces it shares a maker or page with. "Typical of Japandi · oak, linen · low".
+    public static func why(_ candidate: SuggestionCandidate, profile: DesignProfile?) -> String {
+        var parts: [String] = []
+        if let words = style(candidate.style, profile: profile) { parts.append(words) }
+        if let materials = candidate.judgment?.materials, !materials.isEmpty {
+            parts.append(materials.prefix(3).joined(separator: ", "))
+        }
+        if profile?.selection.heightBias == .low,
+            SuggestionConstants.lownessKinds.contains(candidate.product.kind ?? .other),
+            let position = candidate.heightPosition, position <= 0.5
+        {
+            parts.append("low")
+        }
+        if !candidate.tasteMatches.isEmpty {
+            parts.append("same maker as \(candidate.tasteMatches.joined(separator: ", "))")
+        }
+        return parts.isEmpty ? "Matches by size" : parts.joined(separator: " · ")
+    }
+
+    /// The size as the item would carry it, width × depth × height in feet and inches, "?" for an axis not known;
+    /// "Size unknown" with none.
+    public static func size(_ candidate: SuggestionCandidate) -> String {
+        let size = candidate.orientedSize
+        guard size.width != nil || size.depth != nil else { return "Size unknown" }
+        return [size.width, size.depth, size.height].map { $0.map(Length.feetAndInches) ?? "?" }
+            .joined(separator: " × ")
+    }
+
+    /// The difference from the item, each axis at least half an inch off: "2″ wider, 1″ shallower"; "Same size" when
+    /// none is; "Size unknown" without a size.
+    public static func difference(_ candidate: SuggestionCandidate, item: ItemSize) -> String {
+        let size = candidate.orientedSize
+        guard size.width != nil || size.depth != nil else { return "Size unknown" }
+        let axes: [(Double?, Double, String, String)] = [
+            (size.width, item.width, "wider", "narrower"), (size.depth, item.depth, "deeper", "shallower"),
+            (size.height, item.height, "taller", "lower"),
+        ]
+        var parts: [String] = []
+        for (value, itemValue, more, less) in axes {
+            guard let value else { continue }
+            let difference = value - itemValue
+            guard let amount = inches(abs(difference)) else { continue }
+            parts.append("\(amount) \(difference > 0 ? more : less)")
+        }
+        return parts.isEmpty ? "Same size" : parts.joined(separator: ", ")
+    }
+
+    /// A length of at least half an inch, in inches under a foot (`2″`, `1½″`) and feet and inches from a foot.
+    static func inches(_ meters: Double) -> String? {
+        let halfInches = Int((meters / Length.metersPerInch * 2).rounded())
+        guard halfInches >= 1 else { return nil }
+        if halfInches >= 24 { return Length.feetAndInches(meters) }
+        let whole = halfInches / 2
+        let half = halfInches % 2 == 1
+        return half ? (whole == 0 ? "½″" : "\(whole)½″") : "\(whole)″"
+    }
+
+    /// The latest price and when it was seen, "$1,899.00, seen Dec 13"; "No price" without one.
+    public static func price(_ product: SuggestionProduct, timeZone: TimeZone = .current) -> String {
+        guard let sighting = product.latestPrice else { return "No price" }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = timeZone
+        formatter.dateFormat = "MMM d"
+        return "\(sighting.price.words), seen \(formatter.string(from: sighting.seenAt))"
+    }
+
+    /// An item's size, width × depth × height in feet and inches.
+    public static func size(_ size: ItemSize) -> String {
+        [size.width, size.depth, size.height].map(Length.feetAndInches).joined(separator: " × ")
+    }
+
+    /// What the filters hid, "2 another size, 1 off the style"; empty when nothing was.
+    public static func hidden(_ hidden: SuggestionHiddenCounts) -> String {
+        var reasons: [String] = []
+        if hidden.sizeMismatch > 0 { reasons.append("\(hidden.sizeMismatch) another size") }
+        if hidden.sizeUnknown > 0 { reasons.append("\(hidden.sizeUnknown) size unknown") }
+        if hidden.offStyle > 0 { reasons.append("\(hidden.offStyle) off the style") }
+        if hidden.overBudget > 0 { reasons.append("\(hidden.overBudget) over budget") }
+        if hidden.unpriced > 0 { reasons.append("\(hidden.unpriced) unpriced") }
+        if hidden.dismissed > 0 { reasons.append("\(hidden.dismissed) dismissed") }
+        return reasons.joined(separator: ", ")
+    }
+
+    /// Why a list is empty, from what was hidden: "The index has no sofa yet.", or the filters that hid them.
+    public static func empty(_ hidden: SuggestionHiddenCounts, kind: FurnitureKind) -> String {
+        let words = ItemFactory.words(kind).lowercased()
+        guard hidden.ofKind > 0 else { return "The index has no \(words) yet." }
+        return "No \(words) suggestions: of \(hidden.ofKind) in the index, \(self.hidden(hidden))."
+    }
+}
