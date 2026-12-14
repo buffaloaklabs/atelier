@@ -265,6 +265,57 @@ struct CoveringsPromptAndConversionTests {
         #expect(issues[2].problem.contains("drapery"))
     }
 
+    @Test func aValidDraperyOverIsKeptAndAnInvalidOneIsDroppedWithANoteKeepingTheMainLayer() async throws {
+        let room = try catalog.room("living-rect")
+        let coveringsJSON = """
+            [
+              {"openingID": "window-1", "type": "roman", "mount": "inside", "material": "linen",
+               "overType": "drapery", "overMount": "outside", "overOpacity": "lightFiltering",
+               "overMaterial": "linen", "overColorHex": "#F2EDE4", "overLength": "floor",
+               "overDescription": "Warm white linen drapery, floor length"},
+              {"openingID": "window-2", "type": "roller", "overType": "roller"}
+            ]
+            """
+        let answer = jsonWithCoverings(ScriptedProposals.livingRect, coveringsJSON: coveringsJSON)
+        let generated = await DirectLayoutGenerator(
+            modelName: "scripted", model: ScriptedLanguageModel(responses: [answer]), attachPlanImage: false,
+            coverings: true
+        ).generate(room: room, brief: movieNightsBrief())
+
+        let layout = try #require(generated.layout)
+        #expect(layout.schemaVersion == 6)
+        #expect(throws: Never.self) { try layout.validated(in: room) }
+        let proposed = try #require(layout.proposedCoverings)
+        #expect(proposed.map(\.openingID) == ["window-1", "window-2"])
+        let over = try #require(proposed[0].over)
+        #expect(over.type == .drapery && over.length == .floor && over.source == .designer)
+        #expect(over.color == LabColor(srgbHex: "#F2EDE4"))
+        #expect(proposed[1].covering.type == .roller)
+        #expect(proposed[1].over == nil)
+        let issues = generated.record.issues
+        #expect(issues.map(\.path) == ["/coverings/1/overType"])
+        #expect(issues[0].problem.contains("the drapery over it was dropped"))
+    }
+
+    @Test func aDraperyOverNoneOrWithABadFieldIsDroppedAndTheMainLayerKept() async throws {
+        let room = try catalog.room("living-rect")
+        let coveringsJSON = """
+            [
+              {"openingID": "window-1", "type": "none", "overType": "drapery"},
+              {"openingID": "window-2", "type": "honeycomb", "overType": "drapery", "overLength": "ankle"}
+            ]
+            """
+        let answer = jsonWithCoverings(ScriptedProposals.livingRect, coveringsJSON: coveringsJSON)
+        let generated = await DirectLayoutGenerator(
+            modelName: "scripted", model: ScriptedLanguageModel(responses: [answer]), attachPlanImage: false,
+            coverings: true
+        ).generate(room: room, brief: movieNightsBrief())
+        let proposed = try #require(generated.layout?.proposedCoverings)
+        #expect(proposed.map(\.covering.type) == [.none, .honeycomb])
+        #expect(proposed.allSatisfy { $0.over == nil })
+        #expect(generated.record.issues.map(\.path) == ["/coverings/0/overType", "/coverings/1/over/length"])
+    }
+
     @Test func allDroppedCoveringsLeaveLayoutAtVersionOne() async throws {
         let room = try catalog.room("living-rect")
         let coveringsJSON = #"[{"openingID": "door-1", "type": "roller"}]"#

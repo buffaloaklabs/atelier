@@ -38,6 +38,28 @@ public struct CoveringProposalWire: Sendable, Equatable {
     public var description: String?
     @Guide(description: "For drapery only: sill, apron, or floor; omit or leave empty for any other type")
     public var length: String?
+    @Guide(
+        description:
+            "To hang a drapery in front of this covering, on the room side, write drapery; omit or leave empty for "
+            + "none. Only over a shade, blind or sheer, and only where the style's guidance calls for layering. "
+            + "The next five fields describe that drapery")
+    public var overType: String?
+    @Guide(description: "The drapery over it: inside, outside, or onDoor; omit or leave empty if unset")
+    public var overMount: String?
+    @Guide(
+        description:
+            "The drapery over it: sheer, lightFiltering, roomDarkening, or blackout; omit or leave empty if unset")
+    public var overOpacity: String?
+    @Guide(description: "The drapery over it: plain words for its fabric; omit or leave empty if unset")
+    public var overMaterial: String?
+    @Guide(description: "The drapery over it: the color as #RRGGBB; omit or leave empty if unset")
+    public var overColorHex: String?
+    @Guide(
+        description:
+            "The drapery over it: a short plain-words description in American English; omit or leave empty if unset")
+    public var overDescription: String?
+    @Guide(description: "The drapery over it: sill, apron, or floor; omit or leave empty if unset")
+    public var overLength: String?
 
     public init(
         openingID: String,
@@ -47,7 +69,14 @@ public struct CoveringProposalWire: Sendable, Equatable {
         material: String? = nil,
         colorHex: String? = nil,
         description: String? = nil,
-        length: String? = nil
+        length: String? = nil,
+        overType: String? = nil,
+        overMount: String? = nil,
+        overOpacity: String? = nil,
+        overMaterial: String? = nil,
+        overColorHex: String? = nil,
+        overDescription: String? = nil,
+        overLength: String? = nil
     ) {
         self.openingID = openingID
         self.type = type
@@ -57,6 +86,13 @@ public struct CoveringProposalWire: Sendable, Equatable {
         self.colorHex = colorHex
         self.description = description
         self.length = length
+        self.overType = overType
+        self.overMount = overMount
+        self.overOpacity = overOpacity
+        self.overMaterial = overMaterial
+        self.overColorHex = overColorHex
+        self.overDescription = overDescription
+        self.overLength = overLength
     }
 }
 
@@ -231,19 +267,59 @@ enum CoveringConversion {
                         problem: "is '\(proposed.type)', not a known covering type; the covering was dropped"))
                 continue
             }
-            guard let covering = convertFields(proposed, type: type, opening: opening, at: path, into: &issues) else {
+            let fields = Fields(
+                mount: proposed.mount, opacity: proposed.opacity, material: proposed.material,
+                colorHex: proposed.colorHex, description: proposed.description, length: proposed.length)
+            guard
+                let covering = convertFields(
+                    fields, type: type, opening: opening, at: path, dropped: "the covering was dropped",
+                    into: &issues)
+            else {
                 continue
             }
             seen.insert(proposed.openingID)
-            accepted.append((order, OpeningCovering(openingID: proposed.openingID, covering: covering)))
+            // A drapery over it (decision 904): an invalid one is dropped with a note and the covering kept.
+            var over: WindowCovering?
+            if let rawOver = cleaned(proposed.overType) {
+                let dropped = "the drapery over it was dropped"
+                if rawOver != CoveringType.drapery.rawValue {
+                    issues.append(
+                        ValidationIssue(
+                            path: "\(path)/overType",
+                            problem: "is '\(rawOver)'; only a drapery goes over a covering; \(dropped)"))
+                } else if type == .none {
+                    issues.append(
+                        ValidationIssue(
+                            path: "\(path)/overType",
+                            problem: "is set over a covering of type none, which has nothing to go over; \(dropped)"))
+                } else {
+                    over = convertFields(
+                        Fields(
+                            mount: proposed.overMount, opacity: proposed.overOpacity,
+                            material: proposed.overMaterial, colorHex: proposed.overColorHex,
+                            description: proposed.overDescription, length: proposed.overLength),
+                        type: .drapery, opening: opening, at: "\(path)/over", dropped: dropped, into: &issues)
+                }
+            }
+            accepted.append((order, OpeningCovering(openingID: proposed.openingID, covering: covering, over: over)))
         }
 
         let sorted = accepted.sorted { $0.order < $1.order }.map(\.covering)
         return (ConvertedCoverings(entries: sorted), issues)
     }
 
+    /// One layer's fields as the wire gives them.
+    private struct Fields {
+        var mount: String?
+        var opacity: String?
+        var material: String?
+        var colorHex: String?
+        var description: String?
+        var length: String?
+    }
+
     private static func convertFields(
-        _ proposed: CoveringProposalWire, type: CoveringType, opening: Opening, at path: String,
+        _ proposed: Fields, type: CoveringType, opening: Opening, at path: String, dropped: String,
         into issues: inout [ValidationIssue]
     ) -> WindowCovering? {
         let mount: CoveringMount?
@@ -252,7 +328,7 @@ enum CoveringConversion {
                 issues.append(
                     ValidationIssue(
                         path: "\(path)/mount",
-                        problem: "is '\(rawMount)', not a known mount; the covering was dropped"))
+                        problem: "is '\(rawMount)', not a known mount; \(dropped)"))
                 return nil
             }
             if parsed == .onDoor && !opening.isDoor {
@@ -260,8 +336,8 @@ enum CoveringConversion {
                     ValidationIssue(
                         path: "\(path)/mount",
                         problem:
-                            "is onDoor, but '\(proposed.openingID)' is a \(opening.kind.rawValue); "
-                            + "the covering was dropped"))
+                            "is onDoor, but '\(opening.id)' is a \(opening.kind.rawValue); "
+                            + "\(dropped)"))
                 return nil
             }
             mount = parsed
@@ -275,7 +351,7 @@ enum CoveringConversion {
                 issues.append(
                     ValidationIssue(
                         path: "\(path)/opacity",
-                        problem: "is '\(rawOpacity)', not a known opacity; the covering was dropped"))
+                        problem: "is '\(rawOpacity)', not a known opacity; \(dropped)"))
                 return nil
             }
             opacity = parsed
@@ -291,7 +367,7 @@ enum CoveringConversion {
                         path: "\(path)/material",
                         problem:
                             "is \(rawMaterial.count) characters, more than "
-                            + "\(WindowCovering.maximumMaterialLength); the covering was dropped"))
+                            + "\(WindowCovering.maximumMaterialLength); \(dropped)"))
                 return nil
             }
             material = rawMaterial
@@ -305,7 +381,7 @@ enum CoveringConversion {
                 issues.append(
                     ValidationIssue(
                         path: "\(path)/colorHex",
-                        problem: "is '\(rawHex)', not a #RRGGBB color; the covering was dropped"))
+                        problem: "is '\(rawHex)', not a #RRGGBB color; \(dropped)"))
                 return nil
             }
             color = parsed
@@ -321,7 +397,7 @@ enum CoveringConversion {
                         path: "\(path)/description",
                         problem:
                             "is \(rawDescription.count) characters, more than "
-                            + "\(WindowCovering.maximumDescriptionLength); the covering was dropped"))
+                            + "\(WindowCovering.maximumDescriptionLength); \(dropped)"))
                 return nil
             }
             description = rawDescription
@@ -335,7 +411,7 @@ enum CoveringConversion {
                 issues.append(
                     ValidationIssue(
                         path: "\(path)/length",
-                        problem: "is '\(rawLength)', not a known drapery length; the covering was dropped"))
+                        problem: "is '\(rawLength)', not a known drapery length; \(dropped)"))
                 return nil
             }
             guard type == .drapery else {
@@ -344,7 +420,7 @@ enum CoveringConversion {
                         path: "\(path)/length",
                         problem:
                             "is set on a \(type.rawValue); only a drapery has a length; "
-                            + "the covering was dropped"))
+                            + "\(dropped)"))
                 return nil
             }
             length = parsed
