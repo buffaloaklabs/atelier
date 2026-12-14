@@ -20,7 +20,7 @@ public enum AnchoredLinkConnector {
         defer { deadline.cancel() }
         do {
             let incoming = try await channel.receive()
-            if case .model(_, let file) = incoming { try? FileManager.default.removeItem(at: file) }
+            if let file = incoming.file { try? FileManager.default.removeItem(at: file) }
             guard case .message(.pairingKey(let record)) = incoming else {
                 throw LinkError.malformed("the headset did not send a key")
             }

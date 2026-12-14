@@ -21,7 +21,8 @@ struct PairingTests {
             work = try temporaryFolder()
             server = HeadsetLinkServer(
                 identity: identity, sessionListener: network.listener(), pairingListener: network.listener(),
-                keys: headsetKeys, cache: ModelCache(folder: work.appending(path: "cache")), workFolder: work,
+                keys: headsetKeys, cache: ModelCache(folder: work.appending(path: "cache")),
+                imageCache: ModelCache(folder: work.appending(path: "images")), workFolder: work,
                 random: seededRandom(seed), restartDelays: restartDelays)
             try await server.start()
         }
@@ -101,7 +102,8 @@ struct PairingTests {
         let identity = ServiceAdvert(id: UUID(), name: "Made-up Vision Pro")
         let server = HeadsetLinkServer(
             identity: identity, sessionListener: network.listener(), pairingListener: network.listener(),
-            keys: MemoryLinkKeyStore(), cache: ModelCache(folder: work.appending(path: "cache")), workFolder: work,
+            keys: MemoryLinkKeyStore(), cache: ModelCache(folder: work.appending(path: "cache")),
+            imageCache: ModelCache(folder: work.appending(path: "images")), workFolder: work,
             random: {
                 calls.withLock { $0 += 1 }
                 return 0

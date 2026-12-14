@@ -18,6 +18,7 @@ public final class HeadsetModel {
 
     @ObservationIgnored private let server: HeadsetLinkServer
     @ObservationIgnored private let cache: ModelCache
+    @ObservationIgnored private let imageCache: ModelCache
     @ObservationIgnored private let keys: any LinkKeyStore
     @ObservationIgnored private let sceneStore: SceneStore
     @ObservationIgnored private let anchors: AnchorMemory
@@ -48,16 +49,19 @@ public final class HeadsetModel {
 
     public init(
         identity: ServiceAdvert, sessionListener: any LinkListening, pairingListener: any LinkListening,
-        keys: any LinkKeyStore, cacheFolder: URL, supportFolder: URL, random: @escaping @Sendable () -> UInt64,
+        keys: any LinkKeyStore, cacheFolder: URL, imageCacheFolder: URL, supportFolder: URL,
+        random: @escaping @Sendable () -> UInt64,
         restartDelays: [Duration] = HeadsetLinkServer.standardRestartDelays
     ) {
         self.keys = keys
         cache = ModelCache(folder: cacheFolder)
+        imageCache = ModelCache(folder: imageCacheFolder, capacity: ModelCache.imageCapacity)
         sceneStore = SceneStore(folder: supportFolder)
         anchors = AnchorMemory(folder: supportFolder)
         server = HeadsetLinkServer(
             identity: identity, sessionListener: sessionListener, pairingListener: pairingListener, keys: keys,
-            cache: cache, workFolder: FileManager.default.temporaryDirectory.appending(path: "drawing-room-link"),
+            cache: cache, imageCache: imageCache,
+            workFolder: FileManager.default.temporaryDirectory.appending(path: "drawing-room-link"),
             random: random, restartDelays: restartDelays)
         let paired = (try? keys.record())?.peerName
         pairedMacName = paired

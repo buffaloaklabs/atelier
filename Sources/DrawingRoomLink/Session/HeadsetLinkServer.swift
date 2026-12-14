@@ -21,14 +21,17 @@ public enum HeadsetLinkEvent: Sendable, Equatable {
     case stopped
 }
 
-/// A scene the headset can show: the message, and each item's model file in the cache, by item ID.
+/// A scene the headset can show: the message, each item's model file in the cache, by item ID, and each image file
+/// the scene lists that is in the image cache, by `SurfaceImage.fileName` (decision 843).
 public struct CompleteScene: Sendable, Equatable {
     public var message: SceneMessage
     public var modelFiles: [String: URL]
+    public var imageFiles: [String: URL]
 
-    public init(message: SceneMessage, modelFiles: [String: URL]) {
+    public init(message: SceneMessage, modelFiles: [String: URL], imageFiles: [String: URL] = [:]) {
         self.message = message
         self.modelFiles = modelFiles
+        self.imageFiles = imageFiles
     }
 }
 
@@ -39,7 +42,8 @@ public struct CompleteScene: Sendable, Equatable {
 /// `LinkHandshake.pairingDeadline`. A newer session from the paired Mac replaces the older (ruling 11). On a scene it
 /// asks for the models the cache lacks, stores each as it arrives, pinned with the scene's own, the shown scene's and
 /// the `pin` set, and once all are there yields `.scene` and answers `shown`; a model the cache refuses is answered
-/// `refused`, with why. A scene this build cannot read, as a newer Mac's with a furniture kind it does not know, is
+/// `refused`, with why. A scene's images are asked for, stored and refused the same way, in their own cache, and the
+/// answer says the headset draws finishes (decision 843). A scene this build cannot read, as a newer Mac's with a furniture kind it does not know, is
 /// refused in words, with its `sendID` when that can be read, and the session goes on (decision 861); any other message
 /// it cannot read is passed over. A link that ends leaves `lastComplete` as it was. The server may be stopped and
 /// started again. A session listener that fails after it was ready, as on a network change, is started again after
@@ -60,6 +64,7 @@ public actor HeadsetLinkServer {
     private let pairingListener: any LinkListening
     private let keys: any LinkKeyStore
     private let cache: ModelCache
+    private let imageCache: ModelCache
     private let workFolder: URL
     private var generator: ClosureGenerator
     private var gate = PairingGate()
@@ -80,13 +85,15 @@ public actor HeadsetLinkServer {
     /// The trouble last reported while the session listener is down.
     private var reported: ListenerTrouble?
     private var pinned: Set<String> = []
+    private var pinnedImages: Set<String> = []
     public private(set) var lastComplete: CompleteScene?
     private let continuation: AsyncStream<HeadsetLinkEvent>.Continuation
     public nonisolated let events: AsyncStream<HeadsetLinkEvent>
 
     public init(
         identity: ServiceAdvert, sessionListener: any LinkListening, pairingListener: any LinkListening,
-        keys: any LinkKeyStore, cache: ModelCache, workFolder: URL, random: @escaping @Sendable () -> UInt64,
+        keys: any LinkKeyStore, cache: ModelCache, imageCache: ModelCache, workFolder: URL,
+        random: @escaping @Sendable () -> UInt64,
         restartDelays: [Duration] = HeadsetLinkServer.standardRestartDelays
     ) {
         self.restartDelays = restartDelays.isEmpty ? HeadsetLinkServer.standardRestartDelays : restartDelays
@@ -96,6 +103,7 @@ public actor HeadsetLinkServer {
         self.pairingListener = pairingListener
         self.keys = keys
         self.cache = cache
+        self.imageCache = imageCache
         self.workFolder = workFolder
         generator = ClosureGenerator(source: random)
         (events, continuation) = AsyncStream.makeStream(of: HeadsetLinkEvent.self)
@@ -106,6 +114,11 @@ public actor HeadsetLinkServer {
     /// Models never dropped from the cache besides the shown scene's: the saved last scene's (Task 4.3).
     public func pin(_ digests: Set<String>) async {
         pinned = digests
+    }
+
+    /// Images never dropped from the image cache besides the shown scene's: the saved last scene's (decision 843).
+    public func pinImages(_ digests: Set<String>) async {
+        pinnedImages = digests
     }
 
     /// Starts the session listener when a Mac is paired and it is not running. Each listener's connections are read
@@ -357,7 +370,7 @@ public actor HeadsetLinkServer {
         do {
             try await channel.send(.pairingKey(offered))
             let answer = try await channel.receive()
-            if case .model(_, let file) = answer { try? FileManager.default.removeItem(at: file) }
+            if let file = answer.file { try? FileManager.default.removeItem(at: file) }
             guard case .message(.paired(let id, let name)) = answer, PairingRecord.isAcceptableName(name) else {
                 return
             }
@@ -461,8 +474,10 @@ public actor HeadsetLinkServer {
             case .message(.scene(let scene)):
                 pending = scene
                 let missing = await cache.missing(scene.models.map(\.digest))
-                guard (try? await channel.send(.needModels(digests: missing))) != nil else { return }
-                if missing.isEmpty {
+                let missingImages = await imageCache.missing((scene.images ?? []).map(\.digest))
+                let answer = LinkMessage.needModels(digests: missing, images: missingImages)
+                guard (try? await channel.send(answer)) != nil else { return }
+                if missing.isEmpty && missingImages.isEmpty {
                     pending = nil
                     _ = await complete(scene, on: channel)
                 }
@@ -485,7 +500,34 @@ public actor HeadsetLinkServer {
                     }
                     continue
                 }
-                if await cache.missing(scene.models.map(\.digest)).isEmpty {
+                if await isComplete(scene) {
+                    pending = nil
+                    _ = await complete(scene, on: channel)
+                }
+            case .image(let header, let file):
+                guard let scene = pending,
+                    (scene.images ?? []).contains(where: {
+                        $0.digest == header.digest && $0.fileExtension == header.fileExtension
+                    })
+                else {
+                    try? FileManager.default.removeItem(at: file)
+                    continue
+                }
+                let shown = lastComplete?.message.images?.map(\.digest) ?? []
+                let keep = Set((scene.images ?? []).map(\.digest)).union(shown).union(pinnedImages)
+                do {
+                    _ = try await imageCache.store(
+                        file, digest: header.digest, fileExtension: header.fileExtension.rawValue, pinned: keep)
+                } catch {
+                    try? FileManager.default.removeItem(at: file)
+                    pending = nil
+                    let words = Self.imageWords(for: error)
+                    guard (try? await channel.send(.refused(sendID: scene.sendID, reason: words))) != nil else {
+                        return
+                    }
+                    continue
+                }
+                if await isComplete(scene) {
                     pending = nil
                     _ = await complete(scene, on: channel)
                 }
@@ -509,7 +551,16 @@ public actor HeadsetLinkServer {
         }
     }
 
-    /// Yields the scene with its models' files and answers `shown`; false when a model has left the cache.
+    /// Whether every model and every image the scene lists is in its cache.
+    private func isComplete(_ scene: SceneMessage) async -> Bool {
+        let models = await cache.missing(scene.models.map(\.digest))
+        let images = await imageCache.missing((scene.images ?? []).map(\.digest))
+        return models.isEmpty && images.isEmpty
+    }
+
+    /// Yields the scene with its models' and images' files and answers `shown`, saying it draws finishes; false when
+    /// a model has left the cache. An image gone from its cache meanwhile is left out: its wall or rug is drawn
+    /// without it (decision 843).
     private func complete(_ scene: SceneMessage, on channel: LinkChannel) async -> Bool {
         var files: [String: URL] = [:]
         for model in scene.models {
@@ -520,11 +571,30 @@ public actor HeadsetLinkServer {
             }
             files[model.itemID] = url
         }
-        let complete = CompleteScene(message: scene, modelFiles: files)
+        var images: [String: URL] = [:]
+        for image in scene.images ?? [] {
+            if let url = await imageCache.url(for: image.digest) { images[image.fileName] = url }
+        }
+        let complete = CompleteScene(message: scene, modelFiles: files, imageFiles: images)
         lastComplete = complete
         continuation.yield(.scene(complete))
-        try? await channel.send(.shown(sendID: scene.sendID))
+        try? await channel.send(.shown(sendID: scene.sendID, finishes: true))
         return true
+    }
+
+    /// Why the image cache refused an image, in words for the Mac (decision 843).
+    static func imageWords(for error: ModelCacheError) -> String {
+        switch error {
+        case .tooLarge(let bytes):
+            let megabytes = (Double(bytes) / 1_048_576).rounded()
+            return "An image of the scene is \(Int(megabytes)) MB, more than the Vision Pro's image cache holds."
+        case .full:
+            return "The Vision Pro's image cache is full of images it must keep, so it cannot take another."
+        case .digestMismatch:
+            return "An image of the scene arrived damaged. Send again."
+        case .io(let words):
+            return "The Vision Pro could not keep an image of the scene: \(words)"
+        }
     }
 
     /// Why the cache refused a model, in words for the Mac.

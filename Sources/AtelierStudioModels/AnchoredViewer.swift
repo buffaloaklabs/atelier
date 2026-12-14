@@ -84,7 +84,7 @@
 
         public func send(_ payload: AnchoredPayload) async throws(AnchoredViewerError) {
             guard let session else { throw .failed("No session is open.") }
-            let made: (scene: SceneMessage, files: [String: URL])
+            let made: (scene: SceneMessage, files: [String: URL], imageFiles: [String: URL])
             do {
                 made = try await SceneMessage.make(
                     room: payload.room, layout: payload.layout, layoutName: payload.name,

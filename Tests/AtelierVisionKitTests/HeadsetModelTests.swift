@@ -13,11 +13,13 @@ final class HeadsetModelTests {
     let headsetKeys = MemoryLinkKeyStore()
     let macKeys = MemoryLinkKeyStore()
     let cacheFolder: URL
+    let imageCacheFolder: URL
     let supportFolder: URL
     let work: URL
 
     init() throws {
         cacheFolder = try visionFolder()
+        imageCacheFolder = try visionFolder()
         supportFolder = try visionFolder()
         work = try visionFolder()
     }
@@ -25,7 +27,8 @@ final class HeadsetModelTests {
     func model() -> HeadsetModel {
         HeadsetModel(
             identity: identity, sessionListener: network.listener(), pairingListener: network.listener(),
-            keys: headsetKeys, cacheFolder: cacheFolder, supportFolder: supportFolder,
+            keys: headsetKeys, cacheFolder: cacheFolder, imageCacheFolder: imageCacheFolder,
+            supportFolder: supportFolder,
             random: { UInt64.random(in: 0...UInt64.max) }, restartDelays: [.milliseconds(10)])
     }
 
@@ -73,9 +76,10 @@ final class HeadsetModelTests {
         if let index = layout.items.indices.first {
             layout.items[index].pieceID = "piece-a"
         }
-        return try await SceneMessage.make(
+        let scene = try await SceneMessage.make(
             room: try visionFixtures.room(room).validated(), layout: layout, layoutName: "\(room) – \(variant)",
             invalidSummary: invalid, pieceModels: ["piece-a": made], digests: ModelDigests())
+        return (scene.scene, scene.files)
     }
 
     @Test func aSentSceneBecomesPiecesAndIsSaved() async throws {

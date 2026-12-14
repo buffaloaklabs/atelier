@@ -26,7 +26,7 @@ struct LinkChannelTests {
         let sender = LinkChannel(stream: mac, workFolder: try temporaryFolder())
         let receiver = LinkChannel(stream: headset, workFolder: try temporaryFolder())
         let messages: [LinkMessage] = [
-            .scene(try sampleScene()), .needModels(digests: [madeUpDigest()]), .stop,
+            .scene(try sampleScene()), .needModels(digests: [madeUpDigest()], images: []), .stop,
         ]
         for message in messages {
             try await sender.send(message)
@@ -96,5 +96,35 @@ struct LinkChannelTests {
         let receiver = LinkChannel(stream: headset, workFolder: try temporaryFolder())
         await mac.close()
         await #expect(throws: LinkError.closed) { try await receiver.receive() }
+    }
+
+    @Test func aChannelCarriesAnImage() async throws {
+        let source = try temporaryFolder()
+        let work = try temporaryFolder()
+        let (file, model) = try Self.madeUpModel(bytes: 70_000, in: source)
+        let header = ImageHeader(digest: model.digest, fileExtension: .png, byteCount: model.byteCount)
+        let (mac, headset) = MemoryByteStream.pair()
+        let sender = LinkChannel(stream: mac, workFolder: source)
+        let receiver = LinkChannel(stream: headset, workFolder: work)
+        async let sent: Void = sender.sendImage(header, from: file)
+        let incoming = try await receiver.receive()
+        try await sent
+        guard case .image(let received, let path) = incoming else {
+            Issue.record("expected an image, got \(incoming)")
+            return
+        }
+        #expect(received == header)
+        #expect(path.pathExtension == "png")
+        #expect(try Data(contentsOf: path) == Data(contentsOf: file))
+
+        // A body shorter than its header says ends the channel with an error, and leaves no file.
+        let (other, end) = MemoryByteStream.pair()
+        let short = try temporaryFolder()
+        try await other.write(try LinkFrame.encodeImageHeader(header) + Data(try Data(contentsOf: file).prefix(5_000)))
+        await other.cut()
+        await #expect(throws: LinkError.closedMidMessage) {
+            try await LinkChannel(stream: end, workFolder: short).receive()
+        }
+        #expect(try Self.contents(of: short).isEmpty)
     }
 }

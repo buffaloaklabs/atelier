@@ -24,7 +24,8 @@
             server = HeadsetLinkServer(
                 identity: identity, sessionListener: network.listener(), pairingListener: network.listener(),
                 keys: MemoryLinkKeyStore(), cache: ModelCache(folder: work.appending(path: "cache")),
-                workFolder: work, random: { UInt64.random(in: 0...UInt64.max) })
+                imageCache: ModelCache(folder: work.appending(path: "images")), workFolder: work,
+                random: { UInt64.random(in: 0...UInt64.max) })
             counting = CountingTransport(network: network)
             events = server.events
             try await server.start()
