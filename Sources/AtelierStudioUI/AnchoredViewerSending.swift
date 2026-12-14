@@ -2,21 +2,38 @@
     import AtelierCore
     import Foundation
 
-    /// What an anchored send carries (decision 526): the room, the layout, its name in words, what makes it invalid, and
-    /// the model of each piece the layout names, by piece ID.
+    /// What an anchored send carries (decision 526): the room, the layout, its name in words, what makes it invalid,
+    /// the model of each piece the layout names, by piece ID, and what the headset paints (decision 846): the files of
+    /// the layout's proposed wall images and rug pieces' images, by file name, and the rug pieces' images, by piece ID.
     public struct AnchoredPayload: Sendable, Equatable {
         public var room: Room
         public var layout: Layout
         public var name: String
         public var invalidSummary: String?
         public var pieceModels: [String: URL]
+        public var imageFiles: [String: URL]
+        public var rugImages: [String: SurfaceImage]
 
-        public init(room: Room, layout: Layout, name: String, invalidSummary: String?, pieceModels: [String: URL]) {
+        public init(
+            room: Room, layout: Layout, name: String, invalidSummary: String?, pieceModels: [String: URL],
+            imageFiles: [String: URL] = [:], rugImages: [String: SurfaceImage] = [:]
+        ) {
             self.room = room
             self.layout = layout
             self.name = name
             self.invalidSummary = invalidSummary
             self.pieceModels = pieceModels
+            self.imageFiles = imageFiles
+            self.rugImages = rugImages
+        }
+    }
+
+    /// The headset's answer to a send (decision 846): whether its Drawing Room draws finishes; an older one does not.
+    public struct AnchoredShown: Sendable, Equatable {
+        public var drawsFinishes: Bool
+
+        public init(drawsFinishes: Bool) {
+            self.drawsFinishes = drawsFinishes
         }
     }
 
@@ -48,8 +65,8 @@
         func pair(code: String) async throws(AnchoredViewerError) -> String
         /// Connects to the paired Vision Pro, and returns its name.
         func start() async throws(AnchoredViewerError) -> String
-        /// Sends the payload and returns once the headset shows it.
-        func send(_ payload: AnchoredPayload) async throws(AnchoredViewerError)
+        /// Sends the payload and returns once the headset shows it, with whether it draws finishes.
+        func send(_ payload: AnchoredPayload) async throws(AnchoredViewerError) -> AnchoredShown
         /// Ends the session; the headset keeps the scene.
         func stop() async
         /// Forgets the paired Vision Pro.
@@ -87,6 +104,8 @@
         /// How many sessions were stopped.
         private(set) var stops = 0
         var sessionEnded: (@MainActor (String?) -> Void)?
+        /// Whether the made-up headset draws finishes; tests alone set it false, for an older headset (decision 846).
+        var drawsFinishes = true
         /// When true, each send waits until `releaseSends()`.
         var holdsSends = false
         private var heldSends: [CheckedContinuation<Bool, Never>] = []
@@ -121,12 +140,13 @@
             }
         }
 
-        func send(_ payload: AnchoredPayload) async throws(AnchoredViewerError) {
+        func send(_ payload: AnchoredPayload) async throws(AnchoredViewerError) -> AnchoredShown {
             guard isConnected else { throw .failed("No session is open.") }
             sent.append(payload)
             if holdsSends, await withCheckedContinuation({ heldSends.append($0) }) {
                 throw .failed(StandInAnchoredViewer.lateFailureWords)
             }
+            return AnchoredShown(drawsFinishes: drawsFinishes)
         }
 
         static let lateFailureWords = "The made-up headset dropped a send."

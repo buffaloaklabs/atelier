@@ -172,4 +172,53 @@ struct VisionExportTests {
         #expect(found.rugImages.isEmpty)
         #expect(Set(found.files.keys) == [wall.fileName])
     }
+
+    // MARK: The anchored viewer (decision 846)
+
+    @Test func anchoredImagesAreProposalsOnly() throws {
+        let recorded = try store(1)
+        let proposed = try store(3)
+        let rug = try store(2)
+        var (room, layout, pieces) = try roomAndRug(wall: recorded, rug: rug)
+        let library = SurfaceImageLibrary(house: house)
+        // The room's recorded image alone, and the rug's: only the rug's is drawn.
+        var found = VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: library)
+        #expect(found.named == [rug])
+        #expect(found.files == [rug.fileName: try library.fileURL(for: rug).get()])
+        #expect(found.rugImages == ["made-up-rug": rug])
+        // A proposal's image is drawn, the recorded one still not.
+        layout.proposedSurfaces = RoomSurfaces(wallFinishes: [
+            WallFinish(wallID: "wall-3", finish: SurfaceFinish(kind: .other, source: .image, image: proposed))
+        ])
+        found = VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: library)
+        #expect(found.named == [proposed, rug])
+        #expect(Set(found.files.keys) == [proposed.fileName, rug.fileName])
+        // A rug piece with a model shows the model.
+        pieces[0].modelFile = "made-up-rug.usdz"
+        found = VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: library)
+        #expect(found.named == [proposed])
+        #expect(found.rugImages.isEmpty)
+        room.surfaces = nil
+        #expect(VisionExport.anchoredImages(room: room, layout: layout, pieces: pieces, library: nil).files.isEmpty)
+    }
+
+    @Test func anchoredPaintNeedsAProposalWithAColorOrAnImage() throws {
+        var room = try house.store(forRoom: "living-rect").room()
+        room.surfaces = RoomSurfaces(
+            walls: SurfaceFinish(kind: .paint, color: LabColor(l: 90, a: 0, b: 3), source: .lab))
+        var (layout, _) = try layout("good")
+        #expect(!VisionExport.hasAnchoredPaint(room: room, layout: layout, pieces: []))
+        layout.proposedSurfaces = RoomSurfaces(
+            walls: SurfaceFinish(kind: .wood, source: .imported(from: .magicPlan, value: "Hardwood")))
+        #expect(!VisionExport.hasAnchoredPaint(room: room, layout: layout, pieces: []))
+        layout.proposedSurfaces = RoomSurfaces(wallFinishes: [
+            WallFinish(
+                wallID: "wall-2",
+                finish: SurfaceFinish(kind: .paint, color: LabColor(l: 50, a: 10, b: 10), source: .hex))
+        ])
+        #expect(VisionExport.hasAnchoredPaint(room: room, layout: layout, pieces: []))
+        let rug = try store(2)
+        let (_, rugLayout, pieces) = try roomAndRug(wall: rug, rug: rug)
+        #expect(VisionExport.hasAnchoredPaint(room: room, layout: rugLayout, pieces: pieces))
+    }
 }

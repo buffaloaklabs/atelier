@@ -14,6 +14,9 @@
             var headsetName: String
         }
 
+        /// What the toolbar says under the session when the headset's Drawing Room is too old to show finishes.
+        static let olderHeadsetNote = "This Vision Pro's Drawing Room is older and does not show finishes."
+
         /// The key the destination is remembered under (ruling 17).
         static let sendAnchoredKey = "SendAnchored"
 
@@ -191,9 +194,17 @@
                     await self?.deliverAnchored(payload, through: viewer, session: number)
                 }
                 lastAnchoredPayload = nil
+                anchoredImagesAsked = nil
+                anchoredFinishesNote = nil
                 sendState?.phase = .anchored(name)
                 sendActiveLayoutAnchored()
             }
+        }
+
+        /// The catalog changed in a way the headset may draw, a rug piece's image say: the session's layout is sent
+        /// again when its payload changed (decision 846).
+        func anchoredPiecesChanged() {
+            sendActiveLayoutAnchored()
         }
 
         /// Submits the session's layout as it stands, unless it is what was sent last.
@@ -201,13 +212,17 @@
             guard let info = anchoredSession, let anchoredSender,
                 let session = sessions[StudioModel.key(info.roomSlug, info.variant)]
             else { return }
+            let images = VisionExport.anchoredImages(
+                room: session.room.room, layout: session.layout, pieces: pieces, library: surfaceImageLibrary)
             let payload = AnchoredPayload(
                 room: session.room.room, layout: session.layout, name: "\(info.roomSlug) – \(info.variant)",
                 invalidSummary: VisionExport.invalidSummary(session.report),
-                pieceModels: VisionExport.pieceModels(for: session.layout, in: PieceCatalog(house: house)).models)
-            // A piece's model changed is sent again too (decision 532).
+                pieceModels: VisionExport.pieceModels(for: session.layout, in: PieceCatalog(house: house)).models,
+                imageFiles: images.files, rugImages: images.rugImages)
+            // A piece's model changed is sent again too (decision 532), and an image changed (decision 846).
             if let last = lastAnchoredPayload, last.room == payload.room, last.layout == payload.layout,
-                last.name == payload.name, last.pieceModels == payload.pieceModels
+                last.name == payload.name, last.pieceModels == payload.pieceModels,
+                last.imageFiles == payload.imageFiles, last.rugImages == payload.rugImages
             {
                 return
             }
@@ -218,13 +233,53 @@
         private func deliverAnchored(
             _ payload: AnchoredPayload, through viewer: any AnchoredViewerSending, session number: Int
         ) async {
+            let payload = await downloadingImages(of: payload)
             do throws(AnchoredViewerError) {
-                try await viewer.send(payload)
+                let shown = try await viewer.send(payload)
+                guard anchoredSession != nil, number == anchoredSessionNumber else { return }
+                anchoredFinishesNote =
+                    !shown.drawsFinishes && Self.paints(payload) ? Self.olderHeadsetNote : nil
             } catch {
                 // A late failure of an older session's send ends nothing now (decision 532).
                 guard anchoredSession != nil, number == anchoredSessionNumber else { return }
                 anchoredSessionEnded(Self.words(for: error))
             }
+        }
+
+        /// The images the payload names, each once: the proposed walls' and the rugs'.
+        private static func namedImages(of payload: AnchoredPayload) -> [SurfaceImage] {
+            var seen: Set<String> = []
+            let walls = RoomSurfaces.proposedWallFinishes(room: payload.room, layout: payload.layout)
+                .compactMap(\.finish.image)
+            let rugs = payload.rugImages.keys.sorted().compactMap { payload.rugImages[$0] }
+            return (walls + rugs).filter { seen.insert($0.fileName).inserted }
+        }
+
+        /// Whether the headset would paint anything of the payload (decision 844).
+        private static func paints(_ payload: AnchoredPayload) -> Bool {
+            !payload.rugImages.isEmpty
+                || RoomSurfaces.proposedWallFinishes(room: payload.room, layout: payload.layout).contains {
+                    $0.finish.isPainted
+                }
+        }
+
+        /// When the set of images the payload names differs from the set asked for last in this session, asks iCloud
+        /// Drive for them by name, waits at most `imageDownloadWait`, and adds each file that has arrived; otherwise
+        /// the payload as it is, so an edit that names no new image never waits (decision 846).
+        private func downloadingImages(of payload: AnchoredPayload) async -> AnchoredPayload {
+            let named = Self.namedImages(of: payload)
+            let names = Set(named.map(\.fileName))
+            guard names != anchoredImagesAsked else { return payload }
+            anchoredImagesAsked = names
+            guard !named.isEmpty else { return payload }
+            let library = surfaceImageLibrary
+            try? await houseCloud.download(
+                files: named.map { library.url.appending(path: $0.fileName) }, timeout: Self.imageDownloadWait)
+            var payload = payload
+            for image in named where payload.imageFiles[image.fileName] == nil {
+                if case .success(let url) = library.fileURL(for: image) { payload.imageFiles[image.fileName] = url }
+            }
+            return payload
         }
 
         /// The headset or the link ended the session: why, in words; nil after a stop asked here.
@@ -244,6 +299,8 @@
             anchoredSender = nil
             anchoredSession = nil
             lastAnchoredPayload = nil
+            anchoredImagesAsked = nil
+            anchoredFinishesNote = nil
         }
 
         private func stopAnchoredSession(keepingSheet: Bool) async {

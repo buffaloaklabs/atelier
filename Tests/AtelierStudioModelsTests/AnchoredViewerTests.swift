@@ -92,7 +92,7 @@
             #expect(viewer.pairedName == "Made-up Vision Pro")
             #expect(try await viewer.start() == "Made-up Vision Pro")
             let payload = try payload()
-            try await viewer.send(payload)
+            _ = try await viewer.send(payload)
             let scene = try #require(await nextScene())
             #expect(scene.message.layout == payload.layout)
             #expect(scene.modelFiles["sofa-1"] != nil)
@@ -103,15 +103,39 @@
             try await pair(viewer)
             _ = try await viewer.start()
             var payload = try payload()
-            try await viewer.send(payload)
+            _ = try await viewer.send(payload)
             _ = await nextScene()
             let before = counting.written.withLock { $0 }
             #expect(before > 200_000)
             payload.name = "living-rect – good again"
-            try await viewer.send(payload)
+            _ = try await viewer.send(payload)
             let scene = try #require(await nextScene())
             #expect(scene.message.layoutName == "living-rect – good again")
             #expect(counting.written.withLock { $0 } - before < 100_000)
+        }
+
+        /// The proposal's image and a rug's reach the headset's image cache, and the headset says it draws finishes
+        /// (decision 846).
+        @Test func aSendCarriesTheProposalsImage() async throws {
+            let viewer = viewer()
+            try await pair(viewer)
+            _ = try await viewer.start()
+            var payload = try payload()
+            let drawn = work.appending(path: "drawn.png")
+            try (Data([0x89, 0x50, 0x4E, 0x47]) + Data(repeating: 9, count: 3_000)).write(to: drawn)
+            let image = SurfaceImage(digest: try ModelDigests.sha256(of: drawn), fileExtension: .png)
+            payload.layout.proposedSurfaces = RoomSurfaces(wallFinishes: [
+                WallFinish(wallID: "wall-2", finish: SurfaceFinish(kind: .other, source: .image, image: image))
+            ])
+            payload.layout.schemaVersion = Layout.schemaVersion(
+                forProposedSurfaces: payload.layout.proposedSurfaces, items: payload.layout.items)
+            payload.imageFiles = [image.fileName: drawn]
+            let shown = try await viewer.send(payload)
+            #expect(shown.drawsFinishes)
+            let scene = try #require(await nextScene())
+            #expect(scene.message.images?.map(\.digest) == [image.digest])
+            let cached = try #require(scene.imageFiles[image.fileName])
+            #expect(try Data(contentsOf: cached) == (try Data(contentsOf: drawn)))
         }
 
         @Test func noAdvertisedHeadsetIsNoHeadset() async throws {

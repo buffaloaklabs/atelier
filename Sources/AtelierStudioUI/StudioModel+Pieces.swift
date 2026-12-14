@@ -459,6 +459,8 @@
             pieceSheet = nil
             closePiecePicker()
             reloadPieces(readingPlacements: false)
+            // A rug piece's image changed in the sheet is sent to the headset again (decision 846).
+            anchoredPiecesChanged()
             if let queued = state.queuedListingID { removeWaitingListing(queued) }
             if let row = state.listingRowID { listingPlacingEnded(row, saved: true) }
             if let pending = state.pendingModel {
