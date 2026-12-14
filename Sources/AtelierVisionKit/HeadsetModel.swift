@@ -5,7 +5,8 @@ import Observation
 
 /// The headset app's state (decision 528): the link's server, the last complete scene and its pieces, pairing, and the
 /// alignment. The app's views read it and RealityKit draws `pieces` at `alignment.outlineTransform`; everything a test
-/// can check is here, over the memory network.
+/// can check is here, over the memory network. It also holds the scene's paint (decision 845): what is painted, where
+/// each painted wall's panel stands on the real wall the headset sees, the Finishes switch and the paint depth.
 @Observable @MainActor
 public final class HeadsetModel {
     /// What the window says when nothing is paired.
@@ -22,6 +23,13 @@ public final class HeadsetModel {
     @ObservationIgnored private let keys: any LinkKeyStore
     @ObservationIgnored private let sceneStore: SceneStore
     @ObservationIgnored private let anchors: AnchorMemory
+    @ObservationIgnored private let supportFolder: URL
+    /// What the scene paints, whatever the switch says.
+    @ObservationIgnored private var scenePaint = ScenePaint.none
+    /// Each wall slid onto the real wall seen, for the scene's room.
+    @ObservationIgnored private var snaps: [SnappedWall] = []
+    /// The room's anchor's place in the world, once tracked (decision 845).
+    @ObservationIgnored private var anchorTransform: AlignmentTransform?
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
 
     public private(set) var statusLine: String
@@ -37,8 +45,24 @@ public final class HeadsetModel {
         didSet {
             // Another room's line holds until that room is anchored (decision 533).
             if case .anchored = alignment.phase { anotherRoomLine = nil }
+            if alignment.outlineTransform != oldValue.outlineTransform
+                || alignment.detectedWalls != oldValue.detectedWalls || alignment.phase != oldValue.phase
+            {
+                placePaint()
+            }
         }
     }
+    /// What is painted now: `.none` while the Finishes switch is off (decision 845).
+    public private(set) var paint = ScenePaint.none
+    /// Whether the scene proposes anything to paint: the switch shows when true, whatever its state.
+    public private(set) var hasProposals = false
+    public private(set) var showsFinishes: Bool
+    /// How far in front of the real wall the paint stands, in meters.
+    public private(set) var paintDepth: Double
+    /// Where each painted wall's paint stands, in the room's frame.
+    public private(set) var panels: [WallPanel] = []
+    /// The paint in words: the summary, each painted wall with no real wall found near it, then any missing image.
+    public private(set) var paintLines: [String] = []
     public private(set) var missingModelsLine: String?
     /// Why the headset cannot listen now; it keeps trying.
     public private(set) var networkLine: String?
@@ -54,6 +78,10 @@ public final class HeadsetModel {
         restartDelays: [Duration] = HeadsetLinkServer.standardRestartDelays
     ) {
         self.keys = keys
+        self.supportFolder = supportFolder
+        let settings = PaintSettings.load(from: supportFolder)
+        showsFinishes = settings.showsFinishes
+        paintDepth = settings.paintDepth
         cache = ModelCache(folder: cacheFolder)
         imageCache = ModelCache(folder: imageCacheFolder, capacity: ModelCache.imageCapacity)
         sceneStore = SceneStore(folder: supportFolder)
@@ -180,20 +208,27 @@ public final class HeadsetModel {
             if let invalidLine { line += " " + invalidLine }
             statusLine = line
             await server.pin(Set(complete.message.models.map(\.digest)))
+            await server.pinImages(Set((complete.message.images ?? []).map(\.digest)))
         }
     }
 
-    /// Shows the scene saved by an earlier launch, its pieces whose models are gone drawn as boxes.
+    /// Shows the scene saved by an earlier launch, its pieces whose models are gone drawn as boxes and its walls and
+    /// rugs whose images are gone drawn without them (decision 845).
     private func show(saved message: SceneMessage) async {
         var files: [String: URL] = [:]
         for model in message.models {
             if let url = await cache.url(for: model.digest) { files[model.itemID] = url }
         }
+        var images: [String: URL] = [:]
+        for image in message.images ?? [] {
+            if let url = await imageCache.url(for: image.digest) { images[image.fileName] = url }
+        }
         guard scene == nil else { return }
-        apply(CompleteScene(message: message, modelFiles: files))
+        apply(CompleteScene(message: message, modelFiles: files, imageFiles: images))
         missingModelsLine = files.count < message.models.count ? Self.missingModelsWords : nil
         statusLine = "Showing \(message.layoutName)" + (invalidLine.map { ". " + $0 } ?? ".")
         await server.pin(Set(message.models.map(\.digest)))
+        await server.pinImages(Set((message.images ?? []).map(\.digest)))
     }
 
     /// Everything a scene changes on screen, at once, so no view sees half of it; the caller pins its models after.
@@ -202,6 +237,11 @@ public final class HeadsetModel {
         scene = complete
         pieces = ScenePlacement.pieces(of: complete.message, modelFiles: complete.modelFiles)
         missingModelsLine = nil
+        scenePaint = ScenePaint.make(scene: complete.message, imageFiles: complete.imageFiles)
+        if previousRoomID != complete.message.room.id {
+            snaps = []
+            anchorTransform = nil
+        }
         let room = complete.message.room
         // The same room keeps the alignment's step; another aligns again, or waits for its remembered anchor.
         let job = alignment.received(room, rememberedAnchor: anchors.anchor(forRoom: room.id) != nil)
@@ -211,6 +251,78 @@ public final class HeadsetModel {
             anotherRoomLine = nil
         }
         runFit(job)
+        placePaint()
+    }
+
+    /// The Finishes switch: off, nothing is painted; remembered across launches (decision 845).
+    public func setShowsFinishes(_ on: Bool) {
+        guard on != showsFinishes else { return }
+        showsFinishes = on
+        saveSettings()
+        placePaint()
+    }
+
+    /// Paint depth − and +: `steps` centimeters, within `ScenePaint.paintDepthRange`; remembered across launches.
+    public func stepPaintDepth(by steps: Int) {
+        let depth = PaintSettings.clamped(paintDepth + Double(steps) * ScenePaint.paintDepthStep)
+        guard depth != paintDepth else { return }
+        paintDepth = depth
+        saveSettings()
+        placePaint()
+    }
+
+    /// Where the room's remembered anchor is in the world, once tracked; the app reports it so the paint is snapped
+    /// to the walls seen while the room stands on its anchor (decision 845).
+    public func roomAnchorPlaced(_ transform: AlignmentTransform?) {
+        guard transform != anchorTransform else { return }
+        anchorTransform = transform
+        placePaint()
+    }
+
+    private func saveSettings() {
+        try? PaintSettings(showsFinishes: showsFinishes, paintDepth: paintDepth).save(to: supportFolder)
+    }
+
+    /// The room's place in the world the paint is snapped under: the anchor's while the room stands on it, else where
+    /// the alignment shows it; nil when neither is known.
+    private var paintTransform: AlignmentTransform? {
+        switch alignment.phase {
+        case .anchored, .trackingLost: anchorTransform
+        default: alignment.outlineTransform
+        }
+    }
+
+    /// The paint, its panels on the walls seen and its words, from the scene, the switch, the depth, the alignment and
+    /// the walls detected.
+    private func placePaint() {
+        hasProposals = scenePaint.hasProposals
+        paint = showsFinishes ? scenePaint : .none
+        guard let room = scene?.message.room, !paint.walls.isEmpty else {
+            panels = []
+            paintLines = paintWords(unsnapped: [])
+            return
+        }
+        if let transform = paintTransform {
+            snaps = WallSnap.snap(
+                room: room, transform: transform, detected: alignment.detectedWalls, previous: snaps)
+        } else {
+            snaps = []
+        }
+        let painted = Set(paint.walls.map(\.wallID))
+        let placed = WallSnap.panels(snaps, room: room, depth: paintDepth).filter { painted.contains($0.wallID) }
+        if placed != panels { panels = placed }
+        // Before the room is placed, no wall can be looked for, so none is named.
+        let unsnapped = paintTransform == nil ? [] : placed.filter { !$0.snapped }.map(\.wallID)
+        paintLines = paintWords(unsnapped: unsnapped)
+    }
+
+    private func paintWords(unsnapped: [String]) -> [String] {
+        guard showsFinishes, scenePaint.hasProposals else { return [] }
+        var lines: [String] = []
+        if let summary = PaintText.summary(walls: paint.walls.count, rugs: paint.rugs.count) { lines.append(summary) }
+        lines += unsnapped.map(PaintText.notFound)
+        if scenePaint.isMissingImages { lines.append(PaintText.missing) }
+        return lines
     }
 
     /// The walls the headset sees now, fitted off the main actor (decision 533).
