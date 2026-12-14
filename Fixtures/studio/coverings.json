@@ -1,0 +1,41 @@
+{
+  "layout": [
+    {
+      "covering": {
+        "color": { "a": 1, "b": 6, "l": 91 },
+        "description": "warm white linen drapery, floor length",
+        "length": "floor",
+        "material": "linen",
+        "mount": "outside",
+        "opacity": "lightFiltering",
+        "source": { "type": "lab" },
+        "type": "drapery"
+      },
+      "openingID": "window-1"
+    }
+  ],
+  "room": [
+    {
+      "covering": {
+        "color": { "a": 0.4, "b": 5.2, "l": 93.7 },
+        "material": "spun polyester",
+        "mount": "inside",
+        "opacity": "lightFiltering",
+        "source": { "type": "lab" },
+        "type": "honeycomb"
+      },
+      "openingID": "window-1"
+    },
+    {
+      "covering": {
+        "color": { "a": 6, "b": 22, "l": 70 },
+        "material": "oak",
+        "mount": "inside",
+        "opacity": "roomDarkening",
+        "source": { "type": "lab" },
+        "type": "woodBlind"
+      },
+      "openingID": "window-2"
+    }
+  ]
+}

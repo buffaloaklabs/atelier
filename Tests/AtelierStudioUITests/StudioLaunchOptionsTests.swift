@@ -162,6 +162,53 @@
             }
         }
 
+        /// `--coverings`, `--covering-sheet` and `--covering-catalog` (decision 888).
+        @Test func coveringFlagsParse() throws {
+            let options = try StudioLaunchOptions.parse([
+                "app", "--room", "living-rect", "--coverings", "/tmp/coverings.json",
+                "--covering-sheet", "proposed@window-2", "--covering-catalog", "/tmp/catalogs",
+            ])
+            #expect(options.coverings == URL(fileURLWithPath: "/tmp/coverings.json"))
+            #expect(options.coveringSheet == CoveringSheetLaunch(target: .layout, openingID: "window-2"))
+            #expect(options.coveringCatalog == URL(fileURLWithPath: "/tmp/catalogs"))
+            #expect(
+                try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--covering-sheet", "window-1"])
+                    .coveringSheet == CoveringSheetLaunch(target: .room, openingID: "window-1"))
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--coverings", "without --room")) {
+                try StudioLaunchOptions.parse(["app", "--coverings", "/tmp/coverings.json"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--covering-sheet", "without --room")) {
+                try StudioLaunchOptions.parse(["app", "--covering-sheet", "window-1"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--coverings", "--compare-all")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--room", "living-rect", "--coverings", "/tmp/coverings.json", "--compare-all",
+                ])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--covering-sheet", "--compare-all")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--room", "living-rect", "--covering-sheet", "window-1", "--compare-all",
+                ])
+            }
+            for bad in ["", "proposed@", "room@window-1", "@window-1"] {
+                #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--covering-sheet", bad)) {
+                    try StudioLaunchOptions.parse(["app", "--room", "living-rect", "--covering-sheet", bad])
+                }
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--coverings")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--import", "/tmp/plan.xml", "--room", "living-rect",
+                    "--coverings", "/tmp/coverings.json",
+                ])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--import", "--covering-sheet")) {
+                try StudioLaunchOptions.parse([
+                    "app", "--fixture-house", "/tmp/h", "--import", "/tmp/plan.xml", "--room", "living-rect",
+                    "--covering-sheet", "window-1",
+                ])
+            }
+        }
+
         /// `--nix-reading` reads made-up text into the finish sheet through the stand-in reader, and needs the sheet
         /// (decision 859).
         @Test func nixReadingNeedsTheFinishSheet() throws {

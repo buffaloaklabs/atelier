@@ -14,14 +14,16 @@
                 && repairProposal == nil && improvementProposal == nil
                 && piecePicker == nil && pieceSheet == nil && !showsStyleGallery && sendState == nil
                 && designerSheet == nil && critiqueSheet == nil && !showsModelCalls && !showsCritiqueResult
-                && (designRun.map(\.isFinished) ?? true) && finishSheet == nil
+                && (designRun.map(\.isFinished) ?? true) && finishSheet == nil && coveringSheet == nil
         }
 
         /// Whether a write that reaches the house is under way: an import being read, a found room being added or an
-        /// answer written, a rename, a room being deleted (decision 724), or a room's finishes (decision 767). Its writers in the app never overlap (decision 418), so a second write is
+        /// answer written, a rename, a room being deleted (decision 724), a room's finishes (decision 767), or a
+        /// room's coverings (decision 888). Its writers in the app never overlap (decision 418), so a second write is
         /// refused rather than queued; `house.json`'s lock (decision 472) keeps writers in other processes apart.
         var isWritingHouse: Bool {
             isAnswering || isReadingImport || isRenamingHouse || isDeletingRoom || isMovingHouse || isWritingFinishes
+                || isWritingCoverings
         }
 
         /// Why Rename House is off, for its tooltip, when the reason is not plain from the window: the import mode,

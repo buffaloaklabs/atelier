@@ -151,6 +151,18 @@
                     }
                 }
             }
+            // The covering sheet, the room's or the layout's proposal for an opening (decision 888).
+            .background {
+                Color.clear.sheet(isPresented: coveringSheetPresented) {
+                    if let state = model.coveringSheet {
+                        if let room = model.session?.room.room, let opening = room.opening(state.openingID) {
+                            CoveringSheet(model: model, state: state, room: room, opening: opening)
+                        } else {
+                            CoveringSheetGone(model: model)
+                        }
+                    }
+                }
+            }
             // Delete Room…'s confirmation, from a room's row or the File menu (decision 722).
             .background {
                 Color.clear.modifier(RoomDeletionDialog(model: model))
@@ -175,6 +187,10 @@
 
         private var finishSheetPresented: Binding<Bool> {
             Binding(get: { model.finishSheet != nil }, set: { if !$0 { model.closeFinishSheet() } })
+        }
+
+        private var coveringSheetPresented: Binding<Bool> {
+            Binding(get: { model.coveringSheet != nil }, set: { if !$0 { model.closeCoveringSheet() } })
         }
 
         private var renameHousePresented: Binding<Bool> {

@@ -23,6 +23,7 @@
                                 VStack(spacing: 0) {
                                     InspectorRow(title: "Style") { StylePicker(model: model) }
                                     ProposedFinishRows(model: model)
+                                    ProposedCoveringRows(model: model)
                                     RoomSection(model: model)
                                 }
                             }
@@ -274,6 +275,7 @@
                     title: "Walls", color: FinishRow.wallsColor(room.surfaces),
                     text: FinishText.walls(room.surfaces, wallCount: room.walls.count), enabled: model.canChangeFinishes
                 ) { model.openFinishSheet(.room, .walls) }
+                RoomCoveringRows(model: model)
                 Text(FinishText.approximate)
                     .font(.caption)
                     .foregroundStyle(.secondary)

@@ -44,6 +44,14 @@
         /// `--rug-image <item-id>`: give that rug a made-up rug image drawn at launch, which makes it the piece
         /// `made-up-rug` (decision 829). Needs `--room`.
         var rugImage: String?
+        /// `--coverings <file.json>`: give the room and the layout the coverings in the file at launch, the room's as
+        /// an answer and the layout's as an edit (decision 888). Needs `--room`.
+        var coverings: URL?
+        /// `--covering-sheet <opening-id>` or `proposed@<opening-id>`: open the covering sheet at launch (decision
+        /// 888). Needs `--room`.
+        var coveringSheet: CoveringSheetLaunch?
+        /// `--covering-catalog <folder>`: read covering catalogs from this folder in place of the standard one.
+        var coveringCatalog: URL?
         /// `--style-gallery`: open the style gallery at launch, so a screenshot shows it.
         var styleGallery = false
         /// `--show-3d`: show the room in 3D in the canvas's place, so a screenshot shows it (decision 834). Needs
@@ -332,6 +340,7 @@
                     (hoverPiece != nil, "--hover-piece"), (addToRoom != nil, "--add-to-room"),
                     (finishes != nil, "--finishes"), (finishSheet != nil, "--finish-sheet"),
                     (wallImage != nil, "--wall-image"), (rugImage != nil, "--rug-image"),
+                    (coverings != nil, "--coverings"), (coveringSheet != nil, "--covering-sheet"),
                 ]
                 if let other = others.first(where: \.0) { throw .conflicting(mode, other.1) }
             }
@@ -617,6 +626,12 @@
                 case "--nix-reading": options.nixReading = try fileURL(for: argument)
                 case "--wall-image": options.wallImage = try value(for: argument)
                 case "--rug-image": options.rugImage = try value(for: argument)
+                case "--coverings": options.coverings = try fileURL(for: argument)
+                case "--covering-sheet":
+                    let text = try value(for: argument)
+                    guard let sheet = CoveringSheetLaunch(text) else { throw .invalidValue(argument, text) }
+                    options.coveringSheet = sheet
+                case "--covering-catalog": options.coveringCatalog = try fileURL(for: argument)
                 case "--rule": options.rule = try value(for: argument)
                 case "--edit-piece": options.editPiece = try value(for: argument)
                 case "--piece-model": options.pieceModel = try value(for: argument)
@@ -792,6 +807,7 @@
             }
             try options.checkImportOptions()
             try options.checkFinishOptions()
+            try options.checkCoveringOptions()
             if options.showsRoom3D {
                 if options.room == nil { throw .conflicting("--show-3d", "without --room") }
                 if options.compareAll { throw .conflicting("--show-3d", "--compare-all") }
@@ -840,6 +856,51 @@
 
             static func read(from url: URL) throws -> FinishScript {
                 try ContractCoding.decoder.decode(FinishScript.self, from: Data(contentsOf: url))
+            }
+        }
+
+        /// The covering options (decision 888): `--coverings` and `--covering-sheet` each need `--room` and exclude
+        /// Compare All, whose inspector has no Room section.
+        func checkCoveringOptions() throws(ParseError) {
+            for (isSet, name) in [(coverings != nil, "--coverings"), (coveringSheet != nil, "--covering-sheet")]
+            where isSet {
+                if room == nil { throw .conflicting(name, "without --room") }
+                if compareAll { throw .conflicting(name, "--compare-all") }
+            }
+        }
+
+        /// The coverings file `--coverings` reads: the room's coverings and the layout's proposal, each optional.
+        struct CoveringScript: Codable, Sendable, Equatable {
+            var room: [OpeningCovering]?
+            var layout: [OpeningCovering]?
+
+            static func read(from url: URL) throws -> CoveringScript {
+                try ContractCoding.decoder.decode(CoveringScript.self, from: Data(contentsOf: url))
+            }
+        }
+    }
+
+    /// `--covering-sheet`'s value: which sheet target and which opening.
+    struct CoveringSheetLaunch: Sendable, Equatable {
+        var target: CoveringSheetState.Target
+        var openingID: String
+
+        init(target: CoveringSheetState.Target, openingID: String) {
+            self.target = target
+            self.openingID = openingID
+        }
+
+        /// From `<opening-id>` or `proposed@<opening-id>`; `nil` for anything else.
+        init?(_ text: String) {
+            let parts = text.split(separator: "@", maxSplits: 1, omittingEmptySubsequences: false)
+            if parts.count == 2 {
+                guard parts[0] == "proposed", !parts[1].isEmpty else { return nil }
+                target = .layout
+                openingID = String(parts[1])
+            } else {
+                guard !text.isEmpty else { return nil }
+                target = .room
+                openingID = text
             }
         }
     }

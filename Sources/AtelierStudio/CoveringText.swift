@@ -1,0 +1,103 @@
+import AtelierCore
+import Foundation
+
+/// The words the inspector and the covering sheet show for window coverings (decision 888).
+public enum CoveringText {
+    /// A covering type in words: "Honeycomb", "Wood blind".
+    public static func type(_ type: CoveringType) -> String {
+        switch type {
+        case .honeycomb: "Honeycomb"
+        case .roller: "Roller"
+        case .woodBlind: "Wood blind"
+        case .sheerBlind: "Sheer blind"
+        case .roman: "Roman"
+        case .drapery: "Drapery"
+        case .none: "None"
+        }
+    }
+
+    /// A mount in words for pickers: "Inside mount", "Outside mount", "On door".
+    public static func mount(_ mount: CoveringMount) -> String {
+        switch mount {
+        case .inside: "Inside mount"
+        case .outside: "Outside mount"
+        case .onDoor: "On door"
+        }
+    }
+
+    /// An opacity in words for pickers: "Sheer", "Light filtering", "Room darkening", "Blackout".
+    public static func opacity(_ opacity: CoveringOpacity) -> String {
+        switch opacity {
+        case .sheer: "Sheer"
+        case .lightFiltering: "Light filtering"
+        case .roomDarkening: "Room darkening"
+        case .blackout: "Blackout"
+        }
+    }
+
+    /// A drapery length in words for pickers: "Sill length", "Apron length", "Floor length".
+    public static func length(_ length: DraperyLength) -> String {
+        switch length {
+        case .sill: "Sill length"
+        case .apron: "Apron length"
+        case .floor: "Floor length"
+        }
+    }
+
+    /// A covering beside its chip: `"Honeycomb, light filtering, inside mount · linen"`, `"None"`, or `"Not set"`.
+    public static func chip(_ covering: WindowCovering?) -> String {
+        guard let covering else { return "Not set" }
+        if covering.type == .none { return type(.none) }
+
+        var parts = [type(covering.type)]
+        if let opacityValue = covering.opacity {
+            parts.append(opacity(opacityValue).lowercased())
+        }
+        if let mountValue = covering.mount {
+            parts.append(mount(mountValue).lowercased())
+        }
+        if covering.type == .drapery, let lengthValue = covering.length {
+            parts.append(length(lengthValue).lowercased())
+        }
+
+        var segments = [parts.joined(separator: ", ")]
+        if let material = trimmedNonEmpty(covering.material) {
+            segments.append(material)
+        }
+        if let productName = trimmedNonEmpty(covering.product?.name) {
+            segments.append(productName)
+        }
+        return segments.joined(separator: " · ")
+    }
+
+    /// A proposed covering: `"As the room"` when the layout proposes none, or `chip(_:)` with `"same as the room"` when
+    /// it matches the room's covering for that opening.
+    public static func proposed(_ covering: WindowCovering?, room: WindowCovering?) -> String {
+        guard let covering else { return "As the room" }
+        return covering == room ? "\(chip(covering)) · same as the room" : chip(covering)
+    }
+
+    /// An opening's label and size in feet and inches: `"window-1 · 3′ 11″ × 4′ 6″"`.
+    public static func openingTitle(_ opening: Opening) -> String {
+        "\(opening.id) · \(Length.feetAndInches(opening.width)) × \(Length.feetAndInches(opening.height))"
+    }
+
+    /// An opening's dimensions in feet and inches for the sheet subtitle.
+    public static func openingSubtitle(_ opening: Opening) -> String {
+        let size = "\(Length.feetAndInches(opening.width)) × \(Length.feetAndInches(opening.height))"
+        guard opening.kind == .window else { return size }
+        return "\(size) · sill \(Length.feetAndInches(opening.sillHeight))"
+    }
+
+    /// The mounts allowed on `opening`: doors allow `onDoor`; windows only `inside` and `outside`.
+    public static func allowedMounts(for opening: Opening) -> [CoveringMount] {
+        opening.isDoor ? [.inside, .outside, .onDoor] : [.inside, .outside]
+    }
+
+    private static func trimmedNonEmpty(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
+            return nil
+        }
+        return trimmed
+    }
+}

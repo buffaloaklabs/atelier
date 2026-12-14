@@ -1,0 +1,288 @@
+#if os(macOS)
+    import AppKit
+    import AtelierCore
+    import Foundation
+    import SwiftUI
+    import Testing
+
+    @testable import AtelierStudio
+    @testable import AtelierStudioUI
+
+    /// Window coverings and glazed doors in the studio (decision 888): room coverings and glass toggles through the
+    /// answer path, off the undo stack, and a layout's proposal as an undoable edit.
+    @MainActor
+    struct StudioCoveringsTests {
+        private let house: House
+
+        init() throws {
+            house = try smallFixtureHouse()
+        }
+
+        private func openGood() async throws -> StudioModel {
+            let model = StudioModel(house: house, playbook: nil)
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            return model
+        }
+
+        private let honeycomb = WindowCovering(
+            type: .honeycomb,
+            mount: .inside,
+            opacity: .lightFiltering,
+            material: "linen",
+            color: LabColor(l: 92, a: 0, b: 4),
+            source: .lab)
+        private let drapery = WindowCovering(
+            type: .drapery,
+            mount: .outside,
+            opacity: .lightFiltering,
+            material: "linen",
+            length: .floor,
+            source: .hex)
+
+        private var roomCoverings: [OpeningCovering] {
+            [OpeningCovering(openingID: "window-1", covering: honeycomb)]
+        }
+
+        @Test func aRoomCoveringIsWrittenAsAnAnswer() async throws {
+            let model = try await openGood()
+            model.referenceVariant = "no-lamps"
+            await model.setRoomCoverings(roomCoverings, replacing: model.roomCoverings)
+
+            let store = try house.store(forRoom: "living-rect")
+            let data = try Data(contentsOf: store.url.appending(path: "room.json"))
+            let object = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
+            #expect(object["schemaVersion"] as? Int == 6)
+            #expect(try store.room().coverings == roomCoverings)
+
+            let line = try #require(try store.history().last)
+            #expect(
+                line.roomAnswer == .coverings(roomCoverings)
+                    && line.schemaVersion == HistoryEntry.coveringsSchemaVersion
+                    && line.variant == "good")
+            #expect(model.roomCoverings == roomCoverings)
+            #expect(model.openedSession("no-lamps")?.room.room.coverings == roomCoverings)
+            #expect(model.notice == nil)
+        }
+
+        @Test func aRoomCoveringIsNotOnTheUndoStack() async throws {
+            let model = try await openGood()
+            #expect(model.session?.canUndo == false)
+            await model.setRoomCoverings(roomCoverings, replacing: model.roomCoverings)
+            #expect(model.session?.canUndo == false)
+            await model.setRoomCoverings(nil, replacing: model.roomCoverings)
+            #expect(try house.store(forRoom: "living-rect").room().coverings == nil)
+            #expect(model.roomCoverings == nil)
+        }
+
+        @Test func coveringsChangedOnAnotherMacAreNotOverwritten() async throws {
+            let model = try await openGood()
+            model.openCoveringSheet(.room, openingID: "window-1")
+            let start = try #require(model.coveringSheet).start
+            let store = try house.store(forRoom: "living-rect")
+            let theirs = [OpeningCovering(openingID: "window-2", covering: honeycomb)]
+            let before = try store.room()
+            try store.replaceRoom(
+                with: try before.answering(.coverings(theirs)),
+                expecting: before,
+                recording: HistoryEntry(
+                    timestamp: Date(), variant: "good", roomAnswer: .coverings(theirs), actor: .user))
+            model.closeCoveringSheet()
+
+            await model.setRoomCoverings(roomCoverings, replacing: start)
+            #expect(try store.room().coverings == theirs)
+            #expect(model.roomCoverings == theirs)
+            #expect(model.notice?.message == StudioModel.coveringsChangedElsewhere)
+        }
+
+        @Test func aProposedCoveringChangedMeanwhileIsNotOverwritten() async throws {
+            let model = try await openGood()
+            model.openCoveringSheet(.layout, openingID: "window-1")
+            let start = try #require(model.coveringSheet).start
+            model.closeCoveringSheet()
+
+            let theirs = [OpeningCovering(openingID: "window-2", covering: honeycomb)]
+            await model.setProposedCoverings(theirs, replacing: model.proposedCoverings)
+            let proposal = [OpeningCovering(openingID: "window-1", covering: drapery)]
+            await model.setProposedCoverings(proposal, replacing: start)
+            #expect(model.proposedCoverings == theirs)
+            #expect(model.notice?.message == StudioModel.coveringsChangedElsewhere)
+        }
+
+        @Test func proposedCoveringsUndoAndRedoWithoutChangingLastDelta() async throws {
+            let model = try await openGood()
+            await model.apply(.move(itemID: "armchair-1", position: Vec2(x: 3.0, z: 2.6)))
+            let moved = try #require(model.lastDelta)
+
+            let proposal = [OpeningCovering(openingID: "window-1", covering: drapery)]
+            await model.setProposedCoverings(proposal, replacing: model.proposedCoverings)
+            #expect(model.proposedCoverings == proposal)
+            #expect(model.session?.undoName == "Proposed Coverings")
+            #expect(model.lastDelta == moved)
+            #expect(try house.store(forRoom: "living-rect").layout(variant: "good").proposedCoverings == proposal)
+
+            await model.undo()
+            #expect(model.proposedCoverings == nil)
+            #expect(model.lastDelta == moved)
+
+            await model.redo()
+            #expect(model.proposedCoverings == proposal)
+            #expect(model.lastDelta == moved)
+
+            await model.setProposedCoverings([], replacing: model.proposedCoverings)
+            #expect(model.proposedCoverings == nil)
+        }
+
+        @Test func setGlazedWritesAnswerAndRefusesClearingWhenCovered() async throws {
+            let model = try await openGood()
+            await model.setGlazed(openingID: "door-1", true)
+            #expect(model.notice == nil)
+            #expect(model.session?.room.room.opening("door-1")?.glazed == true)
+            #expect(model.session?.canUndo == false)
+
+            let store = try house.store(forRoom: "living-rect")
+            #expect(try store.room().opening("door-1")?.glazed == true)
+            #expect(try store.history().last?.roomAnswer == .glazed(openingID: "door-1", glazed: true))
+
+            let doorCovering = [
+                OpeningCovering(
+                    openingID: "door-1",
+                    covering: WindowCovering(type: .roller, mount: .onDoor, source: .lab))
+            ]
+            await model.setRoomCoverings(doorCovering, replacing: model.roomCoverings)
+            await model.setGlazed(openingID: "door-1", false)
+            #expect(model.notice != nil)
+            #expect(try store.room().opening("door-1")?.glazed == true)
+
+            model.notice = nil
+            await model.setRoomCoverings(nil, replacing: model.roomCoverings)
+            await model.setProposedCoverings(doorCovering, replacing: model.proposedCoverings)
+            await model.setGlazed(openingID: "door-1", false)
+            #expect(model.notice != nil)
+            #expect(try store.room().opening("door-1")?.glazed == true)
+        }
+
+        @Test func theCoveringSheetHoldsSelectionAndClosesOnSwitch() async throws {
+            let model = try await openGood()
+            model.openCoveringSheet(.layout, openingID: "window-1")
+            #expect(model.coveringSheet != nil)
+            #expect(!model.canChangeCoverings)
+
+            model.selectAdjacentVariant(1)
+            #expect(model.activeVariant == "good" && model.coveringSheet != nil)
+
+            model.selectVariant("no-lamps")
+            #expect(model.coveringSheet == nil)
+
+            model.selectVariant("good")
+            model.openCoveringSheet(.room, openingID: "window-1")
+            model.selectRoom("bedroom-rect")
+            await model.waitForVariants()
+            #expect(model.coveringSheet == nil)
+
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            model.openCoveringSheet(.room, openingID: "window-1")
+            model.clearRoomSelection()
+            #expect(model.coveringSheet == nil)
+        }
+
+        @Test func theCoveringSheetTakesPartInSheetAndWriteGuards() async throws {
+            let model = try await openGood()
+            #expect(!model.isPresentingSheet && model.canImport)
+
+            model.openCoveringSheet(.room, openingID: "window-1")
+            #expect(model.isPresentingSheet)
+            #expect(!model.canImport)
+            #expect(!model.canChooseLayout)
+            #expect(!model.canOpenNewPiece)
+            #expect(!model.canRenameHouse)
+            #expect(model.sheetBlock(besides: nil) != nil)
+
+            let tempRoot = try temporaryDirectory()
+            defer { try? FileManager.default.removeItem(at: tempRoot) }
+            let folder = tempRoot.appending(path: "export")
+            try SyntheticMagicPlanExport.row(of: [try fixtureCatalog.room("living-rect").validated()]).write(to: folder)
+            await model.importFile(at: folder)
+            #expect(model.mode == .edit && model.imports.isEmpty && model.importReview == nil)
+
+            model.closeCoveringSheet()
+            #expect(!model.isPresentingSheet && model.canImport)
+        }
+
+        @Test func aCoveringScriptAppliesAtLaunch() async throws {
+            let script = try StudioLaunchOptions.CoveringScript.read(
+                from: repoRoot.appending(path: "Fixtures/studio/coverings.json"))
+            #expect(script.room?.map(\.openingID) == ["window-1", "window-2"])
+            #expect(script.layout?.map(\.openingID) == ["window-1"])
+
+            let model = try await openGood()
+            await model.applyCoveringScript(script)
+            #expect(model.roomCoverings == script.room)
+            #expect(model.proposedCoverings == script.layout)
+            #expect(model.notice == nil)
+        }
+
+        @Test func updatedCoveringsKeepsOpeningOrderAndClearsWhenEmpty() throws {
+            let room = try fixtureCatalog.room("living-rect")
+            let addedSecond = CoveringSheet.updatedCoverings(
+                in: nil, for: "window-2", to: honeycomb, room: room)
+            #expect(addedSecond?.map(\.openingID) == ["window-2"])
+
+            let addedFirst = CoveringSheet.updatedCoverings(
+                in: addedSecond, for: "window-1", to: drapery, room: room)
+            #expect(addedFirst?.map(\.openingID) == ["window-1", "window-2"])
+
+            let clearedFirst = CoveringSheet.updatedCoverings(
+                in: addedFirst, for: "window-1", to: nil, room: room)
+            #expect(clearedFirst?.map(\.openingID) == ["window-2"])
+
+            let clearedAll = CoveringSheet.updatedCoverings(
+                in: clearedFirst, for: "window-2", to: nil, room: room)
+            #expect(clearedAll == nil)
+        }
+
+        @Test func doorEditorGlazedAnswerOnlyEmitsWhenChangedOnADoor() {
+            let plainDoor = Opening(
+                id: "door-1", kind: .door, wallID: "wall-4", offset: 0.3, width: 0.91, sillHeight: 0, height: 2.03)
+            #expect(DoorEditor.glazedAnswer(opening: plainDoor, kind: .door, glazed: false) == nil)
+            #expect(
+                DoorEditor.glazedAnswer(opening: plainDoor, kind: .door, glazed: true)
+                    == .glazed(openingID: "door-1", glazed: true))
+            #expect(DoorEditor.glazedAnswer(opening: plainDoor, kind: .passage, glazed: true) == nil)
+
+            var glazedDoor = plainDoor
+            glazedDoor.glazed = true
+            #expect(DoorEditor.glazedAnswer(opening: glazedDoor, kind: .door, glazed: true) == nil)
+            #expect(
+                DoorEditor.glazedAnswer(opening: glazedDoor, kind: .closetDoor, glazed: false)
+                    == .glazed(openingID: "door-1", glazed: false))
+        }
+
+        @Test func coveringSheetAndInspectorLayOutWithCatalogAndStyle() async throws {
+            let playbook = try Playbook.load(from: repoRoot.appending(path: "Playbook"))
+            let model = StudioModel(house: house, playbook: playbook)
+            model.coveringCatalogSource = CoveringCatalogFolder(url: repoRoot.appending(path: "Fixtures/coverings"))
+            model.selectRoom("living-rect")
+            await model.waitForVariants()
+            await model.apply(.setProfile(profileID: "japandi"))
+            await model.setRoomCoverings(roomCoverings, replacing: model.roomCoverings)
+            model.openCoveringSheet(.room, openingID: "window-1")
+            await model.waitForCoveringCatalogs()
+
+            let state = try #require(model.coveringSheet)
+            let room = try #require(model.session?.room.room)
+            let opening = try #require(room.opening("window-1"))
+            let sheet = CoveringSheet(model: model, state: state, room: room, opening: opening)
+            let inspector = Inspector(model: model)
+
+            for view in [AnyView(sheet), AnyView(inspector)] {
+                let host = NSHostingView(rootView: view.frame(width: 440, height: 700))
+                host.frame = NSRect(x: 0, y: 0, width: 440, height: 700)
+                host.layoutSubtreeIfNeeded()
+                _ = host.fittingSize
+            }
+            #expect(!model.coveringCatalogScan.catalogs.isEmpty)
+        }
+    }
+#endif
