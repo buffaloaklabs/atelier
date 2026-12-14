@@ -71,9 +71,6 @@ extension SuggestionsCommand {
         @Flag(help: "Ask no model for kinds: an unmapped product stays unmapped.")
         var noKindModel = false
 
-        @Flag(help: "Keep each judged photo under suggestions/photos/; only when the source's terms allow it.")
-        var keepPhotos = false
-
         @Option(help: ArgumentHelp("The judge's prompt version: 1 or 2.", valueName: "version"))
         var promptVersion: Int = SuggestionsCommand.defaultPromptVersion
 
@@ -84,10 +81,14 @@ extension SuggestionsCommand {
         }
 
         func execute(console: Console) async throws {
-            guard source == MadeUpFeedReader.source else {
+            guard let reader = SuggestionSources.source(id: source) else {
                 console.error(
-                    "No reader for the source '\(source)': only the made-up feed, '\(MadeUpFeedReader.source)', has "
-                        + "one yet.")
+                    "No reader for the source '\(source)'; the sources are "
+                        + "\(SuggestionSources.all.map(\.id).joined(separator: ", ")).")
+                throw ExitCode(2)
+            }
+            guard reader.terms.mayStoreProducts else {
+                console.error("The source '\(source)'s terms do not allow keeping its products, so it is not indexed.")
                 throw ExitCode(2)
             }
             guard limit.map({ $0 >= 1 }) ?? true else {
@@ -99,7 +100,7 @@ extension SuggestionsCommand {
                         + "\(StyleJudgePrompt.versions.upperBound), not \(promptVersion).")
             }
             let store = SuggestionsCommand.store
-            let feedFile = try feedURL(store: store, console: console)
+            let feedFile = try feedURL(store: store, source: reader, console: console)
             let data: Data
             do {
                 data = try Data(contentsOf: feedFile)
@@ -107,7 +108,7 @@ extension SuggestionsCommand {
                 console.error("The feed \(feedFile.path) could not be read: \(error.localizedDescription)")
                 throw ExitCode(1)
             }
-            let read = MadeUpFeedReader.read(data)
+            let read = reader.read(data)
             let environment = CommandEnvironment.current
             let profiles = try SuggestionsCommand.profiles(console: console)
             let judgeDescriptor = try environment.descriptor(model)
@@ -125,9 +126,9 @@ extension SuggestionsCommand {
             try await SuggestionsCommand.summarizeCrashedPasses(store, ledger: ledger, console: console)
             let log = try SuggestionPassLog.create(in: store, source: source, date: Date())
             let pass = SuggestionIndexPass(
-                store: store, source: source, records: read.records, problems: read.problems, judge: judge,
-                kindProposer: proposer, transport: SuggestionsCommand.transport, keepPhotos: keepPhotos,
-                limit: limit, photoPause: SuggestionsCommand.photoPause)
+                store: store, source: reader, records: read.records, problems: read.problems, judge: judge,
+                kindProposer: proposer, transport: SuggestionsCommand.transport, limit: limit,
+                photoPause: SuggestionsCommand.photoPause)
             let summary = try await pass.run(log: log)
             try await SuggestionsCommand.summarize(
                 log, ledger: ledger, note: "suggestions index \(log.folder.lastPathComponent)")
@@ -152,15 +153,15 @@ extension SuggestionsCommand {
             }
         }
 
-        private func feedURL(store: SuggestionStore, console: Console) throws -> URL {
+        private func feedURL(store: SuggestionStore, source: any SuggestionSource, console: Console) throws -> URL {
             if let feed { return URL(fileURLWithPath: feed) }
-            let folder = store.sourceFolder(source)
+            let folder = store.sourceFolder(source.id)
             let files =
                 ((try? FileManager.default.contentsOfDirectory(
                     at: folder,
                     includingPropertiesForKeys: [
                         .contentModificationDateKey
-                    ])) ?? []).filter { $0.pathExtension.lowercased() == "csv" }
+                    ])) ?? []).filter { source.fileExtensions.contains($0.pathExtension.lowercased()) }
             let newest = files.max { lhs, rhs in
                 let left = (try? lhs.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
                 let right = (try? rhs.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
@@ -168,8 +169,8 @@ extension SuggestionsCommand {
             }
             guard let newest else {
                 console.error(
-                    "No .csv feed is under \(folder.path); put the source's feed file there, or name one "
-                        + "with --feed.")
+                    "No feed (\(source.fileExtensions.map { "." + $0 }.joined(separator: ", "))) is under "
+                        + "\(folder.path); put the source's feed file there, or name one with --feed.")
                 throw ExitCode(2)
             }
             return newest
@@ -221,6 +222,20 @@ extension SuggestionsCommand {
             let hash = StyleJudgePrompt.hash(profiles: profiles, version: promptVersion)
             let sources = Set(products.flatMap { $0.sources.map(\.source) }).sorted()
             console.output("Suggestion index: \(products.count) products from \(sources.joined(separator: ", ")).")
+            let passes = SuggestionPassLog.all(in: store).compactMap { try? $0.info() }
+            for id in sources {
+                guard let source = SuggestionSources.source(id: id) else {
+                    console.output("  Source \(id): no reader in this build.")
+                    continue
+                }
+                var line = "  Source \(id): \(source.terms.words)"
+                if let last = passes.last(where: { $0.source == id }),
+                    source.terms.isStale(lastRead: last.startedAt, now: Date())
+                {
+                    line += "; stale, last read \(ISO8601DateFormatter().string(from: last.startedAt))"
+                }
+                console.output(line + ".")
+            }
             var byKind: [FurnitureKind: [SuggestionProduct]] = [:]
             for product in products { if let kind = product.kind { byKind[kind, default: []].append(product) } }
             for kind in FurnitureKind.allCases {

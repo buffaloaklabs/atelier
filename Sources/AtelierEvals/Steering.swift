@@ -456,22 +456,28 @@ extension Steering {
         }
         if !judges.isEmpty {
             lines += ["", "## Blind judge", ""]
-            lines.append("| Judge | Seed | Status | Cases | Correct | Share | Expected by chance | p |")
-            lines.append("|---|---:|---|---:|---:|---:|---:|---:|")
+            lines.append("| Judge | Seed | Status | Cases | Correct | Share | Expected by chance | p | Labels |")
+            lines.append("|---|---:|---|---:|---:|---:|---:|---:|---|")
             for judge in judges {
                 let total = judge.judged * judge.labels.count
                 let share = total == 0 ? nil : Double(judge.correct) / Double(total)
                 lines.append(
                     "| \(judge.judge) | \(judge.seed) | \(judge.status?.rawValue ?? "in progress") | \(judge.judged) | "
                         + "\(judge.correct) of \(total) | \(number(share)) | \(number(judge.expectedCorrect)) | "
-                        + "\(String(format: "%.4f", judge.pValue)) |")
+                        + "\(String(format: "%.4f", judge.pValue)) | \(labelsCell(judge)) |")
             }
             lines.append("")
             lines.append(
-                "Chance is a uniform random permutation per case: one correct label per case expected, and p the "
-                    + "exact upper tail of the number of fixed points summed over the cases.")
+                "Chance is a uniform random permutation per case of the labels that result judged: one correct label "
+                    + "per case expected, and p the exact upper tail of the number of fixed points summed over the "
+                    + "cases, for that many labels. A subset of a run's profiles (`eval judge --profiles`) is its own "
+                    + "result, against its own chance.")
             for judge in judges {
-                lines += ["", "### \(judge.judge), seed \(judge.seed): where the correct labels came from", ""]
+                let subset =
+                    judge.runLabels == nil ? "" : " on " + judge.labels.map { "`\($0)`" }.joined(separator: ", ")
+                lines += [
+                    "", "### \(judge.judge), seed \(judge.seed)\(subset): where the correct labels came from", "",
+                ]
                 lines += ["| Label | Correct | Cases |", "|---|---:|---:|"]
                 for entry in judge.correctByLabel {
                     lines.append("| `\(entry.label)` | \(entry.correct) | \(entry.of) |")
@@ -498,6 +504,14 @@ extension Steering {
             }
         }
         return relativePaths(lines.joined(separator: "\n") + "\n", dataDirectory: dataDirectory)
+    }
+
+    /// A judge result's labels for its row: every label of the run when it judged the whole run, else the subset
+    /// and how many of the run's labels it is.
+    private static func labelsCell(_ judge: JudgeResult) -> String {
+        let labels = judge.labels.map { "`\($0)`" }.joined(separator: ", ")
+        guard let run = judge.runLabels else { return "all: \(labels)" }
+        return "\(labels) (\(judge.labels.count) of \(run.count))"
     }
 
     /// `text` with every path under `dataDirectory` made relative to it and every other path under the home directory

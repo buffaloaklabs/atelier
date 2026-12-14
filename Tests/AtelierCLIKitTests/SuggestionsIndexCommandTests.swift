@@ -150,6 +150,7 @@
             let captured = try await Self.run(["status"], data: data)
             let text = captured.outputText
             #expect(text.contains("Suggestion index: 45 products from made-up."), "\(text)")
+            #expect(text.contains("Source made-up: products kept, photos kept, shown in the app"), "\(text)")
             #expect(text.contains("sofa: 10 (8 sized, 1 size unknown, 1 held out)"), "\(text)")
             #expect(text.contains("Not furniture: 2. Kind unmapped: 2."), "\(text)")
             #expect(text.contains("Judged under prompt version 2: 41 of 41"), "\(text)")

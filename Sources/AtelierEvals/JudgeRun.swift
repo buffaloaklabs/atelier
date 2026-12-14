@@ -11,11 +11,71 @@ public enum JudgeRun {
         public var description: String
     }
 
-    /// Where the judge `judge`'s result for `seed` is written in `source`: `steering/judge-<model>-<seed>.json`, the
-    /// model's name with every character but letters, digits, dots and dashes turned into `_`.
-    public static func resultURL(in source: EvalRunStore, judge: String, seed: UInt64) -> URL {
-        let safe = String(judge.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") ? $0 : "_" })
-        return steeringDirectory(of: source).appending(path: "judge-\(safe)-\(seed).json")
+    /// Where the judge `judge`'s result for `seed` is written in `source`: `steering/judge-<model>-<seed>.json`, or,
+    /// for a subset of the run's labels (`judgedSubset(_:of:)`), `steering/judge-<model>-<seed>--<a>+<b>+<c>.json`,
+    /// the labels in the run's order; every name with each character but letters, digits, dots and dashes turned into
+    /// `_`. So two subsets of one run, and a subset and the whole run, never share a file.
+    public static func resultURL(
+        in source: EvalRunStore, judge: String, seed: UInt64, subset: [String]? = nil
+    ) -> URL {
+        var name = "judge-\(safeName(judge))-\(seed)"
+        if let subset { name += "--" + subset.map(safeName).joined(separator: "+") }
+        return steeringDirectory(of: source).appending(path: "\(name).json")
+    }
+
+    private static func safeName(_ text: String) -> String {
+        String(text.map { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") ? $0 : "_" })
+    }
+
+    /// The labels a judge shows when asked for `requested` of `info`'s run (`eval judge --profiles`), in the run's
+    /// order (`RunInfo.profileSet`), or `nil` when `requested` is `nil` or names every label of the run, which is the
+    /// whole run. Throws, before any call, when `requested` names a label the run lacks or one twice, or fewer than
+    /// two.
+    public static func judgedSubset(_ requested: [String]?, of info: RunInfo) throws -> [String]? {
+        guard let requested else { return nil }
+        let run = info.profileSet
+        let names = requested.map { $0.trimmingCharacters(in: .whitespaces) }
+        let unknown = names.filter { !run.contains($0) }
+        guard unknown.isEmpty else {
+            throw Failure(
+                description: "The run has no profile \(unknown.map { "'\($0)'" }.joined(separator: ", ")); its "
+                    + "profiles are \(run.joined(separator: ", ")).")
+        }
+        guard Set(names).count == names.count else {
+            throw Failure(description: "The subset \(names.joined(separator: ",")) names a profile twice.")
+        }
+        guard names.count >= 2 else {
+            throw Failure(
+                description: "The subset \(names.joined(separator: ",")) has \(names.count) profile; a judge needs at "
+                    + "least two layouts a case.")
+        }
+        let subset = run.filter(names.contains)
+        return subset == run ? nil : subset
+    }
+
+    /// The subsets in `text`, the contents of an `eval judge --profiles-file`: one subset a line, its labels separated
+    /// by commas, as `--profiles` takes them; blank lines and everything from a `#` on are ignored.
+    public static func subsets(fromFile text: String) -> [[String]] {
+        text.split(whereSeparator: \.isNewline).compactMap { line in
+            let content = line.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
+            let labels = content.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter {
+                !$0.isEmpty
+            }
+            return labels.isEmpty ? nil : labels
+        }
+    }
+
+    /// Throws what `make` would throw, before any call, because a stored result is in the way: one at the result's
+    /// URL without `resume`, or one made of another run, path, labels, prompt template or plan-image setting. Lets a
+    /// caller check every subset of one command before it asks any.
+    public static func checkStoredResult(
+        in source: EvalRunStore, judge: String, seed: UInt64, subset: [String]?, attachPlanImages: Bool, resume: Bool
+    ) throws {
+        let info = try source.runInfo()
+        _ = try storedResult(
+            at: resultURL(in: source, judge: judge, seed: seed, subset: subset), resume: resume, judge: judge,
+            seed: seed, source: source, path: info.path, labels: subset ?? info.profileSet,
+            templateDigest: PromptRecord.digest(JudgePrompt.templateText), attachPlanImages: attachPlanImages)
     }
 
     /// The run's `steering/` directory, which also holds the judge's prompts under `prompts/`.
@@ -35,8 +95,11 @@ public enum JudgeRun {
     ///
     /// The layouts are read as `Steering.measure` reads them: on the source's path (`RunInfo.path`), the latest
     /// outcome of each case, model and profile (`none` for no profile), only when hard valid. The labels are the
-    /// run's profiles in order (`RunInfo.profileSet`), each a profile of `playbook` or none; a case and model missing a
-    /// valid layout for one of them is recorded as skipped, with the reason, and makes no call. Otherwise the case at
+    /// run's profiles in order (`RunInfo.profileSet`), or the subset `subset` names (`judgedSubset(_:of:)`, decision
+    /// 865), each a profile of `playbook` or none; a case and model missing a valid layout for one of them is recorded
+    /// as skipped, with the reason, and makes no call. A subset is judged as a run of only those labels would be: the
+    /// answer is a permutation of its layouts, chance is computed for its size, and the result, at its own URL,
+    /// records the run's labels as well (`JudgeResult.runLabels`). Otherwise the case at
     /// index `i` among the run's cases shows its layouts in `JudgePrompt.order(count:seed:caseIndex:)`'s order, each
     /// made canonical under its letter, with its plan from `planImages` when given (`JudgeResult.attachPlanImages`;
     /// each case records the plans it attached and the prompt as sent). `cases` limits the cases to those IDs; `nil`
@@ -48,19 +111,21 @@ public enum JudgeRun {
     /// (likewise); `stoppedAtLimit` when the judge's usage limit was reached (that case is recorded with the limit's
     /// failure, and every later one as not run); `completedWithErrors` when a case ended in a `transport` or `setup`
     /// failure; else `completed`. While the run is in progress the stored status is `nil`. Throws when the source
-    /// cannot be read, a profile is not in `playbook`, the run has fewer than two labels or more than 26, a room cannot
-    /// be prepared, the judge cannot be made, or a stored result is in the way as above.
+    /// cannot be read, `subset` names a label the run lacks, one twice or fewer than two, a profile is not in
+    /// `playbook`, the labels judged are fewer than two or more than 26, a room cannot be prepared, the judge cannot be made, or a stored result is in the way as above.
     public static func make(
         from source: EvalRunStore, fixtures: FixtureCatalog, playbook: Playbook, judge: ModelDescriptor,
-        ledger: BudgetLedger, seed: UInt64, cases: [String]? = nil, planImages: (any PlanImageProviding)?,
-        resume: Bool = false, commit: String? = nil, progress: (JudgeCaseResult) -> Void = { _ in }
+        ledger: BudgetLedger, seed: UInt64, cases: [String]? = nil, subset: [String]? = nil,
+        planImages: (any PlanImageProviding)?, resume: Bool = false, commit: String? = nil,
+        progress: (JudgeCaseResult) -> Void = { _ in }
     ) async throws -> JudgeResult {
         let info = try source.runInfo()
-        let labelIDs = info.profileSet
+        let judgedSubset = try judgedSubset(subset, of: info)
+        let labelIDs = judgedSubset ?? info.profileSet
         guard (2...26).contains(labelIDs.count) else {
             throw Failure(
-                description: "The run has \(labelIDs.count) profiles (\(labelIDs.joined(separator: ", "))); a judge "
-                    + "needs from 2 to 26.")
+                description: "The judge would label \(labelIDs.count) profiles (\(labelIDs.joined(separator: ", "))); "
+                    + "it needs from 2 to 26.")
         }
         let labels = try labelIDs.map { id -> JudgePrompt.Label in
             guard id != RunInfo.noProfile else { return JudgePrompt.Label(profile: nil, noneID: RunInfo.noProfile) }
@@ -71,7 +136,7 @@ public enum JudgeRun {
         }
         let attachPlanImages = planImages != nil
         let templateDigest = PromptRecord.digest(JudgePrompt.templateText)
-        let url = resultURL(in: source, judge: judge.name, seed: seed)
+        let url = resultURL(in: source, judge: judge.name, seed: seed, subset: judgedSubset)
         let stored = try storedResult(
             at: url, resume: resume, judge: judge.name, seed: seed, source: source, path: info.path,
             labels: labelIDs, templateDigest: templateDigest, attachPlanImages: attachPlanImages)
@@ -115,7 +180,8 @@ public enum JudgeRun {
             }
             let judged = JudgeResult(
                 judge: judge.name, seed: seed, sourceRun: source.root.lastPathComponent, path: info.path,
-                labels: labelIDs, attachPlanImages: attachPlanImages, prompt: record, status: status, cases: ordered)
+                labels: labelIDs, runLabels: judgedSubset == nil ? nil : info.profileSet,
+                attachPlanImages: attachPlanImages, prompt: record, status: status, cases: ordered)
             try ContractCoding.encoder.encode(judged).write(to: url, options: .atomic)
         }
         func keep(_ result: JudgeCaseResult, text: (key: String, text: String)? = nil) throws {
@@ -168,7 +234,8 @@ public enum JudgeRun {
                 guard missing.isEmpty else {
                     result.skipped =
                         "\(JudgeCaseResult.skippedPrefix) no valid layout for \(missing.joined(separator: ", ")); "
-                        + "the judge needs one for each of the run's \(labelIDs.count) profiles."
+                        + "the judge needs one for each of the \(labelIDs.count) "
+                        + (judgedSubset == nil ? "profiles of the run." : "profiles judged.")
                     try keep(result)
                     continue
                 }
@@ -339,8 +406,12 @@ public struct JudgeResult: Codable, Sendable, Equatable {
     /// The profile run's directory name and path.
     public var sourceRun: String
     public var path: String
-    /// The run's profiles, `none` for no profile, in order: the labels the judge assigned.
+    /// The run's profiles, `none` for no profile, in order, or the subset of them judged: the labels the judge
+    /// assigned.
     public var labels: [String]
+    /// Every profile of the run, in order, when `labels` is a subset of them (`eval judge --profiles`); `nil` when the
+    /// whole run was judged, and in a result written before subsets existed.
+    public var runLabels: [String]?
     /// Whether plan images were asked for (`eval judge` without `--no-image`); each case's `plansAttached` says
     /// whether they were attached.
     public var attachPlanImages: Bool
@@ -360,7 +431,8 @@ public struct JudgeResult: Codable, Sendable, Equatable {
 
     public init(
         schemaVersion: Int = 1, judge: String, seed: UInt64, sourceRun: String, path: String, labels: [String],
-        attachPlanImages: Bool, prompt: PromptRecord, status: RunStatus?, cases: [JudgeCaseResult]
+        runLabels: [String]? = nil, attachPlanImages: Bool, prompt: PromptRecord, status: RunStatus?,
+        cases: [JudgeCaseResult]
     ) {
         self.schemaVersion = schemaVersion
         self.judge = judge
@@ -368,6 +440,7 @@ public struct JudgeResult: Codable, Sendable, Equatable {
         self.sourceRun = sourceRun
         self.path = path
         self.labels = labels
+        self.runLabels = runLabels
         self.attachPlanImages = attachPlanImages
         self.prompt = prompt
         self.status = status

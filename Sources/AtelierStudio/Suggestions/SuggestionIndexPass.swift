@@ -34,14 +34,12 @@ public struct SuggestionIndexPass: Sendable {
     public static let maximumPhotoBytes: Int64 = 10_000_000
 
     public var store: SuggestionStore
-    public var source: String
+    public var source: any SuggestionSource
     public var records: [FeedRecord]
     public var problems: [String]
     public var judge: any ProductJudging
     public var kindProposer: (any KindProposing)?
     public var transport: (any HTTPTransport)?
-    /// Whether the source's terms allow keeping photos; otherwise each is deleted once judged.
-    public var keepPhotos: Bool
     /// The most calls this pass makes.
     public var limit: Int?
     /// The pause between two photo downloads.
@@ -50,9 +48,9 @@ public struct SuggestionIndexPass: Sendable {
     public var now: @Sendable () -> Date
 
     public init(
-        store: SuggestionStore, source: String, records: [FeedRecord], problems: [String] = [],
-        judge: any ProductJudging, kindProposer: (any KindProposing)?, transport: (any HTTPTransport)?,
-        keepPhotos: Bool, limit: Int?, photoPause: Duration = .seconds(1),
+        store: SuggestionStore, source: any SuggestionSource, records: [FeedRecord], problems: [String] = [],
+        judge: any ProductJudging, kindProposer: (any KindProposing)?, transport: (any HTTPTransport)?, limit: Int?,
+        photoPause: Duration = .seconds(1),
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         now: @escaping @Sendable () -> Date = { Date() }
     ) {
@@ -63,7 +61,6 @@ public struct SuggestionIndexPass: Sendable {
         self.judge = judge
         self.kindProposer = kindProposer
         self.transport = transport
-        self.keepPhotos = keepPhotos
         self.limit = limit
         self.photoPause = photoPause
         self.sleep = sleep
@@ -73,12 +70,12 @@ public struct SuggestionIndexPass: Sendable {
     /// Runs the pass, writing `products.json` after normalizing and again when it ends, however it ends.
     public func run(log: SuggestionPassLog) async throws(SuggestionStoreError) -> SuggestionPassSummary {
         var info = SuggestionPassInfo(
-            source: source, judgeModel: judge.modelName, kindModel: kindProposer?.modelName,
+            source: source.id, judgeModel: judge.modelName, kindModel: kindProposer?.modelName,
             promptHash: judge.promptHash, startedAt: now())
         info.problems = problems
         try log.write(info)
         var products = SuggestionNormalizer.normalize(
-            records, source: source, into: try store.products(), seenAt: now())
+            records, source: source.id, into: try store.products(), seenAt: now())
         try store.write(products: products)
         let judged = try store.judgments()
 
@@ -90,7 +87,7 @@ public struct SuggestionIndexPass: Sendable {
             var index = 0
             while index < products.count, status == .finished {
                 let product = products[index]
-                guard product.kindReading == .unmapped, product.sources.first?.source == source else {
+                guard product.kindReading == .unmapped, product.sources.first?.source == source.id else {
                     index += 1
                     continue
                 }
@@ -167,7 +164,7 @@ public struct SuggestionIndexPass: Sendable {
                     startedAt: started))
             state.calls += 1
             let outcome = await judge.judge(request)
-            if let photo, !keepPhotos { try? FileManager.default.removeItem(at: photo.file) }
+            if let photo, !source.terms.mayKeepPhotos { try? FileManager.default.removeItem(at: photo.file) }
             try log.append(
                 SuggestionCallLine(
                     id: callID, phase: .ended, productID: product.id, role: .judge, model: judge.modelName,

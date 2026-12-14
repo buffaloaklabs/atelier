@@ -51,12 +51,24 @@ struct SuggestionIndexPassTests {
         transport: (any HTTPTransport)? = nil, keepPhotos: Bool = false, limit: Int? = nil, sleeps: Sleeps = Sleeps()
     ) -> SuggestionIndexPass {
         SuggestionIndexPass(
-            store: store, source: "made-up", records: records(), judge: judge, kindProposer: proposer,
-            transport: transport, keepPhotos: keepPhotos, limit: limit, sleep: sleeps.sleep)
+            store: store, source: TermsSource(keepsPhotos: keepPhotos), records: records(), judge: judge,
+            kindProposer: proposer, transport: transport, limit: limit, sleep: sleeps.sleep)
+    }
+
+    /// The made-up source with its photo term set, so the pass's keeping follows the source's terms (decision 874).
+    struct TermsSource: SuggestionSource {
+        var keepsPhotos: Bool
+        var id: String { "made-up" }
+        var fileExtensions: [String] { ["csv"] }
+        var terms: SuggestionSourceTerms {
+            SuggestionSourceTerms(
+                mayStoreProducts: true, mayKeepPhotos: keepsPhotos, mayShowInApp: true, refreshDays: nil)
+        }
+        func read(_ data: Data) -> FeedReadResult { MadeUpFeedReader.read(data) }
     }
 
     static func run(_ pass: SuggestionIndexPass) async throws -> (SuggestionPassSummary, SuggestionPassLog) {
-        let log = try SuggestionPassLog.create(in: pass.store, source: pass.source, date: Date())
+        let log = try SuggestionPassLog.create(in: pass.store, source: pass.source.id, date: Date())
         return (try await pass.run(log: log), log)
     }
 
