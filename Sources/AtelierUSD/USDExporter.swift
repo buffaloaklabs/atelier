@@ -140,6 +140,14 @@ public enum USDExporter {
             let index = coveringLooks.firstIndex(of: look) ?? 0
             return index == 0 ? "Covering" : "Covering_\(index + 1)"
         }
+        // A drapery over a covering (decision 902) is its own mesh, in its own look.
+        let overMaterials = coverings.map { entry -> String? in
+            guard let over = entry.over, over.type == .drapery else { return nil }
+            let look = Palette.Look(over)
+            if !coveringLooks.contains(look) { coveringLooks.append(look) }
+            let index = coveringLooks.firstIndex(of: look) ?? 0
+            return index == 0 ? "Covering" : "Covering_\(index + 1)"
+        }
         for (index, look) in coveringLooks.enumerated() {
             writer.material(
                 index == 0 ? "Covering" : "Covering_\(index + 1)", color: look.color, roughness: look.roughness)
@@ -214,15 +222,25 @@ public enum USDExporter {
 
         if !coverings.isEmpty {
             writer.define("/Room/Coverings", type: "Xform")
-            for (index, (covering, name)) in zip(coverings, USDNames.primNames(for: coverings.map(\.openingID)))
-                .enumerated()
-            {
+            // Every layer's name is made in one call, so a drapery's `<opening>_over` never collides with an opening's.
+            let names = USDNames.primNames(for: coverings.map(\.openingID) + coverings.map { "\($0.openingID)_over" })
+            for (index, covering) in coverings.enumerated() {
+                let name = names[index]
                 var mesh = MeshData()
                 for panel in CoveringGeometry.panels(for: covering, in: room) { mesh.addPrism(panel) }
                 guard !mesh.points.isEmpty else { continue }
                 try writer.mesh(
                     "/Room/Coverings/\(name)", mesh, material: coveringMaterials[index], displayName: covering.openingID
                 )
+            }
+            for (index, covering) in coverings.enumerated() {
+                guard let material = overMaterials[index] else { continue }
+                var mesh = MeshData()
+                for panel in CoveringGeometry.overPanels(for: covering, in: room) { mesh.addPrism(panel) }
+                guard !mesh.points.isEmpty else { continue }
+                try writer.mesh(
+                    "/Room/Coverings/\(names[coverings.count + index])", mesh, material: material,
+                    displayName: "\(covering.openingID) (drapery over)")
             }
         }
 

@@ -7,13 +7,15 @@
     /// The covering sheet (decision 888): edits one opening's covering for the room or the layout's proposal. Shows
     /// type, mount, opacity, material, color (L*a*b*, hex or sampled from a photo), description, and length (drapery
     /// only), followed by the layout profile's style note (when the layout has a profile) and up to three catalog
-    /// matches from the owner's covering catalogs with `"Use this"` buttons.
+    /// matches from the owner's covering catalogs with `"Use this"` buttons. "Drapery over it" (off by default, disabled for
+    /// None) adds a second group of fields for a drapery hung in front, with its own color entry and matches
+    /// (decision 903).
     struct CoveringSheet: View {
         let model: StudioModel
         let state: CoveringSheetState
         let room: Room
         let opening: Opening
-        @State private var form: CoveringForm?
+        @State private var form: LayeredCoveringForm?
         @State private var photoProblem: String?
         @State private var isTargeted = false
         @Environment(\.studioColors) private var colors
@@ -23,8 +25,9 @@
             self.state = state
             self.room = room
             self.opening = opening
-            let current = state.start?.first { $0.openingID == state.openingID }?.covering
-            _form = State(initialValue: current.map { CoveringForm($0) })
+            let current = state.start?.first { $0.openingID == state.openingID }
+            _form = State(
+                initialValue: current.map { LayeredCoveringForm(covering: $0.covering, over: $0.over) })
         }
 
         /// Replaces or removes `openingID`'s entry in `start`, keeping entries in `room.openings` order and returning
@@ -33,21 +36,20 @@
             in start: [OpeningCovering]?,
             for openingID: String,
             to covering: WindowCovering?,
+            over: WindowCovering? = nil,
             room: Room
         ) -> [OpeningCovering]? {
             var byID = Dictionary(
-                (start ?? []).map { ($0.openingID, $0.covering) },
+                (start ?? []).map { ($0.openingID, $0) },
                 uniquingKeysWith: { _, latest in latest })
-            byID[openingID] = covering
-            let ordered = room.openings.compactMap { opening in
-                byID[opening.id].map { OpeningCovering(openingID: opening.id, covering: $0) }
-            }
+            byID[openingID] = covering.map { OpeningCovering(openingID: openingID, covering: $0, over: over) }
+            let ordered = room.openings.compactMap { opening in byID[opening.id] }
             return ordered.isEmpty ? nil : ordered
         }
 
-        private var result: Result<WindowCovering?, CoveringFormError> {
+        private var result: Result<(covering: WindowCovering, over: WindowCovering?)?, CoveringFormError> {
             guard let form else { return .success(nil) }
-            return form.covering().map(Optional.some)
+            return form.layers().map(Optional.some)
         }
 
         private var title: String {
@@ -97,19 +99,35 @@
         @ViewBuilder private var editor: some View {
             if let currentForm = form {
                 let binding = Binding(
-                    get: { currentForm },
+                    get: { currentForm.base },
                     set: { updated in
                         var next = updated
-                        if next.type != currentForm.type {
+                        if next.type != currentForm.base.type {
                             next.product = nil
                         }
-                        form = next
+                        form?.base = next
                     })
+                let overBinding = Binding(
+                    get: { currentForm.over ?? CoveringForm.newDrapery() },
+                    set: { form?.over = $0 })
                 VStack(alignment: .leading, spacing: 10) {
-                    fields(form: binding)
-                    if currentForm.type != .none, let covering = try? currentForm.covering().get() {
+                    fields(form: binding, isOver: false)
+                    if currentForm.base.type != .none, let covering = try? currentForm.base.covering().get() {
                         styleNoteSection(for: covering)
                         catalogMatchesSection(for: covering, form: binding)
+                    }
+                    if currentForm.canLayer {
+                        Toggle(
+                            "Drapery over it",
+                            isOn: Binding(get: { form?.hasOver ?? false }, set: { form?.hasOver = $0 }))
+                        if currentForm.over != nil {
+                            fields(form: overBinding, isOver: true)
+                            if let drapery = try? currentForm.over?.covering().get() {
+                                catalogMatchesSection(for: drapery, form: overBinding)
+                            }
+                        }
+                    } else {
+                        Toggle("Drapery over it", isOn: .constant(false)).disabled(true)
                     }
                     Button(state.target == .layout ? "As the Room" : "Clear") {
                         form = nil
@@ -121,18 +139,24 @@
                     Text(unsetText)
                         .foregroundStyle(colors.secondaryText)
                     Button(state.target == .layout ? "Propose a Covering" : "Set a Covering") {
-                        form = CoveringForm(nil)
+                        form = LayeredCoveringForm(covering: nil)
                     }
                 }
             }
         }
 
         @ViewBuilder
-        private func fields(form: Binding<CoveringForm>) -> some View {
+        private func fields(form: Binding<CoveringForm>, isOver: Bool) -> some View {
             Form {
-                Picker("Type", selection: form.type) {
-                    ForEach(CoveringType.allCases, id: \.self) { type in
-                        Text(CoveringText.type(type)).tag(type)
+                if isOver {
+                    Text("Drapery")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(colors.secondaryText)
+                } else {
+                    Picker("Type", selection: form.type) {
+                        ForEach(CoveringType.allCases, id: \.self) { type in
+                            Text(CoveringText.type(type)).tag(type)
+                        }
                     }
                 }
                 if form.wrappedValue.type != .none {
@@ -157,7 +181,7 @@
                         }
                     }
                     TextField("Material", text: form.material, prompt: Text("linen, basswood, screen"))
-                    colorFields(form: form)
+                    colorFields(form: form, isOver: isOver)
                     TextField(
                         "Description",
                         text: form.description,
@@ -182,7 +206,7 @@
         }
 
         @ViewBuilder
-        private func colorFields(form: Binding<CoveringForm>) -> some View {
+        private func colorFields(form: Binding<CoveringForm>, isOver: Bool) -> some View {
             Picker("Color", selection: form.entry) {
                 Text(verbatim: "L*a*b*").tag(FinishForm.Entry.lab)
                 Text("Hex").tag(FinishForm.Entry.hex)
@@ -201,7 +225,7 @@
             case .hex:
                 TextField("Hex", text: form.hex, prompt: Text("#F2EFE6"))
             case .photo:
-                photoEntry(form: form)
+                photoEntry(form: form, isOver: isOver)
                 note(FinishText.photoNote)
             }
             LabeledContent("Shown as") {
@@ -220,7 +244,7 @@
             }
         }
 
-        private func photoEntry(form: Binding<CoveringForm>) -> some View {
+        private func photoEntry(form: Binding<CoveringForm>, isOver: Bool) -> some View {
             VStack(alignment: .leading, spacing: 6) {
                 RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(
@@ -245,7 +269,7 @@
                         guard let provider = providers.first else { return false }
                         _ = provider.loadObject(ofClass: URL.self) { url, _ in
                             guard let url else { return }
-                            Task { @MainActor in await sample(url) }
+                            Task { @MainActor in await sample(url, isOver: isOver) }
                         }
                         return true
                     }
@@ -254,7 +278,7 @@
                     panel.allowedContentTypes = [.image]
                     panel.allowsMultipleSelection = false
                     guard panel.runModal() == .OK, let url = panel.url else { return }
-                    Task { await sample(url) }
+                    Task { await sample(url, isOver: isOver) }
                 }
                 .controlSize(.small)
                 if let photoProblem {
@@ -263,9 +287,9 @@
             }
         }
 
-        private func sample(_ url: URL) async {
+        private func sample(_ url: URL, isOver: Bool) async {
             if let color = await StudioModel.sampleColor(from: url) {
-                form?.sampled = color
+                if isOver { form?.over?.sampled = color } else { form?.base.sampled = color }
                 photoProblem = nil
             } else {
                 photoProblem = "That file is not a photo Drawing Room can read."
@@ -361,9 +385,9 @@
         }
 
         private func save() {
-            guard case .success(let covering) = result else { return }
+            guard case .success(let layers) = result else { return }
             let updated = CoveringSheet.updatedCoverings(
-                in: state.start, for: state.openingID, to: covering, room: room)
+                in: state.start, for: state.openingID, to: layers?.covering, over: layers?.over, room: room)
             let target = state.target
             let start = state.start
             model.closeCoveringSheet()

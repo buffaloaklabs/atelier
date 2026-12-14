@@ -1125,7 +1125,9 @@ extension OpeningCovering: SchemaDescribed {
     public static let schemaName = "OpeningCovering"
     public static var jsonSchema: JSONSchema {
         .record(
-            ["openingID": .identifier, "covering": WindowCovering.reference],
-            description: "A window's or glazed door's covering.")
+            ["openingID": .identifier, "covering": WindowCovering.reference, "over": WindowCovering.reference],
+            optional: ["over"],
+            description:
+                "A window's or glazed door's covering, and optionally a drapery hung over it on the room side.")
     }
 }

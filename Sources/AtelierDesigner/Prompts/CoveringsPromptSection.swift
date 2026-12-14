@@ -29,7 +29,9 @@ public enum CoveringsPromptSection {
             Propose a window covering for each listed window or glazed door you choose to cover, or type none to leave \
             an opening bare. Write every material and description in American English. Use mount onDoor only on a \
             glazed door or glazed closet door (never on a window), and length (sill, apron, floor) only on drapery. \
-            Give colorHex as #RRGGBB when specifying a color.
+            Give colorHex as #RRGGBB when specifying a color. You may add a drapery over a shade, blind or sheer, on \
+            the room side of it, where the style's guidance calls for layering: write drapery in overType and describe \
+            it in the other over fields; leave them empty for a single layer.
             """
         ]
 
@@ -47,7 +49,11 @@ public enum CoveringsPromptSection {
         if current.isEmpty {
             currentLines.append("- none")
         } else {
-            currentLines += current.map { "- \($0.openingID): \(coveringWords($0.covering))" }
+            currentLines += current.map { entry in
+                var words = coveringWords(entry.covering)
+                if let over = entry.over { words += "; with a drapery over it: \(coveringWords(over))" }
+                return "- \(entry.openingID): \(words)"
+            }
         }
         blocks.append(currentLines.joined(separator: "\n"))
 

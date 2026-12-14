@@ -60,11 +60,11 @@
                 if !openings.isEmpty {
                     CoveringSubheader(title: "Coverings", colors: colors)
                     ForEach(openings, id: \.id) { opening in
-                        let current = room.coverings?.first { $0.openingID == opening.id }?.covering
+                        let entry = room.coverings?.first { $0.openingID == opening.id }
                         CoveringRow(
                             title: CoveringText.openingTitle(opening),
-                            color: CoveringRow.chipColor(current),
-                            text: CoveringText.chip(current),
+                            color: CoveringRow.chipColor(entry?.covering),
+                            text: CoveringText.chip(entry?.covering, over: entry?.over),
                             enabled: model.canChangeCoverings
                         ) { model.openCoveringSheet(.room, openingID: opening.id) }
                     }
@@ -86,14 +86,14 @@
                 if !openings.isEmpty {
                     CoveringSubheader(title: "Proposed coverings", colors: colors)
                     ForEach(openings, id: \.id) { opening in
-                        let roomCovering = room.coverings?.first { $0.openingID == opening.id }?.covering
-                        let proposal = session.layout.proposedCoverings?.first {
-                            $0.openingID == opening.id
-                        }?.covering
+                        let roomEntry = room.coverings?.first { $0.openingID == opening.id }
+                        let proposal = session.layout.proposedCoverings?.first { $0.openingID == opening.id }
                         CoveringRow(
                             title: CoveringText.openingTitle(opening),
-                            color: CoveringRow.chipColor(proposal),
-                            text: CoveringText.proposed(proposal, room: roomCovering),
+                            color: CoveringRow.chipColor(proposal?.covering),
+                            text: CoveringText.proposed(
+                                proposal?.covering, over: proposal?.over, room: roomEntry?.covering,
+                                roomOver: roomEntry?.over),
                             enabled: model.canChangeCoverings
                         ) { model.openCoveringSheet(.layout, openingID: opening.id) }
                     }

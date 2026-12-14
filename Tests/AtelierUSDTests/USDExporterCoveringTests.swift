@@ -111,6 +111,30 @@ final class USDExporterCoveringTests {
         #expect(!geometry.stage.prim(at: USDLayer.Path("/Room/Coverings/window_2")).isValid)
     }
 
+    @Test func aDraperyOverAShadeIsDrawnInFrontOfIt() throws {
+        var (room, layout) = try livingRect()
+        let over = WindowCovering(
+            type: .drapery, color: LabColor(l: 60, a: 5, b: 5), length: .floor, source: .lab)
+        room.coverings = [OpeningCovering(openingID: "window-1", covering: Self.honeycomb, over: over)]
+        let (_, geometry) = try export(room, layout)
+        // The shade is where it was; the drapery's two panels start past the layered offset from the wall.
+        expect(bounds(geometry, "window_1"), x: -0.05...(-0.03), y: 1.44...2.12, z: 1.51...2.69)
+        let drapery = bounds(geometry, "window_1_over")
+        expect(drapery, x: 0.07...0.12, y: 0.01...(2.13 + 0.1016), z: 1.2...3.0)
+        #expect(drapery.min.x > bounds(geometry, "window_1").max.x)
+        let prim = geometry.stage.prim(at: USDLayer.Path("/Room/Coverings/window_1_over"))
+        #expect(
+            prim.relationship(named: USDToken("material:binding")).targets.first.map { "\($0)" }
+                == "/Room/Looks/Covering_2")
+    }
+
+    @Test func aLayerOverNoneOrWithoutOneDrawsNoSecondPrim() throws {
+        var (room, layout) = try livingRect()
+        room.coverings = [OpeningCovering(openingID: "window-1", covering: Self.honeycomb)]
+        let (_, geometry) = try export(room, layout)
+        #expect(!geometry.stage.prim(at: USDLayer.Path("/Room/Coverings/window_1_over")).isValid)
+    }
+
     @Test func theExportWithCoveringsPassesUSDChecker() throws {
         var (room, layout) = try livingRect()
         room.coverings = [OpeningCovering(openingID: "window-1", covering: Self.drapery)]
