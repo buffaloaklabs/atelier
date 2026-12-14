@@ -14,14 +14,22 @@ public enum ModelCacheError: Error, Sendable, Equatable {
 /// The headset's models by digest (decision 525): `<digest>.usdz` files and `index.json` (each digest's size and
 /// when it was last used) in one folder, capped at `capacity` bytes. To make room the model used longest ago goes
 /// first, the digest breaking ties, never a pinned one. A corrupt index starts the cache empty, deleting its files.
+/// The headset keeps a second one over its own folder for a scene's images (decision 843), each file under its own
+/// extension.
 public actor ModelCache {
     /// 2 GiB.
     public static let standardCapacity: Int64 = 2 * 1024 * 1024 * 1024
+    /// The images' cache: 512 MiB (decision 843).
+    public static let imageCapacity: Int64 = 512 * 1024 * 1024
 
     struct Entry: Codable, Equatable {
         var digest: String
         var bytes: Int64
         var lastUsed: Date
+        /// The file's extension; absent means `usdz`, so an index written before images reads as it did.
+        var fileExtension: String?
+
+        var fileName: String { "\(digest).\(fileExtension ?? "usdz")" }
     }
 
     struct Index: Codable {
@@ -45,10 +53,10 @@ public actor ModelCache {
 
     /// The model's file, or nil; a hit marks it used.
     public func url(for digest: String) -> URL? {
-        guard entries[digest] != nil else { return nil }
+        guard let entry = entries[digest] else { return nil }
         entries[digest]?.lastUsed = clock()
         try? save()
-        return file(for: digest)
+        return folder.appending(path: entry.fileName)
     }
 
     /// The digests not in the cache, in order, each once.
@@ -57,9 +65,11 @@ public actor ModelCache {
         return digests.filter { entries[$0] == nil && seen.insert($0).inserted }
     }
 
-    /// Moves `file` in under `digest`, after checking its bytes hash to it, making room by dropping the models used
-    /// longest ago that are not in `pinned`.
-    public func store(_ file: URL, digest: String, pinned: Set<String>) throws(ModelCacheError) -> URL {
+    /// Moves `file` in as `<digest>.<fileExtension>`, after checking its bytes hash to it, making room by dropping the
+    /// files used longest ago that are not in `pinned`.
+    public func store(
+        _ file: URL, digest: String, fileExtension: String = "usdz", pinned: Set<String>
+    ) throws(ModelCacheError) -> URL {
         let bytes: Int64
         let actual: String
         do {
@@ -75,11 +85,19 @@ public actor ModelCache {
             throw .io(error.localizedDescription)
         }
         guard LinkFrame.isDigest(digest), actual == digest else { throw .digestMismatch }
-        if entries[digest] != nil {
+        guard Self.isExtension(fileExtension) else { throw .io("the extension \(fileExtension) is not a file's") }
+        let stored = Entry(
+            digest: digest, bytes: bytes, lastUsed: clock(),
+            fileExtension: fileExtension == "usdz" ? nil : fileExtension)
+        if let existing = entries[digest], existing.fileName == stored.fileName {
             try? FileManager.default.removeItem(at: file)
             entries[digest]?.lastUsed = clock()
             try save()
-            return self.file(for: digest)
+            return folder.appending(path: existing.fileName)
+        }
+        if let existing = entries[digest] {
+            try? FileManager.default.removeItem(at: folder.appending(path: existing.fileName))
+            entries[digest] = nil
         }
         var dropping: [Entry] = []
         var total = totalBytes
@@ -91,10 +109,10 @@ public actor ModelCache {
         }
         guard total + bytes <= capacity else { throw .full }
         for entry in dropping {
-            try? FileManager.default.removeItem(at: self.file(for: entry.digest))
+            try? FileManager.default.removeItem(at: folder.appending(path: entry.fileName))
             entries[entry.digest] = nil
         }
-        let destination = self.file(for: digest)
+        let destination = folder.appending(path: stored.fileName)
         do {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             try? FileManager.default.removeItem(at: destination)
@@ -103,7 +121,7 @@ public actor ModelCache {
             try? save()
             throw .io(error.localizedDescription)
         }
-        entries[digest] = Entry(digest: digest, bytes: bytes, lastUsed: clock())
+        entries[digest] = stored
         try save()
         return destination
     }
@@ -112,8 +130,9 @@ public actor ModelCache {
         entries.values.reduce(0) { $0 + $1.bytes }
     }
 
-    private func file(for digest: String) -> URL {
-        folder.appending(path: "\(digest).usdz")
+    /// Whether `text` is a plain file extension: one to eight lowercase letters or digits.
+    static func isExtension(_ text: String) -> Bool {
+        (1...8).contains(text.utf8.count) && text.utf8.allSatisfy { (48...57).contains($0) || (97...122).contains($0) }
     }
 
     private func save() throws(ModelCacheError) {
@@ -126,21 +145,23 @@ public actor ModelCache {
         }
     }
 
-    /// The index's entries whose files are there; a missing or corrupt index gives none. Model files the index does
-    /// not name are deleted.
+    /// The index's entries whose files are there; a missing or corrupt index gives none. Every file the index does
+    /// not name, whatever its extension, is deleted, `index.json` excepted.
     private static func load(_ folder: URL) -> [String: Entry] {
         var entries: [String: Entry] = [:]
         if let data = try? Data(contentsOf: folder.appending(path: "index.json")),
             let index = try? ContractCoding.decoder.decode(Index.self, from: data), index.version == 1
         {
             for entry in index.entries where LinkFrame.isDigest(entry.digest) && entry.bytes >= 0 {
-                if FileManager.default.fileExists(atPath: folder.appending(path: "\(entry.digest).usdz").path) {
+                guard entry.fileExtension.map(isExtension) ?? true else { continue }
+                if FileManager.default.fileExists(atPath: folder.appending(path: entry.fileName).path) {
                     entries[entry.digest] = entry
                 }
             }
         }
+        let named = Set(entries.values.map(\.fileName))
         let files = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        for name in files where name.hasSuffix(".usdz") && entries[String(name.dropLast(5))] == nil {
+        for name in files where name != "index.json" && !named.contains(name) {
             try? FileManager.default.removeItem(at: folder.appending(path: name))
         }
         return entries

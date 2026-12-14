@@ -1,10 +1,12 @@
 import AtelierCore
 import Foundation
 
-/// What a frame carries: a message (JSON, no body) or a model (a JSON `ModelHeader`, then the model's bytes).
+/// What a frame carries: a message (JSON, no body), a model (a JSON `ModelHeader`, then the model's bytes) or an image
+/// (a JSON `ImageHeader`, then the image's bytes; decision 842).
 public enum FrameKind: UInt8, Sendable {
     case message = 0
     case model = 1
+    case image = 2
 }
 
 /// A frame's first 16 bytes, big-endian (decision 523): `DRLK`, the version, the kind, two reserved zero bytes, the
@@ -54,6 +56,9 @@ public struct FrameHeader: Sendable, Equatable {
         case .model:
             guard jsonLength <= limits.modelJSON else { throw .tooLarge(bytes: jsonLength, limit: limits.modelJSON) }
             guard bodyLength <= limits.modelBody else { throw .tooLarge(bytes: bodyLength, limit: limits.modelBody) }
+        case .image:
+            guard jsonLength <= limits.modelJSON else { throw .tooLarge(bytes: jsonLength, limit: limits.modelJSON) }
+            guard bodyLength <= limits.imageBody else { throw .tooLarge(bytes: bodyLength, limit: limits.imageBody) }
         }
         return FrameHeader(kind: kind, jsonLength: jsonLength, bodyLength: bodyLength)
     }
@@ -75,18 +80,22 @@ public struct FrameLimits: Sendable, Equatable {
     public var modelJSON: Int
     /// A model's bytes: 512 MiB.
     public var modelBody: Int
+    /// An image's bytes: 128 MiB (decision 842). An image frame's JSON header is capped by `modelJSON`.
+    public var imageBody: Int
 
-    public init(messageJSON: Int, modelJSON: Int, modelBody: Int) {
+    public init(messageJSON: Int, modelJSON: Int, modelBody: Int, imageBody: Int = 128 * 1024 * 1024) {
         self.messageJSON = messageJSON
         self.modelJSON = modelJSON
         self.modelBody = modelBody
+        self.imageBody = imageBody
     }
 
     public static let standard = FrameLimits(
-        messageJSON: 4 * 1024 * 1024, modelJSON: 64 * 1024, modelBody: 512 * 1024 * 1024)
+        messageJSON: 4 * 1024 * 1024, modelJSON: 64 * 1024, modelBody: 512 * 1024 * 1024,
+        imageBody: 128 * 1024 * 1024)
 
-    /// The pairing connection's (decision 530): a key and a name, so 16 KiB of JSON and no model at all.
-    public static let pairing = FrameLimits(messageJSON: 16 * 1024, modelJSON: 0, modelBody: 0)
+    /// The pairing connection's (decision 530): a key and a name, so 16 KiB of JSON and no model or image at all.
+    public static let pairing = FrameLimits(messageJSON: 16 * 1024, modelJSON: 0, modelBody: 0, imageBody: 0)
 }
 
 /// Encoding and decoding frames.
@@ -121,12 +130,46 @@ public enum LinkFrame {
         return FrameHeader(kind: .model, jsonLength: json.count, bodyLength: header.byteCount).encoded() + json
     }
 
+    /// An image frame's header and JSON (decision 842); the image's `header.byteCount` bytes follow.
+    public static func encodeImageHeader(
+        _ header: ImageHeader, limits: FrameLimits = .standard
+    ) throws(LinkError) -> Data {
+        guard isDigest(header.digest) else { throw .malformed("an image digest is not 64 lowercase hex digits") }
+        guard header.byteCount >= 0, header.byteCount <= limits.imageBody else {
+            throw .tooLarge(bytes: header.byteCount, limit: limits.imageBody)
+        }
+        let json: Data
+        do {
+            json = try ContractCoding.encoder.encode(header)
+        } catch {
+            throw .malformed("the image header does not encode: \(error)")
+        }
+        guard json.count <= limits.modelJSON else { throw .tooLarge(bytes: json.count, limit: limits.modelJSON) }
+        return FrameHeader(kind: .image, jsonLength: json.count, bodyLength: header.byteCount).encoded() + json
+    }
+
+    /// The `ImageHeader` an image frame's JSON holds, checked against the frame's body length.
+    public static func decodeImageHeader(header: FrameHeader, json: Data) throws(LinkError) -> ImageHeader {
+        guard header.kind == .image else { throw .malformed("a frame that is not an image read as one") }
+        let image: ImageHeader
+        do {
+            image = try ContractCoding.decoder.decode(ImageHeader.self, from: json)
+        } catch {
+            throw .malformed("an image header does not decode: \(error)")
+        }
+        guard isDigest(image.digest) else { throw .malformed("an image digest is not 64 lowercase hex digits") }
+        guard image.byteCount == header.bodyLength else {
+            throw .malformed("an image's declared size is not its frame's body length")
+        }
+        return image
+    }
+
     /// The message a message frame's JSON holds, checked: a scene through `SceneMessage.checked`, and every digest
     /// named.
     public static func decodeMessage(
         header: FrameHeader, json: Data, limits: FrameLimits = .standard
     ) throws(LinkError) -> LinkMessage {
-        guard header.kind == .message else { throw .malformed("a model frame read as a message") }
+        guard header.kind == .message else { throw .malformed("a model or image frame read as a message") }
         guard json.count == header.jsonLength else { throw .malformed("a message's JSON is not its declared length") }
         let message: LinkMessage
         do {
@@ -137,8 +180,9 @@ public enum LinkFrame {
         switch message {
         case .scene(let scene):
             return .scene(try scene.checked(limits: limits))
-        case .needModels(let digests):
+        case .needModels(let digests, let images):
             guard digests.allSatisfy(isDigest) else { throw .malformed("a needed model's digest is not valid") }
+            guard images.allSatisfy(isDigest) else { throw .malformed("a needed image's digest is not valid") }
             return message
         default:
             return message

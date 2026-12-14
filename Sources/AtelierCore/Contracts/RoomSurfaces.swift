@@ -115,4 +115,14 @@ public struct RoomSurfaces: Codable, Sendable, Equatable {
         }
         return result
     }
+
+    /// One entry per wall the layout proposes a finish for, in wall order: the layout's own entry for the wall, else
+    /// its proposal's `walls` (decision 844). Never reads `room.surfaces`: what the room records is what is there, and
+    /// the anchored viewer paints only what a layout proposes changing.
+    public static func proposedWallFinishes(room: Room, layout: Layout) -> [WallFinish] {
+        guard let proposed = layout.proposedSurfaces else { return [] }
+        return room.walls.compactMap { wall in
+            proposed.finish(ofWall: wall.id).map { WallFinish(wallID: wall.id, finish: $0) }
+        }
+    }
 }

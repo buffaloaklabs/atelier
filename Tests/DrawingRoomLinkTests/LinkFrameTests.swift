@@ -90,4 +90,32 @@ struct LinkFrameTests {
             try LinkFrame.encodeModelHeader(ModelHeader(digest: "abc", byteCount: 1))
         }
     }
+
+    @Test func anImageFrameIsCapped() throws {
+        let big = FrameHeader(kind: .image, jsonLength: 100, bodyLength: 128 * 1024 * 1024 + 1).encoded()
+        #expect(throws: LinkError.tooLarge(bytes: 128 * 1024 * 1024 + 1, limit: 128 * 1024 * 1024)) {
+            try FrameHeader.decode(big)
+        }
+        let fits = FrameHeader(kind: .image, jsonLength: 100, bodyLength: 128 * 1024 * 1024).encoded()
+        #expect(try FrameHeader.decode(fits).kind == .image)
+        #expect(throws: LinkError.self) { try FrameHeader.decode(fits, limits: .pairing) }
+        let small = FrameHeader(kind: .image, jsonLength: 100, bodyLength: 1).encoded()
+        #expect(throws: LinkError.self) { try FrameHeader.decode(small, limits: .pairing) }
+        var unknown = [UInt8](small)
+        unknown[5] = 3
+        #expect {
+            try FrameHeader.decode(Data(unknown))
+        } throws: { error in
+            guard case .malformed = error as? LinkError else { return false }
+            return true
+        }
+        let header = ImageHeader(digest: madeUpDigest(), fileExtension: .jpg, byteCount: 12)
+        let frame = try LinkFrame.encodeImageHeader(header)
+        let decoded = try FrameHeader.decode(frame)
+        #expect(decoded.kind == .image && decoded.bodyLength == 12)
+        #expect(try LinkFrame.decodeImageHeader(header: decoded, json: frame.dropFirst(16)) == header)
+        #expect(throws: LinkError.self) {
+            try LinkFrame.encodeImageHeader(ImageHeader(digest: "abc", fileExtension: .png, byteCount: 1))
+        }
+    }
 }

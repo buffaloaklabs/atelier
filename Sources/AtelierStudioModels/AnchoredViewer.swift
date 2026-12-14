@@ -82,18 +82,20 @@
             return record.peerName
         }
 
-        public func send(_ payload: AnchoredPayload) async throws(AnchoredViewerError) {
+        public func send(_ payload: AnchoredPayload) async throws(AnchoredViewerError) -> AnchoredShown {
             guard let session else { throw .failed("No session is open.") }
-            let made: (scene: SceneMessage, files: [String: URL])
+            let made: (scene: SceneMessage, files: [String: URL], imageFiles: [String: URL], notes: [String])
             do {
                 made = try await SceneMessage.make(
                     room: payload.room, layout: payload.layout, layoutName: payload.name,
-                    invalidSummary: payload.invalidSummary, pieceModels: payload.pieceModels, digests: digests)
+                    invalidSummary: payload.invalidSummary, pieceModels: payload.pieceModels,
+                    imageFiles: payload.imageFiles, rugImages: payload.rugImages, digests: digests)
             } catch {
-                throw .failed("A piece's model could not be read: \(error.localizedDescription)")
+                throw .failed("A piece's model or an image could not be read: \(error.localizedDescription)")
             }
             do throws(LinkError) {
-                try await session.send(made.scene, files: made.files)
+                let shown = try await session.send(made.scene, files: made.files, imageFiles: made.imageFiles)
+                return AnchoredShown(drawsFinishes: shown.finishes, notes: made.notes)
             } catch {
                 throw Self.viewerError(error, pairing: false)
             }

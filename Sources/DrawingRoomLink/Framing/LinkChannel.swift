@@ -1,12 +1,24 @@
+import AtelierCore
 import CryptoKit
 import Foundation
 
-/// What a channel receives: a message, a model written to a file and checked against its digest, or a message frame
-/// read whole whose JSON this build cannot read (decision 861), after which the channel goes on at the next frame.
+/// What a channel receives: a message, a model written to a file and checked against its digest, an image written to
+/// a file and not checked here (decision 842: the cache checks it, so a damaged image is refused in words and the
+/// link goes on), or a message frame read whole whose JSON this build cannot read (decision 861), after which the
+/// channel goes on at the next frame.
 public enum LinkIncoming: Sendable, Equatable {
     case message(LinkMessage)
     case model(ModelHeader, file: URL)
+    case image(ImageHeader, file: URL)
     case unreadable(UnreadableMessage)
+
+    /// The file a model or an image was written to, which its reader deletes when it does not keep it.
+    public var file: URL? {
+        switch self {
+        case .model(_, let file), .image(_, let file): file
+        case .message, .unreadable: nil
+        }
+    }
 }
 
 /// A message frame whose JSON does not decode, or decodes to something the link refuses, as a newer build's may: what
@@ -50,29 +62,49 @@ public actor LinkChannel {
 
     /// Sends the model in `file`, which must be `header.byteCount` bytes long.
     public func sendModel(_ header: ModelHeader, from file: URL) async throws(LinkError) {
+        let frame = try LinkFrame.encodeModelHeader(header, limits: limits)
+        try await sendBody(frame, byteCount: header.byteCount, from: file, noun: "model")
+    }
+
+    /// Sends the image in `file`, which must be `header.byteCount` bytes long (decision 842).
+    public func sendImage(_ header: ImageHeader, from file: URL) async throws(LinkError) {
+        let frame = try LinkFrame.encodeImageHeader(header, limits: limits)
+        try await sendBody(frame, byteCount: header.byteCount, from: file, noun: "image")
+    }
+
+    /// Sends an image frame with no body: the Mac no longer has the image the headset asked for, so the headset
+    /// completes the scene without it (decision 843, as amended).
+    public func sendMissingImage(digest: String, fileExtension: SurfaceImage.FileExtension) async throws(LinkError) {
+        let frame = try LinkFrame.encodeImageHeader(
+            ImageHeader(digest: digest, fileExtension: fileExtension, byteCount: 0), limits: limits)
+        try await stream.write(frame)
+    }
+
+    /// Writes `frame` (a header and its JSON), then `byteCount` bytes of `file` in chunks.
+    private func sendBody(_ frame: Data, byteCount: Int, from file: URL, noun: String) async throws(LinkError) {
         let handle: FileHandle
         do {
             let size = try FileManager.default.attributesOfItem(atPath: file.path)[.size] as? Int
-            guard size == header.byteCount else {
-                throw LinkError.malformed("a model file is not the size its header declares")
+            guard size == byteCount else {
+                throw LinkError.malformed("a \(noun) file is not the size its header declares")
             }
             handle = try FileHandle(forReadingFrom: file)
         } catch let error as LinkError {
             throw error
         } catch {
-            throw .transport("a model file cannot be read: \(error.localizedDescription)")
+            throw .transport("a \(noun) file cannot be read: \(error.localizedDescription)")
         }
         defer { try? handle.close() }
-        try await stream.write(try LinkFrame.encodeModelHeader(header, limits: limits))
-        var remaining = header.byteCount
+        try await stream.write(frame)
+        var remaining = byteCount
         while remaining > 0 {
             let piece: Data
             do {
                 piece = try handle.read(upToCount: min(remaining, Self.chunkSize)) ?? Data()
             } catch {
-                throw .transport("a model file cannot be read: \(error.localizedDescription)")
+                throw .transport("a \(noun) file cannot be read: \(error.localizedDescription)")
             }
-            guard !piece.isEmpty else { throw .malformed("a model file ended before its declared size") }
+            guard !piece.isEmpty else { throw .malformed("a \(noun) file ended before its declared size") }
             try await stream.write(piece)
             remaining -= piece.count
         }
@@ -103,13 +135,25 @@ public actor LinkChannel {
         case .model:
             let model = try LinkFrame.decodeModelHeader(header: header, json: json)
             let file = workFolder.appending(path: "incoming-\(UUID().uuidString).usdz")
-            do {
-                try await receiveBody(of: model, into: file)
+            do throws(LinkError) {
+                let digest = try await receiveBody(byteCount: model.byteCount, into: file, noun: "model")
+                guard digest == model.digest else { throw LinkError.modelDigestMismatch(expected: model.digest) }
             } catch {
                 try? FileManager.default.removeItem(at: file)
                 throw error
             }
             return .model(model, file: file)
+        case .image:
+            let image = try LinkFrame.decodeImageHeader(header: header, json: json)
+            let file = workFolder.appending(path: "incoming-\(UUID().uuidString).\(image.fileExtension.rawValue)")
+            do throws(LinkError) {
+                // Read whole, the frame ends where it should, so a damaged image is the cache's to refuse.
+                _ = try await receiveBody(byteCount: image.byteCount, into: file, noun: "image")
+            } catch {
+                try? FileManager.default.removeItem(at: file)
+                throw error
+            }
+            return .image(image, file: file)
         }
     }
 
@@ -117,13 +161,15 @@ public actor LinkChannel {
         await stream.close()
     }
 
-    private func receiveBody(of model: ModelHeader, into file: URL) async throws(LinkError) {
+    /// Writes the frame's `byteCount` bytes of body to `file`, and returns their SHA-256; `noun` names the body in a
+    /// failure's words.
+    private func receiveBody(byteCount: Int, into file: URL, noun: String) async throws(LinkError) -> String {
         guard FileManager.default.createFile(atPath: file.path, contents: nil),
             let handle = try? FileHandle(forWritingTo: file)
-        else { throw .transport("a model cannot be written to the work folder") }
+        else { throw .transport("a \(noun) cannot be written to the work folder") }
         defer { try? handle.close() }
         var hasher = SHA256()
-        var remaining = model.byteCount
+        var remaining = byteCount
         while remaining > 0 {
             if buffer.isEmpty {
                 let piece = try await stream.read(upTo: min(remaining, Self.chunkSize))
@@ -135,12 +181,11 @@ public actor LinkChannel {
             do {
                 try handle.write(contentsOf: piece)
             } catch {
-                throw .transport("a model cannot be written to the work folder: \(error.localizedDescription)")
+                throw .transport("a \(noun) cannot be written to the work folder: \(error.localizedDescription)")
             }
             remaining -= piece.count
         }
-        let digest = hasher.finalize().map { String(format: "%02x", $0) }.joined()
-        guard digest == model.digest else { throw .modelDigestMismatch(expected: model.digest) }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// Reads until the buffer holds `count` bytes; false when the stream ends first, which at a frame's start with

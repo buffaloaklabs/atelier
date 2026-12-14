@@ -17,7 +17,8 @@ CLA.md                    The contributor license agreement, based on the Apache
 Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, schema, rules, renderer
   Geometry/               Vec2, segments, convex shapes, oriented boxes, polygons, sectors, clearance field,
                           `PlanOutline` (a piece's silhouette from above, traced from triangles; `PieceOutline`) and
-                          `ModelFootprint` (a model's footprint turned, and the turn that squares it up)
+                          `ModelFootprint` (a model's footprint turned, and the turn that squares it up) and `WallFaces`
+                          (a wall's faces around its openings and their image coordinates; decision 840)
   Units/                  `Length`: meters to feet and inches and back
   Contracts/              Room, Layout, DesignIntent, EditOperation, ProjectManifest, HouseManifest; validation;
                           JSON coding
@@ -33,7 +34,8 @@ Sources/AtelierCore/      Foundation-only core: geometry, contracts, units, sche
                           `FocalAxis` (a zone's focal axis, which `symmetry` and `focalAxisOffset` read),
                           `RoomAlignment` and `AlignmentFit` (a room's plan laid on the real floor: the automatic fit, two
                           corners, nudges; decisions 520 and 521) and `ModelFit` (`ItemPose` and a model filling its
-                          item's size, for the exporter and the headset; decision 522)
+                          item's size, for the exporter and the headset; decision 522) and `WallSnap` (plan walls slid
+                          onto the walls the headset sees, and their paint panels; decision 841)
   Solver/                 The solver's contracts (`SolverInput`, `SolverOptions`, `SolverOutput`), `SeededGenerator`,
                           `SizeChooser`, `PoseProposer`, `QuickChecks`, and the search: `LayoutSolver`, `BeamSearch`,
                           `HillClimb`, `Diversity`
@@ -225,7 +227,8 @@ Sources/AtelierObjectCapture/  macOS only, the one target that imports RealityKi
 Sources/DrawingRoomLink/  The anchored viewer's link, shared by the Mac and the headset (decisions 519 and 523 to 525, 530
                           and 532): `Messages/` (`LinkMessage`, `SceneMessage`), `Framing/` (`LinkFrame`, `LinkChannel`),
                           `Pairing/` (`PairingCode`, `PairingRecord`, `LinkKeyStore`), `Session/` (`HeadsetLinkServer`,
-                          `AnchoredLinkConnector`, `AnchoredLinkSession`), `Models/` (`ModelCache`, `ModelDigests`) and
+                          `AnchoredLinkConnector`, `AnchoredLinkSession`), `Models/` (`ModelCache`, `ModelDigests`; the
+                          models' cache and the images' cache, decisions 842 and 843) and
                           `Transport/` (`LinkTransport`'s seams and `MemoryLinkNetwork`, the network tests use); `Live/`,
                           the one folder that imports Network, holds the TLS listener, browser and transport and
                           `KeychainLinkKeyStore`, the one file of the link that imports Security
@@ -233,7 +236,9 @@ Sources/AtelierVisionKit/ The headset's logic, Foundation, simd, Observation, Co
                           `HeadsetModel` (the app's state over `HeadsetLinkServer`), `AlignmentSession` and
                           `AlignmentText` (aligning a room, and its words), `ScenePlacement`, `SceneStore`
                           (`last-scene.json`), `AnchorMemory` (`anchors.json`), `AnchorPose` (ARKit's matrices in Core's
-                          terms) and `HeadsetIdentity` (the headset's ID across launches)
+                          terms), `HeadsetIdentity` (the headset's ID across launches), and the paint (decisions 844 and
+                          845): `ScenePaint` (what is painted: proposals only, and rugs' images), `PaintText` (its
+                          words) and `PaintSettings` (`paint.json`: the Finishes switch and the paint depth)
 Tests/AtelierCoreTests/   Swift Testing tests, mirroring Sources/AtelierCore
 Tests/AtelierCLIKitTests/ Tests for the CLI commands
 Tests/AtelierUSDTests/    Tests for the USDZ export, which read each file back with USDKit
@@ -417,7 +422,7 @@ docs/shared-house.md      The owner's steps for sharing the house through iCloud
 - `RealityKit` is imported by `AtelierObjectCapture`, for Object Capture, and by `Apps/AtelierVision`'s sources alone; no test runs photogrammetry (`noTestRunsPhotogrammetry`, decision 428), a `StudioModel` processes no capture until the app sets the live processor, and no launch from the command line runs one (`--capture-processor` stands in).
 - `WebKit` is imported by `AtelierListing` alone, the one target that loads a product page, talks to Tripo or reads the Keychain (decision 433). No test loads a real page, uses the live transport, calls Tripo, reaches the Keychain, runs `atelier listing generate` without a stand-in generator, or runs `atelier listing read` without a stand-in dataset lookup: `ListingGuardTests` (`noTestLoadsARealPage`, `noTestUsesTheLiveTransport`, `noTestCallsTripo`, `noTestReachesTheKeychain`, `noTestGeneratesForReal`, `noTestLooksUpTheOwnersDatasets`) fails when one does. A `StudioModel` adds nothing from a page until the app sets the live services, and no launch from the command line reaches a page or service (`--listing-script` stands in). The Tripo key lives in the Keychain item Settings saves (service `com.buffaloak.Atelier.Studio`, account `tripo-api-key`; decision 447), never in a file, an argument, an environment variable or the repo; nothing from a real product page (photos, models, catalog entries) goes in git.
 - Send to Drawing Room's app group is named only in `LiveListingInbox`, the extension's handler, the two entitlements files and `project.yml`; no test names it or its container, launches Safari or the extension, and the extension asks for `activeTab`, `scripting` and `nativeMessaging` alone and reads the one shared script (`SafariExtensionGuardTests`, decision 505). No screenshot or scripted launch collects the live inbox (decision 502).
-- The anchored viewer's imports (decision 523): Network only in `Sources/DrawingRoomLink/Live/`; Security in the link only by `KeychainLinkKeyStore`; ARKit only by `Apps/AtelierVision`'s sources; `DrawingRoomLink` outside `Live/` imports Foundation, CryptoKit, Synchronization and `AtelierCore` alone, and `AtelierVisionKit` Foundation, simd, Observation, `AtelierCore` and `DrawingRoomLink` alone. No test reaches the network, ARKit or a headset: tests use `MemoryLinkNetwork`, `MemoryLinkKeyStore` and `StandInAnchoredViewer`, and `AnchoredViewerGuardTests` fails on a test that names a live listener, browser, transport, Keychain store or ARKit provider, or on an import out of its place. A `StudioModel` refuses every anchored send until the app sets the live viewer, and no launch from the command line reaches a headset (`--anchored-viewer` stands in). No agent installs on, runs anything on or connects to the Vision Pro; the device check is the owner's (`docs/anchored-viewer.md`).
+- The anchored viewer's imports (decision 523): Network only in `Sources/DrawingRoomLink/Live/`; Security in the link only by `KeychainLinkKeyStore`; ARKit only by `Apps/AtelierVision`'s sources; `DrawingRoomLink` outside `Live/` imports Foundation, CryptoKit, Synchronization and `AtelierCore` alone, and `AtelierVisionKit` Foundation, simd, Observation, `AtelierCore` and `DrawingRoomLink` alone. No test reaches the network, ARKit or a headset: tests use `MemoryLinkNetwork`, `MemoryLinkKeyStore` and `StandInAnchoredViewer`, and `AnchoredViewerGuardTests` fails on a test that names a live listener, browser, transport, Keychain store or ARKit provider, or on an import out of its place; `noTestNamesTheHeadsetsDrawing` fails on a test that names the system's occlusion component, an occluding material, the room's tracking or reconstruction provider, a texture resource, the app's paint entities or the grounding shadow (decision 844). A `StudioModel` refuses every anchored send until the app sets the live viewer, and no launch from the command line reaches a headset (`--anchored-viewer` stands in). No agent installs on, runs anything on or connects to the Vision Pro; the device check is the owner's (`docs/anchored-viewer.md`).
 - `SpatialPreview` is imported by `AtelierUSD` (macOS only) and by `AtelierStudioUI` for the device picker and the Mac Virtual Display observer; no test creates an observer or a session (`noTestReachesAVisionPro` fails when a test names `LiveSpatialPreview(`), a `StudioModel` refuses every send until `StudioApp` sets the live sender, and no launch from the command line reaches a real headset (`--spatial-preview` stands in).
 - One coordinate frame everywhere, with no conversions: right-handed, Y up, meters, floor at y = 0. In plan view +x points right and **+z points down the page**. `yawDegrees` is counterclockwise as seen from above, in [0, 360); an item's front is its local +z, so yaw 0 faces +z and yaw 90 faces +x. `Vec2(x: 0, z: 1).rotated(byDegrees: 90)` is `(1, 0)`.
 - Because +z points down the page, "counterclockwise as seen from above" is a **negative** shoelace sum over (x, z), and `Vec2.cross` is negative for a counterclockwise turn.

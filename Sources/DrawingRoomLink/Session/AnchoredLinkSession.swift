@@ -45,7 +45,7 @@ public actor AnchoredLinkSession {
                     switch incoming {
                     case .message(let message):
                         self.deliver(message)
-                    case .model(_, let file):
+                    case .model(_, let file), .image(_, let file):
                         try? FileManager.default.removeItem(at: file)
                     case .unreadable:
                         // A newer headset's message this build does not know is passed over (decision 861).
@@ -59,9 +59,14 @@ public actor AnchoredLinkSession {
         }
     }
 
-    /// Sends the scene, answers `needModels` from `files` (by digest), and returns when the headset says `shown`;
-    /// throws `.refused` with the headset's words, `.timedOut`, `.canceled`, or why the link ended. One at a time.
-    public func send(_ scene: SceneMessage, files: [String: URL]) async throws(LinkError) {
+    /// Sends the scene, answers `needModels` from `files` and `imageFiles` (both by digest), and returns the headset's
+    /// `shown`, which says whether it draws finishes (decision 843); throws `.refused` with the headset's words,
+    /// `.timedOut`, `.canceled`, `.malformed` when the headset asks for a model or image the scene does not list, or
+    /// why the link ended. One at a time.
+    @discardableResult
+    public func send(
+        _ scene: SceneMessage, files: [String: URL], imageFiles: [String: URL] = [:]
+    ) async throws(LinkError) -> ShownAnswer {
         // One send at a time: a second while one runs is refused, not queued (decision 532).
         guard !sending else { throw .canceled }
         sending = true
@@ -73,6 +78,7 @@ public actor AnchoredLinkSession {
         defer { awaitingFirstAnswer = false }
         try await channel.send(.scene(scene))
         var sent: Set<String> = []
+        var sentImages: Set<String> = []
         while true {
             let message: LinkMessage
             switch await next() {
@@ -84,7 +90,7 @@ public actor AnchoredLinkSession {
             case .canceled: throw .canceled
             }
             switch message {
-            case .needModels(let digests):
+            case .needModels(let digests, let images):
                 for digest in digests where sent.insert(digest).inserted {
                     guard let file = files[digest], scene.models.contains(where: { $0.digest == digest }) else {
                         throw .malformed("the headset asked for a model the scene does not name")
@@ -94,8 +100,24 @@ public actor AnchoredLinkSession {
                     if Task.isCancelled { throw .canceled }
                     try await channel.sendModel(ModelHeader(digest: digest, byteCount: size ?? 0), from: file)
                 }
-            case .shown(let sendID) where sendID == scene.sendID:
-                return
+                for digest in images where sentImages.insert(digest).inserted {
+                    guard let file = imageFiles[digest],
+                        let listed = scene.images?.first(where: { $0.digest == digest })
+                    else { throw .malformed("the headset asked for an image the scene does not name") }
+                    let size = (try? FileManager.default.attributesOfItem(atPath: file.path)[.size] as? NSNumber)?
+                        .intValue
+                    if Task.isCancelled { throw .canceled }
+                    // A file gone since the scene was made is sent empty, so the headset completes without it
+                    // (decision 843, as amended).
+                    guard let size, size > 0 else {
+                        try await channel.sendMissingImage(digest: digest, fileExtension: listed.fileExtension)
+                        continue
+                    }
+                    let header = ImageHeader(digest: digest, fileExtension: listed.fileExtension, byteCount: size)
+                    try await channel.sendImage(header, from: file)
+                }
+            case .shown(let sendID, let finishes) where sendID == scene.sendID:
+                return ShownAnswer(finishes: finishes)
             case .refused(let sendID, let reason) where sendID == nil || sendID == scene.sendID:
                 throw .refused(reason)
             default:
@@ -164,6 +186,16 @@ public actor AnchoredLinkSession {
         endedContinuation.finish()
         waiter?.continuation.resume(returning: .ended)
         waiter = nil
+    }
+}
+
+/// The headset's answer to a send it showed (decision 843).
+public struct ShownAnswer: Sendable, Equatable {
+    /// Whether the headset draws finishes; false from a build older than decision 843.
+    public var finishes: Bool
+
+    public init(finishes: Bool) {
+        self.finishes = finishes
     }
 }
 

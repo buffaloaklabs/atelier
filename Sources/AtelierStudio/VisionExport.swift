@@ -115,6 +115,39 @@ public struct VisionExport: Sendable, Equatable {
         return named.filter { seen.insert($0.fileName).inserted }
     }
 
+    /// What an anchored send draws (decision 846): the files of the layout's proposed wall images and of its rug
+    /// pieces' images (a piece with a model left out), by file name, each whose file `library` has; the rug pieces'
+    /// images by piece ID; and every image named, each once, file or not, for iCloud Drive to be asked for. Never the
+    /// room's recorded finishes' images, which the headset does not draw (decision 844).
+    public static func anchoredImages(
+        room: Room, layout: Layout, pieces: [Piece], library: SurfaceImageLibrary?
+    ) -> (files: [String: URL], rugImages: [String: SurfaceImage], named: [SurfaceImage]) {
+        var named = RoomSurfaces.proposedWallFinishes(room: room, layout: layout).compactMap(\.finish.image)
+        var rugImages: [String: SurfaceImage] = [:]
+        let byID = Dictionary(pieces.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for item in layout.items where item.kind == .rug {
+            guard let pieceID = item.pieceID, let piece = byID[pieceID], piece.modelFile == nil,
+                let image = piece.surfaceImage
+            else { continue }
+            rugImages[pieceID] = image
+            named.append(image)
+        }
+        var seen: Set<String> = []
+        named = named.filter { seen.insert($0.fileName).inserted }
+        var files: [String: URL] = [:]
+        for image in named {
+            if case .success(let url) = library?.fileURL(for: image) { files[image.fileName] = url }
+        }
+        return (files, rugImages, named)
+    }
+
+    /// Whether the headset would paint anything of the layout: a proposed wall finish with a color or an image, or a
+    /// rug piece's image (decision 844).
+    public static func hasAnchoredPaint(room: Room, layout: Layout, pieces: [Piece]) -> Bool {
+        RoomSurfaces.proposedWallFinishes(room: room, layout: layout).contains { $0.finish.isPainted }
+            || !anchoredImages(room: room, layout: layout, pieces: pieces, library: nil).rugImages.isEmpty
+    }
+
     /// Whether the export shows any image.
     public static func namesImages(room: Room, layout: Layout, pieces: [Piece]) -> Bool {
         !namedImages(room: room, layout: layout, pieces: pieces).isEmpty

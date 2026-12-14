@@ -50,9 +50,17 @@
                 // While a session is on: where, with Stop (ruling 19).
                 ToolbarItem(placement: .primaryAction) {
                     HStack(spacing: 6) {
-                        Label(SendSheetText.toolbarWords(anchored.headsetName), systemImage: "visionpro")
-                            .labelStyle(.titleAndIcon)
-                            .font(.callout)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Label(SendSheetText.toolbarWords(anchored.headsetName), systemImage: "visionpro")
+                                .labelStyle(.titleAndIcon)
+                                .font(.callout)
+                            // An older headset shows the pieces but not the finishes (decision 846).
+                            if let note = model.anchoredFinishesNote {
+                                Text(note)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         Button("Stop") { Task { await model.stopAnchoredSession() } }
                             .disabled(model.sendState?.isBusy == true)
                             .help("End the anchored session; the Vision Pro keeps showing the room")

@@ -8,10 +8,12 @@ public enum LinkMessage: Codable, Sendable, Equatable {
     case scene(SceneMessage)
     /// Mac to headset: the session ends; the scene stays.
     case stop
-    /// Headset to Mac, after a scene: the models it lacks, possibly none.
-    case needModels(digests: [String])
-    /// Headset to Mac: the scene is complete and shown.
-    case shown(sendID: UUID)
+    /// Headset to Mac, after a scene: the models it lacks, possibly none, and the images it lacks (decision 842),
+    /// written only when there are any, so an older Mac reads it as before.
+    case needModels(digests: [String], images: [String])
+    /// Headset to Mac: the scene is complete and shown. `finishes` says the headset draws finishes (decision 842),
+    /// written only when true, so an older headset's answer reads as false.
+    case shown(sendID: UUID, finishes: Bool)
     /// Headset to Mac: a send, or the session, refused, in words.
     case refused(sendID: UUID?, reason: String)
     /// Headset to Mac, on the pairing connection only: the headset's ID and name, and the key it made.
@@ -24,7 +26,7 @@ public enum LinkMessage: Codable, Sendable, Equatable {
     }
 
     private enum Keys: String, CodingKey {
-        case type, scene, digests, sendID, reason, record, peerID, peerName
+        case type, scene, digests, images, sendID, finishes, reason, record, peerID, peerName
     }
 
     public init(from decoder: any Decoder) throws {
@@ -35,9 +37,13 @@ public enum LinkMessage: Codable, Sendable, Equatable {
         case .stop:
             self = .stop
         case .needModels:
-            self = .needModels(digests: try container.decode([String].self, forKey: .digests))
+            self = .needModels(
+                digests: try container.decode([String].self, forKey: .digests),
+                images: try container.decodeIfPresent([String].self, forKey: .images) ?? [])
         case .shown:
-            self = .shown(sendID: try container.decode(UUID.self, forKey: .sendID))
+            self = .shown(
+                sendID: try container.decode(UUID.self, forKey: .sendID),
+                finishes: try container.decodeIfPresent(Bool.self, forKey: .finishes) ?? false)
         case .refused:
             self = .refused(
                 sendID: try container.decodeIfPresent(UUID.self, forKey: .sendID),
@@ -59,12 +65,14 @@ public enum LinkMessage: Codable, Sendable, Equatable {
             try container.encode(scene, forKey: .scene)
         case .stop:
             try container.encode(Kind.stop, forKey: .type)
-        case .needModels(let digests):
+        case .needModels(let digests, let images):
             try container.encode(Kind.needModels, forKey: .type)
             try container.encode(digests, forKey: .digests)
-        case .shown(let sendID):
+            if !images.isEmpty { try container.encode(images, forKey: .images) }
+        case .shown(let sendID, let finishes):
             try container.encode(Kind.shown, forKey: .type)
             try container.encode(sendID, forKey: .sendID)
+            if finishes { try container.encode(true, forKey: .finishes) }
         case .refused(let sendID, let reason):
             try container.encode(Kind.refused, forKey: .type)
             try container.encodeIfPresent(sendID, forKey: .sendID)

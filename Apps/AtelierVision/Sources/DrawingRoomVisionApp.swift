@@ -21,6 +21,8 @@ struct DrawingRoomVisionApp: App {
                 keys: KeychainLinkKeyStore.headset,
                 // The models' cache lives in Caches (decision 525); the system may empty it, and the Mac sends again.
                 cacheFolder: URL.cachesDirectory.appending(path: "DrawingRoomModels"),
+                // A scene's images have a cache of their own beside it (decision 843).
+                imageCacheFolder: URL.cachesDirectory.appending(path: "DrawingRoomImages"),
                 supportFolder: support, random: { UInt64.random(in: 0...UInt64.max) }))
     }
 

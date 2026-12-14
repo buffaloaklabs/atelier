@@ -24,6 +24,20 @@ public enum SurfaceKind: String, Codable, Sendable, CaseIterable {
         case .other: LabColor(l: 87.8, a: 0.6, b: 5.7)
         }
     }
+
+    /// How rough a surface of this kind is drawn (decisions 764 and 840): made-up starting values, changeable, one per
+    /// kind, since the owner chooses no sheen. The export and the headset read this one table; a surface without a
+    /// finish keeps roughness 1.
+    public var roughness: Double {
+        switch self {
+        case .paint: 0.9
+        case .wood: 0.6
+        case .tile: 0.4
+        case .carpet: 1.0
+        case .concrete: 0.8
+        case .other: 1.0
+        }
+    }
 }
 
 /// Where a surface finish's data came from, recorded so no guessed color is shown as real.
@@ -117,6 +131,10 @@ public struct SurfaceFinish: Codable, Sendable, Equatable {
 
     /// The color the finish is drawn in: its own, else its kind's default.
     public var shownColor: LabColor { color ?? kind.defaultColor }
+
+    /// Whether the finish says what it looks like: it carries a color or an image. A kind alone does not, since its
+    /// color would be the kind's made-up default; the headset paints only a proposal that does (decision 844).
+    public var isPainted: Bool { color != nil || image != nil }
 
     /// Problems with the finish, each with its JSON Pointer path under `path`.
     func check(at path: String, into issues: inout IssueList) {
