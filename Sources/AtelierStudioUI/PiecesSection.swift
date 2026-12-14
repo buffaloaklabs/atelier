@@ -4,10 +4,10 @@
     import SwiftUI
     import UniformTypeIdentifiers
 
-    /// The sidebar's PIECES section: the house's catalog by status (owned, chosen, considering), each piece with its
-    /// kind, its size in feet and inches, a model badge and where it is placed. A double click opens the piece, a
-    /// `.usdz` dropped on a row attaches it, a row dragged onto the plan places the piece, and a row's Add to Room puts
-    /// it where the rules find room (decisions 490 and 492).
+    /// The sidebar's PIECES section: the house's catalog grouped by kind in disclosure sections (decision 901), each
+    /// piece with its status dot, kind icon, size in feet and inches, model badge and where it is placed. A double
+    /// click opens the piece, a `.usdz` dropped on a row attaches it, a row dragged onto the plan places the piece, and
+    /// a row's Add to Room puts it where the rules find room (decisions 490 and 492).
     struct PiecesSection: View {
         @Bindable var model: StudioModel
         @Environment(\.studioColors) private var colors
@@ -69,18 +69,25 @@
                         .foregroundStyle(colors.accent)
                         .padding(.horizontal, 8)
                 }
-                ForEach(model.pieceGroups, id: \.status) { group in
-                    HStack(spacing: 6) {
-                        GroupDot(status: group.status)
-                        Text(PiecesSection.title(group.status))
+                ForEach(model.pieceGroups, id: \.kind) { group in
+                    DisclosureGroup(
+                        isExpanded: Binding(
+                            get: { model.isKindGroupExpanded(group.kind) },
+                            set: { model.kindGroupExpanded[group.kind] = $0 }
+                        )
+                    ) {
+                        VStack(alignment: .leading, spacing: 1) {
+                            ForEach(group.pieces) { piece in
+                                PieceRow(model: model, piece: piece)
+                            }
+                        }
+                    } label: {
+                        Text(group.title)
                             .font(.system(size: 11.5, weight: .semibold))
                             .foregroundStyle(colors.secondaryText)
                     }
                     .padding(.horizontal, 8)
                     .padding(.top, 6)
-                    ForEach(group.pieces) { piece in
-                        PieceRow(model: model, piece: piece)
-                    }
                 }
             }
             .contentShape(Rectangle())
@@ -98,17 +105,9 @@
             model.importCapture(from: url)
             return true
         }
-
-        static func title(_ status: Piece.Status) -> String {
-            switch status {
-            case .owned: "Owned"
-            case .chosen: "Chosen"
-            case .considering: "Considering"
-            }
-        }
     }
 
-    /// A piece group's 7 pt dot: owned filled in the text color, chosen in the accent, considering a hollow ring.
+    /// A piece's 7 pt status dot: owned filled in the text color, chosen in the accent, considering a hollow ring.
     private struct GroupDot: View {
         let status: Piece.Status
         @Environment(\.studioColors) private var colors
@@ -122,6 +121,7 @@
                 }
             }
             .frame(width: 7, height: 7)
+            .accessibilityLabel(PieceText.status(status))
         }
     }
 
@@ -134,6 +134,8 @@
 
         var body: some View {
             HStack(alignment: .top, spacing: 6) {
+                GroupDot(status: piece.status)
+                    .padding(.top, 4)
                 Image(systemName: FurnitureKindSymbol.name(for: piece.kind))
                     .foregroundStyle(.secondary)
                     .frame(width: 16)

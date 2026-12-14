@@ -48,6 +48,7 @@
             let listing = importLibrary.records()
             imports = listing.records
             importProblems = listing.problems
+            refreshFloorGroups()
         }
 
         /// Reads `url` (a `plan.xml`, its folder, or a capture) off the main actor into a new record and shows it.

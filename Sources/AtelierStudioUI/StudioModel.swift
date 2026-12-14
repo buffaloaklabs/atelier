@@ -68,6 +68,12 @@
         }
 
         private(set) var rooms: [RoomEntry] = []
+        /// The house's rooms grouped by import floor; empty when no room has a known floor (decision 900).
+        internal(set) var floorGroups: [SidebarGroups.FloorGroup] = []
+        /// Whether each floor group in the sidebar is expanded, keyed by floor title, in memory only.
+        var floorGroupExpanded: [String: Bool] = [:]
+        /// Whether each piece kind group in the sidebar is expanded, keyed by kind, in memory only.
+        var kindGroupExpanded: [FurnitureKind: Bool] = [:]
         /// Rooms in the house folder that `house.json` does not list, offered for Add Back (decision 726).
         var unlistedRooms: [HouseRoom] = []
         private(set) var selectedRoom: String?
@@ -794,6 +800,7 @@
             }
             unlistedRooms = house.unlistedRooms()
             refreshConflictCopies()
+            refreshFloorGroups()
         }
 
         private static func entry(_ room: HouseRoom) -> RoomEntry {
