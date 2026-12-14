@@ -53,6 +53,8 @@
             /// The placing step and the retexture, set aside while Tripo retextures (decision 615).
             var stashedCapture: CaptureSheetState?
             var stashedRetexture: RetextureState?
+            /// The item a suggestion's import is for, offered Use for… once its piece is saved (decision 873).
+            var target: SuggestionTarget?
 
             /// Whether the row waits on the owner or has stopped: nothing runs for it.
             var isIdle: Bool {
@@ -852,11 +854,12 @@
             refinishPlacingModel(mirror: nil, parts: attachment.parts, yaw: Self.startingYaw(for: entry))
         }
 
-        /// The placing step and the piece sheet over row `id` ended: with a piece saved the row is done; otherwise it
-        /// is ready to place again, in a fresh work folder, since the sheets removed theirs (decision 610).
-        func listingPlacingEnded(_ id: UUID, saved: Bool) {
+        /// The placing step and the piece sheet over row `id` ended: with a piece saved the row is done, and a
+        /// suggestion's import offers its `piece` for its item (decision 873); otherwise it is ready to place again, in a fresh work folder, since the sheets removed theirs (decision 610).
+        func listingPlacingEnded(_ id: UUID, saved: Bool, piece: Piece? = nil) {
             guard let row = listingRow(id), row.phase == .placing else { return }
             if saved {
+                if let target = row.target, let piece { suggestionPieceSaved(piece, target: target) }
                 endListingRow(id)
                 return
             }

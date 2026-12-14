@@ -1,0 +1,44 @@
+#if os(macOS)
+    import Foundation
+    import Testing
+
+    @testable import AtelierStudioUI
+
+    /// `--suggestion-script`, `--suggest` and `--suggest-saved` (decision 873).
+    struct StudioSuggestionLaunchOptionsTests {
+        private let script = ["--suggestion-script", "Fixtures/studio/suggestion-script.json"]
+        private let house = ["--fixture-house", "build/studio-house"]
+        private let room = ["--room", "living-rect"]
+
+        @Test func theScriptNeedsAMadeUpHouse() {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--suggestion-script", "--house")) {
+                try StudioLaunchOptions.parse(["app", "--house", "/made-up/house"] + script)
+            }
+            #expect(
+                throws: StudioLaunchOptions.ParseError.conflicting("--suggestion-script", "without --fixture-house")
+            ) {
+                try StudioLaunchOptions.parse(["app"] + script)
+            }
+        }
+
+        @Test func suggestNeedsTheScriptAndARoom() throws {
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--suggest", "without --suggestion-script")) {
+                try StudioLaunchOptions.parse(["app"] + house + room + ["--suggest", "sofa-1"])
+            }
+            #expect(throws: StudioLaunchOptions.ParseError.conflicting("--suggest", "without --room")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + ["--suggest", "sofa-1"])
+            }
+            let options = try StudioLaunchOptions.parse(["app"] + house + script + room + ["--suggest", "sofa-1"])
+            #expect(options.suggest == "sofa-1")
+        }
+
+        @Test func suggestSavedReadsItemAndPiece() throws {
+            let options = try StudioLaunchOptions.parse(
+                ["app"] + house + script + room + ["--suggest-saved", "sofa-1=harbor-sofa"])
+            #expect(options.suggestSaved == .init(itemID: "sofa-1", pieceID: "harbor-sofa"))
+            #expect(throws: StudioLaunchOptions.ParseError.invalidValue("--suggest-saved", "sofa-1")) {
+                try StudioLaunchOptions.parse(["app"] + house + script + room + ["--suggest-saved", "sofa-1"])
+            }
+        }
+    }
+#endif

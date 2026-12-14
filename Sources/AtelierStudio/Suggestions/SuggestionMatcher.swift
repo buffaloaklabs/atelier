@@ -98,6 +98,11 @@ public struct SuggestionHiddenCounts: Sendable, Equatable {
 public struct SuggestionList: Sendable {
     public var candidates: [SuggestionCandidate]
     public var hidden: SuggestionHiddenCounts
+
+    public init(candidates: [SuggestionCandidate], hidden: SuggestionHiddenCounts) {
+        self.candidates = candidates
+        self.hidden = hidden
+    }
 }
 
 /// Matches an item to the index's products (the suggestions design, 5.5; decision 870): exactly its kind; within the

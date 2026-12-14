@@ -192,6 +192,19 @@
             house == nil && fixtureHouse == nil && screenshot == nil && listingScript == nil && listingRows == nil
                 && listingInbox == nil && designScript == nil
         }
+        /// `--suggestion-script <file.json>`: a made-up suggestion index installed in a temporary folder in place of
+        /// the owner's, so no launch from the command line reads or writes it (decision 873).
+        var suggestionScript: URL?
+        /// `--suggest <item-id>`: with `--suggestion-script`, select the item and open Suggest… over it.
+        var suggest: String?
+        /// `--suggest-saved <item-id>=<piece-id>`: with `--suggestion-script`, offer a catalog piece as saved from a
+        /// suggestion's import for the item, as Use for… shows it.
+        var suggestSaved: SuggestSaved?
+
+        struct SuggestSaved: Sendable, Equatable {
+            var itemID: String
+            var pieceID: String
+        }
         /// `--listing-rows <file.json>`: several made-up imports at once, each a listing script, an address and the
         /// step it stops at, so a shot shows rows in different states (decision 616).
         var listingRows: URL?
@@ -439,6 +452,25 @@
             ]
             if let other = others.first(where: \.0) { throw .conflicting("--import-capture", other.1) }
             if house == nil && fixtureHouse == nil { throw .missingHouse("--import-capture") }
+        }
+
+        /// The suggestion options (decision 873): `--suggestion-script` needs `--fixture-house`, never `--house`, so its
+        /// made-up index and its budgets and dismissals sit in a temporary folder beside a made-up house;
+        /// `--suggest` and `--suggest-saved` need it and `--room`, and exclude each other.
+        func checkSuggestionOptions() throws(ParseError) {
+            if suggestionScript != nil && (house != nil || fixtureHouse == nil) {
+                throw .conflicting("--suggestion-script", house != nil ? "--house" : "without --fixture-house")
+            }
+            if suggest != nil && suggestionScript == nil {
+                throw .conflicting("--suggest", "without --suggestion-script")
+            }
+            if suggestSaved != nil && suggestionScript == nil {
+                throw .conflicting("--suggest-saved", "without --suggestion-script")
+            }
+            if suggest != nil && suggestSaved != nil { throw .conflicting("--suggest", "--suggest-saved") }
+            if suggest != nil || suggestSaved != nil, room == nil {
+                throw .conflicting(suggest != nil ? "--suggest" : "--suggest-saved", "without --room")
+            }
         }
 
         /// The listing's options (decision 451): `--listing-script` needs `--fixture-house`, never `--house`, as
@@ -695,6 +727,15 @@
                     options.captureTurn = degrees
                 case "--capture-continue": options.captureContinue = true
                 case "--listing-script": options.listingScript = try fileURL(for: argument)
+                case "--suggestion-script": options.suggestionScript = try fileURL(for: argument)
+                case "--suggest": options.suggest = try value(for: argument)
+                case "--suggest-saved":
+                    let text = try value(for: argument)
+                    let parts = text.split(separator: "=", maxSplits: 1).map(String.init)
+                    guard parts.count == 2, !parts[0].isEmpty, !parts[1].isEmpty else {
+                        throw .invalidValue(argument, text)
+                    }
+                    options.suggestSaved = SuggestSaved(itemID: parts[0], pieceID: parts[1])
                 case "--listing-url":
                     let text = try value(for: argument)
                     guard let url = URL(string: text), url.scheme == "https" || url.scheme == "http", url.host() != nil
@@ -771,6 +812,7 @@
             try options.checkSendOptions()
             try options.checkCaptureOptions()
             try options.checkListingOptions()
+            try options.checkSuggestionOptions()
             return options
         }
     }

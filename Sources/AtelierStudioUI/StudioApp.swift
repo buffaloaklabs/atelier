@@ -349,6 +349,26 @@
                     await model.attachMadeUpTexturedModel(to: pieceID)
                 }
             }
+            if let itemID = options.suggest {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    model.selectedItemID = itemID
+                    model.openSuggestions()
+                    await model.waitForSuggestions()
+                }
+            }
+            if let saved = options.suggestSaved {
+                let previous = pendingEdit
+                pendingEdit = Task {
+                    await previous?.value
+                    guard let room = model.selectedRoom, let variant = model.activeVariant,
+                        let piece = model.pieces.first(where: { $0.id == saved.pieceID })
+                    else { return }
+                    model.suggestionPieceSaved(
+                        piece, target: SuggestionTarget(roomSlug: room, variant: variant, itemID: saved.itemID))
+                }
+            }
             if let itemID = options.piecePicker {
                 let previous = pendingEdit
                 pendingEdit = Task {
@@ -868,6 +888,24 @@
                 // Generations paid for and not yet downloaded come back as rows (decision 613), on a plain launch only
                 // (decision 645).
                 if options.resumesPendingGenerations { model.resumePendingGenerations() }
+            }
+            // The suggestion index (decisions 872 and 873): under `--suggestion-script` a made-up one in a temporary
+            // folder, so no launch from the command line reads or writes the owner's; otherwise the data directory's.
+            if let script = options.suggestionScript {
+                do {
+                    let folder = FileManager.default.temporaryDirectory.appending(
+                        path: "atelier-suggestions-" + UUID().uuidString, directoryHint: .isDirectory)
+                    let store = SuggestionStore(dataDirectory: folder)
+                    try SuggestionScript.read(script).install(
+                        into: store, fixturesRoot: try FixtureCatalog().root,
+                        profiles: StudioModel.profiles(in: model.playbook))
+                    model.suggestionStore = store
+                } catch {
+                    model.notice = .init(
+                        message: "The suggestion script could not be read: \(error.localizedDescription)")
+                }
+            } else {
+                model.suggestionStore = SuggestionStore(dataDirectory: DataDirectory.url())
             }
             // Send to Drawing Room's waiting list (decisions 502 and 506), collected at launch and on activation.
             if let queue = StudioLaunch.waitingQueue(for: options, inbox: StudioLaunch.services.listingInbox) {
