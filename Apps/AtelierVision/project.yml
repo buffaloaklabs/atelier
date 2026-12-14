@@ -5,6 +5,8 @@
 # Info.plist keys live only here: XcodeGen writes the target's Info.plist on generate, and git ignores it.
 # CFBundleVersion is CURRENT_PROJECT_VERSION, which `just install-vision-app` sets to the build time so that every
 # install upgrades the app in place and keeps its saved room and anchors.
+# The app icon is the solid image stack `Assets.xcassets/AppIcon.solidimagestack`, drawn from the Mac icon's layers by
+# `Tools/VisionAppIcon/make-icon.sh` (decision 863).
 name: AtelierVision
 options:
   bundleIdPrefix: com.buffaloak.Atelier
@@ -27,6 +29,7 @@ targets:
     platform: visionOS
     sources:
       - Sources
+      - Assets.xcassets
     dependencies:
       - package: Atelier
         product: AtelierVisionKit
@@ -54,3 +57,4 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.buffaloak.Atelier.Vision
         PRODUCT_NAME: DrawingRoomVision
         TARGETED_DEVICE_FAMILY: "7"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
