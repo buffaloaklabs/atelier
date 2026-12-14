@@ -1,7 +1,8 @@
 # Checking the anchored viewer on Vision Pro
 
 These are the owner's steps for the first check of Drawing Room for Vision Pro on a real headset: the anchored
-viewer that the Mac sends rooms to (decisions 519 to 532). No agent has installed the app or run it on a headset, so
+viewer that the Mac sends rooms to (decisions 519 to 532), and, from step 16, the finishes it paints over the real
+room (decisions 840 to 848). No agent has installed the app or run it on a headset, so
 this check is the first time it runs. Follow the steps in order. Each says what a pass looks like and what to send
 back when it fails. Write down the exact words each device shows: the words are how a failure is traced.
 
@@ -25,6 +26,12 @@ Four parts of the app could not be tested off the device. Note anything odd abou
 - **How long a fit takes.** The automatic fit runs again each time the headset's view of the walls changes, off the
   part of the app that draws. If the view stutters while you look around, or the panel's words lag more than a second
   or two behind what you see, note it and how many walls the room has.
+
+- **The paint on a bare wall (steps 16 to 22).** A painted wall stands a few centimeters in front of the real one, and
+  the system hides it behind whatever real thing is nearer. If patches of the real wall come and go on a bare stretch,
+  note how far you stood, the Paint depth, and the light.
+- **Furniture's edges against the paint.** Where a real sofa, bookcase or lamp stands in front of a painted wall, note
+  how far the paint's edge sits from the real edge, and whether it shimmers as you move.
 
 If alignment goes wrong at any step, Align Again starts the automatic fit over; it is offered once a room is anchored,
 lost, being confirmed or waiting for its two corners, and after 10 seconds of looking for a remembered anchor.
@@ -134,6 +141,58 @@ lost, being confirmed or waiting for its two corners, and after 10 seconds of lo
     - Pass: the headset says "Not paired with a Mac. Choose Pair with a Mac." A send from the Mac asks for a code
       again, and pairing again works.
     - On a failure: send both devices' words.
+
+16. **A painted wall.** On the Mac, give one wall of the room a strong color as a proposal on the layout (the walls'
+    sheet, Proposed), and send. Give another wall a recorded finish (the room's own, not a proposal) as well.
+    - Pass: the proposed wall is the color and the others are not, the recorded wall included. The panel shows the
+      Finishes switch, Paint depth 6 cm, and "Painting 1 wall."
+    - On a failure: whether patches of the real wall show through, from where you stood, and the Paint depth.
+
+17. **Furniture in front.** Stand so a sofa, a bookcase and a floor lamp are between you and the painted wall.
+    - Pass: each shows in front of the paint.
+    - On a failure: how far the paint's edge is from each real edge, and anything thin that was painted over (legs, a
+      lamp's stem, a plant).
+
+18. **Decoration and the depth.** Look at a framed picture, a switch and a shelf on the painted wall. Step Paint depth
+    from 4 to 10 cm with − and +.
+    - Pass: at some depth the picture and the switch are covered, and the shelf shows in front of the paint.
+    - Send back in any case: the depth at which the picture disappears, the depth at which the back of the nearest
+      furniture starts to be covered, and the depth you would keep as the default.
+
+19. **Pieces.** Have a piece of the layout stand where real furniture is, in front of the painted wall.
+    - Pass: the piece shows whole, in front of both, and casts a soft shadow on the floor.
+    - On a failure: which of the three was drawn over which.
+
+20. **An image.** On the Mac, propose an image with clear stripes for a wall with a door, and give a rug piece under a
+    real table an image. Send.
+    - Pass: the stripes run the way the Mac's Export USDZ… shows them, the door and its casing are not painted, the
+      rug's image lies on the floor the way the Mac's plan shows it, and the table's legs show on it.
+    - On a failure: the gap around the door, which way the stripes or the rug ran, and what the legs looked like.
+
+21. **Off the wall.** Choose Adjust and nudge the room 15 cm off a painted wall.
+    - Pass: the panel names that wall: "wall-2: no real wall found near the plan's. Look at that wall, or choose
+      Adjust." Nudging back clears the line.
+    - On a failure: the panel's words, and how far you nudged.
+
+22. **Switch, relaunch, people.** Turn Finishes off and on. Quit Drawing Room on the headset and reopen it with the
+    Mac's app closed. Then have someone walk in front of the painted wall.
+    - Pass: off shows no paint and on shows it again; after the relaunch the paint comes back with the room once its
+      anchor is found. A person painted over is expected in this version (the owner's answer); note it, it is not a
+      failure.
+    - Send back: what each showed, and whether the view ever stuttered.
+
+### The gate
+
+The paint passes its first check when, at some Paint depth from 4 to 10 cm:
+
+1. a bare stretch of painted wall is solid from 1 to 4 m away, with no patches of the real wall coming and going;
+2. a sofa or bookcase against the wall shows in front of the paint, its edge within about 5 cm;
+3. a framed picture on the wall is covered;
+4. the layout's pieces show in front of the paint and over real furniture, as before;
+5. the view does not stutter.
+
+If 1 or 2 fails at every depth, send that back: it is what decides whether the app builds its own occluder from the
+room's mesh, a second design round with its own check (decision 848).
 
 ## What to send back
 

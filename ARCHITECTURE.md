@@ -652,7 +652,7 @@ The result's provenance is `edited`, keeping the input's `model`, `profileID` (o
 - **Pieces' models.** `USDExportOptions.pieceModels` maps piece IDs to USDZ files. An item whose `pieceID` is there holds `Model` in place of `Body` and `Front`: a transform scaling the model's measured bounds to the item's size, standing it on y = 0 centered on the item (a Z-up model turned to Y up, its `metersPerUnit` taken), over `Asset`, which references the model's `defaultPrim`, else its first root prim with a mesh under it, with a note (decision 595). `exportPackage` carries the referenced model into the package. A model that cannot be measured is drawn as the box, and the note says why; `export` returns `USDExportResult` with the notes. `PieceModelCheck` measures the meshes under the referenced prim through every ancestor's transform and flags a dimension more than 2 cm off the piece's size. A model whose layers refer to any file outside its own folder or package (an absolute path, a URL, a `..`, or a link out), which the packager would copy into the export, is refused and drawn as its box (decision 315). `atelier export usdz --pieces <dir>` reads a house's `pieces/` through `PieceCatalog(url:)` and prints the notes (decision 312).
 - **Names.** A wall, feature or item prim is its ID made a USD identifier (`sofa-1` becomes `sofa_1`; a name already taken gets `_2`), with the ID as its `displayName`.
 - **Writing.** The output's folder must exist and be writable; the package is written to a hidden file beside the output and renamed into place, and a failure names the output's path.
-- **Look.** `UsdPreviewSurface` materials under `Looks/`: the floor and walls in their finishes' flat colors (decision 764), neutral for features and ceiling, and one color per group of kinds with a darker shade for the front strips. `RoomSurfaces.effective(room:layout:)` gives each surface's finish, the layout's proposal before the room's; a surface without one is drawn in the neutral color, so a room and layout without finishes write exactly the one `Floor` and one `Wall` material they always did. `Looks/Floor` is always its own material and opaque. The walls get one material per distinct look (the finish's color, or its kind's `SurfaceKind.defaultColor`, in linear sRGB through `LabColor.linearSRGB`, and its kind's roughness from `Palette.roughness(of:)`), named `Wall`, `Wall_2`, … in wall order of first use, and each `Walls/<wall>` binds its own, the whole wall box, top and reveals included. `wallOpacity` below 1 makes every wall material translucent and changes nothing else. Every face has its own points and normals, and `subdivisionScheme` is `none`, so boxes render flat.
+- **Look.** `UsdPreviewSurface` materials under `Looks/`: the floor and walls in their finishes' flat colors (decision 764), neutral for features and ceiling, and one color per group of kinds with a darker shade for the front strips. `RoomSurfaces.effective(room:layout:)` gives each surface's finish, the layout's proposal before the room's; a surface without one is drawn in the neutral color, so a room and layout without finishes write exactly the one `Floor` and one `Wall` material they always did. `Looks/Floor` is always its own material and opaque. The anchored viewer draws only the layout's proposals over the real room, never the room's recorded finishes (decision 844). The walls get one material per distinct look (the finish's color, or its kind's `SurfaceKind.defaultColor`, in linear sRGB through `LabColor.linearSRGB`, and its kind's roughness from `Palette.roughness(of:)`), named `Wall`, `Wall_2`, … in wall order of first use, and each `Walls/<wall>` binds its own, the whole wall box, top and reveals included. `wallOpacity` below 1 makes every wall material translucent and changes nothing else. Every face has its own points and normals, and `subdivisionScheme` is `none`, so boxes render flat.
 - **Images.** A wall whose finish carries an image, and a rug drawn as its box whose piece has one, carry it stretched over the whole surface (decision 824): `USDExportOptions.imageFiles` maps `SurfaceImage.fileName` to the file and `rugImages` piece IDs to their images. Image materials come after every other, `Image`, `Image_2`, … one per distinct file, roughness and opacity, in wall order then item order: a `UsdPreviewSurface` whose `diffuseColor` is a `UsdUVTexture` (`sourceColorSpace` sRGB, `wrapS` and `wrapT` clamp, alpha not read) reading `st` through a `UsdPrimvarReader_float2`. The mesh keeps its color material, and a `GeomSubset` child, `ImageFaces` (`familyName` `materialBind`), binds the image's faces: on a wall, every face on the wall line facing into the room, its pieces split at the wall's ends so the parts past a corner carry none, with `st` from the wall's full rectangle, `s` from the wall's `end` (0) to its `start` (1), so the image reads unmirrored from inside the room, and `t` from the floor to the wall's height; an opening's gap has no face, and the outside, top and jambs keep the color. On a rug, the top of `Body`, its top at the rug's back (local −z) and its left at local −x. `quarterTurns` turns the image clockwise before it is stretched (`SurfaceTexture`). A rug whose piece has a model shows the model. An image whose file is not given is drawn in the surface's color with a note naming the surface. `exportPackage` packs each image file once however many surfaces use it, and `usdchecker --arkit` passes.
 - **Sending.** `USDVisionPreview` (macOS only, with `SpatialPreview`) pushes a room and layout to a Vision Pro (decision 392): first a `USDPreviewSession` over the stage `makeStage` builds in memory, the same stage the file is written from, with the default `.processed([.optimized, .compressed])` and `viewerOptions: [.annotations]` (never per-object manipulation, which would move a piece where Core never measures it); then a `DocumentPreviewSession` of the exported file. A route fails when `start` throws, when the session reports an error, when it is invalidated first, or when the route as a whole, `start` included, has not connected within its bound (6 s per route for a remembered Vision Pro, 20 s otherwise; decision 396); its session is closed before the next, each close bounded at 2 s, and a cancellation ends the routes. `close` also ends a route still connecting. A room that cannot be staged fails before anything reaches the network. One session is held, until `close`. `VisionExport` (`AtelierStudio`) decides what the studio writes and sends; "Design studio" describes the send.
 - **Checks.** The tests read each file back with USDKit, which has no bounding-box or ray query, and measure the meshes themselves: bounds, each item's box and front, every face's winding against its box, each gap's edges to within 1 cm by rays inside and outside them, closed corners and walls outside the room, and identical flattened text from two exports (after dropping the one line USD stamps with the file's path). `usdchecker`, with and without `--arkit`, passes the fixtures' exports. The `.usdz` bytes are not reproducible: USDKit names the layer inside the archive after a temporary file and the process ID, and the archive records times.
@@ -861,8 +861,9 @@ Send to Vision Pro (the 3D view's corner, the Layout menu) writes the active lay
 ### The anchored viewer
 
 Send to Vision Pro's second destination, Anchored in the room, shows the active layout on Drawing Room for Vision Pro
-(`Apps/AtelierVision`), lined up with the real room and following every committed edit (decisions 519 to 533 and
-861). The owner's device check is `docs/anchored-viewer.md`.
+(`Apps/AtelierVision`), lined up with the real room and following every committed edit, and paints the walls the
+layout proposes changing and its rugs' images over the real room (decisions 519 to 533, 840 to 848 and 861). The
+owner's device check is `docs/anchored-viewer.md`.
 
 - **The link** (`DrawingRoomLink`, decision 523) is the one target both ends share. A frame is a 16-byte header
   (`DRLK`, version 1, the kind, the JSON's and the body's lengths), the JSON, then any body; a message's JSON is capped
@@ -889,13 +890,21 @@ Send to Vision Pro's second destination, Anchored in the room, shows the active 
 - **Models** (decision 525). The Mac hashes each piece's model (`ModelDigests`); the headset asks for those it lacks
   and keeps them in `ModelCache`, in its Caches folder, capped at 2 GiB, the model used longest ago dropped first and
   never one of the shown or saved scene's.
+- **Images** (decisions 842 and 843). A scene may name `images` (each by SHA-256, extension and size) and `rugImages`
+  (a rug item's image); both are written only when present, so a scene without them encodes as before. An image
+  travels as frame kind 2, its body capped at 128 MiB (0 on the pairing connection). The headset asks for the images
+  it lacks in `needModels.images`, keeps them in a second `ModelCache` of 512 MiB under their extension, and answers
+  `shown` with `finishes: true`; an older headset never asks and answers without it, and an older Mac sends no image.
+  A damaged image is refused in words and the link goes on.
 - **The Mac** (decision 526). The Send sheet's segmented choice picks Apple's viewer or Anchored in the room; with no
   headset paired it asks for the code. While a session is on, every commit, undo, redo, change of layout in the same
   room and answer that changes the room sends again through a `SendCoalescer` (one send in flight, the latest
   waiting; a drag sends once, on release). Stop, Layout > Stop Anchored Session, another room, closing the window and
   quitting end it; Layout > Unpair Vision Pro forgets the headset. `StudioModel` reaches the headset only through
   `AnchoredViewerSending`; the app sets `AnchoredViewer`, and `--anchored-viewer` stands in for screenshots
-  (decision 527).
+  (decision 527). A send carries the files of the layout's proposed wall images and its rug pieces' images
+  (`VisionExport.anchoredImages`), asks iCloud Drive for them only when the set of names changes, and the toolbar says
+  when the headset is too old to show finishes (decision 846).
 - **The headset** (decisions 528 and 529). `HeadsetModel` (`AtelierVisionKit`) runs the link's server, shows the last
   complete scene (`last-scene.json`) at launch, its missing models as boxes, and steps `AlignmentSession` through the
   automatic fit, a choice of turns, or two corners pinched on the real room, then confirming with nudges and Accept,
@@ -904,8 +913,17 @@ Send to Vision Pro's second destination, Anchored in the room, shows the active 
   and one asked for before newer walls or another room is dropped; Align Again starts the fit over from any later
   step (decision 533). The app holds only views,
   ARKit (`RoomTracking`: world tracking, wall and floor planes, the reconstructed mesh a pinch lands on) and RealityKit
-  (the floor outline, pieces at `ItemPose` with `ModelFit`, boxes with a darker front). `just vision-app` builds it;
-  only the owner installs it, with `just install-vision-app`.
+  (the floor outline, pieces at `ItemPose` with `ModelFit`, lit boxes with a darker front, each casting a grounding
+  shadow). `just vision-app` builds it; only the owner installs it, with `just install-vision-app`.
+- **Finishes** (decisions 840 to 848). Only proposals are painted: a wall whose `Layout.proposedSurfaces` finish has a
+  color or an image, and a rug item whose piece has an image and no model (`ScenePaint`). The room's recorded finishes
+  and the floor are never drawn. Each painted wall's plan line is slid onto the real wall the headset sees
+  (`WallSnap`: within 12 cm and 3°, overlapping at least 0.5 m, held unless it moves more than 1 cm), corners meeting,
+  and the paint stands the Paint depth (6 cm, 2 to 15 cm, remembered in `paint.json` with the Finishes switch) in
+  front of it, its faces around the openings grown by 8 cm (`WallFaces`), in a lit material of the finish's color and
+  its kind's roughness, or its image. A rug's image lies 3 cm above the floor in place of its box. Everything painted
+  carries `EnvironmentBlendingComponent(.occluded(by: .surroundings))`, so real furniture in front hides it. A wall
+  with no real wall found near it keeps its plan line, and the panel names it.
 
 ## Key design decisions
 
