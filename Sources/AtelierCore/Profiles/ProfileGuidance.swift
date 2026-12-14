@@ -57,19 +57,23 @@ public struct ProfileSelection: Codable, Sendable, Equatable {
 // MARK: - Parsing a profile file
 
 extension DesignProfile {
-    /// The body's two sections, by their heading text.
-    static let sectionKeys = ["Arrangement": "arrangement", "Avoid": "avoid"]
+    /// The body's sections, by their heading text.
+    static let sectionKeys = [
+        "Arrangement": "arrangement",
+        "Avoid": "avoid",
+        "Window coverings": "coveringGuidance",
+    ]
 
     /// The profile in a Markdown file with YAML front matter: the front matter decoded through
-    /// `ContractCoding.decoder`, with `arrangement` and `avoid` from the body's `## Arrangement` and `## Avoid`
-    /// sections, then validated.
+    /// `ContractCoding.decoder`, with `arrangement`, `avoid` and optional `coveringGuidance` from the body's
+    /// `## Arrangement`, `## Avoid` and `## Window coverings` sections, then validated.
     ///
     /// The front matter is checked against the profile's schema first, so an unknown key, a missing field or a value
-    /// of the wrong type is refused with its JSON Pointer; it may not write `arrangement` or `avoid` itself. Each
-    /// section is a list of `- <text> (source: <id>)` or `- <text> (unsourced)` lines, with blank lines between them
-    /// allowed. Prose before the first `##` heading is not read. Any other `##` heading, a repeated or empty section, a
-    /// list item without a citation, a list item outside a section, and any other line inside a section are errors
-    /// naming their line in the file. `path` names the file in every error.
+    /// of the wrong type is refused with its JSON Pointer; it may not write `arrangement`, `avoid` or
+    /// `coveringGuidance` itself. Each section is a list of `- <text> (source: <id>)` or `- <text> (unsourced)` lines,
+    /// between them allowed. Prose before the first `##` heading is not read. Any other `##` heading, a repeated or
+    /// empty section, a list item without a citation, a list item outside a section, and any other line inside a
+    /// section are errors naming their line in the file. `path` names the file in every error.
     public static func parse(_ text: String, path: String) throws(PlaybookError) -> DesignProfile {
         // CRLF and lone CR line endings read as LF, so lines are numbered as in the LF copy of the file.
         let text = FrontMatter.normalizingLineEndings(text)
@@ -94,6 +98,7 @@ extension DesignProfile {
                         path: "/\(key)",
                         problem: "is read from the body's '## \(heading)' section; the front matter may not write it"))
             }
+            if key == "coveringGuidance", sections[key] == nil { continue }
             object[key] = (sections[key] ?? []).map { entry -> [String: Any] in
                 var value: [String: Any] = ["text": entry.text]
                 value["sourceID"] = entry.sourceID
@@ -150,8 +155,8 @@ extension DesignProfile {
                 guard let key = sectionKeys[heading] else {
                     throw .invalidEntry(
                         path: path, line: lineNumber,
-                        message: "'## \(heading)' is not a section of a profile; its sections are '## Arrangement' "
-                            + "and '## Avoid'")
+                        message: "'## \(heading)' is not a section of a profile; its sections are '## Arrangement', "
+                            + "'## Avoid' and '## Window coverings'")
                 }
                 guard sections[key] == nil else {
                     throw .invalidEntry(
@@ -166,7 +171,8 @@ extension DesignProfile {
                 if line.hasPrefix("- ") {
                     throw .invalidEntry(
                         path: path, line: lineNumber,
-                        message: "a list item before any section; entries go under '## Arrangement' or '## Avoid'")
+                        message: "a list item before any section; entries go under '## Arrangement', '## Avoid' or "
+                            + "'## Window coverings'")
                 }
                 continue
             }

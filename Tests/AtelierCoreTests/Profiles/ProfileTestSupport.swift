@@ -30,7 +30,8 @@ enum ProfileTestSupport {
         allowsAngledFurniture: Bool = false,
         palette: [NamedColor] = [NamedColor(name: "Warm white", hex: "#F4EFE6")],
         arrangement: [GuidanceEntry] = [],
-        avoid: [GuidanceEntry] = []
+        avoid: [GuidanceEntry] = [],
+        coveringGuidance: [GuidanceEntry]? = nil
     ) -> DesignProfile {
         DesignProfile(
             id: id,
@@ -47,7 +48,8 @@ enum ProfileTestSupport {
             palette: palette,
             materials: ["oak", "linen"],
             arrangement: arrangement,
-            avoid: avoid)
+            avoid: avoid,
+            coveringGuidance: coveringGuidance)
     }
 
     /// A profile file: the sample's front matter as YAML, then `body`.

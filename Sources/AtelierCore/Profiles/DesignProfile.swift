@@ -4,10 +4,25 @@ import Foundation
 /// targets on how a layout is arranged (`tendencies`) and carries guidance for the model that proposes one; it never
 /// changes a rule, a threshold or a weight.
 ///
-/// A profile file is Markdown with YAML front matter: the front matter holds every field but `arrangement` and `avoid`,
-/// which come from the body's `## Arrangement` and `## Avoid` sections (`parse(_:path:)`).
+/// A profile file is Markdown with YAML front matter: the front matter holds every field but `arrangement`, `avoid`
+/// and `coveringGuidance`, which come from the body's `## Arrangement`, `## Avoid` and `## Window coverings` sections
+/// (`parse(_:path:)`).
 public struct DesignProfile: Codable, Sendable, Equatable {
-    public static let currentSchemaVersion = 1
+    /// Version 2 adds `coveringGuidance` (`## Window coverings`, decision 890); a build refuses a profile newer than
+    /// it reads. A profile is written at the lowest version that holds it (`schemaVersion(forCoveringGuidance:)`), so a
+    /// profile without covering guidance stays version 1.
+    public static let currentSchemaVersion = 2
+
+    /// The lowest version that holds a profile with this covering guidance: 2 when `coveringGuidance` is present,
+    /// else 1.
+    public static func schemaVersion(forCoveringGuidance coveringGuidance: [GuidanceEntry]?) -> Int {
+        coveringGuidance != nil ? 2 : 1
+    }
+
+    /// The lowest version that holds this profile as it stands.
+    public var lowestSchemaVersion: Int {
+        DesignProfile.schemaVersion(forCoveringGuidance: coveringGuidance)
+    }
 
     /// The longest `id` allowed.
     public static let maximumIDLength = 80
@@ -43,9 +58,11 @@ public struct DesignProfile: Codable, Sendable, Equatable {
     public var arrangement: [GuidanceEntry]
     /// What to avoid, from the body's `## Avoid` section.
     public var avoid: [GuidanceEntry]
+    /// Guidance on window coverings, from the body's `## Window coverings` section; `nil` when absent.
+    public var coveringGuidance: [GuidanceEntry]?
 
     public init(
-        schemaVersion: Int = DesignProfile.currentSchemaVersion,
+        schemaVersion: Int? = nil,
         id: String,
         title: String,
         kind: Kind,
@@ -60,9 +77,10 @@ public struct DesignProfile: Codable, Sendable, Equatable {
         palette: [NamedColor],
         materials: [String],
         arrangement: [GuidanceEntry],
-        avoid: [GuidanceEntry]
+        avoid: [GuidanceEntry],
+        coveringGuidance: [GuidanceEntry]? = nil
     ) {
-        self.schemaVersion = schemaVersion
+        self.schemaVersion = schemaVersion ?? DesignProfile.schemaVersion(forCoveringGuidance: coveringGuidance)
         self.id = id
         self.title = title
         self.kind = kind
@@ -78,6 +96,7 @@ public struct DesignProfile: Codable, Sendable, Equatable {
         self.materials = materials
         self.arrangement = arrangement
         self.avoid = avoid
+        self.coveringGuidance = coveringGuidance
     }
 
     /// The profile's target for `measure`, when it sets one.
@@ -119,7 +138,9 @@ public struct DesignProfile: Codable, Sendable, Equatable {
                 issues.add("/sources/\(index)/id", "repeats source ID '\(source.id)'")
             }
         }
-        for (section, entries) in [("arrangement", arrangement), ("avoid", avoid)] {
+        for (section, entries) in [
+            ("arrangement", arrangement), ("avoid", avoid), ("coveringGuidance", coveringGuidance ?? []),
+        ] {
             for (index, entry) in entries.enumerated() {
                 if entry.text.trimmingCharacters(in: .whitespaces).isEmpty {
                     issues.add("/\(section)/\(index)/text", "is empty")
@@ -152,12 +173,14 @@ public struct DesignProfile: Codable, Sendable, Equatable {
         for (index, color) in palette.enumerated() where !color.hasValidHex {
             issues.add("/palette/\(index)/hex", "is '\(color.hex)', not a #RRGGBB color")
         }
-        if tendencies.isEmpty, arrangement.isEmpty, avoid.isEmpty {
+        if tendencies.isEmpty, arrangement.isEmpty, avoid.isEmpty, (coveringGuidance ?? []).isEmpty {
             issues.add("", "sets no tendency and has no guidance entry; a profile needs at least one of either")
         }
 
         guard issues.isEmpty else { throw ValidationError(issues: issues.items) }
-        return self
+        var profile = self
+        profile.schemaVersion = lowestSchemaVersion
+        return profile
     }
 
     private func checkTendency(_ tendency: Tendency, at path: String, into issues: inout IssueList) {
@@ -192,7 +215,7 @@ public struct DesignProfile: Codable, Sendable, Equatable {
     /// source, and sources none of which was checked against the work itself.
     public var warnings: [ProfileWarning] {
         var warnings: [ProfileWarning] = []
-        let unsourced = (arrangement + avoid).filter { $0.sourceID == nil }.count
+        let unsourced = (arrangement + avoid + (coveringGuidance ?? [])).filter { $0.sourceID == nil }.count
         if unsourced > 0 {
             warnings.append(.unsourcedEntries(count: unsourced))
         }

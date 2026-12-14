@@ -11,6 +11,12 @@ public enum SelectedEntry: Sendable, Equatable {
     case arrangement(GuidanceEntry)
     /// From the profile's `## Avoid` section.
     case avoid(GuidanceEntry)
+    /// From the profile's `## Window coverings` section.
+    case coveringGuidance(GuidanceEntry)
+}
+
+private enum PersonalGuidanceSection {
+    case arrangement, avoid, coveringGuidance
 }
 
 /// What of the playbook goes into one prompt: the entries for a room type and a profile, within a token budget.
@@ -25,8 +31,8 @@ public struct PlaybookSelection: Sendable, Equatable {
     /// (`personalEntriesLeftOut`); `nil` when there is none, or when it does not fit the budget even with none of its
     /// entries (`omittedPersonal`).
     public var personal: DesignProfile?
-    /// How many of the personal profile's guidance entries the budget left out, taken from the end: its avoid entries,
-    /// then its arrangement entries.
+    /// How many of the personal profile's guidance entries the budget left out, taken from the end: covering guidance
+    /// when included, its avoid entries, then its arrangement entries.
     public var personalEntriesLeftOut: Int
     /// The playbook's personal profile when the budget left it out whole: its heading, summary and targets alone do not
     /// fit. `nil` otherwise.
@@ -59,15 +65,16 @@ public struct PlaybookSelection: Sendable, Equatable {
     /// The entries for `roomType` under `profile`, within `budgetTokens`.
     ///
     /// The playbook's personal profile comes first: it is kept whole when the text rendered with it alone fits the
-    /// budget; otherwise its entries are left out from the end (avoid entries, then arrangement entries) until it fits,
-    /// and when it does not fit with none of them it is left out whole (`omittedPersonal`). What it keeps counts against
-    /// the budget from the start. Then three sources take turns, each in its own order: the profile's arrangement
-    /// entries then its avoid entries; the entries of the files whose `appliesTo` holds `roomType` (none for `other`
-    /// and `unspecified`), by file path and in file order; and the entries of the files for every room (`general.md`),
-    /// the same way. Entries are taken whole until the text rendered with the next would pass the budget, and
-    /// `trimmed` counts every entry left. The budget is measured on `render`'s text for the selection (by default
-    /// `text(constants:catalog:)`, with placeholders filled from `constants` and `catalog`), so a prompt that renders
-    /// the selection with more around it measures that.
+    /// budget; otherwise its entries are left out from the end (covering guidance when included, avoid entries, then
+    /// arrangement entries) until it fits, and when it does not fit with none of them it is left out whole
+    /// (`omittedPersonal`). What it keeps counts against the budget from the start. Then three sources take turns,
+    /// each in its own order: the profile's arrangement entries, its avoid entries and, when `includeCoveringGuidance`
+    /// is `true`, its window covering entries; the entries of the files whose `appliesTo` holds `roomType` (none for
+    /// `other` and `unspecified`), by file path and in file order; and the entries of the files for every room
+    /// (`general.md`), the same way. Entries are taken whole until the text rendered with the next would pass the
+    /// budget, and `trimmed` counts every entry left. The budget is measured on `render`'s text for the selection (by
+    /// default `text(constants:catalog:)`, with placeholders filled from `constants` and `catalog`), so a prompt that
+    /// renders the selection with more around it measures that.
     public static func select(
         from playbook: Playbook,
         roomType: RoomType,
@@ -75,6 +82,7 @@ public struct PlaybookSelection: Sendable, Equatable {
         budgetTokens: Int = PlaybookSelection.defaultBudgetTokens,
         constants: RuleConstants = .standard,
         catalog: RuleCatalog = .standard,
+        includeCoveringGuidance: Bool = false,
         render: (@Sendable (PlaybookSelection) -> String)? = nil
     ) -> PlaybookSelection {
         func tokens(_ entries: [SelectedEntry], personal: DesignProfile?, leftOut: Int, omitted: DesignProfile?) -> Int
@@ -89,21 +97,27 @@ public struct PlaybookSelection: Sendable, Equatable {
         var personalLeftOut = 0
         var omitted: DesignProfile?
         if let whole = personal {
-            // Its entries in order, arrangement then avoid; it keeps the longest prefix that fits, found by bisection,
-            // since its text only grows with each entry kept.
+            // Its entries in order, arrangement, avoid, then covering guidance when asked; it keeps the longest prefix
+            // that fits, found by bisection, since its text only grows with each entry kept.
+            let coveringGuidance = includeCoveringGuidance ? (whole.coveringGuidance ?? []) : []
             let all =
-                whole.arrangement.map { (isAvoid: false, entry: $0) } + whole.avoid.map { (isAvoid: true, entry: $0) }
+                whole.arrangement.map { (section: PersonalGuidanceSection.arrangement, entry: $0) }
+                + whole.avoid.map { (section: PersonalGuidanceSection.avoid, entry: $0) }
+                + coveringGuidance.map { (section: PersonalGuidanceSection.coveringGuidance, entry: $0) }
             func keeping(_ count: Int) -> DesignProfile {
                 var kept = whole
-                kept.arrangement = all.prefix(count).filter { !$0.isAvoid }.map(\.entry)
-                kept.avoid = all.prefix(count).filter(\.isAvoid).map(\.entry)
+                let prefix = all.prefix(count)
+                kept.arrangement = prefix.filter { $0.section == .arrangement }.map(\.entry)
+                kept.avoid = prefix.filter { $0.section == .avoid }.map(\.entry)
+                let keptCoveringGuidance = prefix.filter { $0.section == .coveringGuidance }.map(\.entry)
+                kept.coveringGuidance = keptCoveringGuidance.isEmpty ? nil : keptCoveringGuidance
                 return kept
             }
             func fits(_ count: Int) -> Bool {
                 tokens([], personal: keeping(count), leftOut: all.count - count, omitted: nil) <= budgetTokens
             }
             if fits(all.count) {
-                personal = whole
+                personal = keeping(all.count)
             } else if !fits(0) {
                 omitted = whole
                 personal = nil
@@ -119,7 +133,7 @@ public struct PlaybookSelection: Sendable, Equatable {
             }
         }
 
-        let profileEntries = profile.map(guidance) ?? []
+        let profileEntries = profile.map { guidance($0, includeCoveringGuidance: includeCoveringGuidance) } ?? []
         let typed = roomType != .other && roomType != .unspecified
         let roomEntries = playbook.files.filter { typed && $0.appliesTo.contains(roomType) }.flatMap { file in
             file.entries.map { SelectedEntry.roomType(path: file.path, fileTitle: file.title, entry: $0) }
@@ -148,8 +162,12 @@ public struct PlaybookSelection: Sendable, Equatable {
             omittedPersonal: omitted)
     }
 
-    private static func guidance(_ profile: DesignProfile) -> [SelectedEntry] {
-        profile.arrangement.map(SelectedEntry.arrangement) + profile.avoid.map(SelectedEntry.avoid)
+    private static func guidance(_ profile: DesignProfile, includeCoveringGuidance: Bool) -> [SelectedEntry] {
+        var entries = profile.arrangement.map(SelectedEntry.arrangement) + profile.avoid.map(SelectedEntry.avoid)
+        if includeCoveringGuidance, let coveringGuidance = profile.coveringGuidance {
+            entries += coveringGuidance.map(SelectedEntry.coveringGuidance)
+        }
+        return entries
     }
 
     // MARK: - Rendering
@@ -166,7 +184,7 @@ public struct PlaybookSelection: Sendable, Equatable {
             sections.append(
                 Self.profileSection(
                     heading: "Design direction: \(profile.title). \(profile.summary)",
-                    arrangement: arrangement, avoid: avoid, fill: fill))
+                    arrangement: arrangement, avoid: avoid, coveringGuidance: coveringGuidance, fill: fill))
         }
         let practice = practiceText(constants: constants, catalog: catalog)
         if !practice.isEmpty { sections.append(practice) }
@@ -174,7 +192,8 @@ public struct PlaybookSelection: Sendable, Equatable {
             sections.append(
                 Self.profileSection(
                     heading: "The owner's own taste: \(personal.title). \(personal.summary)",
-                    arrangement: personal.arrangement, avoid: personal.avoid, fill: fill))
+                    arrangement: personal.arrangement, avoid: personal.avoid,
+                    coveringGuidance: personal.coveringGuidance ?? [], fill: fill))
         }
         return sections.joined(separator: "\n\n") + "\n"
     }
@@ -187,6 +206,11 @@ public struct PlaybookSelection: Sendable, Equatable {
     /// The profile's avoid entries the selection took, in the order taken.
     public var avoid: [GuidanceEntry] {
         entries.compactMap { if case .avoid(let entry) = $0 { entry } else { nil } }
+    }
+
+    /// The profile's window covering entries the selection took, in the order taken.
+    public var coveringGuidance: [GuidanceEntry] {
+        entries.compactMap { if case .coveringGuidance(let entry) = $0 { entry } else { nil } }
     }
 
     /// The playbook entries taken, placeholders filled from `constants`: each room-type file's, then the general ones,
@@ -205,7 +229,7 @@ public struct PlaybookSelection: Sendable, Equatable {
             switch selected {
             case .roomType(let path, let title, let entry): file = (path, title, false, entry)
             case .general(let path, let title, let entry): file = (path, title, true, entry)
-            case .arrangement, .avoid: continue
+            case .arrangement, .avoid, .coveringGuidance: continue
             }
             if let index = groups.firstIndex(where: { $0.path == file.path }) {
                 groups[index].entries.append(file.entry)
@@ -233,7 +257,8 @@ public struct PlaybookSelection: Sendable, Equatable {
     }
 
     private static func profileSection(
-        heading: String, arrangement: [GuidanceEntry], avoid: [GuidanceEntry], fill: (String) -> String
+        heading: String, arrangement: [GuidanceEntry], avoid: [GuidanceEntry],
+        coveringGuidance: [GuidanceEntry] = [], fill: (String) -> String
     ) -> String {
         var lines = [heading]
         if !arrangement.isEmpty {
@@ -243,6 +268,10 @@ public struct PlaybookSelection: Sendable, Equatable {
         if !avoid.isEmpty {
             lines.append("Avoid:")
             lines += avoid.map { "- \(fill($0.text))" }
+        }
+        if !coveringGuidance.isEmpty {
+            lines.append("Window coverings:")
+            lines += coveringGuidance.map { "- \(fill($0.text))" }
         }
         return lines.joined(separator: "\n")
     }

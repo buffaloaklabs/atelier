@@ -127,7 +127,10 @@ public enum PlaybookLint {
                             path: path, line: nil, entry: "profile", field: field, kind: kind, words: words))
                 }
             }
-            for (section, entries) in [("arrangement", profile.arrangement), ("avoid", profile.avoid)] {
+            for (section, entries) in [
+                ("arrangement", profile.arrangement), ("avoid", profile.avoid),
+                ("covering guidance", profile.coveringGuidance ?? []),
+            ] {
                 for (index, entry) in entries.enumerated() {
                     for (kind, words) in problems(in: entry.text, thresholds: thresholds) {
                         findings.append(

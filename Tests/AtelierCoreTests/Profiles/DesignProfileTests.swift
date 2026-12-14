@@ -14,6 +14,51 @@ struct DesignProfileTests {
         #expect(try profile.validated() == profile)
     }
 
+    private struct ProfileBeforeCoveringGuidance: Encodable {
+        var schemaVersion: Int
+        var id: String
+        var title: String
+        var kind: DesignProfile.Kind
+        var summary: String
+        var version: Int
+        var living: Bool?
+        var sources: [ProfileSource]
+        var tendencies: [Tendency]
+        var allowsRugsOffDirections: Bool
+        var allowsAngledFurniture: Bool
+        var selection: ProfileSelection
+        var palette: [NamedColor]
+        var materials: [String]
+        var arrangement: [GuidanceEntry]
+        var avoid: [GuidanceEntry]
+    }
+
+    @Test func aProfileWithoutCoveringGuidanceKeepsVersionOneAndEncodesAsBefore() throws {
+        #expect(DesignProfile.currentSchemaVersion == 2)
+        let sample = ProfileTestSupport.sample()
+        #expect(sample.coveringGuidance == nil)
+        #expect(sample.schemaVersion == 1)
+        #expect(sample.lowestSchemaVersion == 1)
+        let encoded = try ContractCoding.encoder.encode(sample)
+        #expect(!String(decoding: encoded, as: UTF8.self).contains("coveringGuidance"))
+        let before = ProfileBeforeCoveringGuidance(
+            schemaVersion: sample.schemaVersion, id: sample.id, title: sample.title, kind: sample.kind,
+            summary: sample.summary, version: sample.version, living: sample.living, sources: sample.sources,
+            tendencies: sample.tendencies, allowsRugsOffDirections: sample.allowsRugsOffDirections,
+            allowsAngledFurniture: sample.allowsAngledFurniture, selection: sample.selection, palette: sample.palette,
+            materials: sample.materials, arrangement: sample.arrangement, avoid: sample.avoid)
+        #expect(encoded == (try ContractCoding.encoder.encode(before)))
+
+        // Clearing covering guidance lowers the schema version back to 1 on validation.
+        var withCoveringGuidance = ProfileTestSupport.profile(
+            sources: sample.sources, tendencies: sample.tendencies, arrangement: sample.arrangement,
+            avoid: sample.avoid,
+            coveringGuidance: [GuidanceEntry(text: "Linen curtains.", sourceID: "made-up-book")])
+        #expect(withCoveringGuidance.schemaVersion == 2)
+        withCoveringGuidance.coveringGuidance = nil
+        #expect(try withCoveringGuidance.validated().schemaVersion == 1)
+    }
+
     @Test func theSchemaRefusesAnUnknownKey() throws {
         var object = try jsonObject(ContractCoding.encoder.encode(ProfileTestSupport.sample()))
         object["color"] = "red"
@@ -418,6 +463,42 @@ struct DesignProfileTests {
                 GuidanceEntry(text: "Float the sofa so the group faces the window.", sourceID: "made-up-book")
             ])
         #expect(profile.avoid == [GuidanceEntry(text: "A rug that stops short of the front legs.", sourceID: nil)])
+        #expect(profile.coveringGuidance == nil)
+    }
+
+    @Test func parsingReadsTheWindowCoveringsSectionAndRaisesVersionTwo() throws {
+        let body =
+            ProfileTestSupport.sampleBody
+            + "\n## Window coverings\n\n- Hang light-filtering linen curtains. (source: made-up-book)\n"
+        let profile = try DesignProfile.parse(ProfileTestSupport.file(body: body), path: "profiles/test-style.md")
+        #expect(profile.schemaVersion == 2)
+        #expect(
+            profile.coveringGuidance == [
+                GuidanceEntry(text: "Hang light-filtering linen curtains.", sourceID: "made-up-book")
+            ])
+        let data = try ContractCoding.encoder.encode(profile)
+        #expect(try ContractCoding.decoder.decode(DesignProfile.self, from: data) == profile)
+        #expect(
+            JSONSchemaValidator.validate(
+                data, against: DesignProfile.jsonSchema, definitions: ContractSchemas.definitions
+            ).isEmpty)
+
+        // The support file under Tests/Support/Playbook/extra/ loads and validates as version 2.
+        let supportURL = PlaybookTestSupport.extra.appendingPathComponent("with-coverings.md")
+        let loaded = try DesignProfile.parse(String(contentsOf: supportURL, encoding: .utf8), path: supportURL.path)
+        #expect(loaded.id == "made-up-with-coverings")
+        #expect(loaded.schemaVersion == 2)
+        #expect(loaded.coveringGuidance?.count == 2)
+
+        // An empty Window coverings section and an unknown sourceID in coveringGuidance are refused.
+        let empty = ProfileTestSupport.file(body: ProfileTestSupport.sampleBody + "\n## Window coverings\n")
+        let emptyError = try #require(throws: PlaybookError.self) { try DesignProfile.parse(empty, path: "p.md") }
+        #expect(emptyError.line == lineNumber(of: "## Window coverings", in: empty))
+
+        let badSource = ProfileTestSupport.profile(
+            coveringGuidance: [GuidanceEntry(text: "Sheer panels.", sourceID: "missing")])
+        let validationError = try #require(throws: ValidationError.self) { try badSource.validated() }
+        #expect(validationError.issues.map(\.path) == ["/coveringGuidance/0/sourceID"])
     }
 
     @Test func anEntryWithoutACitationIsAnErrorWithItsLine() throws {
@@ -479,7 +560,10 @@ struct DesignProfileTests {
     }
 
     @Test func anUnknownKeyOrAGuidanceKeyInTheFrontMatterIsRefused() throws {
-        for (extra, pointer) in [("color: red\n", "/color"), ("avoid: []\n", "/avoid")] {
+        let cases = [
+            ("color: red\n", "/color"), ("avoid: []\n", "/avoid"), ("coveringGuidance: []\n", "/coveringGuidance"),
+        ]
+        for (extra, pointer) in cases {
             let text = ProfileTestSupport.file(frontMatter: ProfileTestSupport.sampleFrontMatter + extra)
             let error = try #require(throws: PlaybookError.self) { try DesignProfile.parse(text, path: "p.md") }
             guard case .invalidProfile(let path, let issues) = error else {
