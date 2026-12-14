@@ -345,14 +345,17 @@ public struct MagicPlanImporter: Sendable {
     }
 
     /// MagicPlan's hinge and swing for a single hinged door (`orientation`: bit 0 out of the room, bit 1 the hinge at
-    /// the wall's end vertex, in the file's wall order), and the style of a pocket door. Double and French doors have
-    /// none.
+    /// the wall's end vertex, in the file's wall order), and the style of a pocket door. A double hinged or French door
+    /// is proposed as a hinged pair with no direction: what its `orientation` means is not known, so the person says
+    /// which way it opens (decision 860).
     private func proposal(for item: MagicPlanPlanFile.WallItem) -> DoorSwing? {
         switch item.symbolID {
         case "doorhinged", "doorglass":
             DoorSwing(
                 style: .hinged, hinge: item.orientation & 2 != 0 ? .nearEnd : .nearStart,
                 direction: item.orientation & 1 != 0 ? .outward : .inward)
+        case "doordoublehinged", "doorfrench":
+            DoorSwing(style: .hinged, leaves: .pair)
         case "doorpocket":
             DoorSwing(style: .pocket)
         default:

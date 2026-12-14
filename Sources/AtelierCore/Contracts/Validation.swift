@@ -104,10 +104,10 @@ extension Room {
 
         guard let polygon else { return (self, issues.items) }
         var room = self
-        // Written at the lowest version that holds it (decisions 364 and 761), once a too-new version has been
+        // Written at the lowest version that holds it (decisions 364, 761 and 860), once a too-new version has been
         // reported.
         if schemaVersion >= 1 && schemaVersion <= Room.currentSchemaVersion {
-            room.schemaVersion = Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces)
+            room.schemaVersion = Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings)
         }
         room.outline = polygon.vertices
         room.walls = rebuiltWalls
@@ -241,7 +241,8 @@ extension Room {
                     "\(path)/swing", "is only allowed on doors and closet doors, not on a \(opening.kind.rawValue)")
             }
             if let swing = opening.swing, swing.style == .hinged {
-                if swing.hinge == nil {
+                // A hinged pair is hinged at both ends, so it needs no hinge (decision 860).
+                if swing.hinge == nil && !swing.isPair {
                     issues.add(
                         "\(path)/swing/hinge",
                         "is missing: opening '\(opening.id)' is a hinged door, which needs a hinge (nearStart or nearEnd)"

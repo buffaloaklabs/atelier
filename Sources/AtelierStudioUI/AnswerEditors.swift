@@ -232,8 +232,9 @@
         }
     }
 
-    /// A door: Door or Closet door; Hinged, Sliding, Pocket or Bifold; for hinged, the hinge end as you face the door
-    /// from inside the room and Into or Out of the room, both required; for bifold, the direction, optional. The swing
+    /// A door: Door or Closet door; Hinged, Sliding, Pocket or Bifold; Pair of doors, for two doors in one opening
+    /// (decision 860); for hinged, the hinge end as you face the door from inside the room, which a pair has at both
+    /// ends and so is not asked, and Into or Out of the room, required; for bifold, the direction, optional. The swing
     /// is drawn on the plan as it is chosen.
     struct DoorEditor: View {
         @Environment(\.studioColors) private var colors
@@ -246,6 +247,7 @@
         @State private var style: DoorSwing.Style?
         @State private var hand: DoorText.Hand?
         @State private var direction: DoorSwing.Direction?
+        @State private var isPair = false
         @State private var started = false
 
         var body: some View {
@@ -266,7 +268,10 @@
                     Text("Pocket").tag(DoorSwing.Style?.some(.pocket))
                     Text("Bifold").tag(DoorSwing.Style?.some(.bifold))
                 }
-                if style == .hinged {
+                if style != nil {
+                    Toggle("Pair of doors", isOn: $isPair)
+                }
+                if style == .hinged && !isPair {
                     Picker("Hinge", selection: $hand) {
                         Text("Choose…").tag(DoorText.Hand?.none)
                         Text("Left").tag(DoorText.Hand?.some(.left))
@@ -296,16 +301,31 @@
 
         /// The answer the choices make, or `nil` while one it needs is missing.
         var answer: RoomAnswer? {
+            Self.answer(
+                openingID: opening.id, isCloset: isCloset, style: style, hand: hand, direction: direction,
+                isPair: isPair)
+        }
+
+        /// The answer a door editor's choices make, or `nil` while one it needs is missing: a hinged door needs its
+        /// direction and, unless it is a pair, its hinge (decision 860); a bifold door's direction is optional, and
+        /// any other style needs nothing more.
+        static func answer(
+            openingID: String, isCloset: Bool, style: DoorSwing.Style?, hand: DoorText.Hand?,
+            direction: DoorSwing.Direction?, isPair: Bool
+        ) -> RoomAnswer? {
             guard let style else { return nil }
-            var swing = DoorSwing(style: style)
+            var swing = DoorSwing(style: style, leaves: isPair ? .pair : nil)
             if style == .hinged {
-                guard let hand, let direction else { return nil }
-                swing.hinge = DoorText.hinge(for: hand)
+                guard let direction else { return nil }
+                if !isPair {
+                    guard let hand else { return nil }
+                    swing.hinge = DoorText.hinge(for: hand)
+                }
                 swing.direction = direction
             } else if style == .bifold {
                 swing.direction = direction
             }
-            return .door(openingID: opening.id, kind: isCloset ? .closetDoor : .door, swing: swing)
+            return .door(openingID: openingID, kind: isCloset ? .closetDoor : .door, swing: swing)
         }
 
         private var proposedAnswer: RoomAnswer? {
@@ -321,6 +341,7 @@
             style = swing?.style
             hand = swing?.hinge.map(DoorText.hand(of:))
             direction = swing?.direction
+            isPair = swing?.isPair ?? false
         }
     }
 

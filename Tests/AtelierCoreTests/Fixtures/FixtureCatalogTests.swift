@@ -6,10 +6,11 @@ import Testing
 struct FixtureCatalogTests {
     private let catalog = FixtureCatalog(root: fixturesRoot)
 
-    @Test func listsAllEightRooms() {
+    @Test func listsAllNineRooms() {
         #expect(
             catalog.rooms() == [
-                "bedroom-bay", "bedroom-rect", "dining-rect", "living-dining-open", "living-l-shaped", "living-narrow",
+                "bedroom-bay", "bedroom-rect", "dining-french", "dining-rect", "living-dining-open", "living-l-shaped",
+                "living-narrow",
                 "living-rect", "office-small",
             ])
     }

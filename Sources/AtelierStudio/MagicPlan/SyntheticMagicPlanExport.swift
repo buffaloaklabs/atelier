@@ -195,7 +195,8 @@ public struct SyntheticMagicPlanExport: Sendable {
     }
 
     /// The fixture rooms on one floor in a row along +x, 1 m apart, each as a room of its MagicPlan type, its doors and
-    /// closet doors as `doorhinged` with an orientation made from the fixture's hinged swing (none: 0), windows as
+    /// closet doors as `doorhinged` with an orientation made from the fixture's hinged swing (none: 0), a hinged pair as
+    /// `doordoublehinged` with orientation 0 (decision 860), windows as
     /// `windowhung`, passages as `dooropening`; heights and sills written as edited values only where they differ from
     /// `MagicPlanDefaults`. Each room's ceiling is written as its own.
     public static func row(of rooms: [AtelierCore.Room]) -> SyntheticMagicPlanExport {
@@ -343,11 +344,14 @@ public struct SyntheticMagicPlanExport: Sendable {
                 symbol = "dooropening"
                 defaults = (MagicPlanDefaults.doorHeight, MagicPlanDefaults.doorSill)
             case .door, .closetDoor:
-                symbol = "doorhinged"
+                // A hinged pair is MagicPlan's double hinged door, whose orientation the importer does not read
+                // (decision 860).
+                symbol =
+                    opening.swing.map { $0.style == .hinged && $0.isPair } == true ? "doordoublehinged" : "doorhinged"
                 defaults = (MagicPlanDefaults.doorHeight, MagicPlanDefaults.doorSill)
             }
             var orientation = 0
-            if let swing = opening.swing, swing.style == .hinged {
+            if let swing = opening.swing, swing.style == .hinged, !swing.isPair {
                 if swing.hinge == .nearStart { orientation |= 2 }
                 if swing.direction == .outward { orientation |= 1 }
             }

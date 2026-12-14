@@ -2,15 +2,18 @@ import Foundation
 
 /// A room as captured or hand-authored: the geometric truth that nothing in a design may move.
 public struct Room: Codable, Sendable, Equatable {
-    /// Version 2 adds `ceilingPeakHeight` (decision 364), version 3 `surfaces` (decision 761) and version 4 a wall's
-    /// image in them (decision 820); a build refuses a room newer than it reads. A room is written at the lowest version that holds it
-    /// (`schemaVersion(forPeak:surfaces:)`), so a flat room without finishes stays version 1.
-    public static let currentSchemaVersion = 4
+    /// Version 2 adds `ceilingPeakHeight` (decision 364), version 3 `surfaces` (decision 761), version 4 a wall's
+    /// image in them (decision 820) and version 5 a door's `leaves` (decision 860); a build refuses a room newer than
+    /// it reads. A room is written at the lowest version that holds it (`schemaVersion(forPeak:surfaces:openings:)`),
+    /// so a flat room without finishes or pairs of doors stays version 1.
+    public static let currentSchemaVersion = 5
 
-    /// The lowest version that holds a room with this peak and these finishes: 4 with an image among them, 3 with
-    /// finishes, else 2 with a peak, else 1.
-    public static func schemaVersion(forPeak peak: Double?, surfaces: RoomSurfaces?) -> Int {
-        surfaces?.hasImage == true ? 4 : surfaces != nil ? 3 : peak != nil ? 2 : 1
+    /// The lowest version that holds a room with this peak, these finishes and these openings: 5 with a door that
+    /// says its `leaves` (a pair of doors), 4 with an image among the finishes, 3 with finishes, else 2 with a peak,
+    /// else 1.
+    public static func schemaVersion(forPeak peak: Double?, surfaces: RoomSurfaces?, openings: [Opening]) -> Int {
+        if openings.contains(where: { $0.swing?.leaves != nil }) { return 5 }
+        return surfaces?.hasImage == true ? 4 : surfaces != nil ? 3 : peak != nil ? 2 : 1
     }
 
     public var schemaVersion: Int
@@ -52,7 +55,9 @@ public struct Room: Codable, Sendable, Equatable {
         ceilingPeakHeight: Double? = nil,
         surfaces: RoomSurfaces? = nil
     ) {
-        self.schemaVersion = schemaVersion ?? Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces)
+        self.schemaVersion =
+            schemaVersion
+            ?? Room.schemaVersion(forPeak: ceilingPeakHeight, surfaces: surfaces, openings: openings)
         self.id = id
         self.name = name
         self.roomType = roomType

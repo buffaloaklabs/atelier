@@ -171,22 +171,27 @@
             room: Room? = nil
         ) {
             let room = room ?? self.room
-            guard swing.style == .hinged, let hinge = swing.hinge, let span = opening.segment(in: room),
-                let inward = opening.inwardNormal(in: room)
-            else { return }
+            guard let span = opening.segment(in: room), let inward = opening.inwardNormal(in: room) else { return }
+            var swung = opening
+            swung.swing = swing
+            // One leaf at its hinge, or a pair's two half-width leaves, one at each end (decision 860); a swing that
+            // does not yet say its direction (a pair MagicPlan proposed) draws nothing.
+            let leaves = swing.style == .hinged && swing.isComplete ? swung.hingedLeaves : []
             let normal = swing.direction == .outward ? inward * -1 : inward
-            let hingePoint = hinge == .nearStart ? span.a : span.b
-            let closed = hinge == .nearStart ? span.direction : span.direction * -1
-            let sweep = closed.rotated(byDegrees: 90).dot(normal) > 0 ? 90.0 : -90.0
-            var arc = Path()
-            arc.move(to: map(hingePoint + closed * opening.width))
-            for step in 1...24 {
-                let direction = closed.rotated(byDegrees: sweep * Double(step) / 24)
-                arc.addLine(to: map(hingePoint + direction * opening.width))
+            for (hinge, radius) in leaves {
+                let hingePoint = hinge == .nearStart ? span.a : span.b
+                let closed = hinge == .nearStart ? span.direction : span.direction * -1
+                let sweep = closed.rotated(byDegrees: 90).dot(normal) > 0 ? 90.0 : -90.0
+                var arc = Path()
+                arc.move(to: map(hingePoint + closed * radius))
+                for step in 1...24 {
+                    let direction = closed.rotated(byDegrees: sweep * Double(step) / 24)
+                    arc.addLine(to: map(hingePoint + direction * radius))
+                }
+                arc.addLine(to: map(hingePoint))
+                context.stroke(
+                    arc, with: .color(colors.accent), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
             }
-            arc.addLine(to: map(hingePoint))
-            context.stroke(
-                arc, with: .color(colors.accent), style: StrokeStyle(lineWidth: 2, dash: [5, 4]))
         }
 
         /// The number each open row's subject carries: its place among the open rows.

@@ -250,7 +250,7 @@ Tests/AtelierStudioModelsTests/  Tests for `AtelierStudioModels`, with `Scripted
 Evals/cases/              Sixteen eval cases, `<room>--<slug>.case.json`: a fixture room, a brief, a minimum soft score,
                           the soft rules that must judge a layout, and any focal point the brief requires
 Evals/reference/          A hand-authored layout per eval case that passes it, `<case>.layout.json`; `EvalReferenceTests` checks all 16
-Fixtures/rooms/           Eight made-up rooms, `<name>.room.json`
+Fixtures/rooms/           Nine made-up rooms, `<name>.room.json`; `dining-french` holds a pair of French doors (decision 860)
 Fixtures/layouts/         Made-up layouts, `<room>/<variant>.layout.json`: `good` ones, deliberately broken ones, and
                           `style-<profile-id>` and `style-none` samples in four rooms, made by the solver (decision 284)
 Fixtures/expected/        Golden rule reports, `<room>/<variant>.report.json`, and golden plans, `<room>/<variant>.svg`

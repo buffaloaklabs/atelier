@@ -91,30 +91,40 @@ public struct Opening: Codable, Sendable, Equatable {
         room.wall(wallID)?.inwardNormal
     }
 
-    /// The sectors a hinged, inward-swinging door sweeps across the floor, one per possible hinge, or `nil` when
+    /// The leaves a hinged door swings on, each the end of the opening its hinge is at and its width, whichever way
+    /// the door swings; empty for a window, a passage, and a sliding, pocket or bifold door.
+    ///
+    /// An annotated hinged door has one leaf as wide as the opening, at its hinge. A hinged pair (`DoorSwing.leaves` is
+    /// `pair`: French doors, a pair of closet doors) has two, each half the opening's width, one hinged at each end
+    /// (decision 860). A door without an annotation is read as one full-width leaf hinged at either end, so it yields
+    /// both readings; so does a hinged single door missing its hinge, which only an unvalidated room can hold.
+    public var hingedLeaves: [(hinge: DoorSwing.Hinge, width: Double)] {
+        guard isDoor else { return [] }
+        guard let swing else { return [(.nearStart, width), (.nearEnd, width)] }
+        guard swing.style == .hinged else { return [] }
+        if swing.isPair { return [(.nearStart, width / 2), (.nearEnd, width / 2)] }
+        return swing.hinge.map { [($0, width)] } ?? [(.nearStart, width), (.nearEnd, width)]
+    }
+
+    /// The sectors a hinged, inward-swinging door sweeps across the floor, one per leaf or possible hinge, or `nil` when
     /// `wallID` names no wall.
     ///
-    /// An annotated hinged inward door yields one sector hinged at the annotated end; a door without an annotation is
-    /// treated as swinging inward from either hinge and yields both. Windows, passages, and doors that swing outward,
-    /// slide, pocket or fold yield none. A hinged swing missing its hinge or direction, which only an unvalidated room
-    /// can hold, is read as unannotated in the missing field: both hinges, or inward.
+    /// An annotated hinged inward door yields one sector hinged at the annotated end, as wide as the opening; a hinged
+    /// inward pair yields two, each half the opening's width, one from each end (decision 860); a door without an
+    /// annotation is treated as swinging inward from either hinge and yields both full-width sectors. Windows,
+    /// passages, and doors that swing outward, slide, pocket or fold yield none. A hinged swing missing its hinge or
+    /// direction, which only an unvalidated room can hold, is read as unannotated in the missing field: both hinges, or
+    /// inward.
     public func swingSectors(in room: Room) -> [Sector]? {
         guard let span = segment(in: room), let inward = inwardNormal(in: room) else { return nil }
-        guard isDoor else { return [] }
-        let hinges: [DoorSwing.Hinge]
-        if let swing {
-            guard swing.style == .hinged, swing.direction != .outward else { return [] }
-            hinges = swing.hinge.map { [$0] } ?? [.nearStart, .nearEnd]
-        } else {
-            hinges = [.nearStart, .nearEnd]
-        }
-        return hinges.map { hinge in
+        guard swing?.direction != .outward else { return [] }
+        return hingedLeaves.map { hinge, radius in
             let hingePoint = hinge == .nearStart ? span.a : span.b
             let closedDirection = hinge == .nearStart ? span.direction : -span.direction
             // Rotating the closed leaf 90° toward the room: counterclockwise (positive) when that reaches `inward`.
             let sweep = closedDirection.rotated(byDegrees: 90).dot(inward) > 0 ? 90.0 : -90.0
             return Sector(
-                center: hingePoint, radius: width, startDegrees: yawDegrees(of: closedDirection), sweepDegrees: sweep)
+                center: hingePoint, radius: radius, startDegrees: yawDegrees(of: closedDirection), sweepDegrees: sweep)
         }
     }
 
@@ -141,9 +151,13 @@ func yawDegrees(of direction: Vec2) -> Double {
 
 /// How a door moves, as annotated by a person; capture never supplies it.
 ///
-/// `hinge` and `direction` mean something only for a `hinged` door, and validation requires both there. On a sliding,
-/// pocket or bifold door either may be absent; when present they are accepted and ignored, except that a bifold door
-/// folds out of the room when `direction` is `outward`.
+/// `hinge` and `direction` mean something only for a `hinged` door, and validation requires both there, except that a
+/// hinged pair needs only `direction` and ignores `hinge` (decision 860). On a sliding, pocket or bifold door either
+/// may be absent; when present they are accepted and ignored, except that a bifold door folds out of the room when
+/// `direction` is `outward`.
+///
+/// `leaves` says whether the opening holds one door or a pair; absent, it holds one, so every room written before pairs
+/// existed reads and writes the same. A pair is still one opening: one way in, one label.
 public struct DoorSwing: Codable, Sendable, Equatable {
     public enum Style: String, Codable, Sendable, CaseIterable {
         case hinged
@@ -163,15 +177,39 @@ public struct DoorSwing: Codable, Sendable, Equatable {
         case outward
     }
 
+    /// One door in the opening, or a pair meeting in the middle (decision 860).
+    public enum Leaves: String, Codable, Sendable, CaseIterable {
+        case single
+        /// Two doors, each half the opening's width: French doors, a pair of closet doors. A hinged pair is hinged at
+        /// both ends and both leaves swing in `direction`; a bifold pair sweeps nothing, as a single bifold door does;
+        /// a sliding or pocket pair is drawn and measured as a single one.
+        case pair
+    }
+
     public var style: Style
-    /// Required when `style` is `hinged`.
+    /// Required when `style` is `hinged`, unless the door is a pair; ignored on a pair.
     public var hinge: Hinge?
     /// Required when `style` is `hinged`.
     public var direction: Direction?
+    /// `pair` for two doors in one opening; absent, or `single`, for one.
+    public var leaves: Leaves?
 
-    public init(style: Style, hinge: Hinge? = nil, direction: Direction? = nil) {
+    public init(style: Style, hinge: Hinge? = nil, direction: Direction? = nil, leaves: Leaves? = nil) {
         self.style = style
         self.hinge = hinge
         self.direction = direction
+        self.leaves = leaves
+    }
+
+    /// Whether this is a pair of doors in one opening.
+    public var isPair: Bool {
+        leaves == .pair
+    }
+
+    /// Whether a hinged swing names what it needs: a direction, and a hinge unless it is a pair. Any other style always
+    /// does.
+    public var isComplete: Bool {
+        guard style == .hinged else { return true }
+        return direction != nil && (isPair || hinge != nil)
     }
 }

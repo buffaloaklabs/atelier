@@ -219,10 +219,16 @@
             var name: String
         }
 
-        /// `hinged,right,in`, `pocket`.
+        /// `hinged,right,in`, `pocket`; a pair, `hinged,pair,in` or `bifold,pair` (decision 860).
         static func swing(_ text: String) -> DoorSwing? {
             let parts = text.split(separator: ",").map(String.init)
             guard let first = parts.first, let style = DoorSwing.Style(rawValue: first) else { return nil }
+            if parts.count >= 2, parts[1] == "pair" {
+                guard style == .hinged else { return parts.count == 2 ? DoorSwing(style: style, leaves: .pair) : nil }
+                guard parts.count == 3, let direction = ["in": DoorSwing.Direction.inward, "out": .outward][parts[2]]
+                else { return nil }
+                return DoorSwing(style: .hinged, direction: direction, leaves: .pair)
+            }
             if style != .hinged { return parts.count == 1 ? DoorSwing(style: style) : nil }
             guard parts.count == 3, let hand = ["left": DoorText.Hand.left, "right": .right][parts[1]],
                 let direction = ["in": DoorSwing.Direction.inward, "out": .outward][parts[2]]

@@ -553,24 +553,26 @@ struct SceneBuilder {
                 layers.walls.append(PlanScene.Element(.polyline(zigzag), style: .opening, subject: opening.id))
             case .hinged, nil:
                 let into = swing?.direction == .outward ? -inward : inward
-                let hinges: [DoorSwing.Hinge] = swing?.hinge.map { [$0] } ?? [.nearStart, .nearEnd]
-                for hinge in hinges {
+                // One leaf at its hinge, a pair's two half-width leaves one at each end (decision 860), or an
+                // unannotated door's arc from either end, drawn without a leaf.
+                for (hinge, leafWidth) in opening.hingedLeaves {
+                    let radius = leafWidth * scale
                     let hingePoint = hinge == .nearStart ? a : b
                     let closed = hinge == .nearStart ? along : -along
                     let sweep = closed.rotated(byDegrees: 90).dot(into) > 0 ? 90.0 : -90.0
                     layers.walls.append(
                         PlanScene.Element(
                             .arc(
-                                center: point(hingePoint), radius: width, startDegrees: yawDegrees(of: closed),
+                                center: point(hingePoint), radius: radius, startDegrees: yawDegrees(of: closed),
                                 sweepDegrees: sweep), style: .doorSwing, subject: opening.id))
                     if swing != nil {
                         layers.walls.append(
                             PlanScene.Element(
-                                .polyline([point(hingePoint), point(hingePoint + into * width)]), style: .opening,
+                                .polyline([point(hingePoint), point(hingePoint + into * radius)]), style: .opening,
                                 subject: opening.id))
                     }
                     let sector = Sector(
-                        center: hingePoint, radius: width, startDegrees: yawDegrees(of: closed), sweepDegrees: sweep)
+                        center: hingePoint, radius: radius, startDegrees: yawDegrees(of: closed), sweepDegrees: sweep)
                     placer.obstacles.append(LabelPlacer.Obstacle(shape: sector.shape(), owner: nil, weight: 40))
                 }
             }

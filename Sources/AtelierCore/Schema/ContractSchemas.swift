@@ -142,17 +142,31 @@ extension DoorSwing: SchemaDescribed {
     public static var jsonSchema: JSONSchema {
         let hinge = JSONSchema.cases(of: Hinge.self, description: "Which end of the opening the hinge is on.")
         let direction = JSONSchema.cases(of: Direction.self)
+        let leaves = JSONSchema.cases(
+            of: Leaves.self, description: "One door in the opening, or a pair meeting in the middle; absent, one.")
         let unhinged = Style.allCases.filter { $0 != .hinged }.map(\.rawValue)
         return .oneOf([
             .record(
-                ["style": .const(Style.hinged.rawValue), "hinge": hinge, "direction": direction],
+                [
+                    "style": .const(Style.hinged.rawValue), "hinge": hinge, "direction": direction,
+                    "leaves": .const(Leaves.single.rawValue),
+                ],
+                optional: ["leaves"],
                 description: "A hinged door: hinge and direction are required."),
             .record(
                 [
-                    "style": .string(enum: unhinged, pattern: nil, description: nil), "hinge": hinge,
-                    "direction": direction,
+                    "style": .const(Style.hinged.rawValue), "hinge": hinge, "direction": direction,
+                    "leaves": .const(Leaves.pair.rawValue),
                 ],
-                optional: ["hinge", "direction"],
+                optional: ["hinge"],
+                description: "A hinged pair of doors, one hinged at each end: direction is required, and hinge may be "
+                    + "absent and is ignored when present."),
+            .record(
+                [
+                    "style": .string(enum: unhinged, pattern: nil, description: nil), "hinge": hinge,
+                    "direction": direction, "leaves": leaves,
+                ],
+                optional: ["hinge", "direction", "leaves"],
                 description: "A sliding, pocket or bifold door: hinge and direction may be absent, and are ignored "
                     + "when present (a bifold door folds out of the room when direction is outward)."),
         ])

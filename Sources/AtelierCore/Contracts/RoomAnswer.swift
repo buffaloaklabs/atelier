@@ -9,7 +9,7 @@ import Foundation
 public enum RoomAnswer: Codable, Sendable, Equatable {
     /// `openingID` must name a door or passage.
     case mainEntry(openingID: String)
-    /// `kind` is `door` or `closetDoor`. A hinged swing needs `hinge` and `direction`.
+    /// `kind` is `door` or `closetDoor`. A hinged swing needs `hinge` and `direction`, a hinged pair `direction` alone.
     case door(openingID: String, kind: Opening.Kind, swing: DoorSwing)
     /// A door or passage where the room has none: named `<kind>-<n>`, the next free number of its kind, from the floor.
     case addWayIn(kind: Opening.Kind, wallID: String, offset: Double, width: Double, height: Double)
@@ -199,12 +199,16 @@ extension Room {
             let index = try openingIndex(openingID)
             guard openings[index].isDoor else { throw .wrongKind(id: openingID, kind: openings[index].kind.rawValue) }
             guard kind == .door || kind == .closetDoor else { throw .wrongKind(id: openingID, kind: kind.rawValue) }
-            if swing.style == .hinged, swing.hinge == nil || swing.direction == nil {
+            // A hinged door needs its direction, and its hinge unless it is a pair (decision 860).
+            if !swing.isComplete {
                 throw .hingedNeedsHingeAndDirection(openingID: openingID)
             }
             room.openings[index].kind = kind
             room.openings[index].swing = swing
             room.openings[index].origin = .annotated
+            // A pair of doors raises the room's version, and replacing the last one lowers it again (decision 860).
+            room.schemaVersion = Room.schemaVersion(
+                forPeak: room.ceilingPeakHeight, surfaces: room.surfaces, openings: room.openings)
         case .addWayIn(let kind, let wallID, let offset, let width, let height):
             guard kind == .door || kind == .passage else { throw .wrongKind(id: "wayIn", kind: kind.rawValue) }
             guard wall(wallID) != nil else { throw .unknownElement(wallID) }
@@ -266,10 +270,11 @@ extension Room {
                 }
             }
             room.ceilingPeakHeight = peak
-            room.schemaVersion = Room.schemaVersion(forPeak: peak, surfaces: room.surfaces)
+            room.schemaVersion = Room.schemaVersion(forPeak: peak, surfaces: room.surfaces, openings: room.openings)
         case .surfaces(let surfaces):
             room.surfaces = surfaces?.nonEmpty
-            room.schemaVersion = Room.schemaVersion(forPeak: room.ceilingPeakHeight, surfaces: room.surfaces)
+            room.schemaVersion = Room.schemaVersion(
+                forPeak: room.ceilingPeakHeight, surfaces: room.surfaces, openings: room.openings)
         }
         return room
     }
