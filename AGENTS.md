@@ -125,7 +125,8 @@ Sources/AtelierStudio/    The design studio's logic, Foundation, AtelierCore and
                           ceiling, the pieces' models, the invalid summary), and the blueprint redesign's logic:
                           `ImportShrink` (which import sheets shrink into their row, and where to; decisions 700 to 702), `StudioPalette` (the chrome's and the ring's colors, light, dark and Increase Contrast),
                           `BlueprintGrid` (the canvas's grid at a scale), `FindingCounts` and `ScoreRingGeometry` (the
-                          score ring) and `WindowSubtitle`
+                          score ring), `WindowSubtitle`, and
+                          `SidebarGroups` (rooms grouped by import floor and pieces grouped by kind; decisions 900 and 901)
   Designer/               Designer and critique runs: `DesignCalling` and `CritiqueCalling` (the seams to one designer
                           or critic call, which `AtelierStudioModels` fills), `DesignJob` and `CritiqueJob` (a run's
                           calls, rescoring, repair and saving, each result a new layout), `DesignVariantName` (a
@@ -197,7 +198,7 @@ Sources/AtelierStudioUI/  macOS only, its sources inside `#if os(macOS)`: the st
                           sidebar's IMPORTS), `ImportView` (the rooms found, the Add sheet and the checklist),
                           `AnswerEditors` (one editor per checklist row) and `AnnotationCanvas` (the plan with its
                           marks), `StudioApp` and
-                          `StudioWindow`, `StudioToolbar` (with the 3D toggle), `Sidebar`, `CanvasArea` and `PlanCanvas` (the plans, the
+                          `StudioWindow`, `StudioToolbar` (with the 3D toggle), `Sidebar`, `StudioModel+SidebarGroups` (floor and piece-kind disclosure groups; decisions 900 and 901), `CanvasArea` and `PlanCanvas` (the plans, the
                           grid's cached tile), `StudioColors` (the palette in the environment, with `StudioAppearance`),
                           `SectionHeading` (with `Card` and `CanvasPill`), `ScoreRing`,
                           `LayoutStrip`, `Inspector` (with the Room section and the score card), `FindingRow` (with
