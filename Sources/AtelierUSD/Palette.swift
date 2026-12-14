@@ -22,6 +22,17 @@ enum Palette {
     /// How rough a surface of `kind` is drawn: `SurfaceKind.roughness`, Core's table (decision 840).
     static func roughness(of kind: SurfaceKind) -> Double { kind.roughness }
 
+    /// How rough a window covering of `type` is drawn (decision 884): made-up starting values, changeable. Fabric is
+    /// matte; a wood blind has a little sheen, a roller and a sheer blind a little less.
+    static func roughness(of type: CoveringType) -> Double {
+        switch type {
+        case .honeycomb, .roman, .drapery, .none: 1.0
+        case .roller: 0.9
+        case .sheerBlind: 0.95
+        case .woodBlind: 0.6
+        }
+    }
+
     /// How a surface is drawn: its linear color and its roughness. Two finishes that differ only in name or source
     /// look the same, and share a material.
     struct Look: Equatable, Sendable {
@@ -39,6 +50,14 @@ enum Palette {
             self.init(
                 color: Color(red: linear.red, green: linear.green, blue: linear.blue),
                 roughness: Palette.roughness(of: finish.kind))
+        }
+
+        /// A covering's look: its color (or its type's default) in linear sRGB, and its type's roughness.
+        init(_ covering: WindowCovering) {
+            let linear = covering.shownColor.linearSRGB
+            self.init(
+                color: Color(red: linear.red, green: linear.green, blue: linear.blue),
+                roughness: Palette.roughness(of: covering.type))
         }
 
         init(color: Color, roughness: Double) {

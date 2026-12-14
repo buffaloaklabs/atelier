@@ -53,11 +53,17 @@ public enum FinishSource: Sendable, Equatable {
     /// Entered as an image with no color yet (decision 820): the finish is drawn as its image, and its kind's
     /// default color where the image is not drawn.
     case image
+    /// Proposed by the designer (decision 880): a window covering a model suggested in plain words. Never a surface
+    /// finish's.
+    case designer
 }
 
 /// An import a surface finish may come from.
 public enum ImportSource: String, Codable, Sendable, CaseIterable {
     case magicPlan
+    /// The house project's window board (decision 880): a window covering read from its choices. Never a surface
+    /// finish's.
+    case houseProject
 }
 
 extension FinishSource: Codable {
@@ -66,7 +72,7 @@ extension FinishSource: Codable {
     }
 
     enum Tag: String, Codable, CaseIterable {
-        case lab, hex, photo, imported, image
+        case lab, hex, photo, imported, image, designer
     }
 
     public init(from decoder: any Decoder) throws {
@@ -76,6 +82,7 @@ extension FinishSource: Codable {
         case .hex: self = .hex
         case .photo: self = .photo
         case .image: self = .image
+        case .designer: self = .designer
         case .imported:
             self = .imported(
                 from: try container.decode(ImportSource.self, forKey: .from),
@@ -90,6 +97,7 @@ extension FinishSource: Codable {
         case .hex: try container.encode(Tag.hex, forKey: .type)
         case .photo: try container.encode(Tag.photo, forKey: .type)
         case .image: try container.encode(Tag.image, forKey: .type)
+        case .designer: try container.encode(Tag.designer, forKey: .type)
         case .imported(let from, let value):
             try container.encode(Tag.imported, forKey: .type)
             try container.encode(from, forKey: .from)
@@ -147,6 +155,13 @@ public struct SurfaceFinish: Codable, Sendable, Equatable {
         image?.check(at: "\(path)/image", into: &issues)
         if source == .image && image == nil {
             issues.add("\(path)/source", "is image, but the finish has no image")
+        }
+        // The designer and the house project give coverings, never surface finishes (decision 880).
+        switch source {
+        case .designer: issues.add("\(path)/source", "is designer; a surface finish is never a designer's")
+        case .imported(.houseProject, _):
+            issues.add("\(path)/source/from", "is houseProject; a surface finish is never imported from it")
+        default: break
         }
     }
 

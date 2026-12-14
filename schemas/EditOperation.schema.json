@@ -50,6 +50,31 @@
         }
       ]
     },
+    "CoveringProduct" : {
+      "additionalProperties" : false,
+      "description" : "An entry of the owner's covering catalog taken onto a covering: a label.",
+      "properties" : {
+        "catalogID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "entryID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        },
+        "name" : {
+          "description" : "The entry's name as the catalog writes it.",
+          "pattern" : "\\S",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "catalogID",
+        "entryID",
+        "name"
+      ],
+      "type" : "object"
+    },
     "ItemIntent" : {
       "additionalProperties" : false,
       "properties" : {
@@ -203,6 +228,24 @@
       "required" : [
         "max",
         "min"
+      ],
+      "type" : "object"
+    },
+    "OpeningCovering" : {
+      "additionalProperties" : false,
+      "description" : "A window's or glazed door's covering.",
+      "properties" : {
+        "covering" : {
+          "$ref" : "#/$defs/WindowCovering"
+        },
+        "openingID" : {
+          "pattern" : "^\\S+$",
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "covering",
+        "openingID"
       ],
       "type" : "object"
     },
@@ -571,6 +614,149 @@
         "wallID"
       ],
       "type" : "object"
+    },
+    "WindowCovering" : {
+      "additionalProperties" : false,
+      "description" : "What covers a window or a glazed door: its type, mount, opacity, material, color in CIELAB under D65 (absent means the type's default), a plain description, a drapery's length, a product taken from the owner's catalog, and where it came from.",
+      "properties" : {
+        "color" : {
+          "$ref" : "#/$defs/LabColor"
+        },
+        "description" : {
+          "description" : "1 to 300 characters after trimming: plain words.",
+          "pattern" : "\\S",
+          "type" : "string"
+        },
+        "length" : {
+          "description" : "A drapery's length; only on a drapery.",
+          "enum" : [
+            "sill",
+            "apron",
+            "floor"
+          ],
+          "type" : "string"
+        },
+        "material" : {
+          "description" : "1 to 100 characters after trimming; a label only.",
+          "pattern" : "\\S",
+          "type" : "string"
+        },
+        "mount" : {
+          "enum" : [
+            "inside",
+            "outside",
+            "onDoor"
+          ],
+          "type" : "string"
+        },
+        "opacity" : {
+          "enum" : [
+            "sheer",
+            "lightFiltering",
+            "roomDarkening",
+            "blackout"
+          ],
+          "type" : "string"
+        },
+        "product" : {
+          "$ref" : "#/$defs/CoveringProduct"
+        },
+        "source" : {
+          "oneOf" : [
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "lab"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "hex"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "photo"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "type" : {
+                  "const" : "designer"
+                }
+              },
+              "required" : [
+                "type"
+              ],
+              "type" : "object"
+            },
+            {
+              "additionalProperties" : false,
+              "properties" : {
+                "from" : {
+                  "enum" : [
+                    "magicPlan",
+                    "houseProject"
+                  ],
+                  "type" : "string"
+                },
+                "type" : {
+                  "const" : "imported"
+                },
+                "value" : {
+                  "description" : "1 to 100 characters after trimming; a label only.",
+                  "pattern" : "\\S",
+                  "type" : "string"
+                }
+              },
+              "required" : [
+                "from",
+                "type",
+                "value"
+              ],
+              "type" : "object"
+            }
+          ]
+        },
+        "type" : {
+          "enum" : [
+            "honeycomb",
+            "roller",
+            "woodBlind",
+            "sheerBlind",
+            "roman",
+            "drapery",
+            "none"
+          ],
+          "type" : "string"
+        }
+      },
+      "required" : [
+        "source",
+        "type"
+      ],
+      "type" : "object"
     }
   },
   "$schema" : "https://json-schema.org/draft/2020-12/schema",
@@ -853,6 +1039,24 @@
         },
         "type" : {
           "const" : "setSurfaces"
+        }
+      },
+      "required" : [
+        "type"
+      ],
+      "type" : "object"
+    },
+    {
+      "additionalProperties" : false,
+      "properties" : {
+        "coverings" : {
+          "items" : {
+            "$ref" : "#/$defs/OpeningCovering"
+          },
+          "type" : "array"
+        },
+        "type" : {
+          "const" : "setCoverings"
         }
       },
       "required" : [

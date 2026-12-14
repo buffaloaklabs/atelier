@@ -198,6 +198,10 @@ enum Samples {
         .setPiece(itemID: "sofa-1", piece: nil),
         .setSurfaces(RoomSurfaces(floor: SurfaceFinish(kind: .tile, source: .lab))),
         .setSurfaces(nil),
+        .setCoverings([
+            OpeningCovering(openingID: "window-1", covering: WindowCovering(type: .honeycomb, source: .lab))
+        ]),
+        .setCoverings(nil),
     ]
 
     static let house = HouseManifest(name: "Maple Street", rooms: ["living", "primary-bedroom", "office-2"])

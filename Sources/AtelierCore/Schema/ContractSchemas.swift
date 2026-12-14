@@ -33,6 +33,7 @@ public enum ContractSchemas {
             Money.self, PriceSighting.self, OutlineBounds.self, CatalogProvenance.self, CatalogEntry.self,
             SelectedOption.self, ProductSelection.self, LabColor.self, AppliedFinish.self, RetextureRecord.self,
             SurfaceFinish.self, WallFinish.self, RoomSurfaces.self, SurfaceImage.self,
+            WindowCovering.self, CoveringProduct.self, OpeningCovering.self,
         ]
         let captureTypes: [any SchemaDescribed.Type] = [
             GroundTruth.WallTruth.self, GroundTruth.OpeningTruth.self, GroundTruth.self,
@@ -188,8 +189,12 @@ extension Opening: SchemaDescribed {
                 "height": .positiveMeters,
                 "swing": DoorSwing.reference,
                 "origin": .origin,
+                "glazed": .boolean,
+                "sourceUID": .string(
+                    enum: nil, pattern: "\\S",
+                    description: "The source's own ID for the opening: a MagicPlan floor-level symbolInstance's uid."),
             ],
-            optional: ["swing", "origin"])
+            optional: ["swing", "origin", "glazed", "sourceUID"])
     }
 }
 
@@ -248,8 +253,9 @@ extension Room: SchemaDescribed {
                 "provenance": CaptureProvenance.reference,
                 "mainEntryID": .identifier,
                 "surfaces": RoomSurfaces.reference,
+                "coverings": .array(items: OpeningCovering.reference, minItems: 1),
             ],
-            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces"],
+            optional: ["mainEntryID", "ceilingPeakHeight", "surfaces", "coverings"],
             description: "A room: a simple polygon outline counterclockwise as seen from above, one wall per edge.")
     }
 }
@@ -383,10 +389,11 @@ extension Layout: SchemaDescribed {
                 "rationale": .text,
                 "provenance": LayoutProvenance.reference,
                 "proposedSurfaces": RoomSurfaces.reference,
+                "proposedCoverings": .array(items: OpeningCovering.reference, minItems: 1),
             ],
-            optional: ["style", "rationale", "proposedSurfaces"],
+            optional: ["style", "rationale", "proposedSurfaces", "proposedCoverings"],
             description: "One design for a room: the items placed in it and the zones they serve, and any floor and "
-                + "wall finishes it proposes instead of the room's.")
+                + "wall finishes and window coverings it proposes instead of the room's.")
     }
 }
 
@@ -519,6 +526,9 @@ extension EditOperation: SchemaDescribed {
                 Tag.setPiece.rawValue, ["itemID": .identifier, "piece": PieceAssignment.reference],
                 optional: ["piece"]),
             .tagged(Tag.setSurfaces.rawValue, ["surfaces": RoomSurfaces.reference], optional: ["surfaces"]),
+            .tagged(
+                Tag.setCoverings.rawValue,
+                ["coverings": .array(items: OpeningCovering.reference, minItems: nil)], optional: ["coverings"]),
         ])
     }
 }
@@ -723,6 +733,10 @@ extension RoomAnswer: SchemaDescribed {
             .tagged(Tag.ceilingHeight.rawValue, ["height": .positiveMeters]),
             .tagged(Tag.ceilingPeak.rawValue, ["height": .positiveMeters], optional: ["height"]),
             .tagged(Tag.surfaces.rawValue, ["surfaces": RoomSurfaces.reference], optional: ["surfaces"]),
+            .tagged(
+                Tag.coverings.rawValue,
+                ["coverings": .array(items: OpeningCovering.reference, minItems: nil)], optional: ["coverings"]),
+            .tagged(Tag.glazed.rawValue, ["openingID": .identifier, "glazed": .boolean]),
         ])
     }
 }
@@ -988,7 +1002,10 @@ extension SurfaceFinish: SchemaDescribed {
                     .tagged(FinishSource.Tag.image.rawValue),
                     .tagged(
                         FinishSource.Tag.imported.rawValue,
-                        ["from": .cases(of: ImportSource.self), "value": label]),
+                        [
+                            "from": .string(enum: [ImportSource.magicPlan.rawValue], pattern: nil, description: nil),
+                            "value": label,
+                        ]),
                 ]),
                 "image": SurfaceImage.reference,
             ],
@@ -1053,5 +1070,60 @@ extension RetextureRecord: SchemaDescribed {
             ],
             optional: ["imageURL", "imageRole"],
             description: "A piece's model retextured by a paid service, kept in place of the Mac's own finish.")
+    }
+}
+
+extension CoveringProduct: SchemaDescribed {
+    public static let schemaName = "CoveringProduct"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            [
+                "catalogID": .identifier, "entryID": .identifier,
+                "name": .string(enum: nil, pattern: "\\S", description: "The entry's name as the catalog writes it."),
+            ],
+            description: "An entry of the owner's covering catalog taken onto a covering: a label.")
+    }
+}
+
+extension WindowCovering: SchemaDescribed {
+    public static let schemaName = "WindowCovering"
+    public static var jsonSchema: JSONSchema {
+        let label = JSONSchema.string(
+            enum: nil, pattern: "\\S", description: "1 to 100 characters after trimming; a label only.")
+        return .record(
+            [
+                "type": .cases(of: CoveringType.self),
+                "mount": .cases(of: CoveringMount.self),
+                "opacity": .cases(of: CoveringOpacity.self),
+                "material": label,
+                "color": LabColor.reference,
+                "description": .string(
+                    enum: nil, pattern: "\\S", description: "1 to 300 characters after trimming: plain words."),
+                "length": .cases(of: DraperyLength.self, description: "A drapery's length; only on a drapery."),
+                "product": CoveringProduct.reference,
+                "source": .oneOf([
+                    .tagged(FinishSource.Tag.lab.rawValue),
+                    .tagged(FinishSource.Tag.hex.rawValue),
+                    .tagged(FinishSource.Tag.photo.rawValue),
+                    .tagged(FinishSource.Tag.designer.rawValue),
+                    .tagged(
+                        FinishSource.Tag.imported.rawValue,
+                        ["from": .cases(of: ImportSource.self), "value": label]),
+                ]),
+            ],
+            optional: ["mount", "opacity", "material", "color", "description", "length", "product"],
+            description:
+                "What covers a window or a glazed door: its type, mount, opacity, material, color in CIELAB under D65 "
+                + "(absent means the type's default), a plain description, a drapery's length, a product taken from "
+                + "the owner's catalog, and where it came from.")
+    }
+}
+
+extension OpeningCovering: SchemaDescribed {
+    public static let schemaName = "OpeningCovering"
+    public static var jsonSchema: JSONSchema {
+        .record(
+            ["openingID": .identifier, "covering": WindowCovering.reference],
+            description: "A window's or glazed door's covering.")
     }
 }

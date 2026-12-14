@@ -29,6 +29,13 @@ public struct Opening: Codable, Sendable, Equatable {
     /// Whether the capture observed this opening, the extractor inferred it, or a person entered or confirmed it;
     /// `nil` when unknown. Nothing that measures reads it.
     public var origin: ElementOrigin?
+    /// Whether a door or closet door has glass a covering can go on (decision 881), as a person says through
+    /// `RoomAnswer.glazed`; the MagicPlan importer may propose it, never set it. `nil` when nobody has said. Nothing
+    /// that measures reads it.
+    public var glazed: Bool?
+    /// The source's own ID for this opening: for a MagicPlan room, the floor-level `<symbolInstance>`'s `uid`
+    /// (decision 881), which joins it to the house project's window board. Nothing that measures reads it.
+    public var sourceUID: String?
 
     public init(
         id: String,
@@ -39,7 +46,9 @@ public struct Opening: Codable, Sendable, Equatable {
         sillHeight: Double,
         height: Double,
         swing: DoorSwing? = nil,
-        origin: ElementOrigin? = nil
+        origin: ElementOrigin? = nil,
+        glazed: Bool? = nil,
+        sourceUID: String? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -50,6 +59,13 @@ public struct Opening: Codable, Sendable, Equatable {
         self.height = height
         self.swing = swing
         self.origin = origin
+        self.glazed = glazed
+        self.sourceUID = sourceUID
+    }
+
+    /// Whether a covering may go on this opening (decision 881): a window, or a door or closet door with glass.
+    public var canTakeCovering: Bool {
+        kind == .window || (isDoor && glazed == true)
     }
 
     /// Whether this opening is a door or a closet door, the kinds that can carry a `swing`.

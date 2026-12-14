@@ -168,4 +168,20 @@ struct LayoutDiffTests {
             digest: String(repeating: "c4", count: 32), fileExtension: .jpg)
         #expect(LayoutDiff.operations(from: before, to: after) == [.setSurfaces(after.proposedSurfaces)])
     }
+
+    /// A changed covering proposal is a `setCoverings`, last, after a `setSurfaces` (decision 883).
+    @Test func diffEmitsSetCoveringsLast() throws {
+        let before = try good()
+        let coverings = [
+            OpeningCovering(openingID: "window-1", covering: WindowCovering(type: .honeycomb, source: .lab))
+        ]
+        let surfaces = RoomSurfaces(floor: SurfaceFinish(kind: .wood, source: .lab))
+        var after = before
+        after.proposedCoverings = coverings
+        #expect(LayoutDiff.operations(from: before, to: after) == [.setCoverings(coverings)])
+        #expect(LayoutDiff.operations(from: after, to: before) == [.setCoverings(nil)])
+        after.proposedSurfaces = surfaces
+        #expect(
+            LayoutDiff.operations(from: before, to: after) == [.setSurfaces(surfaces), .setCoverings(coverings)])
+    }
 }

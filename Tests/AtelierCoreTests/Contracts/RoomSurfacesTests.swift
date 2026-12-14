@@ -54,10 +54,10 @@ struct RoomSurfacesTests {
     @Test func aVersionTwoBuildRefusesSurfaces() {
         var room = Samples.room
         room.surfaces = RoomSurfaces(floor: Self.oak)
-        room.schemaVersion = 6
+        room.schemaVersion = 7
         #expect(
             room.normalized().issues.contains {
-                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 5")
+                $0.path == "/schemaVersion" && $0.problem.contains("newer than version 6")
             })
     }
 

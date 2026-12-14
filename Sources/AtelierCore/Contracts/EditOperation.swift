@@ -33,6 +33,9 @@ public enum EditOperation: Sendable, Equatable {
     /// Set the floor and wall finishes the layout proposes instead of the room's, the whole `proposedSurfaces`, or
     /// clear them with `nil` (decision 763). Moves nothing; in a batch the last one wins.
     case setSurfaces(RoomSurfaces?)
+    /// Set the window coverings the layout proposes instead of the room's, the whole `proposedCoverings`, or clear them
+    /// with `nil` (decision 883). Moves nothing; in a batch the last one wins.
+    case setCoverings([OpeningCovering]?)
 }
 
 /// What `setPiece` puts on an item: the piece's ID, and its kind and size as the catalog held them when it was chosen,
@@ -76,6 +79,7 @@ extension EditOperation: Codable {
         case profileID
         case piece
         case surfaces
+        case coverings
     }
 
     enum Tag: String, Codable, CaseIterable {
@@ -94,6 +98,7 @@ extension EditOperation: Codable {
         case setProfile
         case setPiece
         case setSurfaces
+        case setCoverings
     }
 
     public init(from decoder: any Decoder) throws {
@@ -126,6 +131,8 @@ extension EditOperation: Codable {
                 itemID: try itemID(), piece: try container.decodeIfPresent(PieceAssignment.self, forKey: .piece))
         case .setSurfaces:
             self = .setSurfaces(try container.decodeIfPresent(RoomSurfaces.self, forKey: .surfaces))
+        case .setCoverings:
+            self = .setCoverings(try container.decodeIfPresent([OpeningCovering].self, forKey: .coverings))
         }
     }
 
@@ -183,6 +190,9 @@ extension EditOperation: Codable {
         case .setSurfaces(let surfaces):
             try container.encode(Tag.setSurfaces, forKey: .type)
             try container.encodeIfPresent(surfaces, forKey: .surfaces)
+        case .setCoverings(let coverings):
+            try container.encode(Tag.setCoverings, forKey: .type)
+            try container.encodeIfPresent(coverings, forKey: .coverings)
         }
     }
 }
