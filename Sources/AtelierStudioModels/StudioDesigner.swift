@@ -78,12 +78,12 @@
                 case .direct:
                     let generator = try DirectLayoutGenerator(
                         descriptor: descriptor, attachPlanImage: call.attachPlanImage, planImages: planImages,
-                        playbook: call.playbook)
+                        playbook: call.playbook, coverings: call.includeCoverings)
                     generate = { .direct(await generator.generate(room: call.room, brief: call.brief)) }
                 case .intent:
                     let generator = try IntentGenerator(
                         descriptor: descriptor, attachPlanImage: call.attachPlanImage, planImages: planImages,
-                        playbook: call.playbook)
+                        playbook: call.playbook, coverings: call.includeCoverings)
                     generate = { .intent(await generator.generate(room: call.room, brief: call.brief)) }
                 }
             } catch {

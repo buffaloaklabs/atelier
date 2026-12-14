@@ -18,12 +18,14 @@ public struct DesignCall: Sendable {
     public var path: DesignPath
     /// Whether the plan's image goes to a model that can see it.
     public var attachPlanImage: Bool
+    /// Whether to ask the model to propose window coverings.
+    public var includeCoverings: Bool
     /// The design playbook whose selection and profile go into the prompt.
     public var playbook: Playbook?
 
     public init(
         room: Room, brief: DesignBrief, modelName: String, path: DesignPath, attachPlanImage: Bool,
-        playbook: Playbook?
+        playbook: Playbook?, includeCoverings: Bool = false
     ) {
         self.room = room
         self.brief = brief
@@ -31,6 +33,7 @@ public struct DesignCall: Sendable {
         self.path = path
         self.attachPlanImage = attachPlanImage
         self.playbook = playbook
+        self.includeCoverings = includeCoverings
     }
 }
 

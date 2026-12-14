@@ -15,13 +15,14 @@ struct ScriptedDesignServiceTests {
         room = try fixtureCatalog.room("living-rect").validated()
     }
 
-    private func call(_ profileID: String?) -> DesignCall {
+    private func call(_ profileID: String?, includeCoverings: Bool = false) -> DesignCall {
         DesignCall(
             room: room,
             brief: DesignBrief(
                 text: "Made up.", roomType: .livingRoom, requiredZones: [], requiredKinds: [], keptItems: [],
                 profileID: profileID),
-            modelName: "claude-code:claude-opus-5-5", path: .intent, attachPlanImage: false, playbook: nil)
+            modelName: "claude-code:claude-opus-5-5", path: .intent, attachPlanImage: false, playbook: nil,
+            includeCoverings: includeCoverings)
     }
 
     @Test func theScriptLoads() async throws {
@@ -40,6 +41,14 @@ struct ScriptedDesignServiceTests {
         #expect(layout.provenance.model == ScriptedDesignService.modelName)
         #expect(layout.provenance.path == .intent)
         #expect(!result.counted)
+    }
+
+    @Test func includeCoveringsKeepsFixtureBehavior() async throws {
+        let result = await service.design(call("japandi", includeCoverings: true)) { _ in }
+        let layout = try #require(result.layout)
+        let fixture = try fixtureCatalog.layout(room: "living-rect", variant: "style-japandi")
+        #expect(layout.items == fixture.items)
+        #expect(layout.proposedCoverings == fixture.proposedCoverings)
     }
 
     @Test func aFailureIsTheScripts() async {

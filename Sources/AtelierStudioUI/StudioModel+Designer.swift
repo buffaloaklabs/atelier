@@ -73,6 +73,8 @@
         var lockedItems: [PlacedItem]
         var layoutName: String
         var attachPlanImage = true
+        /// Whether the designer asks the model to propose window coverings (decision 894).
+        var suggestCoverings = true
 
         /// The checked styles, in the sheet's order; `nil` is no style.
         var checkedProfileIDs: [String?] {
@@ -244,8 +246,8 @@
         }
 
         /// Opens the Designer sheet with its defaults: the active layout's style checked, else No style; the first
-        /// model; the intent path; the active layout's locked pieces kept when it has any; the plan shown to the model.
-        /// Reads the tally again.
+        /// model; the intent path; the active layout's locked pieces kept when it has any; the plan shown to the model;
+        /// window coverings suggested. Reads the tally again.
         func openDesigner() {
             guard canDesign, let session, let activeVariant else { return }
             let active = session.layout.provenance.profileID
@@ -300,7 +302,8 @@
             let request = DesignRequest(
                 roomSlug: openRoom.slug, briefText: sheet.brief, profileIDs: sheet.checkedProfileIDs,
                 modelName: sheet.modelName, path: sheet.path,
-                keptItems: sheet.keepsLockedPieces ? sheet.lockedItems : [], attachPlanImage: sheet.attachPlanImage)
+                keptItems: sheet.keepsLockedPieces ? sheet.lockedItems : [], attachPlanImage: sheet.attachPlanImage,
+                includeCoverings: sheet.suggestCoverings)
             designRun = DesignRunState(
                 kind: .design, roomSlug: openRoom.slug, modelName: sheet.modelName,
                 cards: request.profileIDs.enumerated().map { index, profileID in

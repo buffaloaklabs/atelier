@@ -19,6 +19,7 @@
             var sawCancel = 0
             var open = false
             var briefs: [DesignBrief] = []
+            var receivedCalls: [DesignCall] = []
         }
 
         private let answers: [String: Answer]
@@ -31,6 +32,7 @@
         var calls: Int { state.withLock { $0.calls } }
         var sawCancel: Int { state.withLock { $0.sawCancel } }
         var briefs: [DesignBrief] { state.withLock { $0.briefs } }
+        var receivedCalls: [DesignCall] { state.withLock { $0.receivedCalls } }
 
         func openGate() {
             state.withLock { $0.open = true }
@@ -46,6 +48,7 @@
             state.withLock {
                 $0.calls += 1
                 $0.briefs.append(call.brief)
+                $0.receivedCalls.append(call)
             }
             progress(.waitingForModel)
             var variant = "good"

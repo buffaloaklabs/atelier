@@ -52,9 +52,12 @@
             model.designerSheet?.brief = "Movies at night."
             let designer = try #require(model.designerSheet)
             let brief = DesignerSheet(model: model).binding(\.brief, in: designer)
+            let coverings = DesignerSheet(model: model).binding(\.suggestCoverings, in: designer)
             model.dismissDesigner()
             #expect(brief.wrappedValue == "Movies at night.")
+            #expect(coverings.wrappedValue)
             brief.wrappedValue = "Ignored."
+            coverings.wrappedValue = false
             #expect(model.designerSheet == nil)
             model.referenceVariant = "no-lamps"
             model.openCritique()

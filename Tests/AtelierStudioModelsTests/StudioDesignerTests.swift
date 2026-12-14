@@ -52,14 +52,15 @@
 
         private func call(
             _ path: DesignPath, profileID: String? = nil, keptItems: [PlacedItem] = [], playbook: Playbook? = nil,
-            model: String = "scripted"
+            model: String = "scripted", includeCoverings: Bool = false
         ) -> DesignCall {
             DesignCall(
                 room: room,
                 brief: DesignBrief(
                     text: "Movies every night.", roomType: .livingRoom, requiredZones: [], requiredKinds: [],
                     keptItems: keptItems, profileID: profileID),
-                modelName: model, path: path, attachPlanImage: false, playbook: playbook)
+                modelName: model, path: path, attachPlanImage: false, playbook: playbook,
+                includeCoverings: includeCoverings)
         }
 
         private func entries() async throws -> [BudgetLedger.Entry] {
@@ -185,6 +186,24 @@
             let variant = try #require(record.attempts.first?.variant)
             #expect(try store.layout(variant: variant).items.count == 5)
             #expect(try await entries().map(\.outcome) == [.succeeded])
+        }
+
+        @Test(arguments: DesignPath.allCases)
+        func includeCoveringsForwardsToTheGenerator(path: DesignPath) async throws {
+            let base = path == .direct ? ScriptedProposals.livingRect : ScriptedProposals.livingRectIntent
+            let coverings = """
+                [{"openingID": "window-1", "type": "drapery", "mount": "outside", "opacity": "lightFiltering",
+                  "material": "linen", "colorHex": "#F2EDE4", "length": "floor"}]
+                """
+            let trimmed = base.trimmingCharacters(in: .whitespacesAndNewlines)
+            let answer = String(trimmed.dropLast()) + ",\n \"coverings\": \(coverings)}"
+            let model = ScriptedLanguageModel(responses: [answer])
+            let result = await designer(budget(model)).design(call(path, includeCoverings: true)) { _ in }
+            let layout = try #require(result.layout, "\(String(describing: result.failure))")
+            #expect(model.requests.first?.prompt.contains("## Window coverings") == true)
+            #expect(layout.proposedCoverings?.map(\.openingID) == ["window-1"])
+            #expect(layout.proposedCoverings?.first?.covering.type == .drapery)
+            #expect(layout.schemaVersion == 5)
         }
     }
 

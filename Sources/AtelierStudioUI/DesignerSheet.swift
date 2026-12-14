@@ -76,6 +76,7 @@
                         isOn: binding(\.keepsLockedPieces, in: sheet))
                 }
                 Toggle("Show the model the plan", isOn: binding(\.attachPlanImage, in: sheet))
+                Toggle("Suggest window coverings", isOn: binding(\.suggestCoverings, in: sheet))
                 Text(sheet.callCountLine).font(.callout)
                 Divider()
                 ModelCallsView(tally: model.callTally, models: model.modelChoices)
