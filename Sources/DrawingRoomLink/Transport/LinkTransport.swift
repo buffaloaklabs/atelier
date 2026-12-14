@@ -115,6 +115,92 @@ public enum LinkHandshake {
     }
 }
 
+/// Why a listener stopped working or could not start, sorted by what the headset should say and do (decision 861).
+/// Network.framework reports the Bonjour service's errors as DNS-SD error codes, which `classify` reads, since only
+/// `Live/` imports Network.
+public enum ListenerTrouble: Sendable, Equatable {
+    /// The app's connection to the system's Bonjour service ended, as after the app was suspended
+    /// (`kDNSServiceErr_DefunctConnection`, `kDNSServiceErr_ServiceNotRunning`): a new listener is made at once.
+    case serviceLost(String)
+    /// Local Network access is off for the app (`kDNSServiceErr_PolicyDenied`).
+    case localNetworkDenied(String)
+    /// Anything else, in Network.framework's words.
+    case other(String)
+
+    /// `kDNSServiceErr_DefunctConnection`: the connection to mDNSResponder died.
+    public static let defunctConnection: Int32 = -65569
+    /// `kDNSServiceErr_ServiceNotRunning`: mDNSResponder is not running.
+    public static let serviceNotRunning: Int32 = -65563
+    /// `kDNSServiceErr_PolicyDenied`: Local Network access is off.
+    public static let policyDenied: Int32 = -65570
+
+    /// The trouble a DNS-SD error code (nil for an error of another domain) and its words mean.
+    public static func classify(dnsStatus: Int32?, words: String) -> ListenerTrouble {
+        switch dnsStatus {
+        case defunctConnection?, serviceNotRunning?: .serviceLost(words)
+        case policyDenied?: .localNetworkDenied(words)
+        default: .other(words)
+        }
+    }
+
+    /// The trouble a listener's failure to start means: its own when it says, else another, in its words.
+    public init(_ error: LinkError) {
+        switch error {
+        case .listenerUnavailable(let trouble): self = trouble
+        case .transport(let words), .refused(let words), .malformed(let words): self = .other(words)
+        default: self = .other(String(describing: error))
+        }
+    }
+
+    /// Network.framework's words.
+    public var words: String {
+        switch self {
+        case .serviceLost(let words), .localNetworkDenied(let words), .other(let words): words
+        }
+    }
+}
+
+/// How a live listener's state changes are judged (decisions 530, 532 and 861), apart from Network.framework so tests
+/// can check it.
+public enum ListenerStateJudge {
+    /// A listener's state, as Network.framework reports it: a DNS-SD code when its error is one.
+    public enum Report: Sendable, Equatable {
+        case ready
+        case waiting(dnsStatus: Int32?, words: String)
+        case failed(dnsStatus: Int32?, words: String)
+        case cancelled
+        /// Setting up, or anything else that changes nothing.
+        case other
+    }
+
+    public enum Verdict: Sendable, Equatable {
+        case ready
+        /// Leave the listener running: a wait after it was ready, without a DNS error, is a network change it may
+        /// come back from (decision 532).
+        case keepRunning
+        /// The listener is done: cancel it and report why, so a new one is made.
+        case failed(ListenerTrouble)
+        case cancelled
+    }
+
+    /// While starting, a wait has failed (decision 530); once ready, a wait with a DNS error has failed too, since a
+    /// listener whose Bonjour connection died never comes back by itself (decision 861).
+    public static func verdict(_ report: Report, wasReady: Bool) -> Verdict {
+        switch report {
+        case .ready: .ready
+        case .waiting(let status, let words):
+            if wasReady, status == nil {
+                .keepRunning
+            } else {
+                .failed(ListenerTrouble.classify(dnsStatus: status, words: words))
+            }
+        case .failed(let status, let words): .failed(ListenerTrouble.classify(dnsStatus: status, words: words))
+        case .cancelled: .cancelled
+        case .other: .keepRunning
+        }
+    }
+}
+
 /// A connection a listener took in, stamped with the epoch of the keys it was judged under (decision 530): usable, or
 /// a handshake that failed with a TLS status (one try on the pairing listener). Connections refused for their suite,
 /// or ended without a status, are not reported. `listenerFailed` says the listener of that epoch stopped working after
@@ -122,7 +208,7 @@ public enum LinkHandshake {
 public enum IncomingConnection: Sendable {
     case accepted(any ByteStream, epoch: UInt64)
     case handshakeFailed(tlsStatus: Int32, epoch: UInt64)
-    case listenerFailed(String, epoch: UInt64)
+    case listenerFailed(ListenerTrouble, epoch: UInt64)
 }
 
 /// One of the headset's listeners.

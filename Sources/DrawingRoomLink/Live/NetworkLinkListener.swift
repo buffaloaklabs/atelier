@@ -6,9 +6,10 @@ import Synchronization
 /// service type with TXT keys `id` and `v` (ruling 10). A connection ready on an allowed suite is accepted; one ready
 /// on any other suite is cancelled without a byte read or written; one that fails with a TLS status is reported as a
 /// failed handshake; one that ends without a status is not reported. Each connection carries the epoch of the keys it
-/// was judged under. A connection that has not finished its handshake within `LinkHandshake.handshakeDeadline` is
-/// ended, at most `LinkHandshake.maximumConnections` are taken at once, and a stop or new keys end every connection
-/// taken in. No test names it (`AnchoredViewerGuardTests`).
+/// was judged under. Its state changes are judged by `ListenerStateJudge`: a DNS-SD error, waiting or failed, ends it,
+/// and the server makes a new one (decision 861). A connection that has not finished its handshake within
+/// `LinkHandshake.handshakeDeadline` is ended, at most `LinkHandshake.maximumConnections` are taken at once, and a stop
+/// or new keys end every connection taken in. No test names it (`AnchoredViewerGuardTests`).
 public final class NetworkLinkListener: LinkListening {
     private struct Setup {
         var kind: LinkServiceKind
@@ -56,25 +57,27 @@ public final class NetworkLinkListener: LinkListening {
             self?.take(connection, epoch: epoch)
         }
         let continuation = self.continuation
+        let ready = Mutex(false)
         let started: Result<Void, LinkError> = await withCheckedContinuation { waiting in
             let once = OneShot(waiting)
             listener.stateUpdateHandler = { [weak self] state in
-                switch state {
+                let wasReady = ready.withLock { $0 }
+                switch ListenerStateJudge.verdict(LinkTLS.listenerReport(state), wasReady: wasReady) {
                 case .ready:
+                    ready.withLock { $0 = true }
                     once.resume(.success(()))
-                case .waiting(let error):
-                    // While starting, a listener that cannot listen now has failed (decision 530); once ready, a wait
-                    // is a network change it may come back from, so it is left running (decision 532).
-                    if once.resume(.failure(.transport(error.localizedDescription))) { self?.cancel(listener) }
-                case .failed(let error):
-                    if !once.resume(.failure(.transport(error.localizedDescription))) {
-                        continuation.yield(.listenerFailed(error.localizedDescription, epoch: epoch))
+                case .keepRunning:
+                    break
+                case .failed(let trouble):
+                    // While starting, the start fails (decision 530). Once ready, it is reported and this listener is
+                    // cancelled, so the server makes a new one: a listener whose Bonjour connection died never comes
+                    // back by itself (decisions 532 and 861).
+                    if !once.resume(.failure(.listenerUnavailable(trouble))) {
+                        continuation.yield(.listenerFailed(trouble, epoch: epoch))
                     }
                     self?.cancel(listener)
                 case .cancelled:
                     once.resume(.failure(.transport("the listener was stopped while it started")))
-                default:
-                    break
                 }
             }
             listener.start(queue: queue)

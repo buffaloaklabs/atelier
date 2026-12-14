@@ -2,8 +2,9 @@ import Foundation
 import Network
 import Synchronization
 
-/// The headsets on the network, browsing both service types over Bonjour and joining them by the TXT `id` (ruling
-/// 10). No test names it (`AnchoredViewerGuardTests`).
+/// The headsets on the network, browsing both service types over Bonjour and joining them by the TXT `id` (ruling 10).
+/// A browser that fails, or whose Bonjour connection dies, is replaced (decision 861). No test names it
+/// (`AnchoredViewerGuardTests`).
 public final class NetworkLinkBrowser: LinkBrowsing {
     private let queue = DispatchQueue(label: "com.buffaloak.Atelier.link.browser")
 
@@ -12,8 +13,10 @@ public final class NetworkLinkBrowser: LinkBrowsing {
     public func peers() -> AsyncStream<[LinkPeer]> {
         let (stream, continuation) = AsyncStream.makeStream(of: [LinkPeer].self, bufferingPolicy: .bufferingNewest(1))
         let found = Mutex<[LinkServiceKind: [UUID: (name: String, instance: String, version: Int?)]]>([:])
-        var browsers: [NWBrowser] = []
-        for kind in [LinkServiceKind.session, .pairing] {
+        // The browser running for each kind, nil once the stream ends.
+        let running = Mutex<[LinkServiceKind: NWBrowser]?>([:])
+        let queue = self.queue
+        @Sendable func browse(_ kind: LinkServiceKind) {
             let browser = NWBrowser(
                 for: .bonjourWithTXTRecord(type: kind.serviceType, domain: nil), using: NWParameters())
             browser.browseResultsChangedHandler = { results, _ in
@@ -33,12 +36,38 @@ public final class NetworkLinkBrowser: LinkBrowsing {
                 }
                 continuation.yield(peers)
             }
-            browser.start(queue: queue)
-            browsers.append(browser)
+            browser.stateUpdateHandler = { state in
+                // A browser that failed, or whose Bonjour connection died (decision 861), never comes back by itself:
+                // it is replaced with a new one a second later, while the stream lasts.
+                let dead: Bool =
+                    switch state {
+                    case .failed: true
+                    case .waiting(let error): LinkTLS.dnsStatus(error) != nil
+                    default: false
+                    }
+                guard dead else { return }
+                browser.cancel()
+                queue.asyncAfter(deadline: .now() + 1) {
+                    let current = running.withLock { $0?[kind] === browser }
+                    if current { browse(kind) }
+                }
+            }
+            let started = running.withLock { running -> Bool in
+                guard running != nil else { return false }
+                running?[kind] = browser
+                return true
+            }
+            if started { browser.start(queue: queue) }
         }
-        let started = browsers
+        for kind in [LinkServiceKind.session, .pairing] {
+            browse(kind)
+        }
         continuation.onTermination = { _ in
-            for browser in started {
+            let browsers = running.withLock { running in
+                defer { running = nil }
+                return Array((running ?? [:]).values)
+            }
+            for browser in browsers {
                 browser.cancel()
             }
         }

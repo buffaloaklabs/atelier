@@ -11,6 +11,9 @@ public final class HeadsetModel {
     /// What the window says when nothing is paired.
     public static let unpairedLine = "Not paired with a Mac. Choose Pair with a Mac."
     public static let waitingLine = "Waiting for your Mac"
+    /// What the window says when the Mac sent a room this build cannot read (decision 861).
+    public static let unreadableSceneLine =
+        "Your Mac sent a room this Drawing Room cannot read. Install the newer build on this Vision Pro."
     public static let missingModelsWords = "Some pieces are shown as boxes until your Mac sends again."
 
     @ObservationIgnored private let server: HeadsetLinkServer
@@ -77,10 +80,10 @@ public final class HeadsetModel {
             // A scene the Mac sent meanwhile is newer than the saved one (decision 533).
             if scene == nil, let saved = sceneStore.load() { await show(saved: saved.message) }
         }
-        do {
+        do throws(LinkError) {
             try await server.start()
         } catch {
-            networkLine = Self.networkWords(String(describing: error))
+            networkLine = Self.networkWords(ListenerTrouble(error))
         }
     }
 
@@ -149,12 +152,14 @@ public final class HeadsetModel {
             pairingCode = nil
             pairingLocked = true
             pairingMessage = "Too many wrong codes. Choose New Code to try again."
-        case .listenerFailed(let words):
-            networkLine = Self.networkWords(words)
+        case .listenerFailed(let trouble):
+            networkLine = Self.networkWords(trouble)
             if await !server.pairingState.isOffered, pairingCode != nil {
                 pairingCode = nil
                 pairingMessage = "Pairing stopped when the network changed. Choose Pair with a Mac again."
             }
+        case .listening:
+            networkLine = nil
         case .connected(let macName):
             networkLine = nil
             isConnected = true
@@ -162,6 +167,8 @@ public final class HeadsetModel {
         case .disconnected, .stopped:
             isConnected = false
             statusLine = pairedMacName == nil ? Self.unpairedLine : Self.waitingLine
+        case .sceneUnreadable:
+            statusLine = Self.unreadableSceneLine
         case .scene(let complete):
             try? sceneStore.save(complete.message)
             apply(complete)
@@ -222,8 +229,19 @@ public final class HeadsetModel {
         }
     }
 
-    static func networkWords(_ words: String) -> String {
-        "Drawing Room cannot listen on this network now (\(words)). It keeps trying; check that Local Network access "
-            + "is on for Drawing Room in Settings."
+    /// Why the headset cannot listen, in words for the window (decision 861): a lost Bonjour service is not a
+    /// question of Local Network access, so only the other troubles name it.
+    static func networkWords(_ trouble: ListenerTrouble) -> String {
+        switch trouble {
+        case .serviceLost:
+            "Drawing Room lost its connection to the network service; it is starting again. If this stays, quit and "
+                + "reopen Drawing Room."
+        case .localNetworkDenied:
+            "Drawing Room cannot listen on this network: Local Network access is off for it. Turn it on for Drawing "
+                + "Room in Settings; it keeps trying."
+        case .other(let words):
+            "Drawing Room cannot listen on this network now (\(words)). It keeps trying; check that Local Network "
+                + "access is on for Drawing Room in Settings."
+        }
     }
 }

@@ -7,12 +7,16 @@ public enum HeadsetLinkEvent: Sendable, Equatable {
     /// A wrong code or key on the pairing listener, and the tries left before the lockout.
     case pairingFailed(triesLeft: Int)
     case pairingLocked
-    /// A listener failed to start, or stopped working: why, in words.
-    case listenerFailed(String)
+    /// A listener failed to start, or stopped working, and why (decision 861).
+    case listenerFailed(ListenerTrouble)
+    /// The session listener runs again after it failed (decision 861).
+    case listening
     case connected(macName: String)
     case disconnected
     /// A scene with every model in the cache.
     case scene(CompleteScene)
+    /// A scene this build cannot read, refused to the Mac with `HeadsetLinkServer.newerBuildWords` (decision 861).
+    case sceneUnreadable
     /// The Mac ended the session; the scene stays.
     case stopped
 }
@@ -35,15 +39,21 @@ public struct CompleteScene: Sendable, Equatable {
 /// `LinkHandshake.pairingDeadline`. A newer session from the paired Mac replaces the older (ruling 11). On a scene it
 /// asks for the models the cache lacks, stores each as it arrives, pinned with the scene's own, the shown scene's and
 /// the `pin` set, and once all are there yields `.scene` and answers `shown`; a model the cache refuses is answered
-/// `refused`, with why. A link that ends leaves `lastComplete` as it was. The server may be stopped and started again.
-/// A session listener that fails after it was ready, as on a network change, is started again after `restartDelays`,
-/// the last repeated, until it starts or the server stops; a pairing listener that fails ends the code, and a new code
-/// starts it again (decision 532).
+/// `refused`, with why. A scene this build cannot read, as a newer Mac's with a furniture kind it does not know, is
+/// refused in words, with its `sendID` when that can be read, and the session goes on (decision 861); any other message
+/// it cannot read is passed over. A link that ends leaves `lastComplete` as it was. The server may be stopped and
+/// started again. A session listener that fails after it was ready, as on a network change, is started again after
+/// `restartDelays`, the last repeated, until it starts or the server stops, and says `listening` when it runs again; a
+/// listener whose Bonjour connection died fails at once, so a new one is made (decision 861); a pairing listener that
+/// fails ends the code, and a new code starts it again (decision 532).
 public actor HeadsetLinkServer {
     /// The waits before each try to start a failed session listener again; the last repeats.
     public static let standardRestartDelays: [Duration] = [
         .seconds(1), .seconds(2), .seconds(5), .seconds(15), .seconds(30),
     ]
+
+    /// Why a scene this build cannot read is refused, as the Mac shows it (decision 861).
+    public static let newerBuildWords = "This room needs a newer Drawing Room on the Vision Pro."
 
     private let identity: ServiceAdvert
     private let sessionListener: any LinkListening
@@ -67,6 +77,8 @@ public actor HeadsetLinkServer {
     private var running = false
     /// Starting the session listener again after it failed, at most one.
     private var restartTask: Task<Void, Never>?
+    /// The trouble last reported while the session listener is down.
+    private var reported: ListenerTrouble?
     private var pinned: Set<String> = []
     public private(set) var lastComplete: CompleteScene?
     private let continuation: AsyncStream<HeadsetLinkEvent>.Continuation
@@ -123,8 +135,12 @@ public actor HeadsetLinkServer {
         do {
             sessionEpoch = try await sessionListener.start(
                 kind: .session, keys: [record.preSharedKey], advert: identity)
+            if reported != nil {
+                reported = nil
+                continuation.yield(.listening)
+            }
         } catch {
-            continuation.yield(.listenerFailed(Self.words(error)))
+            report(Self.trouble(error))
             scheduleSessionRestart()
             throw error
         }
@@ -161,10 +177,21 @@ public actor HeadsetLinkServer {
             sessionEpoch = try await sessionListener.start(
                 kind: .session, keys: [record.preSharedKey], advert: identity)
             restartTask = nil
+            reported = nil
+            continuation.yield(.listening)
             return false
         } catch {
+            // Said again only when the trouble changes, as from a lost service to Local Network access turned off.
+            let trouble = Self.trouble(error)
+            if trouble != reported { report(trouble) }
             return true
         }
+    }
+
+    /// Tells the app a listener failed, and remembers it.
+    private func report(_ trouble: ListenerTrouble) {
+        reported = trouble
+        continuation.yield(.listenerFailed(trouble))
     }
 
     /// A new code, with the pairing listener holding it alone; throws, offering none, when the listener cannot
@@ -183,7 +210,7 @@ public actor HeadsetLinkServer {
             gate.end()
             pairingEpoch = nil
             await pairingListener.stop()
-            continuation.yield(.listenerFailed(Self.words(error)))
+            continuation.yield(.listenerFailed(Self.trouble(error)))
             throw error
         }
         return code
@@ -295,7 +322,7 @@ public actor HeadsetLinkServer {
                     await self?.pair(over: stream, epoch: epoch, id: id)
                 }
             )
-        case .listenerFailed(let words, let epoch):
+        case .listenerFailed(let trouble, let epoch):
             // The code can no longer be reached: pairing ends, and a new code starts the listener again.
             guard epoch == pairingEpoch else { return }
             await lockListeners()
@@ -305,7 +332,7 @@ public actor HeadsetLinkServer {
                 await stopPairingListener()
             }
             unlockListeners()
-            continuation.yield(.listenerFailed(words))
+            continuation.yield(.listenerFailed(trouble))
         }
     }
 
@@ -358,7 +385,7 @@ public actor HeadsetLinkServer {
                 advert: identity)
         } catch {
             sessionEpoch = nil
-            continuation.yield(.listenerFailed(Self.words(error)))
+            report(Self.trouble(error))
             scheduleSessionRestart()
         }
         continuation.yield(.paired(macName: macName))
@@ -367,13 +394,19 @@ public actor HeadsetLinkServer {
     static func words(_ error: LinkError) -> String {
         switch error {
         case .transport(let words), .refused(let words), .malformed(let words): words
+        case .listenerUnavailable(let trouble): trouble.words
         default: String(describing: error)
         }
     }
 
+    /// Why a listener could not start, sorted (decision 861).
+    static func trouble(_ error: LinkError) -> ListenerTrouble {
+        ListenerTrouble(error)
+    }
+
     /// A session connection replaces the one before it.
     private func handleSession(_ connection: IncomingConnection) async {
-        if case .listenerFailed(let words, let epoch) = connection {
+        if case .listenerFailed(let trouble, let epoch) = connection {
             // A failure of a listener since replaced or stopped is not this one's.
             guard epoch == sessionEpoch else { return }
             await lockListeners()
@@ -384,7 +417,7 @@ public actor HeadsetLinkServer {
             }
             unlockListeners()
             guard current else { return }
-            continuation.yield(.listenerFailed(words))
+            report(trouble)
             scheduleSessionRestart()
             return
         }
@@ -456,6 +489,13 @@ public actor HeadsetLinkServer {
                     pending = nil
                     _ = await complete(scene, on: channel)
                 }
+            case .unreadable(let message):
+                // A newer Mac's message of a kind this build does not know is passed over; a scene is answered.
+                guard message.type == "scene" else { continue }
+                pending = nil
+                continuation.yield(.sceneUnreadable)
+                let refusal = LinkMessage.refused(sendID: message.sendID, reason: Self.newerBuildWords)
+                guard (try? await channel.send(refusal)) != nil else { return }
             case .message(.stop):
                 if session?.id == id {
                     session = nil

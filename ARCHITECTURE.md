@@ -861,22 +861,31 @@ Send to Vision Pro (the 3D view's corner, the Layout menu) writes the active lay
 ### The anchored viewer
 
 Send to Vision Pro's second destination, Anchored in the room, shows the active layout on Drawing Room for Vision Pro
-(`Apps/AtelierVision`), lined up with the real room and following every committed edit (decisions 519 to 532). The
-owner's device check is `docs/anchored-viewer.md`.
+(`Apps/AtelierVision`), lined up with the real room and following every committed edit (decisions 519 to 533 and
+861). The owner's device check is `docs/anchored-viewer.md`.
 
 - **The link** (`DrawingRoomLink`, decision 523) is the one target both ends share. A frame is a 16-byte header
   (`DRLK`, version 1, the kind, the JSON's and the body's lengths), the JSON, then any body; a message's JSON is capped
   at 4 MiB, a model's body at 512 MiB, and every length is checked before anything is read. The messages are `scene`
   (the room, the layout, its name, why it is invalid, and each item's model by SHA-256), `stop`, `needModels`, `shown`
   and `refused`, and on the pairing connection `pairingKey` and `paired`. A scene validates its room and layout on
-  decode.
+  decode. A message frame read whole whose JSON does not decode or check, as a newer build's may, is `unreadable`, not
+  an end of the link (decision 861): the headset refuses a scene it cannot read with "This room needs a newer Drawing
+  Room on the Vision Pro.", under the `sendID` read leniently from its JSON when it can be, says so in its window and
+  goes on; any other message it cannot read, and on the Mac any message from the headset, is passed over. A headset
+  that closes the link before answering a scene, as an older build does, is `closedBeforeAnswer` on the Mac, whose
+  words say to install the newer build.
 - **Pairing and keys** (decisions 519, 524 and 530 to 532). The headset shows a six-digit code and runs a pairing
   listener (`_drawingroom-pair._tcp`) holding it as a TLS 1.2 pre-shared key, `TLS_ECDHE_PSK_WITH_CHACHA20_POLY1305_SHA256`
   alone, the suite checked on both ends; five failed handshakes lock the code until New Code. Over it the headset
   sends a 32-byte key and its ID, which both ends keep in the Keychain (`KeychainLinkKeyStore`), and its session
   listener (`_drawingroom._tcp`) then holds only that key. Every listener start and key change has an epoch, and a
   connection is honored only under its listener's current one. A session listener that fails once ready starts again
-  after 1, 2, 5, 15 s and then every 30 s; a pairing listener that fails ends its code.
+  after 1, 2, 5, 15 s and then every 30 s, and says `listening` when it does; a pairing listener that fails ends its
+  code. A listener's state is judged by `ListenerStateJudge`: a DNS-SD error, waiting or failed, ends it so a new one
+  is made, as when its connection to Bonjour dies after the app was suspended, and `ListenerTrouble` sorts why, so the
+  headset names Local Network access only when it can be the cause (decision 861). The Mac's browser is replaced the
+  same way.
 - **Models** (decision 525). The Mac hashes each piece's model (`ModelDigests`); the headset asks for those it lacks
   and keeps them in `ModelCache`, in its Caches folder, capped at 2 GiB, the model used longest ago dropped first and
   never one of the shown or saved scene's.

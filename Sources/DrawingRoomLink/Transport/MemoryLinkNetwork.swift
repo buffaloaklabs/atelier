@@ -88,6 +88,7 @@ public final class MemoryLinkNetwork: LinkConnecting, LinkBrowsing {
         var holds: [HoldPoint: Hold] = [:]
         var advertisedVersion = Int(FrameHeader.version)
         var refusedStarts = 0
+        var refusedStartTrouble = ListenerTrouble.localNetworkDenied("Local network access was denied (made up).")
     }
 
     private let state = Mutex(State())
@@ -123,14 +124,22 @@ public final class MemoryLinkNetwork: LinkConnecting, LinkBrowsing {
         return hold
     }
 
-    /// The next `count` listener starts fail, as a start refused local network access does.
-    public func refuseListenerStarts(_ count: Int) {
-        state.withLock { $0.refusedStarts = count }
+    /// The next `count` listener starts fail with `trouble`, by default as a start refused local network access does.
+    public func refuseListenerStarts(
+        _ count: Int,
+        trouble: ListenerTrouble = .localNetworkDenied("Local network access was denied (made up).")
+    ) {
+        state.withLock { state in
+            state.refusedStarts = count
+            state.refusedStartTrouble = trouble
+        }
     }
 
     /// Every running listener of `kind` for `advertID` stops working, as on a network change: it stops advertising,
     /// ends its connections and reports `listenerFailed` with its epoch (decision 532).
-    public func failListeners(kind: LinkServiceKind, advertID: UUID, words: String = "The network changed.") async {
+    public func failListeners(
+        kind: LinkServiceKind, advertID: UUID, trouble: ListenerTrouble = .other("The network changed.")
+    ) async {
         let failed = state.withLock { state in
             let ids = state.listeners.filter { $0.value.kind == kind && $0.value.advert.id == advertID }.map(\.key)
             let removed = ids.compactMap { state.listeners.removeValue(forKey: $0) }
@@ -139,7 +148,7 @@ public final class MemoryLinkNetwork: LinkConnecting, LinkBrowsing {
         }
         for registration in failed {
             for stream in registration.accepted { await stream.cut() }
-            registration.continuation.yield(.listenerFailed(words, epoch: registration.epoch))
+            registration.continuation.yield(.listenerFailed(trouble, epoch: registration.epoch))
         }
     }
 
@@ -246,12 +255,12 @@ public final class MemoryLinkNetwork: LinkConnecting, LinkBrowsing {
 
     func register(_ id: UUID, _ registration: Registration) async throws(LinkError) -> [MemoryByteStream] {
         if let hold = state.withLock({ $0.holds.removeValue(forKey: .listenerStart) }) { await hold.park() }
-        let refused = state.withLock { state in
-            guard state.refusedStarts > 0 else { return false }
+        let refused: ListenerTrouble? = state.withLock { state in
+            guard state.refusedStarts > 0 else { return nil }
             state.refusedStarts -= 1
-            return true
+            return state.refusedStartTrouble
         }
-        if refused { throw .transport("Local network access was denied (made up).") }
+        if let refused { throw .listenerUnavailable(refused) }
         return state.withLock { state in
             let ended = state.listeners[id]?.accepted ?? []
             state.listeners[id] = registration

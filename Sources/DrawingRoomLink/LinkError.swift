@@ -12,6 +12,9 @@ public enum LinkError: Error, Sendable, Equatable {
     case malformed(String)
     /// The other end closed the link cleanly, between frames.
     case closed
+    /// The headset closed the link while a send waited for its first answer to the scene, as a headset whose
+    /// Drawing Room is too old to read the scene, and does not refuse it in words, does (decision 861).
+    case closedBeforeAnswer
     /// The link ended in the middle of a frame.
     case closedMidMessage
     /// The TLS handshake failed: a wrong code or key, or an unknown identity.
@@ -30,4 +33,6 @@ public enum LinkError: Error, Sendable, Equatable {
     case canceled
     /// The other end did not answer within the deadline.
     case timedOut
+    /// A listener could not start, and why (decision 861).
+    case listenerUnavailable(ListenerTrouble)
 }

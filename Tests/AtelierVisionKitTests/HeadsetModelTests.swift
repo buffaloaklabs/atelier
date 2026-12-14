@@ -206,4 +206,39 @@ final class HeadsetModelTests {
         #expect(again.rememberedAnchorID == anchor)
         #expect(again.alignment.phase == .waitingForAnchor)
     }
+
+    /// A scene this build cannot read is refused to the Mac, and the window says to install the newer build
+    /// (decision 861).
+    @Test func anUnreadableSceneSaysToInstallTheNewerBuild() async throws {
+        let model = model()
+        let session = try await paired(model)
+        var (scene, files) = try await scene()
+        scene.models[0].itemID = "made-up-item"
+        await #expect(throws: LinkError.refused(HeadsetLinkServer.newerBuildWords)) {
+            try await session.send(scene, files: files)
+        }
+        #expect(try await eventually { model.statusLine == HeadsetModel.unreadableSceneLine })
+        #expect(model.scene == nil)
+    }
+
+    /// A listener whose Bonjour connection died says so without the Local Network advice, and the line goes once it
+    /// listens again (decision 861).
+    @Test func aLostServiceSaysItIsStartingAgain() async throws {
+        let model = model()
+        _ = try await paired(model)
+        let restart = network.hold(.listenerStart)
+        await network.failListeners(
+            kind: .session, advertID: identity.id, trouble: .serviceLost("DefunctConnection (made up)"))
+        #expect(try await eventually { model.networkLine != nil })
+        restart.release()
+        #expect(model.networkLine?.contains("starting again") == true)
+        #expect(model.networkLine?.contains("Local Network") == false)
+        #expect(try await eventually { model.networkLine == nil })
+    }
+
+    @Test func networkWordsNameLocalNetworkOnlyWhenItCanBeTheCause() {
+        #expect(!HeadsetModel.networkWords(.serviceLost("w")).contains("Local Network"))
+        #expect(HeadsetModel.networkWords(.localNetworkDenied("w")).contains("Local Network access is off"))
+        #expect(HeadsetModel.networkWords(.other("w")).contains("Local Network"))
+    }
 }
